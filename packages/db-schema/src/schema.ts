@@ -2847,6 +2847,10 @@ export const sessionWatches = pgTable(
     status: varchar({ length: 32 }),
     at: timestamp({ withTimezone: true }),
     label: varchar({ length: 64 }).notNull(),
+    // #EXP-2384: a `pr_checks` watch stays while its PR is live; what it last
+    // fired for (`<headSha>:<state>`), so a second settling write for the
+    // same head wakes nobody twice. Null = never fired.
+    fired: varchar({ length: 160 }),
     createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -2965,6 +2969,8 @@ export interface SessionWatchingJson {
   label: string
   /** `at` only (ISO). */
   at?: string | null
+  /** #EXP-2443: when the watch was set (ISO; absent on rows synced before). */
+  createdAt?: string | null
 }
 
 // EXP-1458: a session tree's secret, wrapped (`push_seal`) for each reader

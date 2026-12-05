@@ -22,6 +22,8 @@ public enum CiRunView {
         public static let menu = "ci-run-menu"
         /// #EXP-2214: a What happened row opens its pull request.
         public static let openPr = "ci-open-pr"
+        /// #EXP-2439: the jobs filter field's text changed (payload `value`).
+        public static let filter = "ci-filter-jobs"
     }
 
     /// The run page's input (web `CiRunModel`): the synced rows.
@@ -50,6 +52,18 @@ public enum CiRunView {
             self.author = author
             self.jobs = jobs
         }
+    }
+
+    /// #EXP-2439: where the jobs filter field keeps its text (renderer data).
+    public static let jobFilterPath = "/jobFilter"
+    /// #EXP-2439: the wide job list's own scroll height.
+    public static let jobsMaxHeight = 560
+
+    /// #EXP-2439: a job row shows while the filter's text (trimmed, any
+    /// case) is in its title; an empty filter keeps every row.
+    public static func jobMatches(_ title: String, filter: String) -> Bool {
+        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return query.isEmpty || title.lowercased().contains(query)
     }
 
     /// ci-run.json `specimen` as a model.
@@ -158,7 +172,7 @@ public enum CiRunView {
     /// the log (or the log alone when the job reported no steps).
     private static func jobCard(_ model: Model, _ jobId: String, _ log: String?, _ now: Date, _ phone: Bool) -> CardJSON {
         let ids = CiRun.TestIds.self
-        guard let job = model.jobs.first(where: { $0.id == jobId }) else { return node("\(ids.jobCard).\(jobId)", "Card") }
+        guard let job = model.jobs.first(where: { $0.id == jobId }) else { return node("\(ids.jobCard).\(jobId)", "Stack") }
         let steps = CiRun.steps(job.steps, now: now)
         let view = CiRun.logView(log ?? "")
         let running = job.status != "completed"
@@ -190,11 +204,18 @@ public enum CiRunView {
                     return node("\(ids.steps).\(job.id).\(i)", "TraceItem", props: props, children: i == openAt ? [logNode] : nil)
                 }
             )]
-        return node(
-            "\(ids.jobCard).\(job.id)", "Card",
-            props: ["title": .string(job.check), "description": .string(CiRun.jobSummary(job, now: now))],
-            children: children
-        )
+        // #EXP-2439: no card around the job: its head over the steps, so the
+        // log (a CodeBlock, the one box) never sits in a second box.
+        let card = "\(ids.jobCard).\(job.id)"
+        let head = node("\(card).head", "Stack", props: [
+            "direction": .string("vertical"), "gap": .string("xs"), "align": .string("stretch"),
+        ], children: [
+            node("\(card).title", "Text", props: ["text": .string(job.check), "variant": .string("title")]),
+            node("\(card).summary", "Text", props: ["text": .string(CiRun.jobSummary(job, now: now)), "variant": .string("muted")]),
+        ])
+        return node(card, "Stack", props: [
+            "direction": .string("vertical"), "gap": .string("md"), "align": .string("stretch"),
+        ], children: [head] + children)
     }
 
     /// The run page (ci-run.json LAYOUT). `log` = the SELECTED job's log text
@@ -207,7 +228,8 @@ public enum CiRunView {
         now: Date,
         phone: Bool,
         busy: Busy? = nil,
-        jobOpen: Bool = false
+        jobOpen: Bool = false,
+        filter: String = ""
     ) -> CardJSON {
         let ids = CiRun.TestIds.self
         let run = model.run
@@ -327,10 +349,28 @@ public enum CiRunView {
         }
         if model.jobs.isEmpty { return pageStack(children) }
         let rows = CiRun.jobRows(model.jobs, now: now)
-        let section = node(
+        // #EXP-2439: the list's head (its counts wrap in full), a filter field
+        // (the host passes its text back as `filter`) and, wide, a scroll of
+        // its own.
+        let jobsHead = node("ci-run-jobs-head", "Stack", props: [
+            "direction": .string("vertical"), "gap": .string("xs"), "align": .string("stretch"),
+        ], children: [
+            node("ci-run-jobs-title", "Text", props: ["text": .string(CiRun.Copy.jobs), "variant": .string("label")]),
+            node("ci-run-jobs-caption", "Text", props: ["text": .string(CiRun.jobsCaption(model.jobs)), "variant": .string("caption")]),
+        ])
+        let filterField = node("ci-run-jobs-filter", "Input", props: [
+            "label": .string(CiRun.Copy.filterJobs), "name": .string("jobFilter"), "type": .string("search"),
+            "placeholder": .string(CiRun.Copy.filterJobs), "variant": .string("box"), "size": .string("sm"),
+            "value": .object(["@path": .string(jobFilterPath)]),
+        ], extra: on("change", Events.filter))
+        // Only a list that can overflow gets the field; hidden, it filters nothing.
+        let filterable = rows.count > CiRun.jobFilterAbove
+        let shown = filterable ? rows.filter { jobMatches($0.title, filter: filter) } : rows
+        let section = shown.isEmpty
+            ? node("ci-run-jobs-none", "Text", props: ["text": .string(CiRun.Copy.noJobMatches), "variant": .string("muted")])
+            : node(
             "ci-run-jobs-section", "Section",
-            props: ["title": .string(CiRun.Copy.jobs), "caption": .string(CiRun.jobsCaption(model.jobs))],
-            children: rows.map { row in
+            children: shown.map { row in
                 var props: [String: CardJSON] = ["title": .string(row.title)]
                 if let subtitle = row.subtitle, !subtitle.isEmpty, !phone { props["subtitle"] = .string(subtitle) }
                 if let duration = row.duration, !duration.isEmpty {
@@ -349,10 +389,15 @@ public enum CiRunView {
             }
         )
         if phone {
-            children.append(section)
+            children.append(node("ci-run-jobs-list", "Stack", props: [
+                "direction": .string("vertical"), "gap": .string("sm"), "align": .string("stretch"),
+            ], children: filterable ? [jobsHead, filterField, section] : [jobsHead, section]))
         } else {
+            let scroll = node("ci-run-jobs-scroll", "ScrollArea", props: ["maxHeight": .number(Double(jobsMaxHeight))], children: [section])
             var grid: [CardJSON] = [
-                node("ci-run-jobs-list", "Box", children: [section], extra: ["style": .object(["flexDirection": .string("column")])]),
+                node("ci-run-jobs-list", "Box", children: filterable ? [jobsHead, filterField, scroll] : [jobsHead, scroll], extra: ["style": .object([
+                    "flexDirection": .string("column"), "gap": .string("$spacing.sm"),
+                ])]),
             ]
             if let selected {
                 grid.append(node(

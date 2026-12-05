@@ -11,6 +11,7 @@ import { db } from "@/db/connection"
 import { sessions, type Session } from "@/db/schema"
 import { findConversation, loadAgentForUser } from "@/lib/agents/conversation"
 import { markEnded, relayKillSessionsBestEffort } from "@/lib/sessions/lifecycle"
+import { KILL_REASONS } from "@/lib/sessions/end-reasons"
 import { postSystemCard } from "@/lib/sessions/messages"
 import { sendSession } from "@/lib/sessions/send"
 
@@ -122,7 +123,7 @@ async function endCallQuietly(sessionId: string): Promise<void> {
     for (const id of ids) await postSystemCard(tx, id, { kind: `event`, event: `session_ended`, sessionId: id })
     return ids
   })
-  if (ended.length > 0) await relayKillSessionsBestEffort(ended)
+  if (ended.length > 0) await relayKillSessionsBestEffort(ended, KILL_REASONS.callEnded)
 }
 
 /** The hang-up: the call's segment ends and the call session is asked for

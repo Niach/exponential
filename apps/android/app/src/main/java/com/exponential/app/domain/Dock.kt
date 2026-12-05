@@ -91,9 +91,10 @@ object Dock {
 
         data class Queued(val messages: List<QueuedMessage>) : Source
 
-        /** #NEW-49: what the session waits on (`sessions.watching`): each a
-         *  row of the sheet with its cancel glyph. */
-        data class Watches(val watches: List<Watch>) : Source
+        /** #NEW-49: what the session waits on (`sessions.watching`).
+         *  #EXP-2443: [strip] = waits.json `waitsView(...).strip` (the live
+         *  caption, title, meta); null = the legacy label list. */
+        data class Watches(val watches: List<Watch>, val strip: Waits.Strip? = null) : Source
 
         /** EXP-1323's suggested-tasks row while any item is open. */
         data class Suggestions(
@@ -208,9 +209,9 @@ object Dock {
                         tint = Tint.Muted,
                         icon = Icons.WATCHES,
                         label = Copy.WATCHES,
-                        caption = null,
-                        meta = if (source.watches.size > 1) source.watches.size.toString() else null,
-                        title = source.watches.joinToString(", ") { it.label },
+                        caption = source.strip?.caption,
+                        meta = if (source.strip != null) source.strip.meta else if (source.watches.size > 1) source.watches.size.toString() else null,
+                        title = source.strip?.title ?: source.watches.joinToString(", ") { it.label },
                         expandable = true,
                         action = null,
                     ) to 0L

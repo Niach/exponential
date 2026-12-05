@@ -677,18 +677,32 @@ impl Surface {
             // Which node it hangs off: the anchor, or its wrapper once the
             // anchor is gone (the same place is not the same anchor).
             let LayerPlacement::Anchored { anchor, .. } = spec.placement else { continue };
-            let current = (self.nodes[anchor as usize].id.clone(), frame);
+            let id = self.nodes[anchor as usize].id.clone();
+            let width = self.viewport.0;
             // By the layer's root: a submenu shares its menu's owner.
             let key = self.nodes[layer.root as usize].id.clone();
             match self.anchor_frames.get(&key) {
-                Some((id, _)) if *id != current.0 => lost.push(layer.owner.clone()),
-                Some((_, opened)) if !same_frame(opened, &frame) && !layer.hosted => lost.push(layer.owner.clone()),
-                Some(opened) if !layer.hosted => {
-                    seen.insert(key, opened.clone());
+                Some((opened_id, _)) if *opened_id != id => lost.push(layer.owner.clone()),
+                // #EXP-2047: a hosted layer follows its anchor.
+                Some(_) if layer.hosted => {
+                    seen.insert(key, (id, vec![(width, frame)]));
                 }
-                // Opening, or a hosted layer that followed its anchor.
-                _ => {
-                    seen.insert(key, current);
+                Some((opened_id, frames)) => match frames.iter().find(|(w, _)| (w - width).abs() < 0.5) {
+                    Some((_, opened)) if !same_frame(opened, &frame) => lost.push(layer.owner.clone()),
+                    Some(_) => {
+                        seen.insert(key, (opened_id.clone(), frames.clone()));
+                    }
+                    // #EXP-2439: first seen at this width: where it sits
+                    // at this width (the host's two widths per frame).
+                    None => {
+                        let mut frames = frames.clone();
+                        frames.push((width, frame));
+                        seen.insert(key, (opened_id.clone(), frames));
+                    }
+                },
+                // Opening.
+                None => {
+                    seen.insert(key, (id, vec![(width, frame)]));
                 }
             }
         }

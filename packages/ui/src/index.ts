@@ -115,6 +115,7 @@ export * from "./pr-row"
 // EXP-1215: THE confirm/choice prompt.
 export * from "./prompt"
 // EXP-1097: the sub-issue completion ring.
+export * from "./progress"
 export * from "./progress-ring"
 // SLOP-7: the "Ready to code?" checklist chrome and the repository picker
 // body, shared by the web app and the styleguide specimens.

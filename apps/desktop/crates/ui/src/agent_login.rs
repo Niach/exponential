@@ -42,9 +42,9 @@
 //!
 //! EXP-1626 (reverting EXP-1600's long-lived default): every sign-in (Add
 //! account, Sign in, the menu; a tab here or the dialog for another of
-//! mine) is the CLI's normal BROWSER login. An older client's long-lived
-//! Add (no profile) still lands as a new profile
-//! (`agent_login::commit_setup_token_add`).
+//! mine) is the CLI's normal BROWSER login. #EXP-2464: a long-lived Add
+//! (no profile), which only clients below the release floors sent, is
+//! refused by the payload parse.
 //!
 //! There is no import (EXP-1532): an old client's `agent_login {agent,
 //! import: "true"}` is refused by the payload parse
@@ -270,10 +270,10 @@ pub(crate) fn start_remote_login(command: api::devices::PendingCommand, cx: &mut
         command_id: command.id.clone(),
         published: Arc::new(AtomicBool::new(false)),
     };
-    // EXP-1533/1626: Persist login on a profile, or (no profile) an older
-    // client's long-lived Add.
-    if request.long_lived {
-        start_long_lived(request.target.intended().map(str::to_string), Some(remote), cx);
+    // EXP-1533/1626: Persist login on a profile (#EXP-2464: the parse
+    // refuses a long-lived login without one).
+    if let (true, Some(profile)) = (request.long_lived, request.target.intended()) {
+        start_long_lived(profile.to_string(), Some(remote), cx);
         return;
     }
     start(request.agent, request.target, Some(remote), cx);
@@ -376,17 +376,12 @@ fn start(agent: CodingAgent, target: LoginTarget, remote: Option<RemoteLogin>, c
 /// `claude setup-token` in a fresh STAGING dir (never the profile's, so its
 /// browser login is never touched), in a login tab like any sign-in
 /// (`remote` = answer that `agent_login` command with the link); the token
-/// is attached to the profile once the run printed it. `profile: None` = an
-/// older client's long-lived Add (EXP-1600): the staging dir becomes a new
-/// profile once the token is in.
-fn start_long_lived(profile: Option<String>, remote: Option<RemoteLogin>, cx: &mut App) {
+/// is attached to the profile once the run printed it.
+fn start_long_lived(profile: String, remote: Option<RemoteLogin>, cx: &mut App) {
     let agent = CodingAgent::Claude;
     let settings = CodingHub::global(cx).read(cx).settings.clone();
     let data_dir = crate::coding_flow::coding_data_dir(cx);
-    let planned = match profile.as_deref() {
-        Some(profile) => agent_login::long_lived_plan(&settings, &data_dir, profile, remote.is_some()),
-        None => agent_login::long_lived_add_plan(&settings, &data_dir, remote.is_some()),
-    };
+    let planned = agent_login::long_lived_plan(&settings, &data_dir, &profile, remote.is_some());
     let (staging, plan) = match planned {
         Ok(planned) => planned,
         Err(message) => {
@@ -398,7 +393,7 @@ fn start_long_lived(profile: Option<String>, remote: Option<RemoteLogin>, cx: &m
             return;
         }
     };
-    let run = LoginRun::new(agent, settings, Some(staging), profile, remote, true);
+    let run = LoginRun::new(agent, settings, Some(staging), Some(profile), remote, true);
     // Deferred like [`start`]: the caller is inside a window's update.
     cx.defer(move |cx| spawn_login_tab(plan, run, cx));
 }
@@ -662,9 +657,7 @@ impl LoginRun {
                             agent_login::commit_setup_token(&data_dir, &profile, &staging, scraped)
                         }
                         (Some(profile), None) => agent_login::store_setup_token(&data_dir, &profile, scraped),
-                        (None, Some(staging)) => agent_login::commit_setup_token_add(&data_dir, &staging, scraped)
-                            .map(|(_, expires_at)| expires_at),
-                        (None, None) => Err(agent_login::LONG_LIVED_NEEDS_PROFILE.to_string()),
+                        (None, _) => Err(agent_login::LONG_LIVED_NEEDS_PROFILE.to_string()),
                     }
                 })
                 .await;
@@ -1116,7 +1109,7 @@ pub(crate) fn persist_login_on_device(
     cx: &mut App,
 ) {
     if own {
-        start_long_lived(Some(profile_id), None, cx);
+        start_long_lived(profile_id, None, cx);
         return;
     }
     open_login_dialog(device_id, device_label, CodingAgent::Claude, Some(profile_id), true, window, cx);

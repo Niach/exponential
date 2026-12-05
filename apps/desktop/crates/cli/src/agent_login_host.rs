@@ -56,10 +56,9 @@
 //! scraped off the grid and attached to the profile
 //! ([`agent_login::commit_setup_token`]) and the staging dir dropped.
 //! Nothing is committed by email, and the command's result never carries
-//! the token. `longLived` with NO `profileId` (an older client's long-lived
-//! Add, EXP-1600) still works: `claude setup-token` in a fresh staging dir,
-//! whose token then makes that dir a new profile
-//! ([`agent_login::commit_setup_token_add`]); no token = abandoned.
+//! the token. `longLived` with NO `profileId` (EXP-1600's long-lived Add,
+//! sent only by clients below the release floors) is refused by the payload
+//! parse with `agent_login::LONG_LIVED_NEEDS_PROFILE` (#EXP-2464).
 //!
 //! The retired `import: "true"` (EXP-1532: nothing ever copies the
 //! machine's AMBIENT login into a profile) is refused by the payload parse:
@@ -242,13 +241,12 @@ pub fn run(
             if let Ok(mut inbox) = codes.lock() {
                 inbox.runs.insert(command_id.clone(), control.clone());
             }
+            // #EXP-2464: the parse refuses a long-lived login without a
+            // profile, so `long_lived` always names one.
             let outcome = match (long_lived, target.intended()) {
                 (true, Some(profile)) => sign_in_long_lived(
                     &trpc, &settings, &data_dir, profile, &command_id, &codes, &control,
                 ),
-                (true, None) => {
-                    add_long_lived(&trpc, &settings, &data_dir, &command_id, &codes, &control)
-                }
                 _ => sign_in(
                     &trpc,
                     &settings,
@@ -363,43 +361,6 @@ fn sign_in_long_lived(
     match agent_login::commit_setup_token(data_dir, profile, &staging, scraped) {
         Ok(expires_at) => {
             log::info!("agent_login: claude login persisted ({profile}, until {expires_at})");
-            run.completion.map(|_| (true, "Signed in".to_string()))
-        }
-        Err(message) => {
-            log::warn!("agent_login: {message}");
-            run.completion.map(|_| (false, message))
-        }
-    }
-}
-
-/// EXP-1600 — one remote long-lived "Add account": `claude setup-token` in
-/// a fresh staging dir, driven like any sign-in; the token it printed makes
-/// that dir a new profile, no token abandons it. Returns the completion
-/// still owed, `None` when the command already completed with the link.
-/// EXP-1626: an older client's only (current clients add with the browser
-/// login and persist it afterwards).
-fn add_long_lived(
-    trpc: &Arc<api::trpc::TrpcClient>,
-    settings: &Settings,
-    data_dir: &std::path::Path,
-    command_id: &str,
-    codes: &CodeInbox,
-    control: &RunControl,
-) -> Option<(bool, String)> {
-    let agent = CodingAgent::Claude;
-    let (staging, plan) = match agent_login::long_lived_add_plan(settings, data_dir, true) {
-        Ok(started) => started,
-        Err(message) => return Some((false, message)),
-    };
-    let run = drive_with_inbox(trpc, &plan, agent, command_id, codes, control, true);
-    let Some(scraped) = run.setup_token else {
-        log::info!("agent_login: the long-lived Add ended without a token");
-        agent_login::abandon_login(agent, &staging);
-        return run.completion;
-    };
-    match agent_login::commit_setup_token_add(data_dir, &staging, scraped) {
-        Ok((profile, expires_at)) => {
-            log::info!("agent_login: claude long-lived login added ({profile}, until {expires_at})");
             run.completion.map(|_| (true, "Signed in".to_string()))
         }
         Err(message) => {
@@ -745,12 +706,12 @@ mod tests {
             parse_login_payload(&serde_json::json!({"agent": "claude", "import": "true"})),
             Err("Import was removed: sign this account in on this device instead.".to_string())
         );
-        // EXP-1600: a long-lived Add is a claude sign-in the host runs;
-        // codex refuses it.
-        let add = parse_login_payload(&serde_json::json!({"agent": "claude", "longLived": "true"}))
-            .unwrap();
-        assert!(add.long_lived);
-        assert_eq!(add.target, LoginTarget::Add);
+        // #EXP-2464: a long-lived Add (no profile) is refused; codex
+        // refuses any long-lived login.
+        assert_eq!(
+            parse_login_payload(&serde_json::json!({"agent": "claude", "longLived": "true"})),
+            Err("A long-lived login needs a Claude account on this machine.".to_string())
+        );
         assert_eq!(
             parse_login_payload(&serde_json::json!({"agent": "codex", "longLived": "true"})),
             Err("A long-lived login is Claude only.".to_string())

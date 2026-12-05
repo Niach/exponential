@@ -186,6 +186,8 @@ private struct TeamSetupRow<Trailing: View>: View {
     var leading: AnyView?
     let title: String
     var subtitle: String?
+    /// Replaces the title line (a device's name + sandbox badge).
+    var titleLine: AnyView?
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
@@ -198,10 +200,14 @@ private struct TeamSetupRow<Trailing: View>: View {
                     .frame(width: 20)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.expSubheadline)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
+                if let titleLine {
+                    titleLine
+                } else {
+                    Text(title)
+                        .font(.expSubheadline)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
                 if let subtitle {
                     Text(subtitle)
                         .font(.expCaption)
@@ -321,26 +327,38 @@ struct TeamSetupBoardStep: View {
 
     var body: some View {
         TeamSetupCard(title: TeamSetup.Copy.Board.title, id: "onboarding-board-step") {
-            HStack(alignment: .bottom, spacing: 8) {
-                IconPicker(selection: Binding(get: { model.board.icon }, set: { model.board.icon = $0 }), tint: Color(hex: model.board.color))
-                VStack(alignment: .leading, spacing: 6) {
-                    FieldLabel("Board name")
-                    GlassTextField("Board name", text: Binding(
+            // EXP-862 (#EXP-2349: ONE group ×4, web `BoardIdentityRow` +
+            // `BoardPrefixField`): the identity row (glyph, colour, the
+            // unlabelled name), a hairline, then the Prefix row.
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    IconPicker(selection: Binding(get: { model.board.icon }, set: { model.board.icon = $0 }), tint: Color(hex: model.board.color))
+                    ColorSwatchPicker(selection: Binding(get: { model.board.color }, set: { model.board.color = $0 }))
+                    GlassTextField("Name", text: Binding(
                         get: { model.board.name }, set: { model.board.onNameChange($0) }
-                    ), verticalPadding: 9)
+                    ), bordered: false, verticalPadding: 9, accessibilityIdentifier: "team-setup-board-name")
                     .font(.expSubheadline)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    FieldLabel("Prefix")
+                .padding(.leading, 12)
+                .padding(.vertical, 6)
+                GlassDivider()
+                HStack(spacing: 8) {
+                    Text("Prefix")
+                        .font(.expSubheadline)
+                        .foregroundStyle(.white.opacity(TextOpacity.primary))
+                    Spacer(minLength: 8)
                     GlassTextField("API", text: Binding(
                         get: { model.board.prefix }, set: { model.board.onPrefixChange($0) }
-                    ), verticalPadding: 9)
+                    ), bordered: false, foreground: .white.opacity(TextOpacity.secondary))
                     .font(.expMono(.subheadline))
+                    .multilineTextAlignment(.trailing)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.characters)
                 }
-                .frame(width: 84)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
             }
+            .glassSection()
             if let error = model.board.errorText {
                 Text(error)
                     .font(.exp(size: CGFloat(FeedbackStates.Errors.inlineSize)))
@@ -516,6 +534,7 @@ struct TeamSetupDevicesStep: View {
             if setupBlock {
                 TeamSetupCard(title: TeamSetup.Copy.Devices.title, id: "onboarding-devices-step") {
                     DeviceSetup(accountId: model.accountId) { _ in }
+                        .liveCloudDevices(accountId: model.accountId)
                 }
             } else {
                 TeamSetupCard(title: TeamSetup.Copy.fill(TeamSetup.Copy.Devices.shareTitle, team: model.result.team), id: "onboarding-devices-step") {
@@ -541,19 +560,15 @@ struct TeamSetupDevicesStep: View {
         TeamSetupRow(
             icon: DeviceIconDisplay.iconName(for: device),
             title: device.deviceLabel,
-            subtitle: subtitle(device)
+            subtitle: subtitle(device),
+            titleLine: row.badge.map { AnyView(SetupDeviceNameLine(deviceId: row.deviceId, name: device.deviceLabel, badge: $0)) }
         ) {
-            HStack(spacing: 8) {
-                if let badge = row.badge {
-                    SandboxBadgeTag((badge, badge == .sandboxed ? .neutral : .warning))
-                }
-                GlassToggleRow(nil, isOn: Binding(
-                    get: { row.checked },
-                    set: { model.setDevice(row.deviceId, shared: $0) }
-                ))
-                .accessibilityLabel(device.deviceLabel)
-                .accessibilityIdentifier("team-setup-device-\(row.deviceId)")
-            }
+            GlassToggleRow(nil, isOn: Binding(
+                get: { row.checked },
+                set: { model.setDevice(row.deviceId, shared: $0) }
+            ))
+            .accessibilityLabel(device.deviceLabel)
+            .accessibilityIdentifier("team-setup-device-\(row.deviceId)")
         }
     }
 
@@ -590,6 +605,101 @@ struct TeamSetupDevicesStep: View {
                 .strokeBorder(DesignTokens.Semantic.blue.opacity(0.7), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// #EXP-2349 (team-setup.json DEVICES): a device row's name line. The
+/// sandbox badge = THE catalog Badge (`outline`, its hairline and colours the
+/// catalogue's, none of its own), the shield when sandboxed, the `ui-warning`
+/// concept else (web `setupBadgeNode`, Android `SetupBadge`, desktop
+/// `team_setup.rs`). It never truncates. Compact width (phones): the badge
+/// always sits on its own line under the name, so every row shares one
+/// layout and no name truncates for it. Regular width: inline after the
+/// name, which truncates first.
+private struct SetupDeviceNameLine: View {
+    let deviceId: String
+    let name: String
+    let badge: DeviceSandbox.Badge
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var handle = CiSurfaceHandle()
+    /// The Badge's own width (it hugs its text in its horizontal Stack).
+    @State private var badgeWidth: CGFloat = 0
+
+    private var badgeId: String { "team-setup-badge-\(deviceId)-badge" }
+
+    var body: some View {
+        NameBadgeLayout(badgeWidth: badgeWidth, stacked: sizeClass != .regular) {
+            Text(name)
+                .font(.expSubheadline)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            CiSurface(surfaceId: "team-setup-badge-\(deviceId)", tree: tree, handle: handle) { _, _, _ in }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
+                    if let width = handle.frame(of: badgeId)?.width, width > 0 { badgeWidth = ceil(width) }
+                }
+                .accessibilityIdentifier("device-sandbox-badge-\(badge.rawValue)")
+        }
+    }
+
+    private var tree: CardJSON {
+        .object([
+            "id": .string("team-setup-badge-\(deviceId)"),
+            "component": .string("Stack"),
+            "props": .object(["direction": .string("horizontal"), "gap": .string("none")]),
+            "children": .array([.object([
+                "id": .string(badgeId),
+                "component": .string("Badge"),
+                "props": .object([
+                    "text": .string(badge.text),
+                    "variant": .string("outline"),
+                    "icon": .string(badge == .sandboxed ? DeviceSandbox.shieldIcon : "ui-warning"),
+                ]),
+                "style": .object(["flexShrink": .number(0)]),
+            ])]),
+        ])
+    }
+}
+
+/// The name, then the badge at its own width on the same line (the name
+/// truncating first); `stacked`: the badge on its own line under the name.
+private struct NameBadgeLayout: Layout {
+    let badgeWidth: CGFloat
+    let stacked: Bool
+    var gap: CGFloat = 8
+    var lineGap: CGFloat = 4
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (name: CGSize, badge: CGSize) {
+        // Before the surface's first layout: a stand-in width.
+        let badgeWidth = badgeWidth > 0 ? badgeWidth : 112
+        let ideal = subviews[0].sizeThatFits(.unspecified)
+        let room = width - badgeWidth - gap
+        let nameWidth = max(0, min(ideal.width, stacked ? width : room))
+        let name = subviews[0].sizeThatFits(ProposedViewSize(width: nameWidth, height: nil))
+        let badge = subviews[1].sizeThatFits(ProposedViewSize(width: badgeWidth, height: nil))
+        return (CGSize(width: nameWidth, height: name.height), CGSize(width: badgeWidth, height: badge.height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let a = arrange(width, subviews)
+        if stacked { return CGSize(width: min(width, max(a.name.width, a.badge.width)), height: a.name.height + lineGap + a.badge.height) }
+        return CGSize(width: min(width, a.name.width + gap + a.badge.width), height: max(a.name.height, a.badge.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let a = arrange(bounds.width, subviews)
+        if stacked {
+            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(a.name))
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + a.name.height + lineGap), proposal: ProposedViewSize(a.badge))
+        } else {
+            let height = max(a.name.height, a.badge.height)
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(a.name))
+            subviews[1].place(
+                at: CGPoint(x: bounds.minX + a.name.width + gap, y: bounds.minY + (height - a.badge.height) / 2),
+                proposal: ProposedViewSize(a.badge)
+            )
+        }
     }
 }
 

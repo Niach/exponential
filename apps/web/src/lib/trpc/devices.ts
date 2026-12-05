@@ -1781,7 +1781,8 @@ export const devicesRouter = router({
         // EXP-1533 `agent_login`: mint a one-year `claude setup-token` login
         // instead of a browser login (claude only). EXP-1626: current
         // clients send it only WITH a `profileId` (Persist login on an
-        // existing login); an older client's long-lived Add still queues.
+        // existing login). #EXP-2464: a long-lived Add (no profileId) still
+        // queues, and the machine refuses it (`LONG_LIVED_NEEDS_PROFILE`).
         // (An older client's `name` is stripped by the parse.)
         longLived: z.boolean().optional(),
         // EXP-1626 `agent_login_cancel`: the `agent_login` row to stop.

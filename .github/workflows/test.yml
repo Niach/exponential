@@ -108,11 +108,14 @@ jobs:
           rfiles="$(grep -vE '^packages/.*\.md$|^packages/exponential-ui/skills/' <<<"$files" || true)"
           # #EXP-1905: + packages/emcp, whose fixtures the emcp crate compiles in and replays.
           # #VAPP-328: + every v7 sample and format 6 template (erechner-sample tests/gallery_v7.rs: the native package check).
-          desktop='^(apps/desktop/|samples/apps/(photobook|erechner/|v7/|[a-z-]+\.app\.json$)|packages/(domain-contract|ecode|ecore|eengine|emcp|etalk|exponential-ui|icons|design-tokens|emoji|electric-protocol)/|packages/ui/exponential-ui/|\.github/actions/cargo-fetch/|\.github/workflows/test\.yml$)'
+          desktop='^(apps/desktop/|samples/apps/(photobook|erechner/|v7/|[a-z-]+\.app\.json$)|packages/(domain-contract|ecode|ecore|eengine|emcp|etalk|exponential-ui|icons|design-tokens|emoji|electric-protocol|uicore)/|packages/ui/exponential-ui/|\.github/actions/cargo-fetch/|\.github/workflows/test\.yml$)'
           echo "desktop=$(grep -qE "$desktop" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # The catalog, the six renderers, the facade, what they bundle (tokens, icons), the desktop lockfile (gpui revs).
           # #EXP-1870: + the vendored gpui crates eui-gpui links on Linux (#2875's text system).
-          eui='^(packages/exponential-ui[a-z-]*/|apps/desktop/crates/(eui-[a-z-]+|exponential-ui-ffi)/|apps/desktop/vendor/(gpui-pre-wgpu|gpui-pre-linux|gpui-component)/|apps/desktop/Cargo\.(lock|toml)$|packages/(design-tokens|icons)/|\.github/workflows/(test|exponential-ui|pick-runner)\.yml$)'
+          # #EXP-2463: + what eui-gpui's tests read from outside eUI (the fonts in
+          # apps/desktop/assets, choice_tiles' plan-card.json), so its full
+          # `cargo test` (the eui job) runs whenever one of its inputs changes.
+          eui='^(packages/exponential-ui[a-z-]*/|apps/desktop/crates/(eui-[a-z-]+|exponential-ui-ffi)/|apps/desktop/assets/fonts/|packages/domain-contract/fixtures/plan-card\.json$|apps/desktop/vendor/(gpui-pre-wgpu|gpui-pre-linux|gpui-component)/|apps/desktop/Cargo\.(lock|toml)$|packages/(design-tokens|icons)/|\.github/workflows/(test|exponential-ui|pick-runner)\.yml$)'
           echo "eui=$(grep -qE "$eui" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # What the SwiftUI renderer compiles or replays: its package, the core and
           # facade it links (eui-core, exponential-ui-ffi) and the generated
@@ -194,7 +197,7 @@ jobs:
           echo "engine_ts=$(grep -qE "$engine_ts" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #EDE-65: the shared contract's fixtures and TS references (every
           # client replays them; their own suite ran only on release tags).
-          contract_ts='^(packages/(domain-contract|etalk|steer-ticket)/|apps/desktop/crates/(domain/src/rows|sync/src/shapes)\.generated\.rs$|apps/steer-relay/|package\.json$|bun\.lock$|\.github/workflows/test\.yml$)'
+          contract_ts='^(packages/(domain-contract|etalk|steer-ticket)/|apps/desktop/crates/(domain/src/rows|sync/src/shapes)\.generated\.rs$|apps/android/app/src/main/java/com/exponential/app/data/db/Entities\.generated\.kt$|apps/ios/ExpCore/Sources/DB/Entities\.generated\.swift$|apps/steer-relay/|package\.json$|bun\.lock$|\.github/workflows/test\.yml$)'
           echo "contract_ts=$(grep -qE "$contract_ts" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
 
   web:
@@ -404,11 +407,14 @@ jobs:
       # fixtures through its exports (+ exports.json in step); the group's
       # domain replays run twice: as the desktop reads the fixtures, and
       # against the phones' slim copies (build.rs RUNTIME_KEYS).
-      - name: Domain core facade + slim fixture replays
+      # #EXP-2448: the whole domain crate (every fixture replay the desktop
+      # draws from; ~850 tests, under a second), not only the CI page group,
+      # so a fixture edit its Rust replay missed reds the PR.
+      - name: Domain core, its facade + slim fixture replays
         working-directory: apps/desktop
         run: |
           cargo test --locked -p domain-ffi
-          cargo test --locked -p domain --lib -- ci_page ci_run code_view diff merge_train repo_ci
+          cargo test --locked -p domain --lib --tests
           DOMAIN_SLIM_FIXTURES=1 cargo test --locked -p domain --lib -- ci_page ci_run code_view diff merge_train repo_ci
       # #VAPP-312: eengine-core is no_std (wasm, UniFFI, a zkVM guest): it
       # must build for a bare-metal target with no std at all.
@@ -1131,7 +1137,11 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           SWIFT_REQUIRED: ${{ needs.changes.outputs.swift == 'true' && needs.changes.outputs.eui == 'true' && needs.changes.outputs.train != 'true' }}
         run: |
-          [ "$PICK" = success ] || { echo "::error::nothing ran (a fork PR, or the runner pick failed)"; exit 1; }
+          case "$PICK" in
+            success) ;;
+            skipped) echo "::error::nothing ran: a pull request from a fork runs no workflow here"; exit 1 ;;
+            *) echo "::error::the runner pick ended $PICK, so nothing ran"; exit 1 ;;
+          esac
           # eui-swift counts only when the PR touches what Swift compiles; then
           # it must have RUN and passed (a skip is a failure there). Never on
           # a merge-train run (see eui-swift: the PR run already required it).
@@ -1139,6 +1149,15 @@ jobs:
             r=$(jq -r '."eui-swift".result' <<<"$NEEDS")
             [ "$r" = success ] || { echo "::error::eui-swift is required for this PR (Swift, eui-core, the FFI or the generated catalog changed) and ended $r"; exit 1; }
           fi
-          for r in $(jq -r 'to_entries[] | select(.key != "eui-swift") | .value.result' <<<"$NEEDS"); do
-            case "$r" in success|skipped) ;; *) echo "::error::a job ended $r"; exit 1 ;; esac
-          done
+          # #EXP-2439: the error names the job (the run page shows this line
+          # as its alert: "a job ended failure" said nothing).
+          while read -r job r; do
+            case "$r" in
+              success|skipped) ;;
+              # #EXP-2377: a cancelled job is a superseded run, or one that
+              # waited on a runner label nobody serves any more (re-run it).
+              cancelled) echo "::error::$job was cancelled (a newer run, or it waited for a runner label no runner serves: re-run)"; exit 1 ;;
+              failure) echo "::error::$job failed (open it in the job list for its log)"; exit 1 ;;
+              *) echo "::error::$job ended $r"; exit 1 ;;
+            esac
+          done < <(jq -r 'to_entries[] | select(.key != "eui-swift") | "\(.key) \(.value.result)"' <<<"$NEEDS")

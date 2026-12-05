@@ -24,12 +24,21 @@
 //! the full reduce, every subtree rebuild with the full build; a mismatch
 //! panics (the test suites run with it).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::Surface;
 use crate::layout_tree::LNode;
 use crate::reducer::{reduce_subtree, ReduceOptions};
 use crate::types::{FlatComponent, UiNode};
+
+/// #EXP-2457: what a data write rebuilds: whole subtrees, and (List id,
+/// row id) pairs: one row of a List, the List keeping its other rows
+/// (`None`: the List's own shape moved, no row of its own).
+#[derive(Debug, Default)]
+struct DataUnits {
+    whole: Vec<String>,
+    rows: Vec<(String, Option<String>)>,
+}
 
 /// One step from a node to a child: a `children` index or a slot name.
 #[derive(Debug, Clone)]
@@ -91,8 +100,10 @@ pub(super) fn checking() -> bool {
 impl Surface {
     /// The path to `id` in the reduced tree when its subtree may be reduced
     /// and built on its own: every ancestor a plain Box (its own or a macro
-    /// part) of a non-basic component, no macro handing props down.
-    fn unit_path<'r>(&self, root: &'r UiNode, id: &str) -> Option<(Vec<Step>, &'r UiNode)> {
+    /// part) of a non-basic component, no macro handing props down
+    /// (`reduce`; #EXP-2457: a BUILD alone, for a data write, takes the
+    /// handed props from the reduced tree, where they already are).
+    fn unit_path<'r>(&self, root: &'r UiNode, id: &str, reduce: bool) -> Option<(Vec<Step>, &'r UiNode)> {
         let mut path = Vec::new();
         if !path_to(root, id, &mut path) {
             return None;
@@ -103,7 +114,7 @@ impl Surface {
                 return None;
             }
             if let Some(r) = &node.recipe {
-                if self.view.macros.get(&r.macro_).is_none_or(|m| !m.pass.is_empty()) {
+                if self.view.macros.get(&r.macro_).is_none_or(|m| reduce && !m.pass.is_empty()) {
                     return None;
                 }
             }
@@ -119,7 +130,8 @@ impl Surface {
     }
 
     /// A data write at `path` landed: rebuild the subtrees whose build read
-    /// it (the binding dependents), else everything.
+    /// it (the binding dependents), else everything. #EXP-2457: a reader
+    /// inside a List's row rebuilds that row alone (the List keeps the rest).
     pub(super) fn data_written(&mut self, path: &str) {
         self.data_version += 1;
         if self.needs_build || self.reduce_pending || !self.deps_ready || !self.build_issues.is_empty() {
@@ -128,8 +140,13 @@ impl Surface {
         }
         match self.data_units(path) {
             Some(units) => {
-                if !units.is_empty() {
-                    self.subtree_pending.extend(units);
+                for id in units.whole {
+                    self.subtree_pending.insert(id.clone());
+                    self.written_whole.insert(id);
+                    self.in_place_pending = true;
+                }
+                for (list, row) in units.rows {
+                    self.row_writes.entry(list).or_default().extend(row);
                     self.in_place_pending = true;
                 }
             }
@@ -140,21 +157,30 @@ impl Surface {
     /// The nearest rebuildable subtree (`unit_path`) of every node that read
     /// `path` or a pointer under or above it; `None` = rebuild everything (a
     /// read outside any node, the whole model, no unit up to the root).
-    fn data_units(&self, path: &str) -> Option<Vec<String>> {
+    /// #EXP-2457: when that subtree is a List and the reader sits in one of
+    /// its rows, the row ([`DataUnits::rows`]).
+    fn data_units(&self, path: &str) -> Option<DataUnits> {
         let path = path.trim_end_matches('/');
         if path.is_empty() {
             return None;
         }
         let root = self.root.as_ref()?;
         let overlaps = |read: &str| {
+            if let Some(shape) = crate::layout_tree::shape_overlaps(read, path) {
+                return shape;
+            }
             let read = read.trim_end_matches('/');
             read.is_empty() || read == path || read.strip_prefix(path).is_some_and(|r| r.starts_with('/')) || path.strip_prefix(read).is_some_and(|r| r.starts_with('/'))
         };
-        let mut units: Vec<String> = Vec::new();
+        let mut units = DataUnits::default();
         for (owner, reads) in &self.data_deps {
-            if !reads.iter().any(|r| overlaps(r)) {
+            let mut hits = reads.iter().filter(|r| overlaps(r)).peekable();
+            if hits.peek().is_none() {
                 continue;
             }
+            // A List that read only its items' shape (their count, keys):
+            // it rebuilds, keeping every row no reader of its own wrote.
+            let shape_only = hits.all(|r| r.starts_with('\u{1}'));
             if owner.is_empty() {
                 return None;
             }
@@ -163,19 +189,54 @@ impl Surface {
             if !self.live[slot as usize] || self.nodes[slot as usize].id != *owner {
                 continue;
             }
-            let mut s = slot;
+            let (mut s, mut below) = (slot, None::<u32>);
             loop {
                 let n = &self.nodes[s as usize];
-                if n.source.is_none() && self.unit_path(root, &n.id).is_some() {
-                    units.push(n.id.clone());
+                if n.source.is_none() && self.unit_path(root, &n.id, false).is_some() {
+                    let list = n.component == "List" && n.part.is_none();
+                    match below.map(|b| &self.nodes[b as usize]) {
+                        Some(row) if list && row.part.is_none() => units.rows.push((n.id.clone(), Some(row.id.clone()))),
+                        None if list && shape_only => units.rows.push((n.id.clone(), None)),
+                        _ => units.whole.push(n.id.clone()),
+                    }
                     break;
                 }
+                below = Some(s);
                 s = n.parent?;
             }
         }
-        units.sort_unstable();
-        units.dedup();
+        units.whole.sort_unstable();
+        units.whole.dedup();
         Some(units)
+    }
+
+    /// #EXP-2457: the Lists rebuilt for row writes alone (no other pending
+    /// rebuild covers them), each keeping every row but the written ones.
+    fn take_row_writes(&mut self) -> HashMap<String, HashSet<String>> {
+        let writes = std::mem::take(&mut self.row_writes);
+        let whole = std::mem::take(&mut self.written_whole);
+        let mut keep = HashMap::new();
+        for (list, rows) in writes {
+            let alone = !whole.contains(&list) && (!self.subtree_pending.contains(&list) || self.rewindow.contains(&list));
+            if alone && !self.pending_above(&list) {
+                keep.insert(list.clone(), rows);
+            }
+            self.subtree_pending.insert(list);
+        }
+        keep
+    }
+
+    /// Is an ancestor of `id` pending a rebuild (it builds `id` too)?
+    fn pending_above(&self, id: &str) -> bool {
+        let Some(&slot) = self.slot_of.get(id) else { return true };
+        let mut p = self.nodes[slot as usize].parent;
+        while let Some(s) = p {
+            if self.subtree_pending.contains(&self.nodes[s as usize].id) {
+                return true;
+            }
+            p = self.nodes[s as usize].parent;
+        }
+        false
     }
 
     pub(super) fn reduce_options(&self) -> ReduceOptions {
@@ -206,6 +267,7 @@ impl Surface {
         }
         self.root = Some(root);
         self.subtree_pending.extend(order.iter().cloned());
+        self.written_whole.extend(order.iter().cloned());
         self.in_place_pending = true;
         true
     }
@@ -217,7 +279,7 @@ impl Surface {
         if !same_shape(old, new) {
             return false;
         }
-        let Some((path, node)) = self.unit_path(root, id) else { return false };
+        let Some((path, node)) = self.unit_path(root, id, true) else { return false };
         let old_count = count(node);
         let (components, index) = (&self.components, &self.component_index);
         let lookup = |id: &str| index.get(id).map(|&k| &components[k]);
@@ -264,10 +326,13 @@ impl Surface {
             return;
         }
         self.reuse_rows = !self.in_place_pending && !self.subtree_pending.is_empty() && self.subtree_pending.iter().all(|id| self.rewindow.contains(id));
+        self.row_keep = self.take_row_writes();
         self.rewindow.clear();
         for id in std::mem::take(&mut self.subtree_pending) {
             if !self.rebuild_subtree(&id) {
                 self.in_place_pending = false;
+                // A full build keeps no written List's rows.
+                self.row_keep.clear();
                 self.rebuild();
                 self.reuse_rows = false;
                 self.kept_rows.clear();
@@ -275,6 +340,7 @@ impl Surface {
             }
         }
         self.reuse_rows = false;
+        self.row_keep.clear();
         self.kept_rows.clear();
         if std::mem::take(&mut self.in_place_pending) && checking() {
             self.check_against_full_build();

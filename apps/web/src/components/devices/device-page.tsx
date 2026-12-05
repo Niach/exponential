@@ -1,4 +1,6 @@
+import { useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
+import { AddAccountDialog } from "@/components/add-account-dialog"
 import { conceptIcon, getDeviceIcon, HeaderAction, HeaderBack, Separator, SkeletonRows } from "@exp/ui"
 import { SIDEBAR_TREE_COPY } from "@exp/domain-contract/sidebar-tree"
 import { DEVICES_LIST_COPY } from "@exp/domain-contract/devices-list"
@@ -15,6 +17,13 @@ import { TeamOwnerSpaces } from "@/components/devices/member-spaces"
 import { DeviceSandboxBadge, DeviceSandboxSection, deviceSandboxOn } from "@/components/devices/device-sandbox"
 import { useTeamMemberships } from "@/hooks/use-team-data"
 import { useDevicePage } from "@/components/devices/use-device-page"
+import {
+  CloudDeviceBadges,
+  CloudDeviceMenu,
+  CloudDeviceUsage,
+  CloudLimitAlert,
+  useCloudDeviceSource,
+} from "@/components/devices/cloud-device"
 
 // #EXP-2027 (sidebar-tree.json DEVICES): a device row opens its DETAIL page
 // (the header, the logins with their limits, the sessions running on it
@@ -33,13 +42,20 @@ function DeviceHeading({
   latestVersions,
   leading,
   trailing,
+  badges,
+  cloud = false,
 }: {
   device: SteerDevice
+  /** A cloud device (its cloud_devices row names this devices row). */
+  cloud?: boolean
   latestVersions: { desktop: string | null; cli: string | null } | null
   leading?: React.ReactNode
   trailing?: React.ReactNode
+  /** #EXP-2369: a cloud device's tier + state badges (they replace the
+   *  online line: a cloud device is Suspended, never Offline). */
+  badges?: React.ReactNode
 }) {
-  const DeviceIcon = getDeviceIcon({ icon: device.icon, kind: device.kind })
+  const DeviceIcon = getDeviceIcon({ icon: device.icon, kind: cloud ? `cloud` : device.kind })
   const latest = (device.kind === `server` ? latestVersions?.cli : latestVersions?.desktop) ?? null
   const outdated = deviceIsMine(device) && deviceUpdateAvailable(device.version, latest)
   return (
@@ -49,6 +65,7 @@ function DeviceHeading({
       leading={leading}
       meta={
         <>
+          {badges}
           {device.version && (
             <span
               className={`shrink-0 text-xs ${outdated ? `text-yellow-400` : `text-muted-foreground`}`}
@@ -57,9 +74,11 @@ function DeviceHeading({
               v{device.version}
             </span>
           )}
-          <div className="shrink-0">
-            <DeviceStatusLine online={deviceIsOnline(device)} lastSeenAt={device.lastSeenAt} />
-          </div>
+          {!badges && (
+            <div className="shrink-0">
+              <DeviceStatusLine online={deviceIsOnline(device)} lastSeenAt={device.lastSeenAt} />
+            </div>
+          )}
           {/* #EXP-2231: THE sandbox badge of a shared device. */}
           <DeviceSandboxBadge device={device} />
         </>
@@ -76,16 +95,27 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
   const { memberships } = useTeamMemberships(userId)
   const owned = new Set(memberships.filter((row) => row.role === `owner`).map((row) => row.teamId))
   const now = useNow(30_000)
+  const cloudSource = useCloudDeviceSource()
+  // #EXP-2369: the limit Alert's `Use own account` = the add-account flow.
+  const [addingAccount, setAddingAccount] = useState(false)
   const device = page.device
   usePageTitle(device ? pageTitle(deviceName(device)) : undefined)
   if (!device) return <DeviceMissing ready={page.ready} />
+  // #EXP-2369: a cloud device's view through THE seam: THE source of truth
+  // is the cloud_devices row naming this devices row (`device_row_id`).
+  const cloud = device.rowId ? cloudSource.view(device.rowId) : null
+  const openSettings = () => void navigate({ to: `/devices/$deviceId/settings`, params: { deviceId } })
   return (
     <div className={PAGE_FRAME} data-testid="device-page">
       <DeviceHeading
         device={device}
         latestVersions={page.latestVersions}
+        cloud={cloud !== null}
+        badges={cloud ? <CloudDeviceBadges view={cloud} /> : undefined}
         trailing={
-          page.mine && device.registered ? (
+          cloud && page.mine ? (
+            <CloudDeviceMenu view={cloud} onSettings={openSettings} />
+          ) : page.mine && device.registered ? (
             <HeaderAction
               aria-label={SIDEBAR_TREE_COPY.deviceSettings}
               title={SIDEBAR_TREE_COPY.deviceSettings}
@@ -97,6 +127,8 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
           ) : undefined
         }
       />
+      {cloud && <CloudLimitAlert view={cloud} onOwnAccount={page.mine ? () => setAddingAccount(true) : undefined} />}
+      {cloud && <CloudDeviceUsage view={cloud} />}
       {/* A teammate's shared server shows its logins read-only, as the old
           Team devices card did. */}
       <DeviceAccountsSection device={device} now={now} latestVersions={page.latestVersions} />
@@ -108,6 +140,7 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
         <DeviceSandboxSection deviceId={device.deviceId} rowId={device.rowId} device={device} owner={false} teamOwner />
       )}
       <DeviceRunningSection deviceId={device.deviceId} teams={page.teams} />
+      {cloud && <AddAccountDialog open={addingAccount} onOpenChange={setAddingAccount} device={device} />}
     </div>
   )
 }

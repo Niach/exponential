@@ -976,6 +976,9 @@ pub(crate) struct SteerSessionView {
     tree_asks: Option<Vec<(domain::session_tree::SessionChatRow, Option<String>)>>,
     /// N-12: THE Dock's state (the fan, the open sheet, the band height).
     dock: Entity<crate::dock::DockState>,
+    /// #EXP-2443: the waits sheet's state (optimistic stops, search,
+    /// sections) and its painted genUI documents.
+    waits: crate::session_waits::WaitsState,
     /// EXP-1211: this session's open quick replies (its newest synced
     /// `replies` card), drawn above THE composer box.
     replies: Option<domain::session_tree::ComposerReplies>,

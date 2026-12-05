@@ -4,7 +4,8 @@ import XCTest
 
 // #EXP-1561 / #EXP-1562: waiting cards, locked ×4 against
 // `packages/domain-contract/fixtures/waiting-cards.json` (`stateCases`,
-// `chipCases`, `targetCases`, `deepLinkCases`; `dismissCases` are the server's). Whole-value compares.
+// `chipCases`, `targetCases`, `deepLinkCases`, `dismissedLineCases`; `dismissCases`
+// and `withdrawCases` are the server's). Whole-value compares.
 final class WaitingCardsTests: XCTestCase {
     private func fixture() throws -> [String: Any] {
         let url = URL(fileURLWithPath: #filePath)
@@ -218,6 +219,31 @@ final class WaitingCardsTests: XCTestCase {
         XCTAssertEqual(stuck.step(off, nowMs: 2), .scroll)
         XCTAssertEqual(stuck.step(off, nowMs: 3), .scroll)
         XCTAssertEqual(stuck.step(off, nowMs: 4), .ring)
+    }
+
+    func testWithdrawConstantsMatchTheFixture() throws {
+        let withdraw = try XCTUnwrap(try fixture()["withdraw"] as? [String: Any])
+        XCTAssertEqual(withdraw["copy"] as? [String: String], ["withdrawn": WaitingCards.Withdraw.withdrawn])
+        XCTAssertEqual(withdraw["reasonMax"] as? Int, WaitingCards.Withdraw.reasonMax)
+        XCTAssertEqual(withdraw["specimenReason"] as? String, WaitingCards.Withdraw.specimenReason)
+    }
+
+    /// #FEED-344: `dismissedLineCases` through the card parser, whole value.
+    func testDismissedLineCases() throws {
+        let cases = try XCTUnwrap(try fixture()["dismissedLineCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            let name = testCase["name"] as? String ?? "?"
+            let card = TreeMessageCard(object: try XCTUnwrap(testCase["card"] as? [String: Any]))
+            let expected = try XCTUnwrap(testCase["expected"] as? [String: Any])
+            XCTAssertEqual(
+                WaitingCards.dismissedLine(card),
+                WaitingCards.DismissedLine(
+                    label: try XCTUnwrap(expected["label"] as? String), reason: expected["reason"] as? String
+                ),
+                name
+            )
+        }
     }
 
     func testWaitingCountLabel() {

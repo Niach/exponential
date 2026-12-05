@@ -505,8 +505,7 @@ pub fn ide_send(link: &str) -> bool {
 }
 
 /// #EDE-227: one request to the login's holder (eDE's component, or a
-/// standalone app) over the session bus; `None` = no holder serves one (an
-/// older app: the link socket is its way in).
+/// standalone app) over the session bus; `None` = no holder serves one.
 pub fn holder_call(request: &api::bus::Request) -> Option<api::bus::Reply> {
     match api::bus::call(&api::bus::socket_path(&api::default_data_dir()), request) {
         Ok(reply) => Some(reply),
@@ -518,16 +517,22 @@ pub fn holder_call(request: &api::bus::Request) -> Option<api::bus::Reply> {
 }
 
 /// #EDE-226/#EDE-227: what the shell asks of the login's account and
-/// install, over the bus, else on the link socket (false: nobody took it).
+/// install, over the bus (false: nobody took it). #EXP-2464: every holder
+/// since desktop 0.14.186 serves the bus, so the link-socket fallback for
+/// an app without one is gone.
 pub fn holder_command(command: api::holder::Command) -> bool {
     use api::bus::{Reply, Request};
-    match holder_call(&Request::Holder { command: command.clone() }) {
+    match holder_call(&Request::Holder { command }) {
         Some(Reply::Done) => true,
         Some(Reply::Refused { message }) => {
             tracing::warn!(message, "the holder refused a command");
             false
         }
-        Some(_) | None => ide_send(&command.to_datagram()),
+        Some(other) => {
+            tracing::warn!("the holder answered a command with {other:?}");
+            false
+        }
+        None => false,
     }
 }
 

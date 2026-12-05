@@ -12,6 +12,7 @@
     "optI64": {"ty": "Option<i64>", "serde": "default, deserialize_with = \"tolerant_opt_i64\""},
     "optF64": {"ty": "Option<f64>", "serde": "default, deserialize_with = \"tolerant_opt_f64\""},
     "optJson": {"ty": "Option<serde_json::Value>", "serde": "default, deserialize_with = \"tolerant_opt_json\""},
+    "optRawJson": {"ty": "Option<RawJson>", "serde": "default, deserialize_with = \"tolerant_opt_raw_json\""},
     "idList": {"ty": "Vec<String>", "serde": "default, deserialize_with = \"tolerant_id_list\""},
     "optIdList": {"ty": "Option<Vec<String>>", "serde": "default, deserialize_with = \"tolerant_opt_id_list\""}
   },
@@ -245,8 +246,8 @@
     },
     "ci_jobs": {
       "struct": "CiJobRow",
-      "doc": "#EXP-1617 `ci_jobs` shape row: one planned check of a run. `status` / `conclusion` = the pr-checks wire strings, RAW; `steps` = jsonb `[{name, status, conclusion, startedAt, completedAt}]`. The log is never synced (tRPC `ci.log`).",
-      "columns": {"run_id": "string", "check": "string", "status": "string"}
+      "doc": "#EXP-1617 `ci_jobs` shape row: one planned check of a run. `status` / `conclusion` = the pr-checks wire strings, RAW; `steps` = jsonb `[{name, status, conclusion, startedAt, completedAt}]`. The log is never synced (tRPC `ci.log`). #EXP-2445: `steps`, `needs` and `matrix` stay compact JSON text (`RawJson`, parsed where shown: `ci_run::ci_steps_of`); as `Value` trees 41,890 jobs held 335 MB. `runs_on` (a few labels, read per row by the CI page) stays a `Value`.",
+      "columns": {"run_id": "string", "check": "string", "status": "string", "needs": "optRawJson", "matrix": "optRawJson", "steps": "optRawJson"}
     },
     "merge_trains": {
       "struct": "MergeTrainRow",

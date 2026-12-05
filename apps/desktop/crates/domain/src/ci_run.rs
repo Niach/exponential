@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 use serde_json::Value;
 
 use crate::pr_checks::{check_duration_of, check_glyph, format_check_duration, is_failing, CheckGlyph, CheckTone};
-use crate::rows::{CiJobRow, CiRunRow, DeviceRow};
+use crate::rows::{CiJobRow, CiRunRow, DeviceRow, RawJson};
 
 runtime_fixture! { const CI_RUN_JSON = "ci-run.json"; }
 runtime_fixture! { const RUNNER_SETTINGS_JSON = "runner-settings.json"; }
@@ -52,6 +52,11 @@ pub fn runner_test_id(key: &str) -> &'static str {
 /// `liveTailMs`: how often a running job's log is read again.
 pub fn live_tail_ms() -> u64 {
     CI_RUN["liveTailMs"].as_u64().unwrap_or(2000)
+}
+
+/// #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
+pub fn job_filter_above() -> usize {
+    CI_RUN["jobFilterAbove"].as_u64().unwrap_or(8) as usize
 }
 
 /// `logMaxLines.wide` (the desktop is wide).
@@ -345,10 +350,32 @@ pub struct CiStep {
     pub completed_at: Option<i64>,
 }
 
-/// A job's `steps` jsonb (tolerant: a malformed entry is skipped).
-pub fn ci_steps_of(steps: Option<&Value>) -> Vec<CiStep> {
+/// A job's `steps` jsonb (tolerant: a malformed entry is skipped): the
+/// synced row's text ([`RawJson`], #EXP-2445) or a structured value.
+pub fn ci_steps_of<S: CiStepsSource + ?Sized>(steps: Option<&S>) -> Vec<CiStep> {
+    steps.map(CiStepsSource::ci_steps).unwrap_or_default()
+}
+
+/// What [`ci_steps_of`] reads `steps` from.
+pub trait CiStepsSource {
+    fn ci_steps(&self) -> Vec<CiStep>;
+}
+
+impl CiStepsSource for RawJson {
+    fn ci_steps(&self) -> Vec<CiStep> {
+        steps_of_value(&self.value())
+    }
+}
+
+impl CiStepsSource for Value {
+    fn ci_steps(&self) -> Vec<CiStep> {
+        steps_of_value(self)
+    }
+}
+
+fn steps_of_value(steps: &Value) -> Vec<CiStep> {
     steps
-        .and_then(Value::as_array)
+        .as_array()
         .map(|steps| {
             steps
                 .iter()
@@ -827,7 +854,7 @@ pub fn fixture_jobs(jobs: &Value) -> Vec<CiJobRow> {
                         conclusion: text("conclusion"),
                         reason: text("reason"),
                         runner_device_id: text("runnerLabel"),
-                        steps: job.get("steps").cloned(),
+                        steps: job.get("steps").map(RawJson::from_value),
                         log_key: None,
                         log_bytes: None,
                         queued_at: None,
@@ -972,6 +999,32 @@ mod tests {
                 .collect();
             assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
         }
+    }
+
+    /// #EXP-2445: a synced row keeps `steps` (and `needs`, `matrix`) as the
+    /// store's JSON text and reads the same steps out of it;
+    /// unknown step fields ride along, a non-container string stays a string.
+    #[test]
+    fn a_synced_job_reads_its_steps_from_the_stored_text() {
+        for case in fixture()["steps"].as_array().unwrap() {
+            let mut steps = case["steps"].clone();
+            if let Some(first) = steps.as_array_mut().and_then(|steps| steps.first_mut()) {
+                first["someFutureField"] = json!({"nested": [1, 2]});
+            }
+            let stored = json!({
+                "id": "j1", "run_id": "r1", "check": "test", "status": "queued",
+                "steps": serde_json::to_string(&steps).unwrap(),
+                "runs_on": "[\"linux\", \"x64\"]", "needs": "[]", "matrix": "not json",
+            });
+            let row: CiJobRow = serde_json::from_value(stored).unwrap();
+            assert_eq!(ci_steps_of(row.steps.as_ref()), ci_steps_of(Some(&case["steps"])), "{}", case["name"]);
+            assert_eq!(row.runs_on, Some(json!(["linux", "x64"])));
+            assert_eq!(row.needs.as_ref().map(RawJson::value), Some(json!([])));
+            assert_eq!(row.matrix.as_ref().map(RawJson::value), Some(json!("not json")));
+        }
+        let wire: CiJobRow = serde_json::from_value(json!({"id": "j2", "steps": [{"name": "a", "status": "completed"}], "needs": null})).unwrap();
+        assert_eq!(ci_steps_of(wire.steps.as_ref()).len(), 1);
+        assert_eq!(wire.needs, None);
     }
 
     #[test]

@@ -246,6 +246,8 @@ copies in Niach/spezl; the Apple ones can be the same values (same team).
 | `RELEASE_BOT_TOKEN` | secret | `bump-versions.yml` | token for the bump PR so `gate` runs on it (GITHUB_TOKEN PRs trigger no workflows) | person (optional) |
 | `RUNNER_STATUS_TOKEN` | secret | `pick-runner.yml` | lists the self-hosted runners (Administration: read) | person (optional) |
 | `GLITCHTIP_AUTH_TOKEN`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | secret | `build-ede.yml` (releases) | #LOGS-2: `sentry-cli debug-files upload` of eDE's split debug info to GlitchTip (org `exponential`, project `ede`): an upload-only token and the Cloudflare Access service token in front of `glitchtip.exponential.at`. Missing = a notice, a failed upload = a warning | person |
+| `CLOUD_IMAGE_SIGNING_KEY` / `CLOUD_IMAGE_SIGNING_PUBKEY` | secret / variable | `build-cloud-image.yml` | #EXP-2365: minisign pair signing the cloud guest image's `SHA256SUMS.txt` (the hosts pin the public key). Missing = an unsigned dry run | person |
+| `CLOUD_IMAGE_S3_ACCESS_KEY`, `CLOUD_IMAGE_S3_SECRET_KEY` / `CLOUD_IMAGE_S3_ENDPOINT`, `CLOUD_IMAGE_S3_BUCKET`, `CLOUD_IMAGE_S3_REGION` | secret / variable | `build-cloud-image.yml` | Object Storage the cloud hosts pull `cloud-images/<version>/` from. Missing = dry run (prints the uploads) | person |
 | `NPM_TOKEN`, `CARGO_REGISTRY_TOKEN`, `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `SIGNING_KEY`, `SIGNING_PASSWORD`, `SWIFT_DIST_TOKEN` | secret | `release-eui.yml` | Exponential UI package publishing | person |
 
 Turning on the signed updater feed: `minisign -G -W -p update.pub -s update.key`,

@@ -27,19 +27,25 @@ impl Surface {
     /// row (a direct child of the List, not a part) whose subtree the build
     /// would write nothing else for (no nested List, Table, Form, overlay,
     /// toast, anchor or exit ghost), with the place it was built at.
+    /// #EXP-2457: also every row of a List rebuilt for row writes alone
+    /// (`row_keep`, windowed or not) but the written ones.
     fn collect_kept_rows(&mut self) {
         self.kept_rows.clear();
-        if !self.reuse_rows {
+        if !self.reuse_rows && self.row_keep.is_empty() {
             return;
         }
         let lists: HashSet<u32> = self.lists.iter().map(|l| l.node).collect();
         let special: HashSet<&str> = self.layers.iter().map(|l| l.owner.as_str()).chain(self.toasts.iter().map(|t| t.id.as_str())).chain(self.anchor_ids.iter().map(String::as_str)).collect();
         let mut kept = HashMap::new();
-        for spec in self.lists.iter().filter(|l| l.windowed) {
+        for spec in &self.lists {
+            let written = self.row_keep.get(&spec.id);
+            if written.is_none() && !(self.reuse_rows && spec.windowed) {
+                continue;
+            }
             let Some(list) = self.nodes.get(spec.node as usize).filter(|_| self.live[spec.node as usize]) else { continue };
             for &row in &list.children {
                 let n = &self.nodes[row as usize];
-                if n.part.is_some() || !self.live[row as usize] || self.ghosts.contains(&row) {
+                if n.part.is_some() || !self.live[row as usize] || self.ghosts.contains(&row) || written.is_some_and(|w| w.contains(&n.id)) {
                     continue;
                 }
                 let keeps = self.subtree(row).iter().all(|&d| {
@@ -68,6 +74,9 @@ impl Surface {
 
     fn rebuild_now(&mut self) {
         self.needs_build = false;
+        // #EXP-2457: a full build covers every pending row write.
+        self.row_writes.clear();
+        self.written_whole.clear();
         self.rebuilt = true;
         // The tree is borrowed for the build, never cloned (a 2,000-row
         // list's rebuild costs its window, not its rows).
@@ -173,7 +182,7 @@ impl Surface {
                 now: self.clock.unwrap_or_else(crate::format::now_ms),
                 data_version: self.data_version,
                 read_only: self.settings.read_only,
-                kept_rows: self.reuse_rows.then_some(&self.kept_rows),
+                kept_rows: (self.reuse_rows || !self.row_keep.is_empty()).then_some(&self.kept_rows),
             };
             f(&mut ctx)
         };

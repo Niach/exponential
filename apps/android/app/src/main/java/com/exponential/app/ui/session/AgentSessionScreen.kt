@@ -3875,14 +3875,14 @@ internal fun rememberSessionDock(viewModel: AgentSessionViewModel, onOpenUsage: 
     val persistedBlock = AgentUsagePresentation.parseBlocked(session?.blocked)
     val blockedLabel = AgentUsagePresentation.blockedBadgeLabel(persistedBlock, nowMs)
     val rateLimit = activity.rateLimit
-    // #NEW-49 (dock.json `watches`): what the session waits on, each
-    // cancellable in the sheet; an ended session waits on nothing.
-    val watches = remember(session?.watching, sessionEnded) {
-        if (sessionEnded) emptyList() else SessionTree.parseWatching(session?.watching).map { Dock.Watch(it.id, it.label) }
-    }
+    // #NEW-49 + #EXP-2443 (waits.json): what the session waits on, resolved
+    // LIVE from the synced subjects; an ended session waits on nothing.
+    val waits = rememberSessionWaits(viewModel, session, sessionEnded, nowMs)
     val sources = buildList<Dock.Source> {
         add(Dock.Source.Tasks(taskQueue))
-        if (watches.isNotEmpty()) add(Dock.Source.Watches(watches))
+        waits.view?.let { view ->
+            add(Dock.Source.Watches(waits.watches.map { Dock.Watch(it.id, it.label) }, strip = view.strip))
+        }
         if (sessionBanner != null) add(sessionBanner.source)
         val p = phase
         if (p is AgentPhase.Closed && !hostAway) {
@@ -3987,7 +3987,7 @@ internal fun rememberSessionDock(viewModel: AgentSessionViewModel, onOpenUsage: 
         asks = asks,
         decide = decide,
         sources = sources,
-        sheet = { row, _, _ ->
+        sheet = { row, scope, _ ->
             when (row.kind) {
                 Dock.Kind.Tasks -> DockSheetBody {
                     if (taskQueue != null) {
@@ -3999,7 +3999,7 @@ internal fun rememberSessionDock(viewModel: AgentSessionViewModel, onOpenUsage: 
                         )
                     }
                 }
-                Dock.Kind.Watches -> DockWatchesSheet(watches, onCancel = viewModel::unwatch)
+                Dock.Kind.Watches -> WaitsSheet(waits, scope, surfaceId = "waits-${session?.id.orEmpty()}")
                 else -> Unit
             }
         },
@@ -4923,10 +4923,18 @@ internal fun CardDismissButton(
 }
 
 /** #EXP-1561: a DISMISSED card = ONE quiet muted line in THE card frame
- *  (`testIds.dismissed`): the kind icon, `copy.dismissed`, the card's title,
- *  truncated; no body, no ×, no options (the superseded line's look). */
+ *  (`testIds.dismissed`): the kind icon, `line.label` (#FEED-344:
+ *  `Withdrawn` for a card its session withdrew), the card's title,
+ *  truncated; a withdrawal's reason = one more muted line under it (2 lines
+ *  at most); no body, no ×, no options (the superseded line's look). */
 @Composable
-internal fun DismissedCardLine(plan: Boolean, title: String, modifier: Modifier = Modifier) {
+internal fun DismissedCardLine(
+    plan: Boolean,
+    title: String,
+    modifier: Modifier = Modifier,
+    line: com.exponential.app.domain.WaitingCards.DismissedLine =
+        com.exponential.app.domain.WaitingCards.dismissedLine(false, null),
+) {
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary)
     val tint = if (plan) MaterialTheme.colorScheme.primary else DesignTokens.Semantic.Yellow
     Row(
@@ -4945,13 +4953,13 @@ internal fun DismissedCardLine(plan: Boolean, title: String, modifier: Modifier 
             tint = tint,
             modifier = Modifier.size(14.dp),
         )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
-            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                com.exponential.app.domain.WaitingCards.Copy.DISMISSED,
+                line.label,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                 color = muted,
                 maxLines = 1,
@@ -4966,6 +4974,16 @@ internal fun DismissedCardLine(plan: Boolean, title: String, modifier: Modifier 
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        line.reason?.let { reason ->
+            Text(
+                reason,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                color = muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         }
     }
 }
@@ -7839,46 +7857,6 @@ private fun CenteredState(content: @Composable androidx.compose.foundation.layou
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content,
     )
-}
-
-/**
- * #NEW-49 (dock.json `watches`): the watches card's sheet = one row per
- * watch (its label, then the close glyph as a ghost button labelled
- * `copy.cancelWatch`); a tap = `sessions.unwatch {sessionId, ids: [id]}`.
- * The suggestions sheet's rows and hairlines.
- */
-@Composable
-private fun ColumnScope.DockWatchesSheet(watches: List<Dock.Watch>, onCancel: (String) -> Unit) {
-    DockSheetBody {
-        Column(modifier = Modifier.fillMaxWidth().fullBleed(12.dp).testTag(Dock.TestIds.WATCHES)) {
-            watches.forEachIndexed { index, watch ->
-                if (index > 0) HorizontalDivider(thickness = GlassTokens.Hairline, color = GlassTokens.StrokeRow)
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        watch.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    CircleIconButton(
-                        ExpIcons.uiClose,
-                        Dock.Copy.CANCEL_WATCH,
-                        onClick = { onCancel(watch.id) },
-                        borderless = true,
-                        size = 24.dp,
-                        glyphSize = 14.dp,
-                        modifier = Modifier.testTag("dock-watch-cancel"),
-                    )
-                }
-            }
-        }
-    }
 }
 
 /** #EDE-130 (find-in-chat.json LANDING): THE deep-link ring (2dp, the ring

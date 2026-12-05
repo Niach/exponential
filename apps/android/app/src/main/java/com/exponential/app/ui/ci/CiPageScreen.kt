@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -37,6 +38,8 @@ import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.CiPage
+import com.exponential.app.domain.perfTrace
+import at.exponential.domain.ffi.DcException
 import com.exponential.app.domain.CiPageView
 import com.exponential.app.ui.components.BottomBarInset
 import com.exponential.app.ui.components.ClaimedFailedActionToast
@@ -233,8 +236,25 @@ fun CiPageContent(
             header = { PageHeader(title = CiPage.Copy.TITLE, onBack = onBack) },
         ) {
             if (input == null) return@PinnedHeaderColumn
-            val tree = remember(input, state) { CiPageView.ciPageTree(input, state) }
-            val counts = remember(input) { CiPage.tabCounts(input) }
+            // #EXP-2452: ONE recompute per input or state change, ONE call into
+            // the domain core (perfTrace `CiPage.recompute`); a core failure keeps
+            // the last good page.
+            // The rows stay in the core between recomputes (CiPage.Index): a
+            // clock tick or a tab switch crosses with the tab alone.
+            val last = remember { arrayOfNulls<Pair<JsonObject, CiPage.TabCounts>>(1) }
+            val index = remember { CiPage.Index() }
+            DisposableEffect(index) { onDispose { index.close() } }
+            val page = remember(input, state) {
+                perfTrace("CiPage.recompute") {
+                    try {
+                        val snap = CiPageView.snapshot(input, state, index)
+                        (CiPageView.ciPageTree(input, state, snap) to snap.tabCounts).also { last[0] = it }
+                    } catch (_: DcException) {
+                        last[0]
+                    }
+                }
+            } ?: return@PinnedHeaderColumn
+            val (tree, counts) = page
             Column(
                 modifier = Modifier
                     .fillMaxSize()

@@ -189,6 +189,54 @@ pub fn set_pointer(data: &mut Value, pointer: &str, value: Option<Value>) -> Res
     Ok(())
 }
 
+/// More changed fields in one array item: the item changed whole.
+const ITEM_FIELDS: usize = 4;
+
+/// #EXP-2457: the pointers under `base` where `new` differs from `old`,
+/// each as deep as the difference goes (an object's key added, removed or
+/// changed; an array's item at the same length; anything else whole: an
+/// array whose length moved, keys reordered, another type, a scalar). A
+/// container with more than `per_container` differences (an array item:
+/// more than [`ITEM_FIELDS`]) counts as changed whole.
+pub(crate) fn changed_pointers(old: &Value, new: &Value, base: &str, out: &mut Vec<String>, per_container: usize) {
+    let from = out.len();
+    let key = |k: &str| format!("{base}/{}", k.replace('~', "~0").replace('/', "~1"));
+    match (old, new) {
+        (Value::Object(a), Value::Object(b)) => {
+            // Keys in another order lay out in another order (source order).
+            if !a.keys().filter(|k| b.contains_key(*k)).eq(b.keys().filter(|k| a.contains_key(*k))) {
+                out.push(base.to_string());
+                return;
+            }
+            for (k, v) in a {
+                match b.get(k) {
+                    Some(w) => changed_pointers(v, w, &key(k), out, per_container),
+                    None => out.push(key(k)),
+                }
+            }
+            out.extend(b.keys().filter(|k| !a.contains_key(*k)).map(|k| key(k)));
+        }
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
+            for (i, (v, w)) in a.iter().zip(b).enumerate() {
+                let at = format!("{base}/{i}");
+                let item = out.len();
+                changed_pointers(v, w, &at, out, per_container);
+                // An item another one moved into: that item whole.
+                if out.len() - item > ITEM_FIELDS {
+                    out.truncate(item);
+                    out.push(at);
+                }
+            }
+        }
+        _ if old == new => {}
+        _ => out.push(base.to_string()),
+    }
+    if out.len() - from > per_container {
+        out.truncate(from);
+        out.push(base.to_string());
+    }
+}
+
 /// What `resolve_value` needs.
 #[derive(Clone, Copy)]
 pub struct ResolveContext<'a> {
@@ -697,6 +745,26 @@ fn failed_call(failure: Failure, args: Option<&Map<String, Value>>, ctx: &Resolv
     Some(Value::Null)
 }
 
+/// #EXP-2457: the data pointer a `len` arg reads when it is a plain
+/// binding into the data model (not the event, not a template item value).
+fn length_read(arg: &Value, ctx: &ResolveContext) -> Option<String> {
+    ctx.reads?;
+    let obj = arg.as_object().filter(|o| o.len() == 1)?;
+    let path = obj.get("@path")?.as_str()?;
+    if !path.starts_with('/') {
+        if ctx.item.is_some() {
+            return None;
+        }
+        if let Some(event) = ctx.event.filter(|_| !path.is_empty()) {
+            let first = path.split('/').next().unwrap_or_default().replace("~1", "/").replace("~0", "~");
+            if event.as_object().is_some_and(|o| o.contains_key(&first)) {
+                return None;
+            }
+        }
+    }
+    Some(absolute_path(path, ctx.scope))
+}
+
 /// Round 9 §6.5: one call evaluated: `@index`, a catalog function of the
 /// resolved catalog, else the host's route. A failure is `null` plus the
 /// [`FailureScope`]'s failure. `None` = undefined.
@@ -727,10 +795,17 @@ fn evaluate_call_in(call: &Value, ctx: &ResolveContext) -> Option<Value> {
     // 3. The args, at any depth; a failing arg fails the call.
     let before = ctx.failed();
     let mut args = Map::new();
+    // #EXP-2457: `len` of a bound array reads its length alone.
+    let shape = (name == "len").then(|| length_read(raw_args?.get("value")?, ctx)).flatten();
+    let quiet = ResolveContext { reads: None, ..*ctx };
     for (k, v) in raw_args.into_iter().flatten() {
+        let ctx = if shape.is_some() && k == "value" { &quiet } else { ctx };
         if let Some(r) = resolve_in(v, ctx) {
             args.insert(k.clone(), r);
         }
+    }
+    if let (Some(pointer), Some(reads)) = (shape, ctx.reads) {
+        reads.borrow_mut().push(crate::layout_tree::shape_read(&pointer, &[]));
     }
     if !before && ctx.failed() {
         return Some(Value::Null);

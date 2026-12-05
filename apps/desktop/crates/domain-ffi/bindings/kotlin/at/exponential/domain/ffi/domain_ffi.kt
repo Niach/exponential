@@ -30,6 +30,9 @@ import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ConcurrentHashMap
+import android.os.Build
+import androidx.annotation.RequiresApi
+import java.util.concurrent.atomic.AtomicBoolean
 
 // This is a helper for safely working with byte buffers returned from the Rust code.
 // A rust-owned buffer is represented by its capacity, its current length, and a
@@ -711,6 +714,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_page_scenario(
     ): Int
+    external fun uniffi_domain_ffi_checksum_func_ci_page_snapshot(
+    ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_page_source(
     ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_page_status_tone(
@@ -867,6 +872,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_diff_unchanged_label(
     ): Int
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_snapshot(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_constructor_dccipageindex_new(
+    ): Int
     external fun ffi_domain_ffi_uniffi_contract_version(
     ): Int
 
@@ -875,6 +884,11 @@ internal object IntegrityCheckingUniffiLib {
 
 internal object UniffiLib {
     
+    // The Cleaner for the whole library
+    internal val CLEANER: UniffiCleaner by lazy {
+        UniffiCleaner.create()
+    }
+    
 
     init {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "domain_ffi"))
@@ -882,6 +896,14 @@ internal object UniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_domain_ffi_fn_clone_dccipageindex(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_domain_ffi_fn_free_dccipageindex(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_domain_ffi_fn_constructor_dccipageindex_new(uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_snapshot(`ptr`: Long,`query`: RustBuffer.ByValue,`patch`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_badge(`input`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_copy(`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -919,6 +941,8 @@ internal object UniffiLib {
     external fun uniffi_domain_ffi_fn_func_ci_page_running_now(`input`: RustBuffer.ByValue,`repositoryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_scenario(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_ci_page_snapshot(`input`: RustBuffer.ByValue,`tab`: RustBuffer.ByValue,`filter`: RustBuffer.ByValue,`kinds`: RustBuffer.ByValue,`repositoryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_source(`provider`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1284,6 +1308,70 @@ object UniffiWithHandle
  * @suppress
  * */
 object NoHandle
+/**
+ * The cleaner interface for Object finalization code to run.
+ * This is the entry point to any implementation that we're using.
+ *
+ * The cleaner registers objects and returns cleanables, so now we are
+ * defining a `UniffiCleaner` with a `UniffiClenaer.Cleanable` to abstract the
+ * different implmentations available at compile time.
+ *
+ * @suppress
+ */
+interface UniffiCleaner {
+    interface Cleanable {
+        fun clean()
+    }
+
+    fun register(value: Any, cleanUpTask: Runnable): UniffiCleaner.Cleanable
+
+    companion object
+}
+
+// The fallback Jna cleaner, which is available for both Android, and the JVM.
+private class UniffiJnaCleaner : UniffiCleaner {
+    private val cleaner = com.sun.jna.internal.Cleaner.getCleaner()
+
+    override fun register(value: Any, cleanUpTask: Runnable): UniffiCleaner.Cleanable =
+        UniffiJnaCleanable(cleaner.register(value, cleanUpTask))
+}
+
+private class UniffiJnaCleanable(
+    private val cleanable: com.sun.jna.internal.Cleaner.Cleanable,
+) : UniffiCleaner.Cleanable {
+    override fun clean() = cleanable.clean()
+}
+
+
+// We decide at uniffi binding generation time whether we were
+// using Android or not.
+// There are further runtime checks to chose the correct implementation
+// of the cleaner.
+
+
+private fun UniffiCleaner.Companion.create(): UniffiCleaner =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        AndroidSystemCleaner()
+    } else {
+        UniffiJnaCleaner()
+    }
+
+// The SystemCleaner, available from API Level 33.
+// Some API Level 33 OSes do not support using it, so we require API Level 34.
+@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private class AndroidSystemCleaner : UniffiCleaner {
+    val cleaner = android.system.SystemCleaner.cleaner()
+
+    override fun register(value: Any, cleanUpTask: Runnable): UniffiCleaner.Cleanable =
+        AndroidSystemCleanable(cleaner.register(value, cleanUpTask))
+}
+
+@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private class AndroidSystemCleanable(
+    private val cleanable: java.lang.ref.Cleaner.Cleanable,
+) : UniffiCleaner.Cleanable {
+    override fun clean() = cleanable.clean()
+}
 
 /**
  * @suppress
@@ -1454,6 +1542,295 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
         val byteBuf = toUtf8(value)
         buf.putInt(byteBuf.limit())
         buf.put(byteBuf)
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * #EXP-2452: the page's rows, held on the core's side of the boundary. A
+ * screen keeps one per page; a recompute ([`Self::snapshot`]) is ONE call
+ * carrying the tab, the filter, the clock and a [`DcCiPagePatch`] of the
+ * rows that changed since the last call (usually none or a few). Same
+ * answers as [`ci_page_snapshot`] over the same rows.
+ */
+public interface DcCiPageIndexInterface {
+    
+    /**
+     * [`ci_page_snapshot`] over the rows held after `patch`, at `query`'s clock.
+     */
+    fun `snapshot`(`query`: DcCiPageQuery, `patch`: DcCiPagePatch): DcCiPageSnapshot
+    
+    companion object
+}
+
+/**
+ * #EXP-2452: the page's rows, held on the core's side of the boundary. A
+ * screen keeps one per page; a recompute ([`Self::snapshot`]) is ONE call
+ * carrying the tab, the filter, the clock and a [`DcCiPagePatch`] of the
+ * rows that changed since the last call (usually none or a few). Same
+ * answers as [`ci_page_snapshot`] over the same rows.
+ */
+open class DcCiPageIndex: Disposable, AutoCloseable, DcCiPageIndexInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * An empty page (no rows, no viewer).
+     */
+    constructor() :
+        this(UniffiWithHandle, 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_constructor_dccipageindex_new(
+    
+        _status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_domain_ffi_fn_free_dccipageindex(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_domain_ffi_fn_clone_dccipageindex(handle, status)
+        }
+    }
+
+    
+    /**
+     * [`ci_page_snapshot`] over the rows held after `patch`, at `query`'s clock.
+     */
+    @Throws(DcException::class)override fun `snapshot`(`query`: DcCiPageQuery, `patch`: DcCiPagePatch): DcCiPageSnapshot {
+            return FfiConverterTypeDcCiPageSnapshot.lift(
+    callWithHandle {
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_snapshot(
+        it,
+        
+        FfiConverterTypeDcCiPageQuery.lower(`query`),
+        FfiConverterTypeDcCiPagePatch.lower(`patch`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiPageIndex: FfiConverter<DcCiPageIndex, Long> {
+    override fun lower(value: DcCiPageIndex): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): DcCiPageIndex {
+        return DcCiPageIndex(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): DcCiPageIndex {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: DcCiPageIndex) = 8UL
+
+    override fun write(value: DcCiPageIndex, buf: ByteBuffer) {
+        buf.putLong(lower(value))
     }
 }
 
@@ -1639,6 +2016,71 @@ public object FfiConverterTypeDcCiJobListRow: FfiConverterRustBuffer<DcCiJobList
             FfiConverterOptionalString.write(value.`duration`, buf)
             FfiConverterTypeDcCiRunStatus.write(value.`status`, buf)
             FfiConverterTypeDcCiTone.write(value.`statusTone`, buf)
+    }
+}
+
+
+
+/**
+ * `ci_jobs`.
+ */
+data class DcCiJobsPatch (
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    var `order`: List<kotlin.String>?
+    , 
+    /**
+     * The ids that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcCiPageJob>
+    , 
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    var `at`: List<kotlin.Long>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiJobsPatch: FfiConverterRustBuffer<DcCiJobsPatch> {
+    override fun read(buf: ByteBuffer): DcCiJobsPatch {
+        return DcCiJobsPatch(
+            FfiConverterOptionalSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeDcCiPageJob.read(buf),
+            FfiConverterSequenceLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiJobsPatch) = (
+            FfiConverterOptionalSequenceString.allocationSize(value.`order`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`) +
+            FfiConverterSequenceTypeDcCiPageJob.allocationSize(value.`rows`) +
+            FfiConverterSequenceLong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: DcCiJobsPatch, buf: ByteBuffer) {
+            FfiConverterOptionalSequenceString.write(value.`order`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+            FfiConverterSequenceTypeDcCiPageJob.write(value.`rows`, buf)
+            FfiConverterSequenceLong.write(value.`at`, buf)
     }
 }
 
@@ -2008,6 +2450,89 @@ public object FfiConverterTypeDcCiPageJob: FfiConverterRustBuffer<DcCiPageJob> {
 
 
 
+/**
+ * #EXP-2452: what changed since the index's last call; `None` = unchanged.
+ * A patch that does not fit the rows held fails WHOLE with
+ * [`DcError::Stale`] (nothing applied): the caller sends every table whole.
+ */
+data class DcCiPagePatch (
+    var `viewerId`: kotlin.String?
+    , 
+    var `runs`: DcCiRunsPatch?
+    , 
+    var `jobs`: DcCiJobsPatch?
+    , 
+    var `repos`: DcCiReposPatch?
+    , 
+    var `pullRequests`: DcCiPullRequestsPatch?
+    , 
+    var `sessions`: DcCiSessionsPatch?
+    , 
+    var `runners`: DcCiRunnersPatch?
+    , 
+    var `users`: DcCiUsersPatch?
+    , 
+    var `trains`: DcCiTrainsPatch?
+    , 
+    var `trainEvents`: DcCiTrainEventsPatch?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiPagePatch: FfiConverterRustBuffer<DcCiPagePatch> {
+    override fun read(buf: ByteBuffer): DcCiPagePatch {
+        return DcCiPagePatch(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeDcCiRunsPatch.read(buf),
+            FfiConverterOptionalTypeDcCiJobsPatch.read(buf),
+            FfiConverterOptionalTypeDcCiReposPatch.read(buf),
+            FfiConverterOptionalTypeDcCiPullRequestsPatch.read(buf),
+            FfiConverterOptionalTypeDcCiSessionsPatch.read(buf),
+            FfiConverterOptionalTypeDcCiRunnersPatch.read(buf),
+            FfiConverterOptionalTypeDcCiUsersPatch.read(buf),
+            FfiConverterOptionalTypeDcCiTrainsPatch.read(buf),
+            FfiConverterOptionalTypeDcCiTrainEventsPatch.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiPagePatch) = (
+            FfiConverterOptionalString.allocationSize(value.`viewerId`) +
+            FfiConverterOptionalTypeDcCiRunsPatch.allocationSize(value.`runs`) +
+            FfiConverterOptionalTypeDcCiJobsPatch.allocationSize(value.`jobs`) +
+            FfiConverterOptionalTypeDcCiReposPatch.allocationSize(value.`repos`) +
+            FfiConverterOptionalTypeDcCiPullRequestsPatch.allocationSize(value.`pullRequests`) +
+            FfiConverterOptionalTypeDcCiSessionsPatch.allocationSize(value.`sessions`) +
+            FfiConverterOptionalTypeDcCiRunnersPatch.allocationSize(value.`runners`) +
+            FfiConverterOptionalTypeDcCiUsersPatch.allocationSize(value.`users`) +
+            FfiConverterOptionalTypeDcCiTrainsPatch.allocationSize(value.`trains`) +
+            FfiConverterOptionalTypeDcCiTrainEventsPatch.allocationSize(value.`trainEvents`)
+    )
+
+    override fun write(value: DcCiPagePatch, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`viewerId`, buf)
+            FfiConverterOptionalTypeDcCiRunsPatch.write(value.`runs`, buf)
+            FfiConverterOptionalTypeDcCiJobsPatch.write(value.`jobs`, buf)
+            FfiConverterOptionalTypeDcCiReposPatch.write(value.`repos`, buf)
+            FfiConverterOptionalTypeDcCiPullRequestsPatch.write(value.`pullRequests`, buf)
+            FfiConverterOptionalTypeDcCiSessionsPatch.write(value.`sessions`, buf)
+            FfiConverterOptionalTypeDcCiRunnersPatch.write(value.`runners`, buf)
+            FfiConverterOptionalTypeDcCiUsersPatch.write(value.`users`, buf)
+            FfiConverterOptionalTypeDcCiTrainsPatch.write(value.`trains`, buf)
+            FfiConverterOptionalTypeDcCiTrainEventsPatch.write(value.`trainEvents`, buf)
+    }
+}
+
+
+
 data class DcCiPagePr (
     var `id`: kotlin.String
     , 
@@ -2101,6 +2626,74 @@ public object FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer<DcCiPagePr> {
             FfiConverterLong.write(value.`mergeAttempts`, buf)
             FfiConverterOptionalLong.write(value.`mergePosition`, buf)
             FfiConverterOptionalString.write(value.`mergeTrainId`, buf)
+    }
+}
+
+
+
+/**
+ * #EXP-2452: what a recompute asks the index: the tab and its filter, and
+ * the clock (it ticks; the rows do not).
+ */
+data class DcCiPageQuery (
+    var `tab`: DcCiTab
+    , 
+    var `filter`: DcCiRunFilter
+    , 
+    var `kinds`: List<DcCiRunKind>?
+    , 
+    /**
+     * Narrows Running now (the repository page).
+     */
+    var `repositoryId`: kotlin.String?
+    , 
+    /**
+     * ISO now.
+     */
+    var `now`: kotlin.String
+    , 
+    var `utcOffsetMinutes`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiPageQuery: FfiConverterRustBuffer<DcCiPageQuery> {
+    override fun read(buf: ByteBuffer): DcCiPageQuery {
+        return DcCiPageQuery(
+            FfiConverterTypeDcCiTab.read(buf),
+            FfiConverterTypeDcCiRunFilter.read(buf),
+            FfiConverterOptionalSequenceTypeDcCiRunKind.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiPageQuery) = (
+            FfiConverterTypeDcCiTab.allocationSize(value.`tab`) +
+            FfiConverterTypeDcCiRunFilter.allocationSize(value.`filter`) +
+            FfiConverterOptionalSequenceTypeDcCiRunKind.allocationSize(value.`kinds`) +
+            FfiConverterOptionalString.allocationSize(value.`repositoryId`) +
+            FfiConverterString.allocationSize(value.`now`) +
+            FfiConverterLong.allocationSize(value.`utcOffsetMinutes`)
+    )
+
+    override fun write(value: DcCiPageQuery, buf: ByteBuffer) {
+            FfiConverterTypeDcCiTab.write(value.`tab`, buf)
+            FfiConverterTypeDcCiRunFilter.write(value.`filter`, buf)
+            FfiConverterOptionalSequenceTypeDcCiRunKind.write(value.`kinds`, buf)
+            FfiConverterOptionalString.write(value.`repositoryId`, buf)
+            FfiConverterString.write(value.`now`, buf)
+            FfiConverterLong.write(value.`utcOffsetMinutes`, buf)
     }
 }
 
@@ -2354,6 +2947,100 @@ public object FfiConverterTypeDcCiPageSession: FfiConverterRustBuffer<DcCiPageSe
     override fun write(value: DcCiPageSession, buf: ByteBuffer) {
             FfiConverterString.write(value.`id`, buf)
             FfiConverterString.write(value.`userId`, buf)
+    }
+}
+
+
+
+/**
+ * #EXP-2452: everything ONE tab of the page reads, from one crossing of the
+ * input (a recompute marshals the rows once, not once per section). The
+ * other tabs' parts stay empty.
+ */
+data class DcCiPageSnapshot (
+    var `tabCounts`: DcCiTabCounts
+    , 
+    /**
+     * Overview: the Repository picker's options.
+     */
+    var `repoOptions`: List<DcOption>
+    , 
+    /**
+     * Overview: the toolbar's runner chip.
+     */
+    var `runnerChip`: DcCiRunnerChip?
+    , 
+    /**
+     * Overview: the finished runs of the filter by day.
+     */
+    var `runGroups`: List<DcCiRunGroup>
+    , 
+    /**
+     * Overview: Needs you (every repository; the caller narrows).
+     */
+    var `needsYou`: List<DcCiNeedsRow>
+    , 
+    /**
+     * Overview: Running now (of `repository_id` when given).
+     */
+    var `runningNow`: List<DcCiLiveRow>
+    , 
+    /**
+     * Merge queue: every repository.
+     */
+    var `queue`: List<DcCiQueueRepo>
+    , 
+    /**
+     * Runners.
+     */
+    var `runnerRows`: List<DcCiRunnerRow>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiPageSnapshot: FfiConverterRustBuffer<DcCiPageSnapshot> {
+    override fun read(buf: ByteBuffer): DcCiPageSnapshot {
+        return DcCiPageSnapshot(
+            FfiConverterTypeDcCiTabCounts.read(buf),
+            FfiConverterSequenceTypeDcOption.read(buf),
+            FfiConverterOptionalTypeDcCiRunnerChip.read(buf),
+            FfiConverterSequenceTypeDcCiRunGroup.read(buf),
+            FfiConverterSequenceTypeDcCiNeedsRow.read(buf),
+            FfiConverterSequenceTypeDcCiLiveRow.read(buf),
+            FfiConverterSequenceTypeDcCiQueueRepo.read(buf),
+            FfiConverterSequenceTypeDcCiRunnerRow.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiPageSnapshot) = (
+            FfiConverterTypeDcCiTabCounts.allocationSize(value.`tabCounts`) +
+            FfiConverterSequenceTypeDcOption.allocationSize(value.`repoOptions`) +
+            FfiConverterOptionalTypeDcCiRunnerChip.allocationSize(value.`runnerChip`) +
+            FfiConverterSequenceTypeDcCiRunGroup.allocationSize(value.`runGroups`) +
+            FfiConverterSequenceTypeDcCiNeedsRow.allocationSize(value.`needsYou`) +
+            FfiConverterSequenceTypeDcCiLiveRow.allocationSize(value.`runningNow`) +
+            FfiConverterSequenceTypeDcCiQueueRepo.allocationSize(value.`queue`) +
+            FfiConverterSequenceTypeDcCiRunnerRow.allocationSize(value.`runnerRows`)
+    )
+
+    override fun write(value: DcCiPageSnapshot, buf: ByteBuffer) {
+            FfiConverterTypeDcCiTabCounts.write(value.`tabCounts`, buf)
+            FfiConverterSequenceTypeDcOption.write(value.`repoOptions`, buf)
+            FfiConverterOptionalTypeDcCiRunnerChip.write(value.`runnerChip`, buf)
+            FfiConverterSequenceTypeDcCiRunGroup.write(value.`runGroups`, buf)
+            FfiConverterSequenceTypeDcCiNeedsRow.write(value.`needsYou`, buf)
+            FfiConverterSequenceTypeDcCiLiveRow.write(value.`runningNow`, buf)
+            FfiConverterSequenceTypeDcCiQueueRepo.write(value.`queue`, buf)
+            FfiConverterSequenceTypeDcCiRunnerRow.write(value.`runnerRows`, buf)
     }
 }
 
@@ -2634,6 +3321,71 @@ public object FfiConverterTypeDcCiPullRequest: FfiConverterRustBuffer<DcCiPullRe
     override fun write(value: DcCiPullRequest, buf: ByteBuffer) {
             FfiConverterLong.write(value.`number`, buf)
             FfiConverterString.write(value.`base`, buf)
+    }
+}
+
+
+
+/**
+ * The pull requests.
+ */
+data class DcCiPullRequestsPatch (
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    var `order`: List<kotlin.String>?
+    , 
+    /**
+     * The ids that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcCiPagePr>
+    , 
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    var `at`: List<kotlin.Long>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiPullRequestsPatch: FfiConverterRustBuffer<DcCiPullRequestsPatch> {
+    override fun read(buf: ByteBuffer): DcCiPullRequestsPatch {
+        return DcCiPullRequestsPatch(
+            FfiConverterOptionalSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeDcCiPagePr.read(buf),
+            FfiConverterSequenceLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiPullRequestsPatch) = (
+            FfiConverterOptionalSequenceString.allocationSize(value.`order`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`) +
+            FfiConverterSequenceTypeDcCiPagePr.allocationSize(value.`rows`) +
+            FfiConverterSequenceLong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: DcCiPullRequestsPatch, buf: ByteBuffer) {
+            FfiConverterOptionalSequenceString.write(value.`order`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+            FfiConverterSequenceTypeDcCiPagePr.write(value.`rows`, buf)
+            FfiConverterSequenceLong.write(value.`at`, buf)
     }
 }
 
@@ -2936,6 +3688,71 @@ public object FfiConverterTypeDcCiQueueRow: FfiConverterRustBuffer<DcCiQueueRow>
             FfiConverterOptionalString.write(value.`jobId`, buf)
             FfiConverterOptionalString.write(value.`url`, buf)
             FfiConverterBoolean.write(value.`menu`, buf)
+    }
+}
+
+
+
+/**
+ * The repositories.
+ */
+data class DcCiReposPatch (
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    var `order`: List<kotlin.String>?
+    , 
+    /**
+     * The ids that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcCiPageRepo>
+    , 
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    var `at`: List<kotlin.Long>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiReposPatch: FfiConverterRustBuffer<DcCiReposPatch> {
+    override fun read(buf: ByteBuffer): DcCiReposPatch {
+        return DcCiReposPatch(
+            FfiConverterOptionalSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeDcCiPageRepo.read(buf),
+            FfiConverterSequenceLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiReposPatch) = (
+            FfiConverterOptionalSequenceString.allocationSize(value.`order`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`) +
+            FfiConverterSequenceTypeDcCiPageRepo.allocationSize(value.`rows`) +
+            FfiConverterSequenceLong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: DcCiReposPatch, buf: ByteBuffer) {
+            FfiConverterOptionalSequenceString.write(value.`order`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+            FfiConverterSequenceTypeDcCiPageRepo.write(value.`rows`, buf)
+            FfiConverterSequenceLong.write(value.`at`, buf)
     }
 }
 
@@ -3692,6 +4509,201 @@ public object FfiConverterTypeDcCiRunnerRow: FfiConverterRustBuffer<DcCiRunnerRo
 
 
 /**
+ * The runner devices.
+ */
+data class DcCiRunnersPatch (
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    var `order`: List<kotlin.String>?
+    , 
+    /**
+     * The ids that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcCiPageRunner>
+    , 
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    var `at`: List<kotlin.Long>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiRunnersPatch: FfiConverterRustBuffer<DcCiRunnersPatch> {
+    override fun read(buf: ByteBuffer): DcCiRunnersPatch {
+        return DcCiRunnersPatch(
+            FfiConverterOptionalSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeDcCiPageRunner.read(buf),
+            FfiConverterSequenceLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiRunnersPatch) = (
+            FfiConverterOptionalSequenceString.allocationSize(value.`order`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`) +
+            FfiConverterSequenceTypeDcCiPageRunner.allocationSize(value.`rows`) +
+            FfiConverterSequenceLong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: DcCiRunnersPatch, buf: ByteBuffer) {
+            FfiConverterOptionalSequenceString.write(value.`order`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+            FfiConverterSequenceTypeDcCiPageRunner.write(value.`rows`, buf)
+            FfiConverterSequenceLong.write(value.`at`, buf)
+    }
+}
+
+
+
+/**
+ * One table's patch ([`DcCiPagePatch`]), `ci_runs`.
+ */
+data class DcCiRunsPatch (
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    var `order`: List<kotlin.String>?
+    , 
+    /**
+     * The ids that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcCiPageRun>
+    , 
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    var `at`: List<kotlin.Long>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiRunsPatch: FfiConverterRustBuffer<DcCiRunsPatch> {
+    override fun read(buf: ByteBuffer): DcCiRunsPatch {
+        return DcCiRunsPatch(
+            FfiConverterOptionalSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeDcCiPageRun.read(buf),
+            FfiConverterSequenceLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiRunsPatch) = (
+            FfiConverterOptionalSequenceString.allocationSize(value.`order`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`) +
+            FfiConverterSequenceTypeDcCiPageRun.allocationSize(value.`rows`) +
+            FfiConverterSequenceLong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: DcCiRunsPatch, buf: ByteBuffer) {
+            FfiConverterOptionalSequenceString.write(value.`order`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+            FfiConverterSequenceTypeDcCiPageRun.write(value.`rows`, buf)
+            FfiConverterSequenceLong.write(value.`at`, buf)
+    }
+}
+
+
+
+/**
+ * The PRs' root sessions.
+ */
+data class DcCiSessionsPatch (
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    var `order`: List<kotlin.String>?
+    , 
+    /**
+     * The ids that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcCiPageSession>
+    , 
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    var `at`: List<kotlin.Long>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiSessionsPatch: FfiConverterRustBuffer<DcCiSessionsPatch> {
+    override fun read(buf: ByteBuffer): DcCiSessionsPatch {
+        return DcCiSessionsPatch(
+            FfiConverterOptionalSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeDcCiPageSession.read(buf),
+            FfiConverterSequenceLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiSessionsPatch) = (
+            FfiConverterOptionalSequenceString.allocationSize(value.`order`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`) +
+            FfiConverterSequenceTypeDcCiPageSession.allocationSize(value.`rows`) +
+            FfiConverterSequenceLong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: DcCiSessionsPatch, buf: ByteBuffer) {
+            FfiConverterOptionalSequenceString.write(value.`order`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+            FfiConverterSequenceTypeDcCiPageSession.write(value.`rows`, buf)
+            FfiConverterSequenceLong.write(value.`at`, buf)
+    }
+}
+
+
+
+/**
  * `statusTones`: (glyph, tone) of a status.
  */
 data class DcCiStatusTone (
@@ -3907,6 +4919,201 @@ public object FfiConverterTypeDcCiTrainEta: FfiConverterRustBuffer<DcCiTrainEta>
     override fun write(value: DcCiTrainEta, buf: ByteBuffer) {
             FfiConverterString.write(value.`eta`, buf)
             FfiConverterLong.write(value.`progress`, buf)
+    }
+}
+
+
+
+/**
+ * The merge queue's history.
+ */
+data class DcCiTrainEventsPatch (
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    var `order`: List<kotlin.String>?
+    , 
+    /**
+     * The ids that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcCiPageTrainEvent>
+    , 
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    var `at`: List<kotlin.Long>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiTrainEventsPatch: FfiConverterRustBuffer<DcCiTrainEventsPatch> {
+    override fun read(buf: ByteBuffer): DcCiTrainEventsPatch {
+        return DcCiTrainEventsPatch(
+            FfiConverterOptionalSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeDcCiPageTrainEvent.read(buf),
+            FfiConverterSequenceLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiTrainEventsPatch) = (
+            FfiConverterOptionalSequenceString.allocationSize(value.`order`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`) +
+            FfiConverterSequenceTypeDcCiPageTrainEvent.allocationSize(value.`rows`) +
+            FfiConverterSequenceLong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: DcCiTrainEventsPatch, buf: ByteBuffer) {
+            FfiConverterOptionalSequenceString.write(value.`order`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+            FfiConverterSequenceTypeDcCiPageTrainEvent.write(value.`rows`, buf)
+            FfiConverterSequenceLong.write(value.`at`, buf)
+    }
+}
+
+
+
+/**
+ * The merge queue's runs.
+ */
+data class DcCiTrainsPatch (
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    var `order`: List<kotlin.String>?
+    , 
+    /**
+     * The ids that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcCiPageTrain>
+    , 
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    var `at`: List<kotlin.Long>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiTrainsPatch: FfiConverterRustBuffer<DcCiTrainsPatch> {
+    override fun read(buf: ByteBuffer): DcCiTrainsPatch {
+        return DcCiTrainsPatch(
+            FfiConverterOptionalSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeDcCiPageTrain.read(buf),
+            FfiConverterSequenceLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiTrainsPatch) = (
+            FfiConverterOptionalSequenceString.allocationSize(value.`order`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`) +
+            FfiConverterSequenceTypeDcCiPageTrain.allocationSize(value.`rows`) +
+            FfiConverterSequenceLong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: DcCiTrainsPatch, buf: ByteBuffer) {
+            FfiConverterOptionalSequenceString.write(value.`order`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+            FfiConverterSequenceTypeDcCiPageTrain.write(value.`rows`, buf)
+            FfiConverterSequenceLong.write(value.`at`, buf)
+    }
+}
+
+
+
+/**
+ * The people a run names.
+ */
+data class DcCiUsersPatch (
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    var `order`: List<kotlin.String>?
+    , 
+    /**
+     * The ids that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcCiPageUser>
+    , 
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    var `at`: List<kotlin.Long>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiUsersPatch: FfiConverterRustBuffer<DcCiUsersPatch> {
+    override fun read(buf: ByteBuffer): DcCiUsersPatch {
+        return DcCiUsersPatch(
+            FfiConverterOptionalSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeDcCiPageUser.read(buf),
+            FfiConverterSequenceLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiUsersPatch) = (
+            FfiConverterOptionalSequenceString.allocationSize(value.`order`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`) +
+            FfiConverterSequenceTypeDcCiPageUser.allocationSize(value.`rows`) +
+            FfiConverterSequenceLong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: DcCiUsersPatch, buf: ByteBuffer) {
+            FfiConverterOptionalSequenceString.write(value.`order`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+            FfiConverterSequenceTypeDcCiPageUser.write(value.`rows`, buf)
+            FfiConverterSequenceLong.write(value.`at`, buf)
     }
 }
 
@@ -5636,6 +6843,18 @@ sealed class DcException: kotlin.Exception() {
             get() = "reason=${ `reason` }"
     }
     
+    /**
+     * #EXP-2452: a patch named a row the index does not hold: the caller
+     * sends the whole table.
+     */
+    class Stale(
+        
+        val `reason`: kotlin.String
+        ) : DcException() {
+        override val message
+            get() = "reason=${ `reason` }"
+    }
+    
 
     
 
@@ -5661,6 +6880,9 @@ public object FfiConverterTypeDcError : FfiConverterRustBuffer<DcException> {
             2 -> DcException.Panic(
                 FfiConverterString.read(buf),
                 )
+            3 -> DcException.Stale(
+                FfiConverterString.read(buf),
+                )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -5677,6 +6899,11 @@ public object FfiConverterTypeDcError : FfiConverterRustBuffer<DcException> {
                 4UL
                 + FfiConverterString.allocationSize(value.`reason`)
             )
+            is DcException.Stale -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`reason`)
+            )
         }
     }
 
@@ -5689,6 +6916,11 @@ public object FfiConverterTypeDcError : FfiConverterRustBuffer<DcException> {
             }
             is DcException.Panic -> {
                 buf.putInt(2)
+                FfiConverterString.write(value.`reason`, buf)
+                Unit
+            }
+            is DcException.Stale -> {
+                buf.putInt(3)
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
@@ -5898,6 +7130,38 @@ public object FfiConverterOptionalTypeDcCiFailureSummary: FfiConverterRustBuffer
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeDcCiJobsPatch: FfiConverterRustBuffer<DcCiJobsPatch?> {
+    override fun read(buf: ByteBuffer): DcCiJobsPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcCiJobsPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcCiJobsPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcCiJobsPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcCiJobsPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcCiJobsPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeDcCiPageUser: FfiConverterRustBuffer<DcCiPageUser?> {
     override fun read(buf: ByteBuffer): DcCiPageUser? {
         if (buf.get().toInt() == 0) {
@@ -5952,6 +7216,70 @@ public object FfiConverterOptionalTypeDcCiPullRequest: FfiConverterRustBuffer<Dc
         } else {
             buf.put(1)
             FfiConverterTypeDcCiPullRequest.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcCiPullRequestsPatch: FfiConverterRustBuffer<DcCiPullRequestsPatch?> {
+    override fun read(buf: ByteBuffer): DcCiPullRequestsPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcCiPullRequestsPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcCiPullRequestsPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcCiPullRequestsPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcCiPullRequestsPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcCiPullRequestsPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcCiReposPatch: FfiConverterRustBuffer<DcCiReposPatch?> {
+    override fun read(buf: ByteBuffer): DcCiReposPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcCiReposPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcCiReposPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcCiReposPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcCiReposPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcCiReposPatch.write(value, buf)
         }
     }
 }
@@ -6026,6 +7354,102 @@ public object FfiConverterOptionalTypeDcCiRunnerChip: FfiConverterRustBuffer<DcC
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeDcCiRunnersPatch: FfiConverterRustBuffer<DcCiRunnersPatch?> {
+    override fun read(buf: ByteBuffer): DcCiRunnersPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcCiRunnersPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcCiRunnersPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcCiRunnersPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcCiRunnersPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcCiRunnersPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcCiRunsPatch: FfiConverterRustBuffer<DcCiRunsPatch?> {
+    override fun read(buf: ByteBuffer): DcCiRunsPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcCiRunsPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcCiRunsPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcCiRunsPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcCiRunsPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcCiRunsPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcCiSessionsPatch: FfiConverterRustBuffer<DcCiSessionsPatch?> {
+    override fun read(buf: ByteBuffer): DcCiSessionsPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcCiSessionsPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcCiSessionsPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcCiSessionsPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcCiSessionsPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcCiSessionsPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeDcCiTrainEta: FfiConverterRustBuffer<DcCiTrainEta?> {
     override fun read(buf: ByteBuffer): DcCiTrainEta? {
         if (buf.get().toInt() == 0) {
@@ -6048,6 +7472,102 @@ public object FfiConverterOptionalTypeDcCiTrainEta: FfiConverterRustBuffer<DcCiT
         } else {
             buf.put(1)
             FfiConverterTypeDcCiTrainEta.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcCiTrainEventsPatch: FfiConverterRustBuffer<DcCiTrainEventsPatch?> {
+    override fun read(buf: ByteBuffer): DcCiTrainEventsPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcCiTrainEventsPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcCiTrainEventsPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcCiTrainEventsPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcCiTrainEventsPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcCiTrainEventsPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcCiTrainsPatch: FfiConverterRustBuffer<DcCiTrainsPatch?> {
+    override fun read(buf: ByteBuffer): DcCiTrainsPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcCiTrainsPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcCiTrainsPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcCiTrainsPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcCiTrainsPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcCiTrainsPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcCiUsersPatch: FfiConverterRustBuffer<DcCiUsersPatch?> {
+    override fun read(buf: ByteBuffer): DcCiUsersPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcCiUsersPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcCiUsersPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcCiUsersPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcCiUsersPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcCiUsersPatch.write(value, buf)
         }
     }
 }
@@ -7633,6 +9153,27 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     UniffiLib.uniffi_domain_ffi_fn_func_ci_page_scenario(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * #EXP-2452: one tab's whole read in one call ([`DcCiPageSnapshot`]).
+         * A screen that recomputes keeps a [`DcCiPageIndex`] instead: this crosses
+         * every row on every call.
+         */
+    @Throws(DcException::class) fun `ciPageSnapshot`(`input`: DcCiPageInput, `tab`: DcCiTab, `filter`: DcCiRunFilter, `kinds`: List<DcCiRunKind>?, `repositoryId`: kotlin.String?): DcCiPageSnapshot {
+            return FfiConverterTypeDcCiPageSnapshot.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_ci_page_snapshot(
+    
+        
+        FfiConverterTypeDcCiPageInput.lower(`input`),
+        FfiConverterTypeDcCiTab.lower(`tab`),
+        FfiConverterTypeDcCiRunFilter.lower(`filter`),
+        FfiConverterOptionalSequenceTypeDcCiRunKind.lower(`kinds`),
+        FfiConverterOptionalString.lower(`repositoryId`),_status)
 }
     )
     }

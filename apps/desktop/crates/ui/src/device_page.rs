@@ -403,37 +403,9 @@ impl DevicePageView {
         });
     }
 
-    fn render_header(&self, row: Option<&DeviceRow>, online: bool, mine: bool, cx: &App) -> Div {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let server = row.is_some_and(|row| row.is_server());
-        let glyph = crate::icons::device_icon(row.and_then(|row| row.icon.as_deref()), server);
-        let status = h_flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_1p5()
-            .text_sm()
-            .text_color(if online { theme.foreground.opacity(0.85) } else { muted })
-            .child(crate::surface::live_dot(if online { theme::tokens::GREEN.to_hsla() } else { muted }, false))
-            .child(if online { COPY_ONLINE } else { crate::machines::COPY_OFFLINE });
-        let settings = (mine && row.is_some()).then(|| {
-            let row_id = row.map(|row| row.id.clone()).unwrap_or_default();
-            // #EXP-2109: the page's own icon (header-actions.json `device`).
-            crate::controls::header_button("device-page-settings", registry::NAV_SETTINGS, domain::sidebar_tree::sidebar_tree_copy().device_settings.clone(), cx)
-                .on_click(move |_, window, cx| {
-                    navigate(window, cx, Screen::DeviceSettings { device_id: row_id.clone() });
-                })
-        });
-        // #EXP-2169: THE entity heading (the CI and repo pages' too).
-        crate::scroll_pane::page_heading(Icon::new(glyph), device_title(&self.device_id, cx), cx)
-            .when_some(row.and_then(|row| row.version.clone()), |this, version| {
-                this.child(div().flex_shrink_0().text_sm().text_color(muted).child(SharedString::from(format!("v{version}"))))
-            })
-            .when(row.is_some(), |this| this.child(status))
-            // #EXP-2231: THE sandbox badge of a shared device.
-            .children(row.and_then(|row| crate::device_sandbox::row_badge(row, cx)).map(|badge| crate::device_sandbox::sandbox_tag(badge, cx)))
-            .child(div().flex_1())
-            .children(settings)
+    fn render_header(&self, row: Option<&DeviceRow>, online: bool, mine: bool, cloud: Option<&crate::cloud_device::CloudDeviceView>, cx: &App) -> Div {
+        let title = device_title(&self.device_id, cx);
+        render_header(row, title, online, mine, cloud, cx)
     }
 
     fn render_accounts(&self, row: &DeviceRow, online: bool, mine: bool, own: bool, cx: &App) -> Div {
@@ -545,6 +517,58 @@ impl DevicePageView {
             .child(crate::surface::glass_section_header(COPY_RUNNING, Some(count), cx))
             .when(!rows.is_empty(), |this| this.child(crate::surface::glass_group_rows(rows)))
     }
+}
+
+/// The page's header: glyph, name, version, Online / Offline, Settings.
+/// #EXP-2369: a `cloud` device with a view wears its tier and state badges
+/// after the title (no Online / Offline: it is Suspended, never Offline) and
+/// the gear opens its menu (Device settings last).
+pub(crate) fn render_header(row: Option<&DeviceRow>, title: SharedString, online: bool, mine: bool, cloud: Option<&crate::cloud_device::CloudDeviceView>, cx: &App) -> Div {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let server = row.is_some_and(|row| row.is_server());
+    let picked = row.and_then(|row| row.icon.as_deref());
+    let glyph = if cloud.is_some() && picked.is_none() { crate::cloud_device::kind_glyph() } else { crate::icons::device_icon(picked, server) };
+    let status = h_flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap_1p5()
+        .text_sm()
+        .text_color(if online { theme.foreground.opacity(0.85) } else { muted })
+        .child(crate::surface::live_dot(if online { theme::tokens::GREEN.to_hsla() } else { muted }, false))
+        .child(if online { COPY_ONLINE } else { crate::machines::COPY_OFFLINE });
+    let row_id = row.map(|row| row.id.clone());
+    let settings: Option<AnyElement> = match (mine && row.is_some(), cloud) {
+        (false, _) => None,
+        (true, Some(view)) => Some(crate::cloud_device::gear_button("device-page-settings", view, row_id, cx).into_any_element()),
+        (true, None) => {
+            let row_id = row_id.unwrap_or_default();
+            // #EXP-2109: the page's own icon (header-actions.json `device`).
+            Some(
+                crate::controls::header_button("device-page-settings", registry::NAV_SETTINGS, domain::sidebar_tree::sidebar_tree_copy().device_settings.clone(), cx)
+                    .on_click(move |_, window, cx| {
+                        navigate(window, cx, Screen::DeviceSettings { device_id: row_id.clone() });
+                    })
+                    .into_any_element(),
+            )
+        }
+    };
+    // #EXP-2169: THE entity heading (the CI and repo pages' too).
+    crate::scroll_pane::page_heading(Icon::new(glyph), title, cx)
+        .children(cloud.map(|view| crate::cloud_device::header_badges(view, cx)).unwrap_or_default())
+        .when_some(row.and_then(|row| row.version.clone()), |this, version| {
+            this.child(div().flex_shrink_0().text_sm().text_color(muted).child(SharedString::from(format!("v{version}"))))
+        })
+        .when(row.is_some() && cloud.is_none(), |this| this.child(status))
+        // #EXP-2231: THE sandbox badge of a shared device (it reads the
+        // signed-in viewer: none without a store, the specimens).
+        .children(
+            row.filter(|_| sync::Store::try_global(cx).is_some())
+                .and_then(|row| crate::device_sandbox::row_badge(row, cx))
+                .map(|badge| crate::device_sandbox::sandbox_tag(badge, cx)),
+        )
+        .child(div().flex_1())
+        .children(settings)
 }
 
 /// What a login row's actions act on.
@@ -704,9 +728,16 @@ impl Render for DevicePageView {
         let me = crate::queries::active_account(cx).map(|account| account.user_id);
         let mine = row.as_ref().and_then(|row| row.user_id.as_deref()).is_some_and(|user| me.as_deref() == Some(user));
 
-        let mut column = v_flex().gap_6().child(self.render_header(row.as_ref(), online, mine, cx));
+        // #EXP-2369: a cloud device = a synced cloud_devices row naming
+        // this devices row (never `kind`); its view through THE source.
+        crate::cloud_device::CloudDeviceSource::watch(cx);
+        let cloud = row.as_ref().and_then(|row| crate::cloud_device::CloudDeviceSource::view(row, cx));
+        let mut column = v_flex().gap_6().child(self.render_header(row.as_ref(), online, mine, cloud.as_ref(), cx));
         if let Some(row) = row.as_ref() {
             crate::tab_probe::content("device", window);
+            if let Some(view) = cloud.as_ref() {
+                column = column.child(crate::cloud_device::page_sections("device-page-cloud", view, row.device_id.as_deref(), cx));
+            }
             column = column.child(self.render_accounts(row, online, mine, this_device, cx));
             // #EXP-2161: a team owner's off switch on a device they do not own.
             if !mine {

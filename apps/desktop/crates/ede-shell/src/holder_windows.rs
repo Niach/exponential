@@ -31,11 +31,9 @@ impl HolderWindows {
 }
 
 /// How long the shell waits before asking a holder that is not there (or
-/// went away) again.
+/// went away) again. #EDE-237: every holder since desktop 0.14.186 knows the
+/// op, so the long wait on one that did not is gone (#EXP-2464).
 const RETRY: Duration = Duration::from_secs(2);
-
-/// How long it waits on a holder that does not know the op (an older one).
-const RETRY_UNSUPPORTED: Duration = Duration::from_secs(60);
 
 /// Follows the holder's windows on a thread of its own; every change is
 /// sent on `tx` (an empty list while no holder answers).
@@ -59,8 +57,7 @@ pub fn follow(tx: mpsc::Sender<HolderWindows>) {
                                     }
                                 }
                             }
-                            Ok(_) => break RETRY_UNSUPPORTED,
-                            Err(_) => break RETRY,
+                            Ok(_) | Err(_) => break RETRY,
                         }
                     }
                 }

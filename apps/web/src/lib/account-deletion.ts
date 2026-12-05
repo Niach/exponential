@@ -27,6 +27,8 @@ import {
 import type { db as Database } from "@/db/connection"
 import { closeAskMirrorsOf } from "@/lib/sessions/bus"
 import { hostedByCondition } from "@/lib/sessions/host"
+import { END_LINES, KILL_REASONS, postEndLinesInTx } from "@/lib/sessions/end-reasons"
+import type { Tx } from "@/lib/sessions/tx"
 import { inSessions } from "@/lib/sessions/messages"
 import { collectTeamStorageKeys } from "@/lib/storage/team-storage-keys"
 import { collectAttachmentStorageKeys } from "@/lib/storage/issue-attachments"
@@ -131,7 +133,7 @@ export function classifyTeamsForUserDeletion(
  *    they survive the cascade) and the runs it HOSTS for teammates.
  */
 export async function guardAndCleanupTeamsForUserDeletion(
-  tx: DbOrTx,
+  tx: Tx,
   userId: string,
   who: `self` | `admin`
 ): Promise<{
@@ -139,6 +141,8 @@ export async function guardAndCleanupTeamsForUserDeletion(
   doomedTeamSubscriptions: CancellableSubscription[]
   storageKeys: string[]
   endedSessionIds: string[]
+  /** #EXP-2335: each ended session's kill reason (the relay fan-out after commit). */
+  endedKillReasons: Map<string, string>
 }> {
   const myTeamIds = tx
     .select({ id: teamMembers.teamId })
@@ -177,6 +181,7 @@ export async function guardAndCleanupTeamsForUserDeletion(
   // (EXP-432). Both directions are settled here, inside the delete
   // transaction, so the users-row cascade can never race them.
   const endedSessionIds: string[] = []
+  const endedKillReasons = new Map<string, string>()
   const now = new Date()
 
   // Sessions this user STARTED on somebody else's machine (NEW-1: the host
@@ -226,6 +231,9 @@ export async function guardAndCleanupTeamsForUserDeletion(
       .where(and(inArray(sessions.id, ids), ne(sessions.status, `ended`), isNull(sessions.agentId)))
       .returning({ id: sessions.id })
     endedSessionIds.push(...ended.map((row) => row.id))
+    // #EXP-2335: each says why it ended (it has no summary of its own).
+    await postEndLinesInTx(tx, ended.map((row) => row.id), END_LINES.starterDeleted)
+    for (const row of ended) endedKillReasons.set(row.id, KILL_REASONS.starterDeleted)
   }
 
   // Live sessions this user HOSTS for a teammate (their device, the
@@ -246,6 +254,8 @@ export async function guardAndCleanupTeamsForUserDeletion(
     )
     .returning({ id: sessions.id })
   endedSessionIds.push(...hosted.map((row) => row.id))
+  await postEndLinesInTx(tx, hosted.map((row) => row.id), END_LINES.hostDeleted)
+  for (const row of hosted) endedKillReasons.set(row.id, KILL_REASONS.hostDeleted)
   await closeAskMirrorsOf(tx, endedSessionIds, now)
 
   // #EXP-1984: their hidden personal team (no team_members row: their
@@ -339,6 +349,7 @@ export async function guardAndCleanupTeamsForUserDeletion(
     doomedTeamSubscriptions,
     storageKeys,
     endedSessionIds,
+    endedKillReasons,
   }
 }
 

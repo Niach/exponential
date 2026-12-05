@@ -4,6 +4,7 @@ import { CI_PAGE_COPY, type CiRunContext } from "@exp/domain-contract/ci-page"
 import {
   CI_RUN_COPY,
   CI_RUN_LOG_MAX_LINES,
+  CI_RUN_JOB_FILTER_ABOVE,
   CI_RUN_TEST_IDS,
   RUNNER_DEFAULTS,
   RUNNER_LIMITS,
@@ -102,6 +103,8 @@ export const CI_RUN_EVENTS = {
   menu: `ci-run-menu`,
   /** #EXP-2214: a What happened row opens its pull request. */
   openPr: `ci-open-pr`,
+  /** #EXP-2439: the jobs filter field's text changed (payload `value`). */
+  filter: `ci-filter-jobs`,
 } as const
 
 /** A busy action (its button spins, the others wait). */
@@ -117,8 +120,9 @@ export function ciRunHeader(model: CiRunModel): { title: string; subtitle: strin
   return { title: `${model.run.name} #${model.run.number}`, subtitle: model.repository }
 }
 
-/** One job's Card: its summary line, the steps with the open step holding
- *  the log (or the log alone when the job reported no steps). */
+/** One job: its head (check name, summary line), then the steps with the
+ *  open step holding the log (or the log alone when the job reported no
+ *  steps). #EXP-2439: no Card (the log's CodeBlock is the one box). */
 function jobCard(model: CiRunModel, jobId: string, log: string | null, now: Date | string, phone: boolean): NestedNode {
   const job = model.jobs.find((j) => j.id === jobId)!
   const steps = ciSteps(job.steps, now)
@@ -166,12 +170,35 @@ function jobCard(model: CiRunModel, jobId: string, log: string | null, now: Date
             })),
           },
         ]
+  // #EXP-2439: no card around the job: its head over the steps, so the log
+  // (a CodeBlock, the one box) never sits in a second box.
+  const head: NestedNode = {
+    id: `${CI_RUN_TEST_IDS.jobCard}.${job.id}.head`,
+    component: `Stack`,
+    props: { direction: `vertical`, gap: `xs`, align: `stretch` },
+    children: [
+      { id: `${CI_RUN_TEST_IDS.jobCard}.${job.id}.title`, component: `Text`, props: { text: job.check, variant: `title` } },
+      { id: `${CI_RUN_TEST_IDS.jobCard}.${job.id}.summary`, component: `Text`, props: { text: ciJobSummary(job, now), variant: `muted` } },
+    ],
+  }
   return {
     id: `${CI_RUN_TEST_IDS.jobCard}.${job.id}`,
-    component: `Card`,
-    props: { title: job.check, description: ciJobSummary(job, now) },
-    children,
+    component: `Stack`,
+    props: { direction: `vertical`, gap: `md`, align: `stretch` },
+    children: [head, ...children],
   }
+}
+
+/** #EXP-2439: where the jobs filter field keeps its text (renderer data). */
+export const CI_RUN_JOB_FILTER_PATH = `/jobFilter`
+/** #EXP-2439: the wide job list's own scroll height. */
+export const CI_RUN_JOBS_MAX_HEIGHT = 560
+
+/** #EXP-2439: a job row shows while the filter's text (trimmed, any case)
+ *  is in its title; an empty filter keeps every row. */
+export function ciJobMatches(title: string, filter: string | null | undefined): boolean {
+  const query = (filter ?? ``).trim().toLowerCase()
+  return query === `` || title.toLowerCase().includes(query)
 }
 
 /** The run page (ci-run.json LAYOUT). `log` = the SELECTED job's log as read
@@ -179,7 +206,7 @@ function jobCard(model: CiRunModel, jobId: string, log: string | null, now: Date
  *  selected job (the tree is its Card alone). */
 export function ciRunTree(
   model: CiRunModel,
-  options: { selected: string | null; log: string | null; now: Date | string; phone: boolean; busy?: CiRunBusy; jobOpen?: boolean }
+  options: { selected: string | null; log: string | null; now: Date | string; phone: boolean; busy?: CiRunBusy; jobOpen?: boolean; filter?: string | null }
 ): NestedNode {
   const { log, now, phone } = options
   const { run } = model
@@ -283,11 +310,33 @@ export function ciRunTree(
   if (failure) children.push({ id: CI_RUN_TEST_IDS.failure, component: `Alert`, props: { type: `error`, title: failure.title, message: failure.message } })
   if (model.jobs.length === 0) return { id: CI_RUN_TEST_IDS.page, component: `Stack`, props: { direction: `vertical`, gap: `lg`, align: `stretch` }, children }
   const rows = ciJobRows(model.jobs, now)
+  // #EXP-2439: the list's head (its counts wrap in full), a filter field
+  // the renderer applies by itself (each row hides when `filter` finds
+  // nothing in its title; `/jobFilter` unset = every row) and, wide, the
+  // rows in a scroll of their own.
+  const jobsHead: NestedNode = {
+    id: `ci-run-jobs-head`,
+    component: `Stack`,
+    props: { direction: `vertical`, gap: `xs`, align: `stretch` },
+    children: [
+      { id: `ci-run-jobs-title`, component: `Text`, props: { text: CI_RUN_COPY.jobs, variant: `label` } },
+      { id: `ci-run-jobs-caption`, component: `Text`, props: { text: ciJobsCaption(model.jobs), variant: `caption` } },
+    ],
+  }
+  const filter: NestedNode = {
+    id: `ci-run-jobs-filter`,
+    component: `Input`,
+    props: { label: CI_RUN_COPY.filterJobs, name: `jobFilter`, type: `search`, placeholder: CI_RUN_COPY.filterJobs, variant: `box`, size: `sm`, value: { "@path": CI_RUN_JOB_FILTER_PATH } },
+    on: { change: { event: { name: CI_RUN_EVENTS.filter } } },
+  }
+  // Only a list that can overflow gets the field (a filter over a few jobs
+  // is noise); a hidden field filters nothing.
+  const filterable = rows.length > CI_RUN_JOB_FILTER_ABOVE
+  const shown = filterable ? rows.filter((row) => ciJobMatches(row.title, options.filter)) : rows
   const section: NestedNode = {
     id: `ci-run-jobs-section`,
     component: `Section`,
-    props: { title: CI_RUN_COPY.jobs, caption: ciJobsCaption(model.jobs) },
-    children: rows.map((row: CiJobRow) => ({
+    children: shown.map((row: CiJobRow) => ({
       id: `${CI_RUN_TEST_IDS.jobRow}.${row.id}`,
       component: `Row`,
       props: {
@@ -302,15 +351,22 @@ export function ciRunTree(
       on: { press: { event: { name: CI_RUN_EVENTS.select, context: { job: row.id } } } },
     })),
   }
+  // Nothing matches: a muted line instead of the rows.
+  const list: NestedNode = shown.length > 0 ? section : { id: `ci-run-jobs-none`, component: `Text`, props: { text: CI_RUN_COPY.noJobMatches, variant: `muted` } }
   if (phone) {
-    children.push(section)
+    children.push({ id: `ci-run-jobs-list`, component: `Stack`, props: { direction: `vertical`, gap: `sm`, align: `stretch` }, children: [jobsHead, ...(filterable ? [filter] : []), list] })
   } else {
     children.push({
       id: `ci-run-jobs`,
       component: `Box`,
       style: { display: `grid`, gridTemplateColumns: `300px minmax(0, 1fr)`, gap: `$spacing.lg`, alignItems: `start` },
       children: [
-        { id: `ci-run-jobs-list`, component: `Box`, style: { flexDirection: `column` }, children: [section] },
+        {
+          id: `ci-run-jobs-list`,
+          component: `Box`,
+          style: { flexDirection: `column`, gap: `$spacing.sm` },
+          children: [jobsHead, ...(filterable ? [filter] : []), { id: `ci-run-jobs-scroll`, component: `ScrollArea`, props: { maxHeight: CI_RUN_JOBS_MAX_HEIGHT }, children: [list] }],
+        },
         ...(selected
           ? [{ id: `ci-run-detail`, component: `Box`, style: { minWidth: 0, flexDirection: `column` }, children: [jobCard(model, selected, log, now, phone)] } satisfies NestedNode]
           : []),

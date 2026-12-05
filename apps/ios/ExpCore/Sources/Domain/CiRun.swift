@@ -19,6 +19,9 @@ public enum CiRun {
         public static let openExternal = text("openExternal")
         public static let emptyLog = text("emptyLog")
         public static let pipelineError = text("pipelineError")
+        /// #EXP-2439: the jobs filter field.
+        public static let filterJobs = text("filterJobs")
+        public static let noJobMatches = text("noJobMatches")
         /// #EXP-2172: the ⋯ menu's label.
         public static let more = text("more")
 
@@ -52,6 +55,8 @@ public enum CiRun {
     public static let liveTailMs = Int(limits.liveTailMs)
     public static let logMaxLinesWide = Int(limits.logMaxLinesWide)
     public static let logMaxLinesPhone = Int(limits.logMaxLinesPhone)
+    /// #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs.
+    public static let jobFilterAbove = 8
     /// Fix with an agent quotes this many last log lines.
     public static let fixLogLines = Int(limits.fixLogLines)
 

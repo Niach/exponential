@@ -21,6 +21,29 @@ object WaitingCards {
         const val WAITING_COUNT = "{count} waiting"
     }
 
+    /** #FEED-344: `withdraw` (the withdrawn line's copy, the reason cap). */
+    object Withdraw {
+        const val WITHDRAWN = "Withdrawn"
+        const val REASON_MAX = 500
+        const val SPECIMEN_REASON = "Superseded by the next plan."
+    }
+
+    /** #FEED-344 (`dismissedLineCases`): THE dismissed line's label
+     *  (`Withdrawn` for a card its session withdrew, else `Dismissed`) and
+     *  the withdrawal's reason (null = none). */
+    data class DismissedLine(val label: String, val reason: String?)
+
+    fun dismissedLine(withdrawn: Boolean, reason: String?): DismissedLine =
+        if (!withdrawn) DismissedLine(Copy.DISMISSED, null)
+        else DismissedLine(Withdraw.WITHDRAWN, reason?.takeIf { it.isNotEmpty() })
+
+    /** [dismissedLine] of a raw card (`withdrawn`, `withdrawnReason`). */
+    fun dismissedLine(card: JsonObject): DismissedLine =
+        dismissedLine(
+            (card["withdrawn"] as? JsonPrimitive)?.takeIf { !it.isString }?.content == "true",
+            card.str("withdrawnReason"),
+        )
+
     /** Icon CONCEPT names (icons.json). */
     object Icons {
         const val PLAN = "coding-plan"

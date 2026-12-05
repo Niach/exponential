@@ -83,6 +83,15 @@ final class CiRunTests: XCTestCase {
         return list
     }
 
+    /// #EXP-2439: the jobs filter's copy and threshold (the views read them).
+    func testJobFilter() throws {
+        let fixture = try ciFixture("ci-run.json")
+        let copy = try XCTUnwrap(fixture["copy"] as? [String: Any])
+        XCTAssertEqual(copy["filterJobs"] as? String, CiRun.Copy.filterJobs)
+        XCTAssertEqual(copy["noJobMatches"] as? String, CiRun.Copy.noJobMatches)
+        XCTAssertEqual(fixture["jobFilterAbove"] as? Int, CiRun.jobFilterAbove)
+    }
+
     func testRunStatus() throws {
         for item in try cases("ci-run.json", "runStatus") {
             let jobs = try XCTUnwrap(item["jobs"] as? [[String: Any]]).map { ($0["status"] as! String, ciString($0["conclusion"])) }
@@ -286,7 +295,8 @@ final class CiRunViewTests: XCTestCase {
                 now: try ciDate(item["now"]),
                 phone: try XCTUnwrap(item["phone"] as? Bool),
                 busy: ciString(item["busy"]).flatMap(CiRunView.Busy.init(rawValue:)),
-                jobOpen: item["jobOpen"] as? Bool ?? false
+                jobOpen: item["jobOpen"] as? Bool ?? false,
+                filter: item["filter"] as? String ?? ""
             )
             let expected = try XCTUnwrap(CardJSON(any: item["tree"]))
             XCTAssertNil(diff(expected, tree), item["name"] as? String ?? "")

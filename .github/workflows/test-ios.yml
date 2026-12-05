@@ -139,8 +139,10 @@ jobs:
       # (packages/exponential-ui-swift/Binaries, gitignored; Project.swift checks
       # for it): build it first, the same script exponential-ui.yml runs.
       #
-      # #EXP-1680: a PR compile on a Mac reuses them while the two FFI crates
-      # are unchanged. The Rust steps are half the job (~12 of 24 min) and about
+      # #EXP-1680: a PR compile on a Mac reuses them while the FFI crates are
+      # unchanged (#EXP-2452: the key covers every crate the mobile library
+      # links, chat-store-ffi and domain-ffi too: a stale library missed
+      # ci_page_snapshot's symbols). The Rust steps are half the job (~12 of 24 min) and about
       # half of all PRs land here; the Swift only sees the crates' bindings. So a
       # hit skips the drift checks below, and the release run still does them all.
       - name: Reuse the xcframeworks (self-hosted PR compile)
@@ -148,7 +150,7 @@ jobs:
         if: inputs.compile_only && runner.environment == 'self-hosted'
         working-directory: ${{ github.workspace }}
         run: |
-          key="$(git rev-parse HEAD:apps/desktop/crates/exponential-ui-ffi HEAD:apps/desktop/crates/exponential-net-ffi HEAD:apps/desktop/crates/eengine HEAD:apps/desktop/crates/eengine-ffi HEAD:apps/desktop/crates/exponential-mobile-ffi HEAD:apps/desktop/crates/domain HEAD:apps/desktop/crates/domain-ffi | git hash-object --stdin)"
+          key="$(git rev-parse HEAD:apps/desktop/crates/exponential-ui-ffi HEAD:apps/desktop/crates/exponential-net-ffi HEAD:apps/desktop/crates/eengine HEAD:apps/desktop/crates/eengine-ffi HEAD:apps/desktop/crates/exponential-mobile-ffi HEAD:apps/desktop/crates/chat-store-ffi HEAD:apps/desktop/crates/chat-store HEAD:apps/desktop/crates/domain-ffi HEAD:apps/desktop/crates/domain HEAD:apps/desktop/crates/uicore-model | git hash-object --stdin)"
           store="$HOME/.cache/exp-ios-xcframeworks/$key"
           echo "store=$store" >> "$GITHUB_OUTPUT"
           if [ ! -d "$store" ]; then echo "hit=false" >> "$GITHUB_OUTPUT"; exit 0; fi

@@ -1089,13 +1089,6 @@ impl PushToTalk {
                         client.dial_flush(id);
                     }
                 }
-                // A turn host says nothing of a reply before `said`, and ONE
-                // utterance: this one runs an ordinary call (an older build
-                // ignores the ring's mode). Before `said` the turn is heard here.
-                Some(etalk::call::CallEvent::ReplyStarted(_) | etalk::call::CallEvent::ReplyFinished | etalk::call::CallEvent::NoSound) if !turn.said => {
-                    log::info!("[voice] wake turn {id}: its host runs an ordinary call: heard here");
-                    self.turn_failed(id, cx);
-                }
                 Some(etalk::call::CallEvent::Said(_)) if turn.said => {
                     log::info!("[voice] wake turn {id}: its host heard a second utterance: ended");
                     self.turn_failed(id, cx);
@@ -1786,9 +1779,10 @@ mod tests {
         assert_eq!(dials(cx), [true], "a new worker is told again");
     }
 
-    /// EXP-1859: whatever its host does, a dialled turn ends: an ordinary
-    /// call's host (an older build) is noticed and the turn heard here, one
-    /// that never says it too, a second `said` or a missing reply ends it.
+    /// EXP-1859: whatever its host does, a dialled turn ends: one that only
+    /// rings or never says it is heard here, a second `said` or a missing
+    /// reply ends it (#EXP-2464: every host at the floors runs turns, so a
+    /// reply before `said` is no longer read as an older host).
     /// After `said` nothing of the microphone leaves.
     #[gpui::test]
     async fn nothing_a_host_does_keeps_a_dialled_turn_open(cx: &mut gpui::TestAppContext) {
@@ -1803,17 +1797,6 @@ mod tests {
             turn_event(DialLinkEvent::Ready, cx);
             link
         };
-        // An older host: its ring answers, then it picks up like a call.
-        for old in [serde_json::json!({ "t": "noSound" }), serde_json::json!({ "t": "replyFinished" }), serde_json::json!({ "t": "replyStarted", "text": "Hi." })] {
-            let link = fresh(cx);
-            event(serde_json::json!({ "t": "rang" }), cx);
-            event(serde_json::json!({ "t": "ready" }), cx);
-            assert!(!gone(cx));
-            event(old, cx);
-            assert_eq!(rig.requests(), [fallback.clone()]);
-            assert_eq!(*link.0.borrow(), ["end"]);
-            assert_eq!(phase(cx), PttPhase::Listening, "heard here");
-        }
         // It only rings: noticed within turnDialMs.
         let dial = Duration::from_millis(etalk::call::VOICE_CALL.constants.turn_dial_ms);
         let link = fresh(cx);

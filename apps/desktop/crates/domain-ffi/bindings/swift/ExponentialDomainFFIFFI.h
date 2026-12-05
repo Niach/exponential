@@ -243,6 +243,27 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureRes
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_CLONE_DCCIPAGEINDEX
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_CLONE_DCCIPAGEINDEX
+uint64_t uniffi_domain_ffi_fn_clone_dccipageindex(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FREE_DCCIPAGEINDEX
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FREE_DCCIPAGEINDEX
+void uniffi_domain_ffi_fn_free_dccipageindex(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_CONSTRUCTOR_DCCIPAGEINDEX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_CONSTRUCTOR_DCCIPAGEINDEX_NEW
+uint64_t uniffi_domain_ffi_fn_constructor_dccipageindex_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SNAPSHOT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SNAPSHOT
+RustBuffer uniffi_domain_ffi_fn_method_dccipageindex_snapshot(uint64_t ptr, RustBuffer query, RustBuffer patch, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_BADGE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_BADGE
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_badge(RustBuffer input, RustCallStatus *_Nonnull out_status
@@ -337,6 +358,11 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_page_running_now(RustBuffer input, RustB
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SCENARIO
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_scenario(RustCallStatus *_Nonnull out_status
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SNAPSHOT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SNAPSHOT
+RustBuffer uniffi_domain_ffi_fn_func_ci_page_snapshot(RustBuffer input, RustBuffer tab, RustBuffer filter, RustBuffer kinds, RustBuffer repository_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SOURCE
@@ -1111,6 +1137,12 @@ uint16_t uniffi_domain_ffi_checksum_func_ci_page_scenario(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SNAPSHOT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SNAPSHOT
+uint16_t uniffi_domain_ffi_checksum_func_ci_page_snapshot(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SOURCE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SOURCE
 uint16_t uniffi_domain_ffi_checksum_func_ci_page_source(void
@@ -1576,6 +1608,18 @@ uint16_t uniffi_domain_ffi_checksum_func_diff_unchanged_between(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_UNCHANGED_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_UNCHANGED_LABEL
 uint16_t uniffi_domain_ffi_checksum_func_diff_unchanged_label(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SNAPSHOT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SNAPSHOT
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_snapshot(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_CONSTRUCTOR_DCCIPAGEINDEX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_CONSTRUCTOR_DCCIPAGEINDEX_NEW
+uint16_t uniffi_domain_ffi_checksum_constructor_dccipageindex_new(void
     
 );
 #endif

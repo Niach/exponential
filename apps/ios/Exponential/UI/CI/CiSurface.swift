@@ -18,6 +18,12 @@ final class CiSurfaceHandle {
     fileprivate var model: SurfaceModel?
     fileprivate var onAction: (String, [String: CardJSON]?, [String: CardJSON]?) -> Void = { _, _, _ in }
 
+    /// A painted node's frame in the surface (nil before the first layout).
+    func frame(of id: String) -> CGRect? {
+        guard let model, let index = model.index(of: id) else { return nil }
+        return model.frame(index)
+    }
+
     func setData(_ path: String, _ value: CardJSON) {
         model?.setData(path: path, value: JSONValue.parse(value.compactString))
     }

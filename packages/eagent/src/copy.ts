@@ -194,6 +194,10 @@ export function endLine(row: { id: string; branch?: string | null }, cause: EndC
   return branch ? `${head}${fill(copy.endWhere, { branch, id8: row.id.slice(0, 8) })}` : head
 }
 
+/** #EXP-2335 (tree.json): the line of a row its device's report ended without an `endReason` (its process went
+ *  away); its report stays its own. */
+export const endProcessGoneText = (): string => copy.endProcessGone
+
 /** #EXP-2335: the waking line of a row an End spared: `working` = it was mid-turn, else a session working below
  *  it keeps it alive. */
 export function endSparedText(working: boolean, cause: EndCause): string {
@@ -207,3 +211,22 @@ export function endSparedText(working: boolean, cause: EndCause): string {
 /** #EXP-2383 (watchdog.json DANGLING): only a last turn closed within this many danglingMinutes counts (a deploy never
  *  wakes every forgotten session). */
 export const DANGLING_WINDOW = 6
+
+/** #EXP-2437 (tree.json CONTINUATION): the server line on the parent when someone other than the parent continues
+ *  its ended child as a new sibling (`fresh`), naming the sender (`endActorLabel`). Not waking: the continuation's
+ *  own turns and report reach the parent. */
+export function continuedByText(
+  ended: { id: string; title?: string | null },
+  fresh: { id: string; title?: string | null },
+  actor: EndActor | null
+): string {
+  return fill(copy.continuedBy, {
+    ended: endSessionLabel(ended.id, ended.title),
+    actor: endActorLabel(actor),
+    fresh: endSessionLabel(fresh.id, fresh.title),
+  })
+}
+
+/** #EXP-2437: the warning of a send to an ended session that went to its live continuation. */
+export const continuationRedirectText = (id: string, continuationId: string) =>
+  fill(copy.continuationRedirect, { id, continuationId })

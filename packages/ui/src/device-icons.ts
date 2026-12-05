@@ -22,10 +22,13 @@ export function getDeviceIconName(device: {
   return SEMANTIC_ICONS[device.kind === `server` ? `ui-server` : `ui-device`]
 }
 
-// A device's display icon component.
+// A device's display icon component. #EXP-2362 (cloud-device.json
+// `kindCases`): a cloud device with no pick wears the `cloud` glyph, which is
+// NOT pickable (never a `DeviceIcon`).
 export function getDeviceIcon(device: {
   icon?: string | null
   kind?: string | null
 }): LucideIcon {
+  if (device.kind === `cloud` && !(device.icon && isDeviceIcon(device.icon))) return ICON_COMPONENTS[SEMANTIC_ICONS[`ui-cloud`]]
   return ICON_COMPONENTS[getDeviceIconName(device)]
 }

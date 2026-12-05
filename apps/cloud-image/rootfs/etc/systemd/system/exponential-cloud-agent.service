@@ -1,0 +1,12 @@
+# #EXP-2365: answers the host's vsock "resumed" ping after a snapshot
+# restore (port 5264): steps the clock, pokes the daemon with SIGUSR1.
+[Unit]
+Description=Exponential cloud device: resume listener (vsock 5264)
+
+[Service]
+ExecStart=/usr/local/bin/exponential-cloud-guest agent
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

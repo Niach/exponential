@@ -491,6 +491,10 @@ struct DeviceCardMenu: View {
     /// #EXP-2161: that team owner switches members' Assistants off here
     /// (`copy.optIn`, on; a press turns it off), above Remove from this team.
     var onAssistantsOff: (() -> Void)? = nil
+    /// #EXP-2369: a cloud device's `menuItems(state)`, listed first (a
+    /// disabled one dimmed); the rest follow after a separator.
+    var cloudItems: [CloudDevice.MenuItem] = []
+    var onCloud: (String) -> Void = { _ in }
     /// Capture only: the specimen that photographs the sheet.
     var startsOpen = false
 
@@ -503,6 +507,10 @@ struct DeviceCardMenu: View {
         removeFromTeam: Bool
     ) -> Bool {
         updateItem != nil || settings || removeFromTeam
+    }
+
+    private var hasOtherRows: Bool {
+        updateItem != nil || onSettings != nil || onAssistantsOff != nil || onRemoveFromTeam != nil
     }
 
     var body: some View {
@@ -531,6 +539,18 @@ struct DeviceCardMenu: View {
 
     private var rows: some View {
         VStack(spacing: 0) {
+            ForEach(cloudItems, id: \.key) { item in
+                Button { pick { onCloud(item.key) } } label: {
+                    GlassMenuItemLabel(item.label, icon: item.icon, destructive: item.destructive, enabled: item.enabled)
+                }
+                .buttonStyle(.plain)
+                .disabled(!item.enabled)
+                .accessibilityIdentifier("cloud-device-menu-\(item.key)")
+            }
+            if !cloudItems.isEmpty, hasOtherRows {
+                GlassSheetDivider()
+                    .padding(.vertical, 4)
+            }
             if let updateItem {
                 Text(updateItem.text)
                     .font(.exp(size: DesignTokens.Typography.Size.sm))

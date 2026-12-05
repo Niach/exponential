@@ -16,18 +16,18 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * #EXP-2227: [CodeView] builds the SAME genUI trees and rule values as web
- * `apps/web/src/lib/code-view.ts`: `fixtures/code-view.json` replayed whole
- * (`cases`, `commitsCases`, `splitCases`, `hrefCases`, `bytesCases`,
- * `ageCases`, `locCases`, `infoCases`, `treeItemCases`, the copy). A case's
- * input is built from `world` like web `code-view-replay.ts`.
+ * #EXP-2227 / #EXP-2452: [CodeView] wraps the Rust core (which replays every
+ * group of `fixtures/code-view.json` itself, the rule cases included). This
+ * is ONE thin replay THROUGH the wrapper: the screens and the Commits trees
+ * (the server models crossing as JSON, the trees coming back), plus the
+ * Kotlin-side pieces (the copy constants, the models' decoding, Go to file's
+ * lookup). A case's input is built from `world` like web `code-view-replay.ts`.
  */
 class CodeViewTest {
 
@@ -175,95 +175,10 @@ class CodeViewTest {
     }
 
     @Test
-    fun `split cases`() {
-        val all = cases("splitCases")
-        assertTrue(all.isNotEmpty())
-        for (c in all) {
-            val (ref, path) = CodeView.parseCodeSplat(c.str("splat")!!, strings(c["refs"]))
-            assertEquals(c.str("splat"), c.getValue("expected"), buildJsonObject { put("ref", ref); put("path", path) })
-        }
-    }
-
-    @Test
-    fun `candidate cases`() {
-        val all = cases("candidateCases")
-        assertTrue(all.isNotEmpty())
-        for (c in all) assertEquals(c.str("splat"), strings(c["expected"]), CodeView.codeSplatCandidates(c.str("splat")!!))
-    }
-
-    @Test
     fun `old servers without counts count the page`() {
         val refs = json.decodeFromString(CodeRefs.serializer(), """{"defaultBranch":"main","refs":[{"name":"main","kind":"branch","sha":"a"},{"name":"v1","kind":"tag","sha":"b"},{"name":"dev","kind":"branch","sha":"c"}]}""")
         assertEquals(2, refs.branchCount)
         assertEquals(1, refs.tagCount)
-    }
-
-    @Test
-    fun `href cases`() {
-        val all = cases("hrefCases")
-        assertTrue(all.isNotEmpty())
-        for (c in all) {
-            assertEquals(c.toString(), c.str("expected"), CodeView.codeHref(c.str("kind")!!, c.str("ref")!!, c.str("path") ?: "", c.str("selection")))
-        }
-    }
-
-    @Test
-    fun `bytes cases`() {
-        val all = fixture.getValue("bytesCases").jsonArray
-        assertTrue(all.isNotEmpty())
-        for (c in all) {
-            val o = c.jsonObject
-            val bytes = o.getValue("bytes").jsonPrimitive.long
-            assertEquals("$bytes", o.str("expected"), CodeView.formatBytes(bytes))
-        }
-    }
-
-    @Test
-    fun `age cases`() {
-        val all = cases("ageCases")
-        assertTrue(all.isNotEmpty())
-        for (c in all) assertEquals(c.toString(), c.str("expected"), CodeView.shortAge(c.str("at")!!, c.str("now")!!))
-    }
-
-    @Test
-    fun `loc cases`() {
-        val all = cases("locCases")
-        assertTrue(all.isNotEmpty())
-        for (c in all) assertEquals(c.str("text"), c.getValue("expected").jsonPrimitive.content.toInt(), CodeView.codeLoc(c.str("text")!!))
-    }
-
-    @Test
-    fun `rank cases`() {
-        val all = cases("rankCases")
-        assertTrue(all.isNotEmpty())
-        for (c in all) {
-            val paths = (c["paths"] as? JsonArray)?.map { it.jsonPrimitive.content } ?: base.files!!.paths
-            val want = (c.getValue("expected") as JsonArray).map { it.jsonPrimitive.content }
-            assertEquals(c.toString(), want, CodeView.rankGotoPaths(paths, c.str("query")!!))
-        }
-    }
-
-    @Test
-    fun `info cases`() {
-        val expected = cases("infoCases")
-        assertTrue(expected.isNotEmpty())
-        // web replays every world blob, in the world's order.
-        assertEquals(
-            expected.map { it.str("path") to it.str("expected") },
-            base.blobs.values.map { it.path to CodeView.blobInfo(it) },
-        )
-    }
-
-    @Test
-    fun `tree item cases`() {
-        val all = cases("treeItemCases")
-        assertTrue(all.isNotEmpty())
-        for (c in all) {
-            val route = route(c.getValue("route").jsonObject)
-            val open = CodeView.codeTreeOpen(route, strings(c["expanded"]))
-            assertEquals(c.toString(), strings(c["open"]), open)
-            assertEquals(c.toString(), normalize(c.getValue("items")), normalize(JsonArray(CodeView.codeTreeItems(base.files.paths, open.toSet()))))
-        }
     }
 
     @Test

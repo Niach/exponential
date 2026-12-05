@@ -2147,7 +2147,12 @@ impl Render for DeviceSettingsView {
             .is_some_and(|user_id| {
                 queries::active_account(cx).is_some_and(|me| me.user_id == user_id)
             });
-        let icon_control = if mine {
+        // #EXP-2369 (cloud-device.json `kindIcons`): a cloud device wears the
+        // cloud glyph, never pickable (`cloud` is never in `deviceIcon`).
+        let cloud = row
+            .as_ref()
+            .is_some_and(|row| crate::cloud_device::CloudDeviceSource::view(row, cx).is_some());
+        let icon_control = if mine && !cloud {
             let view = cx.entity().clone();
             crate::board_form::icon_picker(
                 "device-settings",
@@ -2166,15 +2171,19 @@ impl Render for DeviceSettingsView {
             )
             .into_any_element()
         } else {
-            // Not mine to change: the glyph alone, on the same 32px control
+            // Not mine to change (or a cloud device): the glyph alone, on the same 32px control
             // rung the picker's trigger occupies, so the row keeps its rhythm.
             h_flex()
                 .flex_shrink_0()
                 .size(px(crate::controls::CTL_MD_H))
                 .justify_center()
                 .child(
-                    Icon::new(crate::icons::device_icon(Some(icon_name), server))
-                        .text_color(muted),
+                    Icon::new(if cloud {
+                        crate::cloud_device::kind_glyph()
+                    } else {
+                        crate::icons::device_icon(Some(icon_name), server)
+                    })
+                    .text_color(muted),
                 )
                 .into_any_element()
         };

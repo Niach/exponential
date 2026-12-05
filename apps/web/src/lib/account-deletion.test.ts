@@ -14,6 +14,15 @@ vi.mock(`@/lib/billing/creem-subscriptions`, () => ({
   findActiveSubscriptionsForTeams: async () => mocks.teamSubscriptions,
 }))
 
+// #EXP-2335: the end lines (an insert the fake tx has no part in), recorded.
+const endLines = vi.hoisted(() => [] as Array<{ ids: readonly string[]; line: string }>)
+vi.mock(`@/lib/sessions/end-reasons`, async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sessions/end-reasons")>()),
+  postEndLinesInTx: async (_tx: unknown, ids: readonly string[], line: string) => {
+    if (ids.length) endLines.push({ ids, line })
+  },
+}))
+
 import {
   attachments,
   comments,
@@ -223,6 +232,7 @@ beforeEach(() => {
   returningQueue.length = 0
   updateReturningQueue.length = 0
   mocks.teamSubscriptions = []
+  endLines.length = 0
 })
 
 describe(`guardAndCleanupTeamsForUserDeletion — billing (REV2-55)`, () => {
@@ -578,11 +588,34 @@ describe(`guardAndCleanupTeamsForUserDeletion — sessions (EXP-445/1291)`, () =
     expect(result.endedSessionIds).toEqual([`sess-hosted`])
   })
 
+  // #EXP-2335: each ended run says why in its own chat, and its kill names the path.
+  it(`each ended run gets its end line and kill reason`, async () => {
+    seedBaseline({ memberships: surviving })
+    queueSelects()
+    updateReturningQueue.push([{ id: `sess-requested` }])
+    updateReturningQueue.push([{ id: `sess-requested` }])
+    updateReturningQueue.push([{ id: `sess-hosted` }])
+
+    const result = await guardAndCleanupTeamsForUserDeletion(fakeTx, USER, `self`)
+
+    expect(endLines).toEqual([
+      { ids: [`sess-requested`], line: `Ended: the account that started this session was deleted.` },
+      { ids: [`sess-hosted`], line: `Ended: the account of the machine this session ran on was deleted.` },
+    ])
+    expect(result.endedSessionIds).toEqual([`sess-requested`, `sess-hosted`])
+    expect([...result.endedKillReasons]).toEqual([
+      [`sess-requested`, `starter-account-deleted`],
+      [`sess-hosted`, `host-account-deleted`],
+    ])
+  })
+
   it(`stays empty when nothing was hosted`, async () => {
     seedBaseline({ memberships: surviving })
     queueSelects()
     const none = await guardAndCleanupTeamsForUserDeletion(fakeTx, USER, `self`)
     expect(none.endedSessionIds).toEqual([])
+    expect(none.endedKillReasons.size).toBe(0)
+    expect(endLines).toEqual([])
     expect(updatesTo(messages)).toHaveLength(0)
   })
 })
