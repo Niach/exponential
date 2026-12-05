@@ -1,0 +1,4 @@
+- Agents withdraw waiting cards they no longer need
+- CI run page: filter the job list and see full counts
+- Spinners and colour pickers match the other apps
+- A blank synced message no longer draws an empty row

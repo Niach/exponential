@@ -1,3 +1,7 @@
+- Agents withdraw waiting cards they no longer need
+- CI run page: filter the job list and see full counts, without nested cards
+- Spinners match the other apps
+- A blank synced message no longer draws an empty row
 - Apps run on the new App Express engine, the same as on the web
 - Design systems: pick your team's look; agents use it too
 - Attach pictures and files when you answer a question or plan
@@ -48,5 +52,3 @@
 - A chat no device has picked up yet stays quiet
 - The chat no longer goes blank after sending while scrolled up
 - The share sheet is dark throughout and names the agent you share to
-- Tapping a reply or suggestion card works in end-to-end encrypted chats
-- The Work screen offers an agent space, or an agent space only, when your device has one
