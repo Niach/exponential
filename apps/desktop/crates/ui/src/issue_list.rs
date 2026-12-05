@@ -1794,7 +1794,11 @@ pub(crate) fn bulk_bar_button(
         icon = icon.text_color(danger);
     }
     let label: SharedString = label.into();
-    let button = Button::new(id).accessibility_label(label.clone()).ghost().web_sm().icon(icon);
+    // #EXP-2424: a bare glyph is THE icon button (`web_icon_sm`, the ✕
+    // beside it): `web_sm` without a label painted nothing, so the
+    // icon-only bar read a bare "× 2".
+    let button = Button::new(id).accessibility_label(label.clone()).ghost();
+    let button = if labels { button.web_sm() } else { button.web_icon_sm() }.icon(icon);
     let button = if destructive { button.text_color(danger) } else { button };
     if labels {
         button.label(label)

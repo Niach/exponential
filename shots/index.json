@@ -1645,8 +1645,8 @@
         "file": "shots/chat-selection/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 49428,
-        "sha256": "319bb30f38d22d9a15c0c0ec7b95deaf251697367f206027649e12d95179bb9a"
+        "bytes": 48200,
+        "sha256": "52438617c0421309bf9c450ead68f4693c56d7a0e3bcc1fb2e6eac7950665333"
       },
       "ios": {
         "file": "shots/chat-selection/ios.webp",
@@ -5878,8 +5878,8 @@
         "file": "shots/getting-started/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 51614,
-        "sha256": "2c4e53f414e96adeedc06a9c46ff43dc85cd1cd2378837fec0bac368a90e6401"
+        "bytes": 52784,
+        "sha256": "6f12a7433d9a6ff9d71cd8f3276c05489057450c04dfd064bd9221bae6487f79"
       },
       "ios": {
         "file": "shots/getting-started/ios.webp",
@@ -6444,8 +6444,8 @@
         "file": "shots/new-repository/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 43590,
-        "sha256": "9121adc33057ca559bdfb74a962586e5324cf9077c93f9e23e07f6681e029a29"
+        "bytes": 41474,
+        "sha256": "629631dc71cf9e2b2007ddd95279b4973d571346887ed8b78a2a837aec23744a"
       },
       "ios": {
         "file": "shots/new-repository/ios.webp",
