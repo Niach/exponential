@@ -24,7 +24,7 @@ import {
   OwnDevicesList,
   useOwnDevices,
 } from "@/components/device-setup"
-import { shareNeedsSandboxConfirm } from "@/components/devices/device-sandbox"
+import { sandboxBadgeNode, shareNeedsSandboxConfirm } from "@/components/devices/device-sandbox"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { fillPromptTemplate } from "@/lib/prompts"
 import { deviceIsOnline, type SteerDevice } from "@/lib/steer-devices"
@@ -45,25 +45,7 @@ const SANDBOX_ALERT: NestedNode = {
  *  line, never truncating: under the device name on phones, after it (the
  *  name truncating first) on wide layouts. */
 export function setupBadgeNode(deviceId: string, badge: SandboxBadgeKind): NestedNode {
-  // A horizontal Stack, so the Badge hugs its text (a block surface would
-  // stretch it); it never shrinks.
-  return {
-    id: `team-setup-badge-${deviceId}`,
-    component: `Stack`,
-    props: { direction: `horizontal`, gap: `none` },
-    children: [
-      {
-        id: `team-setup-badge-${deviceId}-badge`,
-        component: `Badge`,
-        props: {
-          text: DEVICE_SANDBOX_COPY.badge[badge],
-          variant: `outline`,
-          icon: badge === `sandboxed` ? `shield-check` : `ui-warning`,
-        },
-        style: { flexShrink: 0 },
-      },
-    ],
-  }
+  return sandboxBadgeNode(`team-setup-badge-${deviceId}`, DEVICE_SANDBOX_COPY.badge[badge], badge === `sandboxed` ? `shield-check` : `ui-warning`)
 }
 
 export type SharedDevice = { label: string; badge: SandboxBadgeKind | null }
