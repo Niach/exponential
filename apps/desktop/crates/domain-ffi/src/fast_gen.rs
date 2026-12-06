@@ -134,6 +134,7 @@ pub(crate) const EXPORTS: &[&str] = &[
     "runner_onboarding_label",
     "runner_onboarding_rows",
     "runner_os_label",
+    "runner_recent_jobs",
     "runner_settings",
     "runner_test_id",
     "runner_timeout_options",
@@ -778,21 +779,26 @@ pub(crate) fn dispatch(id: i32, r: &mut Reader, w: &mut Writer) -> Result<(), St
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_os_label(a0, &mut s); w.buffer(s, v) } }
         }
         127 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_runner_recent_jobs(a0: RustBuffer, a1: RustBuffer, a2: i64, s: &mut RustCallStatus) -> RustBuffer; }
+            let a0 = r.buffer()?; let a1 = r.buffer()?; let a2 = r.i64()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_runner_recent_jobs(a0, a1, a2, &mut s); w.buffer(s, v) } }
+        }
+        128 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_settings(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_settings(a0, &mut s); w.buffer(s, v) } }
         }
-        128 => {
+        129 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_test_id(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_test_id(a0, &mut s); w.buffer(s, v) } }
         }
-        129 => {
+        130 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_timeout_options(s: &mut RustCallStatus) -> RustBuffer; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_timeout_options(&mut s); w.buffer(s, v) } }
         }
-        130 => {
+        131 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_unsupported(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> i8; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_unsupported(a0, a1, &mut s); w.i8(s, v) } }

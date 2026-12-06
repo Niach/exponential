@@ -168,7 +168,7 @@ fn by_position(jobs: &[CiJobRow]) -> Vec<&CiJobRow> {
     ordered
 }
 
-/// One job's `Row` (`jobRows`).
+/// One job's `Row` (`jobRows`, and a runner's `recentJobs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CiJobListRow {
     pub id: String,
@@ -653,6 +653,10 @@ pub fn runner_slot_limits() -> (u32, u32) {
     (slots["min"].as_u64().unwrap_or(1) as u32, slots["max"].as_u64().unwrap_or(16) as u32)
 }
 
+fn runner_recent_limit() -> usize {
+    RUNNER_SETTINGS["limits"]["recent"].as_u64().unwrap_or(5) as usize
+}
+
 /// `timeoutOptions` as (value, label).
 pub fn runner_timeout_options() -> Vec<(String, String)> {
     runner_options("timeoutOptions")
@@ -784,6 +788,45 @@ pub fn runner_os_label(platform: Option<&str>) -> Option<&'static str> {
     }
 }
 
+/// A job with its run's number and repository, for `recentJobs`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunnerJob {
+    pub id: String,
+    pub runner_device_id: Option<String>,
+    pub check: String,
+    pub run_number: i64,
+    pub repo: String,
+    pub status: String,
+    pub conclusion: Option<String>,
+    pub started_at: Option<String>,
+    pub completed_at: Option<String>,
+}
+
+/// `recentJobs`: this runner's jobs, newest start first (never started
+/// last), at most `limits.recent`.
+pub fn runner_recent_jobs(device_id: &str, jobs: &[RunnerJob], now_ms: i64) -> Vec<CiJobListRow> {
+    let mut mine: Vec<&RunnerJob> = jobs.iter().filter(|job| job.runner_device_id.as_deref() == Some(device_id)).collect();
+    mine.sort_by_key(|job| std::cmp::Reverse(ms_of(job.started_at.as_deref())));
+    mine.into_iter()
+        .take(runner_recent_limit())
+        .map(|job| {
+            let (glyph, tone) = check_glyph(&job.status, job.conclusion.as_deref());
+            CiJobListRow {
+                id: job.id.clone(),
+                title: job.check.clone(),
+                subtitle: Some(
+                    runner_copy("runSubtitle").replace("{number}", &job.run_number.to_string()).replace("{repo}", &job.repo),
+                ),
+                glyph,
+                tone,
+                duration: check_duration_of(&job.status, job.started_at.as_deref(), job.completed_at.as_deref(), now_ms),
+                status: ci_job_status(&job.status, job.conclusion.as_deref()),
+                status_tone: ci_job_status(&job.status, job.conclusion.as_deref()).tone(),
+            }
+        })
+        .collect()
+}
+
 // ── the fixtures as rows (the specimens ×4 draw from them) ───────────────
 
 /// The fixture's camelCase jobs as synced rows (`runnerLabel` rides in
@@ -860,6 +903,30 @@ pub fn fixture_run(run: &Value) -> CiRunRow {
         created_at: text("createdAt"),
         updated_at: None,
     }
+}
+
+/// runner-settings.json `recentJobs[]` jobs as [`RunnerJob`]s.
+pub fn fixture_runner_jobs(jobs: &Value) -> Vec<RunnerJob> {
+    jobs.as_array()
+        .map(|jobs| {
+            jobs.iter()
+                .map(|job| {
+                    let text = |key: &str| job[key].as_str().map(str::to_string);
+                    RunnerJob {
+                        id: text("id").unwrap_or_default(),
+                        runner_device_id: text("runnerDeviceId"),
+                        check: text("check").unwrap_or_default(),
+                        run_number: job["runNumber"].as_i64().unwrap_or_default(),
+                        repo: text("repo").unwrap_or_default(),
+                        status: text("status").unwrap_or_default(),
+                        conclusion: text("conclusion"),
+                        started_at: text("startedAt"),
+                        completed_at: text("completedAt"),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -1093,6 +1160,17 @@ mod tests {
         for case in runner()["osLabel"].as_array().unwrap() {
             let got = runner_os_label(case["platform"].as_str());
             assert_eq!(got.map(|label| Value::String(label.into())).unwrap_or(Value::Null), case["expected"], "{}", case["platform"]);
+        }
+    }
+
+    #[test]
+    fn recent_jobs_match_the_fixture() {
+        for case in runner()["recentJobs"].as_array().unwrap() {
+            let got: Vec<Value> = runner_recent_jobs(case["deviceId"].as_str().unwrap(), &fixture_runner_jobs(&case["jobs"]), now(case))
+                .iter()
+                .map(row_json)
+                .collect();
+            assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
         }
     }
 

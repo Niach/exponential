@@ -55,6 +55,12 @@ object CiRunView {
     /** Which button's call is in flight. */
     enum class Busy { Rerun, RerunAll, Cancel }
 
+    private fun iconTone(tone: PrChecks.Tone): String = when (tone) {
+        PrChecks.Tone.Muted -> "neutral"
+        PrChecks.Tone.Green -> "success"
+        PrChecks.Tone.Red -> "danger"
+    }
+
     /** #EXP-2439: where the jobs filter field keeps its text (renderer data). */
     const val JOB_FILTER_PATH = "/jobFilter"
 
@@ -95,6 +101,10 @@ object CiRunView {
 
     private fun stack(id: String, direction: String, gap: String, align: String, children: List<JsonElement>) =
         node(id, "Stack", { put("direction", direction); put("gap", gap); put("align", align) }, children)
+
+    /** A job row's leading glyph, tinted by its tone. */
+    private fun glyphNode(id: String, row: CiRun.JobRow) =
+        node(id, "Icon", { put("name", row.glyph.wire); put("tone", iconTone(row.tone)); put("size", "sm") })
 
     private fun JsonObjectBuilder.call(key: String, name: String, args: JsonObjectBuilder.() -> Unit) {
         putJsonObject(key) {
@@ -410,6 +420,7 @@ object CiRunView {
         settings: RunnerSettings.Settings,
         owner: Boolean,
         refused: Boolean,
+        recent: List<CiRun.JobRow>,
     ): JsonObject {
         val copy = RunnerSettings.Copy
         val ids = RunnerSettings.TestIds
@@ -494,6 +505,21 @@ object CiRunView {
                     }) { on("change", RunnerEvents.PAUSE) },
                 ),
             )
+        }
+        children += node("runner-recent-heading", "Heading", { put("text", copy.RECENT); put("level", "h4") })
+        children += if (recent.isNotEmpty()) {
+            stack(
+                ids.RECENT, "vertical", "none", "stretch",
+                recent.map { row ->
+                    node("${ids.RECENT}.${row.id}", "Row", {
+                        put("title", row.title)
+                        row.subtitle?.let { put("subtitle", it) }
+                        row.duration?.let { put("meta", it) }
+                    }) { putJsonObject("slots") { put("leading", glyphNode("${ids.RECENT}.${row.id}.glyph", row)) } }
+                },
+            )
+        } else {
+            node(ids.RECENT, "Text", { put("text", copy.NO_JOBS); put("variant", "muted") })
         }
         return node(ids.SECTION, "Section", { put("title", copy.SECTION) }, children)
     }

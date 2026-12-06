@@ -5534,6 +5534,7 @@
       },
       "owner": true,
       "refused": false,
+      "recent": true,
       "tree": {
         "id": "runner-settings",
         "component": "Section",
@@ -5735,6 +5736,125 @@
                 }
               }
             ]
+          },
+          {
+            "id": "runner-recent-heading",
+            "component": "Heading",
+            "props": {
+              "text": "Recent jobs",
+              "level": "h4"
+            }
+          },
+          {
+            "id": "runner-recent",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "none",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "runner-recent.c",
+                "component": "Row",
+                "props": {
+                  "title": "test (linux)",
+                  "subtitle": "Run #12 · niach/exponential",
+                  "meta": "10m 0s"
+                },
+                "slots": {
+                  "leading": {
+                    "id": "runner-recent.c.glyph",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ci-running",
+                      "tone": "neutral",
+                      "size": "sm"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "runner-recent.d",
+                "component": "Row",
+                "props": {
+                  "title": "lint",
+                  "subtitle": "Run #12 · niach/exponential",
+                  "meta": "45s"
+                },
+                "slots": {
+                  "leading": {
+                    "id": "runner-recent.d.glyph",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ci-failed",
+                      "tone": "danger",
+                      "size": "sm"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "runner-recent.a",
+                "component": "Row",
+                "props": {
+                  "title": "build",
+                  "subtitle": "Run #10 · niach/exponential",
+                  "meta": "2m 0s"
+                },
+                "slots": {
+                  "leading": {
+                    "id": "runner-recent.a.glyph",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ci-passed",
+                      "tone": "success",
+                      "size": "sm"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "runner-recent.e",
+                "component": "Row",
+                "props": {
+                  "title": "e2e",
+                  "subtitle": "Run #9 · niach/spezl",
+                  "meta": "30m 0s"
+                },
+                "slots": {
+                  "leading": {
+                    "id": "runner-recent.e.glyph",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ci-passed",
+                      "tone": "success",
+                      "size": "sm"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "runner-recent.f",
+                "component": "Row",
+                "props": {
+                  "title": "docs",
+                  "subtitle": "Run #8 · niach/spezl",
+                  "meta": "20s"
+                },
+                "slots": {
+                  "leading": {
+                    "id": "runner-recent.f.glyph",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ci-passed",
+                      "tone": "success",
+                      "size": "sm"
+                    }
+                  }
+                }
+              }
+            ]
           }
         ]
       }
@@ -5759,6 +5879,7 @@
       },
       "owner": false,
       "refused": true,
+      "recent": true,
       "tree": {
         "id": "runner-settings",
         "component": "Section",
@@ -5960,6 +6081,125 @@
                 }
               }
             ]
+          },
+          {
+            "id": "runner-recent-heading",
+            "component": "Heading",
+            "props": {
+              "text": "Recent jobs",
+              "level": "h4"
+            }
+          },
+          {
+            "id": "runner-recent",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "none",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "runner-recent.c",
+                "component": "Row",
+                "props": {
+                  "title": "test (linux)",
+                  "subtitle": "Run #12 · niach/exponential",
+                  "meta": "10m 0s"
+                },
+                "slots": {
+                  "leading": {
+                    "id": "runner-recent.c.glyph",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ci-running",
+                      "tone": "neutral",
+                      "size": "sm"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "runner-recent.d",
+                "component": "Row",
+                "props": {
+                  "title": "lint",
+                  "subtitle": "Run #12 · niach/exponential",
+                  "meta": "45s"
+                },
+                "slots": {
+                  "leading": {
+                    "id": "runner-recent.d.glyph",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ci-failed",
+                      "tone": "danger",
+                      "size": "sm"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "runner-recent.a",
+                "component": "Row",
+                "props": {
+                  "title": "build",
+                  "subtitle": "Run #10 · niach/exponential",
+                  "meta": "2m 0s"
+                },
+                "slots": {
+                  "leading": {
+                    "id": "runner-recent.a.glyph",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ci-passed",
+                      "tone": "success",
+                      "size": "sm"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "runner-recent.e",
+                "component": "Row",
+                "props": {
+                  "title": "e2e",
+                  "subtitle": "Run #9 · niach/spezl",
+                  "meta": "30m 0s"
+                },
+                "slots": {
+                  "leading": {
+                    "id": "runner-recent.e.glyph",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ci-passed",
+                      "tone": "success",
+                      "size": "sm"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "runner-recent.f",
+                "component": "Row",
+                "props": {
+                  "title": "docs",
+                  "subtitle": "Run #8 · niach/spezl",
+                  "meta": "20s"
+                },
+                "slots": {
+                  "leading": {
+                    "id": "runner-recent.f.glyph",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ci-passed",
+                      "tone": "success",
+                      "size": "sm"
+                    }
+                  }
+                }
+              }
+            ]
           }
         ]
       }
@@ -5982,6 +6222,7 @@
       },
       "owner": true,
       "refused": false,
+      "recent": false,
       "tree": {
         "id": "runner-settings",
         "component": "Section",
@@ -6024,6 +6265,22 @@
                 }
               }
             ]
+          },
+          {
+            "id": "runner-recent-heading",
+            "component": "Heading",
+            "props": {
+              "text": "Recent jobs",
+              "level": "h4"
+            }
+          },
+          {
+            "id": "runner-recent",
+            "component": "Text",
+            "props": {
+              "text": "No jobs yet.",
+              "variant": "muted"
+            }
           }
         ]
       }
@@ -6046,6 +6303,7 @@
       },
       "owner": true,
       "refused": false,
+      "recent": false,
       "tree": {
         "id": "runner-settings",
         "component": "Section",
@@ -6088,6 +6346,22 @@
                 }
               }
             ]
+          },
+          {
+            "id": "runner-recent-heading",
+            "component": "Heading",
+            "props": {
+              "text": "Recent jobs",
+              "level": "h4"
+            }
+          },
+          {
+            "id": "runner-recent",
+            "component": "Text",
+            "props": {
+              "text": "No jobs yet.",
+              "variant": "muted"
+            }
           }
         ]
       }

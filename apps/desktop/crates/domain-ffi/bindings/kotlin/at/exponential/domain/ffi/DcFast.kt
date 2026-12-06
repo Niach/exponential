@@ -153,10 +153,11 @@ object DcFast {
     @Throws(DcException::class) fun `runnerOnboardingLabel`(): kotlin.String = DcFastCall.call(124, FcTypeDcError, { c -> }) { c -> c.readString() }
     @Throws(DcException::class) fun `runnerOnboardingRows`(`devices`: List<DcRunnerDevice>): List<DcRunnerOnboardingRow> = DcFastCall.call(125, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcRunnerDevice, `devices`) }) { c -> FcSequenceTypeDcRunnerOnboardingRow.read(c.skip()) }
     @Throws(DcException::class) fun `runnerOsLabel`(`platform`: kotlin.String?): kotlin.String? = DcFastCall.call(126, FcTypeDcError, { c -> c.buffer(FcOptionalString, `platform`) }) { c -> FcOptionalString.read(c.skip()) }
-    @Throws(DcException::class) fun `runnerSettings`(`runnerJson`: kotlin.String?): DcRunnerSettings = DcFastCall.call(127, FcTypeDcError, { c -> c.buffer(FcOptionalString, `runnerJson`) }) { c -> FcTypeDcRunnerSettings.read(c.skip()) }
-    @Throws(DcException::class) fun `runnerTestId`(`key`: kotlin.String): kotlin.String = DcFastCall.call(128, FcTypeDcError, { c -> c.string(`key`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `runnerTimeoutOptions`(): List<DcOption> = DcFastCall.call(129, FcTypeDcError, { c -> }) { c -> FcSequenceTypeDcOption.read(c.skip()) }
-    @Throws(DcException::class) fun `runnerUnsupported`(`kind`: kotlin.String?, `platform`: kotlin.String?): kotlin.Boolean = DcFastCall.call(130, FcTypeDcError, { c -> c.buffer(FcOptionalString, `kind`); c.buffer(FcOptionalString, `platform`) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
+    @Throws(DcException::class) fun `runnerRecentJobs`(`deviceId`: kotlin.String, `jobs`: List<DcRunnerJob>, `nowMs`: kotlin.Long): List<DcCiJobListRow> = DcFastCall.call(127, FcTypeDcError, { c -> c.string(`deviceId`); c.buffer(FcSequenceTypeDcRunnerJob, `jobs`); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiJobListRow.read(c.skip()) }
+    @Throws(DcException::class) fun `runnerSettings`(`runnerJson`: kotlin.String?): DcRunnerSettings = DcFastCall.call(128, FcTypeDcError, { c -> c.buffer(FcOptionalString, `runnerJson`) }) { c -> FcTypeDcRunnerSettings.read(c.skip()) }
+    @Throws(DcException::class) fun `runnerTestId`(`key`: kotlin.String): kotlin.String = DcFastCall.call(129, FcTypeDcError, { c -> c.string(`key`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `runnerTimeoutOptions`(): List<DcOption> = DcFastCall.call(130, FcTypeDcError, { c -> }) { c -> FcSequenceTypeDcOption.read(c.skip()) }
+    @Throws(DcException::class) fun `runnerUnsupported`(`kind`: kotlin.String?, `platform`: kotlin.String?): kotlin.Boolean = DcFastCall.call(131, FcTypeDcError, { c -> c.buffer(FcOptionalString, `kind`); c.buffer(FcOptionalString, `platform`) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
 }
 
 /**
@@ -3598,6 +3599,46 @@ internal object FcTypeDcRunnerDevice: FfiConverterRustBuffer<DcRunnerDevice> {
     }
 }
 
+internal object FcTypeDcRunnerJob: FfiConverterRustBuffer<DcRunnerJob> {
+    override fun read(buf: ByteBuffer): DcRunnerJob {
+        return DcRunnerJob(
+            FcString.read(buf),
+            FcOptionalString.read(buf),
+            FcString.read(buf),
+            FfiConverterLong.read(buf),
+            FcString.read(buf),
+            FcString.read(buf),
+            FcOptionalString.read(buf),
+            FcOptionalString.read(buf),
+            FcOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcRunnerJob) = (
+            FcString.allocationSize(value.`id`) +
+            FcOptionalString.allocationSize(value.`runnerDeviceId`) +
+            FcString.allocationSize(value.`check`) +
+            FfiConverterLong.allocationSize(value.`runNumber`) +
+            FcString.allocationSize(value.`repo`) +
+            FcString.allocationSize(value.`status`) +
+            FcOptionalString.allocationSize(value.`conclusion`) +
+            FcOptionalString.allocationSize(value.`startedAt`) +
+            FcOptionalString.allocationSize(value.`completedAt`)
+    )
+
+    override fun write(value: DcRunnerJob, buf: ByteBuffer) {
+            FcString.write(value.`id`, buf)
+            FcOptionalString.write(value.`runnerDeviceId`, buf)
+            FcString.write(value.`check`, buf)
+            FfiConverterLong.write(value.`runNumber`, buf)
+            FcString.write(value.`repo`, buf)
+            FcString.write(value.`status`, buf)
+            FcOptionalString.write(value.`conclusion`, buf)
+            FcOptionalString.write(value.`startedAt`, buf)
+            FcOptionalString.write(value.`completedAt`, buf)
+    }
+}
+
 internal object FcTypeDcRunnerLimits: FfiConverterRustBuffer<DcRunnerLimits> {
     override fun read(buf: ByteBuffer): DcRunnerLimits {
         return DcRunnerLimits(
@@ -6934,6 +6975,28 @@ internal object FcSequenceTypeDcRunnerDevice: FfiConverterRustBuffer<List<DcRunn
         buf.putInt(value.size)
         value.iterator().forEach {
             FcTypeDcRunnerDevice.write(it, buf)
+        }
+    }
+}
+
+internal object FcSequenceTypeDcRunnerJob: FfiConverterRustBuffer<List<DcRunnerJob>> {
+    override fun read(buf: ByteBuffer): List<DcRunnerJob> {
+        val len = buf.getInt()
+        return List<DcRunnerJob>(len) {
+            FcTypeDcRunnerJob.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcRunnerJob>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FcTypeDcRunnerJob.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcRunnerJob>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FcTypeDcRunnerJob.write(it, buf)
         }
     }
 }

@@ -131,6 +131,11 @@ class CiRunViewTest {
 
     @Test
     fun `the runner section tree is web's`() {
+        val sample = RunnerSettings.recentJobs(
+            RunnerSettings.SPECIMEN_DEVICE_ID,
+            RunnerSettings.SPECIMEN_JOBS,
+            WireTimestamps.parseEpochMs(RunnerSettings.SPECIMEN_NOW)!!,
+        )
         for (case in golden.getValue("runner").jsonArray.map { it.jsonObject }) {
             val actual = CiRunView.runnerSectionTree(
                 client = case.str("client")!!,
@@ -140,6 +145,7 @@ class CiRunViewTest {
                 settings = settings(case.getValue("settings").jsonObject),
                 owner = case.getValue("owner").jsonPrimitive.boolean,
                 refused = case.getValue("refused").jsonPrimitive.boolean,
+                recent = if (case.getValue("recent").jsonPrimitive.boolean) sample else emptyList(),
             )
             assertEquals(case.str("name"), normalize(case.getValue("tree")), normalize(actual))
         }

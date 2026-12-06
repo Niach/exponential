@@ -223,6 +223,20 @@ pub struct DcRunnerOnboardingRow {
     pub disabled: bool,
 }
 
+/// A job with its run's number and repository (`recentJobs`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct DcRunnerJob {
+    pub id: String,
+    pub runner_device_id: Option<String>,
+    pub check: String,
+    pub run_number: i64,
+    pub repo: String,
+    pub status: String,
+    pub conclusion: Option<String>,
+    pub started_at: Option<String>,
+    pub completed_at: Option<String>,
+}
+
 // ── conversions ──────────────────────────────────────────────────────────
 
 fn hydrate<T: serde::de::DeserializeOwned>(value: Value) -> DcResult<T> {
@@ -378,6 +392,13 @@ impl From<d::RunnerNotice> for DcRunnerNotice {
             d::RunnerNotice::Phone => Self::Phone,
             d::RunnerNotice::Update => Self::Update,
         }
+    }
+}
+
+impl From<DcRunnerJob> for d::RunnerJob {
+    fn from(j: DcRunnerJob) -> Self {
+        let DcRunnerJob { id, runner_device_id, check, run_number, repo, status, conclusion, started_at, completed_at } = j;
+        d::RunnerJob { id, runner_device_id, check, run_number, repo, status, conclusion, started_at, completed_at }
     }
 }
 
@@ -709,3 +730,11 @@ pub fn runner_os_label(platform: Option<String>) -> DcResult<Option<String>> {
     guard(|| Ok(d::runner_os_label(platform.as_deref()).map(Into::into)))
 }
 
+/// `recentJobs`: this runner's jobs, newest start first.
+#[uniffi::export]
+pub fn runner_recent_jobs(device_id: String, jobs: Vec<DcRunnerJob>, now_ms: i64) -> DcResult<Vec<DcCiJobListRow>> {
+    guard(|| {
+        let jobs: Vec<d::RunnerJob> = jobs.into_iter().map(Into::into).collect();
+        Ok(d::runner_recent_jobs(&device_id, &jobs, now_ms).into_iter().map(Into::into).collect())
+    })
+}

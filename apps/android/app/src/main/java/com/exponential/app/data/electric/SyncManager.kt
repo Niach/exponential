@@ -778,7 +778,7 @@ class SyncManager @Inject constructor(
                 onRefetch = { pullRequestCheckDao.clear() },
             ),
             // #EXP-1617 / #EXP-1804: our own CI's runs and jobs (the run page,
-            // the CI page), member-only by team. Optional like
+            // a runner's recent jobs), member-only by team. Optional like
             // composer_drafts: a server without the shapes 404s here alone.
             launchShape(
                 shape = "ci_runs", path = "/api/shapes/ci-runs", tableName = "ci_runs",

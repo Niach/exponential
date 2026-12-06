@@ -826,6 +826,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_runner_os_label(
     ): Int
+    external fun uniffi_domain_ffi_checksum_func_runner_recent_jobs(
+    ): Int
     external fun uniffi_domain_ffi_checksum_func_runner_settings(
     ): Int
     external fun uniffi_domain_ffi_checksum_func_runner_test_id(
@@ -1119,6 +1121,8 @@ internal object UniffiLib {
     external fun uniffi_domain_ffi_fn_func_runner_onboarding_rows(`devices`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_runner_os_label(`platform`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_runner_recent_jobs(`deviceId`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_runner_settings(`runnerJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -8532,6 +8536,82 @@ public object FfiConverterTypeDcRunnerDevice: FfiConverterRustBuffer<DcRunnerDev
 
 
 /**
+ * A job with its run's number and repository (`recentJobs`).
+ */
+data class DcRunnerJob (
+    var `id`: kotlin.String
+    , 
+    var `runnerDeviceId`: kotlin.String?
+    , 
+    var `check`: kotlin.String
+    , 
+    var `runNumber`: kotlin.Long
+    , 
+    var `repo`: kotlin.String
+    , 
+    var `status`: kotlin.String
+    , 
+    var `conclusion`: kotlin.String?
+    , 
+    var `startedAt`: kotlin.String?
+    , 
+    var `completedAt`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcRunnerJob: FfiConverterRustBuffer<DcRunnerJob> {
+    override fun read(buf: ByteBuffer): DcRunnerJob {
+        return DcRunnerJob(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcRunnerJob) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterOptionalString.allocationSize(value.`runnerDeviceId`) +
+            FfiConverterString.allocationSize(value.`check`) +
+            FfiConverterLong.allocationSize(value.`runNumber`) +
+            FfiConverterString.allocationSize(value.`repo`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterOptionalString.allocationSize(value.`conclusion`) +
+            FfiConverterOptionalString.allocationSize(value.`startedAt`) +
+            FfiConverterOptionalString.allocationSize(value.`completedAt`)
+    )
+
+    override fun write(value: DcRunnerJob, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterOptionalString.write(value.`runnerDeviceId`, buf)
+            FfiConverterString.write(value.`check`, buf)
+            FfiConverterLong.write(value.`runNumber`, buf)
+            FfiConverterString.write(value.`repo`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterOptionalString.write(value.`conclusion`, buf)
+            FfiConverterOptionalString.write(value.`startedAt`, buf)
+            FfiConverterOptionalString.write(value.`completedAt`, buf)
+    }
+}
+
+
+
+/**
  * runner-settings.json `limits`.
  */
 data class DcRunnerLimits (
@@ -13651,6 +13731,34 @@ public object FfiConverterSequenceTypeDcRunnerDevice: FfiConverterRustBuffer<Lis
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeDcRunnerJob: FfiConverterRustBuffer<List<DcRunnerJob>> {
+    override fun read(buf: ByteBuffer): List<DcRunnerJob> {
+        val len = buf.getInt()
+        return List<DcRunnerJob>(len) {
+            FfiConverterTypeDcRunnerJob.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcRunnerJob>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcRunnerJob.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcRunnerJob>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcRunnerJob.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeDcRunnerOnboardingRow: FfiConverterRustBuffer<List<DcRunnerOnboardingRow>> {
     override fun read(buf: ByteBuffer): List<DcRunnerOnboardingRow> {
         val len = buf.getInt()
@@ -15134,6 +15242,23 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
         
         FfiConverterOptionalString.lower(`platform`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `recentJobs`: this runner's jobs, newest start first.
+         */
+    @Throws(DcException::class) fun `runnerRecentJobs`(`deviceId`: kotlin.String, `jobs`: List<DcRunnerJob>, `nowMs`: kotlin.Long): List<DcCiJobListRow> {
+            return FfiConverterSequenceTypeDcCiJobListRow.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_runner_recent_jobs(
+    
+        
+        FfiConverterString.lower(`deviceId`),
+        FfiConverterSequenceTypeDcRunnerJob.lower(`jobs`),
+        FfiConverterLong.lower(`nowMs`),_status)
 }
     )
     }

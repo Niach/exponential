@@ -645,6 +645,11 @@ RustBuffer uniffi_domain_ffi_fn_func_runner_onboarding_rows(RustBuffer devices, 
 RustBuffer uniffi_domain_ffi_fn_func_runner_os_label(RustBuffer platform, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_RUNNER_RECENT_JOBS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_RUNNER_RECENT_JOBS
+RustBuffer uniffi_domain_ffi_fn_func_runner_recent_jobs(RustBuffer device_id, RustBuffer jobs, int64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_RUNNER_SETTINGS
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_RUNNER_SETTINGS
 RustBuffer uniffi_domain_ffi_fn_func_runner_settings(RustBuffer runner_json, RustCallStatus *_Nonnull out_status
@@ -1638,6 +1643,12 @@ uint16_t uniffi_domain_ffi_checksum_func_runner_onboarding_rows(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_RUNNER_OS_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_RUNNER_OS_LABEL
 uint16_t uniffi_domain_ffi_checksum_func_runner_os_label(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_RUNNER_RECENT_JOBS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_RUNNER_RECENT_JOBS
+uint16_t uniffi_domain_ffi_checksum_func_runner_recent_jobs(void
     
 );
 #endif

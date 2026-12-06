@@ -140,8 +140,33 @@ class CiRunTest {
 
     // ── runner-settings.json ────────────────────────────────────────────
 
+    private fun runnerJob(json: JsonElement): RunnerSettings.RunnerJob {
+        val o = json.jsonObject
+        return RunnerSettings.RunnerJob(
+            id = o.str("id")!!,
+            runnerDeviceId = o.str("runnerDeviceId"),
+            check = o.str("check")!!,
+            runNumber = o.getValue("runNumber").jsonPrimitive.int,
+            repo = o.str("repo")!!,
+            status = o.str("status")!!,
+            conclusion = o.str("conclusion"),
+            startedAt = o.str("startedAt"),
+            completedAt = o.str("completedAt"),
+        )
+    }
+
     @Test
-    fun `the runner specimen is the fixture's`() {
+    fun `every recentJobs case matches the fixture`() {
+        val cases = runner.cases("recentJobs")
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val actual = RunnerSettings.recentJobs(case.str("deviceId")!!, case.getValue("jobs").jsonArray.map(::runnerJob), epoch(case.str("now")!!))
+            assertEquals(case.str("name"), case.getValue("expected").jsonArray.map { row(it.jsonObject).take(6) }, actual.map { row(it).take(6) })
+        }
+    }
+
+    @Test
+    fun `the runner specimen is the fixture's (with recentJobs 0)`() {
         val specimen = runner.obj("specimen")
         val device = specimen.obj("device")
         assertEquals(device.str("id"), RunnerSettings.SPECIMEN_DEVICE_ID)
@@ -149,6 +174,9 @@ class CiRunTest {
         assertEquals(device.str("platform"), RunnerSettings.SPECIMEN_PLATFORM)
         assertEquals(device.getValue("caps").jsonArray.map { it.jsonPrimitive.content }, RunnerSettings.SPECIMEN_CAPS)
         assertEquals(RunnerSettings.parse(device.getValue("runner").toString()), RunnerSettings.SPECIMEN_SETTINGS)
+        val recent = runner.cases("recentJobs").first()
+        assertEquals(recent.str("now"), RunnerSettings.SPECIMEN_NOW)
+        assertEquals(recent.getValue("jobs").jsonArray.map(::runnerJob), RunnerSettings.SPECIMEN_JOBS)
         assertEquals(null, RunnerSettings.parse(null))
     }
 }

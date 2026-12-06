@@ -2110,8 +2110,8 @@ class StyleguideScreenshotsTest {
         // --- sg_ci-run · sg_runner-settings (#EXP-1617 / #EXP-1804):
         // THE run page over ci-run.json `specimen` (phone: a Collapsible per job,
         // `test (linux)` open on its steps and log) and the device's CI
-        // runner section over runner-settings.json `specimen`,
-        // as the genUI trees web builds (CiRunPage / RunnerSettingsView).
+        // runner section over runner-settings.json `specimen` +
+        // recentJobs[0], as the genUI trees web builds (CiRunPage / RunnerSettingsView).
         show(CiRunSpecimenTestId) { CiRunSpecimenScreen() }
         flow.screenshot("sg_ci-run")
         show(RunnerSettingsSpecimenTestId) { RunnerSettingsSpecimenScreen() }

@@ -1,5 +1,6 @@
 import ExpCore
 import ExpUI
+import GRDB
 import SwiftUI
 
 // #EXP-1617 / #EXP-1804 (fixtures/runner-settings.json, view
@@ -22,17 +23,82 @@ struct RunnerSettingsSection: View {
 
     /// The last write wins locally until the synced row catches up.
     @State private var pending: RunnerSettings.Settings?
+    /// repository id → `owner/name`, filled per team on demand.
+    @State private var repoNames: [String: String] = [:]
+    @State private var askedTeams: Set<String> = []
+    @State private var now = Date()
+
+    private struct Row: Equatable {
+        let job: CiJobEntity
+        let run: CiRunEntity?
+    }
+
+    /// Rows read before `recentJobs` sorts and caps them.
+    private static let recentWindow = 25
+
+    @State private var rows: [Row] = []
 
     var body: some View {
+        let recentJobs = rows.map { row in
+            RunnerSettings.Job(
+                id: row.job.id, runnerDeviceId: row.job.runnerDeviceId, check: row.job.check,
+                runNumber: row.run?.number ?? 0, repo: row.run.flatMap { repoNames[$0.repositoryId] } ?? "",
+                status: row.job.status, conclusion: row.job.conclusion,
+                startedAt: row.job.startedAt, completedAt: row.job.completedAt
+            )
+        }
         RunnerSettingsView(
             caps: device.caps ?? [],
             kind: device.kind,
             platform: device.platform,
             settings: pending ?? device.runner,
             owner: device.isMine,
+            recent: RunnerSettings.recentJobs(deviceId: device.rowId ?? "", jobs: recentJobs, now: now),
             onChange: save
         )
         .onChange(of: device.runner) { _, _ in pending = nil }
+        .task(id: device.rowId) { await observe() }
+        .task(id: rows.contains { $0.job.status == "in_progress" }) {
+            while rows.contains(where: { $0.job.status == "in_progress" }), !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                now = Date()
+            }
+        }
+    }
+
+    private func observe() async {
+        guard let rowId = device.rowId, let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+        let window = Self.recentWindow
+        let values = ValueObservation.tracking { db -> [Row] in
+            let jobs = try CiJobEntity
+                .filter(Column("runner_device_id") == rowId)
+                .order(Column("started_at").desc)
+                .limit(window)
+                .fetchAll(db)
+            let runs = try CiRunEntity.filter(keys: Array(Set(jobs.map(\.runId)))).fetchAll(db)
+            let byId = Dictionary(runs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            return jobs.map { Row(job: $0, run: byId[$0.runId]) }
+        }
+        do {
+            for try await next in values.values(in: pool) {
+                rows = next
+                loadRepos(Set(next.compactMap { $0.run?.teamId }))
+            }
+        } catch {}
+    }
+
+    private func loadRepos(_ teamIds: Set<String>) {
+        for teamId in teamIds where !askedTeams.contains(teamId) {
+            askedTeams.insert(teamId)
+            Task {
+                do {
+                    let repos = try await deps.repositoriesApi.list(accountId: accountId, teamId: teamId)
+                    for repo in repos { repoNames[repo.id] = repo.fullName }
+                } catch {
+                    askedTeams.remove(teamId)
+                }
+            }
+        }
     }
 
     /// `ci.setRunner` with the WHOLE object; a failure toasts and hands the
@@ -61,13 +127,15 @@ struct RunnerSettingsSection: View {
     }
 }
 
-/// The stateless section; also the `runner-settings` specimen.
+/// The stateless section (`recent` = `RunnerSettings.recentJobs`'s rows); also
+/// the `runner-settings` specimen.
 struct RunnerSettingsView: View {
     let caps: [String]
     let kind: String?
     let platform: String?
     let settings: RunnerSettings.Settings
     let owner: Bool
+    let recent: [CiRun.JobRow]
     var client = runnerClient
     var onChange: (RunnerSettings.Settings) -> Void = { _ in }
 
@@ -78,7 +146,7 @@ struct RunnerSettingsView: View {
 
     var body: some View {
         let tree = CiRunView.runnerSectionTree(
-            client: client, caps: caps, kind: kind, platform: platform, settings: settings, owner: owner, refused: refused
+            client: client, caps: caps, kind: kind, platform: platform, settings: settings, owner: owner, refused: refused, recent: recent
         )
         CiSurface(
             surfaceId: "runner-settings",

@@ -191,6 +191,23 @@ final class CiRunTests: XCTestCase {
         }
     }
 
+    private func runnerJob(_ raw: [String: Any]) throws -> RunnerSettings.Job {
+        RunnerSettings.Job(
+            id: try XCTUnwrap(ciString(raw["id"])), runnerDeviceId: ciString(raw["runnerDeviceId"]),
+            check: try XCTUnwrap(ciString(raw["check"])), runNumber: try XCTUnwrap(raw["runNumber"] as? Int),
+            repo: try XCTUnwrap(ciString(raw["repo"])), status: try XCTUnwrap(ciString(raw["status"])),
+            conclusion: ciString(raw["conclusion"]), startedAt: ciString(raw["startedAt"]), completedAt: ciString(raw["completedAt"])
+        )
+    }
+
+    func testRecentJobsSpecimen() throws {
+        // The specimen's jobs = recentJobs[0].
+        let first = try XCTUnwrap(try cases("runner-settings.json", "recentJobs").first)
+        XCTAssertEqual(try XCTUnwrap(first["jobs"] as? [[String: Any]]).map(runnerJob), RunnerSettings.specimenJobs)
+        XCTAssertEqual(ciString(first["now"]), RunnerSettings.specimenNow)
+        XCTAssertEqual(ciString(first["deviceId"]), RunnerSettings.specimenDeviceId)
+    }
+
     func testRunnerSpecimenMatchesTheFixture() throws {
         let specimen = try XCTUnwrap(try ciFixture("runner-settings.json")["specimen"] as? [String: Any])
         XCTAssertEqual(ciString(specimen["client"]), RunnerSettings.specimenClient)
@@ -306,6 +323,10 @@ final class CiRunViewTests: XCTestCase {
     }
 
     func testRunnerSectionTreesAreWebs() throws {
+        let sample = RunnerSettings.recentJobs(
+            deviceId: RunnerSettings.specimenDeviceId, jobs: RunnerSettings.specimenJobs,
+            now: try ciDate(RunnerSettings.specimenNow)
+        )
         for item in try cases("runner") {
             let tree = CiRunView.runnerSectionTree(
                 client: try XCTUnwrap(ciString(item["client"])),
@@ -314,7 +335,8 @@ final class CiRunViewTests: XCTestCase {
                 platform: ciString(item["platform"]),
                 settings: try settings(item["settings"]),
                 owner: try XCTUnwrap(item["owner"] as? Bool),
-                refused: try XCTUnwrap(item["refused"] as? Bool)
+                refused: try XCTUnwrap(item["refused"] as? Bool),
+                recent: try XCTUnwrap(item["recent"] as? Bool) ? sample : []
             )
             let expected = try XCTUnwrap(CardJSON(any: item["tree"]))
             XCTAssertNil(diff(expected, tree), item["name"] as? String ?? "")

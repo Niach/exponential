@@ -83,8 +83,6 @@ public extension SettingsNav {
         "assistant": Page(label: "Assistant", icon: "settings-agents", visible: .all, platforms: nil),
         "notifications": Page(label: "Notifications", icon: "settings-notifications", visible: .all, platforms: nil),
         "security": Page(label: "Security", icon: "settings-api", visible: .all, platforms: nil),
-        // #EXP-2519: the desktop personal nav's row to this device's settings page.
-        "this-device": Page(label: "This device", icon: "ui-device", visible: .all, platforms: [.desktop]),
         "about": Page(label: "About", icon: "settings-about", visible: .all, platforms: [.desktop, .ios, .android]),
     ]
 

@@ -18,6 +18,7 @@ import {
   runnerOnboardingRows,
   runnerUnsupported,
   runnerOsLabel,
+  runnerRecentJobs,
   type RunnerClient,
 } from "./ci-run"
 
@@ -70,5 +71,8 @@ describe(`runner-settings fixture`, () => {
   })
   it.each(runner.osLabel)(`osLabel: $platform`, (c) => {
     expect(runnerOsLabel(c.platform)).toBe(c.expected)
+  })
+  it.each(runner.recentJobs)(`recentJobs: $name`, (c) => {
+    expect(runnerRecentJobs(c.deviceId, c.jobs, c.now)).toEqual(c.expected)
   })
 })

@@ -48,8 +48,6 @@ object SettingsNavGroups {
         ASSISTANT to Page("Assistant", "settings-agents", "all"),
         "notifications" to Page("Notifications", "settings-notifications", "all"),
         "security" to Page("Security", "settings-api", "all"),
-        // #EXP-2519: the desktop personal nav's row to this device's settings page.
-        "this-device" to Page("This device", "ui-device", "all", listOf("desktop")),
         "about" to Page("About", "settings-about", "all", listOf("desktop", "ios", "android")),
     )
 

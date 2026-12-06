@@ -46,8 +46,8 @@ import com.exponential.app.ui.theme.AppBackground
 // #EXP-1617 / #EXP-1804: the CI specimens the styleguide lane shoots
 // (no server), the same genUI trees web's `?dev=ci-run` / `?dev=runner-settings`
 // paint: THE run page over ci-run.json `specimen` (shot sg_ci-run) and the
-// device's CI runner section over runner-settings.json `specimen`
-// as a phone draws it (shot sg_runner-settings).
+// device's CI runner section over runner-settings.json `specimen` +
+// recentJobs[0] as a phone draws it (shot sg_runner-settings).
 
 const val CiRunSpecimenTestId = "ci-run-specimen"
 const val RunnerSettingsSpecimenTestId = "runner-settings-specimen"
@@ -112,6 +112,8 @@ fun CiPageSpecimenScreen(tab: String = CiPage.TAB_ORDER.first()) {
 @Composable
 fun RunnerSettingsSpecimenScreen() {
     var settings by remember { mutableStateOf(RunnerSettings.SPECIMEN_SETTINGS) }
+    val now = WireTimestamps.parseEpochMs(RunnerSettings.SPECIMEN_NOW) ?: 0L
+    val recent = remember { RunnerSettings.recentJobs(RunnerSettings.SPECIMEN_DEVICE_ID, RunnerSettings.SPECIMEN_JOBS, now) }
     AppBackground {
         Box(
             Modifier
@@ -127,6 +129,7 @@ fun RunnerSettingsSpecimenScreen() {
                 platform = RunnerSettings.SPECIMEN_PLATFORM,
                 settings = settings,
                 owner = true,
+                recent = recent,
                 onChange = { settings = it },
             )
         }

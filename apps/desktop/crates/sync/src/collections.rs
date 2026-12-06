@@ -767,7 +767,8 @@ pub struct Collections {
     pub skills: Entity<Collection<SkillRow>>,
     /// #EXP-1804 our own CI's runs (the 36th shape): the run page.
     pub ci_runs: Entity<Collection<CiRunRow>>,
-    /// #EXP-1804 the runs' jobs (the 37th shape): the run page.
+    /// #EXP-1804 the runs' jobs (the 37th shape): the run page and a
+    /// device's CI runner section (its recent jobs).
     pub ci_jobs: Entity<Collection<CiJobRow>>,
     /// #EXP-1832 the viewer's sidebar folders + order (the 38th shape) —
     /// per-user and static like `issue_drafts`; [`Collections::sidebar_entries`]

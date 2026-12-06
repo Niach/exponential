@@ -385,16 +385,6 @@ const PERSONAL_NAV: NavGroup = NavGroup {
     ],
 };
 
-/// #EXP-2519 (`settings-nav.json` `pages.this-device`): the personal nav's
-/// "This device" row, drawn right before [`THIS_DEVICE_BEFORE`]. It is no
-/// Settings page: a press opens THIS device's settings page
-/// (`Screen::DeviceSettings`, the device row's gear), so it is never lit.
-pub(crate) const THIS_DEVICE_ROW: (&str, &str) = ("this-device", "This device");
-/// The personal nav item the This device row precedes.
-pub(crate) const THIS_DEVICE_BEFORE: &str = "about";
-/// Its glyph (the device concept).
-pub(crate) const THIS_DEVICE_ICON: &str = "ui-device";
-
 /// #EXP-2027 (`settings-nav.json` `nav.desktopNavs.device`): the This device
 /// pages, which LEFT Settings for the device page of the viewer's THIS
 /// device — `(page id, label, section)` in the fixture's order. Never gated;
@@ -494,18 +484,10 @@ fn desktop_nav_model(owner: bool) -> (Vec<&'static str>, Vec<&'static str>, Vec<
         group.items.iter().filter(|item| section_visible(&item.section, owner)).map(|item| item.id).collect()
     };
     (
-        with_this_device(visible(&PERSONAL_NAV)),
+        visible(&PERSONAL_NAV),
         visible(&TEAM_NAV),
         DEVICE_PAGES.iter().filter(|(_, _, section)| section_visible(section, owner)).map(|(id, _, _)| *id).collect(),
     )
-}
-
-#[cfg(test)]
-/// #EXP-2519: the personal nav's ids with the This device row in its place.
-fn with_this_device(mut ids: Vec<&'static str>) -> Vec<&'static str> {
-    let at = ids.iter().position(|id| *id == THIS_DEVICE_BEFORE).unwrap_or(ids.len());
-    ids.insert(at, THIS_DEVICE_ROW.0);
-    ids
 }
 
 /// #EXP-1987: the Personal group's Assistant page label =
@@ -1487,12 +1469,6 @@ fn nav_dispatch(action: shell::NavAction, panel: &gpui::WeakEntity<SettingsNavPa
             select_settings_section(window, cx, section);
             navigate(window, cx, Screen::Settings);
         }
-        // #EXP-2519: This device opens this machine's settings page (empty
-        // id = this device while its row has not synced).
-        shell::NavAction::ThisDevice => {
-            let device_id = crate::device_page::this_device_row_id(cx).unwrap_or_default();
-            navigate(window, cx, Screen::DeviceSettings { device_id });
-        }
         shell::NavAction::Fold(label, folded) => {
             let _ = panel.update(cx, |panel, cx| {
                 panel.folded.insert(label, folded);
@@ -1945,11 +1921,7 @@ mod tests {
             assert_eq!(groups[0]["id"], group.id, "{key}");
             assert_eq!(groups[0]["label"], group.label, "{key}");
             let expected: Vec<String> = ids(&groups[0]["items"]).into_iter().filter(|id| on_desktop(id)).collect();
-            let mut got: Vec<&str> = group.items.iter().map(|item| item.id).collect();
-            if key == "personal" {
-                got = with_this_device(got);
-            }
-            assert_eq!(got, expected, "{key}");
+            assert_eq!(group.items.iter().map(|item| item.id).collect::<Vec<_>>(), expected, "{key}");
             for item in group.items.iter().flat_map(|item| std::iter::once(item).chain(item.children.iter())) {
                 assert_eq!(label_of(item.id), item.label, "{}", item.id);
             }
@@ -1958,9 +1930,6 @@ mod tests {
         for (id, label, _) in DEVICE_PAGES {
             assert_eq!(label_of(id), *label, "{id}");
         }
-        // #EXP-2519: the This device row's label and glyph are the fixture's.
-        assert_eq!(label_of(THIS_DEVICE_ROW.0), THIS_DEVICE_ROW.1);
-        assert_eq!(nav["pages"][THIS_DEVICE_ROW.0]["icon"], THIS_DEVICE_ICON);
         let issues = TEAM_NAV.items.iter().find(|item| item.id == "issues").unwrap();
         let children: Vec<&str> = issues.children.iter().map(|item| item.id).collect();
         assert_eq!(serde_json::json!(children), nav["children"]["issues"]);

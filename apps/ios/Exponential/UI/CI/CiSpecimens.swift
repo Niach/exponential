@@ -86,7 +86,7 @@ struct PushedSpecimen<Content: View>: View {
     }
 }
 
-/// runner-settings.json `specimen`: mint's enabled runner,
+/// runner-settings.json `specimen` + `recentJobs[0]`: mint's enabled runner,
 /// owner viewing (a phone client: the phone notice shows).
 struct RunnerSettingsSpecimens: View {
     var body: some View {
@@ -95,7 +95,12 @@ struct RunnerSettingsSpecimens: View {
             kind: RunnerSettings.specimenKind,
             platform: RunnerSettings.specimenPlatform,
             settings: RunnerSettings.specimenSettings,
-            owner: true
+            owner: true,
+            recent: RunnerSettings.recentJobs(
+                deviceId: RunnerSettings.specimenDeviceId,
+                jobs: RunnerSettings.specimenJobs,
+                now: WireTimestamps.parse(RunnerSettings.specimenNow) ?? Date()
+            )
         )
         .accessibilityIdentifier("runner-settings-specimen")
     }

@@ -808,16 +808,6 @@ impl SidebarRegion {
             uicore_gpui::inline::without(&mut doc, &[CORNER]);
             // #EXP-1741: the IDE's sidebar never folds (eDE's is the rail).
             uicore_gpui::inline::set_prop(&mut doc, "sidebar", "collapsed", json!(false));
-            // #EDE-281: the rows' scroll runs to the rail's right edge, so its
-            // bar sits on the sidebar's border as on the web; the rows keep
-            // their inset inside it (the column fills the rail less the
-            // root's left inset, the default theme's `xs`).
-            uicore_gpui::inline::set_style(&mut doc, "root", "paddingRight", json!(0));
-            let rail = crate::resize_edge::SidebarPanel::Main.default_width();
-            uicore_gpui::inline::set_prop(&mut doc, "sidebar", "width", json!(rail - 4.));
-            for id in ["sections", GETTING_STARTED] {
-                uicore_gpui::inline::set_style(&mut doc, id, "paddingRight", json!("$spacing.xs"));
-            }
             let theme = uicore_gpui::inline::theme(&eui_core::themes::default_theme());
             let view = uicore_gpui::inline::mount(&doc, &uicore_data::Feed::new(), theme.clone(), host.clone(), Mode::Dark, window, cx);
             // The footer: the corner alone, its row at the rail's bottom

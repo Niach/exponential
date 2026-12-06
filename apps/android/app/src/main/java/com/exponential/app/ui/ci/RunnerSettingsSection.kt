@@ -12,9 +12,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.data.api.SteerDevice
+import com.exponential.app.domain.CiRun
 import com.exponential.app.domain.CiRunView
 import com.exponential.app.domain.RunnerSettings
 import com.exponential.app.ui.components.ClaimedFailedActionToast
+import com.exponential.app.ui.components.rememberTickingNow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -35,18 +37,22 @@ fun RunnerSettingsSection(
     modifier: Modifier = Modifier,
     viewModel: RunnerSettingsViewModel = hiltViewModel(),
 ) {
+    LaunchedEffect(device.rowId) { viewModel.bind(device.rowId) }
+    val jobs by viewModel.jobs.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     ClaimedFailedActionToast(failure, viewModel::claimFailure)
     val stored = device.runner ?: RunnerSettings.DEFAULTS
     // The last write wins locally until the synced row catches up.
     var pending by remember(device.rowId) { mutableStateOf<RunnerSettings.Settings?>(null) }
     LaunchedEffect(device.runner) { pending = null }
+    val now = rememberTickingNow(jobs.any { it.status == "in_progress" })
     RunnerSettingsView(
         caps = device.caps.orEmpty(),
         kind = device.kind,
         platform = device.platform,
         settings = pending ?: stored,
         owner = device.isMine,
+        recent = RunnerSettings.recentJobs(device.rowId.orEmpty(), jobs, now),
         onChange = { next ->
             pending = next
             viewModel.setRunner(device.deviceId, next) { pending = null }
@@ -55,7 +61,7 @@ fun RunnerSettingsSection(
     )
 }
 
-/** The stateless section. */
+/** The stateless section ([recent] = [RunnerSettings.recentJobs]'s rows). */
 @Composable
 fun RunnerSettingsView(
     caps: List<String>,
@@ -63,13 +69,14 @@ fun RunnerSettingsView(
     platform: String?,
     settings: RunnerSettings.Settings,
     owner: Boolean,
+    recent: List<CiRun.JobRow>,
     onChange: (RunnerSettings.Settings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var refused by remember { mutableStateOf(false) }
     val handle = remember { CiSurfaceHandle() }
-    val tree = remember(caps, kind, platform, settings, owner, refused) {
-        CiRunView.runnerSectionTree(CLIENT, caps, kind, platform, settings, owner, refused)
+    val tree = remember(caps, kind, platform, settings, owner, refused, recent) {
+        CiRunView.runnerSectionTree(CLIENT, caps, kind, platform, settings, owner, refused, recent)
     }
     fun labels(values: List<String>) = JsonArray(values.map(::JsonPrimitive))
     // The ChipInput's `values` is bound: the stored labels win (a refused or

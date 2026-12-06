@@ -546,13 +546,14 @@ extension PrChecks.Tone {
 }
 
 extension CiRun.JobRow {
-    /// The run page's row (`status` + its catalog tone).
-    init(_ row: DcCiJobListRow) {
+    /// The run page's row (`status` + its catalog tone); `runner` = the
+    /// runner section's (no status, as before the core).
+    init(_ row: DcCiJobListRow, runner: Bool = false) {
         self.init(
             id: row.id, title: row.title, subtitle: row.subtitle, glyph: PrChecks.Glyph(row.glyph),
             tone: PrChecks.Tone(row.tone), duration: row.duration,
-            status: CiRun.Status(row.status),
-            statusTone: Self.tone(row.statusTone)
+            status: runner ? nil : CiRun.Status(row.status),
+            statusTone: runner ? nil : Self.tone(row.statusTone)
         )
     }
 
@@ -579,6 +580,8 @@ public enum RunnerSettings {
         public static let timeout = text("timeout")
         public static let memory = text("memory")
         public static let pause = text("pause")
+        public static let recent = text("recent")
+        public static let noJobs = text("noJobs")
 
         static func text(_ path: String) -> String { dc("") { try runnerCopy(path: path) } }
     }
@@ -602,6 +605,7 @@ public enum RunnerSettings {
         public static let labels = id("labels")
         public static let slots = id("slots")
         public static let timeout = id("timeout")
+        public static let recent = id("recent")
         public static let memory = id("memory")
         public static let pause = id("pause")
 
@@ -739,7 +743,48 @@ public enum RunnerSettings {
         dc(nil) { try runnerOsLabel(platform: platform) }
     }
 
-    // MARK: - The specimen (fixture `specimen`)
+    public struct Job: Equatable, Sendable {
+        public let id: String
+        public let runnerDeviceId: String?
+        public let check: String
+        public let runNumber: Int
+        public let repo: String
+        public let status: String
+        public let conclusion: String?
+        public let startedAt: String?
+        public let completedAt: String?
+
+        public init(
+            id: String, runnerDeviceId: String?, check: String, runNumber: Int, repo: String,
+            status: String, conclusion: String?, startedAt: String?, completedAt: String?
+        ) {
+            self.id = id
+            self.runnerDeviceId = runnerDeviceId
+            self.check = check
+            self.runNumber = runNumber
+            self.repo = repo
+            self.status = status
+            self.conclusion = conclusion
+            self.startedAt = startedAt
+            self.completedAt = completedAt
+        }
+
+        var dc: DcRunnerJob {
+            DcRunnerJob(
+                id: id, runnerDeviceId: runnerDeviceId, check: check, runNumber: Int64(runNumber), repo: repo,
+                status: status, conclusion: conclusion, startedAt: startedAt, completedAt: completedAt
+            )
+        }
+    }
+
+    /// The runner's newest jobs.
+    public static func recentJobs(deviceId: String, jobs: [Job], now: Date) -> [CiRun.JobRow] {
+        dc([]) { try runnerRecentJobs(deviceId: deviceId, jobs: jobs.map(\.dc), nowMs: CiRun.nowMs(now)) }.map {
+            CiRun.JobRow($0, runner: true)
+        }
+    }
+
+    // MARK: - The specimen (fixture `specimen` + `recentJobs[0]`)
 
     public static let specimenClient = "desktop"
     public static let specimenDeviceId = "d1"
@@ -747,6 +792,16 @@ public enum RunnerSettings {
     public static let specimenPlatform = "linux"
     public static let specimenCaps = ["ci-runner"]
     public static let specimenSettings = Settings(enabled: true, labels: ["gpu"], slots: 2, timeoutMin: 60)
+    public static let specimenNow = "2026-11-13T10:30:00.000Z"
+    public static let specimenJobs: [Job] = [
+        Job(id: "a", runnerDeviceId: "d1", check: "build", runNumber: 10, repo: "niach/exponential", status: "completed", conclusion: "success", startedAt: "2026-11-13T09:00:00.000Z", completedAt: "2026-11-13T09:02:00.000Z"),
+        Job(id: "b", runnerDeviceId: "d2", check: "build", runNumber: 11, repo: "niach/exponential", status: "completed", conclusion: "success", startedAt: "2026-11-13T09:10:00.000Z", completedAt: "2026-11-13T09:12:00.000Z"),
+        Job(id: "c", runnerDeviceId: "d1", check: "test (linux)", runNumber: 12, repo: "niach/exponential", status: "in_progress", conclusion: nil, startedAt: "2026-11-13T10:20:00.000Z", completedAt: nil),
+        Job(id: "d", runnerDeviceId: "d1", check: "lint", runNumber: 12, repo: "niach/exponential", status: "completed", conclusion: "failure", startedAt: "2026-11-13T10:19:00.000Z", completedAt: "2026-11-13T10:19:45.000Z"),
+        Job(id: "e", runnerDeviceId: "d1", check: "e2e", runNumber: 9, repo: "niach/spezl", status: "completed", conclusion: "success", startedAt: "2026-11-13T08:00:00.000Z", completedAt: "2026-11-13T08:30:00.000Z"),
+        Job(id: "f", runnerDeviceId: "d1", check: "docs", runNumber: 8, repo: "niach/spezl", status: "completed", conclusion: "success", startedAt: "2026-11-13T07:00:00.000Z", completedAt: "2026-11-13T07:00:20.000Z"),
+        Job(id: "g", runnerDeviceId: "d1", check: "old", runNumber: 7, repo: "niach/spezl", status: "completed", conclusion: "success", startedAt: "2026-11-13T06:00:00.000Z", completedAt: "2026-11-13T06:00:20.000Z"),
+    ]
 }
 
 extension CiRun {
