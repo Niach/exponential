@@ -6,7 +6,9 @@
 //! with the row at its top where it was on screen (rows loading or measured
 //! above it never move what the reader looks at), and laid out again until
 //! nothing moves. A reader's wheel, scrollbar drag or key up stops following;
-//! reaching the end follows again.
+//! reaching the end follows again. Only the reader (or the host's jump)
+//! changes following: a clamp (the content shrank under the reader) or a
+//! relayout moving the offset never does (#EXP-2520).
 //!
 //! [`HostPlugin::host_leaf_prepaint`]: crate::host::HostPlugin::host_leaf_prepaint
 
@@ -34,6 +36,9 @@ pub(crate) struct KeepPlace {
     end: bool,
     /// The space above the first row this frame (`end` only).
     slack: f32,
+    /// A host command (scroll to a row, into view, focus) may have moved
+    /// it since the last frame: that move is a jump the reader asked for.
+    jumped: bool,
 }
 
 impl SurfaceView {
@@ -78,6 +83,14 @@ impl SurfaceView {
         self.keeps.get(id).map(|keep| keep.follow)
     }
 
+    /// A host command that may scroll (to a row, into view, focus): the
+    /// kept lists' next move is a jump ([`Self::settle`]).
+    pub(crate) fn host_jumped(&mut self) {
+        for keep in self.keeps.values_mut() {
+            keep.jumped = true;
+        }
+    }
+
     /// The reader moved the scroll container `index` from `from` to `to`
     /// (wheel, scrollbar, keys): up and off the end stops following, the
     /// end follows again; the row at the top is taken anew.
@@ -102,15 +115,19 @@ impl SurfaceView {
     /// lists held in place, laid out again until nothing moves.
     pub(crate) fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ids: Vec<String> = self.keeps.keys().cloned().collect();
-        // Moved since the last frame by the host (a scroll to a row): its
-        // new place is the reader's; at the end it follows again.
+        // Moved since the last frame without the reader: its new place is
+        // the reader's. #EXP-2520: only the host's jump (a scroll to a row)
+        // landing at the end follows again; a clamp (the content shrank
+        // under a reader above the end) or a relayout never changes
+        // following, else every later row would pull the reader down.
         for id in &ids {
             let extent = self.scroll_extent(id);
             let Some(keep) = self.keeps.get_mut(id) else { continue };
+            let jumped = std::mem::take(&mut keep.jumped);
             if let (Some(settled), Some((offset, viewport, content))) = (keep.settled, extent) {
                 if (settled - offset).abs() > 0.5 {
                     keep.anchor = None;
-                    if offset >= (content - viewport).max(0.0) - 1.0 {
+                    if jumped && offset >= (content - viewport).max(0.0) - 1.0 {
                         keep.follow = true;
                     }
                 }

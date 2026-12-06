@@ -2013,3 +2013,68 @@ fn a_new_message_waking_a_released_chat_keeps_the_reader_in_the_history(cx: &mut
     settle_frames(cx);
     assert!(chat_at_bottom(&view, cx), "a reader on the tail follows: {:?}", chat_extent(&view, cx));
 }
+
+/// #EXP-2520: the synthetic rows after the feed (the synced tail, the
+/// trailing cards, the own bubbles) are keyed by their own ids, never by
+/// position. A not-live chat shows its newest `SYNCED_TAIL_MAX` synced
+/// messages; one more lands and the oldest of them leaves: every later
+/// row's position shifts by one. The reader up in that tail stays on THEIR
+/// row (a positional key would name the next row, and the view jumped).
+#[gpui::test]
+fn a_synced_tail_row_leaving_never_moves_a_reader_up_in_the_tail(cx: &mut gpui::TestAppContext) {
+    use sync::ShapeRow as _;
+    seed_agent_chat("Hey", cx);
+    let (view, cx) = cx.add_window_view(|window, cx| SessionChatScreenView::new("r1".to_string(), window, cx));
+    let line = "The agent's narration wraps once or twice in the reading column of the chat, so rows differ in height. ";
+    let feed_at = domain::session_tree::iso_ms("2026-11-04T09:30:00.000Z");
+    let narration = |text: String| steer::ActivityEvent::Narration { text, before_question_id: None, message_id: None, subagent_id: None, at: feed_at };
+    // The device's feed (not live): older than every synced message.
+    let events: Vec<steer::ViewerEvent> = (0..20u64).map(|n| steer::ViewerEvent::Activity(n + 1, narration(format!("Feed {n}. {}", line.repeat(1 + n as usize % 2))))).collect();
+    apply_events(&view, events, cx);
+    let seed_synced = |n: usize, cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let collections = Store::global(cx).collections().clone();
+            let message: MessageRow = serde_json::from_value(serde_json::json!({
+                "id": format!("s{n:02}"), "conversation_id": "c1", "session_id": "r1", "root_id": "r1", "team_id": "t1",
+                "author_kind": "agent", "body": format!("Synced {n}. {}", line.repeat(1 + n % 3)),
+                "created_at": format!("2026-11-04T10:{n:02}:00.000Z"),
+            }))
+            .unwrap();
+            collections.messages.update(cx, |collection, cx| {
+                collection.seed(message.key(), message);
+                cx.notify();
+            });
+        });
+    };
+    // "Hey" and fifty more: the tail holds the newest fifty (never "Hey").
+    for n in 1..=steer::enet_steer::SYNCED_TAIL_MAX {
+        seed_synced(n, cx);
+    }
+    settle_frames(cx);
+    let document = chat_document(&view, cx);
+    let synced_rows = |cx: &mut gpui::VisualTestContext| painted_markdowns(&document, cx).into_iter().filter(|(_, text, _)| text.starts_with("Synced ")).count();
+    assert!(synced_rows(cx) > 0, "the synced tail draws");
+    assert!(chat_at_bottom(&view, cx), "it opens on the newest rows");
+    let (_, viewport, _) = chat_extent(&view, cx);
+    for _ in 0..6 {
+        wheel_chat(&view, viewport / 4., cx);
+        one_frame(cx);
+    }
+    settle_frames(cx);
+    assert!(!chat_follows(&view, cx), "a wheel up stops following");
+    let list_top = f32::from(cx.update(|_, cx| document.read(cx).painted_bounds(crate::chat_tab_transcript::SCROLL)).expect("painted").top());
+    let (y, text, _) = painted_markdowns(&document, cx)
+        .into_iter()
+        .find(|(y, text, _)| *y >= list_top && text.starts_with("Synced "))
+        .expect("a synced row at the reader's top");
+    let held = |cx: &mut gpui::VisualTestContext| painted_markdowns(&document, cx).into_iter().find(|(_, t, _)| *t == text).map(|(y, _, _)| y);
+    // One more lands: the oldest leaves the tail, every later position shifts.
+    seed_synced(steer::enet_steer::SYNCED_TAIL_MAX + 1, cx);
+    one_frame(cx);
+    let now = held(cx);
+    assert!(now.is_some_and(|now| (now - y).abs() <= 0.5), "the frame it lands: {text:?} {y} -> {now:?}");
+    settle_frames(cx);
+    let now = held(cx);
+    assert!(now.is_some_and(|now| (now - y).abs() <= 0.5), "settled: {text:?} {y} -> {now:?}");
+    assert!(!chat_at_bottom(&view, cx), "not pulled to the bottom");
+}
