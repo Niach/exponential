@@ -29,6 +29,9 @@ mod linux {
 
     use member_space::{environment, spec_line, Spec};
 
+    /// What a test that stops its program gracefully gives it before SIGKILL.
+    const GRACEFUL_SECS: u64 = 15;
+
     struct Dirs(PathBuf);
 
     impl Dirs {
@@ -49,7 +52,10 @@ mod linux {
                 env: environment(std::env::vars()),
                 instance: None,
                 only: None,
-                grace_secs: 2,
+                // Room for a loaded runner: a graceful stop ends in
+                // milliseconds, a lost one still fails (137) well within
+                // `finish`'s 30 s. Only the stubborn program waits it out.
+                grace_secs: GRACEFUL_SECS,
                 session: None,
             }
         }
@@ -215,7 +221,9 @@ mod linux {
 
     fn a_program_that_will_not_stop_is_killed() {
         let dirs = Dirs::new("kill");
-        let mut child = launch(&dirs.spec(&args(&["stubborn"])));
+        let mut spec = dirs.spec(&args(&["stubborn"]));
+        spec.grace_secs = 2;
+        let mut child = launch(&spec);
         started(&dirs);
         let since = Instant::now();
         child.stdin.as_mut().unwrap().write_all(b"stop\n").unwrap();

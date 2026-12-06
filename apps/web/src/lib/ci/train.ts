@@ -12,6 +12,11 @@
 // reads our check rows at its head (`commit_checks`) and gates on the repo's
 // required checks, exactly like a GitHub train.
 //
+// #EXP-2534 (`pipeline.mirrorBridge`, lib/ci/train-bridge.ts): a repo that
+// mirrors to GitHub and whose base names GitHub workflows (`ci.workflows`)
+// also runs them there on the train ref; the record names the target
+// (`bridge`) and the worker gates on its required checks too.
+//
 // Composing takes minutes, so dispatch answers at once and composes in the
 // background; the outcome is kept on the train row (`merge_trains.run_ref` =
 // `ecode:` + its JSON, server-only, display-only otherwise) where
@@ -34,6 +39,10 @@ const RECORD_WAIT_MS = 30_000
 
 type Dispatch = { ok: true; runRef: string | null } | { ok: false; missing: boolean; message: string }
 
+/** A composed train as its row keeps it: the outcome + the GitHub mirror
+ *  its workflows also run on (#EXP-2534), when bridged. */
+export type EcodeTrainRecord = TrainPipelineOutcome & { bridge?: string }
+
 function pipelineFires(text: string | null): boolean {
   if (text === null) return false
   try {
@@ -42,6 +51,11 @@ function pipelineFires(text: string | null): boolean {
   } catch {
     return false
   }
+}
+
+async function hasBridgeTarget(repositoryId: string): Promise<boolean> {
+  const { mirrorTargetOf } = await import(`@/lib/ci/train-bridge`)
+  return (await mirrorTargetOf(repositoryId)) !== null
 }
 
 /** `dispatchPipeline` of the ecode forge. `missing` = no pipeline with a
@@ -55,7 +69,8 @@ export async function dispatchEcodeTrain(host: EcodeHost, repo: ForgeRepo, input
   } catch (err) {
     return { ok: false, missing: false, message: err instanceof Error ? err.message : String(err) }
   }
-  if (inputs.mode === `test` && !pipelineFires(text)) {
+  // #EXP-2534: a GitHub mirror's workflows may be the train's only CI.
+  if (inputs.mode === `test` && !pipelineFires(text) && !(await hasBridgeTarget(repo.id))) {
     return { ok: false, missing: true, message: `no ${PIPELINE_FILE} with an on.merge_train trigger at ${inputs.base}` }
   }
   void compose(host, repo, inputs, pipelineFires(text) ? [PIPELINE_FILE] : [])
@@ -68,8 +83,8 @@ export async function dispatchEcodeTrain(host: EcodeHost, repo: ForgeRepo, input
  *  throws: a failure is the outcome's `error`. `workflows` = our pipeline
  *  when it fires on `merge_train`: the engine's CI when the repo's
  *  `.exponential/merge-train.json` names none. */
-export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPipelineInputs, workflows: string[] = []): Promise<TrainPipelineOutcome> {
-  let outcome: TrainPipelineOutcome = {
+export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPipelineInputs, workflows: string[] = []): Promise<EcodeTrainRecord> {
+  let outcome: EcodeTrainRecord = {
     train: inputs.train_id,
     base_sha: inputs.base_sha,
     head: null,
@@ -89,6 +104,7 @@ export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPip
     })
     if (!job.ok) throw new Error(job.message)
     outcome = job.result.outcome
+    const dispatch = job.result.dispatch ?? []
     if (outcome.error) outcome = { ...outcome, error: redactUrlQueries(outcome.error) }
     if (outcome.error || !outcome.head || !outcome.units.some((unit) => unit.outcome === `composed`)) return outcome
     const branch = `${TRAIN_REF_PREFIX}${inputs.train_id}`
@@ -97,20 +113,26 @@ export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPip
     }
     // The engine's mode stands (skipped / proven / none); dispatched = our run.
     if (outcome.checks !== `dispatched`) return outcome
+    // #EXP-2534: the GitHub mirror's workflows on the same tree (throws = error).
+    const { startBridge } = await import(`@/lib/ci/train-bridge`)
+    const head = outcome.head
+    const bridge = await startBridge(host, repo, { trainId: inputs.train_id, head, baseSha: inputs.base_sha, dispatch })
+    if (bridge) outcome = { ...outcome, bridge }
     const { startRun } = await import(`@/lib/ci/runs`)
-    const run = await startRun({ repositoryId: repo.id, sha: outcome.head, trigger: `merge_train`, ref: branch })
+    const run = await startRun({ repositoryId: repo.id, sha: head, trigger: `merge_train`, ref: branch })
     // #FEED-340: a dispatched tree lands only once its run is green. No
     // runner online is no proof: the attempt errors (backed off, re-composed
     // later) instead of landing the tree untested.
     if (!run.started && run.reason === `no_runner`) return { ...outcome, error: `no CI runner online for the merge_train run on ${branch}` }
-    if (!run.started && run.reason !== `exists`) outcome.checks = `none`
+    // Bridged: the mirror's checks still gate (never `none` = green).
+    if (!run.started && run.reason !== `exists` && !bridge) outcome.checks = `none`
     return outcome
   } catch (err) {
     return { ...outcome, error: redactUrlQueries(err instanceof Error ? err.message : String(err)) }
   }
 }
 
-async function record(trainId: string, outcome: TrainPipelineOutcome): Promise<void> {
+async function record(trainId: string, outcome: EcodeTrainRecord): Promise<void> {
   const deadline = Date.now() + RECORD_WAIT_MS
   // The worker records the dispatch (`run_ref` = PENDING) right after we
   // answered; never overwrite anything else.
@@ -140,11 +162,13 @@ export async function releaseEcodeTrains(host: EcodeHost, repo: ForgeRepo, live:
   return dropped
 }
 
-/** `readPipeline` of the ecode forge: the outcome on the row, once composed. */
+/** `readPipeline` of the ecode forge: the outcome on the row, once composed
+ *  (+ its GitHub mirror, #EXP-2534). */
 export function readEcodeTrain(runRef: string | null): ForgePipelineResult {
   if (!runRef || runRef === PENDING || !runRef.startsWith(PREFIX)) return { outcome: null, finished: false }
   try {
-    return { outcome: JSON.parse(runRef.slice(PREFIX.length)) as TrainPipelineOutcome, finished: true }
+    const { bridge, ...outcome } = JSON.parse(runRef.slice(PREFIX.length)) as EcodeTrainRecord
+    return { outcome, finished: true, ...(bridge ? { bridge } : {}) }
   } catch {
     return { outcome: null, finished: true }
   }

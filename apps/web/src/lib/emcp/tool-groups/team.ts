@@ -311,14 +311,15 @@ export function registerTeamTools(scope: ToolScope) {
   server.registerTool(
     `exponential_repositories_sync`,
     {
-      description: `Set a hosted (Exponential) repository's sync: mode "mirror" (push every branch and tag to url, prune), "import" (copy url once, empty repo only) or "none"; url = https git URL (omitted = keep). Owners.`,
+      description: `Set a hosted (Exponential) repository's sync: mode "mirror" (push every branch and tag to url; prune false keeps the other side's own branches), "import" (copy url once, empty repo only) or "none"; url = https git URL (omitted = keep). Owners.`,
       inputSchema: strictInput({
         repositoryId: uuidString,
         mode: z.enum([`none`, `mirror`, `import`]),
         url: z.string().min(1).max(400).optional(),
+        prune: z.boolean().optional(),
       }),
     },
-    async ({ repositoryId, mode, url }) => {
+    async ({ repositoryId, mode, url, prune }) => {
       try {
         const [repo] = await db
           .select({ teamId: repositories.teamId })
@@ -327,7 +328,7 @@ export function registerTeamTools(scope: ToolScope) {
           .limit(1)
         if (!repo) throw new Error(`Repository not found`)
         assertTeamFullyGranted(access, repo.teamId)
-        return ok(await caller(user, request).repositories.setSync({ repositoryId, mode, ...(url !== undefined ? { url } : {}) }))
+        return ok(await caller(user, request).repositories.setSync({ repositoryId, mode, ...(url !== undefined ? { url } : {}), ...(prune !== undefined ? { prune } : {}) }))
       } catch (e) {
         return err(e)
       }

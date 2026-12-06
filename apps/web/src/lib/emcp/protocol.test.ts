@@ -221,7 +221,10 @@ describe(`MRTR (mrtr.ts)`, () => {
   it(`refuses a tampered or foreign state`, async () => {
     const asked = await call(`u1`, first)
     const state = asked.result?.requestState as string
-    const tampered = `${state.slice(0, -2)}${state.endsWith(`A`) ? `B` : `A`}A`
+    // A middle character: base64url's last one carries padding bits, and
+    // rewriting it decoded to the very same bytes about 1 run in 600.
+    const middle = Math.floor(state.length / 2)
+    const tampered = `${state.slice(0, middle)}${state[middle] === `A` ? `B` : `A`}${state.slice(middle + 1)}`
     const answers = { sure: { action: `accept`, content: { yes: true } } }
     expect((await call(`u1`, { ...first, inputResponses: answers, requestState: tampered })).error?.message).toBe(fixture.errors.invalidRequestState)
     expect((await call(`u1`, { ...first, inputResponses: answers, requestState: `spike-state-1` })).error?.message).toBe(fixture.errors.invalidRequestState)

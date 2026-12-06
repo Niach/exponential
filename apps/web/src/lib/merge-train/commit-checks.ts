@@ -3,8 +3,8 @@
 // `exp-train/<train_id>`), eCode's own CI later; the merge train reads the
 // composed commit's checks here first and falls back to the forge
 // (`readCommitChecks`) when no delivery arrived.
-import { and, eq, lt } from "drizzle-orm"
-import type { TrainCheck } from "@exp/domain-contract/merge-train"
+import { and, eq, lt, sql } from "drizzle-orm"
+import { mirrorTarget, type TrainCheck } from "@exp/domain-contract/merge-train"
 import { db } from "@/db/connection"
 import { commitChecks, mergeTrains, repositories } from "@/db/schema"
 import type { Forge, ForgeRepo } from "@/lib/ecode/forge"
@@ -49,18 +49,39 @@ export async function linkedTrainId(repositoryId: string, ref: string | null | u
   return row?.id ?? null
 }
 
+/** The repository rows a forge's `owner/name` stands for: its own rows
+ *  (several teams may connect it) and #EXP-2534 every hosted row whose
+ *  sync mirrors to it on GitHub (merge-train.json `pipeline.mirrorBridge`):
+ *  a bridged train's GitHub checks land on the hosted row. */
+export async function checkRowsFor(repoFullName: string): Promise<Array<{ id: string }>> {
+  const own = await db.select({ id: repositories.id }).from(repositories).where(eq(repositories.fullName, repoFullName))
+  const wanted = repoFullName.toLowerCase()
+  const mirrors = await db
+    .select({ id: repositories.id, sync: repositories.sync })
+    .from(repositories)
+    .where(
+      and(
+        eq(repositories.provider, `ecode`),
+        sql`${repositories.sync}->>'mode' = 'mirror'`,
+        sql`strpos(lower(${repositories.sync}->>'url'), ${`github.com/${wanted}`}) > 0`
+      )
+    )
+  const ids = new Set(own.map((r) => r.id))
+  for (const row of mirrors) {
+    if (mirrorTarget(row.sync)?.toLowerCase() === wanted) ids.add(row.id)
+  }
+  return [...ids].map((id) => ({ id }))
+}
+
 /** Upsert one check at `sha` for every repository row of `repoFullName`
- *  (several teams may connect the same repository). A completed row is
- *  never downgraded by a late queued/in_progress delivery. */
+ *  (`checkRowsFor`). A completed row is never downgraded by a late
+ *  queued/in_progress delivery. */
 export async function writeCommitCheck(args: {
   repoFullName: string
   sha: string
   check: CommitCheckInput
 }): Promise<number> {
-  const repos = await db
-    .select({ id: repositories.id })
-    .from(repositories)
-    .where(eq(repositories.fullName, args.repoFullName))
+  const repos = await checkRowsFor(args.repoFullName)
   if (repos.length === 0) return 0
   const now = new Date()
   const values = {
@@ -92,14 +113,21 @@ export async function writeCommitCheck(args: {
 
 /** The checks at `sha`: the webhook-written rows, else (none yet) the
  *  forge's own read, written back so the next read is local. Null =
- *  unreadable. */
-export async function readCommitChecks(forge: Forge, repo: ForgeRepo, sha: string): Promise<TrainCheck[] | null> {
+ *  unreadable. `want` (#EXP-2534) = names whose missing row is also a
+ *  reason to re-read the forge (a bridged run's GitHub-required checks). */
+export async function readCommitChecks(
+  forge: Forge,
+  repo: ForgeRepo,
+  sha: string,
+  opts: { want?: readonly string[] } = {}
+): Promise<TrainCheck[] | null> {
   const rows = await db
     .select({ name: commitChecks.name, status: commitChecks.status, conclusion: commitChecks.conclusion })
     .from(commitChecks)
     .where(and(eq(commitChecks.repositoryId, repo.id), eq(commitChecks.sha, sha)))
   const local: TrainCheck[] = rows.map((r) => ({ name: r.name, status: r.status, conclusion: r.conclusion }))
-  const pending = local.length === 0 || local.some((c) => c.status !== `completed`)
+  const pending =
+    local.length === 0 || local.some((c) => c.status !== `completed`) || (opts.want ?? []).some((name) => !local.some((c) => c.name === name))
   if (!pending) return local
   // A lost delivery never strands a run: re-read while anything is open.
   const remote = await forge.checksAt(repo, sha)

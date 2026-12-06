@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import type { TrainCheck, TrainPipelineInputs, TrainPipelineOutcome, TrainPipelineUnit } from "@exp/domain-contract/merge-train"
 import { db } from "@/db/connection"
-import { agents, boards, ciJobs, ciRuns, devices, mergeTrainEvents, mergeTrains, messages, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
+import { agents, boards, ciJobs, ciRuns, commitChecks, devices, mergeTrainEvents, mergeTrains, messages, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb, retryingConflict } from "@/test/real-db"
 import { inSession } from "@/lib/sessions/messages"
 import { partialForgeForTests, type Forge } from "@/lib/ecode/forge"
@@ -31,6 +31,8 @@ vi.mock(`@/lib/steer`, async (importOriginal) => ({
 vi.mock(`@/lib/integrations/github-app`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/integrations/github-app")>()),
   resolveRepoInstallationToken: async () => null,
+  // #EXP-2534: the GitHub mirror of a bridged train is covered by the App.
+  resolveRepoInstallationTokenInfo: async (fullName: string) => (fullName.startsWith(`gh/`) ? { token: `ghs_bridge`, installationId: 1 } : null),
 }))
 vi.mock(`@/lib/integrations/github-client`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/integrations/github-client")>()),
@@ -104,6 +106,8 @@ class FakeForge {
   checksReads = 0
   /** #EXP-2334: the train refs the worker dropped (`exp-train/<id>`). */
   released: string[] = []
+  /** #EXP-2534: the GitHub mirror the pipeline also ran on (readPipeline's `bridge`). */
+  bridge: string | null = null
 
   forge(): Forge {
     return partialForgeForTests({
@@ -165,7 +169,7 @@ class FakeForge {
       readPipeline: async (_repo, trainId) => {
         await this.onReadPipeline?.()
         const outcome = this.hold ? null : (this.outcomes.get(trainId) ?? null)
-        return { outcome, finished: !!outcome }
+        return { outcome, finished: !!outcome, ...(this.bridge ? { bridge: this.bridge } : {}) }
       },
       ...(this.settled !== null ? { checksSettled: async () => this.settled } : {}),
       checksAt: async (_repo, sha) => {
@@ -391,6 +395,84 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     fake.hold = false
     await pass(w2.repoId)
     expect(fake.released).toContain(live!.id)
+  })
+
+  // #EXP-2534 (merge-train.json `pipeline.mirrorBridge`): a hosted train that
+  // also ran on its GitHub mirror gates on our required checks AND the
+  // mirror's (`gate`), read at the head through the mirror with its token.
+  it(`#EXP-2534: a bridged train waits for the GitHub mirror's required gate, then lands`, async () => {
+    const w = await world()
+    const target = `gh/mirror-${id8()}`
+    await db
+      .update(repositories)
+      .set({ provider: `ecode`, sync: { mode: `mirror`, url: `https://github.com/${target}.git` } })
+      .where(eq(repositories.id, w.repoId))
+    const github = new Map<string, TrainCheck[]>()
+    const githubTokens: Array<string | null | undefined> = []
+    const mirror = partialForgeForTests({
+      kind: `github`,
+      requiredChecks: async (repo, base) => {
+        githubTokens.push(repo.token)
+        return base === `main` ? [`gate`] : []
+      },
+      checksAt: async (_repo, sha) => github.get(sha) ?? [],
+    })
+    setForgeForTests((repo) => (repo.fullName === target ? mirror : fake.forge()))
+    fake.required = [`ecode typecheck`]
+    fake.bridge = target
+    const a = await w.pr(2534)
+    // The PR's own required check (readiness never takes the mirror's names).
+    await db.insert(pullRequestChecks).values({ teamId: w.teamId, pullRequestId: a, headSha: `head-2534`, name: `ecode typecheck`, status: `completed`, conclusion: `success`, required: true })
+    await w.idle()
+    await pass(w.repoId, 2)
+    const head = `train-${fake.dispatches[0]!.inputs.train_id.slice(0, 8)}`
+    // Our own CI is green, the mirror's gate has not reported: pending.
+    await db.insert(commitChecks).values({ repositoryId: w.repoId, sha: head, name: `ecode typecheck`, status: `completed`, conclusion: `success` })
+    await pass(w.repoId)
+    expect(fake.branch.get(`main`)).toBe(`base0`)
+    expect((await prRow(a)).mergeState).toBe(`testing`)
+    github.set(head, [{ name: `gate`, status: `in_progress`, conclusion: null }])
+    await pass(w.repoId)
+    expect(fake.branch.get(`main`)).toBe(`base0`)
+    // The gate goes green on GitHub: read through the mirror, written to OUR row, landed.
+    github.set(head, [{ name: `gate`, status: `completed`, conclusion: `success` }])
+    await pass(w.repoId)
+    expect(fake.branch.get(`main`)).toBe(head)
+    expect((await prRow(a)).state).toBe(`merged`)
+    const rows = await db.select({ name: commitChecks.name, conclusion: commitChecks.conclusion }).from(commitChecks).where(eq(commitChecks.repositoryId, w.repoId))
+    expect(rows.map((row) => `${row.name}:${row.conclusion}`).sort()).toEqual([`ecode typecheck:success`, `gate:success`])
+    expect(githubTokens.every((token) => token === `ghs_bridge`)).toBe(true)
+    expect(fake.released).toContain(fake.dispatches[0]!.inputs.train_id)
+  })
+
+  it(`#EXP-2534: a red gate on the GitHub mirror is a red run, our green CI notwithstanding`, async () => {
+    const w = await world()
+    const target = `gh/mirror-${id8()}`
+    await db
+      .update(repositories)
+      .set({ provider: `ecode`, sync: { mode: `mirror`, url: `https://github.com/${target}` } })
+      .where(eq(repositories.id, w.repoId))
+    const github = new Map<string, TrainCheck[]>()
+    setForgeForTests((repo) =>
+      repo.fullName === target
+        ? partialForgeForTests({ kind: `github`, requiredChecks: async () => [`gate`], checksAt: async (_repo, sha) => github.get(sha) ?? [] })
+        : fake.forge()
+    )
+    fake.required = [`ecode typecheck`]
+    fake.bridge = target
+    const a = await w.pr(2535)
+    // The PR's own required check (readiness never takes the mirror's names).
+    await db.insert(pullRequestChecks).values({ teamId: w.teamId, pullRequestId: a, headSha: `head-2535`, name: `ecode typecheck`, status: `completed`, conclusion: `success`, required: true })
+    await w.idle()
+    await pass(w.repoId, 2)
+    const head = `train-${fake.dispatches[0]!.inputs.train_id.slice(0, 8)}`
+    await db.insert(commitChecks).values({ repositoryId: w.repoId, sha: head, name: `ecode typecheck`, status: `completed`, conclusion: `success` })
+    github.set(head, [{ name: `gate`, status: `completed`, conclusion: `failure` }])
+    await pass(w.repoId)
+    expect(fake.branch.get(`main`)).toBe(`base0`)
+    const [run] = await db.select({ state: mergeTrains.state }).from(mergeTrains).where(eq(mergeTrains.id, fake.dispatches[0]!.inputs.train_id))
+    expect(run!.state).toBe(`red`)
+    expect((await prRow(a)).state).toBe(`open`)
   })
 
   // #FEED-340: a base naming no required check gates on every check of the

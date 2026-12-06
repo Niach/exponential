@@ -233,3 +233,36 @@ fn short_rows_of_an_end_anchored_list_sit_at_its_end(cx: &mut TestAppContext) {
     let last = painted(&view, cx, "leaf.k29");
     assert!((last.bottom() - list.bottom()).abs() < px(0.5), "{last:?} vs {list:?}");
 }
+
+/// #EXP-2520: content shrinking under a reader above the end (a row
+/// removed, collapsed, a shorter replay) clamps the offset to the new end;
+/// that clamp is not the reader's choice, so it never switches following
+/// back on: the rows arriving after it leave the reader where they are.
+/// A host's jump to the end still follows again.
+#[gpui::test]
+fn a_clamp_after_content_shrinks_never_follows_again(cx: &mut TestAppContext) {
+    let (view, cx) = mount(cx, rows(0..30));
+    view.update(cx, |v, cx| v.keep_list_place("feed", true, 0, cx));
+    settle(cx);
+    wheel(&view, cx, 60.0);
+    settle(cx);
+    assert_eq!(view.read_with(cx, |v, _| v.list_follows("feed")), Some(false), "a wheel up stops following");
+    // The last row (92 px) goes: the offset 60 px above the end clamps.
+    view.update(cx, |v, cx| v.set_data("/rows", Some(rows(0..29)), cx)).unwrap();
+    settle(cx);
+    assert!(at_end(&view, cx), "the shrink clamped the reader to the new end: {:?}", extent(&view, cx));
+    assert_eq!(view.read_with(cx, |v, _| v.list_follows("feed")), Some(false), "a clamp is not the reader's move");
+    let before = extent(&view, cx).0;
+    for n in 30..33 {
+        view.update(cx, |v, cx| v.set_data("/rows", Some(rows((0..29).chain(30..=n))), cx)).unwrap();
+        frame_once(cx);
+        assert!((extent(&view, cx).0 - before).abs() < 0.5, "row {n}: the reader stays put: {before} → {:?}", extent(&view, cx));
+        cx.run_until_parked();
+    }
+    assert_eq!(view.read_with(cx, |v, _| v.list_follows("feed")), Some(false));
+    // The host's jump to the last row: at the end, it follows again.
+    view.update(cx, |v, cx| v.scroll_to_index("feed", 31, Some("end"), cx));
+    settle(cx);
+    assert!(at_end(&view, cx), "{:?}", extent(&view, cx));
+    assert_eq!(view.read_with(cx, |v, _| v.list_follows("feed")), Some(true), "a jump to the end follows again");
+}

@@ -7,8 +7,10 @@ import {
   callSessionText,
   callTimer,
 } from "@exp/etalk/voice-call"
+import { VOICE_DEFAULTS } from "@exp/etalk/voice"
+import { agentVoiceOf } from "@exp/domain-contract/agent-settings"
 import { db } from "@/db/connection"
-import { sessions, type Session } from "@/db/schema"
+import { sessions, userVoiceSettings, type Agent, type Session } from "@/db/schema"
 import { findConversation, loadAgentForUser } from "@/lib/agents/conversation"
 import { markEnded, relayKillSessionsBestEffort } from "@/lib/sessions/lifecycle"
 import { KILL_REASONS } from "@/lib/sessions/end-reasons"
@@ -40,6 +42,19 @@ async function newestCallChild(chatId: string): Promise<Session | null> {
   return row ?? null
 }
 
+/** #EXP-2531: the language the call is held in, as every host hears and
+ *  speaks it (agent-settings.json `agentVoiceOf`): the agent's own Voice
+ *  language, else the member's Settings → Voice language. */
+async function callLanguage(agent: Pick<Agent, `role` | `name` | `voice`>, userId: string): Promise<string> {
+  const [row] = await db
+    .select({ language: userVoiceSettings.language })
+    .from(userVoiceSettings)
+    .where(eq(userVoiceSettings.userId, userId))
+    .limit(1)
+  const member = { language: row?.language ?? VOICE_DEFAULTS.language, voiceFile: ``, voiceTranscript: ``, wakePhrase: `` }
+  return agentVoiceOf(agent, member).language
+}
+
 /** Starts or resumes the call session of `userId`'s call to `agentId`.
  *  Null = no chat with that agent yet, or the child could not start: the
  *  host keeps the old path (utterances into the chat). */
@@ -54,7 +69,7 @@ export async function startCallSession(args: {
   const agent = await loadAgentForUser(userId, args.agentId)
   const chat = await findConversation(db, agent, userId)
   if (!chat) return null
-  const language = agent.voice?.language ?? null
+  const language = await callLanguage(agent, userId)
   const prev = await newestCallChild(chat.id)
   const pick = callSessionPick(
     prev?.voiceCall

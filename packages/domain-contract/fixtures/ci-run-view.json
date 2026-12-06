@@ -5715,7 +5715,7 @@
       "id": "runner-pause-row",
       "component": "SettingsRow",
       "props": {
-       "label": "Pause for games and full-screen apps"
+       "label": "Pause for games"
       },
       "children": [
        {
@@ -5940,7 +5940,7 @@
       "id": "runner-pause-row",
       "component": "SettingsRow",
       "props": {
-       "label": "Pause for games and full-screen apps"
+       "label": "Pause for games"
       },
       "children": [
        {

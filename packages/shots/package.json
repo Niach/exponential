@@ -13,7 +13,7 @@
     "affected": "bun src/affected.ts",
     "check": "bun src/check-store.ts",
     "index": "bun src/index-store.ts",
-    "readme-hero": "bun src/readme-hero.ts",
+    "readme-images": "bun src/readme-images.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },

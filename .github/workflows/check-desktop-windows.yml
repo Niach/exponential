@@ -5,7 +5,7 @@ name: check-desktop-windows
 # This compiles the app for Windows on every PR that touches the desktop
 # workspace (#EXP-1805: was only the update and relaunch path; a warm run
 # takes ~4-8 min on a free hosted runner) and runs the vendored
-# gpui-pre-windows' own tests (#ERR-2/#ERR-3), a variable font's weights on
+# gpui-pre-windows' own tests (#ERR-2/#ERR-3/#PERF-34), genUI's font stacks, a variable font's weights on
 # DirectWrite and the claude store's junctions (#EXP-1889). Informational: not part of
 # `gate`. The macOS twin is check-desktop-macos.yml.
 
@@ -53,6 +53,11 @@ jobs:
       - name: gpui-pre-windows patch tests
         shell: bash
         run: cargo test --locked --manifest-path apps/desktop/Cargo.toml -p gpui-pre-windows --lib -- exponential_patch_tests system_notifications::tests
+      # #PERF-34: genUI's font lists name only Windows' own families, and a
+      # family is asked of the text system once, not per frame.
+      - name: Per-platform font stacks (genUI)
+        shell: bash
+        run: cargo test --locked --manifest-path apps/desktop/Cargo.toml -p eui-gpui --lib -- measure::tests::fonts_
       # #EXP-1889 (#VAPP-166): a variable font's weights on DirectWrite.
       - name: Variable-font weights (DirectWrite)
         shell: bash

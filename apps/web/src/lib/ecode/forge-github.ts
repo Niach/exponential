@@ -515,6 +515,16 @@ export const githubForge: Forge & {
     return { ok: true, runRef }
   },
 
+  // #EXP-2534: a hosted repo's train starts its mirror's workflows like
+  // train.yml does (`gh workflow run <wf> --ref exp-train/<id> -f base_sha`).
+  async dispatchWorkflow(repo, { workflow, ref, inputs }) {
+    const { res } = await call(repo, `/repos/${repo.fullName}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`, {
+      method: `POST`,
+      body: { ref, inputs },
+    })
+    if (!res.ok) throw new Error(`GitHub refused to start ${workflow} on ${repo.fullName}@${ref} (${res.status}): ${await githubErrorMessage(res)}`)
+  },
+
   // #EXP-2334: the pipeline's branch goes with its run (404/422 = gone).
   async releasePipeline(repo, trainId) {
     await this.deleteBranch(repo, trainRef(trainId))

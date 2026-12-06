@@ -1328,6 +1328,9 @@ export interface RepositorySync {
   failedAt?: string | null
   /** #EXP-2176: the newest ref change a mirror has to carry (ISO). */
   changedAt?: string | null
+  /** #EXP-2534: false = a mirror push never deletes the other side's own
+   *  branches (a hand-over); absent = true. */
+  prune?: boolean
 }
 
 export interface RepositoryCiConfig {

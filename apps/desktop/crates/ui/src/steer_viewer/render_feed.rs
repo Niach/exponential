@@ -417,7 +417,7 @@ impl SteerSessionView {
         let gap = if ix == 0 && !self.conv_head().is_empty() { px(transcript::GAP_BLOCK) } else { self.row_gap(ix) };
         let element = self.render_list_row(ix, window, cx);
         // Tests find the row the document painted by its row key.
-        let key = self.row_keys.get(ix).map(|key| crate::chat_tab_transcript::row_key(key.id)).unwrap_or_default();
+        let key = self.doc_row_key(ix);
         div()
             .w_full()
             .min_w_0()

@@ -541,8 +541,8 @@ impl SteerSessionView {
         let open = self.find.as_ref()?;
         let current = open.current.as_ref().filter(|stop| stop.loaded && !stop.output).and_then(|stop| {
             let at = located.iter().find(|located| located.row.key == stop.key)?;
-            let key = self.row_keys.get(at.ix?)?;
-            Some((crate::chat_tab_transcript::row_key(key.id), stop.local))
+            let ix = at.ix.filter(|&ix| ix < self.row_keys.len())?;
+            Some((self.doc_row_key(ix), stop.local))
         });
         Some(crate::chat_tab_transcript::FindPaint { query, current })
     }

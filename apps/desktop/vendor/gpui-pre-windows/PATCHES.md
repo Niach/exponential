@@ -63,11 +63,23 @@ Each is marked `Exponential patch (#ERR-…)` in the source.
   source change: upstream's `GetMatchingFonts` already picks the variable
   font's named instance.
 
+- **#PERF-34, `src/direct_write.rs`:** a glyph fallback chain
+  (`IDWriteFontFallback`) is built once per `FontFallbacks` and cached on
+  the state (`fallbacks_for`). Upstream rebuilt it for every new `Font`
+  (each weight, style and feature set: a font set query, a face and its
+  unicode ranges per family named, CJK collections included) on the thread
+  that asked, under the state's lock every `layout_line` takes. A family
+  that does not resolve re-reads the system collection
+  (`GetSystemFontCollection(checkForUpdates)`) at most once a minute
+  (`COLLECTION_RECHECK`), not on every miss. Tests:
+  `direct_write::exponential_patch_tests_font_fallbacks`.
+
 ## Packaging
 
 `Cargo.toml` stays the crates.io-normalised manifest. Dropped from the
 published crate: `Cargo.lock`, `Cargo.toml.orig`, `.cargo_vcs_info.json`,
 `.cargo-ok`. Tests: `system_notifications::tests`,
-`util::exponential_patch_tests` and
+`util::exponential_patch_tests`,
+`direct_write::exponential_patch_tests_font_fallbacks` and
 `direct_write::exponential_variable_font_tests` (Windows only; `check-desktop-windows.yml`
 runs them on pull requests touching this directory).

@@ -39,56 +39,81 @@ use crate::text;
 /// The base of the identity the core keys its memo on.
 const GPUI_MEASURE_BASE: u64 = 0x6770_7569;
 
-/// Glyph fallbacks (CJK, emoji, symbols) after a sans family. The bundled
-/// `Inter Symbols` (key symbols, [`crate::symbol_fonts`]) comes FIRST, right
-/// after the theme family, as on every renderer.
-///
-/// #EDE-65: no COLOUR emoji family on Linux. gpui's cosmic text system
-/// (vendor/gpui-pre-wgpu) shapes every cluster with emoji presentation in the
-/// colour face itself, ahead of any face in this chain; upstream it dropped a
-/// face loaded by family without an `m` glyph, so naming Noto Color Emoji
-/// here once removed it from the font database.
-#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-pub(crate) const SANS_FALLBACKS: &[&str] = &[
-    INTER_SYMBOLS_FAMILY,
-    ".SystemUIFont",
-    "Noto Sans",
-    "Noto Sans CJK SC",
-    "Noto Sans CJK JP",
-    "PingFang SC",
-    "Hiragino Sans",
-    "Microsoft YaHei",
-    "Segoe UI",
-    "DejaVu Sans",
-    "Apple Color Emoji",
-    "Noto Color Emoji",
-    "Segoe UI Emoji",
-];
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-pub(crate) const SANS_FALLBACKS: &[&str] = &[
-    INTER_SYMBOLS_FAMILY,
-    ".SystemUIFont",
-    "Noto Sans",
-    "Noto Sans CJK SC",
-    "Noto Sans CJK JP",
-    "PingFang SC",
-    "Hiragino Sans",
-    "Microsoft YaHei",
-    "Segoe UI",
-    "DejaVu Sans",
-];
+/// #PERF-34: the OS a family list is for. Every list names only families
+/// that platform can have: looking up a family the system lacks is not free
+/// (DirectWrite refreshes its system collection on every miss, on the
+/// thread that asks), and Windows 0.14.196 logged SF Mono, Menlo and Monaco
+/// failing at launch. Each list keeps the family the platform picked before
+/// as its first that loads, so nothing paints differently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FontPlatform {
+    Mac,
+    Windows,
+    Linux,
+}
+
+impl FontPlatform {
+    /// The platform this build runs on (anything else reads as Linux).
+    pub(crate) const CURRENT: FontPlatform = if cfg!(target_os = "macos") {
+        FontPlatform::Mac
+    } else if cfg!(target_os = "windows") {
+        FontPlatform::Windows
+    } else {
+        FontPlatform::Linux
+    };
+
+    /// Glyph fallbacks (CJK, emoji, symbols) after a sans family. The
+    /// bundled `Inter Symbols` (key symbols, [`crate::symbol_fonts`]) comes
+    /// FIRST, right after the theme family, as on every renderer.
+    ///
+    /// #EDE-65: no COLOUR emoji family on Linux. gpui's cosmic text system
+    /// (vendor/gpui-pre-wgpu) shapes every cluster with emoji presentation
+    /// in the colour face itself, ahead of any face in this chain; upstream
+    /// it dropped a face loaded by family without an `m` glyph, so naming
+    /// Noto Color Emoji here once removed it from the font database.
+    pub(crate) const fn sans_fallbacks(self) -> &'static [&'static str] {
+        match self {
+            FontPlatform::Mac => &[INTER_SYMBOLS_FAMILY, ".SystemUIFont", "Noto Sans", "Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans", "Apple Color Emoji", "Noto Color Emoji"],
+            // `.SystemUIFont` is gpui's alias, never a DirectWrite family: a
+            // fallback list hands names to the system collection as they are.
+            FontPlatform::Windows => &[INTER_SYMBOLS_FAMILY, "Noto Sans", "Noto Sans CJK SC", "Noto Sans CJK JP", "Microsoft YaHei", "Segoe UI", "DejaVu Sans", "Noto Color Emoji", "Segoe UI Emoji"],
+            FontPlatform::Linux => &[INTER_SYMBOLS_FAMILY, ".SystemUIFont", "Noto Sans", "Noto Sans CJK SC", "Noto Sans CJK JP", "DejaVu Sans"],
+        }
+    }
+
+    /// Mono families tried, in order, when the theme's mono cannot load.
+    pub(crate) const fn mono_candidates(self) -> &'static [&'static str] {
+        match self {
+            FontPlatform::Mac => &["SF Mono", "Menlo", "Monaco", "JetBrains Mono", "Courier New"],
+            FontPlatform::Windows => &["Consolas", "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Courier New"],
+            FontPlatform::Linux => &["JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Courier New"],
+        }
+    }
+
+    /// VAPP-162: the serif families `ui-serif` maps to, in order (macOS New
+    /// York, then Georgia, Times New Roman; Linux DejaVu / Liberation /
+    /// Noto Serif), else the system sans.
+    pub(crate) const fn serif_candidates(self) -> &'static [&'static str] {
+        match self {
+            FontPlatform::Mac => &["New York", "Georgia", "Times New Roman"],
+            FontPlatform::Windows => &["Georgia", "Times New Roman", "DejaVu Serif", "Liberation Serif", "Noto Serif"],
+            FontPlatform::Linux => &["Georgia", "Times New Roman", "DejaVu Serif", "Liberation Serif", "Noto Serif"],
+        }
+    }
+}
+
+/// This platform's glyph fallbacks ([`FontPlatform::sans_fallbacks`]).
+pub(crate) const SANS_FALLBACKS: &[&str] = FontPlatform::CURRENT.sans_fallbacks();
 
 /// #EXP-2424: sans families tried, in order, when the theme's sans
 /// cannot load (the SDK's default family first).
 const SANS_CANDIDATES: [&str; 1] = ["Inter"];
 
-/// Mono families tried, in order, when the theme's mono cannot load.
-const MONO_CANDIDATES: [&str; 9] = ["SF Mono", "Menlo", "Monaco", "Consolas", "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Courier New"];
+/// This platform's mono families ([`FontPlatform::mono_candidates`]).
+const MONO_CANDIDATES: &[&str] = FontPlatform::CURRENT.mono_candidates();
 
-/// VAPP-162: the serif families `ui-serif` maps to, in order (macOS New
-/// York, then Georgia, Times New Roman; Linux DejaVu / Liberation /
-/// Noto Serif), else the system sans.
-const SERIF_CANDIDATES: [&str; 6] = ["New York", "Georgia", "Times New Roman", "DejaVu Serif", "Liberation Serif", "Noto Serif"];
+/// This platform's serif families ([`FontPlatform::serif_candidates`]).
+const SERIF_CANDIDATES: &[&str] = FontPlatform::CURRENT.serif_candidates();
 
 /// Is a family name a monospace one (the fallback chain it gets)?
 fn looks_mono(family: &str) -> bool {
@@ -129,6 +154,7 @@ pub(crate) struct Fonts {
 
 impl Fonts {
     pub fn new(host: Rc<dyn HostPlugin>, theme: Option<&ResolvedTheme>, text_system: Arc<TextSystem>) -> Fonts {
+        let _span = tracing::trace_span!("fonts.new").entered();
         crate::symbol_fonts::register_symbol_fonts(&text_system);
         let mut f = Fonts {
             host,
@@ -171,6 +197,10 @@ impl Fonts {
         if let Some(hit) = self.available.borrow().get(family) {
             return *hit;
         }
+        // #PERF-34: a family's first lookup (a miss costs a system font
+        // collection refresh on Windows) is named for the hang watchdog.
+        let name: &str = family;
+        let _span = tracing::trace_span!("fonts.resolve", family = name).entered();
         let font = plain_font(family.clone(), 400, false, None);
         let id = self.text_system.resolve_font(&font);
         let ok = self.text_system.get_font_for_id(id).is_some_and(|f| f.family == *family);
@@ -1683,6 +1713,171 @@ pub(crate) fn editor_line_height(rem: f32) -> f32 {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// #PERF-34: the families only one OS ships.
+    const MAC_ONLY: [&str; 7] = ["SF Mono", "Menlo", "Monaco", "New York", "PingFang SC", "Hiragino Sans", "Apple Color Emoji"];
+    const WINDOWS_ONLY: [&str; 4] = ["Consolas", "Microsoft YaHei", "Segoe UI", "Segoe UI Emoji"];
+    const PLATFORMS: [FontPlatform; 3] = [FontPlatform::Mac, FontPlatform::Windows, FontPlatform::Linux];
+
+    fn families(p: FontPlatform) -> Vec<&'static str> {
+        p.sans_fallbacks().iter().chain(p.mono_candidates()).chain(p.serif_candidates()).copied().collect()
+    }
+
+    #[test]
+    fn fonts_each_platform_names_only_its_own_families() {
+        for p in PLATFORMS {
+            for family in families(p) {
+                if p != FontPlatform::Mac {
+                    assert!(!MAC_ONLY.contains(&family), "{p:?} looks up the macOS family {family}");
+                }
+                if p != FontPlatform::Windows {
+                    assert!(!WINDOWS_ONLY.contains(&family), "{p:?} looks up the Windows family {family}");
+                }
+            }
+        }
+        assert!(!FontPlatform::Windows.sans_fallbacks().contains(&".SystemUIFont"), "gpui's alias is no DirectWrite family");
+        for p in PLATFORMS {
+            assert_eq!(p.sans_fallbacks().first(), Some(&INTER_SYMBOLS_FAMILY), "{p:?}: Inter Symbols first");
+        }
+    }
+
+    /// The lists before #PERF-34 (one for every OS).
+    const OLD_MONO: [&str; 9] = ["SF Mono", "Menlo", "Monaco", "Consolas", "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Courier New"];
+    const OLD_SERIF: [&str; 6] = ["New York", "Georgia", "Times New Roman", "DejaVu Serif", "Liberation Serif", "Noto Serif"];
+
+    fn pick<'a>(list: &[&'a str], has: &[&str]) -> Option<&'a str> {
+        list.iter().copied().find(|f| has.contains(f))
+    }
+
+    #[test]
+    fn fonts_each_platform_keeps_its_first_choice() {
+        // Each new list is the old one in the same order, minus families
+        // the platform lacks: a machine picks what it picked before.
+        for p in PLATFORMS {
+            for (new, old) in [(p.mono_candidates(), &OLD_MONO[..]), (p.serif_candidates(), &OLD_SERIF[..])] {
+                let mut at = 0;
+                for family in new {
+                    at += old[at..].iter().position(|f| f == family).unwrap_or_else(|| panic!("{p:?}: {family} is new or out of order")) + 1;
+                }
+            }
+        }
+        // What a stock install of each has.
+        let mac = ["Menlo", "Monaco", "Courier New", "New York", "Georgia", "Times New Roman"];
+        let windows = ["Consolas", "Courier New", "Georgia", "Times New Roman"];
+        let linux = ["DejaVu Sans Mono", "Liberation Mono", "DejaVu Serif", "Liberation Serif"];
+        for (p, has) in [(FontPlatform::Mac, &mac[..]), (FontPlatform::Windows, &windows[..]), (FontPlatform::Linux, &linux[..])] {
+            assert_eq!(pick(p.mono_candidates(), has), pick(&OLD_MONO, has), "{p:?} mono");
+            assert_eq!(pick(p.serif_candidates(), has), pick(&OLD_SERIF, has), "{p:?} serif");
+        }
+        assert_eq!(pick(FontPlatform::Windows.mono_candidates(), &windows), Some("Consolas"));
+        assert_eq!(pick(FontPlatform::Mac.mono_candidates(), &mac), Some("Menlo"));
+    }
+
+    const GPUI_LAST_RESORT: [&str; 10] = [".ZedMono", ".ZedSans", "Helvetica", "Segoe UI", "Ubuntu", "Adwaita Sans", "Cantarell", "Noto Sans", "DejaVu Sans", "Arial"];
+
+    /// A text system with a fixed set of families that records every
+    /// family the platform layer was asked for.
+    struct Counting {
+        has: Vec<&'static str>,
+        asked: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl gpui::PlatformTextSystem for Counting {
+        fn add_fonts(&self, _: Vec<std::borrow::Cow<'static, [u8]>>) -> gpui::Result<()> {
+            Ok(())
+        }
+        fn all_font_names(&self) -> Vec<String> {
+            self.has.iter().map(|f| f.to_string()).collect()
+        }
+        fn font_id(&self, font: &Font) -> gpui::Result<gpui::FontId> {
+            self.asked.lock().unwrap().push(font.family.to_string());
+            match self.has.iter().position(|f| *f == &*font.family) {
+                Some(at) => Ok(gpui::FontId(at)),
+                None => Err(std::io::Error::other("missing").into()),
+            }
+        }
+        fn font_metrics(&self, id: gpui::FontId) -> gpui::FontMetrics {
+            gpui::NoopTextSystem.font_metrics(id)
+        }
+        fn typographic_bounds(&self, id: gpui::FontId, glyph: gpui::GlyphId) -> gpui::Result<gpui::Bounds<f32>> {
+            gpui::NoopTextSystem.typographic_bounds(id, glyph)
+        }
+        fn advance(&self, id: gpui::FontId, glyph: gpui::GlyphId) -> gpui::Result<gpui::Size<f32>> {
+            gpui::NoopTextSystem.advance(id, glyph)
+        }
+        fn glyph_for_char(&self, id: gpui::FontId, ch: char) -> Option<gpui::GlyphId> {
+            gpui::NoopTextSystem.glyph_for_char(id, ch)
+        }
+        fn glyph_raster_bounds(&self, params: &gpui::RenderGlyphParams) -> gpui::Result<gpui::Bounds<gpui::DevicePixels>> {
+            gpui::NoopTextSystem.glyph_raster_bounds(params)
+        }
+        fn rasterize_glyph(&self, params: &gpui::RenderGlyphParams, bounds: gpui::Bounds<gpui::DevicePixels>) -> gpui::Result<(gpui::Size<gpui::DevicePixels>, Vec<u8>)> {
+            gpui::NoopTextSystem.rasterize_glyph(params, bounds)
+        }
+        fn layout_line(&self, text: &str, size: gpui::Pixels, runs: &[gpui::FontRun]) -> gpui::LineLayout {
+            gpui::NoopTextSystem.layout_line(text, size, runs)
+        }
+        fn recommended_rendering_mode(&self, id: gpui::FontId, size: gpui::Pixels) -> gpui::TextRenderingMode {
+            gpui::NoopTextSystem.recommended_rendering_mode(id, size)
+        }
+    }
+
+    /// #PERF-34: a missing family is asked of the platform ONCE per process,
+    /// never per frame or per surface, and only this platform's families
+    /// are ever asked.
+    #[test]
+    fn fonts_resolve_a_family_once_not_per_frame() {
+        // A stock install of this platform (gpui's own last resort included).
+        let has: Vec<&'static str> = match FontPlatform::CURRENT {
+            FontPlatform::Mac => vec!["Inter", "Menlo", "Helvetica", "Georgia"],
+            FontPlatform::Windows => vec!["Inter", "Consolas", "Segoe UI", "Georgia"],
+            FontPlatform::Linux => vec!["Inter", "DejaVu Sans Mono", "DejaVu Sans", "DejaVu Serif"],
+        };
+        let platform = Arc::new(Counting { has: has.clone(), asked: Default::default() });
+        let text_system = Arc::new(TextSystem::new(platform.clone()));
+        let frame = |fonts: &Fonts| {
+            for weight in [400, 500, 600, 700] {
+                for italic in [false, true] {
+                    text_system.resolve_font(&fonts.font(Some("ui-monospace"), weight, italic));
+                    text_system.resolve_font(&fonts.font(Some("ui-serif"), weight, italic));
+                    text_system.resolve_font(&fonts.font(Some("Geist"), weight, italic));
+                    text_system.resolve_font(&fonts.font(None, weight, italic));
+                }
+            }
+        };
+        let first = Fonts::new(Rc::new(crate::host::NoHost), None, text_system.clone());
+        frame(&first);
+        let asked_once = platform.asked.lock().unwrap().clone();
+        assert!(!asked_once.is_empty());
+        assert_eq!(first.mono, SharedString::from(has[1]), "the platform's own mono");
+        for _ in 0..120 {
+            frame(&first);
+        }
+        // A second surface (a new view) over the same text system.
+        let second = Fonts::new(Rc::new(crate::host::NoHost), None, text_system.clone());
+        for _ in 0..120 {
+            frame(&second);
+        }
+        let asked = platform.asked.lock().unwrap().clone();
+        assert_eq!(asked, asked_once, "no lookup after the first frame");
+        let mut families = asked.clone();
+        families.sort();
+        families.dedup();
+        for family in &families {
+            let n = asked.iter().filter(|f| *f == family).count();
+            assert!(n <= 9, "{family} asked {n} times (once per face at most)");
+            // gpui's own last-resort stack (`TextSystem::new`) is gpui's.
+            if GPUI_LAST_RESORT.contains(&family.as_str()) {
+                continue;
+            }
+            if FontPlatform::CURRENT != FontPlatform::Mac {
+                assert!(!MAC_ONLY.contains(&family.as_str()), "asked for the macOS family {family}");
+            }
+            if FontPlatform::CURRENT != FontPlatform::Windows {
+                assert!(!WINDOWS_ONLY.contains(&family.as_str()), "asked for the Windows family {family}");
+            }
+        }
+    }
 
     #[test]
     fn a_composer_wraps_its_text_inside_the_editor_insets() {

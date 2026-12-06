@@ -128,6 +128,10 @@ export interface ForgePipelineResult {
   outcome: TrainPipelineOutcome | null
   /** The run finished (with or without a report); false = unknown or running. */
   finished: boolean
+  /** #EXP-2534 (merge-train.json `pipeline.mirrorBridge`): the GitHub
+   *  mirror (`owner/name`) whose workflows run on the train too; its
+   *  required checks gate the run. Absent = none. */
+  bridge?: string | null
 }
 
 export type FastForwardResult =
@@ -242,6 +246,9 @@ export interface Forge {
   /** #EXP-2334: drop ONE finished train's ref (GitHub: the `exp-train/<id>`
    *  branch its pipeline pushed), once its run is over. */
   releasePipeline?(repo: ForgeRepo, trainId: string): Promise<void>
+  /** #EXP-2534: start ONE workflow on `ref` with `inputs` (GitHub:
+   *  workflow_dispatch); throws when refused. Absent = no such thing. */
+  dispatchWorkflow?(repo: ForgeRepo, args: { workflow: string; ref: string; inputs: Record<string, string> }): Promise<void>
   /** Every check at `sha`, null = unreadable (no permission, rate limited). */
   checksAt(repo: ForgeRepo, sha: string): Promise<TrainCheck[] | null>
   /** #FEED-340: whether every check SUITE at `sha` that started a check

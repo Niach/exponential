@@ -1,17 +1,12 @@
 //! Pause while busy (#EXP-2174, the gaming hook moved into the runner): with
-//! `pauseWhenBusy` on, the runner claims no job while a game or a full-screen
-//! window runs. A running job goes on (it was claimed when the machine was
-//! free); the next one waits for the game to end.
+//! `pauseWhenBusy` on, the runner claims no job while a game runs. A running
+//! job goes on (it was claimed when the machine was free); the next one waits
+//! for the game to end. #EXP-2377 (Danny 2026-12-06: "only games"): a
+//! full-screen app (a browser, a video) no longer pauses it.
 
 /// Why the machine counts as busy right now, or `None`.
 pub fn busy_reason() -> Option<&'static str> {
-    if game_running() {
-        return Some("a game is running");
-    }
-    if fullscreen_window() {
-        return Some("a full-screen app is running");
-    }
-    None
+    game_running().then_some("a game is running")
 }
 
 /// One process's `/proc/<pid>/cmdline` (NUL-separated) names a game launch:
@@ -35,37 +30,6 @@ fn game_running() -> bool {
 
 #[cfg(not(target_os = "linux"))]
 fn game_running() -> bool {
-    false
-}
-
-/// The active X11 window (XWayland too) is full screen (EWMH
-/// `_NET_WM_STATE_FULLSCREEN`). No `DISPLAY` (a server, a pure Wayland
-/// session) = not known, so not busy.
-#[cfg(target_os = "linux")]
-fn fullscreen_window() -> bool {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
-    if std::env::var_os("DISPLAY").is_none() {
-        return false;
-    }
-    let probe = || -> Option<bool> {
-        let (conn, screen) = x11rb::connect(None).ok()?;
-        let root = conn.setup().roots.get(screen)?.root;
-        let atom = |name: &str| conn.intern_atom(false, name.as_bytes()).ok()?.reply().ok().map(|r| r.atom);
-        let (active, state, fullscreen) = (atom("_NET_ACTIVE_WINDOW")?, atom("_NET_WM_STATE")?, atom("_NET_WM_STATE_FULLSCREEN")?);
-        let window = conn.get_property(false, root, active, AtomEnum::WINDOW, 0, 1).ok()?.reply().ok()?.value32()?.next()?;
-        if window == 0 {
-            return Some(false);
-        }
-        let states = conn.get_property(false, window, state, AtomEnum::ATOM, 0, 64).ok()?.reply().ok()?;
-        let fullscreen_now = states.value32()?.any(|a| a == fullscreen);
-        Some(fullscreen_now)
-    };
-    probe().unwrap_or(false)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn fullscreen_window() -> bool {
     false
 }
 

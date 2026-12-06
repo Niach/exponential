@@ -21,11 +21,6 @@ libc = { workspace = true }
 log = "0.4"
 dirs = { workspace = true }
 
-# The full-screen probe reads EWMH properties over the pure-Rust x11rb (already
-# in the tree via gpui).
-[target.'cfg(target_os = "linux")'.dependencies]
-x11rb = "0.13"
-
 # Only the sandbox test runs this helper (the app and the daemon re-enter their
 # own executable with `__ci-sandbox`).
 [[bin]]

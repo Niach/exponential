@@ -10,7 +10,11 @@
 //! `EXP_RUN_MEMORY_MAX`, if any) and stamps every `--user` unit with the
 //! run's `EXP_MCP_SESSION_ID`, so `crate::scope_escapes` can name it. Then it
 //! execs the real `systemd-run` (the first one on PATH that is not itself).
-//! Linux only; best-effort (a shim that cannot be written leaves the PATH).
+//! On macOS the dir holds an `xcrun` instead ([`XCRUN_SCRIPT`]): a simulator
+//! the run creates (`xcrun simctl create`) goes into its session's manifest
+//! (`crate::session_manifest`), so it is deleted when the session ends (the
+//! MacBook, 2026-12-06: ~43 GB of per-session simulators nobody deleted).
+//! Best-effort (a shim that cannot be written leaves the PATH).
 
 use std::path::{Path, PathBuf};
 
@@ -18,6 +22,11 @@ use eagent::spawn::SpawnSpec;
 
 /// The wrapper script.
 pub const SCRIPT: &str = include_str!("run_shim.sh");
+
+/// The macOS `xcrun` wrapper: records `simctl create`'s UDID as `sim <udid>`
+/// in `$EXP_MCP_SESSION_ID`'s manifest (only when the call succeeds and
+/// prints one; its stdout passes through unchanged).
+pub const XCRUN_SCRIPT: &str = include_str!("run_shim_xcrun.sh");
 
 /// The test hook naming the file the script reads its cgroup from (default
 /// `/proc/self/cgroup`).
@@ -32,16 +41,27 @@ pub fn shim_dir(data_dir: &Path) -> PathBuf {
 /// already, byte for byte. Atomic (a rename): two hosts may write at once.
 #[cfg(unix)]
 pub fn install(dir: &Path) -> std::io::Result<PathBuf> {
+    install_script(dir, "systemd-run", SCRIPT)
+}
+
+/// Write the macOS `xcrun` wrapper into `dir` ([`install`]'s rules).
+#[cfg(unix)]
+pub fn install_xcrun(dir: &Path) -> std::io::Result<PathBuf> {
+    install_script(dir, "xcrun", XCRUN_SCRIPT)
+}
+
+#[cfg(unix)]
+fn install_script(dir: &Path, name: &str, script: &str) -> std::io::Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt as _;
-    let path = dir.join("systemd-run");
+    let path = dir.join(name);
     let current = std::fs::read(&path).ok();
     let executable = std::fs::metadata(&path).is_ok_and(|meta| meta.permissions().mode() & 0o111 == 0o111);
-    if current.as_deref() == Some(SCRIPT.as_bytes()) && executable {
+    if current.as_deref() == Some(script.as_bytes()) && executable {
         return Ok(path);
     }
     std::fs::create_dir_all(dir)?;
-    let staged = dir.join(format!(".systemd-run.{}", std::process::id()));
-    std::fs::write(&staged, SCRIPT)?;
+    let staged = dir.join(format!(".{name}.{}", std::process::id()));
+    std::fs::write(&staged, script)?;
     std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
     std::fs::rename(&staged, &path)?;
     Ok(path)
@@ -59,16 +79,18 @@ pub fn with_shim_path(mut spawn: SpawnSpec, dir: &Path, base: &str) -> SpawnSpec
     spawn
 }
 
-/// A run's spawn with the shim first on its PATH (Linux; nothing in unit
-/// tests, which must not resolve the login shell's PATH).
+/// A run's spawn with the shim first on its PATH (Linux: `systemd-run`,
+/// macOS: `xcrun`; nothing elsewhere, nor in unit tests, which must not
+/// resolve the login shell's PATH).
 pub fn apply(spawn: SpawnSpec, data_dir: &Path) -> SpawnSpec {
-    if cfg!(test) || !cfg!(target_os = "linux") {
+    if cfg!(test) || !(cfg!(target_os = "linux") || cfg!(target_os = "macos")) {
         return spawn;
     }
     #[cfg(unix)]
     {
         let dir = shim_dir(data_dir);
-        if let Err(err) = install(&dir) {
+        let installed = if cfg!(target_os = "macos") { install_xcrun(&dir) } else { install(&dir) };
+        if let Err(err) = installed {
             log::warn!("run shim: {} not written ({err}); runs keep their PATH", dir.display());
             return spawn;
         }
@@ -173,6 +195,90 @@ mod tests {
         let daemon = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/exponential-daemon.service\n";
         let (argv, _) = run(&["--user", "foo"], daemon, &[session]);
         assert_eq!(argv, owned(&["--setenv=EXP_MCP_SESSION_ID=4d96941c", "--user", "foo"]));
+    }
+
+    const UDID: &str = "0A1B2C3D-0000-4000-8000-00000000E868";
+
+    /// Run the `xcrun` wrapper against a stand-in real `xcrun` that writes
+    /// its argv to `argv` (one argument a line), prints `UDID` (or `other`)
+    /// with a trailing blank line, and fails with 3 when an argument says
+    /// `fail`. (stdout, exit code, argv seen, the manifest's text).
+    fn xcrun(args: &[&str], session: Option<&str>) -> (String, i32, Vec<String>, Option<String>) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = scratch("xcrun");
+        let shim = install_xcrun(&dir.join("shim")).unwrap();
+        assert!(shim.ends_with("shim/xcrun"));
+        install_xcrun(&dir.join("shim")).unwrap();
+        let real = dir.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let fake = format!(
+            "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{}/argv'\n\
+             case \"$*\" in *fail*) echo nope; exit 3 ;; *create*) printf '{UDID}\\n\\n' ;; *) echo other ;; esac\n",
+            dir.display()
+        );
+        std::fs::write(real.join("xcrun"), fake).unwrap();
+        std::fs::set_permissions(real.join("xcrun"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}:/usr/bin:/bin", dir.join("shim").display(), real.display());
+        let manifests = dir.join("manifests");
+        let mut command = std::process::Command::new(&shim);
+        command
+            .env_clear()
+            .env("PATH", &path)
+            .env("HOME", &dir)
+            .env("TMPDIR", &dir)
+            .env(crate::session_manifest::MANIFEST_DIR_ENV, &manifests)
+            .args(args);
+        if let Some(session) = session {
+            command.env("EXP_MCP_SESSION_ID", session);
+        }
+        let output = command.output().unwrap();
+        let argv = std::fs::read_to_string(dir.join("argv")).unwrap_or_default().lines().map(str::to_string).collect();
+        let manifest = std::fs::read_to_string(manifests.join(session.unwrap_or("none"))).ok();
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("exp-xcrun."))
+            .collect();
+        assert!(leftovers.is_empty(), "the captured stdout is removed");
+        let _ = std::fs::remove_dir_all(&dir);
+        (String::from_utf8_lossy(&output.stdout).into_owned(), output.status.code().unwrap_or(-1), argv, manifest)
+    }
+
+    #[test]
+    fn a_simulator_a_run_creates_goes_into_its_manifest() {
+        let session = Some("6a1224a0-aaaa-4bbb-8ccc-000000000000");
+        let args = ["--sdk", "iphonesimulator", "simctl", "--set", "create", "create", "my phone", "com.apple.x"];
+        let (stdout, code, argv, manifest) = xcrun(&args, session);
+        assert_eq!(code, 0);
+        assert_eq!(stdout, format!("{UDID}\n\n"), "stdout unchanged");
+        assert_eq!(argv, owned(&args));
+        let manifest = manifest.expect("recorded");
+        assert_eq!(manifest, format!("sim\t{UDID}\n"));
+        assert_eq!(crate::session_manifest::parse(&manifest), vec![crate::session_manifest::Entry::Simulator(UDID.into())]);
+        // Plain `simctl create`, twice: one line.
+        let (_, _, _, manifest) = xcrun(&["simctl", "create", "a", "b"], session);
+        assert_eq!(manifest.unwrap(), format!("sim\t{UDID}\n"));
+    }
+
+    #[test]
+    fn everything_else_passes_through_unrecorded() {
+        let session = Some("6a1224a0");
+        // A failed create: its output and status, nothing recorded.
+        let (stdout, code, argv, manifest) = xcrun(&["simctl", "create", "fail"], session);
+        assert_eq!((stdout.as_str(), code, manifest), ("nope\n", 3, None));
+        assert_eq!(argv, owned(&["simctl", "create", "fail"]));
+        // Not a create (a create later in the argv is no create).
+        for args in [&["simctl", "list", "create"][..], &["--find", "simctl", "create"], &["xcodebuild", "simctl", "create"]] {
+            let (stdout, code, argv, manifest) = xcrun(args, session);
+            assert_eq!((code, manifest), (0, None), "{args:?}");
+            assert_eq!(argv, owned(args));
+            assert!(stdout == "other\n" || stdout == format!("{UDID}\n\n"), "{stdout}");
+        }
+        // No session (or an odd one): nothing recorded.
+        for session in [None, Some("../x")] {
+            let (stdout, code, _, manifest) = xcrun(&["simctl", "create", "a", "b"], session);
+            assert_eq!((stdout, code, manifest), (format!("{UDID}\n\n"), 0, None));
+        }
     }
 
     #[test]

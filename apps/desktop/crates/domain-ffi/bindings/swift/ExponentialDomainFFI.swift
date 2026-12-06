@@ -78,7 +78,7 @@ fileprivate enum FfiConverterByRefBytes: FfiConverter {
         fatalError("ByRef bytes cannot be lifted: zero-copy &[u8] only flows foreign->Rust")
     }
 
-    static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+    static func read(from buf: inout UniffiReader) throws -> Data {
         fatalError("ByRef bytes cannot be read from a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
     }
 
@@ -118,57 +118,70 @@ fileprivate extension Data {
 //
 // Instead, the read() method and these helper functions input a tuple of data
 
-fileprivate func createReader(data: Data) -> (data: Data, offset: Data.Index) {
-    (data: data, offset: 0)
+// #EXP-2514: the fast reader (gen-fast-swift.ts).
+// Public: a public converter's `read(from:)` takes it (UniFFI's tuple was).
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct UniffiReader {
+    let base: UnsafeRawPointer?
+    let count: Int
+    var offset: Int = 0
+}
+
+fileprivate func createReader(rustBuffer: RustBuffer) -> UniffiReader {
+    UniffiReader(base: rustBuffer.data.map(UnsafeRawPointer.init), count: Int(rustBuffer.len))
 }
 
 // Reads an integer at the current offset, in big-endian order, and advances
 // the offset on success. Throws if reading the integer would move the
 // offset past the end of the buffer.
-fileprivate func readInt<T: FixedWidthInteger>(_ reader: inout (data: Data, offset: Data.Index)) throws -> T {
-    let range = reader.offset..<reader.offset + MemoryLayout<T>.size
-    guard reader.data.count >= range.upperBound else {
+@inline(__always)
+fileprivate func readInt<T: FixedWidthInteger>(_ reader: inout UniffiReader) throws -> T {
+    let end = reader.offset + MemoryLayout<T>.size
+    guard end <= reader.count, let base = reader.base else {
         throw UniffiInternalError.bufferOverflow
     }
-    if T.self == UInt8.self {
-        let value = reader.data[reader.offset]
-        reader.offset += 1
-        return value as! T
-    }
-    var value: T = 0
-    let _ = withUnsafeMutableBytes(of: &value, { reader.data.copyBytes(to: $0, from: range)})
-    reader.offset = range.upperBound
-    return value.bigEndian
+    let value = base.loadUnaligned(fromByteOffset: reader.offset, as: T.self)
+    reader.offset = end
+    return T(bigEndian: value)
 }
 
-// Reads an arbitrary number of bytes, to be used to read
-// raw bytes, this is useful when lifting strings
-fileprivate func readBytes(_ reader: inout (data: Data, offset: Data.Index), count: Int) throws -> Array<UInt8> {
-    let range = reader.offset..<(reader.offset+count)
-    guard reader.data.count >= range.upperBound else {
+// Reads an arbitrary number of bytes.
+fileprivate func readBytes(_ reader: inout UniffiReader, count: Int) throws -> Array<UInt8> {
+    let end = reader.offset + count
+    guard count >= 0, end <= reader.count else {
         throw UniffiInternalError.bufferOverflow
     }
-    var value = [UInt8](repeating: 0, count: count)
-    value.withUnsafeMutableBufferPointer({ buffer in
-        reader.data.copyBytes(to: buffer, from: range)
-    })
-    reader.offset = range.upperBound
-    return value
+    defer { reader.offset = end }
+    guard count > 0, let base = reader.base else { return [] }
+    return Array(UnsafeRawBufferPointer(start: base + reader.offset, count: count))
+}
+
+// Reads a UTF-8 string of `count` bytes straight from the buffer.
+fileprivate func readString(_ reader: inout UniffiReader, count: Int) throws -> String {
+    let end = reader.offset + count
+    guard count >= 0, end <= reader.count else {
+        throw UniffiInternalError.bufferOverflow
+    }
+    defer { reader.offset = end }
+    guard count > 0, let base = reader.base else { return String() }
+    return String(decoding: UnsafeRawBufferPointer(start: base + reader.offset, count: count), as: UTF8.self)
 }
 
 // Reads a float at the current offset.
-fileprivate func readFloat(_ reader: inout (data: Data, offset: Data.Index)) throws -> Float {
+fileprivate func readFloat(_ reader: inout UniffiReader) throws -> Float {
     return Float(bitPattern: try readInt(&reader))
 }
 
 // Reads a float at the current offset.
-fileprivate func readDouble(_ reader: inout (data: Data, offset: Data.Index)) throws -> Double {
+fileprivate func readDouble(_ reader: inout UniffiReader) throws -> Double {
     return Double(bitPattern: try readInt(&reader))
 }
 
 // Indicates if the offset has reached the end of the buffer.
-fileprivate func hasRemaining(_ reader: (data: Data, offset: Data.Index)) -> Bool {
-    return reader.offset < reader.data.count
+fileprivate func hasRemaining(_ reader: UniffiReader) -> Bool {
+    return reader.offset < reader.count
 }
 
 // Define writer functionality.  Normally this would be defined in a class or
@@ -176,7 +189,9 @@ fileprivate func hasRemaining(_ reader: (data: Data, offset: Data.Index)) -> Boo
 // types work.  See the above discussion on Readers for details.
 
 fileprivate func createWriter() -> [UInt8] {
-    return []
+    var writer: [UInt8] = []
+    writer.reserveCapacity(256)
+    return writer
 }
 
 fileprivate func writeBytes<S>(_ writer: inout [UInt8], _ byteArr: S) where S: Sequence, S.Element == UInt8 {
@@ -208,7 +223,7 @@ fileprivate protocol FfiConverter {
 
     static func lift(_ value: FfiType) throws -> SwiftType
     static func lower(_ value: SwiftType) -> FfiType
-    static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType
+    static func read(from buf: inout UniffiReader) throws -> SwiftType
     static func write(_ value: SwiftType, into buf: inout [UInt8])
 }
 
@@ -240,7 +255,7 @@ extension FfiConverterRustBuffer {
     @_documentation(visibility: private)
 #endif
     public static func lift(_ buf: RustBuffer) throws -> SwiftType {
-        var reader = createReader(data: Data(rustBuffer: buf))
+        var reader = createReader(rustBuffer: buf)
         let value = try read(from: &reader)
         if hasRemaining(reader) {
             throw UniffiInternalError.incompleteData
@@ -469,7 +484,7 @@ fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
     typealias FfiType = UInt32
     typealias SwiftType = UInt32
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt32 {
+    public static func read(from buf: inout UniffiReader) throws -> UInt32 {
         return try lift(readInt(&buf))
     }
 
@@ -485,7 +500,7 @@ fileprivate struct FfiConverterInt32: FfiConverterPrimitive {
     typealias FfiType = Int32
     typealias SwiftType = Int32
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int32 {
+    public static func read(from buf: inout UniffiReader) throws -> Int32 {
         return try lift(readInt(&buf))
     }
 
@@ -501,7 +516,7 @@ fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
     typealias FfiType = Int64
     typealias SwiftType = Int64
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int64 {
+    public static func read(from buf: inout UniffiReader) throws -> Int64 {
         return try lift(readInt(&buf))
     }
 
@@ -517,7 +532,7 @@ fileprivate struct FfiConverterFloat: FfiConverterPrimitive {
     typealias FfiType = Float
     typealias SwiftType = Float
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Float {
+    public static func read(from buf: inout UniffiReader) throws -> Float {
         return try lift(readFloat(&buf))
     }
 
@@ -533,7 +548,7 @@ fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
     typealias FfiType = Double
     typealias SwiftType = Double
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Double {
+    public static func read(from buf: inout UniffiReader) throws -> Double {
         return try lift(readDouble(&buf))
     }
 
@@ -557,7 +572,7 @@ fileprivate struct FfiConverterBool : FfiConverter {
         return value ? 1 : 0
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Bool {
+    public static func read(from buf: inout UniffiReader) throws -> Bool {
         return try lift(readInt(&buf))
     }
 
@@ -599,10 +614,10 @@ fileprivate struct FfiConverterString: FfiConverter {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> String {
+    public static func read(from buf: inout UniffiReader) throws -> String {
         let len: Int32 = try readInt(&buf)
         // See `lift` above for why we avoid Foundation's NSString-backed decoder here.
-        return String(decoding: try readBytes(&buf, count: Int(len)), as: UTF8.self)
+        return try readString(&buf, count: Int(len))
     }
 
     public static func write(_ value: String, into buf: inout [UInt8]) {
@@ -618,7 +633,7 @@ fileprivate struct FfiConverterString: FfiConverter {
 fileprivate struct FfiConverterData: FfiConverterRustBuffer {
     typealias SwiftType = Data
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+    public static func read(from buf: inout UniffiReader) throws -> Data {
         let len: Int32 = try readInt(&buf)
         return Data(try readBytes(&buf, count: Int(len)))
     }
@@ -753,7 +768,7 @@ public struct FfiConverterTypeDcCiPageIndex: FfiConverter {
         return value.uniffiCloneHandle()
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageIndex {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPageIndex {
         let handle: UInt64 = try readInt(&buf)
         return try lift(handle)
     }
@@ -809,7 +824,7 @@ extension DcAccountOption: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcAccountOption: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcAccountOption {
+    public static func read(from buf: inout UniffiReader) throws -> DcAccountOption {
         return
             try DcAccountOption(
                 id: FfiConverterString.read(from: &buf), 
@@ -873,7 +888,7 @@ extension DcAgentField: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcAgentField: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcAgentField {
+    public static func read(from buf: inout UniffiReader) throws -> DcAgentField {
         return
             try DcAgentField(
                 key: FfiConverterString.read(from: &buf), 
@@ -933,7 +948,7 @@ extension DcAgentFormError: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcAgentFormError: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcAgentFormError {
+    public static func read(from buf: inout UniffiReader) throws -> DcAgentFormError {
         return
             try DcAgentFormError(
                 field: FfiConverterString.read(from: &buf), 
@@ -1019,7 +1034,7 @@ extension DcAgentPickRows: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcAgentPickRows: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcAgentPickRows {
+    public static func read(from buf: inout UniffiReader) throws -> DcAgentPickRows {
         return
             try DcAgentPickRows(
                 mcpId: FfiConverterString.read(from: &buf), 
@@ -1112,7 +1127,7 @@ extension DcAgentRef: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcAgentRef: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcAgentRef {
+    public static func read(from buf: inout UniffiReader) throws -> DcAgentRef {
         return
             try DcAgentRef(
                 id: FfiConverterString.read(from: &buf), 
@@ -1232,7 +1247,7 @@ extension DcAgentSettingsCopy: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcAgentSettingsCopy: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcAgentSettingsCopy {
+    public static func read(from buf: inout UniffiReader) throws -> DcAgentSettingsCopy {
         return
             try DcAgentSettingsCopy(
                 title: FfiConverterString.read(from: &buf), 
@@ -1345,7 +1360,7 @@ extension DcAgentSettingsSpec: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcAgentSettingsSpec: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcAgentSettingsSpec {
+    public static func read(from buf: inout UniffiReader) throws -> DcAgentSettingsSpec {
         return
             try DcAgentSettingsSpec(
                 fields: FfiConverterSequenceTypeDcAgentField.read(from: &buf), 
@@ -1452,7 +1467,7 @@ extension DcAgentTrigger: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcAgentTrigger: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcAgentTrigger {
+    public static func read(from buf: inout UniffiReader) throws -> DcAgentTrigger {
         return
             try DcAgentTrigger(
                 id: FfiConverterOptionString.read(from: &buf), 
@@ -1531,7 +1546,7 @@ extension DcAgentVoice: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcAgentVoice: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcAgentVoice {
+    public static func read(from buf: inout UniffiReader) throws -> DcAgentVoice {
         return
             try DcAgentVoice(
                 language: FfiConverterOptionString.read(from: &buf), 
@@ -1640,7 +1655,7 @@ extension DcAgentVoiceSpec: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcAgentVoiceSpec: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcAgentVoiceSpec {
+    public static func read(from buf: inout UniffiReader) throws -> DcAgentVoiceSpec {
         return
             try DcAgentVoiceSpec(
                 rows: FfiConverterSequenceString.read(from: &buf), 
@@ -1742,7 +1757,7 @@ extension DcAssistantSchedule: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcAssistantSchedule: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcAssistantSchedule {
+    public static func read(from buf: inout UniffiReader) throws -> DcAssistantSchedule {
         return
             try DcAssistantSchedule(
                 id: FfiConverterString.read(from: &buf), 
@@ -1820,7 +1835,7 @@ extension DcAssistantSpec: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcAssistantSpec: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcAssistantSpec {
+    public static func read(from buf: inout UniffiReader) throws -> DcAssistantSpec {
         return
             try DcAssistantSpec(
                 title: FfiConverterString.read(from: &buf), 
@@ -1896,7 +1911,7 @@ extension DcChatDockQueue: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcChatDockQueue: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcChatDockQueue {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatDockQueue {
         return
             try DcChatDockQueue(
                 sessionId: FfiConverterString.read(from: &buf), 
@@ -1958,7 +1973,7 @@ extension DcChatQueueCandidate: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcChatQueueCandidate: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcChatQueueCandidate {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatQueueCandidate {
         return
             try DcChatQueueCandidate(
                 sessionId: FfiConverterString.read(from: &buf), 
@@ -2022,7 +2037,7 @@ extension DcChatQueueProbe: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcChatQueueProbe: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcChatQueueProbe {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatQueueProbe {
         return
             try DcChatQueueProbe(
                 sessionId: FfiConverterString.read(from: &buf), 
@@ -2081,7 +2096,7 @@ extension DcCheckIn: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCheckIn: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCheckIn {
+    public static func read(from buf: inout UniffiReader) throws -> DcCheckIn {
         return
             try DcCheckIn(
                 value: FfiConverterString.read(from: &buf), 
@@ -2139,7 +2154,7 @@ extension DcCheckInEdit: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCheckInEdit: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCheckInEdit {
+    public static func read(from buf: inout UniffiReader) throws -> DcCheckInEdit {
         return
             try DcCheckInEdit(
                 front: FfiConverterOptionTypeDcAgentTrigger.read(from: &buf), 
@@ -2195,7 +2210,7 @@ extension DcChildStream: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcChildStream: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcChildStream {
+    public static func read(from buf: inout UniffiReader) throws -> DcChildStream {
         return
             try DcChildStream(
                 phase: FfiConverterTypeDcChildStreamPhase.read(from: &buf), 
@@ -2251,7 +2266,7 @@ extension DcCiFailureSummary: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiFailureSummary: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiFailureSummary {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiFailureSummary {
         return
             try DcCiFailureSummary(
                 title: FfiConverterString.read(from: &buf), 
@@ -2328,7 +2343,7 @@ extension DcCiJob: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiJob: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiJob {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiJob {
         return
             try DcCiJob(
                 id: FfiConverterString.read(from: &buf), 
@@ -2408,7 +2423,7 @@ extension DcCiJobListRow: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiJobListRow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiJobListRow {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiJobListRow {
         return
             try DcCiJobListRow(
                 id: FfiConverterString.read(from: &buf), 
@@ -2509,7 +2524,7 @@ extension DcCiJobsPatch: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiJobsPatch: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiJobsPatch {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiJobsPatch {
         return
             try DcCiJobsPatch(
                 order: FfiConverterOptionSequenceString.read(from: &buf), 
@@ -2581,7 +2596,7 @@ extension DcCiLiveRow: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiLiveRow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiLiveRow {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiLiveRow {
         return
             try DcCiLiveRow(
                 id: FfiConverterString.read(from: &buf), 
@@ -2655,7 +2670,7 @@ extension DcCiLogView: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiLogView: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiLogView {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiLogView {
         return
             try DcCiLogView(
                 code: FfiConverterString.read(from: &buf), 
@@ -2729,7 +2744,7 @@ extension DcCiNeedsRow: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiNeedsRow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiNeedsRow {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiNeedsRow {
         return
             try DcCiNeedsRow(
                 id: FfiConverterString.read(from: &buf), 
@@ -2832,7 +2847,7 @@ extension DcCiPageInput: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPageInput: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageInput {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPageInput {
         return
             try DcCiPageInput(
                 runs: FfiConverterSequenceTypeDcCiPageRun.read(from: &buf), 
@@ -2918,7 +2933,7 @@ extension DcCiPageJob: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPageJob: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageJob {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPageJob {
         return
             try DcCiPageJob(
                 id: FfiConverterString.read(from: &buf), 
@@ -3005,7 +3020,7 @@ extension DcCiPagePatch: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPagePatch: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPagePatch {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPagePatch {
         return
             try DcCiPagePatch(
                 viewerId: FfiConverterOptionString.read(from: &buf), 
@@ -3099,7 +3114,7 @@ extension DcCiPagePr: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPagePr {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPagePr {
         return
             try DcCiPagePr(
                 id: FfiConverterString.read(from: &buf), 
@@ -3201,7 +3216,7 @@ extension DcCiPageQuery: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPageQuery: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageQuery {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPageQuery {
         return
             try DcCiPageQuery(
                 tab: FfiConverterTypeDcCiTab.read(from: &buf), 
@@ -3265,7 +3280,7 @@ extension DcCiPageRepo: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPageRepo: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageRepo {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPageRepo {
         return
             try DcCiPageRepo(
                 id: FfiConverterString.read(from: &buf), 
@@ -3358,7 +3373,7 @@ extension DcCiPageRun: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPageRun: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageRun {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPageRun {
         return
             try DcCiPageRun(
                 id: FfiConverterString.read(from: &buf), 
@@ -3448,7 +3463,7 @@ extension DcCiPageRunner: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPageRunner: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageRunner {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPageRunner {
         return
             try DcCiPageRunner(
                 id: FfiConverterString.read(from: &buf), 
@@ -3510,7 +3525,7 @@ extension DcCiPageSession: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPageSession: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageSession {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPageSession {
         return
             try DcCiPageSession(
                 id: FfiConverterString.read(from: &buf), 
@@ -3623,7 +3638,7 @@ extension DcCiPageSnapshot: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPageSnapshot: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageSnapshot {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPageSnapshot {
         return
             try DcCiPageSnapshot(
                 tabCounts: FfiConverterTypeDcCiTabCounts.read(from: &buf), 
@@ -3711,7 +3726,7 @@ extension DcCiPageTrain: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPageTrain: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageTrain {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPageTrain {
         return
             try DcCiPageTrain(
                 id: FfiConverterString.read(from: &buf), 
@@ -3813,7 +3828,7 @@ extension DcCiPageTrainEvent: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPageTrainEvent: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageTrainEvent {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPageTrainEvent {
         return
             try DcCiPageTrainEvent(
                 id: FfiConverterString.read(from: &buf), 
@@ -3895,7 +3910,7 @@ extension DcCiPageUser: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPageUser: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageUser {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPageUser {
         return
             try DcCiPageUser(
                 id: FfiConverterString.read(from: &buf), 
@@ -3954,7 +3969,7 @@ extension DcCiPullRequest: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPullRequest: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPullRequest {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPullRequest {
         return
             try DcCiPullRequest(
                 number: FfiConverterInt64.read(from: &buf), 
@@ -4043,7 +4058,7 @@ extension DcCiPullRequestsPatch: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiPullRequestsPatch: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPullRequestsPatch {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPullRequestsPatch {
         return
             try DcCiPullRequestsPatch(
                 order: FfiConverterOptionSequenceString.read(from: &buf), 
@@ -4105,7 +4120,7 @@ extension DcCiQueueMember: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiQueueMember: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiQueueMember {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiQueueMember {
         return
             try DcCiQueueMember(
                 pullRequestId: FfiConverterString.read(from: &buf), 
@@ -4177,7 +4192,7 @@ extension DcCiQueueNow: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiQueueNow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiQueueNow {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiQueueNow {
         return
             try DcCiQueueNow(
                 trainId: FfiConverterString.read(from: &buf), 
@@ -4265,7 +4280,7 @@ extension DcCiQueueRepo: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiQueueRepo: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiQueueRepo {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiQueueRepo {
         return
             try DcCiQueueRepo(
                 repositoryId: FfiConverterString.read(from: &buf), 
@@ -4361,7 +4376,7 @@ extension DcCiQueueRow: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiQueueRow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiQueueRow {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiQueueRow {
         return
             try DcCiQueueRow(
                 id: FfiConverterString.read(from: &buf), 
@@ -4472,7 +4487,7 @@ extension DcCiReposPatch: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiReposPatch: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiReposPatch {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiReposPatch {
         return
             try DcCiReposPatch(
                 order: FfiConverterOptionSequenceString.read(from: &buf), 
@@ -4569,7 +4584,7 @@ extension DcCiRun: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRun: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRun {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRun {
         return
             try DcCiRun(
                 id: FfiConverterString.read(from: &buf), 
@@ -4655,7 +4670,7 @@ extension DcCiRunActions: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunActions: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunActions {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunActions {
         return
             try DcCiRunActions(
                 primary: FfiConverterOptionTypeDcCiPrimary.read(from: &buf), 
@@ -4715,7 +4730,7 @@ extension DcCiRunChip: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunChip: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunChip {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunChip {
         return
             try DcCiRunChip(
                 id: FfiConverterString.read(from: &buf), 
@@ -4779,7 +4794,7 @@ extension DcCiRunContext: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunContext: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunContext {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunContext {
         return
             try DcCiRunContext(
                 kind: FfiConverterTypeDcCiRunKind.read(from: &buf), 
@@ -4844,7 +4859,7 @@ extension DcCiRunFilter: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunFilter: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunFilter {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunFilter {
         return
             try DcCiRunFilter(
                 status: FfiConverterOptionTypeDcCiFilter.read(from: &buf), 
@@ -4908,7 +4923,7 @@ extension DcCiRunGroup: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunGroup: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunGroup {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunGroup {
         return
             try DcCiRunGroup(
                 id: FfiConverterString.read(from: &buf), 
@@ -4979,7 +4994,7 @@ extension DcCiRunLimits: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunLimits {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunLimits {
         return
             try DcCiRunLimits(
                 liveTailMs: FfiConverterInt64.read(from: &buf), 
@@ -5041,7 +5056,7 @@ extension DcCiRunLink: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunLink: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunLink {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunLink {
         return
             try DcCiRunLink(
                 teamSlug: FfiConverterString.read(from: &buf), 
@@ -5139,7 +5154,7 @@ extension DcCiRunListRow: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunListRow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunListRow {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunListRow {
         return
             try DcCiRunListRow(
                 id: FfiConverterString.read(from: &buf), 
@@ -5245,7 +5260,7 @@ extension DcCiRunOutcome: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunOutcome: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunOutcome {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunOutcome {
         return
             try DcCiRunOutcome(
                 pullRequestId: FfiConverterString.read(from: &buf), 
@@ -5369,7 +5384,7 @@ extension DcCiRunPage: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunPage: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunPage {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunPage {
         return
             try DcCiRunPage(
                 selected: FfiConverterOptionString.read(from: &buf), 
@@ -5442,7 +5457,7 @@ extension DcCiRunnerChip: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunnerChip: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunnerChip {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunnerChip {
         return
             try DcCiRunnerChip(
                 label: FfiConverterString.read(from: &buf), 
@@ -5506,7 +5521,7 @@ extension DcCiRunnerRow: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunnerRow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunnerRow {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunnerRow {
         return
             try DcCiRunnerRow(
                 id: FfiConverterString.read(from: &buf), 
@@ -5605,7 +5620,7 @@ extension DcCiRunnersPatch: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunnersPatch: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunnersPatch {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunnersPatch {
         return
             try DcCiRunnersPatch(
                 order: FfiConverterOptionSequenceString.read(from: &buf), 
@@ -5698,7 +5713,7 @@ extension DcCiRunsPatch: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiRunsPatch: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunsPatch {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunsPatch {
         return
             try DcCiRunsPatch(
                 order: FfiConverterOptionSequenceString.read(from: &buf), 
@@ -5791,7 +5806,7 @@ extension DcCiSessionsPatch: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiSessionsPatch: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiSessionsPatch {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiSessionsPatch {
         return
             try DcCiSessionsPatch(
                 order: FfiConverterOptionSequenceString.read(from: &buf), 
@@ -5852,7 +5867,7 @@ extension DcCiStatusTone: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiStatusTone: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiStatusTone {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiStatusTone {
         return
             try DcCiStatusTone(
                 glyph: FfiConverterString.read(from: &buf), 
@@ -5915,7 +5930,7 @@ extension DcCiStep: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiStep: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiStep {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiStep {
         return
             try DcCiStep(
                 name: FfiConverterString.read(from: &buf), 
@@ -5977,7 +5992,7 @@ extension DcCiTabCounts: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiTabCounts: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiTabCounts {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiTabCounts {
         return
             try DcCiTabCounts(
                 overview: FfiConverterInt64.read(from: &buf), 
@@ -6035,7 +6050,7 @@ extension DcCiTraceItem: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiTraceItem: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiTraceItem {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiTraceItem {
         return
             try DcCiTraceItem(
                 title: FfiConverterString.read(from: &buf), 
@@ -6091,7 +6106,7 @@ extension DcCiTrainEta: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiTrainEta: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiTrainEta {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiTrainEta {
         return
             try DcCiTrainEta(
                 eta: FfiConverterString.read(from: &buf), 
@@ -6180,7 +6195,7 @@ extension DcCiTrainEventsPatch: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiTrainEventsPatch: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiTrainEventsPatch {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiTrainEventsPatch {
         return
             try DcCiTrainEventsPatch(
                 order: FfiConverterOptionSequenceString.read(from: &buf), 
@@ -6273,7 +6288,7 @@ extension DcCiTrainsPatch: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiTrainsPatch: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiTrainsPatch {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiTrainsPatch {
         return
             try DcCiTrainsPatch(
                 order: FfiConverterOptionSequenceString.read(from: &buf), 
@@ -6366,7 +6381,7 @@ extension DcCiUsersPatch: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCiUsersPatch: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiUsersPatch {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiUsersPatch {
         return
             try DcCiUsersPatch(
                 order: FfiConverterOptionSequenceString.read(from: &buf), 
@@ -6429,7 +6444,7 @@ extension DcCodeCommitDay: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCodeCommitDay: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCodeCommitDay {
+    public static func read(from buf: inout UniffiReader) throws -> DcCodeCommitDay {
         return
             try DcCodeCommitDay(
                 id: FfiConverterString.read(from: &buf), 
@@ -6504,7 +6519,7 @@ extension DcCodeCommitsInput: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCodeCommitsInput: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCodeCommitsInput {
+    public static func read(from buf: inout UniffiReader) throws -> DcCodeCommitsInput {
         return
             try DcCodeCommitsInput(
                 repo: FfiConverterTypeDcCodeRepo.read(from: &buf), 
@@ -6574,7 +6589,7 @@ extension DcCodeFileModes: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCodeFileModes: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCodeFileModes {
+    public static func read(from buf: inout UniffiReader) throws -> DcCodeFileModes {
         return
             try DcCodeFileModes(
                 items: FfiConverterSequenceTypeDcOption.read(from: &buf), 
@@ -6628,7 +6643,7 @@ extension DcCodeRepo: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCodeRepo: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCodeRepo {
+    public static func read(from buf: inout UniffiReader) throws -> DcCodeRepo {
         return
             try DcCodeRepo(
                 fullName: FfiConverterString.read(from: &buf), 
@@ -6715,7 +6730,7 @@ extension DcCodeRoute: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCodeRoute: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCodeRoute {
+    public static func read(from buf: inout UniffiReader) throws -> DcCodeRoute {
         return
             try DcCodeRoute(
                 kind: FfiConverterTypeDcCodeRouteKind.read(from: &buf), 
@@ -6778,7 +6793,7 @@ extension DcCodeSplat: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCodeSplat: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCodeSplat {
+    public static func read(from buf: inout UniffiReader) throws -> DcCodeSplat {
         return
             try DcCodeSplat(
                 refName: FfiConverterString.read(from: &buf), 
@@ -6882,7 +6897,7 @@ extension DcCodeViewInput: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCodeViewInput: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCodeViewInput {
+    public static func read(from buf: inout UniffiReader) throws -> DcCodeViewInput {
         return
             try DcCodeViewInput(
                 repo: FfiConverterTypeDcCodeRepo.read(from: &buf), 
@@ -6972,7 +6987,7 @@ extension DcCodeViewScreen: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCodeViewScreen: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCodeViewScreen {
+    public static func read(from buf: inout UniffiReader) throws -> DcCodeViewScreen {
         return
             try DcCodeViewScreen(
                 title: FfiConverterString.read(from: &buf), 
@@ -7031,7 +7046,7 @@ extension DcCountBadge: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcCountBadge: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCountBadge {
+    public static func read(from buf: inout UniffiReader) throws -> DcCountBadge {
         return
             try DcCountBadge(
                 count: FfiConverterInt64.read(from: &buf), 
@@ -7095,7 +7110,7 @@ extension DcDiffFile: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDiffFile: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDiffFile {
+    public static func read(from buf: inout UniffiReader) throws -> DcDiffFile {
         return
             try DcDiffFile(
                 path: FfiConverterString.read(from: &buf), 
@@ -7167,7 +7182,7 @@ extension DcDiffHunk: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDiffHunk: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDiffHunk {
+    public static func read(from buf: inout UniffiReader) throws -> DcDiffHunk {
         return
             try DcDiffHunk(
                 oldStart: FfiConverterInt32.read(from: &buf), 
@@ -7233,7 +7248,7 @@ extension DcDiffLine: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDiffLine: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDiffLine {
+    public static func read(from buf: inout UniffiReader) throws -> DcDiffLine {
         return
             try DcDiffLine(
                 kind: FfiConverterTypeDcDiffLineKind.read(from: &buf), 
@@ -7294,7 +7309,7 @@ extension DcDiffParsed: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDiffParsed: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDiffParsed {
+    public static func read(from buf: inout UniffiReader) throws -> DcDiffParsed {
         return
             try DcDiffParsed(
                 files: FfiConverterSequenceTypeDcDiffFile.read(from: &buf), 
@@ -7350,7 +7365,7 @@ extension DcDiffTotals: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDiffTotals: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDiffTotals {
+    public static func read(from buf: inout UniffiReader) throws -> DcDiffTotals {
         return
             try DcDiffTotals(
                 files: FfiConverterInt64.read(from: &buf), 
@@ -7427,7 +7442,7 @@ extension DcDiffTreeNode: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDiffTreeNode: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDiffTreeNode {
+    public static func read(from buf: inout UniffiReader) throws -> DcDiffTreeNode {
         return
             try DcDiffTreeNode(
                 kind: FfiConverterTypeDcDiffTreeKind.read(from: &buf), 
@@ -7496,7 +7511,7 @@ extension DcDockCard: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDockCard: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockCard {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockCard {
         return
             try DcDockCard(
                 id: FfiConverterString.read(from: &buf), 
@@ -7550,7 +7565,7 @@ extension DcDockEntry: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDockEntry: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockEntry {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockEntry {
         return
             try DcDockEntry(
                 id: FfiConverterString.read(from: &buf), 
@@ -7604,7 +7619,7 @@ extension DcDockKindCard: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDockKindCard: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockKindCard {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockKindCard {
         return
             try DcDockKindCard(
                 id: FfiConverterString.read(from: &buf), 
@@ -7666,7 +7681,7 @@ extension DcDockLayout: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDockLayout: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockLayout {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockLayout {
         return
             try DcDockLayout(
                 mode: FfiConverterTypeDcDockMode.read(from: &buf), 
@@ -7730,7 +7745,7 @@ extension DcDockQueue: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDockQueue: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockQueue {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockQueue {
         return
             try DcDockQueue(
                 todoTitle: FfiConverterString.read(from: &buf), 
@@ -7786,7 +7801,7 @@ extension DcDockQueueItem: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDockQueueItem: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockQueueItem {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockQueueItem {
         return
             try DcDockQueueItem(
                 label: FfiConverterString.read(from: &buf), 
@@ -7856,7 +7871,7 @@ extension DcDockRow: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDockRow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockRow {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockRow {
         return
             try DcDockRow(
                 id: FfiConverterString.read(from: &buf), 
@@ -7992,7 +8007,7 @@ extension DcDockSpec: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDockSpec: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockSpec {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockSpec {
         return
             try DcDockSpec(
                 queuedOne: FfiConverterString.read(from: &buf), 
@@ -8113,7 +8128,7 @@ extension DcDockStrip: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDockStrip: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockStrip {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockStrip {
         return
             try DcDockStrip(
                 caption: FfiConverterString.read(from: &buf), 
@@ -8174,7 +8189,7 @@ extension DcDockSuggestionsRow: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcDockSuggestionsRow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockSuggestionsRow {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockSuggestionsRow {
         return
             try DcDockSuggestionsRow(
                 id: FfiConverterString.read(from: &buf), 
@@ -8235,7 +8250,7 @@ extension DcMemberRef: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcMemberRef: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcMemberRef {
+    public static func read(from buf: inout UniffiReader) throws -> DcMemberRef {
         return
             try DcMemberRef(
                 id: FfiConverterString.read(from: &buf), 
@@ -8298,7 +8313,7 @@ extension DcMemberVoice: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcMemberVoice: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcMemberVoice {
+    public static func read(from buf: inout UniffiReader) throws -> DcMemberVoice {
         return
             try DcMemberVoice(
                 language: FfiConverterString.read(from: &buf), 
@@ -8359,7 +8374,7 @@ extension DcOption: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcOption: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcOption {
+    public static func read(from buf: inout UniffiReader) throws -> DcOption {
         return
             try DcOption(
                 label: FfiConverterString.read(from: &buf), 
@@ -8422,7 +8437,7 @@ extension DcPrompt: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcPrompt: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcPrompt {
+    public static func read(from buf: inout UniffiReader) throws -> DcPrompt {
         return
             try DcPrompt(
                 id: FfiConverterString.read(from: &buf), 
@@ -8484,7 +8499,7 @@ extension DcPromptAction: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcPromptAction: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcPromptAction {
+    public static func read(from buf: inout UniffiReader) throws -> DcPromptAction {
         return
             try DcPromptAction(
                 id: FfiConverterString.read(from: &buf), 
@@ -8552,7 +8567,7 @@ extension DcPromptSpec: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcPromptSpec: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcPromptSpec {
+    public static func read(from buf: inout UniffiReader) throws -> DcPromptSpec {
         return
             try DcPromptSpec(
                 id: FfiConverterString.read(from: &buf), 
@@ -8620,7 +8635,7 @@ extension DcResolvedVoice: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcResolvedVoice: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcResolvedVoice {
+    public static func read(from buf: inout UniffiReader) throws -> DcResolvedVoice {
         return
             try DcResolvedVoice(
                 language: FfiConverterString.read(from: &buf), 
@@ -8697,7 +8712,7 @@ extension DcRunnerDevice: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcRunnerDevice: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcRunnerDevice {
+    public static func read(from buf: inout UniffiReader) throws -> DcRunnerDevice {
         return
             try DcRunnerDevice(
                 id: FfiConverterString.read(from: &buf), 
@@ -8764,7 +8779,7 @@ extension DcRunnerLimits: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcRunnerLimits: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcRunnerLimits {
+    public static func read(from buf: inout UniffiReader) throws -> DcRunnerLimits {
         return
             try DcRunnerLimits(
                 labels: FfiConverterInt64.read(from: &buf), 
@@ -8826,7 +8841,7 @@ extension DcRunnerOnboardingRow: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcRunnerOnboardingRow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcRunnerOnboardingRow {
+    public static func read(from buf: inout UniffiReader) throws -> DcRunnerOnboardingRow {
         return
             try DcRunnerOnboardingRow(
                 deviceId: FfiConverterString.read(from: &buf), 
@@ -8897,7 +8912,7 @@ extension DcRunnerSettings: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcRunnerSettings: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcRunnerSettings {
+    public static func read(from buf: inout UniffiReader) throws -> DcRunnerSettings {
         return
             try DcRunnerSettings(
                 enabled: FfiConverterBool.read(from: &buf), 
@@ -8961,7 +8976,7 @@ extension DcRunsOnDevice: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcRunsOnDevice: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcRunsOnDevice {
+    public static func read(from buf: inout UniffiReader) throws -> DcRunsOnDevice {
         return
             try DcRunsOnDevice(
                 deviceId: FfiConverterString.read(from: &buf), 
@@ -9019,7 +9034,7 @@ extension DcRunsOnRow: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcRunsOnRow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcRunsOnRow {
+    public static func read(from buf: inout UniffiReader) throws -> DcRunsOnRow {
         return
             try DcRunsOnRow(
                 id: FfiConverterString.read(from: &buf), 
@@ -9095,7 +9110,7 @@ extension DcTriggerRun: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcTriggerRun: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcTriggerRun {
+    public static func read(from buf: inout UniffiReader) throws -> DcTriggerRun {
         return
             try DcTriggerRun(
                 agent: FfiConverterOptionString.read(from: &buf), 
@@ -9162,7 +9177,7 @@ extension DcTriggerText: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcTriggerText: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcTriggerText {
+    public static func read(from buf: inout UniffiReader) throws -> DcTriggerText {
         return
             try DcTriggerText(
                 summary: FfiConverterString.read(from: &buf), 
@@ -9220,7 +9235,7 @@ extension DcWakeAgent: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcWakeAgent: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcWakeAgent {
+    public static func read(from buf: inout UniffiReader) throws -> DcWakeAgent {
         return
             try DcWakeAgent(
                 id: FfiConverterString.read(from: &buf), 
@@ -9289,7 +9304,7 @@ extension DcWakeInput: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcWakeInput: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcWakeInput {
+    public static func read(from buf: inout UniffiReader) throws -> DcWakeInput {
         return
             try DcWakeInput(
                 voiceDeviceId: FfiConverterOptionString.read(from: &buf), 
@@ -9353,7 +9368,7 @@ extension DcWakeListener: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcWakeListener: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcWakeListener {
+    public static func read(from buf: inout UniffiReader) throws -> DcWakeListener {
         return
             try DcWakeListener(
                 agentId: FfiConverterString.read(from: &buf), 
@@ -9414,7 +9429,7 @@ extension DcWakeRow: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcWakeRow: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcWakeRow {
+    public static func read(from buf: inout UniffiReader) throws -> DcWakeRow {
         return
             try DcWakeRow(
                 on: FfiConverterBool.read(from: &buf), 
@@ -9480,7 +9495,7 @@ extension DcWakeToggle: Sendable {}
 @_documentation(visibility: private)
 #endif
 public struct FfiConverterTypeDcWakeToggle: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcWakeToggle {
+    public static func read(from buf: inout UniffiReader) throws -> DcWakeToggle {
         return
             try DcWakeToggle(
                 wakeWord: FfiConverterBool.read(from: &buf), 
@@ -9540,7 +9555,7 @@ extension DcCheckGlyph: Sendable {}
 public struct FfiConverterTypeDcCheckGlyph: FfiConverterRustBuffer {
     typealias SwiftType = DcCheckGlyph
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCheckGlyph {
+    public static func read(from buf: inout UniffiReader) throws -> DcCheckGlyph {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -9625,7 +9640,7 @@ extension DcCheckTone: Sendable {}
 public struct FfiConverterTypeDcCheckTone: FfiConverterRustBuffer {
     typealias SwiftType = DcCheckTone
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCheckTone {
+    public static func read(from buf: inout UniffiReader) throws -> DcCheckTone {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -9698,7 +9713,7 @@ extension DcChildQueueState: Sendable {}
 public struct FfiConverterTypeDcChildQueueState: FfiConverterRustBuffer {
     typealias SwiftType = DcChildQueueState
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcChildQueueState {
+    public static func read(from buf: inout UniffiReader) throws -> DcChildQueueState {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -9773,7 +9788,7 @@ extension DcChildStreamPhase: Sendable {}
 public struct FfiConverterTypeDcChildStreamPhase: FfiConverterRustBuffer {
     typealias SwiftType = DcChildStreamPhase
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcChildStreamPhase {
+    public static func read(from buf: inout UniffiReader) throws -> DcChildStreamPhase {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -9859,7 +9874,7 @@ extension DcCiFilter: Sendable {}
 public struct FfiConverterTypeDcCiFilter: FfiConverterRustBuffer {
     typealias SwiftType = DcCiFilter
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiFilter {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiFilter {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -9938,7 +9953,7 @@ extension DcCiPrimary: Sendable {}
 public struct FfiConverterTypeDcCiPrimary: FfiConverterRustBuffer {
     typealias SwiftType = DcCiPrimary
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPrimary {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiPrimary {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10012,7 +10027,7 @@ extension DcCiRunKind: Sendable {}
 public struct FfiConverterTypeDcCiRunKind: FfiConverterRustBuffer {
     typealias SwiftType = DcCiRunKind
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunKind {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunKind {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10096,7 +10111,7 @@ extension DcCiRunStatus: Sendable {}
 public struct FfiConverterTypeDcCiRunStatus: FfiConverterRustBuffer {
     typealias SwiftType = DcCiRunStatus
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunStatus {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiRunStatus {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10180,7 +10195,7 @@ extension DcCiSource: Sendable {}
 public struct FfiConverterTypeDcCiSource: FfiConverterRustBuffer {
     typealias SwiftType = DcCiSource
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiSource {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiSource {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10247,7 +10262,7 @@ extension DcCiTab: Sendable {}
 public struct FfiConverterTypeDcCiTab: FfiConverterRustBuffer {
     typealias SwiftType = DcCiTab
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiTab {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiTab {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10321,7 +10336,7 @@ extension DcCiTone: Sendable {}
 public struct FfiConverterTypeDcCiTone: FfiConverterRustBuffer {
     typealias SwiftType = DcCiTone
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiTone {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiTone {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10402,7 +10417,7 @@ extension DcCiTraceStatus: Sendable {}
 public struct FfiConverterTypeDcCiTraceStatus: FfiConverterRustBuffer {
     typealias SwiftType = DcCiTraceStatus
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiTraceStatus {
+    public static func read(from buf: inout UniffiReader) throws -> DcCiTraceStatus {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10488,7 +10503,7 @@ extension DcCodeRouteKind: Sendable {}
 public struct FfiConverterTypeDcCodeRouteKind: FfiConverterRustBuffer {
     typealias SwiftType = DcCodeRouteKind
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCodeRouteKind {
+    public static func read(from buf: inout UniffiReader) throws -> DcCodeRouteKind {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10568,7 +10583,7 @@ extension DcDiffLineKind: Sendable {}
 public struct FfiConverterTypeDcDiffLineKind: FfiConverterRustBuffer {
     typealias SwiftType = DcDiffLineKind
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDiffLineKind {
+    public static func read(from buf: inout UniffiReader) throws -> DcDiffLineKind {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10649,7 +10664,7 @@ extension DcDiffStatus: Sendable {}
 public struct FfiConverterTypeDcDiffStatus: FfiConverterRustBuffer {
     typealias SwiftType = DcDiffStatus
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDiffStatus {
+    public static func read(from buf: inout UniffiReader) throws -> DcDiffStatus {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10733,7 +10748,7 @@ extension DcDiffTreeKind: Sendable {}
 public struct FfiConverterTypeDcDiffTreeKind: FfiConverterRustBuffer {
     typealias SwiftType = DcDiffTreeKind
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDiffTreeKind {
+    public static func read(from buf: inout UniffiReader) throws -> DcDiffTreeKind {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10804,7 +10819,7 @@ extension DcDockKind: Sendable {}
 public struct FfiConverterTypeDcDockKind: FfiConverterRustBuffer {
     typealias SwiftType = DcDockKind
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockKind {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockKind {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10902,7 +10917,7 @@ extension DcDockMode: Sendable {}
 public struct FfiConverterTypeDcDockMode: FfiConverterRustBuffer {
     typealias SwiftType = DcDockMode
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockMode {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockMode {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -10999,7 +11014,7 @@ extension DcDockSource: Sendable {}
 public struct FfiConverterTypeDcDockSource: FfiConverterRustBuffer {
     typealias SwiftType = DcDockSource
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockSource {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockSource {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -11119,7 +11134,7 @@ extension DcDockTint: Sendable {}
 public struct FfiConverterTypeDcDockTint: FfiConverterRustBuffer {
     typealias SwiftType = DcDockTint
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcDockTint {
+    public static func read(from buf: inout UniffiReader) throws -> DcDockTint {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -11221,7 +11236,7 @@ extension DcError: Sendable {}
 public struct FfiConverterTypeDcError: FfiConverterRustBuffer {
     typealias SwiftType = DcError
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcError {
+    public static func read(from buf: inout UniffiReader) throws -> DcError {
         let variant: Int32 = try readInt(&buf)
         switch variant {
 
@@ -11364,7 +11379,7 @@ extension DcPromptRequest: Sendable {}
 public struct FfiConverterTypeDcPromptRequest: FfiConverterRustBuffer {
     typealias SwiftType = DcPromptRequest
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcPromptRequest {
+    public static func read(from buf: inout UniffiReader) throws -> DcPromptRequest {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -11662,7 +11677,7 @@ extension DcPromptRole: Sendable {}
 public struct FfiConverterTypeDcPromptRole: FfiConverterRustBuffer {
     typealias SwiftType = DcPromptRole
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcPromptRole {
+    public static func read(from buf: inout UniffiReader) throws -> DcPromptRole {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -11747,7 +11762,7 @@ extension DcRunnerNotice: Sendable {}
 public struct FfiConverterTypeDcRunnerNotice: FfiConverterRustBuffer {
     typealias SwiftType = DcRunnerNotice
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcRunnerNotice {
+    public static func read(from buf: inout UniffiReader) throws -> DcRunnerNotice {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -11821,7 +11836,7 @@ extension DcTriggerKind: Sendable {}
 public struct FfiConverterTypeDcTriggerKind: FfiConverterRustBuffer {
     typealias SwiftType = DcTriggerKind
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcTriggerKind {
+    public static func read(from buf: inout UniffiReader) throws -> DcTriggerKind {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -11901,7 +11916,7 @@ extension DcVoiceClip: Sendable {}
 public struct FfiConverterTypeDcVoiceClip: FfiConverterRustBuffer {
     typealias SwiftType = DcVoiceClip
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcVoiceClip {
+    public static func read(from buf: inout UniffiReader) throws -> DcVoiceClip {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
@@ -11963,7 +11978,7 @@ fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterUInt32.read(from: &buf)
@@ -11987,7 +12002,7 @@ fileprivate struct FfiConverterOptionInt32: FfiConverterRustBuffer {
         FfiConverterInt32.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterInt32.read(from: &buf)
@@ -12011,7 +12026,7 @@ fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
         FfiConverterInt64.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterInt64.read(from: &buf)
@@ -12035,7 +12050,7 @@ fileprivate struct FfiConverterOptionBool: FfiConverterRustBuffer {
         FfiConverterBool.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterBool.read(from: &buf)
@@ -12059,7 +12074,7 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
         FfiConverterString.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterString.read(from: &buf)
@@ -12083,7 +12098,7 @@ fileprivate struct FfiConverterOptionTypeDcAgentTrigger: FfiConverterRustBuffer 
         FfiConverterTypeDcAgentTrigger.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcAgentTrigger.read(from: &buf)
@@ -12107,7 +12122,7 @@ fileprivate struct FfiConverterOptionTypeDcChatDockQueue: FfiConverterRustBuffer
         FfiConverterTypeDcChatDockQueue.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcChatDockQueue.read(from: &buf)
@@ -12131,7 +12146,7 @@ fileprivate struct FfiConverterOptionTypeDcChildStream: FfiConverterRustBuffer {
         FfiConverterTypeDcChildStream.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcChildStream.read(from: &buf)
@@ -12155,7 +12170,7 @@ fileprivate struct FfiConverterOptionTypeDcCiFailureSummary: FfiConverterRustBuf
         FfiConverterTypeDcCiFailureSummary.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiFailureSummary.read(from: &buf)
@@ -12179,7 +12194,7 @@ fileprivate struct FfiConverterOptionTypeDcCiJobsPatch: FfiConverterRustBuffer {
         FfiConverterTypeDcCiJobsPatch.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiJobsPatch.read(from: &buf)
@@ -12203,7 +12218,7 @@ fileprivate struct FfiConverterOptionTypeDcCiPageUser: FfiConverterRustBuffer {
         FfiConverterTypeDcCiPageUser.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiPageUser.read(from: &buf)
@@ -12227,7 +12242,7 @@ fileprivate struct FfiConverterOptionTypeDcCiPullRequest: FfiConverterRustBuffer
         FfiConverterTypeDcCiPullRequest.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiPullRequest.read(from: &buf)
@@ -12251,7 +12266,7 @@ fileprivate struct FfiConverterOptionTypeDcCiPullRequestsPatch: FfiConverterRust
         FfiConverterTypeDcCiPullRequestsPatch.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiPullRequestsPatch.read(from: &buf)
@@ -12275,7 +12290,7 @@ fileprivate struct FfiConverterOptionTypeDcCiReposPatch: FfiConverterRustBuffer 
         FfiConverterTypeDcCiReposPatch.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiReposPatch.read(from: &buf)
@@ -12299,7 +12314,7 @@ fileprivate struct FfiConverterOptionTypeDcCiRunLink: FfiConverterRustBuffer {
         FfiConverterTypeDcCiRunLink.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiRunLink.read(from: &buf)
@@ -12323,7 +12338,7 @@ fileprivate struct FfiConverterOptionTypeDcCiRunnerChip: FfiConverterRustBuffer 
         FfiConverterTypeDcCiRunnerChip.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiRunnerChip.read(from: &buf)
@@ -12347,7 +12362,7 @@ fileprivate struct FfiConverterOptionTypeDcCiRunnersPatch: FfiConverterRustBuffe
         FfiConverterTypeDcCiRunnersPatch.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiRunnersPatch.read(from: &buf)
@@ -12371,7 +12386,7 @@ fileprivate struct FfiConverterOptionTypeDcCiRunsPatch: FfiConverterRustBuffer {
         FfiConverterTypeDcCiRunsPatch.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiRunsPatch.read(from: &buf)
@@ -12395,7 +12410,7 @@ fileprivate struct FfiConverterOptionTypeDcCiSessionsPatch: FfiConverterRustBuff
         FfiConverterTypeDcCiSessionsPatch.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiSessionsPatch.read(from: &buf)
@@ -12419,7 +12434,7 @@ fileprivate struct FfiConverterOptionTypeDcCiTrainEta: FfiConverterRustBuffer {
         FfiConverterTypeDcCiTrainEta.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiTrainEta.read(from: &buf)
@@ -12443,7 +12458,7 @@ fileprivate struct FfiConverterOptionTypeDcCiTrainEventsPatch: FfiConverterRustB
         FfiConverterTypeDcCiTrainEventsPatch.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiTrainEventsPatch.read(from: &buf)
@@ -12467,7 +12482,7 @@ fileprivate struct FfiConverterOptionTypeDcCiTrainsPatch: FfiConverterRustBuffer
         FfiConverterTypeDcCiTrainsPatch.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiTrainsPatch.read(from: &buf)
@@ -12491,7 +12506,7 @@ fileprivate struct FfiConverterOptionTypeDcCiUsersPatch: FfiConverterRustBuffer 
         FfiConverterTypeDcCiUsersPatch.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiUsersPatch.read(from: &buf)
@@ -12515,7 +12530,7 @@ fileprivate struct FfiConverterOptionTypeDcDockQueue: FfiConverterRustBuffer {
         FfiConverterTypeDcDockQueue.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcDockQueue.read(from: &buf)
@@ -12539,7 +12554,7 @@ fileprivate struct FfiConverterOptionTypeDcDockStrip: FfiConverterRustBuffer {
         FfiConverterTypeDcDockStrip.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcDockStrip.read(from: &buf)
@@ -12563,7 +12578,7 @@ fileprivate struct FfiConverterOptionTypeDcTriggerRun: FfiConverterRustBuffer {
         FfiConverterTypeDcTriggerRun.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcTriggerRun.read(from: &buf)
@@ -12587,7 +12602,7 @@ fileprivate struct FfiConverterOptionTypeDcCiFilter: FfiConverterRustBuffer {
         FfiConverterTypeDcCiFilter.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiFilter.read(from: &buf)
@@ -12611,7 +12626,7 @@ fileprivate struct FfiConverterOptionTypeDcCiPrimary: FfiConverterRustBuffer {
         FfiConverterTypeDcCiPrimary.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiPrimary.read(from: &buf)
@@ -12635,7 +12650,7 @@ fileprivate struct FfiConverterOptionTypeDcCiRunKind: FfiConverterRustBuffer {
         FfiConverterTypeDcCiRunKind.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiRunKind.read(from: &buf)
@@ -12659,7 +12674,7 @@ fileprivate struct FfiConverterOptionTypeDcCiSource: FfiConverterRustBuffer {
         FfiConverterTypeDcCiSource.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiSource.read(from: &buf)
@@ -12683,7 +12698,7 @@ fileprivate struct FfiConverterOptionTypeDcRunnerNotice: FfiConverterRustBuffer 
         FfiConverterTypeDcRunnerNotice.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcRunnerNotice.read(from: &buf)
@@ -12707,7 +12722,7 @@ fileprivate struct FfiConverterOptionTypeDcVoiceClip: FfiConverterRustBuffer {
         FfiConverterTypeDcVoiceClip.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcVoiceClip.read(from: &buf)
@@ -12731,7 +12746,7 @@ fileprivate struct FfiConverterOptionSequenceString: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterSequenceString.read(from: &buf)
@@ -12755,7 +12770,7 @@ fileprivate struct FfiConverterOptionSequenceTypeDcCiRunKind: FfiConverterRustBu
         FfiConverterSequenceTypeDcCiRunKind.write(value, into: &buf)
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterSequenceTypeDcCiRunKind.read(from: &buf)
@@ -12778,7 +12793,7 @@ fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt32] {
+    public static func read(from buf: inout UniffiReader) throws -> [UInt32] {
         let len: Int32 = try readInt(&buf)
         var seq = [UInt32]()
         seq.reserveCapacity(Int(len))
@@ -12803,7 +12818,7 @@ fileprivate struct FfiConverterSequenceInt64: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Int64] {
+    public static func read(from buf: inout UniffiReader) throws -> [Int64] {
         let len: Int32 = try readInt(&buf)
         var seq = [Int64]()
         seq.reserveCapacity(Int(len))
@@ -12828,7 +12843,7 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String] {
+    public static func read(from buf: inout UniffiReader) throws -> [String] {
         let len: Int32 = try readInt(&buf)
         var seq = [String]()
         seq.reserveCapacity(Int(len))
@@ -12853,7 +12868,7 @@ fileprivate struct FfiConverterSequenceTypeDcAccountOption: FfiConverterRustBuff
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcAccountOption] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcAccountOption] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcAccountOption]()
         seq.reserveCapacity(Int(len))
@@ -12878,7 +12893,7 @@ fileprivate struct FfiConverterSequenceTypeDcAgentField: FfiConverterRustBuffer 
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcAgentField] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcAgentField] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcAgentField]()
         seq.reserveCapacity(Int(len))
@@ -12903,7 +12918,7 @@ fileprivate struct FfiConverterSequenceTypeDcAgentFormError: FfiConverterRustBuf
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcAgentFormError] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcAgentFormError] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcAgentFormError]()
         seq.reserveCapacity(Int(len))
@@ -12928,7 +12943,7 @@ fileprivate struct FfiConverterSequenceTypeDcAgentRef: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcAgentRef] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcAgentRef] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcAgentRef]()
         seq.reserveCapacity(Int(len))
@@ -12953,7 +12968,7 @@ fileprivate struct FfiConverterSequenceTypeDcAgentTrigger: FfiConverterRustBuffe
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcAgentTrigger] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcAgentTrigger] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcAgentTrigger]()
         seq.reserveCapacity(Int(len))
@@ -12978,7 +12993,7 @@ fileprivate struct FfiConverterSequenceTypeDcAssistantSchedule: FfiConverterRust
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcAssistantSchedule] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcAssistantSchedule] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcAssistantSchedule]()
         seq.reserveCapacity(Int(len))
@@ -13003,7 +13018,7 @@ fileprivate struct FfiConverterSequenceTypeDcChatQueueCandidate: FfiConverterRus
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcChatQueueCandidate] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcChatQueueCandidate] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcChatQueueCandidate]()
         seq.reserveCapacity(Int(len))
@@ -13028,7 +13043,7 @@ fileprivate struct FfiConverterSequenceTypeDcChatQueueProbe: FfiConverterRustBuf
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcChatQueueProbe] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcChatQueueProbe] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcChatQueueProbe]()
         seq.reserveCapacity(Int(len))
@@ -13053,7 +13068,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiJob: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiJob] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiJob] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiJob]()
         seq.reserveCapacity(Int(len))
@@ -13078,7 +13093,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiJobListRow: FfiConverterRustBuffe
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiJobListRow] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiJobListRow] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiJobListRow]()
         seq.reserveCapacity(Int(len))
@@ -13103,7 +13118,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiLiveRow: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiLiveRow] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiLiveRow] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiLiveRow]()
         seq.reserveCapacity(Int(len))
@@ -13128,7 +13143,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiNeedsRow: FfiConverterRustBuffer 
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiNeedsRow] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiNeedsRow] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiNeedsRow]()
         seq.reserveCapacity(Int(len))
@@ -13153,7 +13168,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiPageJob: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiPageJob] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiPageJob] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiPageJob]()
         seq.reserveCapacity(Int(len))
@@ -13178,7 +13193,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiPagePr: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiPagePr] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiPagePr] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiPagePr]()
         seq.reserveCapacity(Int(len))
@@ -13203,7 +13218,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiPageRepo: FfiConverterRustBuffer 
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiPageRepo] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiPageRepo] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiPageRepo]()
         seq.reserveCapacity(Int(len))
@@ -13228,7 +13243,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiPageRun: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiPageRun] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiPageRun] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiPageRun]()
         seq.reserveCapacity(Int(len))
@@ -13253,7 +13268,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiPageRunner: FfiConverterRustBuffe
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiPageRunner] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiPageRunner] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiPageRunner]()
         seq.reserveCapacity(Int(len))
@@ -13278,7 +13293,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiPageSession: FfiConverterRustBuff
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiPageSession] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiPageSession] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiPageSession]()
         seq.reserveCapacity(Int(len))
@@ -13303,7 +13318,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiPageTrain: FfiConverterRustBuffer
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiPageTrain] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiPageTrain] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiPageTrain]()
         seq.reserveCapacity(Int(len))
@@ -13328,7 +13343,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiPageTrainEvent: FfiConverterRustB
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiPageTrainEvent] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiPageTrainEvent] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiPageTrainEvent]()
         seq.reserveCapacity(Int(len))
@@ -13353,7 +13368,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiPageUser: FfiConverterRustBuffer 
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiPageUser] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiPageUser] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiPageUser]()
         seq.reserveCapacity(Int(len))
@@ -13378,7 +13393,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiQueueMember: FfiConverterRustBuff
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiQueueMember] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiQueueMember] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiQueueMember]()
         seq.reserveCapacity(Int(len))
@@ -13403,7 +13418,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiQueueNow: FfiConverterRustBuffer 
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiQueueNow] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiQueueNow] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiQueueNow]()
         seq.reserveCapacity(Int(len))
@@ -13428,7 +13443,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiQueueRepo: FfiConverterRustBuffer
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiQueueRepo] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiQueueRepo] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiQueueRepo]()
         seq.reserveCapacity(Int(len))
@@ -13453,7 +13468,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiQueueRow: FfiConverterRustBuffer 
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiQueueRow] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiQueueRow] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiQueueRow]()
         seq.reserveCapacity(Int(len))
@@ -13478,7 +13493,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiRunChip: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiRunChip] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiRunChip] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiRunChip]()
         seq.reserveCapacity(Int(len))
@@ -13503,7 +13518,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiRunGroup: FfiConverterRustBuffer 
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiRunGroup] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiRunGroup] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiRunGroup]()
         seq.reserveCapacity(Int(len))
@@ -13528,7 +13543,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiRunListRow: FfiConverterRustBuffe
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiRunListRow] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiRunListRow] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiRunListRow]()
         seq.reserveCapacity(Int(len))
@@ -13553,7 +13568,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiRunOutcome: FfiConverterRustBuffe
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiRunOutcome] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiRunOutcome] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiRunOutcome]()
         seq.reserveCapacity(Int(len))
@@ -13578,7 +13593,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiRunnerRow: FfiConverterRustBuffer
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiRunnerRow] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiRunnerRow] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiRunnerRow]()
         seq.reserveCapacity(Int(len))
@@ -13603,7 +13618,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiStep: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiStep] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiStep] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiStep]()
         seq.reserveCapacity(Int(len))
@@ -13628,7 +13643,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiTraceItem: FfiConverterRustBuffer
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiTraceItem] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiTraceItem] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiTraceItem]()
         seq.reserveCapacity(Int(len))
@@ -13653,7 +13668,7 @@ fileprivate struct FfiConverterSequenceTypeDcCodeCommitDay: FfiConverterRustBuff
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCodeCommitDay] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCodeCommitDay] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCodeCommitDay]()
         seq.reserveCapacity(Int(len))
@@ -13678,7 +13693,7 @@ fileprivate struct FfiConverterSequenceTypeDcDiffFile: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcDiffFile] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcDiffFile] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcDiffFile]()
         seq.reserveCapacity(Int(len))
@@ -13703,7 +13718,7 @@ fileprivate struct FfiConverterSequenceTypeDcDiffHunk: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcDiffHunk] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcDiffHunk] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcDiffHunk]()
         seq.reserveCapacity(Int(len))
@@ -13728,7 +13743,7 @@ fileprivate struct FfiConverterSequenceTypeDcDiffLine: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcDiffLine] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcDiffLine] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcDiffLine]()
         seq.reserveCapacity(Int(len))
@@ -13753,7 +13768,7 @@ fileprivate struct FfiConverterSequenceTypeDcDiffTreeNode: FfiConverterRustBuffe
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcDiffTreeNode] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcDiffTreeNode] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcDiffTreeNode]()
         seq.reserveCapacity(Int(len))
@@ -13778,7 +13793,7 @@ fileprivate struct FfiConverterSequenceTypeDcDockCard: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcDockCard] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcDockCard] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcDockCard]()
         seq.reserveCapacity(Int(len))
@@ -13803,7 +13818,7 @@ fileprivate struct FfiConverterSequenceTypeDcDockEntry: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcDockEntry] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcDockEntry] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcDockEntry]()
         seq.reserveCapacity(Int(len))
@@ -13828,7 +13843,7 @@ fileprivate struct FfiConverterSequenceTypeDcDockKindCard: FfiConverterRustBuffe
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcDockKindCard] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcDockKindCard] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcDockKindCard]()
         seq.reserveCapacity(Int(len))
@@ -13853,7 +13868,7 @@ fileprivate struct FfiConverterSequenceTypeDcDockQueueItem: FfiConverterRustBuff
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcDockQueueItem] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcDockQueueItem] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcDockQueueItem]()
         seq.reserveCapacity(Int(len))
@@ -13878,7 +13893,7 @@ fileprivate struct FfiConverterSequenceTypeDcDockRow: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcDockRow] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcDockRow] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcDockRow]()
         seq.reserveCapacity(Int(len))
@@ -13903,7 +13918,7 @@ fileprivate struct FfiConverterSequenceTypeDcDockSuggestionsRow: FfiConverterRus
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcDockSuggestionsRow] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcDockSuggestionsRow] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcDockSuggestionsRow]()
         seq.reserveCapacity(Int(len))
@@ -13928,7 +13943,7 @@ fileprivate struct FfiConverterSequenceTypeDcMemberRef: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcMemberRef] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcMemberRef] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcMemberRef]()
         seq.reserveCapacity(Int(len))
@@ -13953,7 +13968,7 @@ fileprivate struct FfiConverterSequenceTypeDcOption: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcOption] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcOption] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcOption]()
         seq.reserveCapacity(Int(len))
@@ -13978,7 +13993,7 @@ fileprivate struct FfiConverterSequenceTypeDcPromptAction: FfiConverterRustBuffe
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcPromptAction] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcPromptAction] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcPromptAction]()
         seq.reserveCapacity(Int(len))
@@ -14003,7 +14018,7 @@ fileprivate struct FfiConverterSequenceTypeDcPromptSpec: FfiConverterRustBuffer 
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcPromptSpec] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcPromptSpec] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcPromptSpec]()
         seq.reserveCapacity(Int(len))
@@ -14028,7 +14043,7 @@ fileprivate struct FfiConverterSequenceTypeDcRunnerDevice: FfiConverterRustBuffe
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcRunnerDevice] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcRunnerDevice] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcRunnerDevice]()
         seq.reserveCapacity(Int(len))
@@ -14053,7 +14068,7 @@ fileprivate struct FfiConverterSequenceTypeDcRunnerOnboardingRow: FfiConverterRu
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcRunnerOnboardingRow] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcRunnerOnboardingRow] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcRunnerOnboardingRow]()
         seq.reserveCapacity(Int(len))
@@ -14078,7 +14093,7 @@ fileprivate struct FfiConverterSequenceTypeDcRunsOnDevice: FfiConverterRustBuffe
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcRunsOnDevice] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcRunsOnDevice] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcRunsOnDevice]()
         seq.reserveCapacity(Int(len))
@@ -14103,7 +14118,7 @@ fileprivate struct FfiConverterSequenceTypeDcRunsOnRow: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcRunsOnRow] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcRunsOnRow] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcRunsOnRow]()
         seq.reserveCapacity(Int(len))
@@ -14128,7 +14143,7 @@ fileprivate struct FfiConverterSequenceTypeDcTriggerText: FfiConverterRustBuffer
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcTriggerText] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcTriggerText] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcTriggerText]()
         seq.reserveCapacity(Int(len))
@@ -14153,7 +14168,7 @@ fileprivate struct FfiConverterSequenceTypeDcWakeAgent: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcWakeAgent] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcWakeAgent] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcWakeAgent]()
         seq.reserveCapacity(Int(len))
@@ -14178,7 +14193,7 @@ fileprivate struct FfiConverterSequenceTypeDcWakeListener: FfiConverterRustBuffe
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcWakeListener] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcWakeListener] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcWakeListener]()
         seq.reserveCapacity(Int(len))
@@ -14203,7 +14218,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiRunKind: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiRunKind] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiRunKind] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiRunKind]()
         seq.reserveCapacity(Int(len))
@@ -14228,7 +14243,7 @@ fileprivate struct FfiConverterSequenceTypeDcCiRunStatus: FfiConverterRustBuffer
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiRunStatus] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcCiRunStatus] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcCiRunStatus]()
         seq.reserveCapacity(Int(len))
@@ -14253,7 +14268,7 @@ fileprivate struct FfiConverterSequenceTypeDcDockSource: FfiConverterRustBuffer 
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcDockSource] {
+    public static func read(from buf: inout UniffiReader) throws -> [DcDockSource] {
         let len: Int32 = try readInt(&buf)
         var seq = [DcDockSource]()
         seq.reserveCapacity(Int(len))
@@ -14278,7 +14293,7 @@ fileprivate struct FfiConverterSequenceSequenceString: FfiConverterRustBuffer {
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [[String]] {
+    public static func read(from buf: inout UniffiReader) throws -> [[String]] {
         let len: Int32 = try readInt(&buf)
         var seq = [[String]]()
         seq.reserveCapacity(Int(len))
@@ -14303,7 +14318,7 @@ fileprivate struct FfiConverterSequenceSequenceSequenceString: FfiConverterRustB
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [[[String]]] {
+    public static func read(from buf: inout UniffiReader) throws -> [[[String]]] {
         let len: Int32 = try readInt(&buf)
         var seq = [[[String]]]()
         seq.reserveCapacity(Int(len))

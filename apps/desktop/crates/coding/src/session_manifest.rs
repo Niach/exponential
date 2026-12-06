@@ -298,6 +298,11 @@ pub fn command_for(entry: &Entry) -> Option<Vec<String>> {
     }
 }
 
+/// What runs before a simulator's delete (its failure is ignored).
+pub fn shutdown_command(udid: &str) -> Vec<String> {
+    ["xcrun", "simctl", "shutdown", udid].iter().map(|arg| arg.to_string()).collect()
+}
+
 /// How one entry went.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -479,6 +484,16 @@ fn clean_entry(entry: &Entry, roots: &[PathBuf]) -> Outcome {
             remove_avd_files(name)
         }
         Entry::Simulator(_) if !cfg!(target_os = "macos") => Outcome::Kept("no simctl here".to_string()),
+        Entry::Simulator(udid) => {
+            // A booted simulator refuses `delete`: shut it down first (an
+            // already shut-down one fails this, harmlessly).
+            let _ = run(&shutdown_command(udid));
+            match command_for(entry).and_then(|argv| run(&argv)) {
+                Some(true) => Outcome::Removed,
+                Some(false) => Outcome::Kept("the command failed".to_string()),
+                None => Outcome::Kept("the command did not run".to_string()),
+            }
+        }
         _ => match command_for(entry).and_then(|argv| run(&argv)) {
             Some(true) => Outcome::Removed,
             Some(false) => Outcome::Kept("the command failed".to_string()),
@@ -812,6 +827,7 @@ mod tests {
     fn each_kind_runs_its_own_delete() {
         let argv = |entry: Entry| command_for(&entry).unwrap().join(" ");
         assert_eq!(argv(Entry::Simulator("U".into())), "xcrun simctl delete U");
+        assert_eq!(shutdown_command("U").join(" "), "xcrun simctl shutdown U");
         assert_eq!(argv(Entry::Avd("a".into())), "avdmanager delete avd -n a");
         assert_eq!(argv(Entry::Compose("c".into())), "docker compose -p c down --volumes --remove-orphans --timeout 10");
         assert_eq!(command_for(&Entry::Dir("/tmp/x".into())), None);

@@ -101,10 +101,10 @@ describe.skipIf(!ready.ok)(`#EXP-2176: GitHub sync`, () => {
     const w = await world()
     await compareAndSwapRefs(w.repoId, [{ ref: `refs/heads/main`, old: null, new: SHA_A }])
     const view = await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: `https://git.example.com/acme/app`, token: `bob:s3cret` })
-    expect(view).toEqual({ mode: `mirror`, url: `https://git.example.com/acme/app`, lastSyncedAt: null, lastError: null, hasToken: true })
+    expect(view).toEqual({ mode: `mirror`, url: `https://git.example.com/acme/app`, lastSyncedAt: null, lastError: null, hasToken: true, prune: true })
     const [stored] = await db.select({ sealed: repositories.syncTokenCiphertext }).from(repositories).where(eq(repositories.id, w.repoId))
     expect(stored!.sealed).toMatch(/^ev1\./)
-    expect((await eventsNamed(w.teamId, sync.SYNC_CHANGED_EVENT))[0]!.payload).toEqual({ repositoryId: w.repoId, mode: `mirror`, url: `https://git.example.com/acme/app` })
+    expect((await eventsNamed(w.teamId, sync.SYNC_CHANGED_EVENT))[0]!.payload).toEqual({ repositoryId: w.repoId, mode: `mirror`, url: `https://git.example.com/acme/app`, prune: true })
 
     // A burst of ref changes: still the one pending job, with the deploy token.
     await sync.noteRefChange(w.repoId, [`refs/heads/topic`])
@@ -138,6 +138,30 @@ describe.skipIf(!ready.ok)(`#EXP-2176: GitHub sync`, () => {
     expect(state).toMatchObject({ mode: `mirror`, lastError: null, failedAt: null, changedAt: null })
     expect(state.lastSyncedAt).toBeTruthy()
     expect(await pendingJobs(w.repoId, `mirror`)).toHaveLength(0)
+  })
+
+  // #EXP-2534: a hand-over keeps GitHub-only branches: prune off rides the
+  // job, survives a settings change that leaves it unset, and turns back on.
+  it(`prune: default on, off rides the mirror job, unset keeps it, on again drops it`, async () => {
+    const w = await world()
+    await compareAndSwapRefs(w.repoId, [{ ref: `refs/heads/main`, old: null, new: SHA_A }])
+    const url = `https://github.com/acme/covered.git`
+    let view = await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url, prune: false })
+    expect(view.prune).toBe(false)
+    expect((await syncOf(w.repoId)).prune).toBe(false)
+    let jobs = await pendingJobs(w.repoId, `mirror`)
+    expect(JSON.parse(String(jobs[0]!.payload.args))).toEqual({ op: `mirror`, url, username: `x-access-token`, token: `ghs_installation`, prune: false })
+    await answer(jobs[0]!.id, true, { ok: true, result: { pushed: 1 } })
+    // A change without `prune` keeps it off.
+    view = await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url })
+    expect(view.prune).toBe(false)
+    jobs = await pendingJobs(w.repoId, `mirror`)
+    expect(JSON.parse(String(jobs[0]!.payload.args)).prune).toBe(false)
+    view = await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url, prune: true })
+    expect(view.prune).toBe(true)
+    expect((await syncOf(w.repoId)).prune).toBeUndefined()
+    jobs = await pendingJobs(w.repoId, `mirror`)
+    expect(JSON.parse(String(jobs[0]!.payload.args))).not.toHaveProperty(`prune`)
   })
 
   it(`a change while the job runs queues the next; the train's refs never; the watchdog re-queues`, async () => {

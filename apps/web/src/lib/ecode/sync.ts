@@ -4,7 +4,8 @@
 // - MIRROR: Exponential is the source. EVERY ref change (a push, a branch
 //   created or deleted, a landing, a restore) marks `changedAt` and queues
 //   one `mirror` job (`ecode_job` op `mirror` on a team device: every branch
-//   and tag, forced and pruned, the internal `exp-train/*` refs excluded).
+//   and tag, forced and pruned, the internal `exp-train/*` refs excluded;
+//   #EXP-2534: `prune` false keeps the other side's own branches).
 //   A burst coalesces into the one pending job; a change landing while it
 //   runs queues the next one when it answers; the watchdog (every minute)
 //   re-queues what no device took, so a mirror is at most a minute behind.
@@ -72,20 +73,33 @@ export function splitSyncToken(plain: string): { username: string; token: string
   return { username: `x-access-token`, token: plain }
 }
 
-/** The job of `op` against `url` with its credentials (module header). */
-export async function syncJob(
-  op: SyncOp,
+/** The other side's URL with the credentials a job (or the server, #EXP-2534)
+ *  reaches it with: a GitHub remote the App covers = a fresh installation
+ *  token, else the sealed deploy token, else none. */
+export async function syncCredentials(
   repo: { id: string; syncTokenCiphertext: string | null },
   url: string
-): Promise<EcodeMaintenanceJob> {
+): Promise<{ url: string; username?: string; token?: string }> {
   const remote = parseRemote(url)
   if (remote?.scheme === `https` && remote.host === `github.com`) {
     const { resolveRepoInstallationTokenInfo } = await import(`@/lib/integrations/github-app`)
     const resolved = await resolveRepoInstallationTokenInfo(remote.path).catch(() => null)
-    if (resolved) return { op, url: `https://github.com/${remote.path}.git`, username: `x-access-token`, token: resolved.token }
+    if (resolved) return { url: `https://github.com/${remote.path}.git`, username: `x-access-token`, token: resolved.token }
   }
   const plain = repo.syncTokenCiphertext ? openSecret(repo.syncTokenCiphertext, syncTokenSlot(repo.id)) : null
-  return plain ? { op, url, ...splitSyncToken(plain) } : { op, url }
+  return plain ? { url, ...splitSyncToken(plain) } : { url }
+}
+
+/** The job of `op` against `url` with its credentials (module header). */
+export async function syncJob(
+  op: SyncOp,
+  repo: { id: string; syncTokenCiphertext: string | null; sync?: RepositorySync },
+  url: string
+): Promise<EcodeMaintenanceJob> {
+  const credentials = await syncCredentials(repo, url)
+  // #EXP-2534: only a mirror prunes, and only unless switched off.
+  if (op === `mirror` && repo.sync?.prune === false) return { op, ...credentials, prune: false }
+  return { op, ...credentials }
 }
 
 interface SyncRow {
@@ -251,6 +265,7 @@ export function syncView(row: { sync: RepositorySync; syncTokenCiphertext: strin
     lastSyncedAt: row.sync.lastSyncedAt ?? null,
     lastError: row.sync.lastError ?? null,
     hasToken: Boolean(row.syncTokenCiphertext),
+    prune: row.sync.prune !== false,
   }
 }
 
@@ -260,6 +275,9 @@ export interface SetSyncInput {
   url?: string | null
   /** The deploy token: undefined keeps it, null or `` clears it. */
   token?: string | null
+  /** #EXP-2534: a mirror deletes the other side's own branches (default
+   *  true); undefined keeps the setting. */
+  prune?: boolean
 }
 
 /** Owner: the repository's sync (#EXP-2176 `setSync`). `mirror` pushes
@@ -283,6 +301,7 @@ export async function setRepositorySync(userId: string, input: SetSyncInput) {
   }
   const now = new Date().toISOString()
   const same = repo.sync.mode === input.mode && (repo.sync.url ?? null) === url
+  const prune = input.prune ?? repo.sync.prune !== false
   const sync: RepositorySync = {
     mode: input.mode,
     url,
@@ -290,6 +309,7 @@ export async function setRepositorySync(userId: string, input: SetSyncInput) {
     lastError: null,
     failedAt: null,
     changedAt: input.mode === `mirror` ? now : null,
+    ...(prune ? {} : { prune: false }),
   }
   const token =
     input.token === undefined ? repo.syncTokenCiphertext : input.token ? sealSecret(input.token.trim(), syncTokenSlot(repo.id)) : null
@@ -303,7 +323,7 @@ export async function setRepositorySync(userId: string, input: SetSyncInput) {
     await emitEventInTx(tx, {
       teamId: repo.teamId,
       name: SYNC_CHANGED_EVENT,
-      payload: { repositoryId: repo.id, mode: input.mode, url },
+      payload: { repositoryId: repo.id, mode: input.mode, url, prune },
       emittedBy: { userId },
     })
     return updated

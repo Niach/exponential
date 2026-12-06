@@ -1782,3 +1782,299 @@ fn a_new_message_while_reading_history_keeps_the_offset(cx: &mut gpui::TestAppCo
     assert!(chat_at_bottom(&view, cx), "the jump circle follows again: {:?}", chat_extent(&view, cx));
     assert_eq!(unseen(&view, cx), 0, "and clears the hint");
 }
+
+/// #EXP-2520 (desktop root cause): a long session, the reader 2–3 screens
+/// up, then a REAL turn lands the way a chat sees it: a synced message, the
+/// consumed prompt, the turn edge (the Working row), the reply streaming in
+/// fragments of one message id, a tool call settling, the turn's end, the
+/// synced reply and the row's own update, then a republish of the log. The
+/// row at the reader's top never moves, on any frame.
+#[gpui::test]
+fn a_real_turn_landing_never_moves_a_reader_up_in_the_history(cx: &mut gpui::TestAppContext) {
+    use sync::ShapeRow as _;
+    seed_agent_chat("Hey", cx);
+    let (view, cx) = cx.add_window_view(|window, cx| SessionChatScreenView::new("r1".to_string(), window, cx));
+    let narration = |text: String, message: &str| steer::ActivityEvent::Narration { text, before_question_id: None, message_id: Some(message.to_string()), subagent_id: None, at: None };
+    let tool = |name: &str, id: &str, detail: String| steer::ActivityEvent::Tool { name: name.to_string(), detail: Some(detail), id: Some(id.to_string()), tool_kind: None, subagent_id: None, at: None };
+    let line = "The agent's narration wraps once or twice in the reading column of the chat, so rows differ in height. ";
+    let mut log: Vec<steer::ActivityEvent> = Vec::new();
+    for turn in 0..110usize {
+        log.push(steer::ActivityEvent::user_message(format!("Prompt {turn}: please look at the crop path again.")));
+        log.push(steer::ActivityEvent::turn(steer::TurnState::Started));
+        log.push(narration(format!("Turn {turn} first. {}", line.repeat(1 + turn % 3)), &format!("m{turn}a")));
+        for call in 0..2 {
+            let id = format!("t{turn}_{call}");
+            log.push(tool("Bash", &id, format!("cargo test step {turn}.{call}")));
+            log.push(steer::ActivityEvent::tool_update(id, Some(steer::ToolUpdateStatus::Completed), None));
+        }
+        log.push(narration(format!("Turn {turn} done. {}", line.repeat(1 + (turn + 1) % 2)), &format!("m{turn}b")));
+        log.push(steer::ActivityEvent::turn(steer::TurnState::Ended));
+    }
+    let wire: std::cell::RefCell<Vec<(u64, steer::ActivityEvent)>> = std::cell::RefCell::new(Vec::new());
+    let next = |event: steer::ActivityEvent| {
+        let mut wire = wire.borrow_mut();
+        let seq = wire.len() as u64 + 1;
+        wire.push((seq, event.clone()));
+        steer::ViewerEvent::Activity(seq, event)
+    };
+    let mut events = vec![steer::ViewerEvent::Phase(steer::ViewerPhase::Live)];
+    events.extend(log.iter().cloned().map(&next));
+    apply_events(&view, events, cx);
+    settle_frames(cx);
+    assert!(chat_at_bottom(&view, cx), "it opens on the newest rows");
+    // Two and a half screens up, as a reader's wheel goes (in steps).
+    let (_, viewport, _) = chat_extent(&view, cx);
+    for _ in 0..10 {
+        wheel_chat(&view, viewport / 4., cx);
+        one_frame(cx);
+    }
+    settle_frames(cx);
+    assert!(!chat_follows(&view, cx), "a wheel up stops following");
+    let document = chat_document(&view, cx);
+    let list_top = f32::from(cx.update(|_, cx| document.read(cx).painted_bounds(crate::chat_tab_transcript::SCROLL)).expect("painted").top());
+    let rows_now = |cx: &mut gpui::VisualTestContext| -> Vec<(String, f32)> {
+        cx.update(|_, cx| {
+            let document = document.read(cx);
+            let mut rows: Vec<(String, f32)> = document
+                .placed_nodes()
+                .iter()
+                .filter(|node| !node.removed && !node.hidden && node.id.starts_with("chat_row"))
+                .filter_map(|node| Some((node.id.clone(), f32::from(document.painted_bounds(&node.id)?.top()))))
+                .collect();
+            rows.sort_by(|a, b| a.1.total_cmp(&b.1));
+            rows
+        })
+    };
+    let (anchor, y) = rows_now(cx).into_iter().find(|(_, top)| *top >= list_top).expect("a row on screen");
+    let mut jumps: Vec<String> = Vec::new();
+    let check = |step: &str, cx: &mut gpui::VisualTestContext, jumps: &mut Vec<String>| {
+        let now = rows_now(cx).into_iter().find(|(id, _)| *id == anchor).map(|(_, top)| top);
+        if !now.is_some_and(|now| (now - y).abs() <= 0.5) {
+            let extent = chat_extent(&view, cx);
+            jumps.push(format!("{step}: {anchor} {y} -> {now:?} extent {extent:?} at_bottom {}", chat_at_bottom(&view, cx)));
+        }
+    };
+    let step = |name: &str, events: Vec<steer::ViewerEvent>, cx: &mut gpui::VisualTestContext, jumps: &mut Vec<String>| {
+        apply_events(&view, events, cx);
+        one_frame(cx);
+        check(&format!("{name} (frame)"), cx, jumps);
+        settle_frames(cx);
+        check(&format!("{name} (settled)"), cx, jumps);
+    };
+    let seed_message = |id: &str, kind: &str, body: &str, consumed: bool, cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let collections = Store::global(cx).collections().clone();
+            let mut row = serde_json::json!({
+                "id": id, "conversation_id": "c1", "session_id": "r1", "root_id": "r1", "team_id": "t1",
+                "author_kind": kind, "author_id": "u2", "body": body, "created_at": "2026-11-04T11:00:00.000Z",
+            });
+            if consumed {
+                row["consumed_at"] = serde_json::json!("2026-11-04T11:00:01.000Z");
+            }
+            let message: MessageRow = serde_json::from_value(row).unwrap();
+            collections.messages.update(cx, |collection, cx| {
+                collection.seed(message.key(), message);
+                cx.notify();
+            });
+        });
+    };
+    // 1. A synced message lands (a teammate's, not consumed yet).
+    seed_message("m-new", "user", "A new message while you read", false, cx);
+    one_frame(cx);
+    check("synced message (frame)", cx, &mut jumps);
+    settle_frames(cx);
+    check("synced message (settled)", cx, &mut jumps);
+    // 2. The device consumes it: the prompt row and the turn edge.
+    seed_message("m-new", "user", "A new message while you read", true, cx);
+    step("prompt + turn", vec![next(steer::ActivityEvent::user_message("A new message while you read")), next(steer::ActivityEvent::turn(steer::TurnState::Started))], cx, &mut jumps);
+    // 3. The reply streams in fragments of one message id.
+    for part in 0..6 {
+        step(&format!("fragment {part}"), vec![next(narration(format!("{} ", line), "m-live"))], cx, &mut jumps);
+    }
+    // 4. A tool call, then its settle.
+    step("tool", vec![next(tool("Bash", "t-live", "cargo test".into()))], cx, &mut jumps);
+    step("tool settle", vec![next(steer::ActivityEvent::tool_update("t-live", Some(steer::ToolUpdateStatus::Completed), None))], cx, &mut jumps);
+    step("second reply", vec![next(narration(format!("Done. {line}"), "m-live2"))], cx, &mut jumps);
+    // 5. The turn ends.
+    step("turn end", vec![next(steer::ActivityEvent::turn(steer::TurnState::Ended))], cx, &mut jumps);
+    // 6. The synced reply and the row's own update.
+    seed_message("m-reply", "agent", &format!("Done. {line}"), false, cx);
+    cx.update(|_, cx| {
+        let collections = Store::global(cx).collections().clone();
+        let root: SessionRow = serde_json::from_value(serde_json::json!({
+            "id": "r1", "team_id": "t1", "root_id": "r1", "agent_id": "ag1", "status": "idle", "shared": true,
+            "last_turn_at": "2026-11-04T11:00:05.000Z",
+            "created_at": "2026-11-04T09:00:00.000Z", "updated_at": "2026-11-04T11:00:05.000Z",
+        }))
+        .unwrap();
+        collections.sessions.update(cx, |collection, cx| {
+            collection.seed(root.key(), root);
+            cx.notify();
+        });
+    });
+    one_frame(cx);
+    check("synced reply + row (frame)", cx, &mut jumps);
+    settle_frames(cx);
+    check("synced reply + row (settled)", cx, &mut jumps);
+    // 7. A republish of the whole log (the same rows).
+    let mut replay = vec![steer::ViewerEvent::Reset];
+    replay.extend(wire.borrow().iter().cloned().map(|(seq, event)| steer::ViewerEvent::Activity(seq, event)));
+    replay.push(steer::ViewerEvent::Synced { first_seq: 1, truncated: false });
+    step("republish", replay, cx, &mut jumps);
+    assert!(jumps.is_empty(), "the reader's row moved:\n{}", jumps.join("\n"));
+}
+
+/// #EXP-2520 (desktop root cause): a chat's engine is released after a
+/// quiet spell (`IDLE_RELEASE`) and a NEW MESSAGE brings it back; the view
+/// follows the new engine (#EXP-1383), whose backlog is the same history
+/// and then the new turn. It used to start a fresh feed and jump to the
+/// newest row; a reader up in the history now stays on their row (the
+/// backlog swaps in as one change) and the new rows light the hint. A
+/// reader on the tail still lands on the newest row.
+#[gpui::test]
+fn a_new_message_waking_a_released_chat_keeps_the_reader_in_the_history(cx: &mut gpui::TestAppContext) {
+    seed_agent_chat("Hey", cx);
+    let (view, cx) = cx.add_window_view(|window, cx| SessionChatScreenView::new("r1".to_string(), window, cx));
+    let line = "The agent's narration wraps once or twice in the reading column of the chat, so rows differ in height. ";
+    let mut log: Vec<steer::ActivityEvent> = Vec::new();
+    for turn in 0..90usize {
+        log.push(steer::ActivityEvent::user_message(format!("Prompt {turn}: please look at the crop path again.")));
+        log.push(steer::ActivityEvent::tool("Bash", Some(format!("cargo test step {turn}"))));
+        log.push(steer::ActivityEvent::narration(format!("Turn {turn}. {}", line.repeat(1 + turn % 3))));
+    }
+    let mut events = vec![steer::ViewerEvent::Phase(steer::ViewerPhase::Live)];
+    let mut seq = 0u64;
+    for event in log.iter().cloned() {
+        seq += 1;
+        events.push(steer::ViewerEvent::Activity(seq, event));
+    }
+    apply_events(&view, events, cx);
+    settle_frames(cx);
+    let (_, viewport, _) = chat_extent(&view, cx);
+    for _ in 0..10 {
+        wheel_chat(&view, viewport / 4., cx);
+        one_frame(cx);
+    }
+    settle_frames(cx);
+    assert!(!chat_follows(&view, cx), "a wheel up stops following");
+    let document = chat_document(&view, cx);
+    let list_top = f32::from(cx.update(|_, cx| document.read(cx).painted_bounds(crate::chat_tab_transcript::SCROLL)).expect("painted").top());
+    let rows_now = |cx: &mut gpui::VisualTestContext| -> Vec<(String, f32)> {
+        cx.update(|_, cx| {
+            let document = document.read(cx);
+            let mut rows: Vec<(String, f32)> = document
+                .placed_nodes()
+                .iter()
+                .filter(|node| !node.removed && !node.hidden && node.id.starts_with("chat_row"))
+                .filter_map(|node| Some((node.id.clone(), f32::from(document.painted_bounds(&node.id)?.top()))))
+                .collect();
+            rows.sort_by(|a, b| a.1.total_cmp(&b.1));
+            rows
+        })
+    };
+    let (anchor, y) = rows_now(cx).into_iter().find(|(_, top)| *top >= list_top).expect("a row on screen");
+    let held = |cx: &mut gpui::VisualTestContext| rows_now(cx).into_iter().find(|(id, _)| *id == anchor).map(|(_, top)| top);
+    // A new message wakes the released chat: the new engine's backlog.
+    let mut backlog = log.clone();
+    backlog.push(steer::ActivityEvent::user_message("A new message while you read"));
+    backlog.push(steer::ActivityEvent::turn(steer::TurnState::Started));
+    backlog.push(steer::ActivityEvent::narration(format!("On it. {line}")));
+    let inner = chat_inner(&view, cx);
+    inner.update(cx, |inner, cx| inner.follow_engine_for_test(backlog, cx));
+    for frame in 0..3 {
+        one_frame(cx);
+        let now = held(cx);
+        assert!(now.is_some_and(|now| (now - y).abs() <= 0.5), "frame {frame}: the reader stays on their row: {y} -> {now:?}");
+    }
+    // The backlog went quiet (`REPLAY_QUIET` reads the wall clock): it
+    // swaps in on the staging's next tick.
+    std::thread::sleep(steer::REPLAY_QUIET + std::time::Duration::from_millis(100));
+    for _ in 0..3 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    settle_frames(cx);
+    let now = held(cx);
+    assert!(now.is_some_and(|now| (now - y).abs() <= 0.5), "after the swap the reader stays on their row: {y} -> {now:?}");
+    assert!(!chat_at_bottom(&view, cx), "not pulled to the bottom: {:?}", chat_extent(&view, cx));
+    let state = cx.update(|_, cx| inner.read(cx).feed_state_for_test());
+    assert_eq!(state, (false, log.len() + 2), "the backlog swapped in (the turn edge is a slot)");
+    assert!(cx.update(|_, cx| inner.read(cx).chat_transcript().unseen()) > 0, "the new rows light the hint");
+    // On the tail, a followed engine opens on its newest row as before.
+    inner.update(cx, |inner, cx| {
+        inner.chat_transcript_mut_for_test().scroll_to_end();
+        cx.notify();
+    });
+    settle_frames(cx);
+    assert!(painted_markdowns(&document, cx).iter().any(|(_, text, _)| text.starts_with("On it.")), "the new engine's rows swapped in");
+    let mut again = log.clone();
+    again.push(steer::ActivityEvent::narration(format!("Back again. {line}")));
+    inner.update(cx, |inner, cx| inner.follow_engine_for_test(again, cx));
+    settle_frames(cx);
+    assert!(chat_at_bottom(&view, cx), "a reader on the tail follows: {:?}", chat_extent(&view, cx));
+}
+
+/// #EXP-2520: the synthetic rows after the feed (the synced tail, the
+/// trailing cards, the own bubbles) are keyed by their own ids, never by
+/// position. A not-live chat shows its newest `SYNCED_TAIL_MAX` synced
+/// messages; one more lands and the oldest of them leaves: every later
+/// row's position shifts by one. The reader up in that tail stays on THEIR
+/// row (a positional key would name the next row, and the view jumped).
+#[gpui::test]
+fn a_synced_tail_row_leaving_never_moves_a_reader_up_in_the_tail(cx: &mut gpui::TestAppContext) {
+    use sync::ShapeRow as _;
+    seed_agent_chat("Hey", cx);
+    let (view, cx) = cx.add_window_view(|window, cx| SessionChatScreenView::new("r1".to_string(), window, cx));
+    let line = "The agent's narration wraps once or twice in the reading column of the chat, so rows differ in height. ";
+    let feed_at = domain::session_tree::iso_ms("2026-11-04T09:30:00.000Z");
+    let narration = |text: String| steer::ActivityEvent::Narration { text, before_question_id: None, message_id: None, subagent_id: None, at: feed_at };
+    // The device's feed (not live): older than every synced message.
+    let events: Vec<steer::ViewerEvent> = (0..20u64).map(|n| steer::ViewerEvent::Activity(n + 1, narration(format!("Feed {n}. {}", line.repeat(1 + n as usize % 2))))).collect();
+    apply_events(&view, events, cx);
+    let seed_synced = |n: usize, cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let collections = Store::global(cx).collections().clone();
+            let message: MessageRow = serde_json::from_value(serde_json::json!({
+                "id": format!("s{n:02}"), "conversation_id": "c1", "session_id": "r1", "root_id": "r1", "team_id": "t1",
+                "author_kind": "agent", "body": format!("Synced {n}. {}", line.repeat(1 + n % 3)),
+                "created_at": format!("2026-11-04T10:{n:02}:00.000Z"),
+            }))
+            .unwrap();
+            collections.messages.update(cx, |collection, cx| {
+                collection.seed(message.key(), message);
+                cx.notify();
+            });
+        });
+    };
+    // "Hey" and fifty more: the tail holds the newest fifty (never "Hey").
+    for n in 1..=steer::enet_steer::SYNCED_TAIL_MAX {
+        seed_synced(n, cx);
+    }
+    settle_frames(cx);
+    let document = chat_document(&view, cx);
+    let synced_rows = |cx: &mut gpui::VisualTestContext| painted_markdowns(&document, cx).into_iter().filter(|(_, text, _)| text.starts_with("Synced ")).count();
+    assert!(synced_rows(cx) > 0, "the synced tail draws");
+    assert!(chat_at_bottom(&view, cx), "it opens on the newest rows");
+    let (_, viewport, _) = chat_extent(&view, cx);
+    for _ in 0..6 {
+        wheel_chat(&view, viewport / 4., cx);
+        one_frame(cx);
+    }
+    settle_frames(cx);
+    assert!(!chat_follows(&view, cx), "a wheel up stops following");
+    let list_top = f32::from(cx.update(|_, cx| document.read(cx).painted_bounds(crate::chat_tab_transcript::SCROLL)).expect("painted").top());
+    let (y, text, _) = painted_markdowns(&document, cx)
+        .into_iter()
+        .find(|(y, text, _)| *y >= list_top && text.starts_with("Synced "))
+        .expect("a synced row at the reader's top");
+    let held = |cx: &mut gpui::VisualTestContext| painted_markdowns(&document, cx).into_iter().find(|(_, t, _)| *t == text).map(|(y, _, _)| y);
+    // One more lands: the oldest leaves the tail, every later position shifts.
+    seed_synced(steer::enet_steer::SYNCED_TAIL_MAX + 1, cx);
+    one_frame(cx);
+    let now = held(cx);
+    assert!(now.is_some_and(|now| (now - y).abs() <= 0.5), "the frame it lands: {text:?} {y} -> {now:?}");
+    settle_frames(cx);
+    let now = held(cx);
+    assert!(now.is_some_and(|now| (now - y).abs() <= 0.5), "settled: {text:?} {y} -> {now:?}");
+    assert!(!chat_at_bottom(&view, cx), "not pulled to the bottom");
+}

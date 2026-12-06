@@ -592,6 +592,8 @@ const syncInput = z.object({
   mode: z.enum([`mirror`, `import`]),
   url: z.string().max(400).nullish(),
   token: z.string().max(4096).nullish(),
+  // #EXP-2534: false = a mirror keeps the other side's own branches.
+  prune: z.boolean().optional(),
 })
 
 /** A Code tab read's place: a ref (branch, tag, sha) and a repo path ('' = root). */

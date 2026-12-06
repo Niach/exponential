@@ -91,9 +91,13 @@ impl<C: CredentialSource> GitRemote<C> {
     /// (`--prune`). A mirror push (#EXP-1616).
     /// #EXP-2176: the merge train's `exp-train/*` refs are internal: never
     /// pushed, never pruned (a negative refspec, git 2.29+).
-    pub fn push_mirror(&self, repo: &Path) -> Result<()> {
+    /// #EXP-2534: `prune` false keeps the remote's own branches (a hand-over
+    /// while the other side still takes pushes); only ours are forced.
+    pub fn push_mirror(&self, repo: &Path, prune: bool) -> Result<()> {
         self.git(repo)?
-            .args(["push", "--force", "--prune", "--porcelain", &self.url])
+            .args(["push", "--force", "--porcelain"])
+            .args(prune.then_some("--prune"))
+            .arg(&self.url)
             .args(["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"])
             .args(MIRROR_EXCLUDED.iter().map(|pattern| format!("^{pattern}")))
             .run()?;

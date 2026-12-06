@@ -7,7 +7,7 @@
     "slots": "Parallel jobs",
     "timeout": "Job timeout",
     "memory": "Memory per job",
-    "pause": "Pause for games and full-screen apps",
+    "pause": "Pause for games",
     "notice": {
       "unsupported": { "type": "info", "title": "Not on this computer yet", "message": "A job could read this app's data on macOS and Windows. Run CI on Linux or a server." },
       "phone": { "type": "info", "title": "Set up here, runs on the device", "message": "A phone never runs CI jobs: this sets up the device's runner." },
