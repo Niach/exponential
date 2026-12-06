@@ -372,20 +372,39 @@ impl SteerSessionView {
         self.local_history = None;
         self.history_truncated = false;
         log::info!("[ui] session {}: the view follows its restarted engine", self.session_id);
-        self.feed = SteerFeed::new();
-        self.feed_epoch += 1;
-        self.derived_for = None;
-        self.extras = crate::session_extras::LocalExtras::default();
-        self.picked.clear();
-        self.answer_cursor = None;
-        self.answer_cursor_for = None;
-        self.refresh_derived();
+        self.restart_feed(cx);
         self.phase = next.phase().map(viewer_phase).unwrap_or(ViewerPhase::Connecting);
         self.connected = !matches!(self.phase, ViewerPhase::Ended { .. });
         self.subscribe_local(&next, window, cx);
         self.source = FeedSource::Local { session: next };
-        self.chat.scroll_to_end();
         cx.notify();
+    }
+
+    /// The feed a followed engine starts over (#EXP-1383): its backlog (the
+    /// same history, then whatever woke it) replaces this feed. #EXP-2520
+    /// (chats.json FOLLOW): a chat's engine is released after a quiet spell
+    /// and comes back when a new message arrives, so a reader up in the
+    /// history must stay where they read: the backlog STAGES like a
+    /// republish and swaps in as ONE change (the rows keep their ids, the
+    /// window and the reader's anchor hold, the new rows count into the
+    /// hint). Only a reader on the tail (or an empty feed) starts fresh at
+    /// the newest row, as before.
+    pub(super) fn restart_feed(&mut self, cx: &mut gpui::Context<Self>) {
+        self.extras = crate::session_extras::LocalExtras::default();
+        self.picked.clear();
+        self.answer_cursor = None;
+        self.answer_cursor_for = None;
+        if !self.chat.following() && !self.feed.is_empty() {
+            self.feed.apply_reset();
+            self.staging_started = Some(Instant::now());
+            self.arm_staging_swap(cx);
+            return;
+        }
+        self.feed = SteerFeed::new();
+        self.feed_epoch += 1;
+        self.derived_for = None;
+        self.refresh_derived();
+        self.chat.scroll_to_end();
     }
 
     /// #EXP-1389: a relay view of a LIVE row this machine ran (an idle
