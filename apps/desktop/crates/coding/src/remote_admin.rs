@@ -285,7 +285,7 @@ pub fn apply_defaults_patch(settings: &mut Settings, patch: &DefaultsPatch) -> b
         genui_fallback: patch.genui_fallback.clone(),
     });
     if settings.genui_model != genui.genui_model {
-        settings.genui_model = genui.genui_model;
+        settings.genui_model = genui.genui_model.clone();
         changed = true;
     }
     // Compared by VALUE: the wire always carries the fallback (the default
