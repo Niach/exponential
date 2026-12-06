@@ -10200,9 +10200,9 @@
                               "flexDirection": "row",
                               "alignItems": "center",
                               "gap": "$spacing.sm",
-                              "minHeight": "$control.buttonMd",
+                              "minHeight": "$control.row",
                               "paddingHorizontal": "$spacing.md",
-                              "borderRadius": "$radius.full",
+                              "borderRadius": "$radius.md",
                               "@media (max-width: $breakpoint.sm)": {
                                 "minHeight": 44
                               }
@@ -10215,12 +10215,7 @@
                                 "density": "default",
                                 "surface": "flat",
                                 "depth": 0
-                              },
-                              "authored": [
-                                "borderRadius",
-                                "minHeight",
-                                "paddingHorizontal"
-                              ]
+                              }
                             },
                             "accessibility": {
                               "role": "button",
@@ -10304,9 +10299,9 @@
                               "flexDirection": "row",
                               "alignItems": "center",
                               "gap": "$spacing.sm",
-                              "minHeight": "$control.buttonMd",
+                              "minHeight": "$control.row",
                               "paddingHorizontal": "$spacing.md",
-                              "borderRadius": "$radius.full",
+                              "borderRadius": "$radius.md",
                               "@media (max-width: $breakpoint.sm)": {
                                 "minHeight": 44
                               }
@@ -10319,12 +10314,7 @@
                                 "density": "default",
                                 "surface": "flat",
                                 "depth": 0
-                              },
-                              "authored": [
-                                "borderRadius",
-                                "minHeight",
-                                "paddingHorizontal"
-                              ]
+                              }
                             },
                             "accessibility": {
                               "role": "button",

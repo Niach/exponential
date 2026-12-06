@@ -2839,6 +2839,7 @@
         {
           "slot": "sidebar",
           "component": "Section",
+          "$if": "!props.collapsed",
           "props": {
             "nav": true
           }
@@ -2846,7 +2847,7 @@
         {
           "slot": "sidebar",
           "component": "Row",
-          "$if": "!props.rail",
+          "$if": "!props.collapsed",
           "props": {},
           "style": {
             "minHeight": "$control.buttonMd",

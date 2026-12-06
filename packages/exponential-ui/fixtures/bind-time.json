@@ -136262,29 +136262,24 @@
                     "props": {},
                     "children": [
                       {
-                        "id": "more.navHeader",
+                        "id": "more.header",
                         "component": "Box",
-                        "props": {},
+                        "props": {
+                          "pressable": true
+                        },
                         "children": [
                           {
-                            "id": "more.navHeader.navTitle",
-                            "component": "Text",
+                            "id": "more.header.chevron",
+                            "component": "Icon",
                             "props": {
-                              "text": "More",
-                              "variant": "label",
-                              "tone": "neutral",
-                              "lines": 1
+                              "name": "ui-chevron-right",
+                              "size": "sm",
+                              "tone": "neutral"
                             },
                             "children": [],
-                            "style": {
-                              "fontSize": "$type.size.xs",
-                              "lineHeight": "$type.lineHeight.xs",
-                              "flexShrink": 1,
-                              "minWidth": 0
-                            },
                             "recipe": {
                               "macro": "Section",
-                              "part": "navTitle",
+                              "part": "chevron",
                               "props": {
                                 "tint": "neutral",
                                 "tree": false,
@@ -136294,7 +136289,31 @@
                             }
                           },
                           {
-                            "id": "more.navHeader.spacer",
+                            "id": "more.header.title",
+                            "component": "Text",
+                            "props": {
+                              "text": "More",
+                              "variant": "label",
+                              "lines": 1
+                            },
+                            "children": [],
+                            "style": {
+                              "flexShrink": 1,
+                              "minWidth": 0
+                            },
+                            "recipe": {
+                              "macro": "Section",
+                              "part": "title",
+                              "props": {
+                                "tint": "neutral",
+                                "tree": false,
+                                "open": false,
+                                "collapsible": true
+                              }
+                            }
+                          },
+                          {
+                            "id": "more.header.spacer",
                             "component": "Box",
                             "props": {},
                             "children": [],
@@ -136319,13 +136338,28 @@
                           "flexDirection": "row",
                           "alignItems": "center",
                           "gap": "$spacing.sm",
-                          "minHeight": "$control.row",
+                          "height": "$control.row",
                           "paddingHorizontal": "$spacing.md",
-                          "paddingTop": "$spacing.lg"
+                          "borderRadius": "$radius.md"
+                        },
+                        "visible": {
+                          "@call": "not",
+                          "args": {
+                            "value": {
+                              "@call": "cond",
+                              "args": {
+                                "if": {
+                                  "@path": "/collapsed"
+                                },
+                                "then": true,
+                                "else": false
+                              }
+                            }
+                          }
                         },
                         "recipe": {
                           "macro": "Section",
-                          "part": "navHeader",
+                          "part": "header",
                           "props": {
                             "tint": "neutral",
                             "tree": false,
@@ -136334,8 +136368,8 @@
                           }
                         },
                         "accessibility": {
-                          "role": "heading",
-                          "level": 3
+                          "role": "button",
+                          "expanded": false
                         }
                       },
                       {
@@ -136369,11 +136403,20 @@
                         }
                       },
                       {
-                        "id": "more.navBody",
+                        "id": "more.body",
                         "component": "List",
                         "props": {
-                          "divided": false,
-                          "gap": "xs"
+                          "divided": {
+                            "@call": "cond",
+                            "args": {
+                              "if": {
+                                "@path": "/collapsed"
+                              },
+                              "then": false,
+                              "else": true
+                            }
+                          },
+                          "gap": "none"
                         },
                         "children": [
                           {
@@ -136739,9 +136782,19 @@
                             }
                           }
                         ],
+                        "visible": {
+                          "@call": "cond",
+                          "args": {
+                            "if": {
+                              "@path": "/collapsed"
+                            },
+                            "then": true,
+                            "else": false
+                          }
+                        },
                         "recipe": {
                           "macro": "Section",
-                          "part": "navBody",
+                          "part": "body",
                           "props": {
                             "tint": "neutral",
                             "tree": false,
@@ -137117,83 +137170,6 @@
                         "props": {},
                         "children": [
                           {
-                            "id": "more.navHeader",
-                            "component": "Box",
-                            "props": {},
-                            "children": [
-                              {
-                                "id": "more.navHeader.navTitle",
-                                "component": "Text",
-                                "props": {
-                                  "text": "More",
-                                  "variant": "label",
-                                  "tone": "neutral",
-                                  "lines": 1
-                                },
-                                "children": [],
-                                "style": {
-                                  "fontSize": "$type.size.xs",
-                                  "lineHeight": "$type.lineHeight.xs",
-                                  "flexShrink": 1,
-                                  "minWidth": 0
-                                },
-                                "recipe": {
-                                  "macro": "Section",
-                                  "part": "navTitle",
-                                  "props": {
-                                    "tint": "neutral",
-                                    "tree": false,
-                                    "open": false,
-                                    "collapsible": true
-                                  }
-                                }
-                              },
-                              {
-                                "id": "more.navHeader.spacer",
-                                "component": "Box",
-                                "props": {},
-                                "children": [],
-                                "style": {
-                                  "flexGrow": 1,
-                                  "minWidth": 0
-                                },
-                                "recipe": {
-                                  "macro": "Section",
-                                  "part": "spacer",
-                                  "props": {
-                                    "tint": "neutral",
-                                    "tree": false,
-                                    "open": false,
-                                    "collapsible": true
-                                  }
-                                }
-                              }
-                            ],
-                            "style": {
-                              "display": "flex",
-                              "flexDirection": "row",
-                              "alignItems": "center",
-                              "gap": "$spacing.sm",
-                              "minHeight": "$control.row",
-                              "paddingHorizontal": "$spacing.md",
-                              "paddingTop": "$spacing.lg"
-                            },
-                            "accessibility": {
-                              "role": "heading",
-                              "level": 3
-                            },
-                            "recipe": {
-                              "macro": "Section",
-                              "part": "navHeader",
-                              "props": {
-                                "tint": "neutral",
-                                "tree": false,
-                                "open": false,
-                                "collapsible": true
-                              }
-                            }
-                          },
-                          {
                             "id": "more.rule",
                             "component": "Box",
                             "props": {},
@@ -137214,11 +137190,11 @@
                             }
                           },
                           {
-                            "id": "more.navBody",
+                            "id": "more.body",
                             "component": "List",
                             "props": {
                               "divided": false,
-                              "gap": "xs"
+                              "gap": "none"
                             },
                             "children": [
                               {
@@ -137380,7 +137356,7 @@
                             },
                             "recipe": {
                               "macro": "Section",
-                              "part": "navBody",
+                              "part": "body",
                               "props": {
                                 "tint": "neutral",
                                 "tree": false,
@@ -137756,29 +137732,24 @@
                         "props": {},
                         "children": [
                           {
-                            "id": "more.navHeader",
+                            "id": "more.header",
                             "component": "Box",
-                            "props": {},
+                            "props": {
+                              "pressable": true
+                            },
                             "children": [
                               {
-                                "id": "more.navHeader.navTitle",
-                                "component": "Text",
+                                "id": "more.header.chevron",
+                                "component": "Icon",
                                 "props": {
-                                  "text": "More",
-                                  "variant": "label",
-                                  "tone": "neutral",
-                                  "lines": 1
+                                  "name": "ui-chevron-right",
+                                  "size": "sm",
+                                  "tone": "neutral"
                                 },
                                 "children": [],
-                                "style": {
-                                  "fontSize": "$type.size.xs",
-                                  "lineHeight": "$type.lineHeight.xs",
-                                  "flexShrink": 1,
-                                  "minWidth": 0
-                                },
                                 "recipe": {
                                   "macro": "Section",
-                                  "part": "navTitle",
+                                  "part": "chevron",
                                   "props": {
                                     "tint": "neutral",
                                     "tree": false,
@@ -137788,7 +137759,31 @@
                                 }
                               },
                               {
-                                "id": "more.navHeader.spacer",
+                                "id": "more.header.title",
+                                "component": "Text",
+                                "props": {
+                                  "text": "More",
+                                  "variant": "label",
+                                  "lines": 1
+                                },
+                                "children": [],
+                                "style": {
+                                  "flexShrink": 1,
+                                  "minWidth": 0
+                                },
+                                "recipe": {
+                                  "macro": "Section",
+                                  "part": "title",
+                                  "props": {
+                                    "tint": "neutral",
+                                    "tree": false,
+                                    "open": false,
+                                    "collapsible": true
+                                  }
+                                }
+                              },
+                              {
+                                "id": "more.header.spacer",
                                 "component": "Box",
                                 "props": {},
                                 "children": [],
@@ -137813,159 +137808,17 @@
                               "flexDirection": "row",
                               "alignItems": "center",
                               "gap": "$spacing.sm",
-                              "minHeight": "$control.row",
+                              "height": "$control.row",
                               "paddingHorizontal": "$spacing.md",
-                              "paddingTop": "$spacing.lg"
+                              "borderRadius": "$radius.md"
                             },
                             "accessibility": {
-                              "role": "heading",
-                              "level": 3
+                              "role": "button",
+                              "expanded": false
                             },
                             "recipe": {
                               "macro": "Section",
-                              "part": "navHeader",
-                              "props": {
-                                "tint": "neutral",
-                                "tree": false,
-                                "open": false,
-                                "collapsible": true
-                              }
-                            }
-                          },
-                          {
-                            "id": "more.navBody",
-                            "component": "List",
-                            "props": {
-                              "divided": false,
-                              "gap": "xs"
-                            },
-                            "children": [
-                              {
-                                "id": "search",
-                                "component": "Box",
-                                "props": {
-                                  "pressable": true
-                                },
-                                "children": [
-                                  {
-                                    "id": "search.icon",
-                                    "component": "Icon",
-                                    "props": {
-                                      "name": "nav-search",
-                                      "size": "sm"
-                                    },
-                                    "children": [],
-                                    "recipe": {
-                                      "macro": "Row",
-                                      "part": "icon",
-                                      "props": {
-                                        "selected": false,
-                                        "density": "default",
-                                        "surface": "flat",
-                                        "depth": 0
-                                      }
-                                    }
-                                  },
-                                  {
-                                    "id": "search.body",
-                                    "component": "Box",
-                                    "props": {},
-                                    "children": [
-                                      {
-                                        "id": "search.body.title",
-                                        "component": "Text",
-                                        "props": {
-                                          "text": "Search",
-                                          "variant": "body",
-                                          "lines": 1
-                                        },
-                                        "children": [],
-                                        "recipe": {
-                                          "macro": "Row",
-                                          "part": "title",
-                                          "props": {
-                                            "selected": false,
-                                            "density": "default",
-                                            "surface": "flat",
-                                            "depth": 0
-                                          }
-                                        }
-                                      }
-                                    ],
-                                    "style": {
-                                      "display": "flex",
-                                      "flexDirection": "column",
-                                      "gap": "$spacing.xxs",
-                                      "flexGrow": 1,
-                                      "minWidth": 0,
-                                      "paddingVertical": "$spacing.xs"
-                                    },
-                                    "recipe": {
-                                      "macro": "Row",
-                                      "part": "body",
-                                      "props": {
-                                        "selected": false,
-                                        "density": "default",
-                                        "surface": "flat",
-                                        "depth": 0
-                                      }
-                                    }
-                                  },
-                                  {
-                                    "id": "search.meta",
-                                    "component": "Text",
-                                    "props": {
-                                      "text": "120",
-                                      "variant": "muted",
-                                      "lines": 1
-                                    },
-                                    "children": [],
-                                    "recipe": {
-                                      "macro": "Row",
-                                      "part": "meta",
-                                      "props": {
-                                        "selected": false,
-                                        "density": "default",
-                                        "surface": "flat",
-                                        "depth": 0
-                                      }
-                                    }
-                                  }
-                                ],
-                                "style": {
-                                  "display": "flex",
-                                  "flexDirection": "row",
-                                  "alignItems": "center",
-                                  "gap": "$spacing.sm",
-                                  "minHeight": "$control.row",
-                                  "paddingHorizontal": "$spacing.md",
-                                  "borderRadius": "$radius.md",
-                                  "@media (max-width: $breakpoint.sm)": {
-                                    "minHeight": 44
-                                  }
-                                },
-                                "accessibility": {
-                                  "role": "button",
-                                  "selected": false
-                                },
-                                "recipe": {
-                                  "macro": "Row",
-                                  "part": "root",
-                                  "props": {
-                                    "selected": false,
-                                    "density": "default",
-                                    "surface": "flat",
-                                    "depth": 0
-                                  }
-                                }
-                              }
-                            ],
-                            "accessibility": {
-                              "role": "list"
-                            },
-                            "recipe": {
-                              "macro": "Section",
-                              "part": "navBody",
+                              "part": "header",
                               "props": {
                                 "tint": "neutral",
                                 "tree": false,
@@ -138339,29 +138192,24 @@
                         "props": {},
                         "children": [
                           {
-                            "id": "more.navHeader",
+                            "id": "more.header",
                             "component": "Box",
-                            "props": {},
+                            "props": {
+                              "pressable": true
+                            },
                             "children": [
                               {
-                                "id": "more.navHeader.navTitle",
-                                "component": "Text",
+                                "id": "more.header.chevron",
+                                "component": "Icon",
                                 "props": {
-                                  "text": "More",
-                                  "variant": "label",
-                                  "tone": "neutral",
-                                  "lines": 1
+                                  "name": "ui-chevron-right",
+                                  "size": "sm",
+                                  "tone": "neutral"
                                 },
                                 "children": [],
-                                "style": {
-                                  "fontSize": "$type.size.xs",
-                                  "lineHeight": "$type.lineHeight.xs",
-                                  "flexShrink": 1,
-                                  "minWidth": 0
-                                },
                                 "recipe": {
                                   "macro": "Section",
-                                  "part": "navTitle",
+                                  "part": "chevron",
                                   "props": {
                                     "tint": "neutral",
                                     "tree": false,
@@ -138371,7 +138219,31 @@
                                 }
                               },
                               {
-                                "id": "more.navHeader.spacer",
+                                "id": "more.header.title",
+                                "component": "Text",
+                                "props": {
+                                  "text": "More",
+                                  "variant": "label",
+                                  "lines": 1
+                                },
+                                "children": [],
+                                "style": {
+                                  "flexShrink": 1,
+                                  "minWidth": 0
+                                },
+                                "recipe": {
+                                  "macro": "Section",
+                                  "part": "title",
+                                  "props": {
+                                    "tint": "neutral",
+                                    "tree": false,
+                                    "open": false,
+                                    "collapsible": true
+                                  }
+                                }
+                              },
+                              {
+                                "id": "more.header.spacer",
                                 "component": "Box",
                                 "props": {},
                                 "children": [],
@@ -138396,159 +138268,17 @@
                               "flexDirection": "row",
                               "alignItems": "center",
                               "gap": "$spacing.sm",
-                              "minHeight": "$control.row",
+                              "height": "$control.row",
                               "paddingHorizontal": "$spacing.md",
-                              "paddingTop": "$spacing.lg"
+                              "borderRadius": "$radius.md"
                             },
                             "accessibility": {
-                              "role": "heading",
-                              "level": 3
+                              "role": "button",
+                              "expanded": false
                             },
                             "recipe": {
                               "macro": "Section",
-                              "part": "navHeader",
-                              "props": {
-                                "tint": "neutral",
-                                "tree": false,
-                                "open": false,
-                                "collapsible": true
-                              }
-                            }
-                          },
-                          {
-                            "id": "more.navBody",
-                            "component": "List",
-                            "props": {
-                              "divided": false,
-                              "gap": "xs"
-                            },
-                            "children": [
-                              {
-                                "id": "search",
-                                "component": "Box",
-                                "props": {
-                                  "pressable": true
-                                },
-                                "children": [
-                                  {
-                                    "id": "search.icon",
-                                    "component": "Icon",
-                                    "props": {
-                                      "name": "nav-search",
-                                      "size": "sm"
-                                    },
-                                    "children": [],
-                                    "recipe": {
-                                      "macro": "Row",
-                                      "part": "icon",
-                                      "props": {
-                                        "selected": false,
-                                        "density": "default",
-                                        "surface": "flat",
-                                        "depth": 0
-                                      }
-                                    }
-                                  },
-                                  {
-                                    "id": "search.body",
-                                    "component": "Box",
-                                    "props": {},
-                                    "children": [
-                                      {
-                                        "id": "search.body.title",
-                                        "component": "Text",
-                                        "props": {
-                                          "text": "Search",
-                                          "variant": "body",
-                                          "lines": 1
-                                        },
-                                        "children": [],
-                                        "recipe": {
-                                          "macro": "Row",
-                                          "part": "title",
-                                          "props": {
-                                            "selected": false,
-                                            "density": "default",
-                                            "surface": "flat",
-                                            "depth": 0
-                                          }
-                                        }
-                                      }
-                                    ],
-                                    "style": {
-                                      "display": "flex",
-                                      "flexDirection": "column",
-                                      "gap": "$spacing.xxs",
-                                      "flexGrow": 1,
-                                      "minWidth": 0,
-                                      "paddingVertical": "$spacing.xs"
-                                    },
-                                    "recipe": {
-                                      "macro": "Row",
-                                      "part": "body",
-                                      "props": {
-                                        "selected": false,
-                                        "density": "default",
-                                        "surface": "flat",
-                                        "depth": 0
-                                      }
-                                    }
-                                  },
-                                  {
-                                    "id": "search.meta",
-                                    "component": "Text",
-                                    "props": {
-                                      "text": "120",
-                                      "variant": "muted",
-                                      "lines": 1
-                                    },
-                                    "children": [],
-                                    "recipe": {
-                                      "macro": "Row",
-                                      "part": "meta",
-                                      "props": {
-                                        "selected": false,
-                                        "density": "default",
-                                        "surface": "flat",
-                                        "depth": 0
-                                      }
-                                    }
-                                  }
-                                ],
-                                "style": {
-                                  "display": "flex",
-                                  "flexDirection": "row",
-                                  "alignItems": "center",
-                                  "gap": "$spacing.sm",
-                                  "minHeight": "$control.row",
-                                  "paddingHorizontal": "$spacing.md",
-                                  "borderRadius": "$radius.md",
-                                  "@media (max-width: $breakpoint.sm)": {
-                                    "minHeight": 44
-                                  }
-                                },
-                                "accessibility": {
-                                  "role": "button",
-                                  "selected": false
-                                },
-                                "recipe": {
-                                  "macro": "Row",
-                                  "part": "root",
-                                  "props": {
-                                    "selected": false,
-                                    "density": "default",
-                                    "surface": "flat",
-                                    "depth": 0
-                                  }
-                                }
-                              }
-                            ],
-                            "accessibility": {
-                              "role": "list"
-                            },
-                            "recipe": {
-                              "macro": "Section",
-                              "part": "navBody",
+                              "part": "header",
                               "props": {
                                 "tint": "neutral",
                                 "tree": false,
