@@ -54,7 +54,6 @@ import com.exponential.app.domain.PlanPage
 import androidx.compose.ui.platform.LocalDensity
 import com.exponential.app.ui.components.JumpToBottomButton
 import com.exponential.app.ui.session.isNearBottom
-import com.exponential.app.ui.session.bottomDistance
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -441,9 +440,7 @@ fun ChatConversation(
     // bottom; a drag further up stops following and shows THE jump-to-bottom
     // button. Only user drags flip follow-mode.
     var follow by rememberSaveable(rootId) { mutableStateOf(!startAtTop) }
-    // #EXP-2520 chats.json FOLLOW: every decision is `transcriptFollow`'s.
-    val follower = com.exponential.app.ui.session.rememberTranscriptFollower(rootId)
-    val followSlackPx = follower.slackPx
+    val followSlackPx = with(LocalDensity.current) { Chats.Transcript.FOLLOW_SLACK.dp.toPx() }
     val jumpScope = rememberCoroutineScope()
     // chats.json WINDOW (#EXP-1380, review of #1218: `windowCases`): the
     // newest `transcript.window` rows, the start reaching up to the oldest
@@ -504,30 +501,8 @@ fun ChatConversation(
         snapshotFlow { state.isScrollInProgress to state.isNearBottom(followSlackPx) }
             .distinctUntilChanged()
             // A deep link's own scrolls never re-arm follow.
-            .collect { (dragging, _) ->
-                if (dragging && !linkPending.value) {
-                    follow = follower.scrolled(
-                        state.bottomDistance(),
-                        down = state.lastScrolledForward,
-                    ).follow
-                }
-            }
+            .collect { (dragging, nearBottom) -> if (dragging && !linkPending.value) follow = nearBottom }
     }
-    // #EXP-2520: rows landing off the tail count into THE hint; the
-    // reader's position stays (only a follower re-pins, below).
-    // Counted past the last row seen (by id): a swap never reads as arrivals.
-    val lastRowId = painted.lastOrNull()?.id
-    val seenLast = remember(rootId) { arrayOfNulls<String>(1) }
-    LaunchedEffect(lastRowId) {
-        val prev = seenLast[0]
-        seenLast[0] = lastRowId
-        if (prev == null || prev == lastRowId) return@LaunchedEffect
-        val at = painted.indexOfLast { it.id == prev }
-        if (at >= 0 && at < painted.size - 1) {
-            follower.rows(painted.size - 1 - at, following = follow, held = linkPending.value)
-        }
-    }
-    LaunchedEffect(follow) { if (follow) follower.followed() }
     // The floating band's height lands after the first layout: a follower
     // re-pins to the true end when it does (the session view's rule).
     // EXP-1316: re-pin whenever a follower could still scroll forward (a
@@ -794,13 +769,11 @@ fun ChatConversation(
         }
         JumpToBottomButton(
             visible = !follow && !startAtTop && shown.isNotEmpty(),
-            unseen = follower.unseen,
             // #EXP-1383 (owner 2026-10-24: "exactly as in sessions"): the run
             // view's tap — animate to the newest row (the pinned window still
             // ends on it), finish on the true end and resume following; the
             // start stays pinned (chats.json WINDOW: never re-slides).
             onClick = {
-                follower.jump()
                 jumpScope.launch {
                     val last = state.layoutInfo.totalItemsCount - 1
                     if (last >= 0) {

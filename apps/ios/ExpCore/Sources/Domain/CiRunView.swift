@@ -123,14 +123,6 @@ public enum CiRunView {
     /// Which button's call is in flight.
     public enum Busy: String, Sendable { case rerun, rerunAll, cancel }
 
-    private static func iconTone(_ tone: PrChecks.Tone) -> String {
-        switch tone {
-        case .muted: "neutral"
-        case .green: "success"
-        case .red: "danger"
-        }
-    }
-
     private static func node(
         _ id: String,
         _ component: String,
@@ -153,11 +145,6 @@ public enum CiRunView {
 
     private static func stack(_ id: String, _ direction: String, _ gap: String, _ align: String, _ children: [CardJSON]) -> CardJSON {
         node(id, "Stack", props: ["direction": .string(direction), "gap": .string(gap), "align": .string(align)], children: children)
-    }
-
-    /// A job row's leading glyph, tinted by its tone.
-    private static func glyphNode(_ id: String, _ row: CiRun.JobRow) -> CardJSON {
-        node(id, "Icon", props: ["name": .string(row.glyph.rawValue), "tone": .string(iconTone(row.tone)), "size": .string("sm")])
     }
 
     private static func call(_ name: String, _ args: [String: CardJSON]) -> CardJSON {
@@ -449,8 +436,7 @@ public enum CiRunView {
         platform: String?,
         settings: RunnerSettings.Settings,
         owner: Bool,
-        refused: Bool,
-        recent: [CiRun.JobRow]
+        refused: Bool
     ) -> CardJSON {
         let copy = RunnerSettings.Copy.self
         let ids = RunnerSettings.TestIds.self
@@ -519,19 +505,6 @@ public enum CiRunView {
                     ], extra: on("change", RunnerEvents.pause)),
                 ]
             ))
-        }
-        children.append(node("runner-recent-heading", "Heading", props: ["text": .string(copy.recent), "level": .string("h4")]))
-        if recent.isEmpty {
-            children.append(node(ids.recent, "Text", props: ["text": .string(copy.noJobs), "variant": .string("muted")]))
-        } else {
-            children.append(stack(ids.recent, "vertical", "none", "stretch", recent.map { row in
-                var props: [String: CardJSON] = ["title": .string(row.title)]
-                if let subtitle = row.subtitle { props["subtitle"] = .string(subtitle) }
-                if let duration = row.duration { props["meta"] = .string(duration) }
-                return node("\(ids.recent).\(row.id)", "Row", props: props, extra: [
-                    "slots": .object(["leading": glyphNode("\(ids.recent).\(row.id).glyph", row)]),
-                ])
-            }))
         }
         return node(ids.section, "Section", props: ["title": .string(copy.section)], children: children)
     }

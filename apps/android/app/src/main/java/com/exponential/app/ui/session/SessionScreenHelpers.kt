@@ -475,10 +475,17 @@ data class ElicitationFeedCards(
  *  screen. */
 
 
-internal fun LazyListState.isNearBottom(slackPx: Float): Boolean =
+internal fun LazyListState.isNearBottom(slackPx: Float): Boolean {
+    val info = layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull() ?: return true
+    if (last.index < info.totalItemsCount - 1) return false
     // #EXP-1383: measured from the CONTENT's end — the bottom content
-    // padding is not slack (#EXP-2520: [bottomDistance], THE follow input).
-    bottomDistance() <= slackPx
+    // padding is not slack (it was the floating composer band, ~150dp,
+    // before #EXP-1782 ended the list at the band); counting
+    // it kept a reader "at the bottom" for a screen-third, re-pinned short
+    // flicks and hid the jump button.
+    return last.offset + last.size - (info.viewportEndOffset - info.afterContentPadding) <= slackPx
+}
 
 private val FEED_CLOCK_FORMAT: java.time.format.DateTimeFormatter =
     java.time.format.DateTimeFormatter.ofPattern("HH:mm")

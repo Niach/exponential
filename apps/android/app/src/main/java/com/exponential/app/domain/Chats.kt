@@ -363,45 +363,6 @@ object Chats {
         const val HINT_MAX = 99
     }
 
-    /** #EXP-2520 FOLLOW: what moves a bottom-anchored feed (`followCases`). */
-    enum class FollowEvent(val wire: String) {
-        ROWS("rows"), GROW("grow"), ABOVE("above"), SCROLL_UP("scrollUp"),
-        SCROLL_DOWN("scrollDown"), SEND("send"), JUMP("jump"), HOLD("hold");
-
-        companion object {
-            fun from(wire: String): FollowEvent = entries.first { it.wire == wire }
-        }
-    }
-
-    /** #EXP-2520 FOLLOW's decision: [follow] = scroll to the bottom (else keep
-     *  the reading position), [jump] = THE jump circle shows, [hint] = its
-     *  CountBadge shows, counting [unseen] (capped at [Transcript.HINT_MAX]). */
-    data class FollowDecision(val follow: Boolean, val jump: Boolean, val hint: Boolean, val unseen: Int)
-
-    /** chats.json FOLLOW (`followCases`, TS `transcriptFollow`): follow only
-     *  while [distance] (px from the viewport's bottom to the content's end,
-     *  measured before this event's content lays out) is within [slack];
-     *  send and jump follow from anywhere, release a hold and clear [unseen];
-     *  while [held] nothing follows; rows off the tail add [added]. */
-    fun transcriptFollow(
-        distance: Float,
-        event: FollowEvent,
-        slack: Float = Transcript.FOLLOW_SLACK.toFloat(),
-        held: Boolean = false,
-        unseen: Int = 0,
-        added: Int = 1,
-    ): FollowDecision {
-        fun decide(follow: Boolean, count: Int): FollowDecision {
-            val capped = if (follow) 0 else minOf(count, Transcript.HINT_MAX)
-            return FollowDecision(follow = follow, jump = !follow, hint = !follow && capped > 0, unseen = capped)
-        }
-        if (event == FollowEvent.SEND || event == FollowEvent.JUMP) return decide(true, 0)
-        val base = maxOf(0, unseen)
-        val add = if (event == FollowEvent.ROWS) maxOf(0, added) else 0
-        if (event == FollowEvent.HOLD || held) return decide(false, base + add)
-        return decide(distance <= slack, base + add)
-    }
-
     /** chats.json WINDOW (`windowCases`, review of #1218; TS
      *  `transcriptWindowStart`): the index of the window's first painted row.
      *  The newest [Transcript.WINDOW] rows, the start reaching up to the

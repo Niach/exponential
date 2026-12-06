@@ -564,9 +564,7 @@ internal fun ActivityFeed(
     // appears after a real scroll-up and hides again within the same slack.
     // #EXP-1383: the chats' slack (chats.json `transcript.followSlack`), so
     // the run view and a chat show THE jump button at the same scroll.
-    // #EXP-2520 chats.json FOLLOW: every decision is `transcriptFollow`'s.
-    val follower = rememberTranscriptFollower()
-    val followSlackPx = follower.slackPx
+    val followSlackPx = with(LocalDensity.current) { Chats.Transcript.FOLLOW_SLACK.dp.toPx() }
     val jumpScope = rememberCoroutineScope()
     // EXP-1521: leaving the bottom drops follow at once, but reaching it only
     // re-arms follow once the scroll SETTLES: re-arming mid-drag fired the
@@ -581,41 +579,11 @@ internal fun ActivityFeed(
                     wasScrolling = scrolling
                     return@collect
                 }
-                if ((scrolling && !nearBottom) || (!scrolling && wasScrolling)) {
-                    val decision = follower.scrolled(listState.bottomDistance(), down = listState.lastScrolledForward)
-                    onFollowChange(decision.follow)
-                }
+                if (scrolling && !nearBottom) onFollowChange(false)
+                if (!scrolling && wasScrolling) onFollowChange(nearBottom)
                 wasScrolling = scrolling
             }
     }
-    // #EXP-2520: rows landing off the tail count into THE hint (the
-    // reader's position stays: nothing below scrolls unless following);
-    // the reader's own send (a new own bubble) follows from anywhere.
-    // Counted past the last row seen (by id), so a replay swapping the
-    // whole feed never reads as arrivals.
-    val lastRowId = rows.lastOrNull()?.id
-    val lastOwnKey = ownTail.lastOrNull()?.key
-    val seen = remember { arrayOfNulls<Any>(2) }
-    val seenOwn = remember { HashSet<String>() }
-    LaunchedEffect(lastRowId, lastOwnKey) {
-        val prevRow = seen[0] as Long?
-        val first = seen[1] == null
-        seen[0] = lastRowId
-        seen[1] = true
-        val sent = !first && lastOwnKey != null && lastOwnKey !in seenOwn
-        ownTail.mapTo(seenOwn) { it.key }
-        if (sent) {
-            follower.send()
-            onFollowChange(true)
-            return@LaunchedEffect
-        }
-        if (first || prevRow == null || lastRowId == prevRow) return@LaunchedEffect
-        val at = rows.indexOfLast { it.id == prevRow }
-        if (at >= 0 && at < rows.size - 1) {
-            follower.rows(rows.size - 1 - at, following = followState.value, held = linkPending.value)
-        }
-    }
-    LaunchedEffect(follow) { if (follow) follower.followed() }
     // Keyed on feed.size (not rows.size) — a growing trailing tool run adds
     // feed items without adding rows. scrollToItem alone lands on the last
     // item's TOP, which for a long message is nowhere near the end — the
@@ -1063,9 +1031,7 @@ internal fun ActivityFeed(
         // end, then re-pins follow-mode.
         JumpToBottomButton(
             visible = !follow && feed.isNotEmpty(),
-            unseen = follower.unseen,
             onClick = {
-                follower.jump()
                 jumpScope.launch {
                     val last = listState.layoutInfo.totalItemsCount - 1
                     if (last >= 0) {

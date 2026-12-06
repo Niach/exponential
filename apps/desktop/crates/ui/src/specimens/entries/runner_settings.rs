@@ -1,7 +1,6 @@
 //! #EXP-1804: `runner-settings` — a device's CI RUNNER SECTION over
 //! runner-settings.json `specimen` (mint's enabled runner, the owner
-//! viewing, one label, two slots, 1 h) with `recentJobs[0]`'s jobs at its
-//! `now`: the REAL section ([`crate::ci_run::RunnerSection`]), writes kept
+//! viewing, one label, two slots, 1 h): the REAL section ([`crate::ci_run::RunnerSection`]), writes kept
 //! local.
 
 use gpui::{div, px, App, Div, ParentElement as _, SharedString, Styled as _, Window};

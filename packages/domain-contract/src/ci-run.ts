@@ -390,30 +390,3 @@ export function runnerOsLabel(platform: string | null | undefined): string | nul
   return null
 }
 
-export interface RunnerJobInput extends CiJobLike {
-  id: string
-  runnerDeviceId: string | null
-  check: string
-  runNumber: number
-  repo: string
-  startedAt: string | null
-  completedAt: string | null
-}
-
-/** The runner's newest jobs. */
-/** A runner section's recent row (the run page's row without its status). */
-export type RunnerRecentRow = Omit<CiJobRow, `status` | `statusTone`>
-
-export function runnerRecentJobs(deviceId: string, jobs: readonly RunnerJobInput[], now: Date | string): RunnerRecentRow[] {
-  return jobs
-    .filter((job) => job.runnerDeviceId === deviceId)
-    .sort((a, b) => (msOf(b.startedAt) ?? -Infinity) - (msOf(a.startedAt) ?? -Infinity))
-    .slice(0, RUNNER_LIMITS.recent)
-    .map((job) => ({
-      id: job.id,
-      title: job.check,
-      subtitle: RUNNER_SETTINGS_COPY.runSubtitle.replace(`{number}`, String(job.runNumber)).replace(`{repo}`, job.repo),
-      ...checkGlyph(job),
-      duration: checkDuration({ name: job.check, status: job.status, conclusion: job.conclusion, startedAt: job.startedAt, completedAt: job.completedAt }, now),
-    }))
-}

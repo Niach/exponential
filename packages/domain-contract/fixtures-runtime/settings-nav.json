@@ -288,6 +288,14 @@
         "icon": "settings-api",
         "visible": "all"
       },
+      "this-device": {
+        "label": "This device",
+        "icon": "ui-device",
+        "visible": "all",
+        "platforms": [
+          "desktop"
+        ]
+      },
       "about": {
         "label": "About",
         "icon": "settings-about",
@@ -322,6 +330,7 @@
             "assistant",
             "notifications",
             "security",
+            "this-device",
             "about"
           ]
         }
