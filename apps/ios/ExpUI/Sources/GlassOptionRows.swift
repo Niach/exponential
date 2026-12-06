@@ -87,24 +87,37 @@ public struct GlassPickerRowLabel: View {
     var enabled: Bool = true
     /// False for a READ-ONLY value row (no picker behind it, S-3's Push to talk).
     var chevron: Bool = true
+    /// #EXP-2524: a muted second line under the title (`GlassToggleRow`'s
+    /// description rung), the genUI fallback row's subtitle.
+    var subtitle: String?
 
-    public init(_ title: String, value: String, icon: String? = nil, enabled: Bool = true, chevron: Bool = true) {
+    public init(
+        _ title: String, value: String, icon: String? = nil, enabled: Bool = true, chevron: Bool = true,
+        subtitle: String? = nil
+    ) {
         self.title = title
         self.value = value
         self.icon = icon
         self.enabled = enabled
         self.chevron = chevron
+        self.subtitle = subtitle
     }
 
     public var body: some View {
         HStack(spacing: 8) {
             // picker-presentation.json (3): the label never shrinks; only the
             // value gives way, one line, cut at its end.
-            Text(title)
-                .foregroundStyle(.white.opacity(enabled ? TextOpacity.primary : TextOpacity.quaternary))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .layoutPriority(1)
+            if let subtitle, !subtitle.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    titleText
+                    Text(subtitle)
+                        .font(.expCaption)
+                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                titleText
+            }
             Spacer(minLength: 8)
             if let icon {
                 AppIcon(icon, size: 14)
@@ -116,12 +129,23 @@ public struct GlassPickerRowLabel: View {
                 .foregroundStyle(.white.opacity(enabled ? TextOpacity.secondary : TextOpacity.quaternary))
                 .lineLimit(1)
                 .truncationMode(.tail)
+                // #EXP-2524: beside a two-line title the subtitle wraps
+                // instead, the value stays whole.
+                .layoutPriority(subtitle == nil ? 0 : 2)
             if chevron {
                 AppIcon(AppIcons.uiChevronRight, size: 14)
                     .foregroundStyle(.white.opacity(enabled ? TextOpacity.tertiary : TextOpacity.quaternary))
             }
         }
         .contentShape(Rectangle())
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .foregroundStyle(.white.opacity(enabled ? TextOpacity.primary : TextOpacity.quaternary))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
     }
 }
 

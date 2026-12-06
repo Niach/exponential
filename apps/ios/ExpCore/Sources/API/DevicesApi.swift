@@ -113,6 +113,9 @@ public struct AgentLaunchDefaultsInput: Encodable, Sendable {
 /// writes no key (the server carries the stored display forward), `.auto` an
 /// explicit null (clears it to Auto), `.display(id)` the display's stable id
 /// (#FEED-161).
+/// #EXP-2524: `genuiModel` + `genuiFallback` ride like `computerUseModel`,
+/// but an OMITTED key clears (the server's clamp): the sheet sends both
+/// every save, the fallback even while the model is Off (nil = Off).
 public struct DeviceLaunchDefaultsInput: Encodable, Sendable {
     public enum DisplayPick: Equatable, Sendable {
         case keep
@@ -129,21 +132,27 @@ public struct DeviceLaunchDefaultsInput: Encodable, Sendable {
     public let computerUse: Bool?
     public let computerUseModel: String?
     public let computerUseDisplayId: DisplayPick
+    public let genuiModel: String?
+    public let genuiFallback: String?
 
     public init(
         agents: [String: AgentLaunchDefaultsInput]? = nil,
         computerUse: Bool? = nil,
         computerUseModel: String? = nil,
-        computerUseDisplayId: DisplayPick = .keep
+        computerUseDisplayId: DisplayPick = .keep,
+        genuiModel: String? = nil,
+        genuiFallback: String? = nil
     ) {
         self.agents = agents
         self.computerUse = computerUse
         self.computerUseModel = computerUseModel
         self.computerUseDisplayId = computerUseDisplayId
+        self.genuiModel = genuiModel
+        self.genuiFallback = genuiFallback
     }
 
     private enum CodingKeys: String, CodingKey {
-        case agents, computerUse, computerUseModel, computerUseDisplayId
+        case agents, computerUse, computerUseModel, computerUseDisplayId, genuiModel, genuiFallback
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -156,6 +165,8 @@ public struct DeviceLaunchDefaultsInput: Encodable, Sendable {
         case .auto: try c.encodeNil(forKey: .computerUseDisplayId)
         case .display(let id): try c.encode(id, forKey: .computerUseDisplayId)
         }
+        try c.encodeIfPresent(genuiModel, forKey: .genuiModel)
+        try c.encodeIfPresent(genuiFallback, forKey: .genuiFallback)
     }
 }
 

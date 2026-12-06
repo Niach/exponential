@@ -146,6 +146,34 @@ final class LaunchDefaultsInputEncodingTests: XCTestCase {
         XCTAssertEqual(LaunchVocabulary.seedComputerUseModel(""), "haiku")
     }
 
+    /// #EXP-2524: `genuiModel` + `genuiFallback` ride beside the switch as
+    /// TOP-LEVEL strings; an omitted key clears on the server, so the sheet
+    /// sends the fallback even while the model is Off (nil = no key).
+    func testGenuiModelAndFallbackRideTopLevel() throws {
+        let picked = try json(DeviceLaunchDefaultsInput(
+            agents: [:], computerUse: false, computerUseModel: "haiku", genuiModel: "sonnet", genuiFallback: "off"
+        ))
+        XCTAssertEqual(picked["genuiModel"] as? String, "sonnet")
+        XCTAssertEqual(picked["genuiFallback"] as? String, "off")
+        let off = try json(DeviceLaunchDefaultsInput(agents: [:], computerUse: false, genuiFallback: "haiku"))
+        XCTAssertNil(off.index(forKey: "genuiModel"))
+        XCTAssertEqual(off["genuiFallback"] as? String, "haiku")
+
+        let decode = { (raw: String) throws -> DeviceLaunchDefaults in
+            try JSONDecoder().decode(DeviceLaunchDefaults.self, from: Data(raw.utf8))
+        }
+        let row = try decode(#"{"genuiModel":"local:ui.2b","genuiFallback":"sonnet"}"#)
+        XCTAssertEqual(row.genuiModel, "local:ui.2b")
+        XCTAssertEqual(LaunchVocabulary.seedGenuiModel(row), "local:ui.2b")
+        XCTAssertEqual(LaunchVocabulary.seedGenuiFallback(row), "sonnet")
+        let odd = try decode(#"{"defaultAgent":"codex","genuiModel":7,"genuiFallback":"opus"}"#)
+        XCTAssertNil(odd.genuiModel)
+        XCTAssertEqual(odd.defaultAgent, "codex")
+        XCTAssertEqual(LaunchVocabulary.seedGenuiModel(odd), GenuiModel.off)
+        XCTAssertEqual(LaunchVocabulary.seedGenuiFallback(odd), "haiku")
+        XCTAssertEqual(LaunchVocabulary.seedGenuiModel(nil), "off")
+    }
+
     /// The synced devices row (stringified jsonb) keeps the key through the
     /// retired-agent filter that rebuilds the decoded defaults.
     func testSyncedDeviceRowKeepsComputerUse() throws {
@@ -154,13 +182,16 @@ final class LaunchDefaultsInputEncodingTests: XCTestCase {
             userId: "me",
             deviceId: "box",
             label: "Box",
-            launchDefaults: #"{"defaultAgent":"claude","computerUse":true,"computerUseModel":"fable"}"#,
+            launchDefaults: #"{"defaultAgent":"claude","computerUse":true,"computerUseModel":"fable","genuiModel":"haiku","genuiFallback":"off"}"#,
             lastSeenAt: "2026-10-05T11:59:00.000Z"
         )
         let device = SteerDevice(entity: row, currentUserId: "me")
         XCTAssertEqual(device.launchDefaults?.computerUse, true)
         // EXP-1236: the model alias survives the same rebuild.
         XCTAssertEqual(device.launchDefaults?.computerUseModel, "fable")
+        // #EXP-2524: the genUI keys survive it too.
+        XCTAssertEqual(device.launchDefaults?.genuiModel, "haiku")
+        XCTAssertEqual(device.launchDefaults?.genuiFallback, "off")
         XCTAssertEqual(device.launchDefaults?.defaultAgent, "claude")
     }
 }

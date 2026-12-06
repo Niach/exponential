@@ -71,23 +71,32 @@ public struct DeviceLaunchDefaults: Decodable, Equatable, Sendable {
     /// the device's own `doctor.displays` list (fixture `work-screen.json`).
     /// nil = Auto (the key absent, null, or not a string).
     public let computerUseDisplayId: String?
+    /// #EXP-2524 (genui-model.json): the genUI model (a hosted alias or
+    /// `local:<id>`; nil = Off) and its fallback (nil = the default), raw:
+    /// readers go through `GenuiModel.clamp`.
+    public let genuiModel: String?
+    public let genuiFallback: String?
 
     public init(
         defaultAgent: String? = nil,
         agents: [String: AgentLaunchDefaults]? = nil,
         computerUse: Bool? = nil,
         computerUseModel: String? = nil,
-        computerUseDisplayId: String? = nil
+        computerUseDisplayId: String? = nil,
+        genuiModel: String? = nil,
+        genuiFallback: String? = nil
     ) {
         self.defaultAgent = defaultAgent
         self.agents = agents
         self.computerUse = computerUse
         self.computerUseModel = computerUseModel
         self.computerUseDisplayId = computerUseDisplayId
+        self.genuiModel = genuiModel
+        self.genuiFallback = genuiFallback
     }
 
     private enum CodingKeys: String, CodingKey {
-        case defaultAgent, agents, computerUse, computerUseModel, computerUseDisplayId
+        case defaultAgent, agents, computerUse, computerUseModel, computerUseDisplayId, genuiModel, genuiFallback
     }
 
     /// Lenient like the rest of the device payload: a field of a shape this
@@ -100,6 +109,13 @@ public struct DeviceLaunchDefaults: Decodable, Equatable, Sendable {
         computerUse = (try? c.decodeIfPresent(Bool.self, forKey: .computerUse)) ?? nil
         computerUseModel = (try? c.decodeIfPresent(String.self, forKey: .computerUseModel)) ?? nil
         computerUseDisplayId = (try? c.decodeIfPresent(String.self, forKey: .computerUseDisplayId)) ?? nil
+        genuiModel = (try? c.decodeIfPresent(String.self, forKey: .genuiModel)) ?? nil
+        genuiFallback = (try? c.decodeIfPresent(String.self, forKey: .genuiFallback)) ?? nil
+    }
+
+    /// #EXP-2524: the two genUI keys, clamped (genui-model.json `clampCases`).
+    public var genuiSettings: GenuiModel.Settings {
+        GenuiModel.clamp(GenuiModel.Settings(genuiModel: genuiModel, genuiFallback: genuiFallback))
     }
 }
 
