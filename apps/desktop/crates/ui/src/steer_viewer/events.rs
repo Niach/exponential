@@ -236,6 +236,29 @@ impl SteerSessionView {
         self.apply_events(events, cx);
     }
 
+    /// Test aid (#EXP-2520): whether a replay stages, and the feed's items.
+    #[cfg(test)]
+    pub(crate) fn feed_state_for_test(&self) -> (bool, usize) {
+        (self.feed.is_staging(), self.feed.items().len())
+    }
+
+    /// Test aid (#EXP-2520): the view follows a restarted engine whose
+    /// backlog is `backlog` (what `follow_local_engine` does past the
+    /// engine itself: the feed restarts, the backlog arrives as local
+    /// activity).
+    #[cfg(test)]
+    pub(crate) fn follow_engine_for_test(&mut self, backlog: Vec<steer::ActivityEvent>, cx: &mut gpui::Context<Self>) {
+        self.restart_feed(cx);
+        for event in backlog {
+            self.feed.apply(event);
+            if self.feed.is_staging() {
+                self.arm_staging_swap(cx);
+            }
+        }
+        self.refresh_derived();
+        cx.notify();
+    }
+
     pub(super) fn apply_events(&mut self, events: impl IntoIterator<Item = ViewerEvent>, cx: &mut gpui::Context<Self>) {
         let pulse = feed_pulse(&self.feed);
         let events: Vec<ViewerEvent> = events.into_iter().collect();
@@ -473,6 +496,10 @@ impl SteerSessionView {
                 let before = self.feed.items().last().map(|item| item.id);
                 self.note_duplicate_agent(&event, cx);
                 self.feed.apply(event);
+                // #EXP-2520: a followed engine's backlog staging (`restart_feed`).
+                if self.feed.is_staging() {
+                    self.arm_staging_swap(cx);
+                }
                 if let Some(tool_call_id) = tool_call_id {
                     let after = self.feed.items().last().map(|item| item.id);
                     // Only a row that was actually APPENDED gets bound — a
