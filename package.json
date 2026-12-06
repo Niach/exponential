@@ -59,7 +59,7 @@
     "screenshots:social": "bun run --filter @exp/web screenshots:social",
     "shots": "bun run --filter @exp/shots capture",
     "shots:plan": "bun run --filter @exp/shots capture --plan",
-    "shots:readme-hero": "bun run --filter @exp/shots readme-hero",
+    "shots:readme": "bun run --filter @exp/shots readme-images",
     "shots:index": "bun run --filter @exp/shots index",
     "shots:affected": "bun run --filter @exp/shots affected",
     "shots:check": "bun packages/shots/src/check-store.ts",
