@@ -503,4 +503,30 @@ mod tests {
         assert!(matches!(emcp::Client::connect(&upstream, "test", Duration::from_secs(10)), Err(emcp::ClientError::Unauthorized)));
         revoke("genui-on");
     }
+
+    /// #EXP-2524: one REAL call through this machine's claude CLI (Haiku):
+    /// the hosted path end to end. Ignored by default (it costs a call);
+    /// run with `GENUI_LIVE_CLAUDE_CONFIG=<config dir> cargo test -p coding live_generate -- --ignored`.
+    #[test]
+    #[ignore]
+    fn live_generate_with_haiku() {
+        let Ok(config) = std::env::var("GENUI_LIVE_CLAUDE_CONFIG") else { return };
+        let scratch = std::env::temp_dir().join(format!("genui-live-{}", std::process::id()));
+        std::fs::create_dir_all(&scratch).unwrap();
+        let login = Translator {
+            program: std::env::var("GENUI_LIVE_CLAUDE").unwrap_or_else(|_| "claude".into()),
+            path_env: std::env::var("PATH").unwrap_or_default(),
+            config_dir: std::path::PathBuf::from(config),
+            token: None,
+            scratch: scratch.clone(),
+        };
+        let ask = claude_ask(login);
+        let started = std::time::Instant::now();
+        let out = generate(&on("haiku", "off"), &|m, p| ask(m, p), &serde_json::json!({"request": "A login card with email, password and a sign-in button"}));
+        eprintln!("live generate_ui took {:?}: {}", started.elapsed(), out.as_ref().map(|s| s.len().to_string()).unwrap_or_else(|e| e.clone()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        let block = out.expect("a checked block");
+        assert!(block.starts_with("<a2ui>") && block.contains("root"), "{block}");
+        eprintln!("{block}");
+    }
 }
