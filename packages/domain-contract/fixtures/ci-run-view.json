@@ -1,5 +1,5 @@
 {
- "$comment": "#EXP-1804 THE CI RUN PAGE AND RUNNER SECTION AS genUI TREES, the same on every platform (ci-run.json and runner-settings.json say what; this pins HOW, node for node). `ciRun`: inputs of the run page builder (`model` {run, jobs with runnerLabel and steps}, `selected` job id, `log` = the selected job's log as read so far (null = not read), `now`, `phone`, `busy` = the button in flight: rerun | rerunAll | cancel | null, `jobOpen` = a phone drilled into the selected job; #EXP-2172 (the approved redesign): the model also carries the run's title, createdAt, ref, provider, externalUrl, externalAccess, the repository's full name, the PR {number, base} and the author's name) → `tree` (A2UI nested nodes: id, component, props, children, slots, on). `runner`: the runner section (`client`, `caps`, `kind` = the device's desktop | server, `platform`, `settings`, `owner`, `refused` = the last labels entry was refused, `recent` true = the rows of runner-settings.json recentJobs[0]) → `tree`. `after`: a control event of the section (`event` id, `payload`) on `current` settings → the `settings` to write (null = nothing to write) and `refused`. The reference is apps/web/src/lib/ci-run-view.ts (its test replays this file); desktop, iOS and Android build the same trees. Regenerate after a deliberate change with `bun apps/web/scripts/bless-ci-run-view.ts` and review the diff. #EXP-2214: the model may carry `context` (ci-page.json `ciRunContext`): its kind Badge leads the chip strip, a merge queue run's title falls back to its batch title, and its What happened Section (`ci-run-outcome`) sits under the bar; ci-open-pr {pr} opens a PR, Open log fires ci-select-job {job}. #EXP-2439: `filter` (default empty) = the jobs filter field's text: the rows are those whose title holds it (trimmed, any case), a muted `ci-run-jobs-none` (copy.noJobMatches) when none; the list is a head Stack (`ci-run-jobs-title` + the counts as a wrapping `ci-run-jobs-caption`), the search Input `ci-run-jobs-filter` (only above ci-run.json `jobFilterAbove` jobs; hidden, it filters nothing; variant box, its text kept in renderer data `/jobFilter`; `change` fires ci-filter-jobs, payload value = the text, the host rebuilds with it), and the title-less Section; wide, the list sits in the ScrollArea `ci-run-jobs-scroll` (maxHeight 560). #EXP-2439: the selected job is no Card: `ci-run-job-card.<id>` is a Stack (gap md) of its head (`.head`: a `title` Text `.title` = the check name over a `muted` Text `.summary` = jobSummary) and the steps Trace (or the log), so the log's CodeBlock is the one box.",
+ "$comment": "#EXP-1804 THE CI RUN PAGE AND RUNNER SECTION AS genUI TREES, the same on every platform (ci-run.json and runner-settings.json say what; this pins HOW, node for node). `ciRun`: inputs of the run page builder (`model` {run, jobs with runnerLabel and steps}, `selected` job id, `log` = the selected job's log as read so far (null = not read), `now`, `phone`, `busy` = the button in flight: rerun | rerunAll | cancel | null, `jobOpen` = a phone drilled into the selected job; #EXP-2172 (the approved redesign): the model also carries the run's title, createdAt, ref, provider, externalUrl, externalAccess, the repository's full name, the PR {number, base} and the author's name) → `tree` (A2UI nested nodes: id, component, props, children, slots, on). `runner`: the runner section (`client`, `caps`, `kind` = the device's desktop | server, `platform`, `settings`, `owner`, `refused` = the last labels entry was refused) → `tree`. `after`: a control event of the section (`event` id, `payload`) on `current` settings → the `settings` to write (null = nothing to write) and `refused`. The reference is apps/web/src/lib/ci-run-view.ts (its test replays this file); desktop, iOS and Android build the same trees. Regenerate after a deliberate change with `bun apps/web/scripts/bless-ci-run-view.ts` and review the diff. #EXP-2214: the model may carry `context` (ci-page.json `ciRunContext`): its kind Badge leads the chip strip, a merge queue run's title falls back to its batch title, and its What happened Section (`ci-run-outcome`) sits under the bar; ci-open-pr {pr} opens a PR, Open log fires ci-select-job {job}. #EXP-2439: `filter` (default empty) = the jobs filter field's text: the rows are those whose title holds it (trimmed, any case), a muted `ci-run-jobs-none` (copy.noJobMatches) when none; the list is a head Stack (`ci-run-jobs-title` + the counts as a wrapping `ci-run-jobs-caption`), the search Input `ci-run-jobs-filter` (only above ci-run.json `jobFilterAbove` jobs; hidden, it filters nothing; variant box, its text kept in renderer data `/jobFilter`; `change` fires ci-filter-jobs, payload value = the text, the host rebuilds with it), and the title-less Section; wide, the list sits in the ScrollArea `ci-run-jobs-scroll` (maxHeight 560). #EXP-2439: the selected job is no Card: `ci-run-job-card.<id>` is a Stack (gap md) of its head (`.head`: a `title` Text `.title` = the check name over a `muted` Text `.summary` = jobSummary) and the steps Trace (or the log), so the log's CodeBlock is the one box.",
  "ciRun": [
   {
    "name": "specimen phone",
@@ -5535,7 +5535,6 @@
    },
    "owner": true,
    "refused": false,
-   "recent": true,
    "tree": {
     "id": "runner-settings",
     "component": "Section",
@@ -5737,125 +5736,6 @@
         }
        }
       ]
-     },
-     {
-      "id": "runner-recent-heading",
-      "component": "Heading",
-      "props": {
-       "text": "Recent jobs",
-       "level": "h4"
-      }
-     },
-     {
-      "id": "runner-recent",
-      "component": "Stack",
-      "props": {
-       "direction": "vertical",
-       "gap": "none",
-       "align": "stretch"
-      },
-      "children": [
-       {
-        "id": "runner-recent.c",
-        "component": "Row",
-        "props": {
-         "title": "test (linux)",
-         "subtitle": "Run #12 · niach/exponential",
-         "meta": "10m 0s"
-        },
-        "slots": {
-         "leading": {
-          "id": "runner-recent.c.glyph",
-          "component": "Icon",
-          "props": {
-           "name": "ci-running",
-           "tone": "neutral",
-           "size": "sm"
-          }
-         }
-        }
-       },
-       {
-        "id": "runner-recent.d",
-        "component": "Row",
-        "props": {
-         "title": "lint",
-         "subtitle": "Run #12 · niach/exponential",
-         "meta": "45s"
-        },
-        "slots": {
-         "leading": {
-          "id": "runner-recent.d.glyph",
-          "component": "Icon",
-          "props": {
-           "name": "ci-failed",
-           "tone": "danger",
-           "size": "sm"
-          }
-         }
-        }
-       },
-       {
-        "id": "runner-recent.a",
-        "component": "Row",
-        "props": {
-         "title": "build",
-         "subtitle": "Run #10 · niach/exponential",
-         "meta": "2m 0s"
-        },
-        "slots": {
-         "leading": {
-          "id": "runner-recent.a.glyph",
-          "component": "Icon",
-          "props": {
-           "name": "ci-passed",
-           "tone": "success",
-           "size": "sm"
-          }
-         }
-        }
-       },
-       {
-        "id": "runner-recent.e",
-        "component": "Row",
-        "props": {
-         "title": "e2e",
-         "subtitle": "Run #9 · niach/spezl",
-         "meta": "30m 0s"
-        },
-        "slots": {
-         "leading": {
-          "id": "runner-recent.e.glyph",
-          "component": "Icon",
-          "props": {
-           "name": "ci-passed",
-           "tone": "success",
-           "size": "sm"
-          }
-         }
-        }
-       },
-       {
-        "id": "runner-recent.f",
-        "component": "Row",
-        "props": {
-         "title": "docs",
-         "subtitle": "Run #8 · niach/spezl",
-         "meta": "20s"
-        },
-        "slots": {
-         "leading": {
-          "id": "runner-recent.f.glyph",
-          "component": "Icon",
-          "props": {
-           "name": "ci-passed",
-           "tone": "success",
-           "size": "sm"
-          }
-         }
-        }
-       }
-      ]
      }
     ]
    }
@@ -5880,7 +5760,6 @@
    },
    "owner": false,
    "refused": true,
-   "recent": true,
    "tree": {
     "id": "runner-settings",
     "component": "Section",
@@ -6082,125 +5961,6 @@
         }
        }
       ]
-     },
-     {
-      "id": "runner-recent-heading",
-      "component": "Heading",
-      "props": {
-       "text": "Recent jobs",
-       "level": "h4"
-      }
-     },
-     {
-      "id": "runner-recent",
-      "component": "Stack",
-      "props": {
-       "direction": "vertical",
-       "gap": "none",
-       "align": "stretch"
-      },
-      "children": [
-       {
-        "id": "runner-recent.c",
-        "component": "Row",
-        "props": {
-         "title": "test (linux)",
-         "subtitle": "Run #12 · niach/exponential",
-         "meta": "10m 0s"
-        },
-        "slots": {
-         "leading": {
-          "id": "runner-recent.c.glyph",
-          "component": "Icon",
-          "props": {
-           "name": "ci-running",
-           "tone": "neutral",
-           "size": "sm"
-          }
-         }
-        }
-       },
-       {
-        "id": "runner-recent.d",
-        "component": "Row",
-        "props": {
-         "title": "lint",
-         "subtitle": "Run #12 · niach/exponential",
-         "meta": "45s"
-        },
-        "slots": {
-         "leading": {
-          "id": "runner-recent.d.glyph",
-          "component": "Icon",
-          "props": {
-           "name": "ci-failed",
-           "tone": "danger",
-           "size": "sm"
-          }
-         }
-        }
-       },
-       {
-        "id": "runner-recent.a",
-        "component": "Row",
-        "props": {
-         "title": "build",
-         "subtitle": "Run #10 · niach/exponential",
-         "meta": "2m 0s"
-        },
-        "slots": {
-         "leading": {
-          "id": "runner-recent.a.glyph",
-          "component": "Icon",
-          "props": {
-           "name": "ci-passed",
-           "tone": "success",
-           "size": "sm"
-          }
-         }
-        }
-       },
-       {
-        "id": "runner-recent.e",
-        "component": "Row",
-        "props": {
-         "title": "e2e",
-         "subtitle": "Run #9 · niach/spezl",
-         "meta": "30m 0s"
-        },
-        "slots": {
-         "leading": {
-          "id": "runner-recent.e.glyph",
-          "component": "Icon",
-          "props": {
-           "name": "ci-passed",
-           "tone": "success",
-           "size": "sm"
-          }
-         }
-        }
-       },
-       {
-        "id": "runner-recent.f",
-        "component": "Row",
-        "props": {
-         "title": "docs",
-         "subtitle": "Run #8 · niach/spezl",
-         "meta": "20s"
-        },
-        "slots": {
-         "leading": {
-          "id": "runner-recent.f.glyph",
-          "component": "Icon",
-          "props": {
-           "name": "ci-passed",
-           "tone": "success",
-           "size": "sm"
-          }
-         }
-        }
-       }
-      ]
      }
     ]
    }
@@ -6223,7 +5983,6 @@
    },
    "owner": true,
    "refused": false,
-   "recent": false,
    "tree": {
     "id": "runner-settings",
     "component": "Section",
@@ -6266,22 +6025,6 @@
         }
        }
       ]
-     },
-     {
-      "id": "runner-recent-heading",
-      "component": "Heading",
-      "props": {
-       "text": "Recent jobs",
-       "level": "h4"
-      }
-     },
-     {
-      "id": "runner-recent",
-      "component": "Text",
-      "props": {
-       "text": "No jobs yet.",
-       "variant": "muted"
-      }
      }
     ]
    }
@@ -6304,7 +6047,6 @@
    },
    "owner": true,
    "refused": false,
-   "recent": false,
    "tree": {
     "id": "runner-settings",
     "component": "Section",
@@ -6347,22 +6089,6 @@
         }
        }
       ]
-     },
-     {
-      "id": "runner-recent-heading",
-      "component": "Heading",
-      "props": {
-       "text": "Recent jobs",
-       "level": "h4"
-      }
-     },
-     {
-      "id": "runner-recent",
-      "component": "Text",
-      "props": {
-       "text": "No jobs yet.",
-       "variant": "muted"
-      }
      }
     ]
    }
