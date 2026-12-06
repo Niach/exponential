@@ -640,8 +640,12 @@ mod tests {
         pub struct Dir(pub PathBuf);
         impl Dir {
             pub fn new(tag: &str) -> Self {
+                // Parallel tests can read the same clock tick: a per-process
+                // counter keeps two dirs apart (`git init` refuses a reused one).
+                static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-                let path = std::env::temp_dir().join(format!("ecode-runner-{tag}-{}-{n}", std::process::id()));
+                let path = std::env::temp_dir().join(format!("ecode-runner-{tag}-{}-{seq}-{n}", std::process::id()));
                 std::fs::create_dir_all(&path).unwrap();
                 Self(path)
             }
