@@ -5550,7 +5550,8 @@
        "flexDirection": "row",
        "alignItems": "flex-start",
        "gap": "$spacing.sm",
-       "paddingHorizontal": "$spacing.md"
+       "paddingHorizontal": "$spacing.md",
+       "paddingVertical": "$spacing.md"
       },
       "children": [
        {
@@ -6114,7 +6115,8 @@
        "flexDirection": "row",
        "alignItems": "flex-start",
        "gap": "$spacing.sm",
-       "paddingHorizontal": "$spacing.md"
+       "paddingHorizontal": "$spacing.md",
+       "paddingVertical": "$spacing.md"
       },
       "children": [
        {
@@ -6220,7 +6222,8 @@
        "flexDirection": "row",
        "alignItems": "flex-start",
        "gap": "$spacing.sm",
-       "paddingHorizontal": "$spacing.md"
+       "paddingHorizontal": "$spacing.md",
+       "paddingVertical": "$spacing.md"
       },
       "children": [
        {
