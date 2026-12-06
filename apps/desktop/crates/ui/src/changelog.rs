@@ -50,15 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-05-faster-desktop",
-    date: "2026-12-05",
-    title: "A faster, lighter desktop, a calmer CI page, and Waiting on",
-    summary: "Desktop and CLI 0.14.196, Android 0.14.168 and iOS 0.14.152 (after App Store review): the desktop scrolls and updates without lag and uses less memory, the CI run page gets a job filter, and a new Waiting on view on the web lists what needs you.",
-    body: r##"- **Faster desktop**: the sidebar scrolls smoothly, the CI page and long chat lists stay quick, and a session update redraws only what changed.
-- **Less memory**: the desktop app returns freed memory regularly and keeps CI jobs lighter.
-- **CI run page**: filter the job list, see full counts, and open the … menu on desktop; job details no longer sit in nested cards.
-- **Waiting on**: a new view on the web of the questions, plans and checks that wait for you; agents withdraw cards they no longer need.
-- **Updates**: a waiting desktop update stops CI only when the restart is actually due."##,
+    id: "2026-12-06-genui-model",
+    date: "2026-12-06",
+    title: "A genUI model per device",
+    summary: "Pick the model that writes cards and views for sessions on a device: Off, Claude Haiku or Claude Sonnet, with a fallback when it is unavailable.",
+    body: r##"- **genUI model**: device settings on every app gain a genUI block next to Computer use. Off keeps today's behaviour; Claude Haiku or Sonnet run on the device's own Claude login.
+- **generate_ui**: while a model is set, sessions on that device get a `generate_ui` tool. Every view it returns passed the Express compiler and the catalog checks; after two failed tries it uses the fallback, and if nothing works the session is told why.
+- **Fallback**: choose Haiku, Sonnet or Off for when the model is unavailable."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

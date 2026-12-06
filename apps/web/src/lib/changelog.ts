@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-06-genui-model`,
+    date: `2026-12-06`,
+    title: `A genUI model per device`,
+    summary: `Pick the model that writes cards and views for sessions on a device: Off, Claude Haiku or Claude Sonnet, with a fallback when it is unavailable.`,
+    body: `- **genUI model**: device settings on every app gain a genUI block next to Computer use. Off keeps today's behaviour; Claude Haiku or Sonnet run on the device's own Claude login.
+- **generate_ui**: while a model is set, sessions on that device get a \`generate_ui\` tool. Every view it returns passed the Express compiler and the catalog checks; after two failed tries it uses the fallback, and if nothing works the session is told why.
+- **Fallback**: choose Haiku, Sonnet or Off for when the model is unavailable.`,
+  },
+  {
     id: `2026-12-05-faster-desktop`,
     date: `2026-12-05`,
     title: `A faster, lighter desktop, a calmer CI page, and Waiting on`,
