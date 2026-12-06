@@ -399,7 +399,9 @@ describe.skipIf(!ready.ok)(`team agents as group chats (#EXP-1990)`, () => {
       expect(sessionVisibleTo(await after(theirs), mate)).toBe(true)
       const wraps = await tx.select().from(sessionKeys).where(eq(sessionKeys.rootId, mine))
       expect(wraps.map((wrap) => wrap.installId).sort()).toEqual([ownerPhone.id, ownerBox.id].sort())
-      const [line] = await tx.select().from(messages).where(eq(messages.sessionId, mine))
+      // The member's own line, not the move's `Ended` note beside it: an
+      // unordered select returned either.
+      const [line] = await tx.select().from(messages).where(and(eq(messages.sessionId, mine), eq(messages.authorKind, `user`)))
       expect(line).toMatchObject({ shared: false, body: sealed })
       const secret = unwrapTreeKey(ownerPhone.secret, wraps.find((wrap) => wrap.installId === ownerPhone.id)!.wrapped)
       expect(openBody(line!.body, new Map([[1, secret]]))).toMatchObject({ status: `opened`, text: `between the two of us` })
