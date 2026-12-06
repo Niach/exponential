@@ -380,6 +380,7 @@ dependencies = [
  "sync",
  "terminal",
  "theme",
+ "tracing",
  "ui",
  "updater",
  "x11rb",
@@ -3641,6 +3642,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "tracing",
  "windows 0.61.3",
  "windows-core 0.61.2",
 ]
@@ -9501,6 +9503,7 @@ dependencies = [
  "stall-watch",
  "tracing",
  "tracing-subscriber",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

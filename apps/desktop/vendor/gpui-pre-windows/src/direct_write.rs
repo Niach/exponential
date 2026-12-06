@@ -80,7 +80,23 @@ struct DirectWriteState {
     font_to_font_id: HashMap<Font, FontId>,
     font_info_cache: HashMap<usize, FontId>,
     layout_line_scratch: Vec<u16>,
+    /// Exponential patch (#PERF-34): each glyph fallback chain, built once
+    /// per process. Upstream rebuilt the chain for every new `Font` (each
+    /// weight, style and feature set): a font set query, a face and its
+    /// unicode ranges per family named, CJK collections included, on the
+    /// thread that asked, under this state's lock.
+    font_fallbacks: HashMap<FontFallbacks, Option<IDWriteFontFallback>>,
+    /// How many chains were built ([`Self::font_fallbacks`]); tests read it.
+    fallback_builds: usize,
+    /// Exponential patch (#PERF-34): when the system collection was last
+    /// re-read (`GetSystemFontCollection(checkForUpdates)`). Upstream
+    /// re-read it on EVERY family that did not resolve.
+    collection_checked_at: std::time::Instant,
 }
+
+/// Exponential patch (#PERF-34): a family that does not resolve re-reads
+/// the system collection (a font installed since) at most this often.
+const COLLECTION_RECHECK: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl GPUState {
     fn new(directx_devices: &DirectXDevices) -> Result<Self> {
@@ -218,6 +234,10 @@ impl DirectWriteTextSystem {
                 font_to_font_id: HashMap::default(),
                 font_info_cache: HashMap::default(),
                 layout_line_scratch: Vec::new(),
+                font_fallbacks: HashMap::default(),
+                fallback_builds: 0,
+                // Just read with `checkForUpdates` above.
+                collection_checked_at: std::time::Instant::now(),
             }),
         })
     }
@@ -318,6 +338,11 @@ impl DirectWriteState {
         font: &Font,
     ) -> Option<FontId> {
         let select_font = |this: &mut DirectWriteState, font: &Font| -> Option<FontId> {
+            // Exponential patch (#PERF-34): the chain comes from the cache.
+            let fallbacks = font
+                .fallbacks
+                .as_ref()
+                .and_then(|fallbacks| this.fallbacks_for(fallbacks, components));
             let info = [&this.custom_font_collection, &this.system_font_collection]
                 .into_iter()
                 .find_map(|font_collection| unsafe {
@@ -325,7 +350,7 @@ impl DirectWriteState {
                         font,
                         font_collection,
                         &components.factory,
-                        &this.system_font_collection,
+                        fallbacks.clone(),
                         &components.system_ui_font_name,
                     )
                 })?;
@@ -338,7 +363,11 @@ impl DirectWriteState {
         };
 
         let mut font_id = select_font(self, font);
-        if font_id.is_none() {
+        // Exponential patch (#PERF-34): at most once per
+        // `COLLECTION_RECHECK`, not on every miss (a theme's macOS family on
+        // Windows re-read the whole system collection on the UI thread).
+        if font_id.is_none() && self.collection_checked_at.elapsed() >= COLLECTION_RECHECK {
+            self.collection_checked_at = std::time::Instant::now();
             // try updating system fonts and reselect
             let mut collection = None;
             let font_collection_updated = unsafe {
@@ -394,6 +423,28 @@ impl DirectWriteState {
         self.custom_font_collection = collection;
 
         Ok(())
+    }
+
+    /// Exponential patch (#PERF-34): `fallbacks`' chain, built on first use
+    /// only ([`Self::font_fallbacks`]).
+    fn fallbacks_for(
+        &mut self,
+        fallbacks: &FontFallbacks,
+        components: &DirectWriteComponents,
+    ) -> Option<IDWriteFontFallback> {
+        if let Some(chain) = self.font_fallbacks.get(fallbacks) {
+            return chain.clone();
+        }
+        self.fallback_builds += 1;
+        let chain = Self::generate_font_fallbacks(
+            fallbacks,
+            &components.factory,
+            &self.system_font_collection,
+        )
+        .log_err()
+        .flatten();
+        self.font_fallbacks.insert(fallbacks.clone(), chain.clone());
+        chain
     }
 
     fn generate_font_fallbacks(
@@ -467,13 +518,15 @@ impl DirectWriteState {
         &Font {
             ref family,
             ref features,
-            ref fallbacks,
             weight,
             style,
+            ..
         }: &Font,
         collection: &IDWriteFontCollection1,
         factory: &IDWriteFactory5,
-        system_font_collection: &IDWriteFontCollection1,
+        // Exponential patch (#PERF-34): the font's chain, built by the caller
+        // once ([`DirectWriteState::fallbacks_for`]).
+        fallbacks: Option<IDWriteFontFallback>,
         system_ui_font_name: &SharedString,
     ) -> Option<FontInfo> {
         const SYSTEM_UI_FONT_NAME: &str = ".SystemUIFont";
@@ -501,16 +554,11 @@ impl DirectWriteState {
                 let font_face = unsafe { font_face_ref.CreateFontFace().log_err()? };
                 let direct_write_features =
                     unsafe { Self::generate_font_features(factory, features).log_err()? };
-                let fallbacks = fallbacks.as_ref().and_then(|fallbacks| {
-                    Self::generate_font_fallbacks(fallbacks, factory, system_font_collection)
-                        .log_err()
-                        .flatten()
-                });
                 let font_info = FontInfo {
                     font_family_h: font_family_h.clone(),
                     font_face,
                     features: direct_write_features,
-                    fallbacks,
+                    fallbacks: fallbacks.clone(),
                     font_collection: collection.clone(),
                 };
                 Some(font_info)
@@ -2484,5 +2532,69 @@ mod exponential_variable_font_tests {
         }
         let diff = (inks[3] as f64 - static_semi as f64).abs() / static_semi as f64;
         assert!(diff < 0.03, "600 paints like the static SemiBold: {} vs {static_semi}", inks[3]);
+    }
+}
+
+/// Exponential patch (#PERF-34): a glyph fallback chain is built once per
+/// process, not per `Font`, and a family that does not resolve re-reads the
+/// system collection at most once a minute.
+#[cfg(test)]
+mod exponential_patch_tests_font_fallbacks {
+    // Not `super::*`: that glob brings `gpui::test`, which shadows `#[test]`.
+    use super::DirectWriteTextSystem;
+    use gpui::{Font, FontFallbacks, FontStyle, FontWeight, PlatformTextSystem, SharedString};
+    use windows::core::Interface;
+
+    fn font(family: &str, weight: f32, style: FontStyle, fallbacks: Option<&FontFallbacks>) -> Font {
+        Font {
+            family: SharedString::from(family.to_string()),
+            features: Default::default(),
+            fallbacks: fallbacks.cloned(),
+            weight: FontWeight(weight),
+            style,
+        }
+    }
+
+    #[test]
+    fn a_fallback_chain_is_built_once_for_every_face() {
+        let ts = DirectWriteTextSystem::new(None).expect("DirectWrite starts without a GPU");
+        let chain = FontFallbacks::from_fonts(vec![
+            "Segoe UI Symbol".to_string(),
+            "Microsoft YaHei".to_string(),
+            "Segoe UI Emoji".to_string(),
+        ]);
+        let started = std::time::Instant::now();
+        for _frame in 0..60 {
+            for weight in [400., 500., 600., 700.] {
+                for style in [FontStyle::Normal, FontStyle::Italic] {
+                    ts.font_id(&font("Segoe UI", weight, style, Some(&chain)))
+                        .expect("Segoe UI resolves");
+                }
+            }
+        }
+        eprintln!("60 frames of 8 faces: {:?}", started.elapsed());
+        let state = ts.state.read();
+        assert_eq!(state.fallback_builds, 1, "one chain, built once");
+        let chains: Vec<_> = state
+            .fonts
+            .iter()
+            .filter_map(|info| info.fallbacks.as_ref().map(|chain| chain.as_raw()))
+            .collect();
+        assert!(!chains.is_empty(), "the faces carry the chain");
+        assert!(chains.iter().all(|chain| *chain == chains[0]), "every face shares it");
+    }
+
+    #[test]
+    fn a_missing_family_rereads_the_collection_at_most_once_a_minute() {
+        let ts = DirectWriteTextSystem::new(None).expect("DirectWrite starts without a GPU");
+        let checked = ts.state.read().collection_checked_at;
+        let started = std::time::Instant::now();
+        for family in ["SF Mono", "Menlo", "Monaco"] {
+            for weight in [400., 700.] {
+                assert!(ts.font_id(&font(family, weight, FontStyle::Normal, None)).is_err(), "{family} is no Windows family");
+            }
+        }
+        eprintln!("6 missing faces: {:?}", started.elapsed());
+        assert_eq!(ts.state.read().collection_checked_at, checked, "no re-read within the minute");
     }
 }

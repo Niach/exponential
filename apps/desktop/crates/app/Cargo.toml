@@ -44,6 +44,8 @@ ede-component = []
 
 [dependencies]
 ui = { path = "../ui" }
+# #PERF-34: launch's main-thread steps as named spans (the hang watchdog's).
+tracing = "0.1"
 theme = { path = "../theme" }
 domain = { path = "../domain" }
 sync = { path = "../sync" }

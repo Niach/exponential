@@ -17,6 +17,9 @@ readme = "README.md"
 serde = { workspace = true }
 serde_json = { workspace = true }
 log = "0.4"
+# #PERF-34: a request (and a worker start) on the caller's thread is a named
+# span: the host calls from its UI thread, and the hang watchdog names it.
+tracing = "0.1"
 # The voice, call and meeting state machines (moved from `domain`, fixture-locked
 # by packages/etalk/fixtures): the spoken-text rules and the instants of rows.
 regex = "1"

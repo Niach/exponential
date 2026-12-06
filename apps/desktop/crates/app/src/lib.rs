@@ -240,17 +240,18 @@ pub fn run(mode: Mode) {
 
         // Fonts before theme: the theme sets font_family = "Inter", which the
         // embedded TTFs make resolvable with no runtime font path (§3.2).
-        assets::load_embedded_fonts(cx);
+        // #PERF-34: launch's main-thread steps are named for the hang watchdog.
+        tracing::trace_span!("startup.fonts").in_scope(|| assets::load_embedded_fonts(cx));
 
         // ORDER IS LOAD-BEARING (§3.6/§4.3): theme::init forces dark FIRST
         // (Theme::change reassigns colors AND tokens from the stock config),
         // THEN overwrites the palette from the generated tokens and rebuilds
         // tokens. Dark-only, like web — never sync_system_appearance.
-        theme::init(cx);
+        tracing::trace_span!("startup.theme").in_scope(|| theme::init(cx));
 
         // Panel-name → constructor registry for DockAreaState rehydration
         // (§3.3), before any window can load a persisted layout.
-        ui::init(cx);
+        tracing::trace_span!("startup.ui").in_scope(|| ui::init(cx));
 
         // EXP-287: `ui` opens windows of its own (native dialogs, undocked
         // terminals) long after launch, and on X11 each of those now carries

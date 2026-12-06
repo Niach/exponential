@@ -1036,6 +1036,7 @@ impl SpeechClient {
         if let Some(record) = self.record.as_ref() {
             return record(request);
         }
+        let _span = tracing::trace_span!("speech.send").entered();
         // Never spawn a worker for these: there is nothing to end.
         let Ok(mut guard) = self.worker.lock() else { return };
         if let Some(worker) = guard.as_mut() {
@@ -1054,6 +1055,7 @@ impl SpeechClient {
     /// [`Self::shutdown`], answering the ended worker's reader thread
     /// (#EXP-1885: a test joins it to know no `Exited` can follow).
     fn shut_down(&self) -> Option<std::thread::JoinHandle<()>> {
+        let _span = tracing::trace_span!("speech.stop").entered();
         let mut guard = self.worker.lock().ok()?;
         let mut worker = guard.take()?;
         // Set before the kill: the reader only sees EOF after it.
@@ -1106,6 +1108,9 @@ impl SpeechClient {
         if let Some(record) = self.record.as_ref() {
             return record(request);
         }
+        // #PERF-34: the lock (a start or a removal may hold it), a start and
+        // the pipe write, named for the hang watchdog.
+        let _span = tracing::trace_span!("speech.send").entered();
         let Ok(mut guard) = self.worker.lock() else { return };
         // One retry: a worker that died since the last request is replaced.
         for _ in 0..2 {
@@ -1139,6 +1144,7 @@ impl SpeechClient {
     }
 
     fn spawn(&self) -> std::io::Result<Worker> {
+        let _span = tracing::trace_span!("speech.start").entered();
         let mut command = Command::new(&self.exe);
         // #1238 review: CrispASR's debug switches (`CRISPASR_PARAKEET_DEBUG`
         // prints decoded token ids) never reach the worker, whose stderr

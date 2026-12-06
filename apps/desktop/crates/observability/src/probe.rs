@@ -7,14 +7,18 @@
 //! edges and its scheduler state at every sample:
 //! - Linux: `/proc/self/task/<tid>/stat` (state, major faults, CPU time) and
 //!   the machine's load, memory, swap and pressure (`/proc/pressure/*`);
-//! - macOS: `thread_info` (state, CPU time); no fault or pressure counters.
+//! - macOS: `thread_info` (state, CPU time); no fault or pressure counters;
+//! - Windows (#PERF-34): `GetThreadTimes` (CPU time) and the free memory; no
+//!   scheduler state, so a hang reads `busy` (the thread ran) or `waiting`
+//!   (blocked or starved: it did not).
 //!
 //! Elsewhere every read is `None` and the report carries none of it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-/// The main thread's OS id (Linux tid / mach port), 0 = not marked.
+/// The main thread's OS id (Linux tid / mach port / Windows thread handle),
+/// 0 = not marked.
 static MAIN: AtomicU64 = AtomicU64::new(0);
 
 /// Called on the main thread ([`crate::lag::mark_main_thread`]).
@@ -32,6 +36,7 @@ pub enum ThreadState {
     /// Uninterruptible: the kernel is doing I/O for it (a disk read, a page
     /// fault served from disk or swap).
     Disk,
+    /// Not known (#PERF-34: Windows reads no scheduler state).
     Other,
 }
 
@@ -77,6 +82,10 @@ pub fn sample_system() -> SystemSample {
     let mut sample = SystemSample { cpus: std::thread::available_parallelism().map_or(1, |n| n.get()), ..Default::default() };
     if let Ok(load) = std::fs::read_to_string("/proc/loadavg") {
         sample.load1 = load.split_whitespace().next().and_then(|v| v.parse().ok());
+    }
+    #[cfg(windows)]
+    {
+        sample.mem_available_mb = windows_available_mb();
     }
     if let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") {
         let kb = |key: &str| meminfo.lines().find_map(|line| line.strip_prefix(key)?.split_whitespace().next()?.parse::<u64>().ok());
@@ -129,8 +138,12 @@ impl HangProbe {
         if share(ThreadState::Waiting) >= 0.5 {
             return "blocked";
         }
+        // #PERF-34: no scheduler state (Windows): a thread that did not run
+        // waited, on a lock, I/O or a CPU, which the counters cannot tell.
+        let stateless = self.states.iter().all(|(state, _)| *state == ThreadState::Other);
         match cpu_share {
             Some(cpu) if cpu >= 0.6 => "busy",
+            Some(_) if stateless => "waiting",
             Some(_) => "starved",
             None => "unknown",
         }
@@ -142,7 +155,7 @@ impl HangProbe {
         if let Some(cpu) = self.cpu {
             parts.push(format!("cpu {:.0} of {:.0} ms", cpu.as_secs_f64() * 1e3, self.wall.as_secs_f64() * 1e3));
         }
-        if !self.states.is_empty() {
+        if self.states.iter().any(|(state, _)| *state != ThreadState::Other) {
             parts.push(self.states.iter().map(|(state, n)| format!("{} {n}", state.letter())).collect::<Vec<_>>().join(" "));
         }
         if let Some(faults) = self.major_faults {
@@ -271,12 +284,51 @@ fn read_thread(port: u64) -> Option<(ThreadState, ThreadCounters)> {
     Some((state, ThreadCounters { cpu: time(info.user_time) + time(info.system_time), major_faults: None }))
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+/// #PERF-34: a real handle to the calling thread (`GetCurrentThread` is a
+/// pseudo-handle that means whoever asks), kept for the process's life.
+#[cfg(windows)]
+fn current_thread_id() -> u64 {
+    use windows_sys::Win32::System::Threading::{GetCurrentThreadId, OpenThread, THREAD_QUERY_LIMITED_INFORMATION};
+    // SAFETY: plain Win32 calls on the calling thread's own id.
+    unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, GetCurrentThreadId()) as usize as u64 }
+}
+
+#[cfg(windows)]
+fn read_thread(handle: u64) -> Option<(ThreadState, ThreadCounters)> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetThreadTimes;
+    let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+    // SAFETY: `handle` came from `OpenThread` and is never closed; the out
+    // pointers are live locals.
+    let ok = unsafe { GetThreadTimes(handle as usize as _, &mut created, &mut exited, &mut kernel, &mut user) };
+    if ok == 0 {
+        return None;
+    }
+    let cpu = filetime_100ns(kernel) + filetime_100ns(user);
+    Some((ThreadState::Other, ThreadCounters { cpu: Duration::from_nanos(cpu.saturating_mul(100)), major_faults: None }))
+}
+
+#[cfg(windows)]
+fn filetime_100ns(time: windows_sys::Win32::Foundation::FILETIME) -> u64 {
+    (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
+}
+
+#[cfg(windows)]
+fn windows_available_mb() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: a zeroed MEMORYSTATUSEX with its length set, as the call asks.
+    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then(|| status.ullAvailPhys / (1024 * 1024))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn current_thread_id() -> u64 {
     0
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn read_thread(_: u64) -> Option<(ThreadState, ThreadCounters)> {
     None
 }
@@ -311,13 +363,18 @@ mod tests {
         assert_eq!(probe(150, Some(3), vec![(ThreadState::Disk, 60), (ThreadState::Running, 30)]).cause(), "disk");
         assert_eq!(probe(150, Some(4000), vec![(ThreadState::Running, 90)]).cause(), "paging");
         assert_eq!(probe(20, Some(0), vec![(ThreadState::Waiting, 90)]).cause(), "blocked");
+        // #PERF-34: Windows reads CPU time only.
+        let stateless = |cpu_ms: u64| HangProbe { wall, cpu: Some(Duration::from_millis(cpu_ms)), major_faults: None, states: vec![(ThreadState::Other, 90)], system: SystemSample::default() };
+        assert_eq!(stateless(1900).cause(), "busy");
+        assert_eq!(stateless(30).cause(), "waiting");
+        assert_eq!(stateless(30).thread_line(), "cpu 30 of 2000 ms");
         let line = probe(150, Some(3), vec![(ThreadState::Disk, 60), (ThreadState::Running, 30)]).thread_line();
         assert_eq!(line, "cpu 150 of 2000 ms · D 60 R 30 · major faults 3");
     }
 
     /// The probe reads this very thread on the platforms it supports.
     #[test]
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     fn the_probe_reads_a_live_thread() {
         let id = current_thread_id();
         assert_ne!(id, 0);
@@ -326,7 +383,7 @@ mod tests {
             std::hint::black_box(0u64.wrapping_add(1));
         }
         let (state, counters) = read_thread(id).expect("a reading");
-        assert_eq!(state, ThreadState::Running);
+        assert_eq!(state, if cfg!(windows) { ThreadState::Other } else { ThreadState::Running });
         assert!(counters.cpu >= Duration::from_millis(10), "{counters:?}");
     }
 }
