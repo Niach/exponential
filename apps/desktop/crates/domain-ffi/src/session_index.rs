@@ -355,8 +355,8 @@ struct Held {
     issues: Table<t::TreeIssue>,
     reads: Table<SessionReadRow>,
     prs: Table<DcChatPr>,
-    /// Session id → its digest's messages.
-    digests: HashMap<String, Vec<MessageRow>>,
+    /// Session id → its digest (parsed the first time a rule reads it).
+    digests: HashMap<String, Digest>,
     members: HashMap<String, String>,
     devices: HashMap<String, String>,
     me: Option<String>,
@@ -456,9 +456,73 @@ fn link_row(link: DcSessionLink) -> SessionIssueRow {
     }
 }
 
-fn digest_rows(session_id: &str, digest: Option<&str>) -> Vec<MessageRow> {
-    let parsed = digest.and_then(|text| serde_json::from_str::<c::ConversationDigest>(text).ok());
-    c::digest_messages(session_id, parsed.as_ref())
+/// A session's digest cell, parsed on first read: a root's always (its
+/// preview, unread count, badge), a child's only when a row names it (an
+/// idle root's wait).
+struct Digest {
+    text: Option<String>,
+    rows: std::cell::OnceCell<Vec<MessageRow>>,
+}
+
+impl Digest {
+    fn rows(&self, session_id: &str) -> &[MessageRow] {
+        self.rows.get_or_init(|| digest_rows(session_id, self.text.as_deref()))
+    }
+}
+
+/// `chats::digest_messages` over the cell's text, moving each field out of
+/// the parse (no second copy of every body and card).
+fn digest_rows(session_id: &str, text: Option<&str>) -> Vec<MessageRow> {
+    let Some(digest) = text.and_then(|text| serde_json::from_str::<c::ConversationDigest>(text).ok()) else {
+        return Vec::new();
+    };
+    let c::ConversationDigest { first, preview, waiting, waits, agent_at, agent_times, .. } = digest;
+    let mut out: Vec<MessageRow> = Vec::with_capacity(4 + waits.len() + agent_times.len());
+    // Kept agent messages by instant (a multiset: two may share a time).
+    let mut counted: HashMap<i64, usize> = HashMap::new();
+    for m in [first, preview, waiting].into_iter().flatten().chain(waits) {
+        if out.iter().any(|kept| kept.id == m.id) {
+            continue;
+        }
+        let event = m.card.as_ref().and_then(|card| card.get("kind")).and_then(serde_json::Value::as_str) == Some("event");
+        if m.author_kind == "agent" && !event {
+            *counted.entry(ms(Some(&m.created_at))).or_default() += 1;
+        }
+        let seal = m.seal.or_else(|| m.locked.as_deref().and_then(domain::sealed::SealState::from_status));
+        out.push(MessageRow {
+            id: m.id,
+            session_id: session_id.to_string(),
+            author_kind: Some(m.author_kind),
+            author_id: m.author_id,
+            author_session_id: m.author_session_id,
+            body: Some(m.body),
+            card: m.card,
+            answered_at: m.answered_at,
+            created_at: Some(m.created_at),
+            seal,
+            ..MessageRow::default()
+        });
+    }
+    let bare = |id: String, created_at: String, card: Option<serde_json::Value>| MessageRow {
+        id,
+        session_id: session_id.to_string(),
+        author_kind: Some("agent".to_string()),
+        body: Some(String::new()),
+        card,
+        created_at: Some(created_at),
+        ..MessageRow::default()
+    };
+    for (index, time) in agent_times.into_iter().enumerate() {
+        if let Some(kept) = counted.get_mut(&ms(Some(&time))).filter(|kept| **kept > 0) {
+            *kept -= 1;
+            continue;
+        }
+        out.push(bare(format!("digest:{session_id}:{index}"), time, None));
+    }
+    if let Some(agent_at) = agent_at.filter(|agent_at| !agent_at.is_empty()) {
+        out.push(bare(format!("digest:{session_id}:agent"), agent_at, Some(serde_json::json!({ "kind": "event" }))));
+    }
+    out
 }
 
 fn stale(what: impl std::fmt::Display) -> DcError {
@@ -583,8 +647,7 @@ impl Held {
                 self.digests.remove(key);
             }
             for d in p.rows {
-                let rows = digest_rows(&d.session_id, d.digest.as_deref());
-                self.digests.insert(d.session_id, rows);
+                self.digests.insert(d.session_id, Digest { text: d.digest, rows: std::cell::OnceCell::new() });
             }
         }
         for (table, patch) in [(&mut self.members, members), (&mut self.devices, devices)] {
@@ -629,7 +692,7 @@ impl Held {
             let alone = [index];
             let tree: &[usize] = by_root.get(root.row.id.as_str()).map_or(&alone[..], Vec::as_slice);
             let session = |i: &usize| &self.sessions.rows[*i];
-            let own = self.digests.get(&root.row.id).unwrap_or(&no_messages);
+            let own: &[MessageRow] = self.digests.get(&root.row.id).map_or(&no_messages[..], |d| d.rows(&root.row.id));
             let read = reads.get(root.row.id.as_str());
             // `rowBadges` reads an unparsable mark as -1, `partitionChats` as 0.
             let read_ms = read.and_then(|r| r.read_at.as_deref()).filter(|at| !at.is_empty()).and_then(t::iso_ms);
@@ -697,7 +760,25 @@ impl Held {
     fn derive_rows(&self, facts: &[Fact]) -> Vec<c::ChatRow> {
         let me = self.me.as_deref();
         let links: Vec<&SessionIssueRow> = self.links.rows.iter().collect();
-        let messages: Vec<&MessageRow> = self.digests.values().flatten().collect();
+        // The messages a title reads: every listed root's, and the live
+        // children's of a root whose wait names them (a child's digest is
+        // parsed only then).
+        let mut messages: Vec<&MessageRow> = Vec::new();
+        for fact in facts {
+            let root = &self.sessions.rows[fact.root].row;
+            if let Some(d) = self.digests.get(&root.id) {
+                messages.extend(d.rows(&root.id));
+            }
+        }
+        let waits: HashSet<&str> =
+            facts.iter().filter(|f| !f.busy && !f.needs_you).map(|f| self.sessions.rows[f.root].row.id.as_str()).collect();
+        for s in &self.sessions.rows {
+            if s.row.parent_id.as_deref().is_some_and(|parent| waits.contains(parent)) && !s.row.is_ended() {
+                if let Some(d) = self.digests.get(&s.row.id) {
+                    messages.extend(d.rows(&s.row.id));
+                }
+            }
+        }
         let titles = domain::session_title::TitleIndex::new(&links, &self.issues.rows, &messages);
         let mut by_root: HashMap<&str, Vec<&SessionRow>> = HashMap::with_capacity(self.sessions.rows.len());
         for s in &self.sessions.rows {
@@ -745,7 +826,7 @@ impl Held {
                     },
                 };
                 let dim = mark == t::SessionState::Idle && !states.is_empty() && states.iter().all(|s| *s == "merged");
-                let own = self.digests.get(&root.id).unwrap_or(&no_messages);
+                let own: &[MessageRow] = self.digests.get(&root.id).map_or(&no_messages[..], |d| d.rows(&root.id));
                 let own_refs: Vec<&MessageRow> = own.iter().collect();
                 let preview = c::chat_preview(&root.id, &own_refs, needs_you, busy, Some(&visible), me, Some(&self.members));
                 let wall_device = wall.as_ref().and_then(|w| w.device_id.as_deref()).and_then(|id| self.devices.get(id)).cloned();

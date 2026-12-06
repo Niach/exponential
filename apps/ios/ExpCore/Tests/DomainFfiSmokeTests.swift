@@ -584,20 +584,20 @@ final class DomainFfiSmokeTests: XCTestCase {
     }
 
     // #EXP-2547: the session index (one root, its digest, the viewer's read).
-    let chatNowMs: Int64 = 1_795_861_800_000 // 2026-11-27T10:30:00Z
+    let chatNowMs: Int64 = 1_795_861_800_000 // 2026-11-28T10:30:00Z
     var chatsPatch: DcSessionIndexPatch {
         let root = DcChatSession(
             id: "s1", teamId: "t1", parentId: nil, rootId: "s1", userId: "u1", status: "idle", busy: false, needsInput: false,
             blocked: nil, title: "Fix the café", deviceId: "dev-1", agentId: nil, appId: nil,
-            createdAt: "2026-11-27T09:00:00.000Z", updatedAt: "2026-11-27T10:00:00.000Z", watching: []
+            createdAt: "2026-11-28T09:00:00.000Z", updatedAt: "2026-11-28T10:00:00.000Z", watching: []
         )
-        let digest = #"{"preview":{"id":"m1","authorKind":"agent","body":"Done **ü** ✓","createdAt":"2026-11-27T10:00:00.000Z"},"agentTimes":["2026-11-27T10:00:00.000Z"]}"#
+        let digest = #"{"preview":{"id":"m1","authorKind":"agent","body":"Done **ü** ✓","createdAt":"2026-11-28T10:00:00.000Z"},"agentTimes":["2026-11-28T10:00:00.000Z"]}"#
         return DcSessionIndexPatch(
             viewer: DcViewer(id: "u1"),
             sessions: DcChatSessionsPatch(reset: true, rows: [root], removed: []),
             links: nil,
             issues: nil,
-            reads: DcSessionReadsPatch(reset: true, rows: [DcSessionRead(sessionId: "s1", readAt: "2026-11-27T09:30:00.000Z", archivedAt: nil)], removed: []),
+            reads: DcSessionReadsPatch(reset: true, rows: [DcSessionRead(sessionId: "s1", readAt: "2026-11-28T09:30:00.000Z", archivedAt: nil)], removed: []),
             pullRequests: nil,
             digests: DcChatDigestsPatch(reset: true, rows: [DcChatDigest(sessionId: "s1", digest: digest)], removed: []),
             members: nil,

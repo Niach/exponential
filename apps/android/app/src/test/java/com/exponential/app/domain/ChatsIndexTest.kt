@@ -110,7 +110,13 @@ class ChatsIndexTest {
                 index.sync(rows(input, sessions))
                 val rows = (index.chats(Chats.ChatListView.List, now, 0).rows + index.chats(Chats.ChatListView.Archived, now, 0).rows)
                     .sortedWith(compareByDescending<Chats.ChatRow> { ms(it.activityAt) }.thenBy { it.sessionId })
-                val groups = case.getValue("expected").jsonArray.map { it.jsonObject }
+                val expected = case.getValue("expected").jsonArray
+                // `recentCases`: the Recent band's ids.
+                if (expected.firstOrNull() is JsonPrimitive) {
+                    assertEquals(name, expected.map { it.jsonPrimitive.content }, rows.filter { it.group == SessionTree.ChatsGroupKey.Recent }.map { it.sessionId })
+                    return@use
+                }
+                val groups = expected.map { it.jsonObject }
                 for (group in groups) {
                     val key = SessionTree.ChatsGroupKey.entries.first { it.wire == group.str("key") }
                     val want = group.list("rows").map { r ->

@@ -47,9 +47,9 @@ import kotlinx.coroutines.launch
 
 /**
  * EXP-1291 → session 58cb32df CHATS: the Chats TAB's model.
- * #EXP-2109 (chats.json): no active team, so [SessionTree.partitionChats] runs
- * over every member team; the phone list = [Chats.chatList] over its
- * groups, the Agents section = [Chats.agentChatRows] over
+ * #EXP-2109 (chats.json): no active team, so the list covers every member
+ * team; #EXP-2547: the phone list, its badge and the row badges = the
+ * shared core's ([ChatsIndex]), the Agents section = [Chats.agentChatRows] over
  * [SessionTree.listAgents], the Apps section (#EXP-1733) = [Chats.appChatRows]
  * over every member team's apps, the Needs you entry and page = [needsYouRead]. The menus' calls (Stop = `sessions.end` on the
  * root, Delete = `sessions.delete`, the agent's turn Stop = `sessions.stop`,
@@ -63,8 +63,8 @@ import kotlinx.coroutines.launch
  * 5 s grace kept the whole list recomputing on every sync tick of the chat
  * just opened, on the cold open's busiest CPU. The state keeps its last
  * value, so returning shows the last list at once while it recomputes; the
- * nav badge ([SessionTree.chatsNavBadge]) is the only derivation that runs
- * under an open chat.
+ * nav badge ([chatsBadge], the core's facts alone) is the only derivation
+ * that runs under an open chat.
  * #EXP-2244: kept at 0, measured: a tab switch back to Chats draws the kept
  * list in its first frame (no wait a grace period could remove), and the
  * tab roots share ONE model, so Teams and the dock keep it subscribed.

@@ -801,3 +801,32 @@ fn a_patch_that_does_not_fit_applies_nothing() {
     assert!(matches!(session_index_apply(caller.handle, patch), Err(crate::DcError::Stale { .. })));
     assert!(matches!(session_index_chats(-5, DcChatsQuery::default()), Err(crate::DcError::Stale { .. })));
 }
+
+/// A local profile of the cold path (`cargo test --release -- --ignored cold_profile --nocapture`).
+#[test]
+#[ignore]
+fn cold_profile() {
+    let mut rng = Rng(11);
+    let world = gen_world(&mut rng, 400);
+    let digests: usize = world.digests.iter().map(|d| d.digest.as_ref().map_or(0, String::len)).sum();
+    eprintln!("sessions {} digests {} bytes", world.sessions.len(), digests);
+    for _ in 0..5 {
+        let handle = session_index_new().unwrap();
+        let t = std::time::Instant::now();
+        let mut p = whole(&world);
+        p.digests = None;
+        session_index_apply(handle, p).unwrap();
+        let a = t.elapsed();
+        let t = std::time::Instant::now();
+        session_index_apply(handle, DcSessionIndexPatch { digests: Some(DcChatDigestsPatch { reset: true, rows: world.digests.clone(), removed: vec![] }), ..Default::default() }).unwrap();
+        let b = t.elapsed();
+        let t = std::time::Instant::now();
+        session_index_badges(handle, T0).unwrap();
+        let c = t.elapsed();
+        let t = std::time::Instant::now();
+        let list = session_index_chats(handle, DcChatsQuery { view: DcChatListView::List, now_ms: T0, utc_offset_minutes: 0, base: 0 }).unwrap();
+        let d = t.elapsed();
+        eprintln!("sessions {a:?} digests {b:?} facts {c:?} rows+list {d:?} ({} rows)", list.fresh.len());
+        session_index_drop(handle).unwrap();
+    }
+}

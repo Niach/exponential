@@ -685,15 +685,15 @@ class DomainFfiSmokeTest {
     private val chatRoot = DcChatSession(
         id = "s1", teamId = "t1", parentId = null, rootId = "s1", userId = "u1", status = "idle", busy = false, needsInput = false,
         blocked = null, title = "Fix the café", deviceId = "dev-1", agentId = null, appId = null,
-        createdAt = "2026-11-27T09:00:00.000Z", updatedAt = "2026-11-27T10:00:00.000Z", watching = emptyList(),
+        createdAt = "2026-11-28T09:00:00.000Z", updatedAt = "2026-11-28T10:00:00.000Z", watching = emptyList(),
     )
-    private val chatDigest = """{"preview":{"id":"m1","authorKind":"agent","body":"Done **ü** ✓","createdAt":"2026-11-27T10:00:00.000Z"},"agentTimes":["2026-11-27T10:00:00.000Z"]}"""
+    private val chatDigest = """{"preview":{"id":"m1","authorKind":"agent","body":"Done **ü** ✓","createdAt":"2026-11-28T10:00:00.000Z"},"agentTimes":["2026-11-28T10:00:00.000Z"]}"""
     private val chatsPatch = DcSessionIndexPatch(
         viewer = DcViewer("u1"),
         sessions = DcChatSessionsPatch(true, listOf(chatRoot), emptyList()),
         links = null,
         issues = null,
-        reads = DcSessionReadsPatch(true, listOf(DcSessionRead("s1", "2026-11-27T09:30:00.000Z", null)), emptyList()),
+        reads = DcSessionReadsPatch(true, listOf(DcSessionRead("s1", "2026-11-28T09:30:00.000Z", null)), emptyList()),
         pullRequests = null,
         digests = DcChatDigestsPatch(true, listOf(DcChatDigest("s1", chatDigest)), emptyList()),
         members = null,
