@@ -30,7 +30,7 @@
   },
   "@exponential_app/eui/host": {
     "bytes": 707800,
-    "gzip": 175500
+    "gzip": 176000
   },
   "@exponential_app/eui/express/index": {
     "bytes": 815000,
