@@ -184,6 +184,9 @@ impl SurfaceView {
     /// A host command (`focus`, `announce`, `scrollIntoView`,
     /// `scrollToIndex`; `a11y.json`), dispatched like an interaction's events.
     pub fn command(&mut self, command: &eui_core::surface::SurfaceCommand, cx: &mut Context<Self>) {
+        if !matches!(command, eui_core::surface::SurfaceCommand::Announce { .. }) {
+            self.host_jumped();
+        }
         let events = self.surface.command(command);
         self.dispatch(events, None, cx);
     }
