@@ -420,7 +420,7 @@ object CiRunView {
         val children = mutableListOf<JsonElement>()
         if (notice != null) {
             val n = copy.NOTICE.getValue(notice)
-            children += node("runner-notice", "Alert", { put("type", n.type); put("title", n.title); put("message", n.message) })
+            children += inlineNotice("runner-notice", n.type, n.title, n.message)
         }
         children += node(
             "runner-enabled-row",
@@ -436,51 +436,61 @@ object CiRunView {
             ),
         )
         if (settings.enabled) {
-            children += node(ids.LABELS, "ChipInput", {
-                put("label", copy.LABELS_LABEL)
-                put("name", ids.LABELS)
-                putJsonObject("values") { put("@path", RUNNER_LABELS_PATH) }
-                put("placeholder", copy.LABELS_PLACEHOLDER)
-                put("max", RunnerSettings.MAX_LABELS)
-                putJsonArray("suggestions") {
-                    if (os != null) add(buildJsonObject { put("label", os); put("value", os) })
-                }
-                put("disabled", disabled)
-            }) { on("change", RunnerEvents.LABELS) }
+            // #EXP-2519: every field is a SettingsRow (the row is the label;
+            // the control shows none of its own), the compact control trailing.
+            fun fieldRow(id: String, label: String, stackBelow: String, control: List<JsonElement>) =
+                node(id, "SettingsRow", { put("label", label); put("stackBelow", stackBelow) }, control)
+            val labels = mutableListOf<JsonElement>(
+                node(ids.LABELS, "ChipInput", {
+                    put("name", ids.LABELS)
+                    putJsonObject("values") { put("@path", RUNNER_LABELS_PATH) }
+                    put("placeholder", copy.LABELS_PLACEHOLDER)
+                    put("max", RunnerSettings.MAX_LABELS)
+                    putJsonArray("suggestions") {
+                        if (os != null) add(buildJsonObject { put("label", os); put("value", os) })
+                    }
+                    put("disabled", disabled)
+                }) { on("change", RunnerEvents.LABELS) },
+            )
             if (refused) {
-                children += node("runner-labels-invalid", "Text", {
+                labels += node("runner-labels-invalid", "Text", {
                     put("text", copy.LABELS_INVALID)
                     put("variant", "caption")
                     put("tone", "danger")
                 })
             }
-            children += node(ids.SLOTS, "NumberField", {
-                put("label", copy.SLOTS)
-                put("name", ids.SLOTS)
-                put("value", settings.slots)
-                put("min", RunnerSettings.MIN_SLOTS)
-                put("max", RunnerSettings.MAX_SLOTS)
-                put("step", 1)
-                put("disabled", disabled)
-            }) { on("change", RunnerEvents.SLOTS) }
-            children += node(ids.TIMEOUT, "Select", {
-                put("label", copy.TIMEOUT)
-                put("name", ids.TIMEOUT)
-                put("options", buildJsonArray {
-                    for ((value, label) in RunnerSettings.TIMEOUT_OPTIONS) add(buildJsonObject { put("value", value); put("label", label) })
-                })
-                put("value", settings.timeoutMin.toString())
-                put("disabled", disabled)
-            }) { on("change", RunnerEvents.TIMEOUT) }
-            children += node(ids.MEMORY, "Select", {
-                put("label", copy.MEMORY)
-                put("name", ids.MEMORY)
-                put("options", buildJsonArray {
-                    for ((value, label) in RunnerSettings.MEMORY_OPTIONS) add(buildJsonObject { put("value", value); put("label", label) })
-                })
-                put("value", settings.memoryMaxMb.toString())
-                put("disabled", disabled)
-            }) { on("change", RunnerEvents.MEMORY) }
+            children += fieldRow("runner-labels-row", copy.LABELS_LABEL, "sm", labels)
+            children += fieldRow("runner-slots-row", copy.SLOTS, "never", listOf(
+                node(ids.SLOTS, "NumberField", {
+                    put("label", "")
+                    put("name", ids.SLOTS)
+                    put("value", settings.slots)
+                    put("min", RunnerSettings.MIN_SLOTS)
+                    put("max", RunnerSettings.MAX_SLOTS)
+                    put("step", 1)
+                    put("disabled", disabled)
+                }) { on("change", RunnerEvents.SLOTS) },
+            ))
+            children += fieldRow("runner-timeout-row", copy.TIMEOUT, "never", listOf(
+                node(ids.TIMEOUT, "Select", {
+                    put("name", ids.TIMEOUT)
+                    put("options", buildJsonArray {
+                        for ((value, label) in RunnerSettings.TIMEOUT_OPTIONS) add(buildJsonObject { put("value", value); put("label", label) })
+                    })
+                    put("value", settings.timeoutMin.toString())
+                    put("disabled", disabled)
+                }) { on("change", RunnerEvents.TIMEOUT) },
+            ))
+            children += fieldRow("runner-memory-row", copy.MEMORY, "never", listOf(
+                node(ids.MEMORY, "Select", {
+                    put("name", ids.MEMORY)
+                    put("options", buildJsonArray {
+                        for ((value, label) in RunnerSettings.MEMORY_OPTIONS) add(buildJsonObject { put("value", value); put("label", label) })
+                    })
+                    put("value", settings.memoryMaxMb.toString())
+                    put("disabled", disabled)
+                }) { on("change", RunnerEvents.MEMORY) },
+            ))
             children += node(
                 "runner-pause-row",
                 "SettingsRow",
@@ -503,8 +513,8 @@ object CiRunView {
      *  a change fires [RunnerEvents.ENABLED] with the row's `deviceId`. */
     fun runnerOnboardingTree(rows: List<RunnerSettings.OnboardingRow>): JsonObject = runnerOnboardingSections(rows)
 
-    /** #EXP-2511 (one card level): the onboarding notice is an inline row of
-     *  the card that hosts the block (the type's glyph and tone, the title
+    /** #EXP-2511 / #EXP-2519 (one card level): a runner notice is an inline row of
+     *  the card that hosts it (inset by the SettingsRow's `$spacing.md`) (the type's glyph and tone, the title
      *  over the muted message), never a framed Alert (web `runnerInlineNotice`). */
     fun inlineNotice(id: String, type: String, title: String, message: String): JsonObject {
         val warning = type == "warning"
@@ -525,7 +535,7 @@ object CiRunView {
                 },
             ),
         ) {
-            putJsonObject("style") { put("display", "flex"); put("flexDirection", "row"); put("alignItems", "flex-start"); put("gap", "\$spacing.sm"); put("paddingHorizontal", "\$spacing.lg") }
+            putJsonObject("style") { put("display", "flex"); put("flexDirection", "row"); put("alignItems", "flex-start"); put("gap", "\$spacing.sm"); put("paddingHorizontal", "\$spacing.md") }
         }
     }
 

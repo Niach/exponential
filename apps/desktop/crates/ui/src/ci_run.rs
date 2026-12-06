@@ -913,6 +913,27 @@ fn change(name: &str) -> Value {
     json!({"change": {"event": {"name": name}}})
 }
 
+/// #EXP-2511 / #EXP-2519 (one card level): a runner notice is an inline
+/// row of its card (the type's glyph and tone, the title over the muted
+/// message), never a framed Alert; inset by the SettingsRow's `$spacing.md`
+/// so the glyph lines up with the label under it (web `runnerInlineNotice`).
+pub(crate) fn runner_inline_notice(nid: &str, notice: model::RunnerNotice) -> Value {
+    let key = format!("notice.{}", notice.id());
+    let warning = model::runner_copy(&format!("{key}.type")) == "warning";
+    json!({
+        "id": nid,
+        "component": "Box",
+        "style": {"display": "flex", "flexDirection": "row", "alignItems": "flex-start", "gap": "$spacing.sm", "paddingHorizontal": "$spacing.md"},
+        "children": [
+            {"id": format!("{nid}-icon"), "component": "Icon", "props": {"name": if warning { "ui-warning" } else { "ui-info" }, "size": "sm", "tone": if warning { "warning" } else { "info" }}},
+            {"id": format!("{nid}-body"), "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": "$spacing.xxs", "flexGrow": 1, "minWidth": 0}, "children": [
+                {"id": format!("{nid}-title"), "component": "Text", "props": {"text": model::runner_copy(&format!("{key}.title")), "variant": "label"}},
+                {"id": format!("{nid}-message"), "component": "Text", "props": {"text": model::runner_copy(&format!("{key}.message")), "variant": "muted"}},
+            ]},
+        ],
+    })
+}
+
 /// The section as ONE document (runner-settings.json LAYOUT; node for node
 /// web's `runnerSectionTree`, ci-run-view.json).
 pub(crate) fn runner_tree(runner: &RunnerModel) -> Value {
@@ -923,12 +944,7 @@ pub(crate) fn runner_tree(runner: &RunnerModel) -> Value {
     let switch_disabled = disabled || (model::runner_unsupported(kind, platform) && !runner.settings.enabled);
     let mut children = Vec::new();
     if let Some(notice) = model::runner_notice(&runner.client, &runner.caps, kind, platform) {
-        let key = format!("notice.{}", notice.id());
-        children.push(json!({
-            "id": "runner-notice",
-            "component": "Alert",
-            "props": {"type": copy(&format!("{key}.type")), "title": copy(&format!("{key}.title")), "message": copy(&format!("{key}.message"))},
-        }));
+        children.push(runner_inline_notice("runner-notice", notice));
     }
     children.push(json!({
         "id": "runner-enabled-row",
@@ -947,11 +963,15 @@ pub(crate) fn runner_tree(runner: &RunnerModel) -> Value {
             .map(|os| json!({"label": os, "value": os}))
             .into_iter()
             .collect();
-        children.push(json!({
+        // #EXP-2519: every field is a SettingsRow (the row is the label; the
+        // control shows none of its own), the compact control trailing.
+        let field_row = |row: &str, label: &str, stack_below: &str, control: Vec<Value>| {
+            json!({"id": row, "component": "SettingsRow", "props": {"label": label, "stackBelow": stack_below}, "children": control})
+        };
+        let mut labels = vec![json!({
             "id": id("labels"),
             "component": "ChipInput",
             "props": {
-                "label": copy("labels.label"),
                 "name": id("labels"),
                 "values": {"@path": LABELS_PATH},
                 "placeholder": copy("labels.placeholder"),
@@ -960,19 +980,20 @@ pub(crate) fn runner_tree(runner: &RunnerModel) -> Value {
                 "disabled": disabled,
             },
             "on": change(EVENT_LABELS),
-        }));
+        })];
         if runner.refused {
-            children.push(json!({
+            labels.push(json!({
                 "id": "runner-labels-invalid",
                 "component": "Text",
                 "props": {"text": copy("labels.invalid"), "variant": "caption", "tone": "danger"},
             }));
         }
-        children.push(json!({
+        children.push(field_row("runner-labels-row", copy("labels.label"), "sm", labels));
+        children.push(field_row("runner-slots-row", copy("slots"), "never", vec![json!({
             "id": id("slots"),
             "component": "NumberField",
             "props": {
-                "label": copy("slots"),
+                "label": "",
                 "name": id("slots"),
                 "value": runner.settings.slots,
                 "min": limits["slots"]["min"],
@@ -981,31 +1002,29 @@ pub(crate) fn runner_tree(runner: &RunnerModel) -> Value {
                 "disabled": disabled,
             },
             "on": change(EVENT_SLOTS),
-        }));
-        children.push(json!({
+        })]));
+        children.push(field_row("runner-timeout-row", copy("timeout"), "never", vec![json!({
             "id": id("timeout"),
             "component": "Select",
             "props": {
-                "label": copy("timeout"),
                 "name": id("timeout"),
                 "options": model::RUNNER_SETTINGS["timeoutOptions"],
                 "value": runner.settings.timeout_min.to_string(),
                 "disabled": disabled,
             },
             "on": change(EVENT_TIMEOUT),
-        }));
-        children.push(json!({
+        })]));
+        children.push(field_row("runner-memory-row", copy("memory"), "never", vec![json!({
             "id": id("memory"),
             "component": "Select",
             "props": {
-                "label": copy("memory"),
                 "name": id("memory"),
                 "options": model::RUNNER_SETTINGS["memoryOptions"],
                 "value": runner.settings.memory_max_mb.to_string(),
                 "disabled": disabled,
             },
             "on": change(EVENT_MEMORY),
-        }));
+        })]));
         children.push(json!({
             "id": "runner-pause-row",
             "component": "SettingsRow",

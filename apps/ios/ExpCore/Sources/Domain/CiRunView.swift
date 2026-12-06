@@ -445,9 +445,7 @@ public enum CiRunView {
         let os = RunnerSettings.osLabel(platform)
         var children: [CardJSON] = []
         if let key = RunnerSettings.notice(client: client, caps: caps, kind: kind, platform: platform), let n = RunnerSettings.notices[key] {
-            children.append(node("runner-notice", "Alert", props: [
-                "type": .string(n.type), "title": .string(n.title), "message": .string(n.message),
-            ]))
+            children.append(inlineNotice("runner-notice", type: n.type, title: n.title, message: n.message))
         }
         children.append(node(
             "runner-enabled-row", "SettingsRow",
@@ -459,43 +457,54 @@ public enum CiRunView {
             ]
         ))
         if settings.enabled {
-            children.append(node(ids.labels, "ChipInput", props: [
-                "label": .string(copy.labelsLabel),
-                "name": .string(ids.labels),
-                "values": .object(["@path": .string(runnerLabelsPath)]),
-                "placeholder": .string(copy.labelsPlaceholder),
-                "max": .number(Double(RunnerSettings.maxLabels)),
-                "suggestions": .array(os.map { [.object(["label": .string($0), "value": .string($0)])] } ?? []),
-                "disabled": disabled,
-            ], extra: on("change", RunnerEvents.labels)))
+            // #EXP-2519: every field is a SettingsRow (the row is the label;
+            // the control shows none of its own), the compact control trailing.
+            func fieldRow(_ id: String, _ label: String, _ stackBelow: String, _ control: [CardJSON]) -> CardJSON {
+                node(id, "SettingsRow", props: ["label": .string(label), "stackBelow": .string(stackBelow)], children: control)
+            }
+            var labels: [CardJSON] = [
+                node(ids.labels, "ChipInput", props: [
+                    "name": .string(ids.labels),
+                    "values": .object(["@path": .string(runnerLabelsPath)]),
+                    "placeholder": .string(copy.labelsPlaceholder),
+                    "max": .number(Double(RunnerSettings.maxLabels)),
+                    "suggestions": .array(os.map { [.object(["label": .string($0), "value": .string($0)])] } ?? []),
+                    "disabled": disabled,
+                ], extra: on("change", RunnerEvents.labels)),
+            ]
             if refused {
-                children.append(node("runner-labels-invalid", "Text", props: [
+                labels.append(node("runner-labels-invalid", "Text", props: [
                     "text": .string(copy.labelsInvalid), "variant": .string("caption"), "tone": .string("danger"),
                 ]))
             }
-            children.append(node(ids.slots, "NumberField", props: [
-                "label": .string(copy.slots),
-                "name": .string(ids.slots),
-                "value": .number(Double(settings.slots)),
-                "min": .number(Double(RunnerSettings.minSlots)),
-                "max": .number(Double(RunnerSettings.maxSlots)),
-                "step": .number(1),
-                "disabled": disabled,
-            ], extra: on("change", RunnerEvents.slots)))
-            children.append(node(ids.timeout, "Select", props: [
-                "label": .string(copy.timeout),
-                "name": .string(ids.timeout),
-                "options": .array(RunnerSettings.timeoutOptions.map { .object(["value": .string($0.value), "label": .string($0.label)]) }),
-                "value": .string(String(settings.timeoutMin)),
-                "disabled": disabled,
-            ], extra: on("change", RunnerEvents.timeout)))
-            children.append(node(ids.memory, "Select", props: [
-                "label": .string(copy.memory),
-                "name": .string(ids.memory),
-                "options": .array(RunnerSettings.memoryOptions.map { .object(["value": .string($0.value), "label": .string($0.label)]) }),
-                "value": .string(String(settings.memoryMaxMb)),
-                "disabled": disabled,
-            ], extra: on("change", RunnerEvents.memory)))
+            children.append(fieldRow("runner-labels-row", copy.labelsLabel, "sm", labels))
+            children.append(fieldRow("runner-slots-row", copy.slots, "never", [
+                node(ids.slots, "NumberField", props: [
+                    "label": .string(""),
+                    "name": .string(ids.slots),
+                    "value": .number(Double(settings.slots)),
+                    "min": .number(Double(RunnerSettings.minSlots)),
+                    "max": .number(Double(RunnerSettings.maxSlots)),
+                    "step": .number(1),
+                    "disabled": disabled,
+                ], extra: on("change", RunnerEvents.slots)),
+            ]))
+            children.append(fieldRow("runner-timeout-row", copy.timeout, "never", [
+                node(ids.timeout, "Select", props: [
+                    "name": .string(ids.timeout),
+                    "options": .array(RunnerSettings.timeoutOptions.map { .object(["value": .string($0.value), "label": .string($0.label)]) }),
+                    "value": .string(String(settings.timeoutMin)),
+                    "disabled": disabled,
+                ], extra: on("change", RunnerEvents.timeout)),
+            ]))
+            children.append(fieldRow("runner-memory-row", copy.memory, "never", [
+                node(ids.memory, "Select", props: [
+                    "name": .string(ids.memory),
+                    "options": .array(RunnerSettings.memoryOptions.map { .object(["value": .string($0.value), "label": .string($0.label)]) }),
+                    "value": .string(String(settings.memoryMaxMb)),
+                    "disabled": disabled,
+                ], extra: on("change", RunnerEvents.memory)),
+            ]))
             children.append(node(
                 "runner-pause-row", "SettingsRow",
                 props: ["label": .string(copy.pause)],
@@ -511,15 +520,15 @@ public enum CiRunView {
 
     /// #EXP-2175 (runner-settings.json `onboarding`): the device-setup
     /// block's runner switches, one `Section` per row titled with the
-    /// device's label: the notice `Alert` when not null, then a `SettingsRow`
+    /// device's label: the inline notice row when not null, then a `SettingsRow`
     /// (`onboarding.label`, no description) holding the `Switch`. Its change
     /// fires `RunnerEvents.enabled` with `{deviceId}` as context.
     public static func runnerOnboardingTree(_ rows: [RunnerSettings.Onboarding.Row]) -> CardJSON {
         runnerOnboardingSections(rows)
     }
 
-    /// #EXP-2511 (one card level): the onboarding notice is an inline row of
-    /// the card that hosts the block (the type's glyph and tone, the title
+    /// #EXP-2511 / #EXP-2519 (one card level): a runner notice is an inline
+    /// row of the card that hosts it (inset by the SettingsRow's `$spacing.md`) (the type's glyph and tone, the title
     /// over the muted message), never a framed Alert (web `runnerInlineNotice`).
     static func inlineNotice(_ id: String, type: String, title: String, message: String) -> CardJSON {
         let warning = type == "warning"
@@ -534,7 +543,7 @@ public enum CiRunView {
                 "display": .string("flex"), "flexDirection": .string("column"), "gap": .string("$spacing.xxs"), "flexGrow": .number(1), "minWidth": .number(0),
             ])]),
         ], extra: ["style": .object([
-            "display": .string("flex"), "flexDirection": .string("row"), "alignItems": .string("flex-start"), "gap": .string("$spacing.sm"), "paddingHorizontal": .string("$spacing.lg"),
+            "display": .string("flex"), "flexDirection": .string("row"), "alignItems": .string("flex-start"), "gap": .string("$spacing.sm"), "paddingHorizontal": .string("$spacing.md"),
         ])])
     }
 
