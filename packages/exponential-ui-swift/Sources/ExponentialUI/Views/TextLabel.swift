@@ -113,6 +113,15 @@ struct SelectableTextLabel: UIViewRepresentable {
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
+        /// #EXP-2535: the container is the measurer's lines, not the
+        /// snapped bounds (`TextLabel.selectableContainerSize`).
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let scale = window?.screen.scale ?? traitCollection.displayScale
+            let size = TextLabel.selectableContainerSize(bounds.size, scale: scale)
+            if textContainer.size != size { textContainer.size = size }
+        }
+
         override func copy(_ sender: Any?) {
             let range = selectedRange
             guard range.length > 0, let text = attributedText, NSMaxRange(range) <= text.length else { return super.copy(sender) }
@@ -150,6 +159,7 @@ struct SelectableTextLabel: UIViewRepresentable {
         view.clipsToBounds = false
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
+        view.textContainer.heightTracksTextView = false
         view.dataDetectorTypes = []
         view.linkTextAttributes = [:]
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -292,6 +302,18 @@ struct TextLabel: NSViewRepresentable {
 #endif
 
 extension TextLabel {
+    /// #EXP-2535: a selectable block's TextKit container: its bounds two
+    /// device pixels TALLER (`labelPaintRect`'s slack). The box is the
+    /// measurer's `n × lineHeight`, snapped to the pixel grid; a
+    /// non-scrolling `UITextView` lays out only the lines that fit WHOLE in
+    /// its container, so a wrapped list item a hair taller than its snapped
+    /// box kept its first line and painted the second blank (the plan
+    /// card's "…entry" / "chunk."). A line more than the box holds still
+    /// never shows.
+    static func selectableContainerSize(_ bounds: CGSize, scale: CGFloat) -> CGSize {
+        CGSize(width: bounds.width, height: bounds.height + 2 / max(scale, 1))
+    }
+
     /// VAPP-166: does the text fit `width` on ONE line, give or take the
     /// view system's pixel snapping (the `paintRect` slack)? The core sized
     /// the box to the measured width, so a fitting line must paint whole:
