@@ -50,13 +50,16 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-06-genui-model",
+    id: "2026-12-06-one-look",
     date: "2026-12-06",
-    title: "A genUI model per device",
-    summary: "Pick the model that writes cards and views for sessions on a device: Off, Claude Haiku or Claude Sonnet, with a fallback when it is unavailable.",
-    body: r##"- **genUI model**: device settings on every app gain a genUI block next to Computer use. Off keeps today's behaviour; Claude Haiku or Sonnet run on the device's own Claude login.
-- **generate_ui**: while a model is set, sessions on that device get a `generate_ui` tool. Every view it returns passed the Express compiler and the catalog checks; after two failed tries it uses the fallback, and if nothing works the session is told why.
-- **Fallback**: choose Haiku, Sonnet or Off for when the model is unavailable."##,
+    title: "One look on every device, action sheets on phones, and clearer CI waits",
+    summary: "Desktop and CLI 0.14.197, Android 0.14.169 and iOS 0.14.153 (after App Store review): buttons, fields, dialogs and type match on every platform, cards no longer nest inside cards, phones open menus as action sheets, and a CI job held by a paused runner says so.",
+    body: r##"- **One look everywhere**: buttons, text fields, dialogs, hairlines and type sizes match the web on desktop, iOS and Android.
+- **Flatter cards**: questions, plans, decisions, comments and onboarding no longer put a card inside a card.
+- **Phone menus**: a menu opens as a bottom action sheet, and a long press on a row opens its menu.
+- **CI**: a job waiting on a paused runner says which runner and why, and agents see the same reason.
+- **Devices**: the device page drops Recent jobs, and This device in the desktop's settings opens your device's page.
+- **Chats**: a chat follows new messages consistently on every platform."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

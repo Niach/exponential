@@ -25,6 +25,18 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-06-one-look`,
+    date: `2026-12-06`,
+    title: `One look on every device, action sheets on phones, and clearer CI waits`,
+    summary: `Desktop and CLI 0.14.197, Android 0.14.169 and iOS 0.14.153 (after App Store review): buttons, fields, dialogs and type match on every platform, cards no longer nest inside cards, phones open menus as action sheets, and a CI job held by a paused runner says so.`,
+    body: `- **One look everywhere**: buttons, text fields, dialogs, hairlines and type sizes match the web on desktop, iOS and Android.
+- **Flatter cards**: questions, plans, decisions, comments and onboarding no longer put a card inside a card.
+- **Phone menus**: a menu opens as a bottom action sheet, and a long press on a row opens its menu.
+- **CI**: a job waiting on a paused runner says which runner and why, and agents see the same reason.
+- **Devices**: the device page drops Recent jobs, and This device in the desktop's settings opens your device's page.
+- **Chats**: a chat follows new messages consistently on every platform.`,
+  },
+  {
     id: `2026-12-06-genui-model`,
     date: `2026-12-06`,
     title: `A genUI model per device`,

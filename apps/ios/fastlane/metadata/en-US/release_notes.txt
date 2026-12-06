@@ -1,3 +1,8 @@
+- Buttons, text fields, dialogs and type sizes match the other apps
+- Questions, plans and decisions no longer put a card inside a card
+- Menus open as a bottom action sheet; long-press a row for its menu
+- A CI job waiting on a paused runner says so
+- Pages load with placeholders instead of spinners
 - Agents withdraw waiting cards they no longer need
 - CI run page: filter the job list and see full counts, without nested cards
 - Spinners match the other apps
@@ -47,8 +52,3 @@
 - A teammate's message the agent has not picked up yet shows as waiting
 - One tap on Reconnect dials a dropped call afresh
 - Your Assistant's chat lists issues, people, MCP servers and prompts from all your teams
-- Messages that arrive late show up in their place in the chat, find and search
-- Find in chat reaches your own unsent messages and lands on every hit
-- A chat no device has picked up yet stays quiet
-- The chat no longer goes blank after sending while scrolled up
-- The share sheet is dark throughout and names the agent you share to
