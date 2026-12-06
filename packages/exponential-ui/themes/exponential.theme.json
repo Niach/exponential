@@ -827,6 +827,14 @@
             "opacity": 0.85
           }
         }
+      ],
+      "body": [
+        {
+          "style": {
+            "backgroundColor": "$color.card",
+            "borderRadius": "$radius.lg"
+          }
+        }
       ]
     },
     "Toggle": {

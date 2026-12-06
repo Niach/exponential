@@ -84410,6 +84410,62 @@
     },
     {
       "component": "Section",
+      "part": "body",
+      "props": {
+        "tint": "neutral",
+        "tree": false,
+        "open": true,
+        "collapsible": false
+      },
+      "visuals": {
+        "neutral": {
+          "light": {
+            "default": {}
+          },
+          "dark": {
+            "default": {}
+          }
+        },
+        "exponential": {
+          "light": {
+            "default": {
+              "backgroundColor": "#ffffff",
+              "borderRadius": 12
+            }
+          },
+          "dark": {
+            "default": {
+              "backgroundColor": "#ffffff0f",
+              "borderRadius": 12
+            }
+          }
+        },
+        "playful": {
+          "light": {
+            "default": {}
+          },
+          "dark": {
+            "default": {}
+          }
+        },
+        "orange": {
+          "light": {
+            "default": {
+              "backgroundColor": "#ffffff",
+              "borderRadius": 12
+            }
+          },
+          "dark": {
+            "default": {
+              "backgroundColor": "#ffffff0f",
+              "borderRadius": 12
+            }
+          }
+        }
+      }
+    },
+    {
+      "component": "Section",
       "part": "header",
       "props": {
         "tint": "neutral",

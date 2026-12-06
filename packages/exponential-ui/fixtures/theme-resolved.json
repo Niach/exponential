@@ -16663,6 +16663,14 @@
                 "gap": "$spacing.xs"
               }
             }
+          ],
+          "body": [
+            {
+              "style": {
+                "backgroundColor": "$color.card",
+                "borderRadius": "$radius.lg"
+              }
+            }
           ]
         },
         "Group": {
@@ -39156,6 +39164,14 @@
             {
               "style": {
                 "gap": "$spacing.xs"
+              }
+            }
+          ],
+          "body": [
+            {
+              "style": {
+                "backgroundColor": "$color.card",
+                "borderRadius": "$radius.lg"
               }
             }
           ]
