@@ -357,7 +357,9 @@ fn background_subagents_keep_the_run_busy_past_the_turn_end() {
     until("the agent-kind background list", || {
         events_of(&harness.sink, "background_tasks").iter().any(has_agent_task)
     });
-    assert!(harness.session.turn_signal().is_idle(), "the turn itself ended");
+    // The adapter publishes a turn's events before it flips the turn
+    // signal: wait for the edge, never race it.
+    until("the turn itself to end", || harness.session.turn_signal().is_idle());
     // Held, not a race with the edge: still busy a few ticker periods on.
     std::thread::sleep(Duration::from_millis(300));
     assert!(
@@ -437,7 +439,9 @@ fn a_background_shell_keeps_the_run_busy_and_reads_background() {
     until("the shell background list", || {
         events_of(&harness.sink, "background_tasks").iter().any(has_any_task)
     });
-    assert!(harness.session.turn_signal().is_idle(), "the turn itself ended");
+    // The adapter publishes a turn's events before it flips the turn
+    // signal: wait for the edge, never race it.
+    until("the turn itself to end", || harness.session.turn_signal().is_idle());
     std::thread::sleep(Duration::from_millis(300));
     assert!(
         harness.session.agent_busy(),
