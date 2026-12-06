@@ -2661,6 +2661,10 @@
           "type": "varchar(255)",
           "nullable": false
         },
+        "previous_slugs": {
+          "type": "text[]",
+          "nullable": false
+        },
         "icon_url": {
           "type": "text",
           "nullable": true

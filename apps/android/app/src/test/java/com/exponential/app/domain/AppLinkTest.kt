@@ -74,6 +74,29 @@ class AppLinkTest {
         }
     }
 
+    /** #EXP-2516: `teamSlugCases`, the same cases ×4. */
+    @Test
+    fun everyTeamSlugCaseResolvesTheSame() {
+        val cases = fixture.getValue("teamSlugCases").jsonArray
+        assertTrue(cases.isNotEmpty())
+        cases.forEach { element ->
+            val case = element.jsonObject
+            val teams = case.getValue("teams").jsonArray.map { team ->
+                val t = team.jsonObject
+                LinkTeam(
+                    t.getValue("id").jsonPrimitive.content,
+                    t.getValue("slug").jsonPrimitive.content,
+                    t.getValue("previousSlugs").jsonArray.map { it.jsonPrimitive.content },
+                )
+            }
+            assertEquals(
+                case.getValue("name").jsonPrimitive.content,
+                case.getValue("team").jsonPrimitive.contentOrNull,
+                linkTeamId(case.getValue("slug").jsonPrimitive.content, teams),
+            )
+        }
+    }
+
     @Test
     fun everyOpenCaseOutcomeIsTheSame() {
         val cases = fixture.getValue("openCases").jsonArray

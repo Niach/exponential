@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { cardLinkOpens, classifyAppLink, expandTeamLinksInMarkdown, isRoutedAppPath, crossAppLink, issueTextLinks, linkOpenOutcome, ROUTED_APP_PREFIXES, sessionLinkTeam, type AppLink } from "./app-link"
+import { cardLinkOpens, classifyAppLink, expandTeamLinksInMarkdown, isRoutedAppPath, crossAppLink, issueTextLinks, linkOpenOutcome, linkTeamId, ROUTED_APP_PREFIXES, sessionLinkTeam, type AppLink } from "./app-link"
 import planCard from "@exp/domain-contract/fixtures/plan-card.json"
 
 // EXP-1188: the ×4 contract — desktop `domain::app_link`, iOS `AppLinkTests`,
@@ -20,6 +20,7 @@ const fixture = JSON.parse(
   cases: { name: string; href: string; team?: string | null; link: AppLink }[]
   openCases: { name: string; input: Parameters<typeof linkOpenOutcome>[0]; outcome: string }[]
   sessionTeamCases: { name: string; linkTeam: string; row: { team: string | null; mine: boolean } | null; synced: string[]; team: string | null }[]
+  teamSlugCases: { name: string; slug: string; teams: { id: string; slug: string; previousSlugs: string[] }[]; team: string | null }[]
 }
 
 describe(`classifyAppLink`, () => {
@@ -50,6 +51,14 @@ describe(`sessionLinkTeam`, () => {
   for (const c of fixture.sessionTeamCases) {
     it(c.name, () => {
       expect(sessionLinkTeam(c.linkTeam, c.row, c.synced)).toBe(c.team)
+    })
+  }
+})
+
+describe(`linkTeamId`, () => {
+  for (const c of fixture.teamSlugCases) {
+    it(c.name, () => {
+      expect(linkTeamId(c.slug, c.teams)).toBe(c.team)
     })
   }
 })

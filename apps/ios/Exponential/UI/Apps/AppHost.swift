@@ -1327,11 +1327,18 @@ enum AppHostStore {
             return url
         }
         guard let pool else { return nil }
+        // #EXP-2516 (app-link.json `teamSlugCases`): a renamed team's old
+        // slug still names it; the team holding the slug now wins.
         let found = try? await pool.read { db -> AppEntity? in
-            try AppEntity.fetchOne(
+            let teams = try TeamEntity.fetchAll(db)
+            guard let teamId = AppLink.linkTeamId(
+                slug: teamSlug,
+                teams: teams.map { AppLink.SlugTeam(id: $0.id, slug: $0.slug, previousSlugs: $0.previousSlugs) }
+            ) else { return nil }
+            return try AppEntity.fetchOne(
                 db,
-                sql: #"SELECT "apps".* FROM "apps" JOIN "teams" ON "teams"."id" = "apps"."team_id" WHERE "teams"."slug" = ? AND "apps"."slug" = ? AND "apps"."deleted_at" IS NULL LIMIT 1"#,
-                arguments: [teamSlug, appSlug]
+                sql: #"SELECT * FROM "apps" WHERE "team_id" = ? AND "slug" = ? AND "deleted_at" IS NULL LIMIT 1"#,
+                arguments: [teamId, appSlug]
             )
         }
         guard let app = found else { return nil }

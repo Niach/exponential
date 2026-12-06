@@ -28,9 +28,29 @@ const serverFnObservability = createMiddleware({ type: `function` }).server(
     )
 )
 
+// #EXP-2516: `/t/<previous slug>/…` → 301 to the team's current slug, same
+// rest and query, before auth and for every child route
+// (lib/team-slug-redirect.ts). Server-only; a failed lookup serves the page.
+const teamSlugRedirect = createMiddleware().server(async ({ request, next }) => {
+  if (request.url.includes(`/t/`)) {
+    try {
+      const [{ teamSlugRedirect: redirectFor }, { db }] = await Promise.all([
+        import(`@/lib/team-slug-redirect`),
+        import(`@/db/connection`),
+      ])
+      const response = await redirectFor(request, db)
+      if (response) return response
+    } catch (error) {
+      captureException(error)
+    }
+  }
+  return next()
+})
+
 export const startInstance = createStart(() => {
   return {
     defaultSsr: false, // or true for SSR
+    requestMiddleware: [teamSlugRedirect],
     functionMiddleware: [serverFnObservability],
   }
 })

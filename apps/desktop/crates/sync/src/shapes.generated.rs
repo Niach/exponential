@@ -8,6 +8,7 @@ pub const TEAMS: &[&str] = &[
     "id",
     "name",
     "slug",
+    "previous_slugs",
     "icon_url",
     "pr_opened_status_id",
     "pr_opened_automation",

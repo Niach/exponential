@@ -127,6 +127,25 @@ final class AppLinkTests: XCTestCase {
         }
     }
 
+    // #EXP-2516: a link's team slug, current or previous, `teamSlugCases`.
+    func testEveryTeamSlugCaseResolvesTheSame() throws {
+        let root = try fixture()
+        let cases = try XCTUnwrap(root["teamSlugCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for object in cases {
+            let name = try XCTUnwrap(object["name"] as? String)
+            let teams = try XCTUnwrap(object["teams"] as? [[String: Any]]).map { team in
+                AppLink.SlugTeam(
+                    id: try XCTUnwrap(team["id"] as? String),
+                    slug: try XCTUnwrap(team["slug"] as? String),
+                    previousSlugs: team["previousSlugs"] as? [String] ?? []
+                )
+            }
+            let team = AppLink.linkTeamId(slug: try XCTUnwrap(object["slug"] as? String), teams: teams)
+            XCTAssertEqual(team, object["team"] as? String, name)
+        }
+    }
+
     // #EXP-1674: the opening rule, `openCases`.
     func testEveryOpenCaseHasTheSameOutcome() throws {
         let root = try fixture()
