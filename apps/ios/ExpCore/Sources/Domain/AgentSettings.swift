@@ -712,13 +712,24 @@ public enum AgentSettings {
     /// #EXP-2095 (`assistant.chatTeams` (2), `memberCases`): the `@` list's
     /// ONE order ×4: by the shown name (the name, else the email) lowercased,
     /// then the email lowercased, then the id; plain string order (UTF-16
-    /// code units, the TS reference's `<`), no collation. #EXP-2514: the
-    /// core's order (`agent_chat_member_order`, indices into `members`).
+    /// code units, the TS reference's `<`), no collation. #EXP-2514: stays
+    /// native (the core is 2.4x faster at 50 members but 12% slower at 12).
     public static func chatMembers<T>(
         _ members: [T], id: (T) -> String, name: (T) -> String?, email: (T) -> String?
     ) -> [T] {
-        let refs = members.map { DcMemberRef(id: id($0), name: name($0), email: email($0)) }
-        return dc(members) { try agentChatMemberOrder(members: refs).map { members[Int($0)] } }
+        func before(_ a: String, _ b: String) -> Bool? {
+            a == b ? nil : a.utf16.lexicographicallyPrecedes(b.utf16)
+        }
+        return members
+            .map { member -> (member: T, shown: String, email: String, id: String) in
+                let email = email(member) ?? ""
+                let name = name(member) ?? ""
+                return (member, (name.isEmpty ? email : name).lowercased(), email.lowercased(), id(member))
+            }
+            .sorted { a, b in
+                before(a.shown, b.shown) ?? before(a.email, b.email) ?? before(a.id, b.id) ?? false
+            }
+            .map(\.member)
     }
 
     public static func chatMembers(_ users: [UserEntity]) -> [UserEntity] {

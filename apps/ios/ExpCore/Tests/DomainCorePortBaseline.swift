@@ -139,24 +139,6 @@ enum PortBaseline {
 
     // MARK: - Member orders (AgentSettings.swift)
 
-    static func chatMembers<T>(
-        _ members: [T], id: (T) -> String, name: (T) -> String?, email: (T) -> String?
-    ) -> [T] {
-        func before(_ a: String, _ b: String) -> Bool? {
-            a == b ? nil : a.utf16.lexicographicallyPrecedes(b.utf16)
-        }
-        return members
-            .map { member -> (member: T, shown: String, email: String, id: String) in
-                let email = email(member) ?? ""
-                let name = name(member) ?? ""
-                return (member, (name.isEmpty ? email : name).lowercased(), email.lowercased(), id(member))
-            }
-            .sorted { a, b in
-                before(a.shown, b.shown) ?? before(a.email, b.email) ?? before(a.id, b.id) ?? false
-            }
-            .map(\.member)
-    }
-
     static func leadOptions(_ members: [AgentSettings.LeadMember]) -> [String] {
         let sorted = members.sorted { a, b in
             let order = a.name.localizedCompare(b.name)

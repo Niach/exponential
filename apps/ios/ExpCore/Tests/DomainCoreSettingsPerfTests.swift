@@ -216,8 +216,8 @@ final class DomainCoreSettingsPerfTests: XCTestCase {
                 _ = AgentOrdering.agentsInTeam($0, teamId: "t-a", teamIds: ["t-a"], me: "u-me")
             }, core: { _ = try? agentInTeam(agents: $0.map(\.dc), teamId: "t-a", teamIds: ["t-a"], me: "u-me") })
             pair("list/chat-members(\(count))", { k in self.members(count, k) }, port: {
-                _ = PortBaseline.chatMembers($0, id: \.id, name: \.name, email: \.email)
-            }, core: { _ = AgentSettings.chatMembers($0, id: \.id, name: \.name, email: \.email) })
+                _ = AgentSettings.chatMembers($0, id: \.id, name: \.name, email: \.email)
+            }, core: { _ = try? agentChatMemberOrder(members: $0.map { DcMemberRef(id: $0.id, name: $0.name, email: $0.email) }) })
             pair("list/lead(\(count))", { k in self.members(count, k) }, port: {
                 _ = PortBaseline.leadOptions($0.map { AgentSettings.LeadMember(userId: $0.id, name: $0.name ?? $0.email ?? "") })
             }, core: { _ = AgentSettings.leadOptions($0.map { AgentSettings.LeadMember(userId: $0.id, name: $0.name ?? $0.email ?? "") }) })
