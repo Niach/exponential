@@ -7,7 +7,9 @@ import XCTest
 // the same data. `same` = a body re-evaluation over equal rows, `changed` =
 // one row differs each run. The core path pays the whole crossing (the
 // Swift values converted to `Dc…` records, lowered, lifted, converted back).
-// `bare/*` is the transport alone. Warm (5 discarded runs), n = 50; prints
+// `bare/*` is the transport alone. The rules the core took over time
+// their origin/master Swift port (`PortBaseline`) against the ExpCore API
+// that now calls the core. Warm (5 discarded runs), n = 50; prints
 // `PERF <name> median p95` in µs. Opt-in: EXP_DOMAIN_PERF=1 (on the
 // simulator TEST_RUNNER_EXP_DOMAIN_PERF=1), a Release build.
 final class DomainCoreSettingsPerfTests: XCTestCase {
@@ -190,17 +192,17 @@ final class DomainCoreSettingsPerfTests: XCTestCase {
         pair("agent/voice-of", wakeAgents, port: { _ = AgentSettings.agentVoiceOf(role: "agent", voice: $0[3].voice, member: settings(0)) }, core: {
             _ = try? agentVoiceOf(role: "agent", name: $0[3].name, voice: $0[3].voice.dc, member: settings(0).dcMember)
         })
-        pair("agent/wake-listeners", { k in (settings(k), wakeAgents(k)) }, port: { _ = AgentSettings.wakeListeners($0.0, agents: $0.1) }, core: {
-            _ = try? agentWakeListeners(input: $0.0.dcWake($0.1))
+        pair("agent/wake-listeners", { k in (settings(k), wakeAgents(k)) }, port: { _ = PortBaseline.wakeListeners($0.0, agents: $0.1) }, core: {
+            _ = AgentSettings.wakeListeners($0.0, agents: $0.1)
         })
         // The voice section reads the row AND whether the agent listens.
         pair("agent/wake-row", { k in (settings(k), wakeAgents(k)) }, port: {
-            _ = AgentSettings.wakeRow($0.0, agents: $0.1, agentId: "a-doc")
-            _ = AgentSettings.wakeListeners($0.0, agents: $0.1).contains { $0.agentId == "a-doc" }
-        }, core: { _ = try? agentWakeRow(input: $0.0.dcWake($0.1), agentId: "a-doc") })
+            _ = PortBaseline.wakeRow($0.0, agents: $0.1, agentId: "a-doc")
+            _ = PortBaseline.wakeListeners($0.0, agents: $0.1).contains { $0.agentId == "a-doc" }
+        }, core: { _ = AgentSettings.wakeRow($0.0, agents: $0.1, agentId: "a-doc") })
         pair("agent/wake-toggle", { k in (settings(k), wakeAgents(k)) }, port: {
-            _ = AgentSettings.wakeToggle($0.0, agents: $0.1, agentId: "a-qa", on: true)
-        }, core: { _ = try? agentWakeToggle(input: $0.0.dcWake($0.1), agentId: "a-qa", on: true) })
+            _ = PortBaseline.wakeToggle($0.0, agents: $0.1, agentId: "a-qa", on: true)
+        }, core: { _ = AgentSettings.wakeToggle($0.0, agents: $0.1, agentId: "a-qa", on: true) })
     }
 
     // MARK: - Agents list, pickers
@@ -214,11 +216,11 @@ final class DomainCoreSettingsPerfTests: XCTestCase {
                 _ = AgentOrdering.agentsInTeam($0, teamId: "t-a", teamIds: ["t-a"], me: "u-me")
             }, core: { _ = try? agentInTeam(agents: $0.map(\.dc), teamId: "t-a", teamIds: ["t-a"], me: "u-me") })
             pair("list/chat-members(\(count))", { k in self.members(count, k) }, port: {
-                _ = AgentSettings.chatMembers($0, id: \.id, name: \.name, email: \.email)
-            }, core: { _ = try? agentChatMemberOrder(members: $0.map { DcMemberRef(id: $0.id, name: $0.name, email: $0.email) }) })
+                _ = PortBaseline.chatMembers($0, id: \.id, name: \.name, email: \.email)
+            }, core: { _ = AgentSettings.chatMembers($0, id: \.id, name: \.name, email: \.email) })
             pair("list/lead(\(count))", { k in self.members(count, k) }, port: {
-                _ = AgentSettings.leadOptions($0.map { AgentSettings.LeadMember(userId: $0.id, name: $0.name ?? $0.email ?? "") })
-            }, core: { _ = try? agentLeadOrder(members: $0.map { DcMemberRef(id: $0.id, name: $0.name ?? $0.email ?? "", email: nil) }) })
+                _ = PortBaseline.leadOptions($0.map { AgentSettings.LeadMember(userId: $0.id, name: $0.name ?? $0.email ?? "") })
+            }, core: { _ = AgentSettings.leadOptions($0.map { AgentSettings.LeadMember(userId: $0.id, name: $0.name ?? $0.email ?? "") }) })
         }
         pair("list/chat-teams", { k in ["t-a", "t-b", "t-c\(k % 2)"] }, port: {
             _ = AgentSettings.chatTeams(ownTeamId: "t-a", syncedTeamIds: $0, pickedTeamIds: ["t-b"])
@@ -267,17 +269,17 @@ final class DomainCoreSettingsPerfTests: XCTestCase {
     // MARK: - Prompts
 
     func testPrompts() throws {
-        pair("prompts/delete-issue", { k in "EXP-\(k)" }, port: { _ = Prompts.DeleteIssue.copy(identifier: $0) }, core: {
-            _ = try? promptsRender(request: .deleteIssue(identifier: $0))
+        pair("prompts/delete-issue", { k in "EXP-\(k)" }, port: { _ = PortBaseline.deleteIssue(identifier: $0) }, core: {
+            _ = Prompts.DeleteIssue.copy(identifier: $0)
         })
-        pair("prompts/merge-issue-pr", { k in k }, port: { _ = Prompts.MergeIssuePr.copy(number: 400 + $0, issueCount: 2) }, core: {
-            _ = try? promptsRender(request: .mergeIssuePr(number: Int64(400 + $0), issueCount: 2))
+        pair("prompts/merge-issue-pr", { k in k }, port: { _ = PortBaseline.mergeIssuePr(number: 400 + $0, issueCount: 2) }, core: {
+            _ = Prompts.MergeIssuePr.copy(number: 400 + $0, issueCount: 2)
         })
-        pair("prompts/stop-run (no params)", { k in k }, port: { _ in _ = Prompts.StopRun.copy() }, core: { _ in
-            _ = try? promptsRender(request: .stopRun)
+        pair("prompts/stop-run (no params)", { k in k }, port: { _ in _ = PortBaseline.stopRun() }, core: { _ in
+            _ = Prompts.StopRun.copy()
         })
-        pair("prompts/destructive-tool", { k in k % 2 == 0 ? "issues_write" : "boards" }, port: { _ = Prompts.destructiveTool($0, op: "delete") }, core: {
-            _ = try? promptsDestructiveTool(tool: $0, op: "delete")
+        pair("prompts/destructive-tool", { k in k % 2 == 0 ? "issues_write" : "boards" }, port: { _ = PortBaseline.destructiveTool($0, op: "delete") }, core: {
+            _ = Prompts.destructiveTool($0, op: "delete")
         })
     }
 }
