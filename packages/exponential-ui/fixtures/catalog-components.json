@@ -5616,6 +5616,50 @@
       }
     },
     {
+      "name": "Dialog/size=default",
+      "node": {
+        "id": "dialog",
+        "component": "Dialog",
+        "props": {
+          "title": "Delete board?",
+          "description": "This cannot be undone.",
+          "open": false,
+          "size": "default"
+        },
+        "children": [
+          {
+            "id": "dialog_child",
+            "component": "Text",
+            "props": {
+              "text": "Child"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Dialog/size=panel",
+      "node": {
+        "id": "dialog",
+        "component": "Dialog",
+        "props": {
+          "title": "Delete board?",
+          "description": "This cannot be undone.",
+          "open": false,
+          "size": "panel"
+        },
+        "children": [
+          {
+            "id": "dialog_child",
+            "component": "Text",
+            "props": {
+              "text": "Child"
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "Drawer/example",
       "node": {
         "id": "drawer",
