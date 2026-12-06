@@ -32246,7 +32246,8 @@
               "minWidth": 0,
               "@media (max-width: $breakpoint.sm)": {
                 "width": "100%",
-                "maxWidth": "100%"
+                "maxWidth": "100%",
+                "alignItems": "stretch"
               }
             },
             "recipe": {
@@ -32381,7 +32382,8 @@
               "minWidth": 0,
               "@media (max-width: $breakpoint.md)": {
                 "width": "100%",
-                "maxWidth": "100%"
+                "maxWidth": "100%",
+                "alignItems": "stretch"
               }
             },
             "recipe": {
@@ -32516,7 +32518,8 @@
               "minWidth": 0,
               "@media (max-width: $breakpoint.lg)": {
                 "width": "100%",
-                "maxWidth": "100%"
+                "maxWidth": "100%",
+                "alignItems": "stretch"
               }
             },
             "recipe": {
@@ -32651,7 +32654,8 @@
               "minWidth": 0,
               "@media (max-width: $breakpoint.xl)": {
                 "width": "100%",
-                "maxWidth": "100%"
+                "maxWidth": "100%",
+                "alignItems": "stretch"
               }
             },
             "recipe": {
