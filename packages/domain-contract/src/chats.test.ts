@@ -27,6 +27,7 @@ import {
   plainLine,
   surfaceReply,
   chatMenuEntries,
+  transcriptFollow,
   transcriptWindowStart,
   phonePage,
   chatMarks,
@@ -48,6 +49,7 @@ describe(`chats.json`, () => {
   for (const c of fixture.replyCases) test(`reply: ${c.name}`, () => expect(surfaceReply(c.event)).toEqual(c.expected as never))
   for (const c of fixture.dividerCases) test(`divider: ${JSON.stringify(c.body)}`, () => expect(commandDivider(c.body)).toBe(c.expected as never))
   for (const c of fixture.agentHint.cases) test(`agent hint: ${c.name}`, () => expect(agentInstructionsChanged(c.input)).toBe(c.expected))
+  for (const c of fixture.followCases) test(`follow: ${c.name}`, () => expect(transcriptFollow(c.input as never)).toEqual(c.expected))
   for (const c of fixture.windowCases) test(`window: ${c.name}`, () => expect(transcriptWindowStart(c)).toBe(c.start))
   for (const c of fixture.plainCases) test(`plain: ${JSON.stringify(c.text)}`, () => expect(plainLine(c.text)).toBe(c.expected))
   for (const c of fixture.digestCases)
