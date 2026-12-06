@@ -1299,6 +1299,28 @@
             "dark": "#ff64678a"
           }
         }
+      },
+      {
+        "name": "dialog",
+        "ref": "$color.dialog",
+        "values": {
+          "neutral": {
+            "light": "#ffffff",
+            "dark": "#171717"
+          },
+          "exponential": {
+            "light": "#ffffffd9",
+            "dark": "#171717d9"
+          },
+          "playful": {
+            "light": "#ffffff",
+            "dark": "#2a1b4d"
+          },
+          "orange": {
+            "light": "#ffffffd9",
+            "dark": "#171717d9"
+          }
+        }
       }
     ],
     "spacing": [
@@ -3277,6 +3299,9 @@
       "kind": "macro",
       "parts": [
         "root",
+        "navHeader",
+        "navTitle",
+        "spacer",
         "header",
         "chevron",
         "icon",
@@ -3284,10 +3309,10 @@
         "caption",
         "loading",
         "count",
-        "spacer",
         "action",
         "rule",
-        "body"
+        "body",
+        "navBody"
       ],
       "props": [
         "tint",

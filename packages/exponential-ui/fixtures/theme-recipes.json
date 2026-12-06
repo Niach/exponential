@@ -15980,12 +15980,14 @@
         "exponential": {
           "light": {
             "default": {
-              "backgroundColor": "#00000080"
+              "backgroundColor": "#00000099",
+              "backdropBlur": 12
             }
           },
           "dark": {
             "default": {
-              "backgroundColor": "#00000080"
+              "backgroundColor": "#00000099",
+              "backdropBlur": 12
             }
           }
         },
@@ -16004,12 +16006,14 @@
         "orange": {
           "light": {
             "default": {
-              "backgroundColor": "#00000080"
+              "backgroundColor": "#00000099",
+              "backdropBlur": 12
             }
           },
           "dark": {
             "default": {
-              "backgroundColor": "#00000080"
+              "backgroundColor": "#00000099",
+              "backdropBlur": 12
             }
           }
         }
@@ -16081,7 +16085,7 @@
         "exponential": {
           "light": {
             "default": {
-              "backgroundColor": "#ffffff",
+              "backgroundColor": "#ffffffd9",
               "color": "#0a0a0a",
               "borderWidth": 1,
               "borderColor": "#e5e5e5",
@@ -16089,19 +16093,20 @@
               "boxShadow": [
                 {
                   "x": 0,
-                  "y": 12,
-                  "blur": 32,
-                  "spread": -8,
+                  "y": 20,
+                  "blur": 48,
+                  "spread": -12,
                   "color": "#00000014"
                 }
               ],
               "padding": 24,
-              "gap": 16
+              "gap": 16,
+              "backdropBlur": 24
             }
           },
           "dark": {
             "default": {
-              "backgroundColor": "#252525",
+              "backgroundColor": "#171717d9",
               "color": "#fafafa",
               "borderWidth": 1,
               "borderColor": "#ffffff1a",
@@ -16109,14 +16114,15 @@
               "boxShadow": [
                 {
                   "x": 0,
-                  "y": 12,
-                  "blur": 32,
-                  "spread": -8,
+                  "y": 20,
+                  "blur": 48,
+                  "spread": -12,
                   "color": "#00000066"
                 }
               ],
               "padding": 24,
-              "gap": 16
+              "gap": 16,
+              "backdropBlur": 24
             }
           }
         },
@@ -16165,7 +16171,7 @@
         "orange": {
           "light": {
             "default": {
-              "backgroundColor": "#ffffff",
+              "backgroundColor": "#ffffffd9",
               "color": "#0a0a0a",
               "borderWidth": 1,
               "borderColor": "#e5e5e5",
@@ -16173,19 +16179,20 @@
               "boxShadow": [
                 {
                   "x": 0,
-                  "y": 12,
-                  "blur": 32,
-                  "spread": -8,
+                  "y": 20,
+                  "blur": 48,
+                  "spread": -12,
                   "color": "#00000014"
                 }
               ],
               "padding": 24,
-              "gap": 16
+              "gap": 16,
+              "backdropBlur": 24
             }
           },
           "dark": {
             "default": {
-              "backgroundColor": "#252525",
+              "backgroundColor": "#171717d9",
               "color": "#fafafa",
               "borderWidth": 1,
               "borderColor": "#ffffff1a",
@@ -16193,14 +16200,15 @@
               "boxShadow": [
                 {
                   "x": 0,
-                  "y": 12,
-                  "blur": 32,
-                  "spread": -8,
+                  "y": 20,
+                  "blur": 48,
+                  "spread": -12,
                   "color": "#00000066"
                 }
               ],
               "padding": 24,
-              "gap": 16
+              "gap": 16,
+              "backdropBlur": 24
             }
           }
         }

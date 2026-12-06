@@ -170,6 +170,11 @@ export function composeExponential(): ThemeSource {
   // light has no glass ramp, so it takes `border`.
   dark.strokeSection = hex(design.glass.strokeSection)
   light.strokeSection = light.border!
+  // #EXP-2549: a Dialog's panel is the app's DialogContent fill,
+  // `sm:bg-card/85` over the `backdrop-blur-2xl` scrim: the OPAQUE shadcn
+  // card (#171717 dark, #ffffff light) at 85 %, not the floating `popover`.
+  light.dialog = `${hex(imported.modes.light!.color!.card!).slice(0, 7)}d9` as `#${string}`
+  dark.dialog = `${hex(imported.modes.dark!.color!.card!).slice(0, 7)}d9` as `#${string}`
   const shadow = (a: string, ring: `#${string}`) => ({
     none: [],
     sm: [{ x: 0, y: 1, blur: 2, spread: 0, color: hex(`rgb(0 0 0 / ${a})`) }],

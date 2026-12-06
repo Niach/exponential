@@ -31930,7 +31930,7 @@
                 "component": "Text",
                 "props": {
                   "text": "Daily digest",
-                  "variant": "body"
+                  "variant": "label"
                 },
                 "children": [],
                 "recipe": {
@@ -31948,6 +31948,10 @@
                   "tone": "neutral"
                 },
                 "children": [],
+                "style": {
+                  "fontSize": 13,
+                  "lineHeight": 18
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "description",
@@ -31958,7 +31962,7 @@
             "style": {
               "display": "flex",
               "flexDirection": "column",
-              "gap": "$spacing.xxs",
+              "gap": "$spacing.xs",
               "flexGrow": 1,
               "flexShrink": 1,
               "minWidth": 0
@@ -31989,8 +31993,7 @@
               "alignItems": "flex-end",
               "justifyContent": "center",
               "flexShrink": 0,
-              "width": "40%",
-              "maxWidth": 280,
+              "maxWidth": "60%",
               "minWidth": 0
             },
             "recipe": {
@@ -32004,10 +32007,10 @@
           "display": "flex",
           "flexDirection": "row",
           "alignItems": "center",
-          "gap": "$spacing.md",
-          "minHeight": 44,
-          "paddingHorizontal": "$spacing.md",
-          "paddingVertical": "$spacing.md"
+          "gap": "$spacing.lg",
+          "minHeight": 56,
+          "paddingHorizontal": "$spacing.lg",
+          "paddingVertical": "$spacing.lg"
         },
         "recipe": {
           "macro": "SettingsRow",
@@ -32056,7 +32059,7 @@
                 "component": "Text",
                 "props": {
                   "text": "Daily digest",
-                  "variant": "body"
+                  "variant": "label"
                 },
                 "children": [],
                 "recipe": {
@@ -32074,6 +32077,10 @@
                   "tone": "neutral"
                 },
                 "children": [],
+                "style": {
+                  "fontSize": 13,
+                  "lineHeight": 18
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "description",
@@ -32084,7 +32091,7 @@
             "style": {
               "display": "flex",
               "flexDirection": "column",
-              "gap": "$spacing.xxs",
+              "gap": "$spacing.xs",
               "flexGrow": 1,
               "flexShrink": 1,
               "minWidth": 0
@@ -32115,8 +32122,7 @@
               "alignItems": "flex-end",
               "justifyContent": "center",
               "flexShrink": 0,
-              "width": "40%",
-              "maxWidth": 280,
+              "maxWidth": "60%",
               "minWidth": 0
             },
             "recipe": {
@@ -32130,10 +32136,10 @@
           "display": "flex",
           "flexDirection": "row",
           "alignItems": "center",
-          "gap": "$spacing.md",
-          "minHeight": 44,
-          "paddingHorizontal": "$spacing.md",
-          "paddingVertical": "$spacing.md"
+          "gap": "$spacing.lg",
+          "minHeight": 56,
+          "paddingHorizontal": "$spacing.lg",
+          "paddingVertical": "$spacing.lg"
         },
         "recipe": {
           "macro": "SettingsRow",
@@ -32182,7 +32188,7 @@
                 "component": "Text",
                 "props": {
                   "text": "Daily digest",
-                  "variant": "body"
+                  "variant": "label"
                 },
                 "children": [],
                 "recipe": {
@@ -32200,6 +32206,10 @@
                   "tone": "neutral"
                 },
                 "children": [],
+                "style": {
+                  "fontSize": 13,
+                  "lineHeight": 18
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "description",
@@ -32210,7 +32220,7 @@
             "style": {
               "display": "flex",
               "flexDirection": "column",
-              "gap": "$spacing.xxs",
+              "gap": "$spacing.xs",
               "flexGrow": 1,
               "flexShrink": 1,
               "minWidth": 0
@@ -32241,8 +32251,7 @@
               "alignItems": "flex-end",
               "justifyContent": "center",
               "flexShrink": 0,
-              "width": "40%",
-              "maxWidth": 280,
+              "maxWidth": "60%",
               "minWidth": 0,
               "@media (max-width: $breakpoint.sm)": {
                 "width": "100%",
@@ -32261,10 +32270,10 @@
           "display": "flex",
           "flexDirection": "row",
           "alignItems": "center",
-          "gap": "$spacing.md",
-          "minHeight": 44,
-          "paddingHorizontal": "$spacing.md",
-          "paddingVertical": "$spacing.md",
+          "gap": "$spacing.lg",
+          "minHeight": 56,
+          "paddingHorizontal": "$spacing.lg",
+          "paddingVertical": "$spacing.lg",
           "@media (max-width: $breakpoint.sm)": {
             "flexDirection": "column",
             "alignItems": "stretch",
@@ -32318,7 +32327,7 @@
                 "component": "Text",
                 "props": {
                   "text": "Daily digest",
-                  "variant": "body"
+                  "variant": "label"
                 },
                 "children": [],
                 "recipe": {
@@ -32336,6 +32345,10 @@
                   "tone": "neutral"
                 },
                 "children": [],
+                "style": {
+                  "fontSize": 13,
+                  "lineHeight": 18
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "description",
@@ -32346,7 +32359,7 @@
             "style": {
               "display": "flex",
               "flexDirection": "column",
-              "gap": "$spacing.xxs",
+              "gap": "$spacing.xs",
               "flexGrow": 1,
               "flexShrink": 1,
               "minWidth": 0
@@ -32377,8 +32390,7 @@
               "alignItems": "flex-end",
               "justifyContent": "center",
               "flexShrink": 0,
-              "width": "40%",
-              "maxWidth": 280,
+              "maxWidth": "60%",
               "minWidth": 0,
               "@media (max-width: $breakpoint.md)": {
                 "width": "100%",
@@ -32397,10 +32409,10 @@
           "display": "flex",
           "flexDirection": "row",
           "alignItems": "center",
-          "gap": "$spacing.md",
-          "minHeight": 44,
-          "paddingHorizontal": "$spacing.md",
-          "paddingVertical": "$spacing.md",
+          "gap": "$spacing.lg",
+          "minHeight": 56,
+          "paddingHorizontal": "$spacing.lg",
+          "paddingVertical": "$spacing.lg",
           "@media (max-width: $breakpoint.md)": {
             "flexDirection": "column",
             "alignItems": "stretch",
@@ -32454,7 +32466,7 @@
                 "component": "Text",
                 "props": {
                   "text": "Daily digest",
-                  "variant": "body"
+                  "variant": "label"
                 },
                 "children": [],
                 "recipe": {
@@ -32472,6 +32484,10 @@
                   "tone": "neutral"
                 },
                 "children": [],
+                "style": {
+                  "fontSize": 13,
+                  "lineHeight": 18
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "description",
@@ -32482,7 +32498,7 @@
             "style": {
               "display": "flex",
               "flexDirection": "column",
-              "gap": "$spacing.xxs",
+              "gap": "$spacing.xs",
               "flexGrow": 1,
               "flexShrink": 1,
               "minWidth": 0
@@ -32513,8 +32529,7 @@
               "alignItems": "flex-end",
               "justifyContent": "center",
               "flexShrink": 0,
-              "width": "40%",
-              "maxWidth": 280,
+              "maxWidth": "60%",
               "minWidth": 0,
               "@media (max-width: $breakpoint.lg)": {
                 "width": "100%",
@@ -32533,10 +32548,10 @@
           "display": "flex",
           "flexDirection": "row",
           "alignItems": "center",
-          "gap": "$spacing.md",
-          "minHeight": 44,
-          "paddingHorizontal": "$spacing.md",
-          "paddingVertical": "$spacing.md",
+          "gap": "$spacing.lg",
+          "minHeight": 56,
+          "paddingHorizontal": "$spacing.lg",
+          "paddingVertical": "$spacing.lg",
           "@media (max-width: $breakpoint.lg)": {
             "flexDirection": "column",
             "alignItems": "stretch",
@@ -32590,7 +32605,7 @@
                 "component": "Text",
                 "props": {
                   "text": "Daily digest",
-                  "variant": "body"
+                  "variant": "label"
                 },
                 "children": [],
                 "recipe": {
@@ -32608,6 +32623,10 @@
                   "tone": "neutral"
                 },
                 "children": [],
+                "style": {
+                  "fontSize": 13,
+                  "lineHeight": 18
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "description",
@@ -32618,7 +32637,7 @@
             "style": {
               "display": "flex",
               "flexDirection": "column",
-              "gap": "$spacing.xxs",
+              "gap": "$spacing.xs",
               "flexGrow": 1,
               "flexShrink": 1,
               "minWidth": 0
@@ -32649,8 +32668,7 @@
               "alignItems": "flex-end",
               "justifyContent": "center",
               "flexShrink": 0,
-              "width": "40%",
-              "maxWidth": 280,
+              "maxWidth": "60%",
               "minWidth": 0,
               "@media (max-width: $breakpoint.xl)": {
                 "width": "100%",
@@ -32669,10 +32687,10 @@
           "display": "flex",
           "flexDirection": "row",
           "alignItems": "center",
-          "gap": "$spacing.md",
-          "minHeight": 44,
-          "paddingHorizontal": "$spacing.md",
-          "paddingVertical": "$spacing.md",
+          "gap": "$spacing.lg",
+          "minHeight": 56,
+          "paddingHorizontal": "$spacing.lg",
+          "paddingVertical": "$spacing.lg",
           "@media (max-width: $breakpoint.xl)": {
             "flexDirection": "column",
             "alignItems": "stretch",
@@ -38468,7 +38486,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -38578,7 +38599,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -38708,7 +38732,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -38838,7 +38865,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -38948,7 +38978,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -39058,7 +39091,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -39168,7 +39204,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -39278,7 +39317,8 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.rowCompact",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {}
         },
         "recipe": {
           "macro": "Row",
@@ -39388,7 +39428,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -39498,7 +39541,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.lg"
+          "borderRadius": "$radius.lg",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -39607,7 +39653,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -39716,7 +39765,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -39825,7 +39877,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -39935,7 +39990,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -40046,7 +40104,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -40223,7 +40284,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -40364,7 +40426,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -40522,7 +40585,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -40662,7 +40726,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -59839,7 +59904,10 @@
                       "gap": "$spacing.sm",
                       "minHeight": "$control.row",
                       "paddingHorizontal": "$spacing.md",
-                      "borderRadius": "$radius.lg"
+                      "borderRadius": "$radius.lg",
+                      "@media (max-width: $breakpoint.sm)": {
+                        "minHeight": 44
+                      }
                     },
                     "recipe": {
                       "macro": "Row",
@@ -59935,7 +60003,10 @@
                       "gap": "$spacing.sm",
                       "minHeight": "$control.row",
                       "paddingHorizontal": "$spacing.md",
-                      "borderRadius": "$radius.lg"
+                      "borderRadius": "$radius.lg",
+                      "@media (max-width: $breakpoint.sm)": {
+                        "minHeight": 44
+                      }
                     },
                     "recipe": {
                       "macro": "Row",
@@ -60148,7 +60219,10 @@
                       "gap": "$spacing.sm",
                       "minHeight": "$control.row",
                       "paddingHorizontal": "$spacing.md",
-                      "borderRadius": "$radius.lg"
+                      "borderRadius": "$radius.lg",
+                      "@media (max-width: $breakpoint.sm)": {
+                        "minHeight": 44
+                      }
                     },
                     "recipe": {
                       "macro": "Row",
@@ -76646,7 +76720,7 @@
                   "text": {
                     "@path": "/label"
                   },
-                  "variant": "body"
+                  "variant": "label"
                 },
                 "children": [],
                 "recipe": {
@@ -76664,6 +76738,10 @@
                   "tone": "neutral"
                 },
                 "children": [],
+                "style": {
+                  "fontSize": 13,
+                  "lineHeight": 18
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "description",
@@ -76674,7 +76752,7 @@
             "style": {
               "display": "flex",
               "flexDirection": "column",
-              "gap": "$spacing.xxs",
+              "gap": "$spacing.xs",
               "flexGrow": 1,
               "flexShrink": 1,
               "minWidth": 0
@@ -76705,8 +76783,7 @@
               "alignItems": "flex-end",
               "justifyContent": "center",
               "flexShrink": 0,
-              "width": "40%",
-              "maxWidth": 280,
+              "maxWidth": "60%",
               "minWidth": 0
             },
             "recipe": {
@@ -76720,10 +76797,10 @@
           "display": "flex",
           "flexDirection": "row",
           "alignItems": "center",
-          "gap": "$spacing.md",
-          "minHeight": 44,
-          "paddingHorizontal": "$spacing.md",
-          "paddingVertical": "$spacing.md"
+          "gap": "$spacing.lg",
+          "minHeight": 56,
+          "paddingHorizontal": "$spacing.lg",
+          "paddingVertical": "$spacing.lg"
         },
         "recipe": {
           "macro": "SettingsRow",
@@ -76775,7 +76852,7 @@
                 "component": "Text",
                 "props": {
                   "text": "Daily digest",
-                  "variant": "body"
+                  "variant": "label"
                 },
                 "children": [],
                 "recipe": {
@@ -76795,6 +76872,10 @@
                   "tone": "neutral"
                 },
                 "children": [],
+                "style": {
+                  "fontSize": 13,
+                  "lineHeight": 18
+                },
                 "visible": {
                   "@call": "cond",
                   "args": {
@@ -76815,7 +76896,7 @@
             "style": {
               "display": "flex",
               "flexDirection": "column",
-              "gap": "$spacing.xxs",
+              "gap": "$spacing.xs",
               "flexGrow": 1,
               "flexShrink": 1,
               "minWidth": 0
@@ -76846,8 +76927,7 @@
               "alignItems": "flex-end",
               "justifyContent": "center",
               "flexShrink": 0,
-              "width": "40%",
-              "maxWidth": 280,
+              "maxWidth": "60%",
               "minWidth": 0
             },
             "recipe": {
@@ -76861,10 +76941,10 @@
           "display": "flex",
           "flexDirection": "row",
           "alignItems": "center",
-          "gap": "$spacing.md",
-          "minHeight": 44,
-          "paddingHorizontal": "$spacing.md",
-          "paddingVertical": "$spacing.md"
+          "gap": "$spacing.lg",
+          "minHeight": 56,
+          "paddingHorizontal": "$spacing.lg",
+          "paddingVertical": "$spacing.lg"
         },
         "recipe": {
           "macro": "SettingsRow",
@@ -79528,7 +79608,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -79675,7 +79758,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -79820,7 +79906,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -79943,7 +80032,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -80097,7 +80189,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -80240,7 +80335,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -80403,7 +80501,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -80521,7 +80622,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -80688,7 +80792,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -80802,7 +80909,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -80917,7 +81027,10 @@
           "gap": "$spacing.sm",
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
-          "borderRadius": "$radius.md"
+          "borderRadius": "$radius.md",
+          "@media (max-width: $breakpoint.sm)": {
+            "minHeight": 44
+          }
         },
         "recipe": {
           "macro": "Row",
@@ -81152,7 +81265,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -81353,7 +81467,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -81589,7 +81704,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -81805,7 +81921,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -81965,7 +82082,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -82185,7 +82303,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -82374,7 +82493,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -82591,7 +82711,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -82779,7 +82900,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -98906,7 +99028,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -98982,7 +99107,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -99058,7 +99186,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -99289,7 +99420,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -99386,7 +99520,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -99483,7 +99620,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -99722,7 +99862,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -99819,7 +99962,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -99916,7 +100062,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -100013,7 +100162,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -100260,7 +100412,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -100357,7 +100512,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -100456,7 +100614,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -100555,7 +100716,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -100652,7 +100816,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -100899,7 +101066,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -100996,7 +101166,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -101093,7 +101266,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -101192,7 +101368,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -101289,7 +101468,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -101527,7 +101709,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -101624,7 +101809,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -101700,7 +101888,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -101797,7 +101988,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -102050,7 +102244,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -102149,7 +102346,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -102246,7 +102446,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -102406,7 +102609,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -102503,7 +102709,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -102608,7 +102817,10 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {
+                    "minHeight": 44
+                  }
                 },
                 "recipe": {
                   "macro": "Row",
@@ -103056,7 +103268,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -103139,7 +103352,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -103163,6 +103377,83 @@
                     "props": {},
                     "children": [
                       {
+                        "id": "more.navHeader",
+                        "component": "Box",
+                        "props": {},
+                        "children": [
+                          {
+                            "id": "more.navHeader.navTitle",
+                            "component": "Text",
+                            "props": {
+                              "text": "More",
+                              "variant": "label",
+                              "tone": "neutral",
+                              "lines": 1
+                            },
+                            "children": [],
+                            "style": {
+                              "fontSize": "$type.size.xs",
+                              "lineHeight": "$type.lineHeight.xs",
+                              "flexShrink": 1,
+                              "minWidth": 0
+                            },
+                            "recipe": {
+                              "macro": "Section",
+                              "part": "navTitle",
+                              "props": {
+                                "tint": "neutral",
+                                "tree": false,
+                                "open": false,
+                                "collapsible": true
+                              }
+                            }
+                          },
+                          {
+                            "id": "more.navHeader.spacer",
+                            "component": "Box",
+                            "props": {},
+                            "children": [],
+                            "style": {
+                              "flexGrow": 1,
+                              "minWidth": 0
+                            },
+                            "recipe": {
+                              "macro": "Section",
+                              "part": "spacer",
+                              "props": {
+                                "tint": "neutral",
+                                "tree": false,
+                                "open": false,
+                                "collapsible": true
+                              }
+                            }
+                          }
+                        ],
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "row",
+                          "alignItems": "center",
+                          "gap": "$spacing.sm",
+                          "minHeight": "$control.row",
+                          "paddingHorizontal": "$spacing.md",
+                          "paddingTop": "$spacing.lg"
+                        },
+                        "recipe": {
+                          "macro": "Section",
+                          "part": "navHeader",
+                          "props": {
+                            "tint": "neutral",
+                            "tree": false,
+                            "open": false,
+                            "collapsible": true
+                          }
+                        },
+                        "accessibility": {
+                          "role": "heading",
+                          "level": 3
+                        }
+                      },
+                      {
                         "id": "more.rule",
                         "component": "Box",
                         "props": {},
@@ -103183,11 +103474,11 @@
                         }
                       },
                       {
-                        "id": "more.body",
+                        "id": "more.navBody",
                         "component": "List",
                         "props": {
                           "divided": false,
-                          "gap": "none"
+                          "gap": "xs"
                         },
                         "children": [
                           {
@@ -103324,7 +103615,8 @@
                               "borderRadius": "$radius.md",
                               "width": "$control.buttonIcon",
                               "justifyContent": "center",
-                              "alignSelf": "center"
+                              "alignSelf": "center",
+                              "@media (max-width: $breakpoint.sm)": {}
                             },
                             "recipe": {
                               "macro": "Row",
@@ -103345,7 +103637,7 @@
                         ],
                         "recipe": {
                           "macro": "Section",
-                          "part": "body",
+                          "part": "navBody",
                           "props": {
                             "tint": "neutral",
                             "tree": false,
@@ -103703,7 +103995,10 @@
                       "gap": "$spacing.sm",
                       "minHeight": "$control.row",
                       "paddingHorizontal": "$spacing.md",
-                      "borderRadius": "$radius.md"
+                      "borderRadius": "$radius.md",
+                      "@media (max-width: $breakpoint.sm)": {
+                        "minHeight": 44
+                      }
                     },
                     "recipe": {
                       "macro": "Row",
@@ -103789,7 +104084,10 @@
                       "gap": "$spacing.sm",
                       "minHeight": "$control.row",
                       "paddingHorizontal": "$spacing.md",
-                      "borderRadius": "$radius.md"
+                      "borderRadius": "$radius.md",
+                      "@media (max-width: $breakpoint.sm)": {
+                        "minHeight": 44
+                      }
                     },
                     "recipe": {
                       "macro": "Row",
@@ -103812,48 +104110,29 @@
                     "props": {},
                     "children": [
                       {
-                        "id": "more.header",
+                        "id": "more.navHeader",
                         "component": "Box",
-                        "props": {
-                          "pressable": true
-                        },
+                        "props": {},
                         "children": [
                           {
-                            "id": "more.header.chevron",
-                            "component": "Icon",
-                            "props": {
-                              "name": "ui-chevron-right",
-                              "size": "sm",
-                              "tone": "neutral"
-                            },
-                            "children": [],
-                            "recipe": {
-                              "macro": "Section",
-                              "part": "chevron",
-                              "props": {
-                                "tint": "neutral",
-                                "tree": false,
-                                "open": false,
-                                "collapsible": true
-                              }
-                            }
-                          },
-                          {
-                            "id": "more.header.title",
+                            "id": "more.navHeader.navTitle",
                             "component": "Text",
                             "props": {
                               "text": "More",
                               "variant": "label",
+                              "tone": "neutral",
                               "lines": 1
                             },
                             "children": [],
                             "style": {
+                              "fontSize": "$type.size.xs",
+                              "lineHeight": "$type.lineHeight.xs",
                               "flexShrink": 1,
                               "minWidth": 0
                             },
                             "recipe": {
                               "macro": "Section",
-                              "part": "title",
+                              "part": "navTitle",
                               "props": {
                                 "tint": "neutral",
                                 "tree": false,
@@ -103863,7 +104142,7 @@
                             }
                           },
                           {
-                            "id": "more.header.spacer",
+                            "id": "more.navHeader.spacer",
                             "component": "Box",
                             "props": {},
                             "children": [],
@@ -103888,13 +104167,13 @@
                           "flexDirection": "row",
                           "alignItems": "center",
                           "gap": "$spacing.sm",
-                          "height": "$control.row",
+                          "minHeight": "$control.row",
                           "paddingHorizontal": "$spacing.md",
-                          "borderRadius": "$radius.md"
+                          "paddingTop": "$spacing.lg"
                         },
                         "recipe": {
                           "macro": "Section",
-                          "part": "header",
+                          "part": "navHeader",
                           "props": {
                             "tint": "neutral",
                             "tree": false,
@@ -103903,8 +104182,150 @@
                           }
                         },
                         "accessibility": {
-                          "role": "button",
-                          "expanded": false
+                          "role": "heading",
+                          "level": 3
+                        }
+                      },
+                      {
+                        "id": "more.navBody",
+                        "component": "List",
+                        "props": {
+                          "divided": false,
+                          "gap": "xs"
+                        },
+                        "children": [
+                          {
+                            "id": "search",
+                            "component": "Box",
+                            "props": {
+                              "pressable": true
+                            },
+                            "children": [
+                              {
+                                "id": "search.icon",
+                                "component": "Icon",
+                                "props": {
+                                  "name": "nav-search",
+                                  "size": "sm"
+                                },
+                                "children": [],
+                                "recipe": {
+                                  "macro": "Row",
+                                  "part": "icon",
+                                  "props": {
+                                    "selected": false,
+                                    "density": "default",
+                                    "surface": "flat",
+                                    "depth": 0
+                                  }
+                                }
+                              },
+                              {
+                                "id": "search.body",
+                                "component": "Box",
+                                "props": {},
+                                "children": [
+                                  {
+                                    "id": "search.body.title",
+                                    "component": "Text",
+                                    "props": {
+                                      "text": "Search",
+                                      "variant": "body",
+                                      "lines": 1
+                                    },
+                                    "children": [],
+                                    "recipe": {
+                                      "macro": "Row",
+                                      "part": "title",
+                                      "props": {
+                                        "selected": false,
+                                        "density": "default",
+                                        "surface": "flat",
+                                        "depth": 0
+                                      }
+                                    }
+                                  }
+                                ],
+                                "style": {
+                                  "display": "flex",
+                                  "flexDirection": "column",
+                                  "gap": "$spacing.xxs",
+                                  "flexGrow": 1,
+                                  "minWidth": 0,
+                                  "paddingVertical": "$spacing.xs"
+                                },
+                                "recipe": {
+                                  "macro": "Row",
+                                  "part": "body",
+                                  "props": {
+                                    "selected": false,
+                                    "density": "default",
+                                    "surface": "flat",
+                                    "depth": 0
+                                  }
+                                }
+                              },
+                              {
+                                "id": "search.meta",
+                                "component": "Text",
+                                "props": {
+                                  "text": "120",
+                                  "variant": "muted",
+                                  "lines": 1
+                                },
+                                "children": [],
+                                "recipe": {
+                                  "macro": "Row",
+                                  "part": "meta",
+                                  "props": {
+                                    "selected": false,
+                                    "density": "default",
+                                    "surface": "flat",
+                                    "depth": 0
+                                  }
+                                }
+                              }
+                            ],
+                            "style": {
+                              "display": "flex",
+                              "flexDirection": "row",
+                              "alignItems": "center",
+                              "gap": "$spacing.sm",
+                              "minHeight": "$control.row",
+                              "paddingHorizontal": "$spacing.md",
+                              "borderRadius": "$radius.md",
+                              "@media (max-width: $breakpoint.sm)": {
+                                "minHeight": 44
+                              }
+                            },
+                            "recipe": {
+                              "macro": "Row",
+                              "part": "root",
+                              "props": {
+                                "selected": false,
+                                "density": "default",
+                                "surface": "flat",
+                                "depth": 0
+                              }
+                            },
+                            "accessibility": {
+                              "role": "button",
+                              "selected": false
+                            }
+                          }
+                        ],
+                        "recipe": {
+                          "macro": "Section",
+                          "part": "navBody",
+                          "props": {
+                            "tint": "neutral",
+                            "tree": false,
+                            "open": false,
+                            "collapsible": true
+                          }
+                        },
+                        "accessibility": {
+                          "role": "list"
                         }
                       }
                     ],
@@ -104495,6 +104916,18 @@
                           },
                           "then": "center"
                         }
+                      },
+                      "@media (max-width: $breakpoint.sm)": {
+                        "@call": "cond",
+                        "args": {
+                          "if": {
+                            "@path": "/collapsed"
+                          },
+                          "then": {},
+                          "else": {
+                            "minHeight": 44
+                          }
+                        }
                       }
                     },
                     "recipe": {
@@ -104731,6 +105164,18 @@
                           },
                           "then": "center"
                         }
+                      },
+                      "@media (max-width: $breakpoint.sm)": {
+                        "@call": "cond",
+                        "args": {
+                          "if": {
+                            "@path": "/collapsed"
+                          },
+                          "then": {},
+                          "else": {
+                            "minHeight": 44
+                          }
+                        }
                       }
                     },
                     "recipe": {
@@ -104763,48 +105208,29 @@
                     "props": {},
                     "children": [
                       {
-                        "id": "more.header",
+                        "id": "more.navHeader",
                         "component": "Box",
-                        "props": {
-                          "pressable": true
-                        },
+                        "props": {},
                         "children": [
                           {
-                            "id": "more.header.chevron",
-                            "component": "Icon",
-                            "props": {
-                              "name": "ui-chevron-right",
-                              "size": "sm",
-                              "tone": "neutral"
-                            },
-                            "children": [],
-                            "recipe": {
-                              "macro": "Section",
-                              "part": "chevron",
-                              "props": {
-                                "tint": "neutral",
-                                "tree": false,
-                                "open": false,
-                                "collapsible": true
-                              }
-                            }
-                          },
-                          {
-                            "id": "more.header.title",
+                            "id": "more.navHeader.navTitle",
                             "component": "Text",
                             "props": {
                               "text": "More",
                               "variant": "label",
+                              "tone": "neutral",
                               "lines": 1
                             },
                             "children": [],
                             "style": {
+                              "fontSize": "$type.size.xs",
+                              "lineHeight": "$type.lineHeight.xs",
                               "flexShrink": 1,
                               "minWidth": 0
                             },
                             "recipe": {
                               "macro": "Section",
-                              "part": "title",
+                              "part": "navTitle",
                               "props": {
                                 "tint": "neutral",
                                 "tree": false,
@@ -104814,7 +105240,7 @@
                             }
                           },
                           {
-                            "id": "more.header.spacer",
+                            "id": "more.navHeader.spacer",
                             "component": "Box",
                             "props": {},
                             "children": [],
@@ -104839,28 +105265,13 @@
                           "flexDirection": "row",
                           "alignItems": "center",
                           "gap": "$spacing.sm",
-                          "height": "$control.row",
+                          "minHeight": "$control.row",
                           "paddingHorizontal": "$spacing.md",
-                          "borderRadius": "$radius.md"
-                        },
-                        "visible": {
-                          "@call": "not",
-                          "args": {
-                            "value": {
-                              "@call": "cond",
-                              "args": {
-                                "if": {
-                                  "@path": "/collapsed"
-                                },
-                                "then": true,
-                                "else": false
-                              }
-                            }
-                          }
+                          "paddingTop": "$spacing.lg"
                         },
                         "recipe": {
                           "macro": "Section",
-                          "part": "header",
+                          "part": "navHeader",
                           "props": {
                             "tint": "neutral",
                             "tree": false,
@@ -104869,8 +105280,8 @@
                           }
                         },
                         "accessibility": {
-                          "role": "button",
-                          "expanded": false
+                          "role": "heading",
+                          "level": 3
                         }
                       },
                       {
@@ -104904,20 +105315,11 @@
                         }
                       },
                       {
-                        "id": "more.body",
+                        "id": "more.navBody",
                         "component": "List",
                         "props": {
-                          "divided": {
-                            "@call": "cond",
-                            "args": {
-                              "if": {
-                                "@path": "/collapsed"
-                              },
-                              "then": false,
-                              "else": true
-                            }
-                          },
-                          "gap": "none"
+                          "divided": false,
+                          "gap": "xs"
                         },
                         "children": [
                           {
@@ -105244,6 +105646,18 @@
                                   },
                                   "then": "center"
                                 }
+                              },
+                              "@media (max-width: $breakpoint.sm)": {
+                                "@call": "cond",
+                                "args": {
+                                  "if": {
+                                    "@path": "/collapsed"
+                                  },
+                                  "then": {},
+                                  "else": {
+                                    "minHeight": 44
+                                  }
+                                }
                               }
                             },
                             "recipe": {
@@ -105271,19 +105685,9 @@
                             }
                           }
                         ],
-                        "visible": {
-                          "@call": "cond",
-                          "args": {
-                            "if": {
-                              "@path": "/collapsed"
-                            },
-                            "then": true,
-                            "else": false
-                          }
-                        },
                         "recipe": {
                           "macro": "Section",
-                          "part": "body",
+                          "part": "navBody",
                           "props": {
                             "tint": "neutral",
                             "tree": false,
@@ -105645,7 +106049,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -105728,7 +106133,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -105752,6 +106158,83 @@
                     "props": {},
                     "children": [
                       {
+                        "id": "more.navHeader",
+                        "component": "Box",
+                        "props": {},
+                        "children": [
+                          {
+                            "id": "more.navHeader.navTitle",
+                            "component": "Text",
+                            "props": {
+                              "text": "More",
+                              "variant": "label",
+                              "tone": "neutral",
+                              "lines": 1
+                            },
+                            "children": [],
+                            "style": {
+                              "fontSize": "$type.size.xs",
+                              "lineHeight": "$type.lineHeight.xs",
+                              "flexShrink": 1,
+                              "minWidth": 0
+                            },
+                            "recipe": {
+                              "macro": "Section",
+                              "part": "navTitle",
+                              "props": {
+                                "tint": "neutral",
+                                "tree": false,
+                                "open": false,
+                                "collapsible": true
+                              }
+                            }
+                          },
+                          {
+                            "id": "more.navHeader.spacer",
+                            "component": "Box",
+                            "props": {},
+                            "children": [],
+                            "style": {
+                              "flexGrow": 1,
+                              "minWidth": 0
+                            },
+                            "recipe": {
+                              "macro": "Section",
+                              "part": "spacer",
+                              "props": {
+                                "tint": "neutral",
+                                "tree": false,
+                                "open": false,
+                                "collapsible": true
+                              }
+                            }
+                          }
+                        ],
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "row",
+                          "alignItems": "center",
+                          "gap": "$spacing.sm",
+                          "minHeight": "$control.row",
+                          "paddingHorizontal": "$spacing.md",
+                          "paddingTop": "$spacing.lg"
+                        },
+                        "recipe": {
+                          "macro": "Section",
+                          "part": "navHeader",
+                          "props": {
+                            "tint": "neutral",
+                            "tree": false,
+                            "open": false,
+                            "collapsible": true
+                          }
+                        },
+                        "accessibility": {
+                          "role": "heading",
+                          "level": 3
+                        }
+                      },
+                      {
                         "id": "more.rule",
                         "component": "Box",
                         "props": {},
@@ -105772,11 +106255,11 @@
                         }
                       },
                       {
-                        "id": "more.body",
+                        "id": "more.navBody",
                         "component": "List",
                         "props": {
                           "divided": false,
-                          "gap": "none"
+                          "gap": "xs"
                         },
                         "children": [
                           {
@@ -105913,7 +106396,8 @@
                               "borderRadius": "$radius.md",
                               "width": "$control.buttonIcon",
                               "justifyContent": "center",
-                              "alignSelf": "center"
+                              "alignSelf": "center",
+                              "@media (max-width: $breakpoint.sm)": {}
                             },
                             "recipe": {
                               "macro": "Row",
@@ -105934,7 +106418,7 @@
                         ],
                         "recipe": {
                           "macro": "Section",
-                          "part": "body",
+                          "part": "navBody",
                           "props": {
                             "tint": "neutral",
                             "tree": false,
@@ -106252,7 +106736,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -106512,7 +106997,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -106632,7 +107118,8 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -106728,7 +107215,8 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -106937,7 +107425,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -107057,7 +107546,8 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -107153,7 +107643,8 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -107481,7 +107972,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -107631,7 +108123,8 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -107727,7 +108220,8 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -107997,7 +108491,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -108117,7 +108612,8 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -108213,7 +108709,8 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -108591,7 +109088,10 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.row",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {
+                "minHeight": 44
+              }
             },
             "recipe": {
               "macro": "Row",
@@ -108714,7 +109214,8 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -109058,7 +109559,10 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.row",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {
+                "minHeight": 44
+              }
             },
             "recipe": {
               "macro": "Row",
@@ -109181,7 +109685,8 @@
                   "gap": "$spacing.sm",
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
-                  "borderRadius": "$radius.md"
+                  "borderRadius": "$radius.md",
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -109429,7 +109934,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -109586,7 +110092,8 @@
                           "borderRadius": "$radius.md",
                           "width": "$control.buttonIcon",
                           "justifyContent": "center",
-                          "alignSelf": "center"
+                          "alignSelf": "center",
+                          "@media (max-width: $breakpoint.sm)": {}
                         },
                         "recipe": {
                           "macro": "Row",
@@ -109712,7 +110219,8 @@
                               "borderRadius": "$radius.md",
                               "width": "$control.buttonIcon",
                               "justifyContent": "center",
-                              "alignSelf": "center"
+                              "alignSelf": "center",
+                              "@media (max-width: $breakpoint.sm)": {}
                             },
                             "recipe": {
                               "macro": "Row",
@@ -109815,7 +110323,8 @@
                               "borderRadius": "$radius.md",
                               "width": "$control.buttonIcon",
                               "justifyContent": "center",
-                              "alignSelf": "center"
+                              "alignSelf": "center",
+                              "@media (max-width: $breakpoint.sm)": {}
                             },
                             "recipe": {
                               "macro": "Row",
@@ -110141,7 +110650,10 @@
                       "gap": "$spacing.sm",
                       "minHeight": "$control.row",
                       "paddingHorizontal": "$spacing.md",
-                      "borderRadius": "$radius.md"
+                      "borderRadius": "$radius.md",
+                      "@media (max-width: $breakpoint.sm)": {
+                        "minHeight": 44
+                      }
                     },
                     "recipe": {
                       "macro": "Row",
@@ -110333,7 +110845,8 @@
                           "gap": "$spacing.sm",
                           "minHeight": "$control.rowCompact",
                           "paddingHorizontal": "$spacing.md",
-                          "borderRadius": "$radius.md"
+                          "borderRadius": "$radius.md",
+                          "@media (max-width: $breakpoint.sm)": {}
                         },
                         "recipe": {
                           "macro": "Row",
@@ -110674,7 +111187,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -110853,7 +111367,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -111036,7 +111551,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -111188,7 +111704,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -111356,7 +111873,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -111514,7 +112032,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -111654,7 +112173,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -111803,7 +112323,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -112051,7 +112572,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -112230,7 +112752,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -112409,7 +112932,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -112565,7 +113089,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -112702,7 +113227,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -112842,7 +113368,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -112991,7 +113518,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -113219,7 +113747,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -113357,7 +113886,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -113477,7 +114007,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -113616,7 +114147,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -113937,7 +114469,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -114310,7 +114843,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -114657,7 +115191,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -114885,7 +115420,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -115187,7 +115723,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -115491,7 +116028,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -115747,7 +116285,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -116120,7 +116659,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -116408,7 +116948,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -116612,7 +117153,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -116879,7 +117421,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -117002,7 +117545,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -117174,7 +117718,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -117287,7 +117832,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -117400,7 +117946,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -117523,7 +118070,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -117646,7 +118194,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -117769,7 +118318,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -117931,7 +118481,8 @@
                       "borderRadius": "$radius.md",
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
-                      "alignSelf": "center"
+                      "alignSelf": "center",
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "recipe": {
                       "macro": "Row",
