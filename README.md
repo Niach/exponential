@@ -5,7 +5,7 @@
 [![Google Play](https://img.shields.io/badge/Google_Play-Android-34A853?logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=at.exponential)
 [![Desktop](https://img.shields.io/badge/Desktop-macOS_·_Linux_·_Windows-18181b?logoColor=white)](https://exponential.at/download/?ref=github)
 
-Exponential is a development platform where agents do the work and your team steers it. You talk to your Assistant or a team agent; it starts coding sessions on your own machines, in a worktree per session, on your own Claude Code or Codex login, opens the pull request and lands it through a merge train. Issues, boards, chats, CI and git hosting live in the same realtime app on web, desktop, iOS and Android. The monorepo also holds the pieces this is built on: **genUI**, an A2UI 1.0 UI framework with native renderers on five platforms, and **Exponential Desktop**, a Wayland desktop environment for Linux where agents get a screen of their own. Everything is open source under Apache-2.0 and self-hostable.
+Exponential is a development platform where agents do the work and your team steers it. You talk to your Assistant or a team agent; it starts coding sessions on your own machines, in a worktree per session, on your own Claude Code or Codex login, opens the pull request and lands it through a merge train. Issues, boards, chats, CI, git hosting and the small apps your agents build for the team live in the same realtime app on web, desktop, iOS and Android, with a CLI daemon for servers. The monorepo also holds the pieces this is built on: **genUI**, an A2UI 1.0 UI framework with native renderers on five platforms, and **Exponential Desktop**, a Wayland desktop environment for Linux where agents get a screen of their own. Everything is open source under Apache-2.0 and self-hostable.
 
 <p align="center">
   <img src="./docs/readme/desktop.webp" alt="The desktop app: a chat on an issue beside its coding session, with a question card waiting for an answer" width="100%">
@@ -17,11 +17,16 @@ Exponential is a development platform where agents do the work and your team ste
     <td width="28%"><img src="./docs/readme/ios.webp" alt="A coding session on iPhone"></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="./docs/readme/ede.webp" alt="Exponential Desktop on Linux"></td>
+    <td width="72%"><img src="./docs/readme/ci.webp" alt="A CI run in the desktop app: jobs on the left, the failed job's log on the right"></td>
+    <td width="28%"><img src="./docs/readme/android.webp" alt="Chats on Android: the Assistant, team agents and apps"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="./docs/readme/app.webp" alt="An App Express app in the web app: a working-hours tracker with its build chat"></td>
+    <td width="50%"><img src="./docs/readme/ede.webp" alt="Exponential Desktop on Linux: an agent's computer use in its own space"></td>
   </tr>
 </table>
 
-<sub>Top: the desktop app (gpui), a chat on an issue next to the session doing the work. Middle: a board on the web; a session on iPhone. Bottom: Exponential Desktop with an agent's chat open above the taskbar, captured on a headless compositor. All pictures use the seeded demo team.</sub>
+<sub>Top: the desktop app, a chat on an issue next to the session doing the work. Then: a board on the web and a session on iPhone; a CI run in the desktop app and the chat list on Android; an app the team built, and Exponential Desktop with an agent working in its own space. Every picture comes from the shot pipeline (<a href="./shots"><code>shots/</code></a>, demo team only); <code>bun run shots:readme</code> rebuilds them.</sub>
 
 ## What's in the box
 
@@ -29,11 +34,12 @@ Exponential is a development platform where agents do the work and your team ste
 
 - **Agents.** Your **Assistant** works across all your teams; **team agents** are definitions that wake on a schedule or an event and post to their own channel; **group chats** put several people and agents in one conversation. Every agent runs as a session on one of your devices, never on a hosted model account. ([Sessions](https://exponential.at/docs/using/sessions/), [Agents SDK](https://exponential.at/docs/sdk/agents/))
 - **Coding sessions.** One tree of sessions per chat: a root that plans and delegates, children that each get a git worktree and a branch on a chosen device. They ask questions and propose plans as cards, publish screenshots as results, and open the PR. **Needs you** collects every question, plan and blocked session across teams in one list.
-- **PRs, CI and git.** PR open and merge move the linked issues. A merge train batches green PRs onto the base and resolves generated files (changelog, migrations) itself. **eCode** adds repositories hosted on the Exponential server (`git-remote-exp`) and its own CI from `.exponential/ci.json`, with runners on your devices; GitHub stays a supported forge. ([Code SDK](https://exponential.at/docs/sdk/code/))
+- **PRs, CI and git.** PR open and merge move the linked issues. A merge train batches green PRs onto the base and resolves generated files (changelog, migrations) itself. Exponential's own CI reads `.exponential/ci.json` (or a subset of `.github/workflows`) and runs the jobs on your team's devices, in the desktop app or the CLI daemon, with the runs, jobs and logs in every client. Repositories can also be hosted on the Exponential server (`git-remote-exp`, with backups and an optional GitHub mirror); GitHub stays a supported forge. ([Code](https://exponential.at/docs/sdk/code/))
 - **Boards and issues.** Statuses, priorities, labels, estimates, due dates, sub-issues and relations, markdown, semantic search, a Linear import and a feedback widget. Realtime on every client via [ElectricSQL](https://electric-sql.com).
 - **Voice and computer use.** Call your Assistant or hold push-to-talk; speech runs on your own desktop (beta, English and German). Agents can see and drive a screen, on Exponential Desktop in a separate agent space. ([Voice](https://exponential.at/docs/using/voice/), [Computer Use](https://exponential.at/docs/sdk/computer-use/))
 - **End-to-end encryption.** Chats and session content are encrypted on your devices by default; the server stores ciphertext. Watching and steering a session, and calls, go peer to peer over [iroh](https://iroh.computer). ([P2P](https://exponential.at/docs/sdk/p2p/))
-- **MCP server** at `/api/mcp`: 22 tools for Claude Code, Codex, ChatGPT, Cursor or any MCP client, team skills, MCP Apps views (`ui://`) for hosts that render them, and team **Apps**, small tools an agent builds for you, at `/api/mcp/apps`. ([Apps](https://exponential.at/docs/sdk/apps/))
+- **Apps.** Small tools your team describes and an agent builds: a time tracker, a release checklist, a dashboard over a board. An app is one [App Express](https://exponential.at/docs/sdk/apps/express/) file (genUI screens, typed records, actions, tests) compiled to a signed package that one Rust engine runs the same way on web (wasm), desktop, iOS and Android. ([Apps](https://exponential.at/docs/sdk/apps/))
+- **MCP server** at `/api/mcp`: one tool per noun (issues, sessions, PRs, apps, …) for Claude Code, Codex, ChatGPT, Cursor or any MCP client, team skills, MCP Apps views (`ui://`) for hosts that render them, and the team's apps at `/api/mcp/apps`. ([MCP tools](https://exponential.at/docs/build/mcp/))
   - MCP 2026-07-28 extensions: **skills** (your teams' skills plus the built-in genUI and workflow skills, with sha256 manifests), **tasks** (a session started from Claude Code is a task it follows), and **elicitation** (deletes and stops ask first; questions from team MCP servers reach you as a card). **File uploads** are built behind `MCP_FILES_EXTENSION`. ([MCP](https://exponential.at/docs/build/mcp/))
 - **Clients.** Web (TanStack Start), a native desktop app in Rust on [gpui](https://gpui.rs) for macOS, Linux and Windows, the headless `exponential` CLI daemon for servers, and native iOS (SwiftUI) and Android (Jetpack Compose) apps. Coding sessions run on the desktop app and the daemon; phones and the web start, watch and answer them.
 
@@ -89,9 +95,10 @@ shots/           committed screenshots of every view on every platform
 ### Use it
 
 - **Cloud:** [app.exponential.at](https://app.exponential.at/?ref=github), free, with 500 MB of storage per team.
-- **Desktop app:** [exponential.at/download](https://exponential.at/download/?ref=github) (macOS, Windows, Linux AppImage).
+- **Desktop app:** [exponential.at/download](https://exponential.at/download/?ref=github): macOS (Apple Silicon, 13+), Windows (portable `.exe`), Linux (AppImage, Ubuntu 24.04+).
+- **Exponential Desktop (Linux):** signed apt, dnf and pacman repositories on `pkg.exponential.at` for Ubuntu 24.04/26.04, Linux Mint 22, Debian 13, Fedora 44/45 and Arch: `curl -fsSL https://exponential.at/desktop/setup.sh | sudo sh`, then pick **Exponential** on the login screen ([Install](https://exponential.at/docs/desktop/install/)).
 - **A server as an agent machine:** `curl -fsSL https://exponential.at/install.sh | sh` installs the CLI daemon (Linux x86_64/arm64, macOS Apple Silicon).
-- **Phones:** [App Store](https://apps.apple.com/app/exponential-vibecode-together/id6788189402) · [Google Play](https://play.google.com/store/apps/details?id=at.exponential).
+- **Phones:** [App Store](https://apps.apple.com/app/exponential-vibecode-together/id6788189402) (iOS 17.4+) · [Google Play](https://play.google.com/store/apps/details?id=at.exponential) (Android 8+).
 - **MCP:** `claude mcp add --transport http exponential https://app.exponential.at/api/mcp`
 
 [Getting started](https://exponential.at/docs/get-started/) walks through team, device and first session.
@@ -122,7 +129,7 @@ curl -fsSL https://raw.githubusercontent.com/Niach/exponential/master/selfhost/.
 docker compose up -d
 ```
 
-The app is on `http://localhost`; migrations run on boot. No limits or licence gate. A GitHub App is only needed for GitHub repositories. Domains, optional subsystems, upgrades and backups: [`INSTALL.md`](./INSTALL.md). Mobile push is the one cloud-only feature (the store apps use the first-party Firebase project). Devices connect with the same desktop app or `install.sh` plus `EXP_INSTANCE=https://your.host`.
+The app is on `http://localhost`; migrations run on boot. No limits or licence gate. A GitHub App is only needed for GitHub repositories. Domains, optional subsystems, backups and the notes for each upgrade: [Self-host guide](https://exponential.at/docs/get-started/self-host/) (the same text as [`INSTALL.md`](./INSTALL.md#upgrading)). Mobile push is the one cloud-only feature (the store apps use the first-party Firebase project). Devices connect with the same desktop app or `install.sh` plus `EXP_INSTANCE=https://your.host`.
 
 ## Status
 
@@ -130,8 +137,8 @@ The app is on `http://localhost`; migrations run on boot. No limits or licence g
 |---|---|
 | Issues, boards, chats, sessions, PRs, MCP server, web/desktop/iOS/Android apps, self-hosting | In production on app.exponential.at, released continuously |
 | Agents (Assistant, team agents, group chats), end-to-end encrypted chats, the merge train | In production, still changing quickly |
-| Voice (English, German), computer use, Apps | Beta |
-| eCode: hosted git and own CI | New; GitHub remains the default forge |
+| Voice (English, German), computer use, Apps (App Express) | Beta |
+| Own CI and hosted git | In use on this repository beside GitHub; GitHub remains the default forge |
 | genUI / eUI | Released as the `eui-v*` packages; the catalog still grows; `eui-gpui` stays a git dependency until gpui is on crates.io |
 | Exponential Desktop | In progress: installable from signed package repositories, expect rough edges |
 | Core, the Code device crate | Unreleased |
