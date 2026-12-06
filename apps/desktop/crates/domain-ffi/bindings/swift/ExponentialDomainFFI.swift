@@ -119,7 +119,11 @@ fileprivate extension Data {
 // Instead, the read() method and these helper functions input a tuple of data
 
 // #EXP-2514: the fast reader (gen-fast-swift.ts).
-fileprivate struct UniffiReader {
+// Public: a public converter's `read(from:)` takes it (UniFFI's tuple was).
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct UniffiReader {
     let base: UnsafeRawPointer?
     let count: Int
     var offset: Int = 0

@@ -31,7 +31,11 @@ const helpersStart = src.indexOf("fileprivate func createReader(data: Data)")
 const helpersEnd = src.indexOf("// Define writer functionality.")
 if (helpersStart < 0 || helpersEnd < helpersStart) throw new Error("gen-fast-swift: reader helpers not found")
 src = `${src.slice(0, helpersStart)}${MARK}
-fileprivate struct UniffiReader {
+// Public: a public converter's \`read(from:)\` takes it (UniFFI's tuple was).
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct UniffiReader {
     let base: UnsafeRawPointer?
     let count: Int
     var offset: Int = 0
