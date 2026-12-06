@@ -457,7 +457,7 @@ export function runnerInlineNotice(
     id,
     component: `Box`,
     // The SettingsRow's inset, so the glyph lines up with the label under it.
-    style: { display: `flex`, flexDirection: `row`, alignItems: `flex-start`, gap: `$spacing.sm`, paddingHorizontal: `$spacing.md` },
+    style: { display: `flex`, flexDirection: `row`, alignItems: `flex-start`, gap: `$spacing.sm`, paddingHorizontal: `$spacing.md`, paddingVertical: `$spacing.md` },
     children: [
       { id: `${id}-icon`, component: `Icon`, props: { name: warning ? `ui-warning` : `ui-info`, size: `sm`, tone: warning ? `warning` : `info` } },
       {
