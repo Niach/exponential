@@ -701,6 +701,7 @@ impl SteerSessionView {
         self.chips = self.ref_resolver(cx);
         let items = self.feed.items();
         let mut keys: Vec<RowKey> = Vec::with_capacity(self.rows.len() + 1);
+        let mut synthetic: Vec<String> = Vec::new();
         for (ix, spec) in self.rows.iter().enumerate() {
             let id = spec.id();
             let fingerprint = transcript_rows::row_fingerprint(
@@ -784,6 +785,7 @@ impl SteerSessionView {
                 fingerprint = transcript_rows::fold_extra(fingerprint, crate::express_view::row_extra(&row.text, cx));
             }
             keys.push(RowKey { id: row_id, fingerprint });
+            synthetic.push(synthetic_key("s", &row.id));
         }
         self.orphan_workflows.truncate(SYNTHETIC_ROWS - synced);
         if self.rows.is_empty() {
@@ -813,6 +815,7 @@ impl SteerSessionView {
                 }),
             );
             keys.push(RowKey { id: row_id, fingerprint });
+            synthetic.push(synthetic_key("w", id));
         }
         // Session 58cb32df: with no row to sit above, the unanchored cards are
         // rows of their own, keyed right after the orphan cards and below
@@ -823,6 +826,10 @@ impl SteerSessionView {
             let gap = f32::from(self.row_gap(at));
             let fingerprint = transcript_rows::fold_gap(self.conv_prints.get(card).copied().unwrap_or_default(), gap);
             keys.push(RowKey { id: row_id, fingerprint });
+            synthetic.push(match self.conv_cards.get(card) {
+                Some(row) => synthetic_key("c", row.id()),
+                None => synthetic_key("c", &card.to_string()),
+            });
         }
         // #FEED-237: the own bubbles, keyed after the trailing cards.
         let before_own = synced + self.orphan_workflows.len() + self.conv_tail().len();
@@ -832,6 +839,7 @@ impl SteerSessionView {
             let gap = f32::from(self.row_gap(self.rows.len() + before_own + ix));
             let fingerprint = transcript_rows::fold_gap(own_bubble_fingerprint(bubble), gap);
             keys.push(RowKey { id: row_id, fingerprint });
+            synthetic.push(synthetic_key("o", &bubble.key));
         }
         // #FEED-260 (OFFLINE LINE): THE inline marker ends the transcript.
         let before_line = before_own + self.own_tail.len();
@@ -844,6 +852,7 @@ impl SteerSessionView {
             ("offline-line", label).hash(&mut hasher);
             let gap = f32::from(self.row_gap(self.rows.len() + before_line));
             keys.push(RowKey { id: row_id, fingerprint: transcript_rows::fold_gap(hasher.finish(), gap) });
+            synthetic.push(synthetic_key("l", "offline"));
         }
         if self.working {
             let gap = f32::from(self.row_gap(self.rows.len() + before_line + usize::from(self.offline_line.is_some())));
@@ -860,7 +869,7 @@ impl SteerSessionView {
             });
         }
         let ops = plan_list_sync(&self.row_keys, &keys);
-        if ops.is_empty() {
+        if ops.is_empty() && synthetic == self.synthetic_keys {
             return;
         }
         // #EXP-1383 FOLLOW: an arrival keeps a reader inside the slack on
@@ -871,13 +880,16 @@ impl SteerSessionView {
         if arrival {
             // #EXP-2520: the rows that were not there (the Working row is
             // no message).
+            // A synthetic row counts by its own key, never its position.
             let before: std::collections::HashSet<FeedItemId> = self.row_keys.iter().map(|key| key.id).collect();
-            let added = keys.iter().filter(|key| key.id != WORKING_ROW_ID && !before.contains(&key.id)).count();
+            let added = keys[..self.rows.len().min(keys.len())].iter().filter(|key| !before.contains(&key.id)).count()
+                + synthetic.iter().filter(|key| !self.synthetic_keys.contains(key)).count();
             self.chat.arrival(added as u32, cx);
         }
         // #EDE-65 lane O: the Chat tab's document takes the rows on this
         // frame ([`Self::sync_chat`]): a changed host row lays out again.
         self.row_keys = keys;
+        self.synthetic_keys = synthetic;
         self.chat.dirty = true;
     }
 
@@ -888,7 +900,7 @@ impl SteerSessionView {
     /// measured ahead of it, THE Dock's band under the newest row, and the
     /// scroll this frame asks for. Returns the extent it read.
     pub(super) fn sync_chat(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> Option<(f32, f32, f32)> {
-        use crate::chat_tab_transcript::{chat_row, host_id, row_key, ChatPush, HostRow, RowContent, RowFacts, SENDER_ICON};
+        use crate::chat_tab_transcript::{chat_row, host_id, ChatPush, HostRow, RowContent, RowFacts, SENDER_ICON};
         if self.chat.view().is_none() {
             let team_id = self.ref_team_id(cx);
             self.chat.mount(cx.weak_entity(), team_id, window, cx);
@@ -896,7 +908,7 @@ impl SteerSessionView {
         let revision = crate::markdown::store_revision(cx);
         // #VAPP-258: the live reply (the run's last item, a narration, while
         // live) streams, as `render_narration` did.
-        let streaming = self.streaming_row().and_then(|ix| self.row_keys.get(ix)).map(|key| row_key(key.id));
+        let streaming = self.streaming_row().filter(|&ix| ix < self.row_keys.len()).map(|ix| self.doc_row_key(ix));
         // #EDE-129: find in chat's marks (a moved stop pushes the bubbles).
         let find = self.find_frame(cx);
         let rows_moved = self.chat.dirty || self.chat.streaming_key() != streaming.as_deref() || self.chat.find_moved(find.as_ref());
@@ -956,7 +968,7 @@ impl SteerSessionView {
                             .filter_map(|&index| items.get(index))
                             .any(|item| self.conv_anchors.get(&item.id).is_some_and(|cards| !cards.is_empty()))
                 });
-                let row_key = row_key(key.id);
+                let row_key = self.doc_row_key(ix);
                 let layout = (spec.is_some() || synced.is_some()).then(|| self.row_layout(ix)).flatten();
                 let at = match spec {
                     None => synced.and_then(|row| row.at),

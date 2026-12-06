@@ -399,6 +399,28 @@ fn head_card_key(id: &str) -> String {
     format!("card-{id}")
 }
 
+/// #EXP-2520: a synthetic row's key in the Chat tab's document: its kind
+/// (`s` synced message, `w` orphan workflow card, `c` trailing card, `o`
+/// own bubble, `l` the offline line) and its own id.
+fn synthetic_key(kind: &str, id: &str) -> String {
+    format!("x{kind}-{id}")
+}
+
+impl SteerSessionView {
+    /// #EXP-2520: list row `ix`'s key in the Chat tab's document: a feed
+    /// row's (and the Working row's) by its feed id, a synthetic row's by
+    /// its own id ([`synthetic_key`]), never by its position: the reader's
+    /// anchor is a row key, and a positional one would name another row
+    /// once a row joins or leaves before it.
+    pub(crate) fn doc_row_key(&self, ix: usize) -> String {
+        let Some(key) = self.row_keys.get(ix) else { return String::new() };
+        match ix.checked_sub(self.rows.len()).and_then(|at| self.synthetic_keys.get(at)) {
+            Some(synthetic) if key.id != WORKING_ROW_ID => synthetic.clone(),
+            _ => crate::chat_tab_transcript::row_key(key.id),
+        }
+    }
+}
+
 /// EXP-850 §3: an orphan card row's content identity — its ROW id is an
 /// index (the cards are keyed positionally at the tail), so the workflow it
 /// actually shows rides the fingerprint instead.
@@ -895,6 +917,11 @@ pub(crate) struct SteerSessionView {
     /// relays: each call's ONE card at its first report.
     call_fold: CallFold,
     row_keys: Vec<RowKey>,
+    /// #EXP-2520: the document's keys of the synthetic rows after the
+    /// feed's (`row_keys` past `rows`, the Working row aside): each row's
+    /// own id (its synced message, card, bubble), never its position, so
+    /// a row joining or leaving before it never moves the reader's anchor.
+    synthetic_keys: Vec<String>,
     active: HashSet<FeedItemId>,
     /// #EXP-1736 (transcript-grouping.json): one entry per `rows` entry —
     /// the row's grouping kind and its layout (sender, avatar, name, gap);

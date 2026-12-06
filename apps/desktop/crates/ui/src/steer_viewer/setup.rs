@@ -220,6 +220,7 @@ impl SteerSessionView {
             check_ins: HashMap::new(),
             call_fold: CallFold::default(),
             row_keys: Vec::new(),
+            synthetic_keys: Vec::new(),
             active: HashSet::new(),
             transcript: Vec::new(),
             row_layout_at: HashMap::new(),
