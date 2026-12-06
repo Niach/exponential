@@ -11,89 +11,48 @@
 //! two arenas plus a trim, 1.65 GB with four (chosen: the UI thread shares
 //! its arena with fewer workers, #EXP-2441's lag allows no extra lock
 //! contention). The CLI daemon does the same (#EXP-1821).
+//!
+//! #EXP-2441 (2026-12-06): no `malloc_trim` any more. On mint (0.14.196)
+//! every one of 67 periodic trims took 24–75 ms, and a trim holds each
+//! arena's lock while it walks it: a UI-thread allocation waited behind it
+//! for several frames every 10 min. A churn model (24 workers rebuilding
+//! tables plus 1–8 MB buffers, a "UI" thread allocating every 1 ms; 3 runs
+//! each, 60 s, `~/.cache/exp-6a1224a0/malloc/churn.c`) measured: with the
+//! trim, UI malloc worst case 28–78 ms (trims 148–197 ms) at 3.03–3.15 GB
+//! resident; without it but with fixed mmap/trim thresholds, 6–21 ms (the
+//! machine's scheduling noise, the same without any tuning) at 3.02–3.15
+//! GB. The 4-arena cap holds the memory; the fixed thresholds
+//! ([`MMAP_THRESHOLD`], [`TRIM_THRESHOLD`]) stop glibc's sliding mmap
+//! threshold from moving big buffers into the arenas, so they go back to
+//! the OS when freed, without any walk.
+
 
 /// Arenas for the whole process (the main thread's plus three shared).
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 const ARENA_MAX: i32 = 4;
 
-/// A trim longer than one frame at 60 Hz: the next ones come less often.
+/// Allocations from this size on are their own mmap and are unmapped when
+/// freed; fixed, so glibc never raises it after a big free (its dynamic
+/// threshold climbs to 32 MB and then keeps such buffers in an arena).
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-const FRAME: std::time::Duration = std::time::Duration::from_millis(16);
+const MMAP_THRESHOLD: i32 = 256 * 1024;
 
-/// The longest gap between two trims after backing off.
+/// Free memory at an arena's top beyond this goes back to the OS on free
+/// (fixed for the same reason).
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-const TRIM_EVERY_MAX: std::time::Duration = std::time::Duration::from_secs(600);
+const TRIM_THRESHOLD: i32 = 1024 * 1024;
 
-/// How often the freed pages go back to the OS ([`start_trimming`]).
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-const TRIM_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// Caps the arenas. Before any thread starts: an arena a thread already
-/// took stays.
+/// Caps the arenas and fixes the mmap/trim thresholds. Before any thread
+/// starts: an arena a thread already took stays.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(crate) fn tune() {
     // SAFETY: mallopt only adjusts allocator parameters.
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, ARENA_MAX);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, MMAP_THRESHOLD);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, TRIM_THRESHOLD);
     }
 }
 
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 pub(crate) fn tune() {}
-
-/// Hands the pages the arenas hold free back to the OS every
-/// [`TRIM_EVERY`] (glibc returns only an arena's free top on its own), on a
-/// thread of its own, never the UI thread. `malloc_trim` locks one arena at
-/// a time while it walks it, so a UI-thread allocation can wait for at most
-/// that one arena's walk: each trim is timed, and one longer than a frame
-/// ([`FRAME`]) doubles the gap (up to [`TRIM_EVERY_MAX`]) and is logged.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-pub(crate) fn start_trimming() {
-    let spawned = std::thread::Builder::new().name("exp-malloc-trim".to_string()).spawn(|| {
-        let mut every = TRIM_EVERY;
-        loop {
-            std::thread::sleep(every);
-            let started = std::time::Instant::now();
-            // SAFETY: malloc_trim only releases free memory; any thread may call it.
-            unsafe {
-                libc::malloc_trim(0);
-            }
-            let took = started.elapsed();
-            every = next_gap(every, took);
-            if took > FRAME {
-                log::warn!("[app] allocator trim took {} ms: next in {} s", took.as_millis(), every.as_secs());
-            }
-        }
-    });
-    if let Err(err) = spawned {
-        log::warn!("[app] could not start the allocator trim: {err}");
-    }
-}
-
-/// The gap before the next trim: doubled (up to [`TRIM_EVERY_MAX`]) after
-/// one longer than a frame, else back to [`TRIM_EVERY`].
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn next_gap(every: std::time::Duration, took: std::time::Duration) -> std::time::Duration {
-    if took > FRAME {
-        (every * 2).min(TRIM_EVERY_MAX)
-    } else {
-        TRIM_EVERY
-    }
-}
-
-#[cfg(all(test, target_os = "linux", target_env = "gnu"))]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-
-    #[test]
-    fn a_slow_trim_backs_off_and_a_fast_one_resets() {
-        let slow = FRAME + Duration::from_millis(1);
-        assert_eq!(next_gap(TRIM_EVERY, slow), TRIM_EVERY * 2);
-        assert_eq!(next_gap(TRIM_EVERY_MAX, slow), TRIM_EVERY_MAX);
-        assert_eq!(next_gap(TRIM_EVERY * 4, Duration::from_millis(2)), TRIM_EVERY);
-    }
-}
-
-#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-pub(crate) fn start_trimming() {}

@@ -140,9 +140,6 @@ pub fn run(mode: Mode) {
         );
     }
     coding::logging::install_panic_hook();
-    // #EXP-2353: the app's freed pages go back to the OS (helpers above
-    // exit or run their own loop before this).
-    allocator::start_trimming();
     // #LOGS-2: diagnostics from the cached server config (before any
     // network, so an early panic is caught), off unless the server and the
     // person's "Send diagnostics" switch both say on. On this thread: it is
