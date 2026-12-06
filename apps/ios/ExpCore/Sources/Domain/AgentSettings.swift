@@ -712,7 +712,8 @@ public enum AgentSettings {
     /// #EXP-2095 (`assistant.chatTeams` (2), `memberCases`): the `@` list's
     /// ONE order ×4: by the shown name (the name, else the email) lowercased,
     /// then the email lowercased, then the id; plain string order (UTF-16
-    /// code units, the TS reference's `<`), no collation.
+    /// code units, the TS reference's `<`), no collation. #EXP-2514: stays
+    /// native (the core is 2.4x faster at 50 members but 12% slower at 12).
     public static func chatMembers<T>(
         _ members: [T], id: (T) -> String, name: (T) -> String?, email: (T) -> String?
     ) -> [T] {
@@ -867,14 +868,12 @@ public enum AgentSettings {
     }
 
     /// `lead.optionCases`: the Lead Assistant row's option ids: `leadNone`,
-    /// then the team's members by display name, then id.
+    /// then the team's members by display name, then id (#EXP-2514: the
+    /// core's order, `agent_lead_order`).
     public static func leadOptions(_ members: [LeadMember]) -> [String] {
-        let sorted = members.sorted { a, b in
-            let order = a.name.localizedCompare(b.name)
-            if order != .orderedSame { return order == .orderedAscending }
-            return a.userId < b.userId
-        }
-        return [leadNone] + sorted.map(\.userId)
+        let refs = members.map { DcMemberRef(id: $0.userId, name: $0.name, email: nil) }
+        let order = dc(Array(members.indices).map(UInt32.init)) { try agentLeadOrder(members: refs) }
+        return [leadNone] + order.map { members[Int($0)].userId }
     }
 }
 

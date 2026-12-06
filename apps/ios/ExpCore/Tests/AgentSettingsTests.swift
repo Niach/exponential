@@ -1035,29 +1035,19 @@ final class AgentSettingsTests: XCTestCase {
         XCTAssertEqual(errors["wakeClash"], W.Copy.Errors.wakeClash)
         XCTAssertEqual(errors["wakeCap"], W.Copy.Errors.wakeCap)
         XCTAssertTrue(AgentSettings.VoiceRows.rows.contains(W.rowId))
-        // talk-listen.json: the matcher's ratio and the worker's cap.
+        // talk-listen.json: the worker's cap.
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("packages/etalk/fixtures/talk-listen.json")
         let talk = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         let talkWake = try XCTUnwrap(talk["wake"] as? [String: Any])
-        let constants = try XCTUnwrap(talkWake["constants"] as? [String: Any])
-        XCTAssertEqual(constants["maxEditRatio"] as? Double, W.maxEditRatio)
         let multi = try XCTUnwrap(talkWake["multi"] as? [String: Any])
         XCTAssertEqual((multi["constants"] as? [String: Any])?["maxListeners"] as? Int, W.maxListeners)
     }
 
-    func testWakeClashReplaysEveryCase() throws {
-        let cases = try XCTUnwrap(try wakeFixture()["clashCases"] as? [[String: Any]])
-        XCTAssertFalse(cases.isEmpty)
-        for entry in cases {
-            let a = try XCTUnwrap(entry["a"] as? String)
-            let b = try XCTUnwrap(entry["b"] as? String)
-            XCTAssertEqual(AgentSettings.wakeClash(a, b), entry["clash"] as? Bool, "\(a) / \(b)")
-        }
-    }
-
+    // #EXP-2514: the wake rules replay through the binding (`agent_wake_*`;
+    // `clashCases` replay in domain-ffi's Rust tests).
     func testWakeListenersReplaysEveryCase() throws {
         let wake = try wakeFixture()
         let agents = try wakeAgents(wake)
