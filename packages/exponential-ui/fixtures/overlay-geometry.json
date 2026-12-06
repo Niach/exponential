@@ -1048,5 +1048,108 @@
         }
       }
     ]
+  },
+  "panel": {
+    "$comment": "#EXP-2549: a Dialog with `size: panel` (the settings dialog). From `sm` up (the surface width at least the theme's `breakpoint.sm`, 640 built in) it is a fixed frame CENTRED in the view: `width` = min(860, view width - 2 x 16), `height` = min(600, view height - 2 x 16) (web: `min(860px, 100% - 32px)`), never content-sized and never holding its bottom edge (EXP-1676 is the default size's). It draws NO head (`title` stays its accessible name, `description` is dropped); the theme's `size: panel` content recipe sets padding and gap to none, so its children fill the frame: the body is a column filling the content, each child full width and growing to share its height (flex 1 1 0, min-height 0); the content clips its children to its radius. The close x stays where the default size puts it: `$spacing.sm` inside the border from the top and inline-end edges, over the children. Below `sm` it is a FULL-SCREEN sheet: the whole view at 0,0, radius 0 and border width 0 whatever the theme, its content inset by the safe area (`insets`) and the close x by `$spacing.sm` + the top / inline-end insets. Each case: the surface holds the panel open with ONE Box child; `expected` = the content's frame, the child's frame (inside the content's border: the default theme's hairline) and the close x's top/end distance to the content's outer edges. The core replays it (eui-core tests/dialog_panel.rs; gpui, SwiftUI and Compose paint the core's frames), the web renderers by the base CSS (`.xui-Dialog-content[data-r-size=\"panel\"]`).",
+    "size": {
+      "width": 860,
+      "height": 600
+    },
+    "margin": 16,
+    "cases": [
+      {
+        "name": "wide: the 860 x 600 frame centred",
+        "viewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "insets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "expected": {
+          "content": {
+            "x": 210,
+            "y": 100,
+            "width": 860,
+            "height": 600
+          },
+          "child": {
+            "x": 211,
+            "y": 101,
+            "width": 858,
+            "height": 598
+          },
+          "close": {
+            "top": 9,
+            "end": 9
+          }
+        }
+      },
+      {
+        "name": "small window: 16 from every edge",
+        "viewport": {
+          "width": 700,
+          "height": 500
+        },
+        "insets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "expected": {
+          "content": {
+            "x": 16,
+            "y": 16,
+            "width": 668,
+            "height": 468
+          },
+          "child": {
+            "x": 17,
+            "y": 17,
+            "width": 666,
+            "height": 466
+          },
+          "close": {
+            "top": 9,
+            "end": 9
+          }
+        }
+      },
+      {
+        "name": "phone: full screen, the child inside the safe area",
+        "viewport": {
+          "width": 440,
+          "height": 956
+        },
+        "insets": {
+          "top": 47,
+          "right": 0,
+          "bottom": 34,
+          "left": 0
+        },
+        "expected": {
+          "content": {
+            "x": 0,
+            "y": 0,
+            "width": 440,
+            "height": 956
+          },
+          "child": {
+            "x": 0,
+            "y": 47,
+            "width": 440,
+            "height": 875
+          },
+          "close": {
+            "top": 55,
+            "end": 8
+          }
+        }
+      }
+    ]
   }
 }
