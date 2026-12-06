@@ -3276,7 +3276,7 @@
     {
       "name": "exponential_repositories_sync",
       "title": null,
-      "description": "Set a hosted (Exponential) repository's sync: mode \"mirror\" (push every branch and tag to url, prune), \"import\" (copy url once, empty repo only) or \"none\"; url = https git URL (omitted = keep). Owners.",
+      "description": "Set a hosted (Exponential) repository's sync: mode \"mirror\" (push every branch and tag to url; prune false keeps the other side's own branches), \"import\" (copy url once, empty repo only) or \"none\"; url = https git URL (omitted = keep). Owners.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -3298,6 +3298,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 400
+          },
+          "prune": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -8021,7 +8024,7 @@
     {
       "name": "exponential_repositories_write",
       "title": "Change repositories",
-      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?} | sync{repositoryId, mode, url?}",
+      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?} | sync{repositoryId, mode, url?, prune?}",
       "annotations": {
         "title": "Change repositories",
         "readOnlyHint": false,

@@ -590,6 +590,35 @@ export function trainVerdict(input: {
   return { state: pending ? `pending` : `green`, ...base }
 }
 
+// ── the GitHub mirror bridge (#EXP-2534, `pipeline.mirrorBridge`) ─────────
+
+const GITHUB_REPO_URL = /^https:\/\/github\.com\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/i
+
+/** The GitHub repository a hosted repo mirrors to (`owner/name`), null = none. */
+export function mirrorTarget(sync: { mode: string; url?: string | null }): string | null {
+  if (sync.mode !== `mirror` || !sync.url) return null
+  const m = GITHUB_REPO_URL.exec(sync.url.trim())
+  return m ? `${m[1]}/${m[2]}` : null
+}
+
+/** A hosted train's GitHub half: the mirror target + the workflows of
+ *  compose's `dispatch` that are GitHub's (all but our own pipeline file).
+ *  Null = the train runs on our CI only. */
+export function mirrorBridge(input: {
+  sync: { mode: string; url?: string | null }
+  dispatch: readonly string[]
+  pipelineFile: string
+}): { target: string; workflows: string[] } | null {
+  const target = mirrorTarget(input.sync)
+  const workflows = input.dispatch.filter((w) => w !== input.pipelineFile)
+  return target && workflows.length > 0 ? { target, workflows } : null
+}
+
+/** A bridged run's required names: the hosted repo's, then the target's. */
+export function bridgeRequired(own: readonly string[], target: readonly string[]): string[] {
+  return [...new Set([...own, ...target])]
+}
+
 // ── pr_merge TEXTS ─────────────────────────────────────────────────────────
 
 function list(items: readonly string[]): string {

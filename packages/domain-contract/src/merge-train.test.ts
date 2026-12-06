@@ -5,6 +5,8 @@ import icons from "../../icons/icons.json" with { type: "json" }
 import repoConfig from "../../../.exponential/merge-train.json" with { type: "json" }
 import {
   assistantBatchLines,
+  bridgeRequired,
+  mirrorBridge,
   baseChecks,
   composeBatch,
   conflictText,
@@ -70,6 +72,12 @@ describe(`merge-train fixture`, () => {
   })
   it.each(fixture.pipeline.verdicts)(`pipeline verdict: $name`, ({ outcome, checks, required, expected }) => {
     expect(trainVerdict({ outcome: outcome as never, checks: checks as never, required })).toEqual(expected as never)
+  })
+  it.each(fixture.pipeline.mirrorBridge.cases)(`mirror bridge: $name`, ({ input, expected }) => {
+    expect(mirrorBridge({ ...input, pipelineFile: `.exponential/ci.json` })).toEqual(expected as never)
+  })
+  it.each(fixture.pipeline.mirrorBridge.required)(`mirror bridge required: $name`, ({ input, expected }) => {
+    expect(bridgeRequired(input.own, input.target)).toEqual(expected)
   })
   it.each(fixture.pipeline.checksModes)(`pipeline checks: $name`, ({ input, expected }) => {
     expect(trainChecksMode(input as never)).toBe(expected as never)
