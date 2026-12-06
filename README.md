@@ -8,7 +8,7 @@
 Exponential is a development platform where agents do the work and your team steers it. You talk to your Assistant or a team agent; it starts coding sessions on your own machines, in a worktree per session, on your own Claude Code or Codex login, opens the pull request and lands it through a merge train. Issues, boards, chats, CI, git hosting and the small apps your agents build for the team live in the same realtime app on web, desktop, iOS and Android, with a CLI daemon for servers. The monorepo also holds the pieces this is built on: **genUI**, an A2UI 1.0 UI framework with native renderers on five platforms, and **Exponential Desktop**, a Wayland desktop environment for Linux where agents get a screen of their own. Everything is open source under Apache-2.0 and self-hostable.
 
 <p align="center">
-  <img src="./docs/readme/desktop.webp" alt="The desktop app: a chat on an issue beside its coding session, with a question card waiting for an answer" width="100%">
+  <img src="./docs/readme/desktop.webp" alt="The desktop app: a coding session on an issue with its question, to-do list and plan waiting for an answer" width="100%">
 </p>
 
 <table>
@@ -26,7 +26,7 @@ Exponential is a development platform where agents do the work and your team ste
   </tr>
 </table>
 
-<sub>Top: the desktop app, a chat on an issue next to the session doing the work. Then: a board on the web and a session on iPhone; a CI run in the desktop app and the chat list on Android; an app the team built, and Exponential Desktop with an agent working in its own space. Every picture comes from the shot pipeline (<a href="./shots"><code>shots/</code></a>, demo team only); <code>bun run shots:readme</code> rebuilds them.</sub>
+<sub>Top: the desktop app, a coding session on an issue asking a question and proposing a plan. Then: a board on the web and a session on iPhone; a CI run in the desktop app and the chat list on Android; an app the team built, and Exponential Desktop with an agent working in its own space. Every picture comes from the shot pipeline (<a href="./shots"><code>shots/</code></a>, demo team only); <code>bun run shots:readme</code> rebuilds them.</sub>
 
 ## What's in the box
 
