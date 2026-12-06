@@ -13,7 +13,7 @@
     "slots": "Parallel jobs",
     "timeout": "Job timeout",
     "memory": "Memory per job",
-    "pause": "Pause for games and full-screen apps",
+    "pause": "Pause for games",
     "notice": {
       "unsupported": {
         "type": "info",

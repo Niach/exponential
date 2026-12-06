@@ -1616,7 +1616,6 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
- "x11rb",
 ]
 
 [[package]]

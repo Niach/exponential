@@ -18,7 +18,7 @@
 //!
 //! `pauseWhenBusy`: the jobs that run the repository's commands or move a
 //! whole repository ([`pausable`]: compose, backup, repack, restore, mirror,
-//! import) wait while a game or a full-screen app runs, at most
+//! import) wait while a game runs, at most
 //! [`PAUSE_MAX`], and are declined while an update waits. The reads and the
 //! single-commit writes (read_file, list_dir, files, mergeability,
 //! is_ancestor, squash, rebase_onto) always run, at nice 19: a push's CI
@@ -44,7 +44,7 @@ pub const ECODE_JOB_COMMAND: &str = "ecode_job";
 /// The argv[1] the host executable dispatches to [`job_main`].
 pub const ECODE_JOB_ARG: &str = "__ecode-job";
 
-/// The longest a pausable job waits for a game or full-screen app to end
+/// The longest a pausable job waits for a game to end
 /// (the server waits 30 min for a compose).
 pub const PAUSE_MAX: Duration = Duration::from_secs(25 * 60);
 const PAUSE_POLL: Duration = Duration::from_secs(10);
