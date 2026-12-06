@@ -37,7 +37,8 @@ const ONLINE_MS = 2 * 60_000
 /** The maintenance jobs (fire-and-forget: nobody waits for them). */
 export type EcodeMaintenanceJob =
   | { op: `backup` }
-  | { op: `mirror`; url: string; username?: string; token?: string }
+  // #EXP-2534: `prune` false keeps the other side's own branches.
+  | { op: `mirror`; url: string; username?: string; token?: string; prune?: boolean }
   // #EXP-2176: a one-time copy of another remote into this (empty) repo.
   | { op: `import`; url: string; username?: string; token?: string }
   | { op: `repack` }
@@ -54,6 +55,8 @@ const WAIT_MS: Record<EcodeJob[`op`], number> = {
   list_dir: 60_000,
   // #EXP-1617: a whole batch, the repo's setup + resolver commands included.
   compose: 30 * 60_000,
+  // #EXP-2534: one ref to the GitHub mirror (mostly objects it has).
+  push_train: 10 * 60_000,
 }
 
 /** #EXP-2176: the job token of the jobs that move a whole repository
@@ -142,6 +145,7 @@ export async function runJob<K extends EcodeJob[`op`]>(
   const id = await queueJob(repo, device, job)
   const { awaitDeviceCommand } = await import(`@/lib/trpc/devices`)
   const outcome = await awaitDeviceCommand(db, id, WAIT_MS[job.op])
+  if (`token` in job) await stripJobToken(id).catch((err: unknown) => console.error(`[ecode] stripping job ${id}'s token failed`, err))
   if (!outcome) {
     await db
       .update(deviceCommands)
@@ -150,6 +154,23 @@ export async function runJob<K extends EcodeJob[`op`]>(
     throw new ForgeError(503, `The team device did not answer the ${job.op} job in time`, `runner`)
   }
   return parseJobAnswer<K>(outcome.status, outcome.result)
+}
+
+/** #EXP-2534: a job carrying another remote's token (`push_train`) keeps
+ *  it no longer than its answer. */
+async function stripJobToken(id: string): Promise<void> {
+  const [row] = await db.select({ payload: deviceCommands.payload }).from(deviceCommands).where(eq(deviceCommands.id, id)).limit(1)
+  if (!row) return
+  const payload = { ...(row.payload as Record<string, string | number | boolean>) }
+  try {
+    const args = JSON.parse(String(payload.args ?? `{}`)) as Record<string, unknown>
+    delete args.token
+    delete args.username
+    payload.args = JSON.stringify(args)
+  } catch {
+    payload.args = `{}`
+  }
+  await db.update(deviceCommands).set({ payload }).where(eq(deviceCommands.id, id))
 }
 
 /** The pending maintenance job of (repo, op), if any. */

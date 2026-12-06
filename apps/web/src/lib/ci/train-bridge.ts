@@ -1,0 +1,79 @@
+// #EXP-2534 (merge-train.json `pipeline.mirrorBridge`): a HOSTED repo whose
+// sync mirrors to GitHub runs its merge train on both sides. After compose
+// published `exp-train/<id>` (our CAS), a device job pushes that one ref to
+// the mirror target and the base's `ci.workflows` start there with
+// `base_sha` (as train.yml starts test.yml); the worker then gates on the
+// hosted repo's required checks + the target's (`gate`), read at the head,
+// and deletes the target's train ref once the run is over.
+import { eq } from "drizzle-orm"
+import { PIPELINE_FILE } from "@exp/ecode"
+import { mirrorBridge, mirrorTarget, trainRef } from "@exp/domain-contract/merge-train"
+import { db } from "@/db/connection"
+import { repositories, type RepositorySync } from "@/db/schema"
+import { forgeFor, type ForgeRepo } from "@/lib/ecode/forge"
+import type { EcodeHost } from "@/lib/ecode/forge-ecode"
+
+interface SyncFacts {
+  sync: RepositorySync
+  syncTokenCiphertext: string | null
+}
+
+async function syncFacts(repositoryId: string): Promise<SyncFacts | null> {
+  const [row] = await db
+    .select({ sync: repositories.sync, syncTokenCiphertext: repositories.syncTokenCiphertext })
+    .from(repositories)
+    .where(eq(repositories.id, repositoryId))
+    .limit(1)
+  return row ?? null
+}
+
+/** The GitHub repository the hosted repo mirrors to, null = none. */
+export async function mirrorTargetOf(repositoryId: string): Promise<string | null> {
+  const facts = await syncFacts(repositoryId)
+  return facts ? mirrorTarget(facts.sync) : null
+}
+
+/** The mirror target as a GitHub forge repo, keyed by the HOSTED row's id
+ *  (its commit_checks rows), acting with the mirror's own credentials. */
+export async function bridgeTarget(repositoryId: string, target: string, facts?: SyncFacts | null): Promise<ForgeRepo> {
+  const row = facts === undefined ? await syncFacts(repositoryId) : facts
+  const { syncCredentials } = await import(`@/lib/ecode/sync`)
+  const credentials = row ? await syncCredentials({ id: repositoryId, syncTokenCiphertext: row.syncTokenCiphertext }, `https://github.com/${target}.git`) : null
+  return { id: repositoryId, fullName: target, provider: `github`, ...(credentials?.token ? { token: credentials.token } : {}) }
+}
+
+/** After compose published the train ref: push it to the GitHub mirror and
+ *  start the base's GitHub workflows there. → the target (`owner/name`),
+ *  null = no bridge. Throws when the push or a dispatch fails (the run
+ *  errors; it never lands without the target's checks). */
+export async function startBridge(
+  host: EcodeHost,
+  repo: ForgeRepo,
+  run: { trainId: string; head: string; baseSha: string; dispatch: readonly string[] }
+): Promise<string | null> {
+  const facts = await syncFacts(repo.id)
+  if (!facts) return null
+  const bridge = mirrorBridge({ sync: facts.sync, dispatch: run.dispatch, pipelineFile: PIPELINE_FILE })
+  if (!bridge) return null
+  const { syncCredentials } = await import(`@/lib/ecode/sync`)
+  const credentials = await syncCredentials({ id: repo.id, syncTokenCiphertext: facts.syncTokenCiphertext }, `https://github.com/${bridge.target}.git`)
+  const branch = trainRef(run.trainId)
+  const pushed = await host.job(repo, { op: `push_train`, ...credentials, branch, sha: run.head })
+  if (!pushed.ok) throw new Error(`pushing ${branch} to ${bridge.target} failed: ${pushed.message}`)
+  const target: ForgeRepo = { id: repo.id, fullName: bridge.target, provider: `github`, ...(credentials.token ? { token: credentials.token } : {}) }
+  const forge = await forgeFor(target)
+  for (const workflow of bridge.workflows) {
+    await forge.dispatchWorkflow!(target, { workflow, ref: branch, inputs: { base_sha: run.baseSha } })
+  }
+  return bridge.target
+}
+
+/** The run is over: the target's `exp-train/<id>` goes (gone = fine). Best
+ *  effort, like a GitHub train's ref. */
+export async function releaseBridge(repo: ForgeRepo, trainId: string): Promise<void> {
+  const facts = await syncFacts(repo.id)
+  const target = facts ? mirrorTarget(facts.sync) : null
+  if (!target) return
+  const forge = await forgeFor({ id: repo.id, fullName: target, provider: `github` })
+  await forge.deleteBranch(await bridgeTarget(repo.id, target, facts), trainRef(trainId))
+}

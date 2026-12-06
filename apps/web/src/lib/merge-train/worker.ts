@@ -39,6 +39,7 @@ import {
   noChecksVerdict,
   trainQueue,
   trainVerdict,
+  bridgeRequired,
   type HoldReason,
   type MergeEvent,
   type MergeOutcome,
@@ -601,6 +602,18 @@ async function startOwnTrainRun(repo: RepoRow, trainId: string, head: string): P
   if (result && (result.started || result.reason !== `no_runner`)) ownTrainRuns.add(key)
 }
 
+/** #EXP-2534: a bridged run's GitHub side: the target (keyed by the hosted
+ *  row, with the mirror's credentials), its forge and its required names
+ *  for `base` (null = unreadable). */
+async function bridgeOf(repo: RepoRow, target: string, base: string) {
+  const { bridgeTarget } = await import(`@/lib/ci/train-bridge`)
+  const fr = await bridgeTarget(repo.id, target)
+  const forge = await forgeFor(fr)
+  // No credential = no read of the target's rules: no verdict (never "none required").
+  const required = fr.token ? await forge.requiredChecks(fr, base).catch(() => null) : null
+  return { target: fr, forge, required }
+}
+
 async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Promise<boolean> {
   const fr = forgeRepo(repo)
   const units = run.units
@@ -629,9 +642,18 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   }
   const dispatched = outcome.checks === `dispatched` && !!outcome.head
   if (dispatched && repo.provider === `github`) await startOwnTrainRun(repo, run.id, outcome.head!)
-  const checks = dispatched ? ((await readCommitChecks(forge, fr, outcome.head!)) ?? []) : []
+  // #EXP-2534 (`pipeline.mirrorBridge`): a hosted train also ran on its
+  // GitHub mirror: the target's required names for the base gate it too, and
+  // the checks are read through the target (its deliveries land on our row).
+  const bridged = dispatched && report.bridge ? await bridgeOf(repo, report.bridge, run.base) : null
+  const checks = !dispatched
+    ? []
+    : bridged
+      ? ((await readCommitChecks(bridged.forge, bridged.target, outcome.head!, { want: bridged.required ?? [] })) ?? [])
+      : ((await readCommitChecks(forge, fr, outcome.head!)) ?? [])
   // #FEED-221: unreadable is no verdict (an empty list would read as green).
-  const forgeRequired = dispatched ? await forge.requiredChecks(fr, run.base).catch(() => null) : []
+  const ownRequired = dispatched ? await forge.requiredChecks(fr, run.base).catch(() => null) : []
+  const forgeRequired = ownRequired && (!bridged || bridged.required) ? bridgeRequired(ownRequired, bridged?.required ?? []) : null
   if (!forgeRequired) {
     // #FEED-314: but never forever: the run's timeout still applies.
     if (now.getTime() - run.createdAt.getTime() <= RUN_TIMEOUT_MS) return true

@@ -297,6 +297,24 @@ fn clone_fetch_push_jobs_and_a_restored_backup() {
     assert_eq!(run(json!({ "op": "mirror", "url": mirror.to_str().unwrap() }))["pushed"], 1);
     assert!(!git(&mirror, &["rev-parse", "--verify", "topic"], &server.url).0, "the mirror pruned topic");
     assert_eq!(ok(&mirror, &["rev-parse", "main"], &server.url), merged);
+    // #EXP-2534: prune off keeps a branch only the mirror has (a hand-over).
+    ok(&mirror, &["update-ref", "refs/heads/github-only", &c3], &server.url);
+    assert_eq!(run(json!({ "op": "mirror", "url": mirror.to_str().unwrap(), "prune": false }))["pushed"], 1);
+    assert_eq!(ok(&mirror, &["rev-parse", "github-only"], &server.url), c3, "prune off kept github-only");
+    // #EXP-2534: the train ref goes to the mirror only through push_train, at
+    // the sha the server holds it at; a later mirror push neither carries
+    // nor prunes it.
+    server.state.lock().unwrap().refs.insert("refs/heads/exp-train/t1".into(), train_head.clone());
+    let refused = ecode::exp_jobs::run_job(&remote, &cache, &json!({ "op": "push_train", "url": mirror.to_str().unwrap(), "branch": "main", "sha": merged }));
+    assert!(refused.is_err(), "only a train ref is pushed");
+    let stale = ecode::exp_jobs::run_job(&remote, &cache, &json!({ "op": "push_train", "url": mirror.to_str().unwrap(), "branch": "exp-train/t1", "sha": c3 }));
+    assert!(stale.is_err(), "only at the server's sha");
+    assert_eq!(run(json!({ "op": "push_train", "url": mirror.to_str().unwrap(), "branch": "exp-train/t1", "sha": train_head }))["pushed"], "exp-train/t1");
+    assert_eq!(ok(&mirror, &["rev-parse", "exp-train/t1"], &server.url), train_head);
+    server.state.lock().unwrap().refs.remove("refs/heads/exp-train/t1");
+    run(json!({ "op": "mirror", "url": mirror.to_str().unwrap() }));
+    assert_eq!(ok(&mirror, &["rev-parse", "exp-train/t1"], &server.url), train_head, "the mirror never prunes a train ref");
+    assert!(!git(&mirror, &["rev-parse", "--verify", "github-only"], &server.url).0, "prune on deletes it");
     server.state.lock().unwrap().refs.insert("refs/heads/topic".into(), t1.clone());
     let repacked = run(json!({ "op": "repack" }));
     assert!(repacked["replaced"].as_u64().unwrap() >= 4, "{repacked}");

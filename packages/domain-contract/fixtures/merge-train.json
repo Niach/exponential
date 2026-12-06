@@ -3662,7 +3662,174 @@
         },
         "expected": "none"
       }
-    ]
+    ],
+    "mirrorBridge": {
+      "$comment": "#EXP-2534 (server-only, `mirrorBridge`): a HOSTED repo (provider ecode) whose sync is `mirror` to a github.com URL runs its train on BOTH sides, so moving a repo's home to Exponential keeps GitHub's Actions as a gate. COMPOSE answers `dispatch` (the base's `.exponential/merge-train.json` `ci.workflows`, checks = dispatched); every entry but our own pipeline file (`.exponential/ci.json`, our CI's merge_train run) is a GitHub workflow. With ≥ 1 of them and a github.com mirror target (`owner/name`, `.git` and a trailing slash dropped; any other host, mode or URL = no bridge): after the server publishes `exp-train/<train_id>` (its CAS), a device job `push_train` forces that ONE ref to the target (the mirror's credentials: the App installation token, else the repo's deploy token; the mirror itself never carries `exp-train/*`), then each workflow is dispatched there on that ref with the inputs `{base_sha}` (as train.yml starts them). A failed push or dispatch = the outcome's `error` (the run errors and backs off, never lands untested). The run's record names the target (`bridge`). THE VERDICT of a bridged run gates on the union of the hosted repo's required names (its ci_config + provider requiredChecks) and the TARGET's required names for the base (GitHub branch rules, e.g. `gate`; unreadable = no verdict until the run timeout), read at the train head: the hosted row's commit_checks, where GitHub's check_run/status deliveries for the target's full name land too (every hosted row mirroring to it, beside a GitHub row of that name), else the target's own read; a required name with no row = pending, so a lost delivery re-reads GitHub. PR readiness never takes the target's names (hosted PRs run no GitHub CI). When the run is over (landed, red, conflict, cancelled, error) the target's `exp-train/<train_id>` is deleted (gone = fine). The mirror's `prune` (default true): false pushes every branch and tag forced WITHOUT deleting the target's own (GitHub-only branches survive a hand-over); `repositories.setSync` and the MCP `repositories sync` op set it.",
+      "cases": [
+        {
+          "name": "mirror to GitHub with test.yml: bridged",
+          "input": {
+            "sync": {
+              "mode": "mirror",
+              "url": "https://github.com/Niach/exponential.git"
+            },
+            "dispatch": [
+              ".exponential/ci.json",
+              "test.yml"
+            ]
+          },
+          "expected": {
+            "target": "Niach/exponential",
+            "workflows": [
+              "test.yml"
+            ]
+          }
+        },
+        {
+          "name": "no .git suffix, trailing slash, host case",
+          "input": {
+            "sync": {
+              "mode": "mirror",
+              "url": "https://GitHub.com/Niach/exp-mirror-rehearsal/"
+            },
+            "dispatch": [
+              "test.yml",
+              "lint.yml"
+            ]
+          },
+          "expected": {
+            "target": "Niach/exp-mirror-rehearsal",
+            "workflows": [
+              "test.yml",
+              "lint.yml"
+            ]
+          }
+        },
+        {
+          "name": "only our own pipeline: no bridge",
+          "input": {
+            "sync": {
+              "mode": "mirror",
+              "url": "https://github.com/Niach/exponential.git"
+            },
+            "dispatch": [
+              ".exponential/ci.json"
+            ]
+          },
+          "expected": null
+        },
+        {
+          "name": "nothing dispatched (proven, skipped, none): no bridge",
+          "input": {
+            "sync": {
+              "mode": "mirror",
+              "url": "https://github.com/Niach/exponential.git"
+            },
+            "dispatch": []
+          },
+          "expected": null
+        },
+        {
+          "name": "sync off: no bridge",
+          "input": {
+            "sync": {
+              "mode": "none",
+              "url": "https://github.com/Niach/exponential.git"
+            },
+            "dispatch": [
+              "test.yml"
+            ]
+          },
+          "expected": null
+        },
+        {
+          "name": "import, not mirror: no bridge",
+          "input": {
+            "sync": {
+              "mode": "import",
+              "url": "https://github.com/Niach/exponential.git"
+            },
+            "dispatch": [
+              "test.yml"
+            ]
+          },
+          "expected": null
+        },
+        {
+          "name": "mirror to another host: no bridge",
+          "input": {
+            "sync": {
+              "mode": "mirror",
+              "url": "https://gitlab.com/niach/exponential.git"
+            },
+            "dispatch": [
+              "test.yml"
+            ]
+          },
+          "expected": null
+        },
+        {
+          "name": "a deeper GitHub path is no repository: no bridge",
+          "input": {
+            "sync": {
+              "mode": "mirror",
+              "url": "https://github.com/Niach/exponential/tree/main"
+            },
+            "dispatch": [
+              "test.yml"
+            ]
+          },
+          "expected": null
+        }
+      ],
+      "required": [
+        {
+          "name": "the hosted repo's ecode checks + GitHub's gate",
+          "input": {
+            "own": [
+              "ecode typecheck",
+              "ecode merge-train"
+            ],
+            "target": [
+              "gate"
+            ]
+          },
+          "expected": [
+            "ecode typecheck",
+            "ecode merge-train",
+            "gate"
+          ]
+        },
+        {
+          "name": "a name on both sides counts once",
+          "input": {
+            "own": [
+              "gate",
+              "ecode typecheck"
+            ],
+            "target": [
+              "gate"
+            ]
+          },
+          "expected": [
+            "gate",
+            "ecode typecheck"
+          ]
+        },
+        {
+          "name": "an unprotected GitHub base adds nothing",
+          "input": {
+            "own": [
+              "ecode typecheck"
+            ],
+            "target": []
+          },
+          "expected": [
+            "ecode typecheck"
+          ]
+        }
+      ]
+    }
   },
   "texts": [
     {

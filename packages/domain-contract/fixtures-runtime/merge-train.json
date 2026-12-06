@@ -3934,7 +3934,56 @@
         },
         "expected": "none"
       }
-    ]
+    ],
+    "mirrorBridge": {
+      "required": [
+        {
+          "name": "the hosted repo's ecode checks + GitHub's gate",
+          "input": {
+            "own": [
+              "ecode typecheck",
+              "ecode merge-train"
+            ],
+            "target": [
+              "gate"
+            ]
+          },
+          "expected": [
+            "ecode typecheck",
+            "ecode merge-train",
+            "gate"
+          ]
+        },
+        {
+          "name": "a name on both sides counts once",
+          "input": {
+            "own": [
+              "gate",
+              "ecode typecheck"
+            ],
+            "target": [
+              "gate"
+            ]
+          },
+          "expected": [
+            "gate",
+            "ecode typecheck"
+          ]
+        },
+        {
+          "name": "an unprotected GitHub base adds nothing",
+          "input": {
+            "own": [
+              "ecode typecheck"
+            ],
+            "target": []
+          },
+          "expected": [
+            "ecode typecheck"
+          ]
+        }
+      ]
+    }
   },
   "texts": [
     {

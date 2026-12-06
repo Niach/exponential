@@ -132,6 +132,7 @@ pub fn run_job(git: &ExpGit, cache: &Path, args: &Value) -> Result<Value> {
         "restore" => restore(git, arg(args, "bundle")?),
         "repack" => repack(git, cache),
         "mirror" => mirror(&repo, &refs, args),
+        "push_train" => push_train(&repo, &refs, args),
         "import" => import(git, cache, &refs, args),
         other => Err(Error::Invalid(format!("unknown eCode job `{other}`"))),
     }
@@ -275,14 +276,38 @@ fn mirror(repo: &LocalRepo, refs: &BTreeMap<String, String>, args: &Value) -> Re
     if pushed == 0 {
         return Ok(json!({ "pushed": 0, "skipped": "empty repository" }));
     }
-    sync_remote(args)?.push_mirror(&repo.git_dir())?;
+    // #EXP-2534: `prune` false = the remote keeps its own branches.
+    sync_remote(args)?.push_mirror(&repo.git_dir(), args["prune"].as_bool().unwrap_or(true))?;
     Ok(json!({ "pushed": pushed }))
+}
+
+/// #EXP-2534 `push_train` {url, username?, token?, branch, sha}: the merge
+/// train's ref (`exp-train/<id>`, which the mirror never carries) forced to
+/// the mirror's remote, so the repo's CI there runs on the composed batch.
+/// Only a train ref, and only at the sha the server holds it at.
+fn push_train(repo: &LocalRepo, refs: &BTreeMap<String, String>, args: &Value) -> Result<Value> {
+    let branch = arg(args, "branch")?;
+    let sha = arg(args, "sha")?;
+    let name = format!("refs/heads/{branch}");
+    if !mirror_excluded(&name) || branch.contains("..") {
+        return Err(Error::Invalid(format!("`{branch}` is not a merge train ref")));
+    }
+    if refs.get(&name).map(String::as_str) != Some(sha) {
+        return Err(Error::Invalid(format!("{branch} is not at {sha}")));
+    }
+    sync_remote(args)?.push(&repo.git_dir(), &[crate::PushSpec::branch(sha, branch, true)])?;
+    Ok(json!({ "pushed": branch, "sha": sha }))
+}
+
+/// A ref only Exponential holds (`MIRROR_EXCLUDED`).
+fn mirror_excluded(name: &str) -> bool {
+    crate::MIRROR_EXCLUDED.iter().any(|pattern| name.starts_with(pattern.trim_end_matches('*')))
 }
 
 /// A branch or tag a mirror or import carries (`MIRROR_EXCLUDED` aside).
 fn mirrored(name: &str) -> bool {
     (name.starts_with("refs/heads/") || name.starts_with("refs/tags/"))
-        && !crate::MIRROR_EXCLUDED.iter().any(|pattern| name.starts_with(pattern.trim_end_matches('*')))
+        && !mirror_excluded(name)
 }
 
 /// The job's other side: its url with the job's credentials, or anonymous.

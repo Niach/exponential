@@ -82,6 +82,9 @@ export type EcodeJob =
    *  `workflows` = our CI for the train when the base's
    *  `.exponential/merge-train.json` names none (`ci` absent). */
   | { op: `compose`; train_id: string; base_sha: string; mode: `test` | `untested`; units: TrainPipelineUnit[]; workflows?: string[] }
+  /** #EXP-2534: the train ref (`exp-train/<id>` at `sha`, as the server
+   *  holds it) forced to the GitHub mirror, with the mirror's credentials. */
+  | { op: `push_train`; url: string; username?: string; token?: string; branch: string; sha: string }
 
 export interface EcodeJobAnswers {
   mergeability: { mergeability: Mergeability; conflicts: string[] }
@@ -93,6 +96,7 @@ export interface EcodeJobAnswers {
   list_dir: { files: string[] | null }
   /** `dispatch` = the repo's CI workflows when `outcome.checks` = dispatched. */
   compose: { outcome: TrainPipelineOutcome; dispatch: string[] }
+  push_train: { pushed: string; sha: string }
 }
 
 /** A device's answer: the result, or the spec's refusal. */
@@ -466,6 +470,11 @@ export function createEcodeForge(host: EcodeHost): Forge {
     async releasePipelines(repo, live) {
       const { releaseEcodeTrains } = await import(`@/lib/ci/train`)
       await releaseEcodeTrains(host, repo, live)
+    },
+    // #EXP-2534: a bridged train's ref on the GitHub mirror goes with its run.
+    async releasePipeline(repo, trainId) {
+      const { releaseBridge } = await import(`@/lib/ci/train-bridge`)
+      await releaseBridge(repo, trainId)
     },
 
     checksAt: (repo, sha) => host.checksAt(repo, sha),
