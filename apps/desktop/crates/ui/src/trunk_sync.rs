@@ -1484,9 +1484,14 @@ fn carry_prune_policy(issues_ready: bool, boards_ready: bool) -> bool {
 /// #EXP-1865: sweep the clone's shared cargo target while its disk is low
 /// (`coding::cargo_target_gc`, which logs its own line); the shared
 /// throttle walks it at most once per 15 min, not on every 120-s AutoSync
-/// pass it rides.
+/// pass it rides. #EXP-2518: then the disk keeper (unused triples, stale
+/// DerivedData, ended sessions' temp dirs) on its own shared cadence.
 fn sweep_cargo_target(clone: &Path, data_dir: &Path) {
     coding::cargo_target_gc::sweep_if_due(clone, data_dir);
+    let target = coding::git_worktree::shared_cargo_target_dir(clone);
+    let targets: Vec<std::path::PathBuf> =
+        coding::cargo_target_gc::is_cargo_target(&target).then_some(target).into_iter().collect();
+    coding::disk_keeper::keep_if_due(&targets, data_dir);
 }
 
 #[cfg(test)]

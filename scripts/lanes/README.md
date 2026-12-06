@@ -62,7 +62,8 @@ scripts/lanes/lane.sh <ios|android|heavy> <owner> [--own-target] -- <command...>
 
 - **Full disk (#EXP-2150):** after that sweep a heavy or android job is
   refused (exit 75, logged `refused-disk`) with less than `LANE_MIN_FREE_GB`
-  free: 30 on Linux, 0 = never elsewhere. A cold debug target is 15-20 GB.
+  free: 30 on Linux and macOS, 0 = never elsewhere. A cold debug target is
+  15-20 GB.
 - **A private target goes with its session (#EXP-2150):** a `CARGO_TARGET_DIR`
   (or `--own-target`) that does not exist yet, under `~/.cache/exp-*/`, a temp
   dir or a checkout's `apps/*/target`, is listed in the session manifest. Name
