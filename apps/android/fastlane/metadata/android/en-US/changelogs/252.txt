@@ -1,0 +1,5 @@
+- Buttons, text fields, dialogs and type sizes match the other apps
+- Questions, plans and decisions no longer put a card inside a card
+- Menus open as a bottom action sheet; long-press a row for its menu
+- A CI job waiting on a paused runner says so
+- The device page drops Recent jobs

@@ -254,8 +254,8 @@ android {
         applicationId = "at.exponential"
         minSdk = 26
         targetSdk = 36
-        versionCode = 251
-        versionName = "0.14.168"
+        versionCode = 252
+        versionName = "0.14.169"
 
         // #LOGS-2: release CI mints one per build and uploads the R8 mapping
         // under it (build-android.yml); empty = no mapping to name.
