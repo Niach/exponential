@@ -1133,6 +1133,15 @@ export interface DeviceLaunchDefaults {
    * save without it keeps the stored one, an explicit null clears it to Auto
    * (spec: domain-contract `fixtures/work-screen.json`). */
   computerUseDisplayId?: string | null
+  /** #EXP-2524: the genUI model runs on this device write views with
+   * (`generate_ui`): a hosted alias or `local:<id>`; absent = Off. A save
+   * without it clears it, as for `computerUseModel` (spec: domain-contract
+   * `fixtures/genui-model.json`). */
+  genuiModel?: string | null
+  /** #EXP-2524: the model `generate_ui` falls back to (`off` or a hosted
+   * alias); absent = the fixture's `fallbackDefault` (haiku). Saved like
+   * `genuiModel`. */
+  genuiFallback?: string | null
   agents?: Record<string, DeviceAgentLaunchDefaults>
 }
 

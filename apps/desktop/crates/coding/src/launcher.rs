@@ -1838,6 +1838,25 @@ fn attach_code_mode(
     }
 }
 
+/// #EXP-2524 (genui-model.json THE DEVICE): wire `generate_ui` while the
+/// device's genUI model is not Off (Off = no server and no prompt line),
+/// its calls on the claude login the doctor found ([`crate::genui_tool::attach`]).
+/// Wired AFTER computer use and BEFORE code mode, so code mode's scripts
+/// reach it like the `computer` entry; it reads nothing of the person's, so
+/// unlike screen memory it may. BEST-EFFORT: a failed bind launches
+/// without, with a warning in the log. The engine's run end revokes it
+/// (`team_hub::run_ended`).
+fn attach_genui(
+    deps: &CodingDeps,
+    report: &crate::doctor::DoctorReport,
+    team_mcp: &mut ResolvedMcp,
+    session_id: &str,
+    label: &str,
+) -> bool {
+    let login = crate::genui_tool::resolve_login(report, &deps.settings, &deps.data_dir);
+    crate::genui_tool::attach(&deps.settings.genui_settings(), login, team_mcp, session_id, label)
+}
+
 /// EXP-1196/EXP-1236: what this launch carries beyond the playbook, for
 /// [`crate::skill::system_append_layers`]: the computer-use section (#EXP-1514:
 /// the person's or the space's, or row 5's one line) names the device's
@@ -1848,6 +1867,7 @@ fn run_extras(
     code_mode: bool,
     dispatch: bool,
     voice_call: bool,
+    genui: bool,
 ) -> crate::skill::Extras {
     use crate::computer_place::Placed;
     use crate::skill::ComputerUse;
@@ -1862,6 +1882,7 @@ fn run_extras(
         code_mode,
         dispatch,
         voice_call,
+        genui,
     }
 }
 
@@ -2488,6 +2509,8 @@ fn prepare_session(
         Some(_) => crate::computer_place::Placed::None(None),
         None => attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, had_space),
     };
+    // #EXP-2524: before code mode, so its scripts may call `generate_ui`.
+    let genui = attach_genui(deps, &report, &mut team_mcp, &session_id, &label);
     let code_mode = attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label);
     if sandbox.is_none() {
         attach_screen_memory(screen_memory_allowed(req), &mut team_mcp, &session_id);
@@ -2621,7 +2644,7 @@ fn prepare_session(
     let system_append = crate::skill::system_append_layers(
         req.brief.team_prompt.as_deref(),
         req.brief.agent_instructions.as_deref(),
-        &run_extras(deps, &computer_use, code_mode, dispatches(row), req.brief.call),
+        &run_extras(deps, &computer_use, code_mode, dispatches(row), req.brief.call, genui),
     );
     // EXP-1051: a fresh session carries no base from anywhere — every layer
     // is one this launch just built.
@@ -3347,6 +3370,9 @@ fn prepare_resume(
     } else {
         attach_computer_use(deps, &options, &mut team_mcp, &session_id, &label, had_space)
     };
+    // #EXP-2524: before code mode (its scripts may call it); an aside gets
+    // no MCP servers at all.
+    let genui = !aside && attach_genui(deps, &report, &mut team_mcp, &session_id, &label);
     let code_mode =
         !aside && attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label);
     if !aside && sandbox.is_none() {
@@ -3465,7 +3491,7 @@ fn prepare_resume(
     let system_append = crate::skill::system_append_layers(
         req.brief.team_prompt.as_deref(),
         req.brief.agent_instructions.as_deref(),
-        &run_extras(deps, &computer_use, code_mode, record.kind.is_persistent() || dispatches(row), req.brief.call),
+        &run_extras(deps, &computer_use, code_mode, record.kind.is_persistent() || dispatches(row), req.brief.call, genui),
     );
     // EXP-1051: a NATIVE resume re-enters a transcript whose base context
     // this launch never built, so the recorded measured number is the only

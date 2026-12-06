@@ -1505,6 +1505,36 @@ describe(`devices.setLaunchDefaults`, () => {
     })
   })
 
+  it(`clamps the genUI model + fallback (genui-model.json) and clears them on omission`, async () => {
+    h.state.selectQueue = deviceRow()
+    let result = await caller.setLaunchDefaults({
+      deviceId: `dev-1`,
+      launchDefaults: { genuiModel: `sonnet`, genuiFallback: `off` },
+    })
+    expect(result.launchDefaults).toEqual({ genuiModel: `sonnet`, genuiFallback: `off` })
+
+    h.state.selectQueue = deviceRow()
+    result = await caller.setLaunchDefaults({
+      deviceId: `dev-1`,
+      launchDefaults: { genuiModel: `off`, genuiFallback: `opus` },
+    })
+    expect(result.launchDefaults).toEqual({})
+
+    h.state.selectQueue = deviceRow()
+    result = await caller.setLaunchDefaults({
+      deviceId: `dev-1`,
+      launchDefaults: { genuiModel: `local:ui.2b` },
+    })
+    expect(result.launchDefaults).toEqual({ genuiModel: `local:ui.2b` })
+
+    h.state.selectQueue = deviceRow({ launchDefaults: { genuiModel: `haiku`, genuiFallback: `sonnet` } })
+    result = await caller.setLaunchDefaults({
+      deviceId: `dev-1`,
+      launchDefaults: { computerUse: true },
+    })
+    expect(result.launchDefaults).toEqual({ computerUse: true })
+  })
+
   it(`clamps computerUseModel to the contract and clears it on omission`, async () => {
     h.state.selectQueue = deviceRow()
     let result = await caller.setLaunchDefaults({

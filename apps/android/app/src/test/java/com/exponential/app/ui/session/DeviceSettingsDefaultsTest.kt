@@ -334,6 +334,51 @@ class DeviceSettingsDefaultsTest {
     }
 
     /**
+     * #EXP-2524: the genUI model rides like `computerUseModel`: decoded
+     * leniently, a picked model sent as itself, Off (null) ABSENT, and the
+     * fallback sent on every save, even while the model is Off. The sheet's
+     * seed clamps the row (unknown = Off / the default).
+     */
+    @Test
+    fun `genuiModel and genuiFallback ride every save, Off absent`() {
+        val json = Json { ignoreUnknownKeys = true }
+        val stored = json.decodeFromString(
+            DeviceLaunchDefaults.serializer(),
+            """{"genuiModel":"haiku","genuiFallback":"off","agents":{}}""",
+        )
+        assertEquals("haiku", stored.genuiModel)
+        assertEquals("off", stored.genuiFallback)
+        assertNull(json.decodeFromString(DeviceLaunchDefaults.serializer(), """{"agents":{}}""").genuiModel)
+
+        val on = setLaunchDefaultsInput(
+            deviceId = "dev-1",
+            defaults = buildDefaults(listOf("claude"), emptyMap(), computerUseModel = "opus", genuiModel = "sonnet", genuiFallback = "haiku"),
+        ).getValue("launchDefaults").jsonObject
+        assertEquals(JsonPrimitive("sonnet"), on["genuiModel"])
+        assertEquals(JsonPrimitive("haiku"), on["genuiFallback"])
+        assertEquals(JsonPrimitive("opus"), on["computerUseModel"])
+
+        // Off: the model key stays absent (never `off`, never null); the
+        // fallback pick still rides so it survives.
+        val off = setLaunchDefaultsInput(
+            deviceId = "dev-1",
+            defaults = buildDefaults(listOf("claude"), emptyMap(), genuiModel = null, genuiFallback = "off"),
+        ).getValue("launchDefaults").jsonObject
+        assertFalse(off.containsKey("genuiModel"))
+        assertEquals(JsonPrimitive("off"), off["genuiFallback"])
+        assertFalse(off.containsValue(JsonNull))
+
+        // The seed: the row clamped, the fallback's absent = the default.
+        val seeded = seedGenuiSettings(device(defaults = DeviceLaunchDefaults(genuiModel = "opus", genuiFallback = "gpt-5.6-luna")))
+        assertNull(seeded.genuiModel)
+        assertEquals("haiku", com.exponential.app.domain.GenuiModel.fallbackValue(seeded))
+        val kept = seedGenuiSettings(device(defaults = DeviceLaunchDefaults(genuiModel = "local:ui.2b", genuiFallback = "off")))
+        assertEquals("local:ui.2b", kept.genuiModel)
+        assertEquals("off", com.exponential.app.domain.GenuiModel.fallbackValue(kept))
+        assertNull(seedGenuiSettings(device()).genuiModel)
+    }
+
+    /**
      * NEW-59: the Work screen (`computerUseDisplayId`, a display id per
      * #FEED-161, null = Auto)
      * decodes leniently, rides as itself once picked, stays ABSENT while unset

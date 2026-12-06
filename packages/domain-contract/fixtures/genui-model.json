@@ -1,0 +1,1397 @@
+{
+  "$comment": "#EXP-2524 THE genUI MODEL of a device (phase 1: Off + hosted Claude; local Express models join with #EXP-2302), one spec ×4 (desktop ui::device_settings + the device side in crates/coding; web device-settings-dialog GenuiModelSection; iOS DeviceGenuiSection; Android DeviceGenuiSection), genUI catalog components only. STORAGE: two keys of `devices.launch_defaults` (server-authoritative, the same save and CAS/convergence path as `computerUseModel`): `genuiModel` = a hosted alias from `hosted` or `local:<id>` (`localPrefix` + an id matching `localIdPattern`, a `devices.models` item of kind `ui`); ABSENT = Off (Off is never stored: `off` is dropped); `genuiFallback` = `off` or a hosted alias; ABSENT = `fallbackDefault`. A save REPLACES both like `computerUseModel` (every client sends both keys it shows; the fallback is sent even while the model is Off so the pick survives). CLAMP `clampGenuiSettings` (server + every reader): anything else is dropped, never an error (`clampCases`). LOGIN `claudeSignedIn(agent_accounts)` = `claude.signedIn` true or any `claude.profiles[].signedIn` true (`signedInCases`). VIEW `genuiModelView(ctx)` (ctx {settings, models (devices.models or null), claudeSignedIn, local (the client IS the device), owner, online, capable (caps carry `cap`), device (its label)}) → {title, icon, notice, model, fallback}. model = {label copy.model, value, disabled, options}: options = Off (copy.off), then one per `models.items` of kind `ui` in report order (value `local:<id>`, label copy.local with {name}; enabled when its state is `installed` or `bundled`, else disabled with description copy.reasons.notDownloaded), then `hosted` in order (disabled with description copy.reasons.noLogin ({device} filled) when not claudeSignedIn); value = the stored model when it is one of the options, else `off` (a disabled option can still be the value: the device then falls back). fallback = null while the value is `off`; else {title copy.fallback, subtitle copy.fallbackSubtitle, value (the stored fallback else fallbackDefault), disabled, options = Off + hosted (the same login rule)}. disabled (both controls) = not local AND (not owner OR not capable); offline still edits (it applies when the device comes online). notice: null on the device itself; else copy.notices.readOnly when not owner, else copy.notices.update when not capable, else copy.notices.offline when offline, else null ({device} filled). LAYOUT ×4: in the device's settings directly after the Computer use block, a group headed `title` with `icon`: the notice as an Alert, the model as ONE row picker (the same component as the Computer use model row: label copy.model, the options with their disabled + description), then the fallback as one more row picker (title, subtitle, options); test ids `testIds`. EFFECTIVE `effectiveGenuiModel(settings, availability {claudeSignedIn, installed (ids of `ui` items installed or bundled), localRuntime (this build runs local models; phase 1: false)})` → {on, model, chain, skipped}: on = the stored model is not Off; chain = [the chosen model, then the fallback] keeping only usable ones (hosted needs the login: reason noLogin; local needs installed: notDownloaded, then localRuntime: noRuntime), Off and repeats left out; model = chain[0] else `off`; skipped = each passed-over model with its reason, in order (`effectiveCases`). THE DEVICE (desktop app + CLI daemon): Off = no tool and no prompt change. On = every run on the device gets a local MCP server `tool.server` with ONE tool `tool.name` (`tool.description`, `tool.inputSchema`) and one more line in its prompt (`tool.promptLine`). A call walks the chain: per model ONE print-mode call of the device's own claude CLI (`--model <alias>`, no tools, no MCP, no session) with the eui Express prompt as the system prompt and the request (+ data as JSON, + the current block to change) as the prompt; the answer's first `<a2ui>` block (or the whole answer) must compile with eui-core's Express compiler over the core catalog; on a failure it retries up to `tool.retries` more times with the compiler's message appended; then the next model of the chain. A success returns the validated block, wrapped in `<a2ui>` tags, as the tool's text. When nothing is left the tool returns an error result `genuiUnavailableMessage(parts)`: copy.errors.unavailable with {reasons} = `{label}: {why}` per skipped or failed model joined by `; ` (label `genuiModelLabel`: the hosted label, a local model's id, why = copy.errors.reasons[reason] or copy.errors.reasons.failedChecks / .failedCall with {message}), copy.errors.none when empty (`messageCases`). Never silent.",
+  "cap": "genui-model",
+  "icon": "sparkles",
+  "off": "off",
+  "localPrefix": "local:",
+  "localIdPattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+  "fallbackDefault": "haiku",
+  "hosted": [
+    {
+      "value": "haiku",
+      "label": "Claude Haiku"
+    },
+    {
+      "value": "sonnet",
+      "label": "Claude Sonnet"
+    }
+  ],
+  "tool": {
+    "server": "genui",
+    "name": "generate_ui",
+    "retries": 2,
+    "timeoutSeconds": 120,
+    "description": "Writes an <a2ui> Express block with this device's genUI model and checks it with the compiler. request = what the view shows and does; data = the JSON it shows (optional); current = the block to change (optional). Returns the checked block: put it in your reply as it is.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "string",
+          "description": "What the view shows and does."
+        },
+        "data": {
+          "description": "The data the view shows (any JSON)."
+        },
+        "current": {
+          "type": "string",
+          "description": "An <a2ui> block to change instead of writing a new one."
+        }
+      },
+      "required": [
+        "request"
+      ]
+    },
+    "promptLine": "For cards and views in your replies, call generate_ui with what to show and put the <a2ui> block it returns in your reply as it is."
+  },
+  "copy": {
+    "title": "genUI",
+    "model": "genUI model",
+    "off": "Off",
+    "local": "{name} · on this device",
+    "fallback": "If it's unavailable",
+    "fallbackSubtitle": "Model busy, not loaded, or a screen fails the checks twice",
+    "reasons": {
+      "noLogin": "Sign in to Claude on {device}",
+      "notDownloaded": "Download in Models"
+    },
+    "notices": {
+      "readOnly": {
+        "type": "info",
+        "title": "Only the owner of {device} changes this",
+        "message": "This is what it uses now."
+      },
+      "update": {
+        "type": "warning",
+        "title": "Update {device}",
+        "message": "Its app is too old for a genUI model."
+      },
+      "offline": {
+        "type": "info",
+        "title": "{device} is offline",
+        "message": "Changes apply when it comes online."
+      }
+    },
+    "errors": {
+      "unavailable": "genUI model unavailable: {reasons}",
+      "none": "no model is set",
+      "reasons": {
+        "noLogin": "no signed-in Claude login on this device",
+        "notDownloaded": "not downloaded",
+        "noRuntime": "this build runs no local models yet",
+        "failedChecks": "failed the checks ({message})",
+        "failedCall": "the call failed ({message})"
+      }
+    }
+  },
+  "testIds": {
+    "section": "device-genui",
+    "model": "device-genui-model",
+    "fallback": "device-genui-fallback",
+    "notice": "device-genui-notice"
+  },
+  "cases": [
+    {
+      "name": "the IDE's own device, nothing set: Off, no fallback row",
+      "ctx": {
+        "local": true,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint",
+        "claudeSignedIn": true,
+        "models": null,
+        "settings": {}
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": null,
+        "model": {
+          "label": "genUI model",
+          "value": "off",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": null
+      }
+    },
+    {
+      "name": "owner, Claude Haiku: the fallback row shows the default",
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint",
+        "claudeSignedIn": true,
+        "models": null,
+        "settings": {
+          "genuiModel": "haiku"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": null,
+        "model": {
+          "label": "genUI model",
+          "value": "haiku",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": {
+          "title": "If it's unavailable",
+          "subtitle": "Model busy, not loaded, or a screen fails the checks twice",
+          "value": "haiku",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "owner, Claude Sonnet with the fallback Off",
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint",
+        "claudeSignedIn": true,
+        "models": null,
+        "settings": {
+          "genuiModel": "sonnet",
+          "genuiFallback": "off"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": null,
+        "model": {
+          "label": "genUI model",
+          "value": "sonnet",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": {
+          "title": "If it's unavailable",
+          "subtitle": "Model busy, not loaded, or a screen fails the checks twice",
+          "value": "off",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no Claude login: hosted choices disabled with the reason, the stored pick stays",
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint",
+        "claudeSignedIn": false,
+        "models": null,
+        "settings": {
+          "genuiModel": "haiku",
+          "genuiFallback": "sonnet"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": null,
+        "model": {
+          "label": "genUI model",
+          "value": "haiku",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": true,
+              "description": "Sign in to Claude on mint"
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": true,
+              "description": "Sign in to Claude on mint"
+            }
+          ]
+        },
+        "fallback": {
+          "title": "If it's unavailable",
+          "subtitle": "Model busy, not loaded, or a screen fails the checks twice",
+          "value": "sonnet",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": true,
+              "description": "Sign in to Claude on mint"
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": true,
+              "description": "Sign in to Claude on mint"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "local ui models: installed enabled, absent says Download in Models, voice items skipped",
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint",
+        "claudeSignedIn": true,
+        "models": {
+          "dir": "~/.local/share/exponential/models",
+          "freeBytes": 100000000000,
+          "items": [
+            {
+              "id": "voice.stt",
+              "kind": "voice",
+              "role": "stt",
+              "name": "Whisper",
+              "bytes": 600000000,
+              "state": "installed",
+              "active": true
+            },
+            {
+              "id": "ui.2b",
+              "kind": "ui",
+              "role": "ui",
+              "name": "Express 2B",
+              "bytes": 1500000000,
+              "state": "installed"
+            },
+            {
+              "id": "ui.0.8b",
+              "kind": "ui",
+              "role": "ui",
+              "name": "Express 0.8B",
+              "bytes": 1500000000,
+              "state": "absent"
+            }
+          ]
+        },
+        "settings": {
+          "genuiModel": "local:ui.2b"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": null,
+        "model": {
+          "label": "genUI model",
+          "value": "local:ui.2b",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "local:ui.2b",
+              "label": "Express 2B · on this device",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "local:ui.0.8b",
+              "label": "Express 0.8B · on this device",
+              "disabled": true,
+              "description": "Download in Models"
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": {
+          "title": "If it's unavailable",
+          "subtitle": "Model busy, not loaded, or a screen fails the checks twice",
+          "value": "haiku",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a bundled ui model is enabled like an installed one",
+      "ctx": {
+        "local": true,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint",
+        "claudeSignedIn": true,
+        "models": {
+          "dir": "~/.local/share/exponential/models",
+          "freeBytes": 100000000000,
+          "items": [
+            {
+              "id": "ui.0.8b",
+              "kind": "ui",
+              "role": "ui",
+              "name": "Express 0.8B",
+              "bytes": 1500000000,
+              "state": "bundled"
+            }
+          ]
+        },
+        "settings": {
+          "genuiModel": "local:ui.0.8b"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": null,
+        "model": {
+          "label": "genUI model",
+          "value": "local:ui.0.8b",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "local:ui.0.8b",
+              "label": "Express 0.8B · on this device",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": {
+          "title": "If it's unavailable",
+          "subtitle": "Model busy, not loaded, or a screen fails the checks twice",
+          "value": "haiku",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a stored local model the device no longer reports reads Off",
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint",
+        "claudeSignedIn": true,
+        "models": null,
+        "settings": {
+          "genuiModel": "local:ui.gone"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": null,
+        "model": {
+          "label": "genUI model",
+          "value": "off",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": null
+      }
+    },
+    {
+      "name": "unknown stored values: model Off",
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint",
+        "claudeSignedIn": true,
+        "models": null,
+        "settings": {
+          "genuiModel": "opus",
+          "genuiFallback": "gpt-5.6-luna"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": null,
+        "model": {
+          "label": "genUI model",
+          "value": "off",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": null
+      }
+    },
+    {
+      "name": "unknown fallback reads the default",
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": true,
+        "device": "mint",
+        "claudeSignedIn": true,
+        "models": null,
+        "settings": {
+          "genuiModel": "sonnet",
+          "genuiFallback": "opus"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": null,
+        "model": {
+          "label": "genUI model",
+          "value": "sonnet",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": {
+          "title": "If it's unavailable",
+          "subtitle": "Model busy, not loaded, or a screen fails the checks twice",
+          "value": "haiku",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a teammate's shared device: read-only notice, both controls disabled",
+      "ctx": {
+        "local": false,
+        "owner": false,
+        "online": true,
+        "capable": true,
+        "device": "mint",
+        "claudeSignedIn": true,
+        "models": null,
+        "settings": {
+          "genuiModel": "haiku"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": {
+          "type": "info",
+          "title": "Only the owner of mint changes this",
+          "message": "This is what it uses now."
+        },
+        "model": {
+          "label": "genUI model",
+          "value": "haiku",
+          "disabled": true,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": {
+          "title": "If it's unavailable",
+          "subtitle": "Model busy, not loaded, or a screen fails the checks twice",
+          "value": "haiku",
+          "disabled": true,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an older build without the cap: update notice, disabled",
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": true,
+        "capable": false,
+        "device": "mint",
+        "claudeSignedIn": true,
+        "models": null,
+        "settings": {
+          "genuiModel": "haiku"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": {
+          "type": "warning",
+          "title": "Update mint",
+          "message": "Its app is too old for a genUI model."
+        },
+        "model": {
+          "label": "genUI model",
+          "value": "haiku",
+          "disabled": true,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": {
+          "title": "If it's unavailable",
+          "subtitle": "Model busy, not loaded, or a screen fails the checks twice",
+          "value": "haiku",
+          "disabled": true,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "offline owner: notice, still editable",
+      "ctx": {
+        "local": false,
+        "owner": true,
+        "online": false,
+        "capable": true,
+        "device": "mint",
+        "claudeSignedIn": true,
+        "models": null,
+        "settings": {
+          "genuiModel": "haiku"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": {
+          "type": "info",
+          "title": "mint is offline",
+          "message": "Changes apply when it comes online."
+        },
+        "model": {
+          "label": "genUI model",
+          "value": "haiku",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": {
+          "title": "If it's unavailable",
+          "subtitle": "Model busy, not loaded, or a screen fails the checks twice",
+          "value": "haiku",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the device itself never shows a notice",
+      "ctx": {
+        "local": true,
+        "owner": true,
+        "online": false,
+        "capable": false,
+        "device": "mint",
+        "claudeSignedIn": true,
+        "models": null,
+        "settings": {
+          "genuiModel": "haiku"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": null,
+        "model": {
+          "label": "genUI model",
+          "value": "haiku",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": {
+          "title": "If it's unavailable",
+          "subtitle": "Model busy, not loaded, or a screen fails the checks twice",
+          "value": "haiku",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "effectiveCases": [
+    {
+      "name": "Off: no tool",
+      "settings": {},
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [],
+        "localRuntime": false
+      },
+      "expect": {
+        "on": false,
+        "model": "off",
+        "chain": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "an explicit null is Off",
+      "settings": {
+        "genuiModel": null,
+        "genuiFallback": "sonnet"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [],
+        "localRuntime": false
+      },
+      "expect": {
+        "on": false,
+        "model": "off",
+        "chain": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "Haiku with the default fallback: the repeat is left out",
+      "settings": {
+        "genuiModel": "haiku"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [],
+        "localRuntime": false
+      },
+      "expect": {
+        "on": true,
+        "model": "haiku",
+        "chain": [
+          "haiku"
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "Sonnet, then the Haiku fallback",
+      "settings": {
+        "genuiModel": "sonnet"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [],
+        "localRuntime": false
+      },
+      "expect": {
+        "on": true,
+        "model": "sonnet",
+        "chain": [
+          "sonnet",
+          "haiku"
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "Sonnet with the fallback Off",
+      "settings": {
+        "genuiModel": "sonnet",
+        "genuiFallback": "off"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [],
+        "localRuntime": false
+      },
+      "expect": {
+        "on": true,
+        "model": "sonnet",
+        "chain": [
+          "sonnet"
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "no login: on, nothing usable, the tool says why",
+      "settings": {
+        "genuiModel": "sonnet",
+        "genuiFallback": "haiku"
+      },
+      "availability": {
+        "claudeSignedIn": false,
+        "installed": [],
+        "localRuntime": false
+      },
+      "expect": {
+        "on": true,
+        "model": "off",
+        "chain": [],
+        "skipped": [
+          {
+            "model": "sonnet",
+            "reason": "noLogin"
+          },
+          {
+            "model": "haiku",
+            "reason": "noLogin"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a local model this build cannot run falls back to Haiku",
+      "settings": {
+        "genuiModel": "local:ui.2b"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [
+          "ui.2b"
+        ],
+        "localRuntime": false
+      },
+      "expect": {
+        "on": true,
+        "model": "haiku",
+        "chain": [
+          "haiku"
+        ],
+        "skipped": [
+          {
+            "model": "local:ui.2b",
+            "reason": "noRuntime"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a local model not downloaded, fallback Off",
+      "settings": {
+        "genuiModel": "local:ui.2b",
+        "genuiFallback": "off"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [],
+        "localRuntime": false
+      },
+      "expect": {
+        "on": true,
+        "model": "off",
+        "chain": [],
+        "skipped": [
+          {
+            "model": "local:ui.2b",
+            "reason": "notDownloaded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a local model with a runtime, then the fallback",
+      "settings": {
+        "genuiModel": "local:ui.2b",
+        "genuiFallback": "sonnet"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [
+          "ui.2b"
+        ],
+        "localRuntime": true
+      },
+      "expect": {
+        "on": true,
+        "model": "local:ui.2b",
+        "chain": [
+          "local:ui.2b",
+          "sonnet"
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "an unknown model is Off",
+      "settings": {
+        "genuiModel": "opus"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [],
+        "localRuntime": false
+      },
+      "expect": {
+        "on": false,
+        "model": "off",
+        "chain": [],
+        "skipped": []
+      }
+    }
+  ],
+  "clampCases": [
+    {
+      "name": "hosted model + Off fallback kept",
+      "input": {
+        "genuiModel": "haiku",
+        "genuiFallback": "off"
+      },
+      "expect": {
+        "genuiModel": "haiku",
+        "genuiFallback": "off"
+      }
+    },
+    {
+      "name": "a local id kept",
+      "input": {
+        "genuiModel": "local:ui.2b",
+        "genuiFallback": "sonnet"
+      },
+      "expect": {
+        "genuiModel": "local:ui.2b",
+        "genuiFallback": "sonnet"
+      }
+    },
+    {
+      "name": "off is never stored; nulls dropped",
+      "input": {
+        "genuiModel": "off",
+        "genuiFallback": null
+      },
+      "expect": {}
+    },
+    {
+      "name": "unknown aliases dropped",
+      "input": {
+        "genuiModel": "opus",
+        "genuiFallback": "local:ui.2b"
+      },
+      "expect": {}
+    },
+    {
+      "name": "a malformed local id dropped",
+      "input": {
+        "genuiModel": "local:UI 2B"
+      },
+      "expect": {}
+    },
+    {
+      "name": "an empty local id dropped",
+      "input": {
+        "genuiModel": "local:"
+      },
+      "expect": {}
+    }
+  ],
+  "signedInCases": [
+    {
+      "name": "no report",
+      "agentAccounts": null,
+      "expect": false
+    },
+    {
+      "name": "no claude entry",
+      "agentAccounts": {
+        "codex": {
+          "signedIn": true
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "the active login signed in",
+      "agentAccounts": {
+        "claude": {
+          "signedIn": true
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "signed out, another profile signed in",
+      "agentAccounts": {
+        "claude": {
+          "signedIn": false,
+          "profiles": [
+            {
+              "id": "a",
+              "signedIn": false
+            },
+            {
+              "id": "b",
+              "signedIn": true
+            }
+          ]
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "every profile signed out",
+      "agentAccounts": {
+        "claude": {
+          "signedIn": false,
+          "profiles": [
+            {
+              "id": "a",
+              "signedIn": false
+            }
+          ]
+        }
+      },
+      "expect": false
+    }
+  ],
+  "messageCases": [
+    {
+      "name": "nothing set",
+      "parts": [],
+      "expect": "genUI model unavailable: no model is set"
+    },
+    {
+      "name": "no login for both",
+      "parts": [
+        {
+          "model": "sonnet",
+          "reason": "noLogin"
+        },
+        {
+          "model": "haiku",
+          "reason": "noLogin"
+        }
+      ],
+      "expect": "genUI model unavailable: Claude Sonnet: no signed-in Claude login on this device; Claude Haiku: no signed-in Claude login on this device"
+    },
+    {
+      "name": "a local model, then a failed check run",
+      "parts": [
+        {
+          "model": "local:ui.2b",
+          "reason": "noRuntime"
+        },
+        {
+          "model": "haiku",
+          "reason": "failedChecks",
+          "message": "Unknown component 'Cardd' at line 2"
+        }
+      ],
+      "expect": "genUI model unavailable: ui.2b: this build runs no local models yet; Claude Haiku: failed the checks (Unknown component 'Cardd' at line 2)"
+    },
+    {
+      "name": "a failed call",
+      "parts": [
+        {
+          "model": "haiku",
+          "reason": "failedCall",
+          "message": "timed out after 120 s"
+        }
+      ],
+      "expect": "genUI model unavailable: Claude Haiku: the call failed (timed out after 120 s)"
+    },
+    {
+      "name": "not downloaded",
+      "parts": [
+        {
+          "model": "local:ui.0.8b",
+          "reason": "notDownloaded"
+        }
+      ],
+      "expect": "genUI model unavailable: ui.0.8b: not downloaded"
+    }
+  ]
+}

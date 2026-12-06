@@ -111,6 +111,9 @@ export interface DeviceLaunchDefaults {
   computerUseModel?: string | null
   /** NEW-59 / #FEED-161: the work screen's stable display id; absent/null = Auto. */
   computerUseDisplayId?: string | null
+  /** #EXP-2524 (genui-model.json): absent = Off / the default fallback. */
+  genuiModel?: string | null
+  genuiFallback?: string | null
   agents?: Record<string, AgentLaunchDefaults>
 }
 

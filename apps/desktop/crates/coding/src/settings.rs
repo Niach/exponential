@@ -178,6 +178,14 @@ pub struct Settings {
     /// [`DEFAULT_COMPUTER_USE_MODEL`]. Device-level like `computer_use`
     /// (`launch_defaults.computerUseModel`); claude-only in effect.
     pub computer_use_model: String,
+    /// #EXP-2524: the genUI model runs on this device write views with
+    /// (`launch_defaults.genuiModel`, `fixtures/genui-model.json`): a hosted
+    /// alias or `local:<id>`; `None` = Off (no `generate_ui` tool, no prompt
+    /// line). Device-level like `computer_use`.
+    pub genui_model: Option<String>,
+    /// #EXP-2524: `generate_ui`'s fallback (`launch_defaults.genuiFallback`):
+    /// `off` or a hosted alias; `None` = the fixture's default (haiku).
+    pub genui_fallback: Option<String>,
     /// NEW-59: the Work screen, the stable id of the display agents drive
     /// (`launch_defaults.computerUseDisplayId`, `fixtures/work-screen.json`;
     /// #FEED-161: an id, never the OS order); `None` = Auto. Device-level
@@ -293,6 +301,8 @@ impl Default for Settings {
             auto_rotate_accounts: true,
             computer_use: false,
             computer_use_model: DEFAULT_COMPUTER_USE_MODEL.to_string(),
+            genui_model: None,
+            genui_fallback: None,
             computer_use_display_id: None,
             computer_use_display_id_pushed: false,
             computer_use_display_seen: None,
@@ -306,6 +316,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// #EXP-2524: the two genUI keys as the contract's settings.
+    pub fn genui_settings(&self) -> domain::genui_model::GenuiSettings {
+        domain::genui_model::GenuiSettings { genui_model: self.genui_model.clone(), genui_fallback: self.genui_fallback.clone() }
+    }
+
     /// Canonical settings file location: `{data_dir}/settings.json`
     /// (`data_dir` = [`api::default_data_dir`]).
     pub fn default_path(data_dir: &Path) -> PathBuf {
@@ -347,6 +362,11 @@ impl Settings {
         settings.codex_effort = normalize_choice(&settings.codex_effort, &CODEX_EFFORTS, "");
         settings.computer_use_model =
             normalize_claude_model(&settings.computer_use_model, DEFAULT_COMPUTER_USE_MODEL);
+        // #EXP-2524: an unknown genUI model reads as Off, an unknown fallback
+        // as the default (genui-model.json `clampCases`).
+        let genui = domain::genui_model::clamp(&settings.genui_settings());
+        settings.genui_model = genui.genui_model;
+        settings.genui_fallback = genui.genui_fallback;
         // A blank or overlong hand-edited display id reads as Auto.
         settings.computer_use_display_id = settings
             .computer_use_display_id
@@ -933,6 +953,8 @@ mod tests {
             auto_rotate_accounts: false,
             computer_use: true,
             computer_use_model: "sonnet".to_string(),
+            genui_model: Some("sonnet".to_string()),
+            genui_fallback: Some("off".to_string()),
             computer_use_display_id: Some("37D8832A-2D66-02CA-B9F7-8F30A301B230".to_string()),
             computer_use_display_id_pushed: true,
             computer_use_display_seen: Some("37D8832A-2D66-02CA-B9F7-8F30A301B230@1".to_string()),

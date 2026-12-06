@@ -78,6 +78,16 @@ import { requestAgentLogin } from "@/components/agent-login-dialog"
 import { MemberSpaceMembers, MemberSpaceOptInRow } from "@/components/devices/member-spaces"
 import { RunnerSection } from "@/components/ci/runner-section"
 import { DeviceModelsSection } from "@/components/devices/device-models-section"
+import { GenuiModelSection, genuiSavePayload } from "@/components/devices/genui-model-section"
+import {
+  claudeSignedIn,
+  GENUI_FALLBACK_DEFAULT,
+  GENUI_MODEL_CAP,
+  GENUI_MODEL_OFF,
+  genuiFallbackValue,
+  genuiModelValue,
+  genuiModelView,
+} from "@exp/domain-contract/genui-model"
 import {
   DeviceSandboxSection,
   SandboxShareConfirm,
@@ -274,6 +284,10 @@ export function DeviceSettingsBody({
   const [computerUseDisplayId, setComputerUseDisplayId] = useState<
     string | null
   >(null)
+  // #EXP-2524 (genui-model.json): the genUI model (`off` = Off, never
+  // stored) and its fallback; absent on the row = Off / the default.
+  const [genuiModel, setGenuiModel] = useState<string>(GENUI_MODEL_OFF)
+  const [genuiFallback, setGenuiFallback] = useState<string>(GENUI_FALLBACK_DEFAULT)
 
   // ── Autosave state (EXP-490 — no Save buttons) ───────────────────────────
   // `*Pending` = edited but not yet written; `saving*` = a write is in flight.
@@ -327,6 +341,8 @@ export function DeviceSettingsBody({
       clampComputerUseModel(source.launchDefaults?.computerUseModel)
     )
     setComputerUseDisplayId(source.launchDefaults?.computerUseDisplayId ?? null)
+    setGenuiModel(genuiModelValue(source.launchDefaults ?? {}))
+    setGenuiFallback(genuiFallbackValue(source.launchDefaults ?? {}))
     const stored = source.launchDefaults?.defaultAgent
     const agent =
       stored && agents.includes(stored)
@@ -477,6 +493,8 @@ export function DeviceSettingsBody({
     computerUse,
     computerUseModel,
     computerUseDisplayId,
+    genuiModel,
+    genuiFallback,
     namePending,
     defaultsPending,
   })
@@ -488,6 +506,8 @@ export function DeviceSettingsBody({
     computerUse,
     computerUseModel,
     computerUseDisplayId,
+    genuiModel,
+    genuiFallback,
     namePending,
     defaultsPending,
   }
@@ -570,6 +590,8 @@ export function DeviceSettingsBody({
           computerUseModel: snapshot.computerUseModel,
           // NEW-59: null = Auto (an explicit clear); sent like the model.
           computerUseDisplayId: snapshot.computerUseDisplayId,
+          // #EXP-2524: both keys on every save, the fallback even while Off.
+          ...genuiSavePayload(snapshot.genuiModel, snapshot.genuiFallback),
           agents,
         },
       }, SKIP_ERROR_TOAST)
@@ -739,6 +761,28 @@ export function DeviceSettingsBody({
   const workScreenItems = workScreenPickerItems(row?.doctor, computerUseDisplayId)
   const pickWorkScreen = (value: string) => {
     setComputerUseDisplayId(workScreenPickedId(value))
+    scheduleDefaults()
+  }
+  // #EXP-2524: the genUI block (the web is never the device; this dialog
+  // only opens on the viewer's own devices).
+  const genuiView = row
+    ? genuiModelView({
+        settings: { genuiModel, genuiFallback },
+        models: row.models ?? null,
+        claudeSignedIn: claudeSignedIn(row.agentAccounts),
+        local: false,
+        owner: true,
+        online,
+        capable: (row.caps ?? []).includes(GENUI_MODEL_CAP),
+        device: label,
+      })
+    : null
+  const pickGenuiModel = (value: string) => {
+    setGenuiModel(value)
+    scheduleDefaults()
+  }
+  const pickGenuiFallback = (value: string) => {
+    setGenuiFallback(value)
     scheduleDefaults()
   }
 
@@ -998,6 +1042,14 @@ export function DeviceSettingsBody({
                   onChange={pickWorkScreen}
                 />
               </GlassGroup>
+            )}
+            {/* #EXP-2524: the genUI model, directly after Computer use. */}
+            {genuiView && (
+              <GenuiModelSection
+                view={genuiView}
+                onModelChange={pickGenuiModel}
+                onFallbackChange={pickGenuiFallback}
+              />
             )}
             {agentUpdateRows.map(({ agent }) => {
               const key = agentUpdateKey(agent)

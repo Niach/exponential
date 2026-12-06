@@ -277,6 +277,9 @@ internal fun PickerValueRow(
     labelHint: String? = null,
     /** #EXP-2295: the value in mono (a branch). */
     valueMono: Boolean = false,
+    /** #EXP-2524: a muted second line under the label (the genUI fallback
+     *  row); the label column then takes the rest and the value its width. */
+    subtitle: String? = null,
 ) {
     val contentAlpha = if (enabled) TextEmphasis.Primary else TextEmphasis.Quaternary
     Row(
@@ -291,19 +294,39 @@ internal fun PickerValueRow(
         // measures the value first at full width, so a long picked name — an
         // action's, say — squeezed the label down to a wrapped column of
         // single letters.
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        RowLabelHint(labelHint)
+        if (subtitle != null) {
+            // #EXP-2524: a two-line label (title + subtitle) wraps instead.
+            Column(Modifier.weight(1f)) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(
+                        alpha = if (enabled) TextEmphasis.Tertiary else TextEmphasis.Quaternary,
+                    ),
+                )
+            }
+        } else {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            RowLabelHint(labelHint)
+        }
         // The picked option's own glyph, right before its name: both sit at
         // the END of the weighted rest of the row (iOS/web), never against the
         // label.
         Row(
-            modifier = Modifier.weight(1f).padding(start = 8.dp),
+            modifier = (if (subtitle != null) Modifier else Modifier.weight(1f)).padding(start = 8.dp),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -620,6 +643,38 @@ internal fun ModelPickerRow(
         enabled = enabled,
     ) { open ->
         PickerValueRow(label = label, value = modelLabel(value), enabled = enabled, onClick = open)
+    }
+}
+
+/**
+ * #EXP-2524: THE model picker row over an explicit option list (the genUI
+ * model and its fallback, `GenuiModel.view`): the same picker and trigger
+ * row as the agent form above, its options carrying disabled + description;
+ * [subtitle] = the trigger row's muted second line.
+ */
+@Composable
+internal fun ModelPickerRow(
+    label: String,
+    options: List<com.exponential.app.ui.components.picker.ModelPickerOption>,
+    value: String,
+    onSelect: (String) -> Unit,
+    enabled: Boolean = true,
+    subtitle: String? = null,
+) {
+    com.exponential.app.ui.components.picker.ModelPicker(
+        options = options,
+        value = value,
+        onChange = onSelect,
+        title = label,
+        enabled = enabled,
+    ) { open ->
+        PickerValueRow(
+            label = label,
+            value = options.firstOrNull { it.value == value }?.label ?: value,
+            enabled = enabled,
+            onClick = open,
+            subtitle = subtitle,
+        )
     }
 }
 
