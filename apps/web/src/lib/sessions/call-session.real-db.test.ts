@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
+import type { AgentVoice } from "@exp/db-schema/domain"
 import { VOICE_CALL_SESSION } from "@exp/etalk/voice-call"
 import { db } from "@/db/connection"
 import { agents, devices, messages, sessions, teamMembers, teams, userVoiceSettings } from "@/db/schema"
@@ -36,7 +37,7 @@ const { composeSessionBrief } = await import(`@/lib/sessions/brief`)
 const id8 = () => crypto.randomUUID().slice(0, 8)
 const made = { teams: [] as string[], users: [] as string[] }
 
-async function world(voice: { language?: string } = { language: `de` }) {
+async function world(voice: AgentVoice = { language: `de` }) {
   const owner = `call-test-${id8()}`
   await db.execute(sql`
     INSERT INTO users (id, name, email, email_verified, is_admin, created_at, updated_at)
