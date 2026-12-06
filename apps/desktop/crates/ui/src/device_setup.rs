@@ -502,24 +502,8 @@ pub(crate) fn runner_switches_tree(rows: &[domain::ci_run::RunnerOnboardingRow])
             let id = format!("runner-onboarding-{}", row.device_id);
             let mut children = Vec::new();
             if let Some(notice) = row.notice {
-                let key = format!("notice.{}", notice.id());
-                // #EXP-2511 (one card level): an inline row of the host card
-                // (the type's glyph and tone, the title over the muted
-                // message), never a framed Alert (web `runnerInlineNotice`).
-                let nid = format!("{id}-notice");
-                let warning = model::runner_copy(&format!("{key}.type")) == "warning";
-                children.push(json!({
-                    "id": nid,
-                    "component": "Box",
-                    "style": {"display": "flex", "flexDirection": "row", "alignItems": "flex-start", "gap": "$spacing.sm", "paddingHorizontal": "$spacing.lg"},
-                    "children": [
-                        {"id": format!("{nid}-icon"), "component": "Icon", "props": {"name": if warning { "ui-warning" } else { "ui-info" }, "size": "sm", "tone": if warning { "warning" } else { "info" }}},
-                        {"id": format!("{nid}-body"), "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": "$spacing.xxs", "flexGrow": 1, "minWidth": 0}, "children": [
-                            {"id": format!("{nid}-title"), "component": "Text", "props": {"text": model::runner_copy(&format!("{key}.title")), "variant": "label"}},
-                            {"id": format!("{nid}-message"), "component": "Text", "props": {"text": model::runner_copy(&format!("{key}.message")), "variant": "muted"}},
-                        ]},
-                    ],
-                }));
+                // #EXP-2511 (one card level): an inline row of the host card.
+                children.push(crate::ci_run::runner_inline_notice(&format!("{id}-notice"), notice));
             }
             children.push(json!({
                 "id": format!("{id}-row"),

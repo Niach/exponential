@@ -5544,12 +5544,54 @@
     "children": [
      {
       "id": "runner-notice",
-      "component": "Alert",
-      "props": {
-       "type": "info",
-       "title": "Set up here, runs on the device",
-       "message": "A phone never runs CI jobs: this sets up the device's runner."
-      }
+      "component": "Box",
+      "style": {
+       "display": "flex",
+       "flexDirection": "row",
+       "alignItems": "flex-start",
+       "gap": "$spacing.sm",
+       "paddingHorizontal": "$spacing.md"
+      },
+      "children": [
+       {
+        "id": "runner-notice-icon",
+        "component": "Icon",
+        "props": {
+         "name": "ui-info",
+         "size": "sm",
+         "tone": "info"
+        }
+       },
+       {
+        "id": "runner-notice-body",
+        "component": "Box",
+        "style": {
+         "display": "flex",
+         "flexDirection": "column",
+         "gap": "$spacing.xxs",
+         "flexGrow": 1,
+         "minWidth": 0
+        },
+        "children": [
+         {
+          "id": "runner-notice-title",
+          "component": "Text",
+          "props": {
+           "text": "Set up here, runs on the device",
+           "variant": "label"
+          }
+         },
+         {
+          "id": "runner-notice-message",
+          "component": "Text",
+          "props": {
+           "text": "A phone never runs CI jobs: this sets up the device's runner.",
+           "variant": "muted"
+          }
+         }
+        ]
+       }
+      ]
      },
      {
       "id": "runner-enabled-row",
@@ -5579,137 +5621,174 @@
       ]
      },
      {
-      "id": "runner-labels",
-      "component": "ChipInput",
+      "id": "runner-labels-row",
+      "component": "SettingsRow",
       "props": {
        "label": "Labels",
-       "name": "runner-labels",
-       "values": {
-        "@path": "/labels"
-       },
-       "placeholder": "gpu, big",
-       "max": 16,
-       "suggestions": [
-        {
-         "label": "linux",
-         "value": "linux"
-        }
-       ],
-       "disabled": false
+       "stackBelow": "sm"
       },
-      "on": {
-       "change": {
-        "event": {
-         "name": "runner-labels"
+      "children": [
+       {
+        "id": "runner-labels",
+        "component": "ChipInput",
+        "props": {
+         "name": "runner-labels",
+         "values": {
+          "@path": "/labels"
+         },
+         "placeholder": "gpu, big",
+         "max": 16,
+         "suggestions": [
+          {
+           "label": "linux",
+           "value": "linux"
+          }
+         ],
+         "disabled": false
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-labels"
+          }
+         }
         }
        }
-      }
+      ]
      },
      {
-      "id": "runner-slots",
-      "component": "NumberField",
+      "id": "runner-slots-row",
+      "component": "SettingsRow",
       "props": {
        "label": "Parallel jobs",
-       "name": "runner-slots",
-       "value": 2,
-       "min": 1,
-       "max": 16,
-       "step": 1,
-       "disabled": false
+       "stackBelow": "never"
       },
-      "on": {
-       "change": {
-        "event": {
-         "name": "runner-slots"
+      "children": [
+       {
+        "id": "runner-slots",
+        "component": "NumberField",
+        "props": {
+         "label": "",
+         "name": "runner-slots",
+         "value": 2,
+         "min": 1,
+         "max": 16,
+         "step": 1,
+         "disabled": false
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-slots"
+          }
+         }
         }
        }
-      }
+      ]
      },
      {
-      "id": "runner-timeout",
-      "component": "Select",
+      "id": "runner-timeout-row",
+      "component": "SettingsRow",
       "props": {
        "label": "Job timeout",
-       "name": "runner-timeout",
-       "options": [
-        {
-         "value": "15",
-         "label": "15 min"
-        },
-        {
-         "value": "30",
-         "label": "30 min"
-        },
-        {
-         "value": "60",
-         "label": "1 h"
-        },
-        {
-         "value": "120",
-         "label": "2 h"
-        },
-        {
-         "value": "240",
-         "label": "4 h"
-        },
-        {
-         "value": "360",
-         "label": "6 h"
-        }
-       ],
-       "value": "60",
-       "disabled": false
+       "stackBelow": "never"
       },
-      "on": {
-       "change": {
-        "event": {
-         "name": "runner-timeout"
+      "children": [
+       {
+        "id": "runner-timeout",
+        "component": "Select",
+        "props": {
+         "name": "runner-timeout",
+         "options": [
+          {
+           "value": "15",
+           "label": "15 min"
+          },
+          {
+           "value": "30",
+           "label": "30 min"
+          },
+          {
+           "value": "60",
+           "label": "1 h"
+          },
+          {
+           "value": "120",
+           "label": "2 h"
+          },
+          {
+           "value": "240",
+           "label": "4 h"
+          },
+          {
+           "value": "360",
+           "label": "6 h"
+          }
+         ],
+         "value": "60",
+         "disabled": false
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-timeout"
+          }
+         }
         }
        }
-      }
+      ]
      },
      {
-      "id": "runner-memory",
-      "component": "Select",
+      "id": "runner-memory-row",
+      "component": "SettingsRow",
       "props": {
        "label": "Memory per job",
-       "name": "runner-memory",
-       "options": [
-        {
-         "value": "2048",
-         "label": "2 GB"
-        },
-        {
-         "value": "4096",
-         "label": "4 GB"
-        },
-        {
-         "value": "8192",
-         "label": "8 GB"
-        },
-        {
-         "value": "16384",
-         "label": "16 GB"
-        },
-        {
-         "value": "32768",
-         "label": "32 GB"
-        },
-        {
-         "value": "65536",
-         "label": "64 GB"
-        }
-       ],
-       "value": "8192",
-       "disabled": false
+       "stackBelow": "never"
       },
-      "on": {
-       "change": {
-        "event": {
-         "name": "runner-memory"
+      "children": [
+       {
+        "id": "runner-memory",
+        "component": "Select",
+        "props": {
+         "name": "runner-memory",
+         "options": [
+          {
+           "value": "2048",
+           "label": "2 GB"
+          },
+          {
+           "value": "4096",
+           "label": "4 GB"
+          },
+          {
+           "value": "8192",
+           "label": "8 GB"
+          },
+          {
+           "value": "16384",
+           "label": "16 GB"
+          },
+          {
+           "value": "32768",
+           "label": "32 GB"
+          },
+          {
+           "value": "65536",
+           "label": "64 GB"
+          }
+         ],
+         "value": "8192",
+         "disabled": false
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-memory"
+          }
+         }
         }
        }
-      }
+      ]
      },
      {
       "id": "runner-pause-row",
@@ -5795,146 +5874,183 @@
       ]
      },
      {
-      "id": "runner-labels",
-      "component": "ChipInput",
+      "id": "runner-labels-row",
+      "component": "SettingsRow",
       "props": {
        "label": "Labels",
-       "name": "runner-labels",
-       "values": {
-        "@path": "/labels"
-       },
-       "placeholder": "gpu, big",
-       "max": 16,
-       "suggestions": [
-        {
-         "label": "mac",
-         "value": "mac"
-        }
-       ],
-       "disabled": true
+       "stackBelow": "sm"
       },
-      "on": {
-       "change": {
-        "event": {
-         "name": "runner-labels"
+      "children": [
+       {
+        "id": "runner-labels",
+        "component": "ChipInput",
+        "props": {
+         "name": "runner-labels",
+         "values": {
+          "@path": "/labels"
+         },
+         "placeholder": "gpu, big",
+         "max": 16,
+         "suggestions": [
+          {
+           "label": "mac",
+           "value": "mac"
+          }
+         ],
+         "disabled": true
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-labels"
+          }
+         }
+        }
+       },
+       {
+        "id": "runner-labels-invalid",
+        "component": "Text",
+        "props": {
+         "text": "Use lowercase letters, digits, dots, dashes or underscores.",
+         "variant": "caption",
+         "tone": "danger"
         }
        }
-      }
+      ]
      },
      {
-      "id": "runner-labels-invalid",
-      "component": "Text",
-      "props": {
-       "text": "Use lowercase letters, digits, dots, dashes or underscores.",
-       "variant": "caption",
-       "tone": "danger"
-      }
-     },
-     {
-      "id": "runner-slots",
-      "component": "NumberField",
+      "id": "runner-slots-row",
+      "component": "SettingsRow",
       "props": {
        "label": "Parallel jobs",
-       "name": "runner-slots",
-       "value": 2,
-       "min": 1,
-       "max": 16,
-       "step": 1,
-       "disabled": true
+       "stackBelow": "never"
       },
-      "on": {
-       "change": {
-        "event": {
-         "name": "runner-slots"
+      "children": [
+       {
+        "id": "runner-slots",
+        "component": "NumberField",
+        "props": {
+         "label": "",
+         "name": "runner-slots",
+         "value": 2,
+         "min": 1,
+         "max": 16,
+         "step": 1,
+         "disabled": true
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-slots"
+          }
+         }
         }
        }
-      }
+      ]
      },
      {
-      "id": "runner-timeout",
-      "component": "Select",
+      "id": "runner-timeout-row",
+      "component": "SettingsRow",
       "props": {
        "label": "Job timeout",
-       "name": "runner-timeout",
-       "options": [
-        {
-         "value": "15",
-         "label": "15 min"
-        },
-        {
-         "value": "30",
-         "label": "30 min"
-        },
-        {
-         "value": "60",
-         "label": "1 h"
-        },
-        {
-         "value": "120",
-         "label": "2 h"
-        },
-        {
-         "value": "240",
-         "label": "4 h"
-        },
-        {
-         "value": "360",
-         "label": "6 h"
-        }
-       ],
-       "value": "60",
-       "disabled": true
+       "stackBelow": "never"
       },
-      "on": {
-       "change": {
-        "event": {
-         "name": "runner-timeout"
+      "children": [
+       {
+        "id": "runner-timeout",
+        "component": "Select",
+        "props": {
+         "name": "runner-timeout",
+         "options": [
+          {
+           "value": "15",
+           "label": "15 min"
+          },
+          {
+           "value": "30",
+           "label": "30 min"
+          },
+          {
+           "value": "60",
+           "label": "1 h"
+          },
+          {
+           "value": "120",
+           "label": "2 h"
+          },
+          {
+           "value": "240",
+           "label": "4 h"
+          },
+          {
+           "value": "360",
+           "label": "6 h"
+          }
+         ],
+         "value": "60",
+         "disabled": true
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-timeout"
+          }
+         }
         }
        }
-      }
+      ]
      },
      {
-      "id": "runner-memory",
-      "component": "Select",
+      "id": "runner-memory-row",
+      "component": "SettingsRow",
       "props": {
        "label": "Memory per job",
-       "name": "runner-memory",
-       "options": [
-        {
-         "value": "2048",
-         "label": "2 GB"
-        },
-        {
-         "value": "4096",
-         "label": "4 GB"
-        },
-        {
-         "value": "8192",
-         "label": "8 GB"
-        },
-        {
-         "value": "16384",
-         "label": "16 GB"
-        },
-        {
-         "value": "32768",
-         "label": "32 GB"
-        },
-        {
-         "value": "65536",
-         "label": "64 GB"
-        }
-       ],
-       "value": "8192",
-       "disabled": true
+       "stackBelow": "never"
       },
-      "on": {
-       "change": {
-        "event": {
-         "name": "runner-memory"
+      "children": [
+       {
+        "id": "runner-memory",
+        "component": "Select",
+        "props": {
+         "name": "runner-memory",
+         "options": [
+          {
+           "value": "2048",
+           "label": "2 GB"
+          },
+          {
+           "value": "4096",
+           "label": "4 GB"
+          },
+          {
+           "value": "8192",
+           "label": "8 GB"
+          },
+          {
+           "value": "16384",
+           "label": "16 GB"
+          },
+          {
+           "value": "32768",
+           "label": "32 GB"
+          },
+          {
+           "value": "65536",
+           "label": "64 GB"
+          }
+         ],
+         "value": "8192",
+         "disabled": true
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-memory"
+          }
+         }
         }
        }
-      }
+      ]
      },
      {
       "id": "runner-pause-row",
@@ -5992,12 +6108,54 @@
     "children": [
      {
       "id": "runner-notice",
-      "component": "Alert",
-      "props": {
-       "type": "warning",
-       "title": "Update this device",
-       "message": "Its app is too old to run CI jobs."
-      }
+      "component": "Box",
+      "style": {
+       "display": "flex",
+       "flexDirection": "row",
+       "alignItems": "flex-start",
+       "gap": "$spacing.sm",
+       "paddingHorizontal": "$spacing.md"
+      },
+      "children": [
+       {
+        "id": "runner-notice-icon",
+        "component": "Icon",
+        "props": {
+         "name": "ui-warning",
+         "size": "sm",
+         "tone": "warning"
+        }
+       },
+       {
+        "id": "runner-notice-body",
+        "component": "Box",
+        "style": {
+         "display": "flex",
+         "flexDirection": "column",
+         "gap": "$spacing.xxs",
+         "flexGrow": 1,
+         "minWidth": 0
+        },
+        "children": [
+         {
+          "id": "runner-notice-title",
+          "component": "Text",
+          "props": {
+           "text": "Update this device",
+           "variant": "label"
+          }
+         },
+         {
+          "id": "runner-notice-message",
+          "component": "Text",
+          "props": {
+           "text": "Its app is too old to run CI jobs.",
+           "variant": "muted"
+          }
+         }
+        ]
+       }
+      ]
      },
      {
       "id": "runner-enabled-row",
@@ -6056,12 +6214,54 @@
     "children": [
      {
       "id": "runner-notice",
-      "component": "Alert",
-      "props": {
-       "type": "info",
-       "title": "Not on this computer yet",
-       "message": "A job could read this app's data on macOS and Windows. Run CI on Linux or a server."
-      }
+      "component": "Box",
+      "style": {
+       "display": "flex",
+       "flexDirection": "row",
+       "alignItems": "flex-start",
+       "gap": "$spacing.sm",
+       "paddingHorizontal": "$spacing.md"
+      },
+      "children": [
+       {
+        "id": "runner-notice-icon",
+        "component": "Icon",
+        "props": {
+         "name": "ui-info",
+         "size": "sm",
+         "tone": "info"
+        }
+       },
+       {
+        "id": "runner-notice-body",
+        "component": "Box",
+        "style": {
+         "display": "flex",
+         "flexDirection": "column",
+         "gap": "$spacing.xxs",
+         "flexGrow": 1,
+         "minWidth": 0
+        },
+        "children": [
+         {
+          "id": "runner-notice-title",
+          "component": "Text",
+          "props": {
+           "text": "Not on this computer yet",
+           "variant": "label"
+          }
+         },
+         {
+          "id": "runner-notice-message",
+          "component": "Text",
+          "props": {
+           "text": "A job could read this app's data on macOS and Windows. Run CI on Linux or a server.",
+           "variant": "muted"
+          }
+         }
+        ]
+       }
+      ]
      },
      {
       "id": "runner-enabled-row",
