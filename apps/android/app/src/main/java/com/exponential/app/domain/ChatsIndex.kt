@@ -76,7 +76,22 @@ class ChatsIndex : AutoCloseable {
         val rows: Map<String, NavBadges.Badge> = emptyMap(),
     )
 
-    private val handle: Long = sessionIndexNew()
+    /** The core's index: made by the first [sync] / [chats] / [badges]
+     *  (the background threads that feed and read it), never by the
+     *  constructor: the owner is built on the main thread while the shell
+     *  composes, and the first domain-ffi call there would also register
+     *  the native library on it. 0 = not made yet, -1 = [close]d (the core
+     *  answers Stale, as for any dropped handle). */
+    private val handle = java.util.concurrent.atomic.AtomicLong(0)
+
+    /** Lock-free: [close] on the main thread never waits behind a [sync]. */
+    private fun handle(): Long {
+        val held = handle.get()
+        if (held != 0L) return held
+        val made = sessionIndexNew()
+        if (!handle.compareAndSet(0, made)) sessionIndexDrop(made)
+        return handle.get()
+    }
 
     /** One table: what the core holds, by key (the instances sent). */
     private class Table<T : Any, D>(val key: (T) -> String, val same: (T, T) -> Boolean, val toDc: (T) -> D) {
@@ -128,9 +143,9 @@ class ChatsIndex : AutoCloseable {
         val whole = !synced
         synced = false // a failure leaves the core unknown: the next call sends every table whole
         val version = try {
-            sessionIndexApply(handle, patch(rows, whole))
+            sessionIndexApply(handle(), patch(rows, whole))
         } catch (_: DcException.Stale) {
-            sessionIndexApply(handle, patch(rows, true))
+            sessionIndexApply(handle(), patch(rows, true))
         }
         synced = true
         return version
@@ -172,7 +187,7 @@ class ChatsIndex : AutoCloseable {
             utcOffsetMinutes,
             generation,
         )
-        val list = sessionIndexChats(handle, query)
+        val list = sessionIndexChats(handle(), query)
         val previous = held
         var fresh = 0
         val rows = ArrayList<Chats.ChatRow>(list.keep.size)
@@ -184,12 +199,13 @@ class ChatsIndex : AutoCloseable {
 
     /** The Chats tab's badge and every root's row badge at [nowMs]. */
     fun badges(nowMs: Long): Badges {
-        val b = sessionIndexBadges(handle, nowMs)
+        val b = sessionIndexBadges(handle(), nowMs)
         return Badges(b.chats.toBadge(), b.rows.associate { it.sessionId to it.toBadge() })
     }
 
     override fun close() {
-        sessionIndexDrop(handle)
+        val made = handle.getAndSet(-1)
+        if (made > 0) sessionIndexDrop(made)
     }
 
     private fun DcRowBadge.toBadge() = NavBadges.badge(count.toInt(), attention)
