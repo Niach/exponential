@@ -161,6 +161,24 @@ pub fn attach_screen(resolved: &mut ResolvedMcp, grant: &epilot_screen::Grant) {
     resolved.env.push((var, grant.token.clone()));
 }
 
+/// #EXP-2524: the device's `generate_ui` server as one more wired entry,
+/// the twin of [`attach_computer`]: loopback HTTP, the run's token behind
+/// [`crate::genui_tool::TOKEN_ENV`].
+pub fn attach_genui(resolved: &mut ResolvedMcp, grant: &crate::genui_tool::Grant) {
+    let var = crate::genui_tool::TOKEN_ENV.to_string();
+    let name = crate::genui_tool::server_name().to_string();
+    resolved.servers.push(McpServerWire {
+        id: name.clone(),
+        name,
+        transport: McpWireTransport::Http { url: grant.url.clone() },
+        headers: vec![("Authorization".to_string(), format!("Bearer ${{{var}}}"))],
+        token_env: Some(var.clone()),
+        env: Vec::new(),
+        actor: None,
+    });
+    resolved.env.push((var, grant.token.clone()));
+}
+
 /// EXP-1236: `value` with every `${NAME}` reference replaced by `env`'s
 /// value for NAME. A reference nothing resolves stays verbatim (the host's
 /// call then fails like the agent's would). The result is a SECRET: the
@@ -330,13 +348,14 @@ pub fn resolve_with(resolution: &McpLaunchResolution, ids: Option<&[String]>) ->
         // config; a team server folding to that key would be dropped
         // silently by the renderers, so skip it up front. `computer` is
         // the device's own computer-use server (EXP-1196): a team row may
-        // not pose as it, nor as code mode (EXP-1236) or screen memory
-        // (NEW-58).
+        // not pose as it, nor as code mode (EXP-1236), screen memory
+        // (NEW-58) or generate_ui (#EXP-2524).
         let key = McpServerWire::config_key(&server.name);
         if key == RESERVED_CONFIG_KEY
             || key == epilot::SERVER_NAME
             || key == codemode::SERVER_NAME
             || key == epilot_screen::SERVER_NAME
+            || key == crate::genui_tool::server_name()
         {
             resolved.warnings.push(format!(
                 "MCP server {}: the name is reserved; starting without it.",
@@ -603,6 +622,18 @@ mod tests {
 
         let resolution = McpLaunchResolution {
             servers: vec![http("s1", "Screen", Vec::new())],
+            ..McpLaunchResolution::default()
+        };
+        let resolved = resolve_with(&resolution, Some(&["s1".to_string()]));
+        assert!(resolved.servers.is_empty());
+        assert!(resolved.warnings[0].contains("reserved"));
+    }
+
+    /// #EXP-2524: a team row may not pose as the device's `genui` server.
+    #[test]
+    fn the_genui_server_key_is_reserved() {
+        let resolution = McpLaunchResolution {
+            servers: vec![http("s1", "genui", Vec::new())],
             ..McpLaunchResolution::default()
         };
         let resolved = resolve_with(&resolution, Some(&["s1".to_string()]));

@@ -145,7 +145,22 @@ fn run_until(
     cancel: &Cancel,
     timeout: Duration,
 ) -> Option<String> {
-    std::fs::create_dir_all(&translator.scratch).ok()?;
+    run_capped(translator, args, prompt, cancel, timeout, MAX_OUTPUT_BYTES).ok()
+}
+
+/// #EXP-2524: the one print-mode call, shared with `generate_ui`
+/// ([`crate::genui_tool`]): `prompt` on stdin, at most `max_output` bytes of
+/// the answer back. `Err` says why there is none (it cannot start, it exited
+/// non-zero, the deadline, a cancel), never with a secret in it. Blocking.
+pub(crate) fn run_capped(
+    translator: &Translator,
+    args: &[String],
+    prompt: &str,
+    cancel: &Cancel,
+    timeout: Duration,
+    max_output: u64,
+) -> Result<String, String> {
+    std::fs::create_dir_all(&translator.scratch).map_err(|err| format!("no scratch dir: {err}"))?;
     let mut cmd = eagent::process::background_command(&translator.program);
     for key in crate::claude_token::OUTRANKING_ENV {
         cmd.env_remove(key);
@@ -167,7 +182,7 @@ fn run_until(
         use std::os::unix::process::CommandExt as _;
         cmd.process_group(0);
     }
-    let mut child = cmd.spawn().ok()?;
+    let mut child = cmd.spawn().map_err(|err| format!("claude did not start: {err}"))?;
     // Feed stdin from its own thread and close it by dropping it: the CLI
     // reads to EOF, and a child that never reads must not block us.
     if let Some(mut pipe) = child.stdin.take() {
@@ -180,7 +195,7 @@ fn run_until(
     if let Some(mut pipe) = child.stdout.take() {
         std::thread::spawn(move || {
             let mut text = Vec::new();
-            let _ = pipe.by_ref().take(MAX_OUTPUT_BYTES).read_to_end(&mut text);
+            let _ = pipe.by_ref().take(max_output).read_to_end(&mut text);
             // The rest is read and dropped, so a long answer never blocks
             // the CLI on a full pipe.
             let _ = std::io::copy(&mut pipe, &mut std::io::sink());
@@ -190,29 +205,33 @@ fn run_until(
     let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if cancel.is_cancelled() || Instant::now() >= deadline => break None,
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) if cancel.is_cancelled() => break Err("cancelled".to_string()),
+            Ok(None) if Instant::now() >= deadline => break Err(format!("no answer within {} s", timeout.as_secs())),
             Ok(None) => std::thread::sleep(POLL),
-            Err(_) => break None,
+            Err(err) => break Err(format!("lost the claude process: {err}")),
         }
     };
-    let Some(status) = status else {
-        #[cfg(unix)]
-        // SAFETY: the child leads its own process group (set above).
-        unsafe {
-            libc::killpg(child.id() as i32, libc::SIGKILL);
+    let status = match status {
+        Ok(status) => status,
+        Err(reason) => {
+            #[cfg(unix)]
+            // SAFETY: the child leads its own process group (set above).
+            unsafe {
+                libc::killpg(child.id() as i32, libc::SIGKILL);
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(reason);
         }
-        let _ = child.kill();
-        let _ = child.wait();
-        return None;
     };
     if !status.success() {
-        return None;
+        return Err(format!("claude exited with {status}"));
     }
     // A survivor holding the pipe open cannot keep us: the answer is in by
     // the time the CLI exits.
-    let text = received.recv_timeout(Duration::from_secs(1)).ok()?;
-    Some(String::from_utf8_lossy(&text).into_owned())
+    let text = received.recv_timeout(Duration::from_secs(1)).map_err(|_| "claude gave no answer".to_string())?;
+    Ok(String::from_utf8_lossy(&text).into_owned())
 }
 
 #[cfg(all(test, unix))]

@@ -288,7 +288,9 @@ pub fn apply_defaults_patch(settings: &mut Settings, patch: &DefaultsPatch) -> b
         settings.genui_model = genui.genui_model;
         changed = true;
     }
-    if settings.genui_fallback != genui.genui_fallback {
+    // Compared by VALUE: the wire always carries the fallback (the default
+    // when unset), so an unset local one equals a snapshot's `haiku`.
+    if domain::genui_model::fallback_value(&settings.genui_settings()) != domain::genui_model::fallback_value(&genui) {
         settings.genui_fallback = genui.genui_fallback;
         changed = true;
     }

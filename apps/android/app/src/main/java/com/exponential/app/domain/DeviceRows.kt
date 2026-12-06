@@ -123,9 +123,13 @@ fun parseLaunchDefaults(raw: String?): DeviceLaunchDefaults? =
             deviceJson.decodeFromString(DeviceLaunchDefaults.serializer(), it)
         }.getOrNull()
     }?.let { defaults ->
+        // #EXP-2524: every reader clamps the genUI keys (unknown = dropped).
+        val genui = GenuiModel.clamp(GenuiModel.Settings(defaults.genuiModel, defaults.genuiFallback))
         defaults.copy(
             defaultAgent = defaults.defaultAgent?.takeIf(AgentUsagePresentation::isContractAgent),
             agents = defaults.agents.filterKeys(AgentUsagePresentation::isContractAgent),
+            genuiModel = genui.genuiModel,
+            genuiFallback = genui.genuiFallback,
         )
     }
 

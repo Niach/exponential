@@ -258,6 +258,9 @@ fn refresher(trpc: Arc<TrpcClient>, session_id: String, server_id: String, confi
 /// its tasks up). `ended` = the SESSION ended (not a release or a lost
 /// run): its live tasks are cancelled too.
 pub fn run_ended(session_id: &str, ended: bool) {
+    // #EXP-2524: the run's `generate_ui` grant dies with it too (the
+    // engine's run end calls only this of the coding-side revokes).
+    crate::genui_tool::revoke(session_id);
     let (Some(Ok(hub)), Ok(session)) = (HUB.get(), SessionId::new(session_id)) else {
         return;
     };
