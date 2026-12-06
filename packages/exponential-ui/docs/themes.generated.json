@@ -4144,7 +4144,8 @@
         "size",
         "disabled",
         "loading",
-        "tone"
+        "tone",
+        "hasIcon"
       ]
     },
     {

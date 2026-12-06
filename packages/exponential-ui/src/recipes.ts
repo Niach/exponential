@@ -90,6 +90,15 @@ function recipeTables(extensions: readonly ExtensionDef[]): RecipeTables {
   return hit
 }
 
+/** #EXP-2421: recipe props a native DERIVES from its props (not catalog
+ *  props): Button `hasIcon` = it shows an `icon` (an icon + label Button
+ *  pads 12, not 16, like shadcn's `has-[>svg]:px-3`). Rust:
+ *  `derived_recipe_prop`. */
+export function derivedRecipeProp(component: string, name: string, props: Record<string, unknown>): unknown {
+  if (component === `Button` && name === `hasIcon`) return typeof props.icon === `string` && props.icon !== ``
+  return undefined
+}
+
 /** The recipe query a NATIVE node answers to: its `when` props with the
  *  catalog defaults filled in (a macro part carries its own `recipe`). */
 export function nativeRecipeProps(
@@ -103,7 +112,8 @@ export function nativeRecipeProps(
   const out: Record<string, unknown> = {}
   if (!def || !spec) return out
   for (const name of spec.props) {
-    const value = props[name] ?? def.props[name]?.default
+    // A set value wins (a geometry case names `hasIcon` itself).
+    const value = props[name] ?? derivedRecipeProp(component, name, props) ?? def.props[name]?.default
     if (value !== undefined) out[name] = value
   }
   return out

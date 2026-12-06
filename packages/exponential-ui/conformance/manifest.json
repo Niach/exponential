@@ -54,7 +54,7 @@
         "fixtures/theme-recipes.json"
       ],
       "unit": "case",
-      "cases": 680,
+      "cases": 683,
       "check": "Resolve the part's recipe for the case's theme, props, mode and states: the visual equals the fixture."
     },
     {
@@ -81,7 +81,7 @@
         "fixtures/control-geometry.json"
       ],
       "unit": "theme × control × case",
-      "cases": 500,
+      "cases": 516,
       "check": "Measure the control under the theme: the box (height, padding, gap, border, radius) equals the fixture."
     },
     {
