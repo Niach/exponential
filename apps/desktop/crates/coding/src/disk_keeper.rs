@@ -14,6 +14,15 @@
 //!    `wasm32-unknown-unknown`, ... holding a profile dir) whose newest
 //!    `*/.fingerprint` mtime (its last build) is older than [`TRIPLE_MIN_AGE`],
 //!    deleted whole while WE hold every cargo lock of its profiles;
+//! s. **simulators** (macOS only; 2026-12-06 the MacBook lost 23 GB in hours,
+//!    ~43 GB of per-session CoreSimulator devices): first `xcrun simctl
+//!    delete unavailable` (devices of uninstalled runtimes), then each
+//!    SHUT-DOWN device of `xcrun simctl list --json` ([`simulators_to_delete`])
+//!    recorded by an ended session's manifest ([`SIM_MANIFEST_MIN_AGE`] old,
+//!    no live run of it here), else unused for [`SIM_MIN_AGE`]
+//!    (`lastBootedAt`, else its device dir's mtime), biggest first. Never a
+//!    booted one, an `exp-store` one, one a live session lists, nor per
+//!    (runtime, device type) the one "plain" device named like its type;
 //! c. **stale DerivedData** (macOS only): a
 //!    `~/Library/Developer/Xcode/DerivedData/<entry>/` whose own and its
 //!    immediate children's mtimes are older than [`DERIVED_DATA_MIN_AGE`]
@@ -25,7 +34,9 @@
 //!    (anything under it) for [`SESSION_DIR_MIN_AGE`].
 //!
 //! Nothing a process holds open (a file under it, a cwd, a mapped binary)
-//! ever goes; an unreadable open-file list deletes nothing. Steps b-d run
+//! ever goes; an unreadable open-file list deletes nothing. The order is
+//! b, s, c, d: a simulator frees the most (5-30 GB) for a device anybody
+//! can `simctl create` again. Steps b-d run
 //! when the volume is under the floor (at most every [`LOW_INTERVAL`], goal
 //! = the floor) and, before it gets there, under the floor plus
 //! [`HEADROOM_GB`] (at most every [`HEADROOM_INTERVAL`], goal = floor plus
@@ -62,6 +73,13 @@ pub const DERIVED_DATA_MIN_AGE: Duration = Duration::from_secs(3 * 24 * 60 * 60)
 
 /// An ended session's temp dir untouched for this long goes.
 pub const SESSION_DIR_MIN_AGE: Duration = DAY;
+
+/// A shut-down simulator not booted for this long goes.
+pub const SIM_MIN_AGE: Duration = Duration::from_secs(2 * 24 * 60 * 60);
+
+/// A session manifest untouched for this long, of a session without a live
+/// run here, is an ended session's: the simulators it lists go.
+pub const SIM_MANIFEST_MIN_AGE: Duration = Duration::from_secs(60 * 60);
 
 /// The cadence's record (unix seconds of the last pass), under the data dir.
 const STAMP_FILE: &str = "disk-keeper.json";
@@ -111,6 +129,7 @@ pub fn goal(mode: Mode, floor: u64) -> u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Step {
     Triple,
+    Simulator,
     DerivedData,
     SessionDir,
 }
@@ -119,6 +138,7 @@ impl Step {
     fn label(self) -> &'static str {
         match self {
             Step::Triple => "unused triple",
+            Step::Simulator => "simulator",
             Step::DerivedData => "stale DerivedData",
             Step::SessionDir => "ended session's temp dir",
         }
@@ -169,10 +189,11 @@ impl KeeperReport {
         let size = crate::worktree_lifecycle::format_free;
         let free = |bytes: Option<u64>| bytes.map_or_else(|| "?".to_string(), size);
         let (triples, triple_bytes) = self.freed_by(Step::Triple);
+        let (sims, sim_bytes) = self.freed_by(Step::Simulator);
         let (derived, derived_bytes) = self.freed_by(Step::DerivedData);
         let (sessions, session_bytes) = self.freed_by(Step::SessionDir);
         let mut line = format!(
-            "disk keeper ({} pass, goal {} free): {} {} ({} triples {}, {} DerivedData {}, {} session dirs {}); free {} → {}",
+            "disk keeper ({} pass, goal {} free): {} {} ({} triples {}, {} simulators {}, {} DerivedData {}, {} session dirs {}); free {} → {}",
             match self.mode {
                 Some(Mode::Low) => "low",
                 Some(Mode::Headroom) => "headroom",
@@ -183,6 +204,8 @@ impl KeeperReport {
             size(self.freed()),
             triples,
             size(triple_bytes),
+            sims,
+            size(sim_bytes),
             derived,
             size(derived_bytes),
             sessions,
@@ -214,6 +237,9 @@ impl KeeperReport {
 pub struct Plan<'a> {
     /// Shared cargo targets (step b).
     pub targets: &'a [PathBuf],
+    /// The simulators to delete, in order ([`simulators_to_delete`]); `None`
+    /// = skip step s (not macOS, or simctl could not list them).
+    pub simulators: Option<&'a [SimCandidate]>,
     /// Xcode's DerivedData (step c); `None` = skip (Linux).
     pub derived_data: Option<&'a Path>,
     /// The temp roots (step d).
@@ -230,16 +256,20 @@ struct Candidate {
     step: Step,
     path: PathBuf,
     age_mtime: SystemTime,
+    /// Step s: the device (deleted by simctl, its bytes measured already).
+    sim: Option<SimCandidate>,
 }
 
 /// Steps b-d over `plan`. `free(freed)` = the volume's free bytes now
 /// (`freed` = what this pass deleted so far, for a dry run's estimate);
 /// `open_files()` = every file a process holds (asked once, at the first
-/// candidate; `None` = unknown, nothing goes).
+/// candidate; `None` = unknown, nothing goes); `simctl_delete(arg)` = `xcrun
+/// simctl delete <arg>` (a UDID, or `unavailable`), whether it succeeded.
 pub fn run_steps(
     plan: &Plan,
     free: &mut dyn FnMut(u64) -> Option<u64>,
     open_files: &mut dyn FnMut() -> Option<Vec<PathBuf>>,
+    simctl_delete: &mut dyn FnMut(&str) -> bool,
 ) -> KeeperReport {
     let mut report = KeeperReport { goal: plan.goal, dry_run: plan.dry_run, ..KeeperReport::default() };
     report.free_before = free(0);
@@ -250,9 +280,33 @@ pub fn run_steps(
         return report;
     }
     let mut open: Option<Vec<PathBuf>> = None;
-    for step in [Step::Triple, Step::DerivedData, Step::SessionDir] {
+    for step in [Step::Triple, Step::Simulator, Step::DerivedData, Step::SessionDir] {
         let candidates: Vec<Candidate> = match step {
             Step::Triple => plan.targets.iter().flat_map(|target| unused_triples(target, plan.now)).collect(),
+            Step::Simulator => match plan.simulators {
+                Some(sims) => {
+                    // Cheap, and nobody's: the devices of uninstalled runtimes.
+                    if !plan.dry_run {
+                        let ok = simctl_delete("unavailable");
+                        log::info!("disk keeper: simctl delete unavailable → {}", if ok { "ok" } else { "failed" });
+                        let now_free = free(report.freed());
+                        if enough(now_free) {
+                            report.free_after = now_free;
+                            report.reached_goal = true;
+                            return report;
+                        }
+                    }
+                    sims.iter()
+                        .map(|sim| Candidate {
+                            step: Step::Simulator,
+                            path: sim.path.clone(),
+                            age_mtime: sim.last_used.unwrap_or(plan.now),
+                            sim: Some(sim.clone()),
+                        })
+                        .collect()
+                }
+                None => Vec::new(),
+            },
             Step::DerivedData => plan.derived_data.map(|root| stale_derived_data(root, plan.now)).unwrap_or_default(),
             Step::SessionDir => match plan.live_ids {
                 Some(live) => ended_session_dirs(plan.temp_roots, live, plan.now),
@@ -273,14 +327,18 @@ pub fn run_steps(
                     }
                 }
             }
-            let Some(bytes) = take(&candidate, plan, open.as_deref().unwrap_or_default(), &mut report) else {
+            let Some(bytes) = take(&candidate, plan, open.as_deref().unwrap_or_default(), &mut report, simctl_delete)
+            else {
                 continue;
             };
+            let what = match &candidate.sim {
+                Some(sim) => format!("\"{}\" {} ({})", sim.name, sim.udid, sim.reason.label()),
+                None => candidate.path.display().to_string(),
+            };
             log::info!(
-                "disk keeper: {} {} {} ({}, {bytes} bytes)",
+                "disk keeper: {} {} {what} ({}, {bytes} bytes)",
                 if plan.dry_run { "would remove" } else { "removed" },
                 candidate.step.label(),
-                candidate.path.display(),
                 crate::worktree_lifecycle::format_free(bytes),
             );
             report.removed.push(Removal { step: candidate.step, path: candidate.path, bytes });
@@ -299,10 +357,26 @@ pub fn run_steps(
 
 /// Deletes one candidate unless it is held open, a build holds its locks or
 /// it was written since the walk; the bytes it freed (dry: would free).
-fn take(candidate: &Candidate, plan: &Plan, open: &[PathBuf], report: &mut KeeperReport) -> Option<u64> {
+fn take(
+    candidate: &Candidate,
+    plan: &Plan,
+    open: &[PathBuf],
+    report: &mut KeeperReport,
+    simctl_delete: &mut dyn FnMut(&str) -> bool,
+) -> Option<u64> {
     let real = fs::canonicalize(&candidate.path).ok()?;
     if open.iter().any(|file| file.starts_with(&real)) {
         report.kept_open += 1;
+        return None;
+    }
+    if let Some(sim) = &candidate.sim {
+        if plan.dry_run {
+            return Some(sim.bytes);
+        }
+        if simctl_delete(&sim.udid) {
+            return Some(sim.bytes);
+        }
+        log::warn!("disk keeper: couldn't delete simulator \"{}\" {}", sim.name, sim.udid);
         return None;
     }
     let _locks = match candidate.step {
@@ -318,6 +392,7 @@ fn take(candidate: &Candidate, plan: &Plan, open: &[PathBuf], report: &mut Keepe
     // Under the locks: a triple a build used since the walk stays.
     let (mtime, min_age) = match candidate.step {
         Step::Triple => (triple_last_build(&candidate.path)?, TRIPLE_MIN_AGE),
+        Step::Simulator => return None,
         Step::DerivedData => (shallow_mtime(&candidate.path)?, DERIVED_DATA_MIN_AGE),
         Step::SessionDir => (cargo_target_gc::newest_mtime(&candidate.path)?, SESSION_DIR_MIN_AGE),
     };
@@ -416,7 +491,7 @@ fn unused_triples(target: &Path, now: SystemTime) -> Vec<Candidate> {
             .filter(|(name, path)| looks_like_triple(name) && !profiles_of(path).is_empty())
             .filter_map(|(_, path)| {
                 let last = triple_last_build(&path)?;
-                older_than(last, now, TRIPLE_MIN_AGE).then_some(Candidate { step: Step::Triple, path, age_mtime: last })
+                older_than(last, now, TRIPLE_MIN_AGE).then_some(Candidate { step: Step::Triple, path, age_mtime: last, sim: None })
             })
             .collect(),
     )
@@ -433,6 +508,7 @@ fn stale_derived_data(root: &Path, now: SystemTime) -> Vec<Candidate> {
                     step: Step::DerivedData,
                     path,
                     age_mtime: mtime,
+                    sim: None,
                 })
             })
             .collect(),
@@ -457,11 +533,270 @@ fn ended_session_dirs(roots: &[PathBuf], live: &[String], now: SystemTime) -> Ve
             seen.push(real);
             let Some(mtime) = cargo_target_gc::newest_mtime(&path) else { continue };
             if older_than(mtime, now, SESSION_DIR_MIN_AGE) {
-                out.push(Candidate { step: Step::SessionDir, path, age_mtime: mtime });
+                out.push(Candidate { step: Step::SessionDir, path, age_mtime: mtime, sim: None });
             }
         }
     }
     by_age(out)
+}
+
+/// One device of `xcrun simctl list --json`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SimDevice {
+    pub udid: String,
+    pub name: String,
+    /// `Shutdown`, `Booted`, `Booting`, `Shutting Down`, `Creating`, ...
+    pub state: String,
+    /// The runtime identifier (the key it is listed under).
+    pub runtime: String,
+    /// `deviceTypeIdentifier` (empty when absent).
+    pub device_type: String,
+    pub last_booted_at: Option<SystemTime>,
+}
+
+/// What `xcrun simctl list --json` lists that step s needs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SimList {
+    pub devices: Vec<SimDevice>,
+    /// `devicetypes`' (identifier, name) (not in `list devices --json`).
+    pub device_types: Vec<(String, String)>,
+}
+
+/// (pure) `xcrun simctl list --json` (or `list devices --json`); `None` =
+/// not its JSON. Devices without a UDID, name or state are skipped.
+pub fn parse_simctl_list(json: &str) -> Option<SimList> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    let mut list = SimList::default();
+    for (runtime, devices) in value.get("devices")?.as_object()? {
+        for device in devices.as_array().into_iter().flatten() {
+            let text = |key: &str| device.get(key).and_then(|value| value.as_str()).map(str::to_string);
+            let (Some(udid), Some(name), Some(state)) = (text("udid"), text("name"), text("state")) else { continue };
+            if udid.len() != 36 || !udid.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+                continue;
+            }
+            let last_booted_at = text("lastBootedAt")
+                .and_then(|at| chrono::DateTime::parse_from_rfc3339(&at).ok())
+                .map(SystemTime::from);
+            list.devices.push(SimDevice {
+                udid,
+                name,
+                state,
+                runtime: runtime.clone(),
+                device_type: text("deviceTypeIdentifier").unwrap_or_default(),
+                last_booted_at,
+            });
+        }
+    }
+    for kind in value.get("devicetypes").and_then(|kinds| kinds.as_array()).into_iter().flatten() {
+        let text = |key: &str| kind.get(key).and_then(|value| value.as_str()).map(str::to_string);
+        if let (Some(identifier), Some(name)) = (text("identifier"), text("name")) {
+            list.device_types.push((identifier, name));
+        }
+    }
+    Some(list)
+}
+
+/// (pure) The name of a device type's own device: `devicetypes`' name, else
+/// the identifier's tail (`…SimDeviceType.iPhone-17-Pro-Max` → `iPhone 17
+/// Pro Max`).
+pub fn device_type_name(list: &SimList, identifier: &str) -> Option<String> {
+    if let Some((_, name)) = list.device_types.iter().find(|(id, _)| id == identifier) {
+        return Some(name.clone());
+    }
+    let tail = identifier.strip_prefix("com.apple.CoreSimulator.SimDeviceType.")?;
+    (!tail.is_empty()).then(|| tail.replace('-', " "))
+}
+
+/// Why step s deletes a simulator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SimReason {
+    /// An ended session's manifest lists it.
+    EndedSession,
+    /// Not booted for [`SIM_MIN_AGE`].
+    Unused,
+}
+
+impl SimReason {
+    fn label(self) -> &'static str {
+        match self {
+            SimReason::EndedSession => "its session ended",
+            SimReason::Unused => "unused",
+        }
+    }
+}
+
+/// A simulator step s deletes, its bytes measured before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SimCandidate {
+    pub udid: String,
+    pub name: String,
+    /// Its device dir (`~/Library/Developer/CoreSimulator/Devices/<udid>`).
+    pub path: PathBuf,
+    pub reason: SimReason,
+    pub last_used: Option<SystemTime>,
+    pub bytes: u64,
+}
+
+/// The simulators one session manifest lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SimManifest {
+    pub session: String,
+    /// The manifest file's mtime.
+    pub modified: SystemTime,
+    pub udids: Vec<String>,
+}
+
+/// What [`simulators_to_delete`] decides by, injected.
+pub struct SimFacts<'a> {
+    pub now: SystemTime,
+    /// The live runs' session ids on this host; `None` = a live run has no
+    /// id: every listed simulator stays.
+    pub live: Option<&'a [String]>,
+    pub manifests: &'a [SimManifest],
+    pub devices_root: &'a Path,
+    /// `lastBootedAt`, else its device dir's mtime.
+    pub last_used: &'a dyn Fn(&SimDevice) -> Option<SystemTime>,
+    /// Its device dir's bytes (asked only of what goes).
+    pub size: &'a dyn Fn(&SimDevice) -> u64,
+}
+
+/// (pure) Step s's simulators, in order: an ended session's first, then
+/// the unused ones, each biggest first. Only SHUT-DOWN devices; never one
+/// named `*exp-store*`, one a live (or under [`SIM_MANIFEST_MIN_AGE`] old)
+/// manifest lists, nor per (runtime, device type) the one "plain" device
+/// named like its type (the most recently used of several).
+pub fn simulators_to_delete(list: &SimList, facts: &SimFacts) -> Vec<SimCandidate> {
+    let last_used: Vec<Option<SystemTime>> = list.devices.iter().map(|device| (facts.last_used)(device)).collect();
+    // Per (runtime, type): the plain device kept.
+    let mut plain: Vec<((&str, String), usize)> = Vec::new();
+    for (at, device) in list.devices.iter().enumerate() {
+        let type_name = device_type_name(list, &device.device_type);
+        if type_name.as_deref().is_some_and(|name| name != device.name) {
+            continue;
+        }
+        // No type to tell by: its own name is its group (keeps one each).
+        let group = (device.runtime.as_str(), if device.device_type.is_empty() { device.name.clone() } else { device.device_type.clone() });
+        match plain.iter_mut().find(|(key, _)| *key == group) {
+            Some((_, kept)) => {
+                let newer = (last_used[at], std::cmp::Reverse(&device.udid))
+                    > (last_used[*kept], std::cmp::Reverse(&list.devices[*kept].udid));
+                if newer {
+                    *kept = at;
+                }
+            }
+            None => plain.push((group, at)),
+        }
+    }
+    let ended = |manifest: &SimManifest| {
+        facts.live.is_some_and(|live| {
+            !live.iter().any(|id| *id == manifest.session) && older_than(manifest.modified, facts.now, SIM_MANIFEST_MIN_AGE)
+        })
+    };
+    let mut out: Vec<SimCandidate> = Vec::new();
+    for (at, device) in list.devices.iter().enumerate() {
+        if device.state != "Shutdown" || device.name.contains("exp-store") || plain.iter().any(|(_, kept)| *kept == at) {
+            continue;
+        }
+        let listed: Vec<&SimManifest> = facts
+            .manifests
+            .iter()
+            .filter(|manifest| manifest.udids.iter().any(|udid| udid.eq_ignore_ascii_case(&device.udid)))
+            .collect();
+        if listed.iter().any(|manifest| !ended(manifest)) {
+            continue;
+        }
+        let reason = if !listed.is_empty() {
+            SimReason::EndedSession
+        } else if last_used[at].is_some_and(|used| older_than(used, facts.now, SIM_MIN_AGE)) {
+            SimReason::Unused
+        } else {
+            continue;
+        };
+        out.push(SimCandidate {
+            udid: device.udid.clone(),
+            name: device.name.clone(),
+            path: facts.devices_root.join(&device.udid),
+            reason,
+            last_used: last_used[at],
+            bytes: (facts.size)(device),
+        });
+    }
+    out.sort_by(|a, b| (a.reason, std::cmp::Reverse(a.bytes), &a.udid).cmp(&(b.reason, std::cmp::Reverse(b.bytes), &b.udid)));
+    out
+}
+
+/// The sessions' manifests that list simulators.
+fn sim_manifests() -> Vec<SimManifest> {
+    let Some(dir) = crate::session_manifest::manifest_dir() else { return Vec::new() };
+    crate::session_manifest::sessions_with_manifests(&dir)
+        .into_iter()
+        .filter_map(|session| {
+            let path = dir.join(&session);
+            let modified = path.metadata().ok()?.modified().ok()?;
+            let udids: Vec<String> = crate::session_manifest::parse(&fs::read_to_string(&path).ok()?)
+                .into_iter()
+                .filter_map(|entry| match entry {
+                    crate::session_manifest::Entry::Simulator(udid) => Some(udid),
+                    _ => None,
+                })
+                .collect();
+            (!udids.is_empty()).then_some(SimManifest { session, modified, udids })
+        })
+        .collect()
+}
+
+/// `xcrun simctl <args>` on the login shell's PATH, bounded: (success,
+/// stdout); `None` = never started or timed out (killed).
+fn simctl(args: &[&str], timeout: Duration) -> Option<(bool, String)> {
+    use std::io::Read as _;
+    use wait_timeout::ChildExt as _;
+    let mut child = terminal::process::background_command("xcrun")
+        .arg("simctl")
+        .args(args)
+        .env("PATH", terminal::pty::login_path())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = String::new();
+        let _ = stdout.read_to_string(&mut out);
+        out
+    });
+    let status = match child.wait_timeout(timeout) {
+        Ok(Some(status)) => status,
+        _ => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+    };
+    Some((status.success(), reader.join().ok()?))
+}
+
+/// Step s's simulators on this Mac (`None` elsewhere, or unlistable).
+fn simulator_plan(live: Option<&[String]>, now: SystemTime) -> Option<Vec<SimCandidate>> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let devices_root = PathBuf::from(std::env::var_os("HOME")?).join("Library/Developer/CoreSimulator/Devices");
+    let (ok, json) = simctl(&["list", "--json"], Duration::from_secs(60))?;
+    let list = parse_simctl_list(&json).filter(|_| ok)?;
+    let manifests = sim_manifests();
+    let mtime = |path: &Path| path.symlink_metadata().ok()?.modified().ok();
+    Some(simulators_to_delete(
+        &list,
+        &SimFacts {
+            now,
+            live,
+            manifests: &manifests,
+            devices_root: &devices_root,
+            last_used: &|device| device.last_booted_at.or_else(|| mtime(&devices_root.join(&device.udid))),
+            size: &|device| cargo_target_gc::tree_size(&devices_root.join(&device.udid)),
+        },
+    ))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -541,8 +876,10 @@ fn keep(targets: &[PathBuf], data_dir: &Path, force: bool, dry_flag: bool) -> Op
     let live = live_ids(data_dir);
     let derived = derived_data_root();
     let roots = temp_roots();
+    let sims = simulator_plan(live.as_deref(), now);
     let plan = Plan {
         targets,
+        simulators: sims.as_deref(),
         derived_data: derived.as_deref(),
         temp_roots: &roots,
         live_ids: live.as_deref(),
@@ -554,6 +891,7 @@ fn keep(targets: &[PathBuf], data_dir: &Path, force: bool, dry_flag: bool) -> Op
         &plan,
         &mut |freed| free_now().map(|free| if dry_run { free.saturating_add(freed) } else { free }),
         &mut || cargo_target_gc::open_files_under(Path::new("/")),
+        &mut |arg| simctl(&["delete", arg], Duration::from_secs(180)).is_some_and(|(ok, _)| ok),
     );
     report.mode = (!force).then_some(mode);
     log::info!("{}", report.summary());
@@ -611,12 +949,21 @@ mod tests {
     }
 
     fn plan<'a>(targets: &'a [PathBuf], roots: &'a [PathBuf], live: Option<&'a [String]>, goal: u64) -> Plan<'a> {
-        Plan { targets, derived_data: None, temp_roots: roots, live_ids: live, now: SystemTime::now(), goal, dry_run: false }
+        Plan {
+            targets,
+            simulators: None,
+            derived_data: None,
+            temp_roots: roots,
+            live_ids: live,
+            now: SystemTime::now(),
+            goal,
+            dry_run: false,
+        }
     }
 
     /// A volume with 0 bytes free that gains what the pass deletes.
     fn run(plan: &Plan, open: Vec<PathBuf>) -> KeeperReport {
-        run_steps(plan, &mut |freed| Some(freed), &mut || Some(open.clone()))
+        run_steps(plan, &mut |freed| Some(freed), &mut || Some(open.clone()), &mut |_| panic!("no simctl"))
     }
 
     fn names(report: &KeeperReport) -> Vec<String> {
@@ -800,8 +1147,172 @@ mod tests {
         let target = tmp.0.join("t");
         let ios = triple(&target, "aarch64-apple-ios", 9 * 24);
         let targets = [target.clone()];
-        let report = run_steps(&plan(&targets, &[], Some(&[]), u64::MAX), &mut |freed| Some(freed), &mut || None);
+        let report =
+            run_steps(&plan(&targets, &[], Some(&[]), u64::MAX), &mut |freed| Some(freed), &mut || None, &mut |_| false);
         assert!(report.probe_failed && report.removed.is_empty());
         assert!(ios.exists());
+    }
+
+    /// A trimmed `xcrun simctl list --json` (Xcode 26), as recorded.
+    const SIMCTL_LIST: &str = r#"{
+      "devicetypes" : [
+        { "productFamily" : "iPhone", "identifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max", "name" : "iPhone 17 Pro Max" },
+        { "productFamily" : "iPad", "identifier" : "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M4-8GB", "name" : "iPad Pro 13-inch (M4)" }
+      ],
+      "runtimes" : [],
+      "devices" : {
+        "com.apple.CoreSimulator.SimRuntime.iOS-26-0" : [
+          { "lastBootedAt" : "2026-12-05T09:12:44Z", "dataPath" : "/Users/x/Library/Developer/CoreSimulator/Devices/11111111-0000-4000-8000-000000000001/data", "dataPathSize" : 9000000000, "logPath" : "/Users/x/Library/Logs/CoreSimulator/11111111-0000-4000-8000-000000000001", "udid" : "11111111-0000-4000-8000-000000000001", "isAvailable" : true, "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max", "state" : "Shutdown", "name" : "iPhone 17 Pro Max" },
+          { "lastBootedAt" : "2026-11-20T10:00:00Z", "udid" : "11111111-0000-4000-8000-000000000002", "isAvailable" : true, "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max", "state" : "Shutdown", "name" : "iPhone 17 Pro Max" },
+          { "lastBootedAt" : "2026-11-20T10:00:00Z", "udid" : "11111111-0000-4000-8000-000000000003", "isAvailable" : true, "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max", "state" : "Shutdown", "name" : "exp-9894c609-iPhone" },
+          { "lastBootedAt" : "2026-11-20T10:00:00Z", "udid" : "11111111-0000-4000-8000-000000000004", "isAvailable" : true, "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max", "state" : "Booted", "name" : "exp-d239f874-iPhone" },
+          { "lastBootedAt" : "2026-11-20T10:00:00Z", "udid" : "11111111-0000-4000-8000-000000000005", "isAvailable" : true, "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max", "state" : "Shutdown", "name" : "exp-store iPhone 6.9" },
+          { "udid" : "11111111-0000-4000-8000-000000000006", "isAvailable" : true, "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max", "state" : "Shutdown", "name" : "exp-6a1224a0-iPhone" },
+          { "udid" : "11111111-0000-4000-8000-000000000007", "isAvailable" : true, "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max", "state" : "Shutdown", "name" : "exp-4d96941c-iPhone" },
+          { "lastBootedAt" : "2026-12-06T08:00:00Z", "udid" : "11111111-0000-4000-8000-000000000008", "isAvailable" : true, "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max", "state" : "Shutdown", "name" : "exp-aaaa0001-iPhone" },
+          { "lastBootedAt" : "2026-11-01T10:00:00Z", "udid" : "11111111-0000-4000-8000-000000000009", "isAvailable" : true, "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M4-8GB", "state" : "Shutdown", "name" : "iPad Pro 13-inch (M4)" },
+          { "udid" : "not-a-udid", "state" : "Shutdown", "name" : "broken" }
+        ],
+        "com.apple.CoreSimulator.SimRuntime.iOS-18-6" : [
+          { "lastBootedAt" : "2026-10-01T10:00:00.123Z", "udid" : "22222222-0000-4000-8000-000000000001", "isAvailable" : true, "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max", "state" : "Shutdown", "name" : "iPhone 17 Pro Max" },
+          { "lastBootedAt" : "2026-10-01T10:00:00Z", "udid" : "22222222-0000-4000-8000-000000000002", "isAvailable" : true, "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-16", "state" : "Shutdown", "name" : "iPhone 16" },
+          { "lastBootedAt" : "2026-10-01T10:00:00Z", "udid" : "22222222-0000-4000-8000-000000000003", "isAvailable" : true, "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-16", "state" : "Booting", "name" : "old phone" }
+        ]
+      }
+    }"#;
+
+    fn at(text: &str) -> SystemTime {
+        SystemTime::from(chrono::DateTime::parse_from_rfc3339(text).unwrap())
+    }
+
+    #[test]
+    fn simctls_device_list_parses() {
+        let list = parse_simctl_list(SIMCTL_LIST).unwrap();
+        assert_eq!(list.devices.len(), 12, "the broken UDID is skipped");
+        let first = list.devices.iter().find(|device| device.udid.ends_with("000000000001") && device.udid.starts_with('1')).unwrap();
+        assert_eq!(first.name, "iPhone 17 Pro Max");
+        assert_eq!(first.state, "Shutdown");
+        assert_eq!(first.runtime, "com.apple.CoreSimulator.SimRuntime.iOS-26-0");
+        assert_eq!(first.last_booted_at, Some(at("2026-12-05T09:12:44Z")));
+        let fractional = list.devices.iter().find(|device| device.udid.starts_with("22222222-0000-4000-8000-000000000001")).unwrap();
+        assert_eq!(fractional.last_booted_at, Some(at("2026-10-01T10:00:00.123Z")));
+        assert!(list.devices.iter().any(|device| device.last_booted_at.is_none()));
+        assert_eq!(device_type_name(&list, "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M4-8GB").as_deref(), Some("iPad Pro 13-inch (M4)"));
+        // Not in `devicetypes` (`list devices --json`): from the identifier.
+        assert_eq!(device_type_name(&list, "com.apple.CoreSimulator.SimDeviceType.iPhone-16").as_deref(), Some("iPhone 16"));
+        assert_eq!(device_type_name(&list, ""), None);
+        assert_eq!(parse_simctl_list("not json"), None);
+        assert_eq!(parse_simctl_list("{}"), None);
+    }
+
+    /// Step s's decision at 2026-12-06 12:00 UTC: device dirs' mtimes = 3
+    /// days ago for `…06`/`…07`, sizes = the UDID's last digit in GB.
+    fn decide(live: Option<&[String]>, manifests: &[SimManifest]) -> Vec<(String, SimReason)> {
+        let list = parse_simctl_list(SIMCTL_LIST).unwrap();
+        let now = at("2026-12-06T12:00:00Z");
+        let facts = SimFacts {
+            now,
+            live,
+            manifests,
+            devices_root: Path::new("/Devices"),
+            last_used: &|device| device.last_booted_at.or(Some(now - DAY * 3)),
+            size: &|device| u64::from(device.udid.as_bytes()[35] - b'0') * 1_000_000_000,
+        };
+        let out = simulators_to_delete(&list, &facts);
+        for sim in &out {
+            assert_eq!(sim.path, Path::new("/Devices").join(&sim.udid));
+        }
+        out.into_iter().map(|sim| (format!("{}:{}", &sim.udid[..1], &sim.udid[34..]), sim.reason)).collect()
+    }
+
+    #[test]
+    fn simulators_go_when_unused_unless_protected_plain_or_booted() {
+        // …1/…2: plain iPhone 17 Pro Max on iOS 26, …1 used yesterday kept,
+        // …2 a second plain one unused: goes. …3 unused: goes. …4 booted,
+        // …5 exp-store, …8 booted today: kept. …6/…7 no lastBootedAt, dir 3
+        // days old: go. …9 the iPad's only plain device: kept. iOS 18: the
+        // plain iPhone 17 Pro Max and iPhone 16 kept (one per runtime), the
+        // Booting one kept.
+        let gone = decide(Some(&[]), &[]);
+        use SimReason::Unused;
+        assert_eq!(
+            gone,
+            vec![("1:07".into(), Unused), ("1:06".into(), Unused), ("1:03".into(), Unused), ("1:02".into(), Unused)],
+            "biggest first"
+        );
+    }
+
+    #[test]
+    fn an_ended_sessions_simulators_go_first_and_a_live_ones_stay() {
+        let now = at("2026-12-06T12:00:00Z");
+        let manifest = |session: &str, age: Duration, udid: &str| SimManifest {
+            session: session.into(),
+            modified: now - age,
+            udids: vec![udid.to_lowercase()],
+        };
+        let manifests = [
+            // Ended (no live run, 2 h): …8 goes, though booted today.
+            manifest("aaaa0001-0000-4000-8000-000000000000", 2 * HOUR, "11111111-0000-4000-8000-000000000008"),
+            // Live: …3 stays, though unused.
+            manifest("9894c609-0000-4000-8000-000000000000", 30 * HOUR, "11111111-0000-4000-8000-000000000003"),
+            // No live run but written 10 minutes ago: …6 stays.
+            manifest("6a1224a0-0000-4000-8000-000000000000", Duration::from_secs(600), "11111111-0000-4000-8000-000000000006"),
+            // Ended, but it lists the store simulator and a booted one: kept.
+            manifest("4d96941c-0000-4000-8000-000000000000", 5 * HOUR, "11111111-0000-4000-8000-000000000005"),
+            manifest("d239f874-0000-4000-8000-000000000000", 5 * HOUR, "11111111-0000-4000-8000-000000000004"),
+        ];
+        let live = vec!["9894c609-0000-4000-8000-000000000000".to_string()];
+        use SimReason::{EndedSession, Unused};
+        assert_eq!(
+            decide(Some(&live), &manifests),
+            vec![("1:08".into(), EndedSession), ("1:07".into(), Unused), ("1:02".into(), Unused)]
+        );
+        // A live run without an id: whatever a manifest lists stays.
+        assert_eq!(decide(None, &manifests), vec![("1:07".into(), Unused), ("1:02".into(), Unused)]);
+    }
+
+    #[test]
+    fn simulators_are_deleted_by_simctl_until_enough() {
+        let tmp = temp_dir("sims");
+        let sim = |n: u8, bytes: u64| {
+            let udid = format!("33333333-0000-4000-8000-00000000000{n}");
+            write(&tmp.0.join(&udid).join("data/x"), 1);
+            SimCandidate {
+                udid,
+                name: format!("exp-{n}"),
+                path: tmp.0.join(format!("33333333-0000-4000-8000-00000000000{n}")),
+                reason: SimReason::Unused,
+                last_used: None,
+                bytes,
+            }
+        };
+        let sims = [sim(1, 50), sim(2, 40), sim(3, 30)];
+        let open = vec![sims[1].path.join("data/x")];
+        let mut plan = plan(&[], &[], Some(&[]), 75);
+        plan.simulators = Some(&sims);
+        let mut calls: Vec<String> = Vec::new();
+        let report = run_steps(&plan, &mut |freed| Some(freed), &mut || Some(open.clone()), &mut |arg| {
+            calls.push(arg.to_string());
+            true
+        });
+        // Unavailable first; …2 is held open; …1 + …3 reach 75.
+        assert_eq!(calls, vec!["unavailable", "33333333-0000-4000-8000-000000000001", "33333333-0000-4000-8000-000000000003"]);
+        assert_eq!(report.freed(), 80);
+        assert_eq!(report.kept_open, 1);
+        assert!(report.reached_goal);
+        assert!(report.summary().contains("2 simulators"), "{}", report.summary());
+        // Dry: nothing runs, the estimate counts.
+        plan.dry_run = true;
+        let mut called = false;
+        let report = run_steps(&plan, &mut |freed| Some(freed), &mut || Some(Vec::new()), &mut |_| {
+            called = true;
+            true
+        });
+        assert!(!called);
+        assert_eq!(report.removed.len(), 2);
+        // A failed delete frees nothing.
+        plan.dry_run = false;
+        let report = run_steps(&plan, &mut |freed| Some(freed), &mut || Some(Vec::new()), &mut |arg| arg == "unavailable");
+        assert!(report.removed.is_empty() && !report.reached_goal);
     }
 }
