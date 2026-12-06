@@ -236,9 +236,7 @@ final class DomainCoreSettingsPerfTests: XCTestCase {
     // MARK: - Dock
 
     func testDock() throws {
-        pair("dock/rows(8)", dockSources, port: { _ = Dock.rows($0) }, core: { sources in
-            _ = (try? dockRows(sources: sources.map(\.dc)))?.map(Dock.Row.init)
-        })
+        pair("dock/rows(8)", dockSources, port: { _ = PortBaseline.dockRows($0) }, core: { _ = Dock.rows($0) })
         let rows = Dock.rows(dockSources(0))
         pair("dock/view", { k in k % 2 == 0 ? "p1" : "q1" }, port: { _ = Dock.view(rows: rows, expanded: false, openId: $0) }, core: {
             _ = try? dockLayout(cards: self.layoutCards(rows), expanded: false, openId: $0)
@@ -258,11 +256,11 @@ final class DomainCoreSettingsPerfTests: XCTestCase {
         })
         // The whole band per body evaluation: rows + the band's view.
         pair("dock/screen", dockSources, port: { sources in
-            let rows = Dock.rows(sources)
+            let rows = PortBaseline.dockRows(sources)
             _ = Dock.view(rows: rows, expanded: false, openId: "p1")
         }, core: { sources in
-            let rows = (try? dockRows(sources: sources.map(\.dc)))?.map(Dock.Row.init) ?? []
-            _ = try? dockLayout(cards: self.layoutCards(rows), expanded: false, openId: "p1")
+            // What ships: the rows on the core, the band's view native.
+            _ = Dock.view(rows: Dock.rows(sources), expanded: false, openId: "p1")
         })
     }
 
