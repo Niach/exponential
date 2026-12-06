@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
 
 /** The Room version of this synced schema (rows-kotlin.json `room`; ExponentialDatabase reads it). */
-const val ROOM_SCHEMA_VERSION = 147
+const val ROOM_SCHEMA_VERSION = 148
 
 @Entity(
     tableName = "teams",
@@ -26,6 +26,8 @@ data class TeamEntity(
     @PrimaryKey val id: String,
     val name: String,
     val slug: String,
+    @ColumnInfo(name = "previous_slugs", defaultValue = "'[]'") @SerialName("previous_slugs") @JsonNames("previousSlugs") @Serializable(with = PgUuidArraySerializer::class)
+    val previousSlugs: List<String> = emptyList(),
     @ColumnInfo(name = "icon_url") @SerialName("icon_url") @JsonNames("iconUrl") val iconUrl: String? = null,
     // (SLOP-4: the team-level support switch is gone — a widget submission IS an issue, and the
     // reporter conversation is its comments.) EXP-1105: yolo mode — the team's agents merge their

@@ -1165,6 +1165,7 @@ describe(`exponential_teams_get`, () => {
       `prMergedStatusId`,
       `prOpenedAutomation`,
       `prOpenedStatusId`,
+      `previousSlugs`,
       `slug`,
       `timeZone`,
       `updatedAt`,

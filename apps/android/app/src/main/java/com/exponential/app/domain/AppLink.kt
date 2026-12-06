@@ -103,6 +103,15 @@ fun sessionLinkTeam(linkTeam: String, row: SessionLinkRow?, synced: List<String>
     else -> null
 }
 
+/** #EXP-2516 (app-link.json `teamSlugCases`): a synced team as a link's slug sees it. */
+data class LinkTeam(val id: String, val slug: String, val previousSlugs: List<String>)
+
+/** #EXP-2516: the synced team a link's slug names: the team holding it now,
+ *  else the first (in [teams]' order) that held it before (`previous_slugs`),
+ *  else null. Exact match. */
+fun linkTeamId(slug: String, teams: List<LinkTeam>): String? =
+    (teams.firstOrNull { it.slug == slug } ?: teams.firstOrNull { slug in it.previousSlugs })?.id
+
 /** #EXP-1674: `~/x` = `/t/<team>/x`, or null when it cannot be expanded (no
  *  team, not `~/`, `~//`, a `.` or `..` segment even percent-encoded). */
 fun expandTeamLink(href: String, team: String?): String? {

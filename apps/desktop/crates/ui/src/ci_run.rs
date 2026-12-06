@@ -24,8 +24,7 @@ use gpui::{
 use serde_json::{json, Value};
 use sync::Store;
 
-use domain::ci_run::{self as model, CiJobListRow, RunnerJob, RunnerSettings};
-use domain::pr_checks::CheckTone;
+use domain::ci_run::{self as model, RunnerSettings};
 use domain::rows::{CiJobRow, CiRunRow, DeviceRow};
 
 use crate::queries;
@@ -110,33 +109,6 @@ pub(crate) fn set_data(view: &Entity<SurfaceView>, path: &str, value: Value, cx:
             log::warn!("[ci] the document data {path}: {error}");
         }
     });
-}
-
-/// ci-run-view.json `ICON_TONE`: a check tone as the Icon's tone.
-fn icon_tone(tone: CheckTone) -> &'static str {
-    match tone {
-        CheckTone::Muted => "neutral",
-        CheckTone::Green => "success",
-        CheckTone::Red => "danger",
-    }
-}
-
-/// A job row's leading glyph, tinted by its tone.
-fn glyph(id: &str, row: &CiJobListRow) -> Value {
-    json!({"id": id, "component": "Icon", "props": {"name": row.glyph.concept(), "tone": icon_tone(row.tone), "size": "sm"}})
-}
-
-/// The `props` of a job's Row: title, then subtitle and meta when present.
-fn row_props(row: &CiJobListRow) -> serde_json::Map<String, Value> {
-    let mut props = serde_json::Map::new();
-    props.insert("title".into(), json!(row.title));
-    if let Some(subtitle) = row.subtitle.as_ref().filter(|s| !s.is_empty()) {
-        props.insert("subtitle".into(), json!(subtitle));
-    }
-    if let Some(duration) = row.duration.as_ref().filter(|d| !d.is_empty()) {
-        props.insert("meta".into(), json!(duration));
-    }
-    props
 }
 
 // ---------------------------------------------------------------------------
@@ -923,7 +895,6 @@ pub(crate) struct RunnerModel {
     pub owner: bool,
     /// The last labels entry was refused (copy.labels.invalid).
     pub refused: bool,
-    pub recent: Vec<CiJobListRow>,
 }
 
 /// The section's events (web `RUNNER_EVENTS`).
@@ -1047,30 +1018,6 @@ pub(crate) fn runner_tree(runner: &RunnerModel) -> Value {
             }],
         }));
     }
-    children.push(json!({"id": "runner-recent-heading", "component": "Heading", "props": {"text": copy("recent"), "level": "h4"}}));
-    if runner.recent.is_empty() {
-        children.push(json!({"id": id("recent"), "component": "Text", "props": {"text": copy("noJobs"), "variant": "muted"}}));
-    } else {
-        let rows: Vec<Value> = runner
-            .recent
-            .iter()
-            .map(|row| {
-                let row_id = format!("{}.{}", id("recent"), row.id);
-                json!({
-                    "id": row_id,
-                    "component": "Row",
-                    "props": row_props(row),
-                    "slots": {"leading": glyph(&format!("{row_id}.glyph"), row)},
-                })
-            })
-            .collect();
-        children.push(json!({
-            "id": id("recent"),
-            "component": "Stack",
-            "props": {"direction": "vertical", "gap": "none", "align": "stretch"},
-            "children": rows,
-        }));
-    }
     json!({
         "id": id("section"),
         "component": "Section",
@@ -1165,9 +1112,6 @@ pub(crate) fn runner_write(device: &DeviceRow, settings: &RunnerSettings) -> api
 pub(crate) struct RunnerInput {
     pub device: DeviceRow,
     pub owner: bool,
-    /// The recent jobs' rows and their clock.
-    pub jobs: Vec<RunnerJob>,
-    pub now_ms: i64,
     /// ci-run.json-free specimen: writes stay local.
     pub specimen: bool,
 }
@@ -1260,7 +1204,6 @@ impl RunnerSection {
             settings: self.settings(),
             owner: input.owner,
             refused: self.refused,
-            recent: model::runner_recent_jobs(&input.device.id, &input.jobs, input.now_ms),
         })
     }
 }
@@ -1280,53 +1223,11 @@ impl Render for RunnerSection {
     }
 }
 
-/// The recent-jobs input of `device_row_id` off the synced CI rows (run
-/// numbers off `ci_runs`, repository names off the window's resolver).
-pub(crate) fn runner_jobs(device_row_id: &str, window: &mut Window, cx: &mut App) -> Vec<RunnerJob> {
-    let Some(store) = Store::try_global(cx) else { return Vec::new() };
-    let collections = store.collections().clone();
-    let jobs: Vec<CiJobRow> = collections
-        .ci_jobs
-        .read(cx)
-        .iter()
-        .filter(|job| job.runner_device_id.as_deref() == Some(device_row_id))
-        .cloned()
-        .collect();
-    if jobs.is_empty() {
-        return Vec::new();
-    }
-    let resolver = crate::repo_resolver::repo_resolver_for_window(window, cx);
-    resolver.update(cx, |resolver, cx| resolver.ensure_loaded(cx));
-    let repos: std::collections::HashMap<String, String> = resolver
-        .read(cx)
-        .all_repos()
-        .map(|repos| repos.iter().map(|repo| (repo.repository_id.clone(), repo.full_name.clone())).collect())
-        .unwrap_or_default();
-    let runs = collections.ci_runs.read(cx);
-    jobs.into_iter()
-        .map(|job| {
-            let run = runs.get(&job.run_id);
-            RunnerJob {
-                id: job.id,
-                runner_device_id: job.runner_device_id,
-                check: job.check,
-                run_number: run.and_then(|run| run.number).unwrap_or_default(),
-                repo: run.and_then(|run| run.repository_id.as_ref()).and_then(|id| repos.get(id).cloned()).unwrap_or_default(),
-                status: job.status,
-                conclusion: job.conclusion,
-                started_at: job.started_at,
-                completed_at: job.completed_at,
-            }
-        })
-        .collect()
-}
-
-/// runner-settings.json `specimen` (+ `recentJobs[0]`'s jobs at its `now`).
+/// runner-settings.json `specimen`.
 pub(crate) fn runner_specimen_input() -> RunnerInput {
     let fixture = &*model::RUNNER_SETTINGS;
     let specimen = &fixture["specimen"];
     let device = &specimen["device"];
-    let case = &fixture["recentJobs"][0];
     let row: DeviceRow = serde_json::from_value(json!({
         "id": device["id"],
         "device_id": device["id"],
@@ -1340,8 +1241,6 @@ pub(crate) fn runner_specimen_input() -> RunnerInput {
     RunnerInput {
         device: row,
         owner: specimen["owner"].as_bool().unwrap_or(true),
-        jobs: model::fixture_runner_jobs(&case["jobs"]),
-        now_ms: case["now"].as_str().and_then(domain::instant::parse_instant).unwrap_or_default(),
         specimen: true,
     }
 }
@@ -1444,19 +1343,11 @@ mod tests {
         }
     }
 
-    /// ci-run-view.json `runner` (`recent: true` = runner-settings.json
-    /// `recentJobs[0]`'s rows).
+    /// ci-run-view.json `runner`.
     #[test]
     fn the_runner_section_replays_ci_run_view() {
         let fixture = view_fixture();
-        let sample = &model::RUNNER_SETTINGS["recentJobs"][0];
-        let sample_now = sample["now"].as_str().and_then(domain::instant::parse_instant).unwrap();
         for case in fixture["runner"].as_array().unwrap() {
-            let recent = if case["recent"].as_bool() == Some(true) {
-                model::runner_recent_jobs(sample["deviceId"].as_str().unwrap(), &model::fixture_runner_jobs(&sample["jobs"]), sample_now)
-            } else {
-                Vec::new()
-            };
             let runner = RunnerModel {
                 client: case["client"].as_str().unwrap().to_string(),
                 caps: case["caps"].as_array().unwrap().iter().filter_map(|cap| cap.as_str().map(str::to_string)).collect(),
@@ -1465,7 +1356,6 @@ mod tests {
                 settings: settings_of(&case["settings"]),
                 owner: case["owner"].as_bool() == Some(true),
                 refused: case["refused"].as_bool() == Some(true),
-                recent,
             };
             assert_same(case["name"].as_str().unwrap_or("runner"), &runner_tree(&runner), &case["tree"]);
         }
@@ -1506,7 +1396,6 @@ mod tests {
     fn the_runner_specimen_is_the_owner_on_mint() {
         let input = runner_specimen_input();
         assert!(input.owner);
-        assert_eq!(model::runner_recent_jobs(&input.device.id, &input.jobs, input.now_ms).len(), 5);
         assert_eq!(model::runner_settings(input.device.runner.as_ref()).slots, 2);
     }
 }

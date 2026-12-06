@@ -300,11 +300,17 @@ enum LinkOpener {
             return Resolution(outcome: outcome, landing: nil)
         }
         let pool = try? deps.db.pool(forAccountId: accountId)
-        let linkTeam: String? = (try? await pool?.read { db -> String? in
-            try String.fetchOne(
-                db, sql: #"SELECT "id" FROM "teams" WHERE "slug" = ? LIMIT 1"#, arguments: [slug]
+        // #EXP-2516 (app-link.json `teamSlugCases`): a renamed team's old
+        // slug still names it; the team holding the slug now wins.
+        let linkTeamRow: TeamEntity? = (try? await pool?.read { db -> TeamEntity? in
+            let teams = try TeamEntity.fetchAll(db)
+            let id = AppLink.linkTeamId(
+                slug: slug,
+                teams: teams.map { AppLink.SlugTeam(id: $0.id, slug: $0.slug, previousSlugs: $0.previousSlugs) }
             )
+            return teams.first { $0.id == id }
         }) ?? nil
+        let linkTeam = linkTeamRow?.id
         // #EXP-2079: a link under a team not synced here that names the
         // viewer's own Assistant chat (its member's personal team) opens
         // through the first team.
@@ -325,7 +331,7 @@ enum LinkOpener {
             return Resolution(outcome: outcome, landing: nil)
         }
         let resolved = await target(
-            of: link, card: card, teamId: teamId, teamSlug: slug, accountId: accountId, pool: pool, deps: deps
+            of: link, card: card, teamId: teamId, teamSlug: linkTeamRow?.slug ?? slug, accountId: accountId, pool: pool, deps: deps
         )
         let outcome = AppLink.linkOpenOutcome(
             member: true,

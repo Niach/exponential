@@ -2256,13 +2256,7 @@ impl Render for DeviceSettingsView {
         if let Some(row) = row.clone() {
             // #EXP-2248: the Models section's source (drawn after the runner).
             let models_source = crate::device_models::ModelsSource::Remote { row: row.clone(), owner: mine, online };
-            let input = crate::ci_run::RunnerInput {
-                jobs: crate::ci_run::runner_jobs(&row.id, window, cx),
-                device: row,
-                owner: mine,
-                now_ms: crate::session_data::now_ms(),
-                specimen: false,
-            };
+            let input = crate::ci_run::RunnerInput { device: row, owner: mine, specimen: false };
             self.runner.update(cx, |runner, cx| runner.set_input(input, cx));
             body = body.child(self.runner.clone());
             // #EXP-2248 (device-models.json LAYOUT): the Models section right

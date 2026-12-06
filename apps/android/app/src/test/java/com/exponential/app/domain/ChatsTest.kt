@@ -739,7 +739,8 @@ class ChatsTest {
         assertEquals(transcript.getValue("window").jsonPrimitive.int, Chats.Transcript.WINDOW)
         assertEquals(transcript.getValue("windowStep").jsonPrimitive.int, Chats.Transcript.WINDOW_STEP)
         assertEquals(transcript.getValue("followSlack").jsonPrimitive.int, Chats.Transcript.FOLLOW_SLACK)
-        assertEquals(3, transcript.size)
+        assertEquals(transcript.getValue("hintMax").jsonPrimitive.int, Chats.Transcript.HINT_MAX)
+        assertEquals(4, transcript.size)
 
         val sends = fixture.getValue("agentMenu").jsonObject.getValue("sends").jsonObject
         assertEquals(sends.str("compact"), Chats.agentMenuSend(Chats.AgentMenuEntry.Compact))

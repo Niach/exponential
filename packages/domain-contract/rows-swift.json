@@ -30,6 +30,7 @@
       "struct": "TeamEntity",
       "skip": ["pr_opened_status_id", "pr_opened_automation", "pr_merged_status_id", "pr_merged_automation", "end_sessions_on_merge", "lead_assistant_id"],
       "columns": {
+        "previous_slugs": {"init": "[]", "sql": "TEXT"},
         "icon_url": {"init": null},
         "merge_mode": {"preset": "strOr", "default": "DomainContract.teamMergeModeAuto", "sql": "TEXT NOT NULL DEFAULT 'auto'"},
         "estimation_type": "optStr"

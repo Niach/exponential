@@ -14,6 +14,19 @@ function teamIsSynced(slug: string): boolean {
   return false
 }
 
+/** #EXP-2516: the current slug of a synced team that went by `slug`
+ *  before (a link client-side navigation never sends to the server's 301);
+ *  null when a synced team holds `slug` now or none went by it. */
+function renamedTeamSlug(slug: string): string | null {
+  let renamed: string | null = null
+  for (const team of teamCollection.values()) {
+    const row = team as { slug?: string; previousSlugs?: readonly string[] | null }
+    if (row.slug === slug) return null
+    if (renamed === null && row.slug && row.previousSlugs?.includes(slug)) renamed = row.slug
+  }
+  return renamed
+}
+
 function safeDecode(segment: string): string {
   try {
     return decodeURIComponent(segment)
@@ -25,6 +38,13 @@ function safeDecode(segment: string): string {
 export const Route = createFileRoute(`/t/$teamSlug`)({
   beforeLoad: async ({ params, location }) => {
     const slug = params.teamSlug
+    const renamed = typeof window !== `undefined` ? renamedTeamSlug(slug) : null
+    if (renamed) {
+      throw redirect({
+        href: location.href.replace(/^\/t\/[^/?#]+/, `/t/${encodeURIComponent(renamed)}`),
+        replace: true,
+      })
+    }
     // #PERF-7: a team this user's membership was confirmed for (and still
     // synced) passes without the two round trips (`lib/team-route-gate.ts`).
     if (slug !== `default` && typeof window !== `undefined`) {

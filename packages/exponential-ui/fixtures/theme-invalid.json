@@ -774,6 +774,26 @@
           "message": "missing value for $color.destructiveSubtle"
         },
         {
+          "path": "modes.dark.color.primaryHover",
+          "message": "missing value for $color.primaryHover"
+        },
+        {
+          "path": "modes.light.color.secondaryFillHover",
+          "message": "missing value for $color.secondaryFillHover"
+        },
+        {
+          "path": "modes.dark.color.secondaryFillHover",
+          "message": "missing value for $color.secondaryFillHover"
+        },
+        {
+          "path": "modes.light.color.destructiveFillHover",
+          "message": "missing value for $color.destructiveFillHover"
+        },
+        {
+          "path": "modes.dark.color.destructiveFillHover",
+          "message": "missing value for $color.destructiveFillHover"
+        },
+        {
           "path": "tokens.spacing.none",
           "message": "missing value for $spacing.none"
         },

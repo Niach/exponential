@@ -1170,6 +1170,15 @@ fn derive_colors(theme: &mut ResolvedTheme) {
                 }
             }
         }
+        // #EXP-2421: a filled Button's hover tints only its fill (the app's
+        // `bg-primary/90`, `bg-secondary/80`, `bg-destructive/90`), never the label.
+        for (name, from, factor) in [("primaryHover", "primary", 0.9), ("secondaryFillHover", "secondaryFill", 0.8), ("destructiveFillHover", "destructiveFill", 0.9)] {
+            if !m.color.contains_key(name) {
+                if let Some(value) = m.color.get(from).cloned() {
+                    m.color.insert(name.to_string(), with_alpha(&value, factor));
+                }
+            }
+        }
         // #EXP-1760: `shadow.popoverRing` = `popover` when the chain sets none.
         if !m.shadow.contains_key("popoverRing") {
             if let Some(value) = m.shadow.get("popover").cloned() {
@@ -1585,7 +1594,9 @@ mod tests {
         has(&r(json!({"variant": "ghost", "size": "icon-xs", "tone": "muted"}), &[]), json!({"color": "#737373", "backgroundColor": "#00000000"}));
         has(&r(json!({"variant": "ghost", "size": "icon-xs", "tone": "muted"}), &["hover"]), json!({"color": "#737373", "backgroundColor": "#f5f5f5"}));
         has(&r(json!({"variant": "default", "size": "default"}), &["disabled"]), json!({"opacity": 0.5}));
-        has(&r(json!({"variant": "default", "size": "default"}), &["hover"]), json!({"opacity": 0.9}));
+        // #EXP-2421: hover tints only the fill (primary at 90 %), never the label.
+        has(&r(json!({"variant": "default", "size": "default"}), &["hover"]), json!({"backgroundColor": "#171717e6", "color": "#fafafa"}));
+        assert!(r(json!({"variant": "default", "size": "default"}), &["hover"]).get("opacity").is_none());
     }
 
     #[test]

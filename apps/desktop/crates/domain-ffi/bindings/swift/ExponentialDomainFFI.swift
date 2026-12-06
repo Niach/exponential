@@ -8736,91 +8736,6 @@ public func FfiConverterTypeDcRunnerDevice_lower(_ value: DcRunnerDevice) -> Rus
 
 
 /**
- * A job with its run's number and repository (`recentJobs`).
- */
-public struct DcRunnerJob: Equatable, Hashable {
-    public var id: String
-    public var runnerDeviceId: String?
-    public var check: String
-    public var runNumber: Int64
-    public var repo: String
-    public var status: String
-    public var conclusion: String?
-    public var startedAt: String?
-    public var completedAt: String?
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(id: String, runnerDeviceId: String?, check: String, runNumber: Int64, repo: String, status: String, conclusion: String?, startedAt: String?, completedAt: String?) {
-        self.id = id
-        self.runnerDeviceId = runnerDeviceId
-        self.check = check
-        self.runNumber = runNumber
-        self.repo = repo
-        self.status = status
-        self.conclusion = conclusion
-        self.startedAt = startedAt
-        self.completedAt = completedAt
-    }
-
-    
-
-    
-}
-
-#if compiler(>=6)
-extension DcRunnerJob: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeDcRunnerJob: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcRunnerJob {
-        return
-            try DcRunnerJob(
-                id: FfiConverterString.read(from: &buf), 
-                runnerDeviceId: FfiConverterOptionString.read(from: &buf), 
-                check: FfiConverterString.read(from: &buf), 
-                runNumber: FfiConverterInt64.read(from: &buf), 
-                repo: FfiConverterString.read(from: &buf), 
-                status: FfiConverterString.read(from: &buf), 
-                conclusion: FfiConverterOptionString.read(from: &buf), 
-                startedAt: FfiConverterOptionString.read(from: &buf), 
-                completedAt: FfiConverterOptionString.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: DcRunnerJob, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.id, into: &buf)
-        FfiConverterOptionString.write(value.runnerDeviceId, into: &buf)
-        FfiConverterString.write(value.check, into: &buf)
-        FfiConverterInt64.write(value.runNumber, into: &buf)
-        FfiConverterString.write(value.repo, into: &buf)
-        FfiConverterString.write(value.status, into: &buf)
-        FfiConverterOptionString.write(value.conclusion, into: &buf)
-        FfiConverterOptionString.write(value.startedAt, into: &buf)
-        FfiConverterOptionString.write(value.completedAt, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeDcRunnerJob_lift(_ buf: RustBuffer) throws -> DcRunnerJob {
-    return try FfiConverterTypeDcRunnerJob.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeDcRunnerJob_lower(_ value: DcRunnerJob) -> RustBuffer {
-    return FfiConverterTypeDcRunnerJob.lower(value)
-}
-
-
-/**
  * runner-settings.json `limits`.
  */
 public struct DcRunnerLimits: Equatable, Hashable {
@@ -14127,31 +14042,6 @@ fileprivate struct FfiConverterSequenceTypeDcRunnerDevice: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterSequenceTypeDcRunnerJob: FfiConverterRustBuffer {
-    typealias SwiftType = [DcRunnerJob]
-
-    public static func write(_ value: [DcRunnerJob], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeDcRunnerJob.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcRunnerJob] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [DcRunnerJob]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeDcRunnerJob.read(from: &buf))
-        }
-        return seq
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterSequenceTypeDcRunnerOnboardingRow: FfiConverterRustBuffer {
     typealias SwiftType = [DcRunnerOnboardingRow]
 
@@ -15311,19 +15201,6 @@ public func runnerOsLabel(platform: String?)throws  -> String?  {
 })
 }
 /**
- * `recentJobs`: this runner's jobs, newest start first.
- */
-public func runnerRecentJobs(deviceId: String, jobs: [DcRunnerJob], nowMs: Int64)throws  -> [DcCiJobListRow]  {
-    return try  FfiConverterSequenceTypeDcCiJobListRow.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
-        uniffiCallStatus in
-    uniffi_domain_ffi_fn_func_runner_recent_jobs(
-        FfiConverterString.lower(deviceId),
-        FfiConverterSequenceTypeDcRunnerJob.lower(jobs),
-        FfiConverterInt64.lower(nowMs),uniffiCallStatus
-    )
-})
-}
-/**
  * A device's `runner` jsonb (JSON text; None = NULL) with the defaults.
  */
 public func runnerSettings(runnerJson: String?)throws  -> DcRunnerSettings  {
@@ -16218,9 +16095,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_runner_os_label() != 37418) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_domain_ffi_checksum_func_runner_recent_jobs() != 36839) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_runner_settings() != 63553) {

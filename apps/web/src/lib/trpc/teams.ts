@@ -11,7 +11,7 @@ import {
   generateTxId,
 } from "@/lib/trpc"
 import { agents, repositories, teamInvites, teams, teamMembers, users } from "@/db/schema"
-import { and, asc, eq, gt, inArray, isNull, ne } from "drizzle-orm"
+import { and, arrayContains, asc, eq, gt, inArray, isNull, ne, or } from "drizzle-orm"
 import { rankSetupPeople, type SetupPerson } from "@/lib/team-setup-people"
 import { connectRepositoryInTx } from "@/lib/trpc/repositories"
 import { teamColumns } from "@/lib/team-columns"
@@ -71,6 +71,12 @@ async function findOldestMembership(db: DbOrTx, userId: string) {
   return membership
 }
 
+// #EXP-2516: a slug is taken while a team holds it, now or as a previous
+// slug that still redirects there.
+function slugTaken(slug: string) {
+  return or(eq(teams.slug, slug), arrayContains(teams.previousSlugs, [slug]))
+}
+
 // #EXP-1713: `imports.create` reserves a slug the same way.
 export async function uniqueSlug(tx: DbOrTx, base: string): Promise<string> {
   const root = slugify(base) || `team`
@@ -80,7 +86,7 @@ export async function uniqueSlug(tx: DbOrTx, base: string): Promise<string> {
     const [existing] = await tx
       .select({ id: teams.id })
       .from(teams)
-      .where(eq(teams.slug, candidate))
+      .where(slugTaken(candidate))
       .limit(1)
     if (!existing) return candidate
     suffix += 1

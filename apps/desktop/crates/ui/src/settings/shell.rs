@@ -30,7 +30,9 @@ use eui_gpui::host::HostPlugin;
 use eui_gpui::view::SurfaceView;
 
 use super::doc::{eq, hex, not, path, LINE, SM, XS};
-use super::{nav_lit, section_visible, NavInputs, NavItem, NavTeam, SettingsSection, PERSONAL_NAV, TEAM_NAV};
+use super::{
+    nav_lit, section_visible, NavInputs, NavItem, NavTeam, SettingsSection, PERSONAL_NAV, TEAM_NAV, THIS_DEVICE_BEFORE, THIS_DEVICE_ICON, THIS_DEVICE_ROW,
+};
 
 /// The selected pane, built for the frame that draws it.
 pub(crate) type PaneBuild = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
@@ -196,6 +198,8 @@ pub(crate) enum NavAction {
     Section(SettingsSection),
     /// EXP-630: fold `label`'s sub-pages (`true`) or unfold them.
     Fold(&'static str, bool),
+    /// #EXP-2519: open THIS device's settings page.
+    ThisDevice,
 }
 
 /// The inks the nav writes in.
@@ -318,6 +322,10 @@ pub(crate) fn nav_entries(inputs: &NavInputs, folded: &HashMap<&'static str, boo
     let group = if team.is_some() { &TEAM_NAV } else { &PERSONAL_NAV };
     out.label(group.id, group.label);
     for item in group.items.iter().filter(|item| section_visible(&item.section, owner)) {
+        if team.is_none() && item.id == THIS_DEVICE_BEFORE {
+            let (id, label) = THIS_DEVICE_ROW;
+            out.row(id.to_string(), label, THIS_DEVICE_ICON, None, false, false, NavAction::ThisDevice);
+        }
         let lit = nav_lit(&item.section, effective);
         let children: Vec<&NavItem> = item.children.iter().filter(|child| section_visible(&child.section, owner)).collect();
         // EXP-630: a nested entry starts unfolded while it or one of its

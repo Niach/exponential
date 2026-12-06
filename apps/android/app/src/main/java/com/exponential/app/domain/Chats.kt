@@ -359,6 +359,8 @@ object Chats {
         const val WINDOW = 100
         const val WINDOW_STEP = 100
         const val FOLLOW_SLACK = 32
+        /** #EXP-2520: the new-messages hint's cap (`transcript.hintMax`). */
+        const val HINT_MAX = 99
     }
 
     /** chats.json WINDOW (`windowCases`, review of #1218; TS

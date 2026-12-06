@@ -12,6 +12,8 @@ import com.exponential.app.domain.SessionTree
 import com.exponential.app.domain.SettingsNav
 import com.exponential.app.domain.WireTimestamps
 import com.exponential.app.domain.appLinkTeam
+import com.exponential.app.domain.LinkTeam
+import com.exponential.app.domain.linkTeamId
 import com.exponential.app.domain.isAppsListPath
 import java.net.URI
 import javax.inject.Inject
@@ -99,7 +101,9 @@ class WebLinkResolver @Inject constructor(
                 val db = runCatching { dbHolder.database(account.id) }.getOrNull() ?: continue
                 val teams = runCatching { db.teamDao().observeAll().first() }.getOrNull().orEmpty()
                 if (teams.isNotEmpty()) teamsSynced = true
-                val team = teams.firstOrNull { it.slug == slug }
+                // #EXP-2516: a renamed team's old slug still names it.
+                val team = linkTeamId(slug, teams.map { LinkTeam(it.id, it.slug, it.previousSlugs) })
+                    ?.let { id -> teams.first { it.id == id } }
                 if (team == null) {
                     movedIssue(db, link, null)?.let { (issueId, teamId) ->
                         return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = teamId, destination = LinkDestination.Issue(issueId))
@@ -175,12 +179,12 @@ class WebLinkResolver @Inject constructor(
         link: AppLink,
         userId: String?,
     ): LinkDestination? = when (link) {
-        is AppLink.Issue -> db.issueDao().findIdByTeamRef(link.teamSlug, link.identifier)?.let { LinkDestination.Issue(it) }
-        is AppLink.IssueRef -> db.issueDao().findIdByTeamRef(link.teamSlug, link.identifier)?.let { LinkDestination.Issue(it) }
+        is AppLink.Issue -> db.issueDao().findIdByTeamRef(teamId, link.identifier)?.let { LinkDestination.Issue(it) }
+        is AppLink.IssueRef -> db.issueDao().findIdByTeamRef(teamId, link.identifier)?.let { LinkDestination.Issue(it) }
         is AppLink.Board -> db.boardDao().observeBySlug(teamId, link.boardSlug).first()?.let { LinkDestination.Board(it.id) }
-        is AppLink.Session -> conversation(db, link.teamSlug, link.sessionId, sessionPath = true)
+        is AppLink.Session -> conversation(db, teamId, link.sessionId, sessionPath = true)
         // #EXP-1662: a plan is a tab of its session's root.
-        is AppLink.Plan -> (db.sessionDao().findIdByTeamRef(link.teamSlug, link.sessionId) ?: unsyncedTeamSession(db, link.sessionId))?.let { id ->
+        is AppLink.Plan -> (db.sessionDao().findIdByTeamRef(teamId, link.sessionId) ?: unsyncedTeamSession(db, link.sessionId))?.let { id ->
             val root = db.sessionDao().getById(id)?.rootId?.takeIf { it.isNotEmpty() } ?: id
             LinkDestination.Plan(root, link.messageId)
         }
@@ -239,11 +243,11 @@ class WebLinkResolver @Inject constructor(
 
     private suspend fun conversation(
         db: com.exponential.app.data.db.ExponentialDatabase,
-        teamSlug: String,
+        teamId: String,
         sessionId: String,
         sessionPath: Boolean,
     ): LinkDestination? {
-        val id = db.sessionDao().findIdByTeamRef(teamSlug, sessionId) ?: unsyncedTeamSession(db, sessionId) ?: return null
+        val id = db.sessionDao().findIdByTeamRef(teamId, sessionId) ?: unsyncedTeamSession(db, sessionId) ?: return null
         return LinkDestination.Conversation(id, db.sessionDao().getById(id)?.isRoot ?: true, sessionPath)
     }
 
