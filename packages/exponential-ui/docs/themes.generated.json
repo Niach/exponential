@@ -1233,6 +1233,72 @@
             "dark": "#ff64671a"
           }
         }
+      },
+      {
+        "name": "primaryHover",
+        "ref": "$color.primaryHover",
+        "values": {
+          "neutral": {
+            "light": "#171717e6",
+            "dark": "#e5e5e5e6"
+          },
+          "exponential": {
+            "light": "#171717e6",
+            "dark": "#e5e5e5e6"
+          },
+          "playful": {
+            "light": "#7c3aede6",
+            "dark": "#c4b5fde6"
+          },
+          "orange": {
+            "light": "#c2410ce6",
+            "dark": "#fb923ce6"
+          }
+        }
+      },
+      {
+        "name": "secondaryFillHover",
+        "ref": "$color.secondaryFillHover",
+        "values": {
+          "neutral": {
+            "light": "#f5f5f5cc",
+            "dark": "#262626cc"
+          },
+          "exponential": {
+            "light": "#f5f5f5cc",
+            "dark": "#262626cc"
+          },
+          "playful": {
+            "light": "#ccfbf1cc",
+            "dark": "#134e4acc"
+          },
+          "orange": {
+            "light": "#f5f5f5cc",
+            "dark": "#262626cc"
+          }
+        }
+      },
+      {
+        "name": "destructiveFillHover",
+        "ref": "$color.destructiveFillHover",
+        "values": {
+          "neutral": {
+            "light": "#e7000be6",
+            "dark": "#ff6467e6"
+          },
+          "exponential": {
+            "light": "#e7000be6",
+            "dark": "#ff64678a"
+          },
+          "playful": {
+            "light": "#e11d48e6",
+            "dark": "#fb7185e6"
+          },
+          "orange": {
+            "light": "#e7000be6",
+            "dark": "#ff64678a"
+          }
+        }
       }
     ],
     "spacing": [
@@ -4078,7 +4144,8 @@
         "size",
         "disabled",
         "loading",
-        "tone"
+        "tone",
+        "hasIcon"
       ]
     },
     {

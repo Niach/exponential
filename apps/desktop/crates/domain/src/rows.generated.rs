@@ -11,6 +11,8 @@ pub struct Team {
     pub name: String,
     #[serde(default)]
     pub slug: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_id_list")]
+    pub previous_slugs: Vec<String>,
     #[serde(default)]
     pub icon_url: Option<String>,
     #[serde(default)]
@@ -1209,6 +1211,10 @@ pub struct CiJobRow {
     pub external_id: Option<String>,
     #[serde(default)]
     pub external_url: Option<String>,
+    #[serde(default)]
+    pub held_by: Option<String>,
+    #[serde(default)]
+    pub held_reason: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]

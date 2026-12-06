@@ -176,6 +176,9 @@ public final class SurfaceModel {
     @ObservationIgnored var selectCursorless: Set<String> = []
     @ObservationIgnored var openLayerKeys: [String] = []
     @ObservationIgnored var justDismissed: String?
+    /// #EXP-2460: the Row a long press held, and the trailing Menu it opened
+    /// (nil = none): the Button release ending the long press is no press.
+    @ObservationIgnored var rowLongPressed: (row: String, menu: String?)?
     /// EXP-1832: what the live reorderable List drag paints
     /// (`list_drag_paint`, refreshed after every `listDrag`).
     public internal(set) var listDragPaints: [FfiListDragPaint] = []

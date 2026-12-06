@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test"
 import { CORE_CATALOG_ID } from "./catalog"
 import { reduceNested } from "./reducer"
-import { RECIPE_KEYS, RECIPE_STATES, recipeParts } from "./recipes"
+import { RECIPE_KEYS, RECIPE_STATES, nativeRecipeProps, recipeParts } from "./recipes"
 import { THEME_SCHEMA_ID, ThemeError, glyphGradient, isFontText, loadTheme, nodeRecipeQuery, resolveNodeStyle, resolveRecipe, resolveToken, tryLoadTheme, validateTheme } from "./theme"
 import { BUILTIN_THEMES, BUILTIN_THEME_IDS, builtinTheme, builtinThemes } from "./themes"
 import { STYLE_VISUAL_KEYS } from "./style"
@@ -60,6 +60,19 @@ describe(`recipe contract`, () => {
     expect(RECIPE_STATES).toContain(`hover`)
   })
 
+  test(`#EXP-2421: Button hasIcon is derived from its icon; an icon + label Button pads 12 / 10 / 16`, () => {
+    expect(nativeRecipeProps(`Button`, { label: `Save`, icon: `ui-plus` }).hasIcon).toBe(true)
+    expect(nativeRecipeProps(`Button`, { label: `Save` }).hasIcon).toBe(false)
+    expect(nativeRecipeProps(`Button`, { label: `Save`, icon: `` }).hasIcon).toBe(false)
+    const theme = builtinTheme(`exponential`)
+    const pad = (props: Record<string, unknown>) => resolveRecipe(theme, { component: `Button`, part: `root`, props: nativeRecipeProps(`Button`, props) }, `dark`).paddingHorizontal
+    expect(pad({ label: `Save` })).toBe(16)
+    expect(pad({ label: `Save`, icon: `ui-plus` })).toBe(12)
+    expect(pad({ label: `Save`, icon: `ui-plus`, size: `sm` })).toBe(10)
+    expect(pad({ label: `Save`, icon: `ui-plus`, size: `lg` })).toBe(16)
+    expect(pad({ label: `Add`, icon: `ui-plus`, size: `icon` })).toBe(0)
+  })
+
   test(`every component has parts; macro parts come from the templates`, () => {
     const parts = recipeParts()
     expect(parts.Badge.parts).toEqual([`root`, `icon`, `label`])
@@ -68,7 +81,7 @@ describe(`recipe contract`, () => {
     expect(parts.Row.props).toEqual([`selected`, `density`, `surface`, `depth`, `open`]) // #VAPP-284: the foldIcon's `open`
     expect(parts.Section.props).toEqual([`tint`, `tree`, `open`, `collapsible`])
     expect(parts.Switch.parts).toContain(`track`)
-    expect(parts.Button.props).toEqual([`variant`, `size`, `disabled`, `loading`, `tone`]) // #EXP-1629: + tone
+    expect(parts.Button.props).toEqual([`variant`, `size`, `disabled`, `loading`, `tone`, `hasIcon`]) // #EXP-1629: + tone; #EXP-2421: + the derived hasIcon
     expect(Object.keys(parts).length).toBe(120) // #EXP-2204: + LogView, LogLines, JobGraph; round 4 (34282bdc): + NavBar, Footer, Hero, MediaCard, DayStrip, AvatarGroup, Board, MapPlaceholder; + AvatarBadge; #FEED-237: + MessageStatus; #FEED-232: + CountBadge; #EXP-1760: + IconPicker, ColorPicker; #EDE-65: + Embed; #EXP-1629: + KeyRecorder, KbdGroup; + Window; round 8: + Canvas; #VAPP-285: + Tree; VAPP-280: + SettingsRow; VAPP-217: + RecordForm, RecordTable; VAPP-232: + Calendar, Timeline; VAPP-162: + MessageBubble, CallSurface, Plan, QrCode, QrScanner; EXP-1495: + Outline, Mosaic; EXP-1586: + ZoomableImage; EXP-1604: + Motion
     // Round 1: a template-built slot part (AlertDialog's footer) and painter-supplied discriminators.
     expect(parts.AlertDialog.parts).toEqual([`root`, `footer`, `cancel`, `confirm`])
@@ -96,7 +109,9 @@ describe(`resolution`, () => {
     expect(q({ variant: `outline`, size: `sm` }, [`hover`])).toMatchObject({ backgroundColor: `#f5f5f5` })
     expect(q({ variant: `ghost`, size: `icon` })).toMatchObject({ width: 36, height: 36, backgroundColor: `#00000000`, boxShadow: [] })
     expect(q({ variant: `default`, size: `default` }, [`disabled`]).opacity).toBe(0.5)
-    expect(q({ variant: `default`, size: `default` }, [`hover`]).opacity).toBe(0.9)
+    // #EXP-2421: hover tints only the fill (primary at 90 %), never the label.
+    expect(q({ variant: `default`, size: `default` }, [`hover`])).toMatchObject({ backgroundColor: `#171717e6`, color: `#fafafa` })
+    expect(q({ variant: `default`, size: `default` }, [`hover`]).opacity).toBeUndefined()
   })
 
   test(`a state rule needs every listed state; a list value matches any`, () => {

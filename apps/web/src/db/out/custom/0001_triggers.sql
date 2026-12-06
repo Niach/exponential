@@ -1588,3 +1588,29 @@ BEGIN
       FOR EACH ROW EXECUTE FUNCTION design_system_versions_immutable();
   END IF;
 END $$;
+
+-- #EXP-2516: a team rename keeps the old slug in `previous_slugs` (so
+-- `/t/<old>/…` still redirects and the apps' deep links resolve it), from
+-- any writer, a hand SQL edit included. Renaming back to a previous slug
+-- drops it from the list (it is current again).
+CREATE OR REPLACE FUNCTION teams_previous_slugs() RETURNS trigger AS $$
+BEGIN
+  IF NEW.slug IS DISTINCT FROM OLD.slug THEN
+    NEW.previous_slugs := array_remove(COALESCE(NEW.previous_slugs, '{}'::text[]), NEW.slug);
+    IF NOT (OLD.slug = ANY(NEW.previous_slugs)) THEN
+      NEW.previous_slugs := array_append(NEW.previous_slugs, OLD.slug);
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'teams' AND column_name = 'previous_slugs'
+  ) THEN
+    CREATE OR REPLACE TRIGGER teams_previous_slugs BEFORE UPDATE OF slug ON teams
+      FOR EACH ROW EXECUTE FUNCTION teams_previous_slugs();
+  END IF;
+END $$;

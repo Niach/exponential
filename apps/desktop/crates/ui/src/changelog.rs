@@ -50,15 +50,16 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-05-faster-desktop",
-    date: "2026-12-05",
-    title: "A faster, lighter desktop, a calmer CI page, and Waiting on",
-    summary: "Desktop and CLI 0.14.196, Android 0.14.168 and iOS 0.14.152 (after App Store review): the desktop scrolls and updates without lag and uses less memory, the CI run page gets a job filter, and a new Waiting on view on the web lists what needs you.",
-    body: r##"- **Faster desktop**: the sidebar scrolls smoothly, the CI page and long chat lists stay quick, and a session update redraws only what changed.
-- **Less memory**: the desktop app returns freed memory regularly and keeps CI jobs lighter.
-- **CI run page**: filter the job list, see full counts, and open the … menu on desktop; job details no longer sit in nested cards.
-- **Waiting on**: a new view on the web of the questions, plans and checks that wait for you; agents withdraw cards they no longer need.
-- **Updates**: a waiting desktop update stops CI only when the restart is actually due."##,
+    id: "2026-12-06-one-look",
+    date: "2026-12-06",
+    title: "One look on every device, action sheets on phones, and clearer CI waits",
+    summary: "Desktop and CLI 0.14.197, Android 0.14.169 and iOS 0.14.153 (after App Store review): buttons, fields, dialogs and type match on every platform, cards no longer nest inside cards, phones open menus as action sheets, and a CI job held by a paused runner says so.",
+    body: r##"- **One look everywhere**: buttons, text fields, dialogs, hairlines and type sizes match the web on desktop, iOS and Android.
+- **Flatter cards**: questions, plans, decisions, comments and onboarding no longer put a card inside a card.
+- **Phone menus**: a menu opens as a bottom action sheet, and a long press on a row opens its menu.
+- **CI**: a job waiting on a paused runner says which runner and why, and agents see the same reason.
+- **Devices**: the device page drops Recent jobs, and This device in the desktop's settings opens your device's page.
+- **Chats**: a chat follows new messages consistently on every platform."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

@@ -382,6 +382,7 @@ pub fn merge_pill(row: &PullRequestRow) -> crate::merge_train::StatusPillView {
         hold_reason: row.merge_hold.as_deref(),
         stack: false,
         checks: 0,
+        held: None,
     })
 }
 

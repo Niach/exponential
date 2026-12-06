@@ -107,6 +107,18 @@ data class DeviceLaunchDefaults(
     @SerialName("computerUseDisplayId") val computerUseDisplayId: String? = null,
     /** NEW-59: the person picked Auto: send `computerUseDisplayId: null`. Never decoded. */
     @kotlinx.serialization.Transient val clearComputerUseDisplayId: Boolean = false,
+    /**
+     * #EXP-2524 (genui-model.json): the device's genUI model, a hosted alias
+     * or `local:<id>`; null = Off (Off is never stored) and stays ABSENT on
+     * the wire, which the server stores as Off. Readers clamp it
+     * (`GenuiModel.clamp`, applied in `parseLaunchDefaults`).
+     */
+    @SerialName("genuiModel") val genuiModel: String? = null,
+    /**
+     * #EXP-2524: the fallback (`off` or a hosted alias); null = the contract
+     * default. The sheet sends it on every save, even while the model is Off.
+     */
+    @SerialName("genuiFallback") val genuiFallback: String? = null,
 )
 
 /**

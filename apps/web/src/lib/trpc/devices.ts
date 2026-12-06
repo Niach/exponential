@@ -14,6 +14,7 @@
 // with teams (`shared_team_ids`, owner-toggled via `setShared`; FEED-33 made
 // it a set) so their members can remote-start on it.
 import { DEVICE_MODEL_COMMANDS, DEVICE_MODELS_CAP } from "@exp/domain-contract/device-models"
+import { clampGenuiSettings } from "@exp/domain-contract/genui-model"
 import {
   cleanLiveSessionIds,
   clearLiveStuckInTx,
@@ -174,6 +175,9 @@ function clampLaunchDefaults(
   if (typeof input.computerUseDisplayId === `string` && input.computerUseDisplayId.length > 0) {
     out.computerUseDisplayId = input.computerUseDisplayId
   }
+  // #EXP-2524: the genUI model + fallback (genui-model.json `clampCases`):
+  // a hosted alias or `local:<id>`; anything else (and Off) is dropped.
+  Object.assign(out, clampGenuiSettings(input))
   if (input.agents) {
     const agents: Record<string, DeviceAgentLaunchDefaults> = {}
     for (const [agent, d] of Object.entries(input.agents)) {
@@ -2046,6 +2050,7 @@ export const devicesRouter = router({
         )
         .returning({
           id: deviceCommands.id,
+          deviceRowId: deviceCommands.deviceRowId,
           kind: deviceCommands.kind,
           status: deviceCommands.status,
           result: deviceCommands.result,
@@ -2059,6 +2064,16 @@ export const devicesRouter = router({
         await cloudDeviceCloned(ctx.db, input.commandId, input.ok, input.message ?? null).catch((err: unknown) =>
           console.error(`[cloud] recording the starter clone failed`, err)
         )
+      }
+      // #EXP-2512: a runner that declined its job says why the job waits.
+      if (done?.kind === `ci_job`) {
+        const { recordJobDecline } = await import(`@/lib/ci/runs`)
+        await recordJobDecline({
+          deviceRowId: done.deviceRowId,
+          payload: (done.payload ?? {}) as Record<string, unknown>,
+          ok: input.ok,
+          message: input.message ?? null,
+        }).catch((err: unknown) => console.error(`[ci] recording a runner's decline failed`, err))
       }
       if (done?.kind === `ecode_job`) {
         const { recordSyncOutcome } = await import(`@/lib/ecode/sync`)

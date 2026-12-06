@@ -223,6 +223,55 @@ final class MenuPreviewTests: XCTestCase {
         }
     }
 
+    /// #EXP-2460 `rowLongPress`: a long press on a Row opens the LAST press
+    /// Menu inside it (its trailing slot's) through the core's `contextmenu`
+    /// on the row, fires no `press` (the Button release ending it is
+    /// swallowed while the Menu shows); a tap still presses; a row without
+    /// one opens nothing. On a phone (no hover) the Menu is the Drawer's
+    /// bottom sheet.
+    func testRowLongPressCases() throws {
+        let fx = try XCTUnwrap(Fixtures.json("interactions-round1.json")["rowLongPress"])
+        let cases = try XCTUnwrap(fx["cases"]?.array)
+        XCTAssertGreaterThanOrEqual(cases.count, 5)
+        for c in cases {
+            let name = c["name"]?.string ?? "?"
+            let host = Round1Host()
+            // A touch phone (no hover pointer): the Menu is the bottom sheet.
+            var options = SurfaceOptions()
+            options.theme = ThemeHandle.builtin("neutral")
+            options.mode = .light
+            options.settings = SurfaceSettings(hover: false)
+            let m = try SurfaceModel(id: "row", options: options, host: host)
+            m.setViewport(width: 390, height: 800)
+            let surface = try XCTUnwrap(fx["surfaces"]?[c["surface"]?.string ?? ""], "\(name): surface")
+            try m.setNested(json: surface.json)
+            m.pass()
+            for (i, step) in (c["steps"]?.array ?? []).enumerated() {
+                let at = "\(name): step \(i) (\(step["do"]?.string ?? "?"))"
+                let row = try XCTUnwrap(m.index(of: "r"), at)
+                switch step["do"]?.string {
+                case "longPress":
+                    m.rowLongPress(row)
+                    m.pass()
+                    // The finger lifts: the row's Button releases.
+                    if m.node(row)?.pressable == true { m.press(row) }
+                case "tap": m.press(row)
+                case "pick": m.press(id: "m.item.0")
+                default: break
+                }
+                m.pass()
+                XCTAssertEqual(m.layers.contains { $0.owner == "m" }, step["shown"]?.bool, "\(at): shown")
+                XCTAssertEqual(host.actions.filter { $0.name == "press" }.count, step["presses"]?.number.map(Int.init), "\(at): presses")
+                XCTAssertEqual(host.actions.filter { $0.name == "select" }.map { $0.context["value"]?.string }, (step["selects"]?.array ?? []).map(\.string), "\(at): selects")
+                if let l = m.layers.first(where: { $0.owner == "m" }) {
+                    XCTAssertEqual(l.kind, "Drawer", "\(at): the Drawer's bottom sheet")
+                    XCTAssertTrue(l.modal, at)
+                    XCTAssertEqual(l.position, "bottom", at)
+                }
+            }
+        }
+    }
+
     /// #EDE-264 / #EDE-270 `eventArgs` through the core: an action's
     /// relative paths read the event's payload first (a Menu `select`'s
     /// {value} in a host function's args, a `set`'s value, the event's

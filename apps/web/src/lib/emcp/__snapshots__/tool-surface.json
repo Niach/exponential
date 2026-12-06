@@ -3274,6 +3274,40 @@
       }
     },
     {
+      "name": "exponential_repositories_sync",
+      "title": null,
+      "description": "Set a hosted (Exponential) repository's sync: mode \"mirror\" (push every branch and tag to url, prune), \"import\" (copy url once, empty repo only) or \"none\"; url = https git URL (omitted = keep). Owners.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "repositoryId": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "mirror",
+              "import"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "repositoryId",
+          "mode"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "exponential_repositories_restore",
       "title": null,
       "description": "Restore a hosted (Exponential) repository from a bundle backup: every pack and ref is replaced by the backup's, on a team runner, after a fresh backup of the current state. backupId omitted = the newest. Refused when it would change refs (named) unless force. Owners. → {commandId, backup, backups, changes}.",
@@ -6197,6 +6231,7 @@
         "exponential_repositories_runs",
         "exponential_repositories_run_log",
         "exponential_repositories_rerun",
+        "exponential_repositories_sync",
         "exponential_repositories_restore",
         "exponential_repositories_configure_ci",
         "exponential_prompts_list",
@@ -6538,6 +6573,7 @@
         "exponential_repositories_runs",
         "exponential_repositories_run_log",
         "exponential_repositories_rerun",
+        "exponential_repositories_sync",
         "exponential_repositories_restore",
         "exponential_repositories_configure_ci",
         "exponential_prompts_list",
@@ -6887,7 +6923,8 @@
         "runs": "repositories_runs",
         "run_log": "repositories_run_log",
         "rerun": "repositories_rerun",
-        "restore": "repositories_restore"
+        "restore": "repositories_restore",
+        "sync": "repositories_sync"
       }
     },
     {
@@ -7970,7 +8007,8 @@
               "runs",
               "run_log",
               "rerun",
-              "restore"
+              "restore",
+              "sync"
             ]
           }
         },
@@ -7983,7 +8021,7 @@
     {
       "name": "exponential_repositories_write",
       "title": "Change repositories",
-      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?}",
+      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?} | sync{repositoryId, mode, url?}",
       "annotations": {
         "title": "Change repositories",
         "readOnlyHint": false,
@@ -8001,7 +8039,8 @@
               "credentials",
               "configure_ci",
               "rerun",
-              "restore"
+              "restore",
+              "sync"
             ]
           }
         },

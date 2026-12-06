@@ -2319,8 +2319,8 @@
         "file": "shots/ede-agent-spaces/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 18692,
-        "sha256": "ae114c03344a5efe372d1c29f581a42cb24a8128810b48b7b5828426c2ceed5d"
+        "bytes": 18614,
+        "sha256": "0f3e11b1a6d9f0176b0b3151356923f8997a41c20a4a0d286c13633572f2929d"
       }
     },
     "ede-applet-battery": {
@@ -2400,8 +2400,8 @@
         "file": "shots/ede-connect/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 11910,
-        "sha256": "92e8afecebdcf26419d4ca94daffde9711c0945bebe8dcde2fc8b8d79f9f6a57"
+        "bytes": 11156,
+        "sha256": "cf677216a55fd8f8ba10d070a3491e23e4877fcffcf1dae0545a081ad9f8f158"
       }
     },
     "ede-expo": {
@@ -2418,8 +2418,8 @@
         "file": "shots/ede-history/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 13772,
-        "sha256": "dd5ae8a9d1c7dbeb81cd6978136e53185c51759085253c10f1d356d45ea9a942"
+        "bytes": 13778,
+        "sha256": "4ec8a5cf2ee5f2bd4c68d0b03a3b34c71ba15571773ad9b22d82c709e02faba0"
       }
     },
     "ede-needs-you": {
@@ -2508,8 +2508,8 @@
         "file": "shots/ede-settings-share/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 16168,
-        "sha256": "637023485e48492d9e9a1ac131895913a78ca604ee695be889ac0e8190dda249"
+        "bytes": 16146,
+        "sha256": "54eadd2d4f330ece975d11c9320231096570592e9e7c055caffb3af1b41e17c8"
       }
     },
     "ede-space-view": {
@@ -6871,36 +6871,36 @@
         "file": "shots/pr-checks/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 36198,
-        "sha256": "41f08cd2425d2e48da02c89c4ccc237ba12d314b361ccc5da0f56b0aebdf6695"
+        "bytes": 46818,
+        "sha256": "f62e0168865ec848d2c0e063846543773ce853c9419e15dfba5ded9752d920dc"
       },
       "desktop": {
         "file": "shots/pr-checks/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 48934,
-        "sha256": "bde57b3e7b4103a6f02f68dba8a75e21cbffaec69c4d5b3371f0370bc44da5b9"
+        "bytes": 54930,
+        "sha256": "f920c898070e4a420122e1f3e85a08b75c43b9b092501e6676b5f71cce0004fb"
       },
       "ios": {
         "file": "shots/pr-checks/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 35862,
-        "sha256": "5c1140539502bb8f5060665a91b37cf068985c3b51d9a34f6768f1c73381a759"
+        "bytes": 45504,
+        "sha256": "76381485b7eb58ab45fabb09989888a621b6ab5429859b834b5a9848ed073d14"
       },
       "web": {
         "file": "shots/pr-checks/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 53626,
-        "sha256": "bac66ccc715850a073d967534eeee2c6a95ffa9f1040a6ec06b12e30905301aa"
+        "bytes": 61654,
+        "sha256": "558de0970d941556f10c0fcac571659676c2106d5650c4fe1a59457b18f0dcd5"
       },
       "web-mobile": {
         "file": "shots/pr-checks/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 35344,
-        "sha256": "7e772aec5e24c23df2de09f2fcf067f14099ccbbec351ba0e2ce468c31494228"
+        "bytes": 44418,
+        "sha256": "854fb0814a75d057fda98adac004da81be7f9ec2939e31e645dde30f642e6437"
       }
     },
     "pr-row": {

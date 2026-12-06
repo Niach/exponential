@@ -15,6 +15,7 @@ public struct TeamEntity: Codable, FetchableRecord, PersistableRecord, Identifia
     public let id: String
     public let name: String
     public let slug: String
+    public let previousSlugs: [String]
     public let iconUrl: String?
     public let yoloMode: Bool
     public let mergeMode: String
@@ -27,6 +28,7 @@ public struct TeamEntity: Codable, FetchableRecord, PersistableRecord, Identifia
         id: String,
         name: String,
         slug: String,
+        previousSlugs: [String] = [],
         iconUrl: String?,
         yoloMode: Bool = false,
         mergeMode: String = DomainContract.teamMergeModeAuto,
@@ -38,6 +40,7 @@ public struct TeamEntity: Codable, FetchableRecord, PersistableRecord, Identifia
         self.id = id
         self.name = name
         self.slug = slug
+        self.previousSlugs = previousSlugs
         self.iconUrl = iconUrl
         self.yoloMode = yoloMode
         self.mergeMode = mergeMode
@@ -51,6 +54,7 @@ public struct TeamEntity: Codable, FetchableRecord, PersistableRecord, Identifia
         case id
         case name
         case slug
+        case previousSlugs = "previous_slugs"
         case iconUrl = "icon_url"
         case yoloMode = "yolo_mode"
         case mergeMode = "merge_mode"
@@ -65,6 +69,7 @@ public struct TeamEntity: Codable, FetchableRecord, PersistableRecord, Identifia
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         slug = try c.decode(String.self, forKey: .slug)
+        previousSlugs = c.decodeWireStringList(forKey: .previousSlugs)
         iconUrl = try c.decodeIfPresent(String.self, forKey: .iconUrl)
         yoloMode = c.decodeWireBool(forKey: .yoloMode, default: false)
         mergeMode = try c.decodeIfPresent(String.self, forKey: .mergeMode) ?? DomainContract.teamMergeModeAuto
@@ -3008,6 +3013,8 @@ public struct CiJobEntity: Codable, FetchableRecord, PersistableRecord, Identifi
     public let provider: String
     public let externalId: String?
     public let externalUrl: String?
+    public let heldBy: String?
+    public let heldReason: String?
 
     public init(
         id: String,
@@ -3034,7 +3041,9 @@ public struct CiJobEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         updatedAt: String,
         provider: String = "exponential",
         externalId: String? = nil,
-        externalUrl: String? = nil
+        externalUrl: String? = nil,
+        heldBy: String? = nil,
+        heldReason: String? = nil
     ) {
         self.id = id
         self.teamId = teamId
@@ -3061,6 +3070,8 @@ public struct CiJobEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         self.provider = provider
         self.externalId = externalId
         self.externalUrl = externalUrl
+        self.heldBy = heldBy
+        self.heldReason = heldReason
     }
 
     enum CodingKeys: String, CodingKey {
@@ -3089,6 +3100,8 @@ public struct CiJobEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         case provider
         case externalId = "external_id"
         case externalUrl = "external_url"
+        case heldBy = "held_by"
+        case heldReason = "held_reason"
     }
 
     public init(from decoder: Decoder) throws {
@@ -3118,6 +3131,8 @@ public struct CiJobEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? "exponential"
         externalId = try c.decodeIfPresent(String.self, forKey: .externalId)
         externalUrl = try c.decodeIfPresent(String.self, forKey: .externalUrl)
+        heldBy = try c.decodeIfPresent(String.self, forKey: .heldBy)
+        heldReason = try c.decodeIfPresent(String.self, forKey: .heldReason)
     }
 }
 
@@ -3725,6 +3740,7 @@ public enum SyncedSchema {
             Column("id", "TEXT", notNull: true, default: nil),
             Column("name", "TEXT", notNull: true, default: nil),
             Column("slug", "TEXT", notNull: true, default: nil),
+            Column("previous_slugs", "TEXT", notNull: false, default: nil),
             Column("icon_url", "TEXT", notNull: false, default: nil),
             Column("yolo_mode", "BOOLEAN", notNull: true, default: "0"),
             Column("merge_mode", "TEXT", notNull: true, default: "'auto'"),
@@ -4281,6 +4297,8 @@ public enum SyncedSchema {
             Column("provider", "TEXT", notNull: true, default: "'exponential'"),
             Column("external_id", "TEXT", notNull: false, default: nil),
             Column("external_url", "TEXT", notNull: false, default: nil),
+            Column("held_by", "TEXT", notNull: false, default: nil),
+            Column("held_reason", "TEXT", notNull: false, default: nil),
             Column("created_at", "TEXT", notNull: true, default: nil),
             Column("updated_at", "TEXT", notNull: true, default: nil),
         ]),

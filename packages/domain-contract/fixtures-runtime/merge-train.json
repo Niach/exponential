@@ -5005,6 +5005,75 @@
         "primary": false,
         "tap": "checks"
       }
+    },
+    {
+      "name": "checks held by a paused runner (#EXP-2512)",
+      "input": {
+        "state": "checks",
+        "wait": "checks",
+        "position": null,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 10,
+        "held": {
+          "runner": "mint",
+          "reason": "game"
+        }
+      },
+      "expected": {
+        "label": "Waiting for mint's runner (paused: game)",
+        "glyph": "ci-queued",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "the train's test held by a paused runner (#EXP-2512)",
+      "input": {
+        "state": "testing",
+        "wait": null,
+        "position": null,
+        "batchSize": 3,
+        "holdReason": null,
+        "stack": false,
+        "checks": 10,
+        "held": {
+          "runner": "mint",
+          "reason": "fullscreen"
+        }
+      },
+      "expected": {
+        "label": "Waiting for mint's runner (paused: full screen)",
+        "glyph": "ci-queued",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "the opener's subtree still works wins over a held check (#EXP-2512)",
+      "input": {
+        "state": "checks",
+        "wait": "session",
+        "position": null,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 10,
+        "held": {
+          "runner": "mint",
+          "reason": "game"
+        }
+      },
+      "expected": {
+        "label": "Session working",
+        "glyph": "spinner",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
     }
   ],
   "menu": [

@@ -462,6 +462,7 @@ const CASES: Record<string, Case> = {
   [`repositories.rerun`]: wr(`repositories.rerun`, (w) => ({ op: `rerun`, runId: w.b.ciRunId })),
   [`repositories.configure_ci`]: wr(`repositories.configure_ci`, (w) => ({ op: `configure_ci`, repositoryId: w.b.repositoryId, enabled: true })),
   [`repositories.restore`]: wr(`repositories.restore`, (w) => ({ op: `restore`, repositoryId: w.b.repositoryId })),
+  [`repositories.sync`]: wr(`repositories.sync`, (w) => ({ op: `sync`, repositoryId: w.b.repositoryId, mode: `none` })),
   // apps
   [`apps.list teamId`]: r(`apps.list`, (w) => ({ op: `list`, teamId: w.b.teamId })),
   [`apps.list unfiltered`]: r(`apps.list`, () => ({ op: `list` })),

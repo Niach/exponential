@@ -119,6 +119,44 @@ class DeviceEntityDecodeTest {
         assertNull(bareDefaults?.computerUseDisplayId)
     }
 
+    /**
+     * #EXP-2524: the genUI keys (`genuiModel` / `genuiFallback`) survive the
+     * jsonb-as-text column beside `computerUseModel`; the reader clamps them
+     * (unknown aliases dropped) and absent stays null.
+     */
+    @Test
+    fun `launch_defaults keeps the genUI model and fallback, clamped`() {
+        val row = """
+            {
+              "id": "row-1",
+              "user_id": "user-1",
+              "device_id": "dev-1",
+              "launch_defaults": {"computerUseModel": "fable", "genuiModel": "local:ui.2b", "genuiFallback": "off", "agents": {}}
+            }
+        """.trimIndent()
+        val entity = json.decodeFromString(DeviceEntity.serializer(), row)
+        val defaults = com.exponential.app.domain.parseLaunchDefaults(entity.launchDefaults)
+        assertEquals("fable", defaults?.computerUseModel)
+        assertEquals("local:ui.2b", defaults?.genuiModel)
+        assertEquals("off", defaults?.genuiFallback)
+
+        val unknown = json.decodeFromString(
+            DeviceEntity.serializer(),
+            """{"id":"row-2","user_id":"user-1","device_id":"dev-2","launch_defaults":{"genuiModel":"opus","genuiFallback":"local:ui.2b"}}""",
+        )
+        val unknownDefaults = com.exponential.app.domain.parseLaunchDefaults(unknown.launchDefaults)
+        assertNull(unknownDefaults?.genuiModel)
+        assertNull(unknownDefaults?.genuiFallback)
+
+        val bare = json.decodeFromString(
+            DeviceEntity.serializer(),
+            """{"id":"row-3","user_id":"user-1","device_id":"dev-3","launch_defaults":{"computerUse":false}}""",
+        )
+        val bareDefaults = com.exponential.app.domain.parseLaunchDefaults(bare.launchDefaults)
+        assertNull(bareDefaults?.genuiModel)
+        assertNull(bareDefaults?.genuiFallback)
+    }
+
     /** EXP-1734: a stored row still carrying the retired per-agent
      *  `threadModel` / `subagentModel` keys decodes; the keys are dropped. */
     @Test

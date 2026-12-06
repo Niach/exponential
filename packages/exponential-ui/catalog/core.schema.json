@@ -6888,7 +6888,7 @@
     },
     "Menu": {
       "type": "object",
-      "description": "Actions, checkboxes, groups, submenus; opens from its child.",
+      "description": "Actions, checkboxes, groups, submenus; opens from its child; phones: a bottom action sheet.",
       "properties": {
         "component": {
           "const": "Menu"
@@ -15749,7 +15749,7 @@
     },
     "Row": {
       "type": "object",
-      "description": "THE list row: lead, title, subtitle, trailing meta/value/slot; nests, folds.",
+      "description": "THE list row: lead, title, subtitle, trailing meta/value/slot; nests, folds; a long-press opens its trailing Menu.",
       "properties": {
         "component": {
           "const": "Row"
@@ -25419,7 +25419,10 @@
               "destructiveFill",
               "strokeSection",
               "destructiveBorder",
-              "destructiveSubtle"
+              "destructiveSubtle",
+              "primaryHover",
+              "secondaryFillHover",
+              "destructiveFillHover"
             ]
           }
         },

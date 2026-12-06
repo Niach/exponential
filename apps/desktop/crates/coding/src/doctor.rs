@@ -97,10 +97,13 @@ pub(crate) use eagent::detect::{
 /// - `models` (#EXP-2248) — this build reports `devices.models` and runs the
 ///   `model_*` commands (device-models.json `cap`); clients offer the Models
 ///   actions only with it.
+/// - `genui-model` (#EXP-2524) — this build reads `launch_defaults.genuiModel`
+///   and serves `generate_ui` (genui-model.json `cap`); clients edit the genUI
+///   model only with it.
 ///
 /// Ceiling check: `devices.register`'s caps input accepts 24 caps
-/// (`apps/web/src/lib/trpc/devices.ts`); this is 8 + 3 = 11.
-pub const DEVICE_CAPS: [&str; 8] = [
+/// (`apps/web/src/lib/trpc/devices.ts`); this is 9 + 3 = 12.
+pub const DEVICE_CAPS: [&str; 9] = [
     "agent-login",
     "acp",
     ACCOUNT_SWITCH_CAP,
@@ -109,7 +112,11 @@ pub const DEVICE_CAPS: [&str; 8] = [
     "agent-usage-refresh",
     "update-now",
     etalk::device_models::CAP,
+    GENUI_MODEL_CAP,
 ];
+
+/// #EXP-2524's cap, by name: genui-model.json `cap`.
+pub const GENUI_MODEL_CAP: &str = "genui-model";
 
 /// EXP-849's account-switch cap, by name: the ONE place the literal lives, so
 /// a client deciding whether a machine can move a live run (or its default
@@ -1462,6 +1469,9 @@ mod tests {
         assert!(DEVICE_CAPS.contains(&"agent-usage-refresh"));
         // #EXP-2248: device-models.json `cap`.
         assert!(DEVICE_CAPS.contains(&"models"));
+        // #EXP-2524: genui-model.json `cap`.
+        assert!(DEVICE_CAPS.contains(&GENUI_MODEL_CAP));
+        assert_eq!(GENUI_MODEL_CAP, domain::genui_model::cap());
         // FEED-36: the web's "Update now" shows only for a build that runs it.
         assert!(DEVICE_CAPS.contains(&"update-now"));
         assert!(!RUN_CAPS.contains(&"update-now"));

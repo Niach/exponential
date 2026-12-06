@@ -1,0 +1,91 @@
+{
+  "cap": "genui-model",
+  "icon": "sparkles",
+  "off": "off",
+  "localPrefix": "local:",
+  "localIdPattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+  "fallbackDefault": "haiku",
+  "hosted": [
+    {
+      "value": "haiku",
+      "label": "Claude Haiku"
+    },
+    {
+      "value": "sonnet",
+      "label": "Claude Sonnet"
+    }
+  ],
+  "tool": {
+    "server": "genui",
+    "name": "generate_ui",
+    "retries": 2,
+    "timeoutSeconds": 120,
+    "description": "Writes an <a2ui> Express block with this device's genUI model and checks it with the compiler. request = what the view shows and does; data = the JSON it shows (optional); current = the block to change (optional). Returns the checked block: put it in your reply as it is.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "string",
+          "description": "What the view shows and does."
+        },
+        "data": {
+          "description": "The data the view shows (any JSON)."
+        },
+        "current": {
+          "type": "string",
+          "description": "An <a2ui> block to change instead of writing a new one."
+        }
+      },
+      "required": [
+        "request"
+      ]
+    },
+    "promptLine": "For cards and views in your replies, call generate_ui with what to show and put the <a2ui> block it returns in your reply as it is."
+  },
+  "copy": {
+    "title": "genUI",
+    "model": "genUI model",
+    "off": "Off",
+    "local": "{name} · on this device",
+    "fallback": "If it's unavailable",
+    "fallbackSubtitle": "Model busy, not loaded, or a screen fails the checks twice",
+    "reasons": {
+      "noLogin": "Sign in to Claude on {device}",
+      "notDownloaded": "Download in Models"
+    },
+    "notices": {
+      "readOnly": {
+        "type": "info",
+        "title": "Only the owner of {device} changes this",
+        "message": "This is what it uses now."
+      },
+      "update": {
+        "type": "warning",
+        "title": "Update {device}",
+        "message": "Its app is too old for a genUI model."
+      },
+      "offline": {
+        "type": "info",
+        "title": "{device} is offline",
+        "message": "Changes apply when it comes online."
+      }
+    },
+    "errors": {
+      "unavailable": "genUI model unavailable: {reasons}",
+      "none": "no model is set",
+      "reasons": {
+        "noLogin": "no signed-in Claude login on this device",
+        "notDownloaded": "not downloaded",
+        "noRuntime": "this build runs no local models yet",
+        "failedChecks": "failed the checks ({message})",
+        "failedCall": "the call failed ({message})"
+      }
+    }
+  },
+  "testIds": {
+    "section": "device-genui",
+    "model": "device-genui-model",
+    "fallback": "device-genui-fallback",
+    "notice": "device-genui-notice"
+  }
+}

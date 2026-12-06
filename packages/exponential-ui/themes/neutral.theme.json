@@ -1086,7 +1086,7 @@
             "state": "hover"
           },
           "style": {
-            "opacity": 0.9
+            "backgroundColor": "$color.primaryHover"
           }
         },
         {
@@ -1104,7 +1104,7 @@
             "state": "hover"
           },
           "style": {
-            "opacity": 0.8
+            "backgroundColor": "$color.secondaryFillHover"
           }
         },
         {
@@ -1163,7 +1163,7 @@
             "state": "hover"
           },
           "style": {
-            "opacity": 0.9
+            "backgroundColor": "$color.destructiveFillHover"
           }
         },
         {
@@ -1224,6 +1224,36 @@
             "width": 24,
             "paddingHorizontal": "$spacing.none",
             "borderRadius": "$radius.full"
+          }
+        },
+        {
+          "when": {
+            "hasIcon": true,
+            "size": "default",
+            "variant": ["default", "secondary", "outline", "ghost", "destructive"]
+          },
+          "style": {
+            "paddingHorizontal": "$spacing.md"
+          }
+        },
+        {
+          "when": {
+            "hasIcon": true,
+            "size": "sm",
+            "variant": ["default", "secondary", "outline", "ghost", "destructive"]
+          },
+          "style": {
+            "paddingHorizontal": 10
+          }
+        },
+        {
+          "when": {
+            "hasIcon": true,
+            "size": "lg",
+            "variant": ["default", "secondary", "outline", "ghost", "destructive"]
+          },
+          "style": {
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         {

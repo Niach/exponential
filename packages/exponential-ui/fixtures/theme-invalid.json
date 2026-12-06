@@ -257,7 +257,7 @@
       "issues": [
         {
           "path": "recipes.Button.root[0].when.side",
-          "message": "not a recipe prop of this part; known: state|variant|size|disabled|loading|tone"
+          "message": "not a recipe prop of this part; known: state|variant|size|disabled|loading|tone|hasIcon"
         }
       ]
     },
@@ -772,6 +772,26 @@
         {
           "path": "modes.dark.color.destructiveSubtle",
           "message": "missing value for $color.destructiveSubtle"
+        },
+        {
+          "path": "modes.dark.color.primaryHover",
+          "message": "missing value for $color.primaryHover"
+        },
+        {
+          "path": "modes.light.color.secondaryFillHover",
+          "message": "missing value for $color.secondaryFillHover"
+        },
+        {
+          "path": "modes.dark.color.secondaryFillHover",
+          "message": "missing value for $color.secondaryFillHover"
+        },
+        {
+          "path": "modes.light.color.destructiveFillHover",
+          "message": "missing value for $color.destructiveFillHover"
+        },
+        {
+          "path": "modes.dark.color.destructiveFillHover",
+          "message": "missing value for $color.destructiveFillHover"
         },
         {
           "path": "tokens.spacing.none",

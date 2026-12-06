@@ -40,6 +40,7 @@ import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.data.api.deviceUpdateAvailable
 import com.exponential.app.domain.DeviceReadiness
 import com.exponential.app.domain.DeviceSandbox
+import com.exponential.app.domain.GenuiModel
 import com.exponential.app.domain.MemberSpace
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.ui.components.ClaimedFailedActionToast
@@ -222,6 +223,11 @@ fun DeviceSettingsSheet(
     // the stored one; otherwise null stays absent (carried forward).
     var computerUseDisplayId by remember { mutableStateOf(device.launchDefaults?.computerUseDisplayId) }
     var clearComputerUseDisplayId by remember { mutableStateOf(false) }
+    // #EXP-2524 (genui-model.json): the genUI model (null = Off) and its
+    // fallback (always a value: the stored one, else the contract default),
+    // both clamped; every save sends both, the fallback even while Off.
+    var genuiModel by remember { mutableStateOf(seedGenuiSettings(device).genuiModel) }
+    var genuiFallback by remember { mutableStateOf(GenuiModel.fallbackValue(seedGenuiSettings(device))) }
     // "Remove device" waiting on its confirm. The sheet needs no dismiss of
     // its own afterwards: the caller re-resolves the live row, which is gone.
     var confirmRemove by remember { mutableStateOf(false) }
@@ -253,6 +259,8 @@ fun DeviceSettingsSheet(
             computerUseModel = seedComputerUseModel(device.launchDefaults?.computerUseModel)
             computerUseDisplayId = device.launchDefaults?.computerUseDisplayId
             clearComputerUseDisplayId = false
+            genuiModel = seedGenuiSettings(device).genuiModel
+            genuiFallback = GenuiModel.fallbackValue(seedGenuiSettings(device))
             if (agentTab !in editableAgents) agentTab = editableAgents.first()
         }
     }
@@ -270,6 +278,8 @@ fun DeviceSettingsSheet(
         nextComputerUseModel: String = computerUseModel,
         nextComputerUseDisplayId: String? = computerUseDisplayId,
         nextClearComputerUseDisplayId: Boolean = clearComputerUseDisplayId,
+        nextGenuiModel: String? = genuiModel,
+        nextGenuiFallback: String = genuiFallback,
     ) {
         viewModel.queueDefaults(
             device.deviceId,
@@ -280,6 +290,8 @@ fun DeviceSettingsSheet(
                 computerUseModel = nextComputerUseModel,
                 computerUseDisplayId = nextComputerUseDisplayId,
                 clearComputerUseDisplayId = nextClearComputerUseDisplayId,
+                genuiModel = nextGenuiModel,
+                genuiFallback = nextGenuiFallback,
             ),
         )
     }
@@ -617,6 +629,34 @@ fun DeviceSettingsSheet(
                         }
                     }
                 }
+                // ── genUI (#EXP-2524, genui-model.json) ──────────────────
+                // Directly after Computer use. A phone is never the device
+                // (local = false); offline still edits (it applies later).
+                Spacer(Modifier.height(8.dp))
+                DeviceGenuiSection(
+                    view = GenuiModel.view(
+                        GenuiModel.Context(
+                            settings = GenuiModel.Settings(genuiModel, genuiFallback),
+                            models = device.models,
+                            claudeSignedIn = GenuiModel.claudeSignedIn(device.agentAccounts),
+                            local = false,
+                            owner = device.isMine,
+                            online = device.online,
+                            capable = device.caps.orEmpty().contains(GenuiModel.CAP),
+                            device = device.deviceLabel.ifBlank { device.deviceId },
+                        ),
+                    ),
+                    onModelChange = { next ->
+                        // Off is never stored: it rides as an absent key.
+                        val model = next.takeIf { it != GenuiModel.OFF }
+                        genuiModel = model
+                        queueDefaults(nextGenuiModel = model)
+                    },
+                    onFallbackChange = { next ->
+                        genuiFallback = next
+                        queueDefaults(nextGenuiFallback = next)
+                    },
+                )
                 Spacer(Modifier.height(8.dp))
 
                 // ── Agent defaults (server-authoritative, EXP-481) ───────
@@ -886,6 +926,10 @@ internal fun agentDraft(device: SteerDevice, agent: String): AgentDraft {
     )
 }
 
+/** #EXP-2524: the row's genUI keys, clamped (`GenuiModel.clamp`). */
+internal fun seedGenuiSettings(device: SteerDevice): GenuiModel.Settings =
+    GenuiModel.clamp(GenuiModel.Settings(device.launchDefaults?.genuiModel, device.launchDefaults?.genuiFallback))
+
 /**
  * The whole-object payload `devices.setLaunchDefaults` replaces the row with:
  * every editable agent's draft.
@@ -901,7 +945,13 @@ internal fun buildDefaults(
     // (Auto picked) asks for the explicit null that clears it.
     computerUseDisplayId: String? = null,
     clearComputerUseDisplayId: Boolean = false,
+    // #EXP-2524: the genUI model (null = Off, stays absent) and its fallback
+    // (the sheet always holds one, so it rides on every save).
+    genuiModel: String? = null,
+    genuiFallback: String? = null,
 ): DeviceLaunchDefaults = DeviceLaunchDefaults(
+    genuiModel = genuiModel,
+    genuiFallback = genuiFallback,
     computerUse = computerUse,
     computerUseModel = computerUseModel,
     computerUseDisplayId = computerUseDisplayId,

@@ -138,7 +138,9 @@ ${ROUND2_CSS}
 :where([data-xui-part]){border:0 solid transparent}
 .xui-el{box-sizing:border-box;display:flex;flex-direction:row;position:relative;margin:0;padding:0;border:0 solid transparent;min-width:auto;min-height:auto;font:inherit;color:inherit;background:transparent;text-align:start;text-decoration:none;outline:none;appearance:none;-webkit-appearance:none}
 button:where([data-xui-part],.xui-calendar-nav,.xui-table-sort,.xui-carousel-nav){margin:0;padding:0;border:0 solid transparent;background:transparent;color:inherit;font:inherit;appearance:none;-webkit-appearance:none}
-.xui-el:focus-visible:not([data-xui-quiet-focus]){outline:2px solid var(--xui-color-ring);outline-offset:1px}
+:is(.xui-el,.xui-Menu-trigger):focus-visible:not([data-xui-quiet-focus]){outline:3px solid color-mix(in srgb,var(--xui-color-ring) 50%,transparent);outline-offset:0}
+[data-xui-c="Button"][data-r-variant="destructive"].xui-el:focus-visible:not([data-xui-quiet-focus]){outline-color:color-mix(in srgb,var(--xui-color-destructive) 20%,transparent)}
+[data-xui-mode="dark"] [data-xui-c="Button"][data-r-variant="destructive"].xui-el:focus-visible:not([data-xui-quiet-focus]){outline-color:color-mix(in srgb,var(--xui-color-destructive) 40%,transparent)}
 .xui-surface ::highlight(xui-match){background-color:var(--xui-color-match)}
 .xui-surface ::highlight(xui-match-current){background-color:var(--xui-color-matchCurrent)}
 .xui-KeyRecorder-field[data-m-recording="true"]:focus-visible{outline:none}
@@ -218,7 +220,7 @@ ${TOUCH_CSS}
 .xui-Resizable-handle{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 var(--xui-control-hairline);min-width:0;min-height:0;touch-action:none;user-select:none;outline:none;z-index:1}
 [data-orientation="horizontal"]>.xui-Resizable-handle{cursor:col-resize}
 [data-orientation="vertical"]>.xui-Resizable-handle{cursor:row-resize}
-.xui-Resizable-handle:focus-visible{outline:2px solid var(--xui-color-ring);outline-offset:1px}
+.xui-Resizable-handle:focus-visible{outline:3px solid color-mix(in srgb,var(--xui-color-ring) 50%,transparent);outline-offset:0}
 .xui-resize-hit{position:absolute}
 [data-orientation="horizontal"]>.xui-Resizable-handle>.xui-resize-hit{top:0;bottom:0;left:50%;transform:translateX(-50%)}
 [data-orientation="vertical"]>.xui-Resizable-handle>.xui-resize-hit{left:0;right:0;top:50%;transform:translateY(-50%)}
@@ -314,6 +316,10 @@ ${TOUCH_CSS}
 [data-xui-overlay-root="stretch"].xui-el{align-items:stretch}
 [data-xui-overlay-root="none"].xui-el{display:contents}
 [data-xui-hosted]>[data-radix-popper-content-wrapper]{position:static!important;transform:none!important;min-width:0!important}
+[data-radix-popper-content-wrapper]:has(>[data-xui-sheet]){position:fixed!important;inset:auto 0 0 0!important;transform:none!important;min-width:0!important}
+.xui-Drawer-content[data-xui-sheet]{max-height:85dvh!important}
+.xui-Drawer-content[data-xui-sheet]>.xui-Menu-item{white-space:normal;flex-shrink:0}
+@media (hover:none){[data-xui-part="Row/root"]:has([data-xui-c="Menu"][data-r-open-on="press"]){-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}}
 .xui-trigger{display:flex;flex-direction:row;align-items:stretch;flex:1 1 auto;min-width:0}
 .xui-Tooltip-anchor{display:flex;flex-direction:row;flex:1 1 auto;min-width:0}
 .xui-field-column{display:flex;flex-direction:column;gap:var(--xui-spacing-xs);min-width:0}
@@ -370,7 +376,7 @@ ${TOUCH_CSS}
 .xui-radio-row{display:flex;align-items:center;gap:var(--xui-spacing-sm);cursor:pointer}
 .xui-Radio-item{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;padding:0;cursor:pointer}
 .xui-ChoiceTiles-tile{display:flex;flex-direction:column;align-items:stretch;min-width:0;margin:0;font:inherit;color:inherit;text-align:start;appearance:none;-webkit-appearance:none;cursor:pointer;outline:none}
-.xui-ChoiceTiles-tile:focus-visible{outline:2px solid var(--xui-color-ring);outline-offset:1px}
+.xui-ChoiceTiles-tile:focus-visible{outline:3px solid color-mix(in srgb,var(--xui-color-ring) 50%,transparent);outline-offset:0}
 .xui-ChoiceTiles-tile:disabled{cursor:not-allowed}
 .xui-ChoiceTiles-picture{position:relative;display:flex;align-items:center;justify-content:center;align-self:stretch;aspect-ratio:1.6;flex-shrink:0;min-width:0;overflow:clip;color:var(--xui-color-mutedForeground)}
 .xui-ChoiceTiles-picture>img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -442,7 +448,7 @@ ${TOUCH_CSS}
 .xui-QrScanner-hint{text-align:center}
 @keyframes xui-qr-sweep{from{top:0}to{top:calc(100% - ${QR_SCANNER.scanLineHeight}px)}}
 [data-xui-c="Button"][data-hold].xui-el{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-[data-xui-c="Button"][data-hold][data-xs~="pressed"].xui-el{scale:var(--xui-scale-press,1)}
+[data-xui-c="Button"][data-hold][data-xs~="pressed"].xui-el:not([data-r-variant="link"],[data-r-variant="ghost"]){scale:var(--xui-scale-press,1)}
 [data-xui-c="Spinner"].xui-el>svg,.xui-Button-spinner>svg{animation:xui-spin 0.8s linear infinite}
 [data-xui-c="Skeleton"].xui-el:not([data-rows]),.xui-Skeleton-dot,.xui-Skeleton-bar{animation:xui-skeleton ${SKELETON_PULSE_MS}ms ease-in-out infinite;opacity:${SKELETON_OPACITY_LOW};flex-shrink:0}
 [data-xui-c="Skeleton"][data-rows].xui-el{display:flex;flex-direction:column;align-self:stretch;flex-shrink:0;background:none;border-radius:0}
@@ -677,7 +683,7 @@ ${CI_CSS}
 @keyframes xui-accordion-close{from{height:var(--radix-accordion-content-height)}to{height:0}}
 .xui-Popover-content,.xui-Tooltip-content,.xui-Menu-content,.xui-Select-content,.xui-DatePicker-calendar,.xui-DateRangePicker-calendar,.xui-TimePicker-list{transform-origin:var(--radix-popper-transform-origin)}
 .xui-Popover-content[data-state="open"],.xui-Tooltip-content[data-state$="open"],.xui-Menu-content[data-state="open"],.xui-Select-content[data-state="open"],.xui-DatePicker-calendar[data-state="open"],.xui-DateRangePicker-calendar[data-state="open"],.xui-TimePicker-list[data-state="open"],.xui-Dialog-content[data-state="open"]{animation:xui-pop-in var(--xui-motion-standard) var(--xui-ease-decelerate,ease-out)}
-[data-xui-c="Button"].xui-el:active:not(:disabled){scale:var(--xui-scale-press,1)}
+[data-xui-c="Button"].xui-el:active:not(:disabled,[data-r-variant="link"],[data-r-variant="ghost"]){scale:var(--xui-scale-press,1)}
 .xui-Popover-content[data-state="closed"],.xui-Tooltip-content[data-state="closed"],.xui-Menu-content[data-state="closed"],.xui-Select-content[data-state="closed"],.xui-DatePicker-calendar[data-state="closed"],.xui-DateRangePicker-calendar[data-state="closed"],.xui-TimePicker-list[data-state="closed"],.xui-Dialog-content[data-state="closed"]{animation:xui-pop-out var(--xui-motion-fast) var(--xui-ease-accelerate,ease-in) forwards}
 .xui-Dialog-overlay[data-state="open"],.xui-Drawer-overlay[data-state="open"]{animation:xui-fade-in var(--xui-motion-standard) var(--xui-ease-decelerate,ease-out)}
 .xui-Dialog-overlay[data-state="closed"],.xui-Drawer-overlay[data-state="closed"]{animation:xui-overlay-out var(--xui-motion-standard) var(--xui-ease-accelerate,ease-in) forwards}

@@ -258,6 +258,7 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
       run_log: `repositories_run_log`,
       rerun: `repositories_rerun`,
       restore: `repositories_restore`,
+      sync: `repositories_sync`,
     },
   },
   {

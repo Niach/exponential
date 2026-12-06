@@ -465,14 +465,24 @@ impl SteerSessionView {
                 .right_0()
                 .bottom(px(gap))
                 .justify_center()
-                .child(crate::controls::jump_to_bottom_button(
-                    "steer-jump-to-bottom",
-                    cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.chat.scroll_to_end();
-                        cx.notify();
-                    }),
-                    cx,
-                ))
+                .child(
+                    // #EXP-2520 THE NEW-MESSAGES HINT (chats.json FOLLOW):
+                    // THE count badge (attention) on the circle's top-right.
+                    div()
+                        .relative()
+                        .child(crate::controls::jump_to_bottom_button(
+                            "steer-jump-to-bottom",
+                            cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                this.chat.scroll_to_end();
+                                cx.notify();
+                            }),
+                            cx,
+                        ))
+                        .children(
+                            crate::surface::count_badge(self.chat.unseen() as usize, crate::surface::BadgeTone::Attention, cx)
+                                .map(|badge| badge.id("steer-jump-to-bottom-hint").absolute().top(px(-4.)).right(px(-6.))),
+                        ),
+                )
         });
         div()
             .absolute()

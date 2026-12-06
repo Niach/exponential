@@ -172,6 +172,9 @@ export const CI_JOB_COLUMNS = [
   `provider`,
   `external_id`,
   `external_url`,
+  // #EXP-2512: why a queued job waits (a runner declined it; `held_device_id` stays server-only).
+  `held_by`,
+  `held_reason`,
   `created_at`,
   `updated_at`,
 ]
@@ -832,6 +835,9 @@ export const TEAM_COLUMNS = [
   `id`,
   `name`,
   `slug`,
+  // #EXP-2516 — the slugs the team went by before: every client's slug →
+  // team lookup (deep links, in-app links) falls back to them.
+  `previous_slugs`,
   `icon_url`,
   // EXP-319 — PR automation targets: NULL status_id = builtin default,
   // *_automation=false = "do nothing". Synced so clients can render the

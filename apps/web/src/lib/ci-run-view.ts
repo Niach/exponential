@@ -1,5 +1,4 @@
 import type { NestedNode } from "@exponential_app/eui"
-import type { CheckTone } from "@exp/domain-contract/pr-checks"
 import { CI_PAGE_COPY, type CiRunContext } from "@exp/domain-contract/ci-page"
 import {
   CI_RUN_COPY,
@@ -28,7 +27,6 @@ import {
   runnerUnsupported,
   type CiJobRow,
   type RunnerOnboardingRow,
-  type RunnerRecentRow,
   type CiStepLike,
   type RunnerClient,
 } from "@exp/domain-contract/ci-run"
@@ -42,12 +40,6 @@ import {
 // ×4. Every rule comes from `@exp/domain-contract/ci-run`; this file only
 // lays the fixture's LAYOUT out. Node ids = the fixtures' `testIds`
 // (`data-xui-id`); a per-job part appends `.<jobId>`.
-
-const ICON_TONE: Record<CheckTone, `neutral` | `success` | `danger`> = {
-  muted: `neutral`,
-  green: `success`,
-  red: `danger`,
-}
 
 /** The run page's input: the synced rows, already plain (ISO strings). */
 export interface CiRunModel {
@@ -376,11 +368,6 @@ export function ciRunTree(
   return { id: CI_RUN_TEST_IDS.page, component: `Stack`, props: { direction: `vertical`, gap: `lg`, align: `stretch` }, children }
 }
 
-/** A job row's leading glyph for the runner section (its own tones). */
-function glyphNode(id: string, row: Pick<CiJobRow, `glyph` | `tone`>): NestedNode {
-  return { id, component: `Icon`, props: { name: row.glyph, tone: ICON_TONE[row.tone], size: `sm` } }
-}
-
 // ── the CI runner section (runner-settings.json) ─────────────────────────
 
 export interface RunnerSettings {
@@ -527,7 +514,6 @@ export function runnerSectionTree(input: {
   settings: RunnerSettings
   owner: boolean
   refused: boolean
-  recent: RunnerRecentRow[]
 }): NestedNode {
   const copy = RUNNER_SETTINGS_COPY
   const ids = RUNNER_SETTINGS_TEST_IDS
@@ -615,22 +601,6 @@ export function runnerSectionTree(input: {
       }
     )
   }
-  children.push({ id: `runner-recent-heading`, component: `Heading`, props: { text: copy.recent, level: `h4` } })
-  children.push(
-    input.recent.length > 0
-      ? {
-          id: ids.recent,
-          component: `Stack`,
-          props: { direction: `vertical`, gap: `none`, align: `stretch` },
-          children: input.recent.map((row) => ({
-            id: `${ids.recent}.${row.id}`,
-            component: `Row`,
-            props: { title: row.title, ...(row.subtitle ? { subtitle: row.subtitle } : {}), ...(row.duration ? { meta: row.duration } : {}) },
-            slots: { leading: glyphNode(`${ids.recent}.${row.id}.glyph`, row) },
-          })),
-        }
-      : { id: ids.recent, component: `Text`, props: { text: copy.noJobs, variant: `muted` } }
-  )
   return { id: ids.section, component: `Section`, props: { title: copy.section }, children }
 }
 

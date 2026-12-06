@@ -39,6 +39,9 @@ impl Builder<'_, '_> {
         let kind = owner.component.clone();
         let context_menu = is_context_menu(&owner.component, &owner.props);
         let press_menu = kind == "Menu" && !context_menu;
+        // #EXP-2460 (overlay-geometry.json `sheet`): on a touch phone a press
+        // Menu opens as a bottom action sheet (the Drawer bottom-sheet path).
+        let sheet = press_menu && self.ctx.menu_sheet;
         // Round 2 §7: the overlay is LAYOUT-TRANSPARENT: the wrapper is the
         // flex item and takes the parent's alignment. A control trigger
         // (Button, Toggle) keeps its own size at the wrapper's start (VAPP-128:
@@ -129,6 +132,7 @@ impl Builder<'_, '_> {
                 Some((x, y)) => LayerPlacement::AtPoint { x, y },
                 None => LayerPlacement::Anchored { anchor: index, side: OverlaySide::Bottom, align: OverlayAlign::Start },
             },
+            "Menu" if sheet => LayerPlacement::Edge(OverlaySide::Bottom),
             "Menu" => LayerPlacement::Anchored { anchor: anchor.unwrap_or(index), side: side.unwrap_or(OverlaySide::Bottom), align: align.unwrap_or(OverlayAlign::Start) },
             _ => LayerPlacement::Anchored { anchor: anchor.unwrap_or(index), side: side.unwrap_or(OverlaySide::Bottom), align: align.unwrap_or(OverlayAlign::Center) },
         };
@@ -139,10 +143,18 @@ impl Builder<'_, '_> {
                 _ => json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.md", "padding": "$spacing.lg", "height": "100%", "width": "100%"}),
             },
             "Tooltip" => json!({"display": "flex", "flexDirection": "row", "paddingHorizontal": "$spacing.sm", "paddingVertical": "$spacing.xs", "borderRadius": "$radius.md"}),
+            "Menu" if sheet => json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.md", "padding": "$spacing.lg", "width": "100%"}),
             "Menu" => json!({"display": "flex", "flexDirection": "column", "padding": "$spacing.xs", "borderRadius": "$radius.md", "minWidth": 160}),
             _ => json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.md", "padding": "$spacing.md", "borderRadius": "$radius.md"}),
         };
         let (layer, root) = self.layer_root(&owner, "content", content_style);
+        if sheet {
+            // The sheet's chrome is the Drawer's (its content recipe at the
+            // bottom edge); the rows stay the Menu's.
+            let props = self.ctx.recipes.native_recipe_props("Drawer", &super::obj(json!({"side": "bottom", "dismissible": true})));
+            self.nodes[root as usize].part_query = Some(RecipeQuery::new("Drawer", "content", props, vec!["open".into()]));
+            self.nodes[root as usize].macro_query = None;
+        }
         if matches!(kind.as_str(), "Dialog" | "Drawer") {
             // Round 2: the dialog's name — its title, else `$string.dialog`.
             let label = str_prop(&owner.props, "title").map(str::to_string).unwrap_or_else(|| self.string("dialog"));
@@ -185,6 +197,19 @@ impl Builder<'_, '_> {
                 let text = owner.props.get("content").map(js).unwrap_or_default();
                 self.text_part(root, &owner_now, "label", &text, "caption", "");
             }
+            "Menu" if sheet => {
+                // #EXP-2460: the Drawer's handle, then the rows in a body
+                // that scrolls when they are taller than the sheet's cap.
+                let h = self.part_in(root, &owner_now, "handle", "Box", NodeKind::Container, json!({"width": 40, "height": 4, "borderRadius": "$radius.full", "alignSelf": "center", "flexShrink": 0}), json!({}), "");
+                self.nodes[h as usize].part_query = Some(RecipeQuery::new("Drawer", "handle", crate::types::Props::new(), Vec::new()));
+                self.nodes[h as usize].macro_query = None;
+                let body = self.part_in(root, &owner_now, "body", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "column", "flexShrink": 1, "minHeight": 0, "overflowY": "auto"}), json!({}), "");
+                self.nodes[body as usize].part_query = None;
+                self.nodes[body as usize].macro_query = None;
+                let items = owner.props.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+                self.menu_items(body, &owner_now, &items, "", true);
+                scroll_body = Some(body);
+            }
             "Menu" => {
                 let items = owner.props.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
                 self.menu_items(root, &owner_now, &items, "", true);
@@ -194,8 +219,15 @@ impl Builder<'_, '_> {
                 self.children_of(root, node, scope, false);
             }
         }
-        let modal = kind == "Dialog" || kind == "Drawer";
+        let modal = kind == "Dialog" || kind == "Drawer" || sheet;
         self.push_layer(layer, root, &owner_now, placement, modal, dismissible, false, scroll_body);
+        if sheet {
+            // Every painter presents it through its Drawer sheet (scrim,
+            // slide, drag down, back), the layer's owner still the Menu.
+            if let Some(spec) = self.layers.last_mut() {
+                spec.kind = "Drawer".into();
+            }
+        }
         // `matchAnchorWidth`: a Popover's panel is exactly its anchor's width
         // (the `anchor` node, else its trigger).
         let exact = kind == "Popover" && owner.props.get("matchAnchorWidth").and_then(Value::as_bool) == Some(true);

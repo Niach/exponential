@@ -34,7 +34,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -50,7 +51,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -66,7 +68,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -82,7 +85,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -98,7 +102,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -114,7 +119,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -130,7 +136,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -146,7 +153,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "width": 52,
@@ -163,7 +171,8 @@
               "size": "sm",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 32,
@@ -179,7 +188,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -195,7 +205,8 @@
               "size": "lg",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
@@ -211,7 +222,8 @@
               "size": "icon",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "width": 36,
@@ -228,7 +240,8 @@
               "size": "icon-xs",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "width": 24,
@@ -245,7 +258,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -261,11 +275,80 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "muted"
+              "tone": "muted",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
               "paddingHorizontal": 16,
+              "gap": 8,
+              "borderWidth": 0,
+              "borderRadius": 8
+            }
+          },
+          "hasIcon=true,size=default": {
+            "props": {
+              "variant": "default",
+              "size": "default",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 36,
+              "paddingHorizontal": 12,
+              "gap": 8,
+              "borderWidth": 0,
+              "borderRadius": 8
+            }
+          },
+          "hasIcon=true,size=sm": {
+            "props": {
+              "variant": "default",
+              "size": "sm",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 32,
+              "paddingHorizontal": 10,
+              "gap": 4,
+              "borderWidth": 0,
+              "borderRadius": 8
+            }
+          },
+          "hasIcon=true,size=lg": {
+            "props": {
+              "variant": "default",
+              "size": "lg",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 40,
+              "paddingHorizontal": 16,
+              "gap": 8,
+              "borderWidth": 0,
+              "borderRadius": 8
+            }
+          },
+          "hasIcon=true,variant=link": {
+            "props": {
+              "variant": "link",
+              "size": "default",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 36,
+              "paddingHorizontal": 0,
               "gap": 8,
               "borderWidth": 0,
               "borderRadius": 8
@@ -1692,7 +1775,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -1708,7 +1792,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -1724,7 +1809,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -1740,7 +1826,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -1756,7 +1843,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -1772,7 +1860,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -1788,7 +1877,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -1804,7 +1894,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "width": 52,
@@ -1821,7 +1912,8 @@
               "size": "sm",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 32,
@@ -1837,7 +1929,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -1853,7 +1946,8 @@
               "size": "lg",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
@@ -1869,7 +1963,8 @@
               "size": "icon",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "width": 36,
@@ -1886,7 +1981,8 @@
               "size": "icon-xs",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "width": 24,
@@ -1903,7 +1999,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -1919,7 +2016,76 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "muted"
+              "tone": "muted",
+              "hasIcon": false
+            },
+            "geometry": {
+              "height": 36,
+              "paddingHorizontal": 16,
+              "gap": 8,
+              "borderWidth": 0,
+              "borderRadius": 10
+            }
+          },
+          "hasIcon=true,size=default": {
+            "props": {
+              "variant": "default",
+              "size": "default",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 36,
+              "paddingHorizontal": 12,
+              "gap": 8,
+              "borderWidth": 0,
+              "borderRadius": 10
+            }
+          },
+          "hasIcon=true,size=sm": {
+            "props": {
+              "variant": "default",
+              "size": "sm",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 32,
+              "paddingHorizontal": 10,
+              "gap": 6,
+              "borderWidth": 0,
+              "borderRadius": 10
+            }
+          },
+          "hasIcon=true,size=lg": {
+            "props": {
+              "variant": "default",
+              "size": "lg",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 40,
+              "paddingHorizontal": 16,
+              "gap": 8,
+              "borderWidth": 0,
+              "borderRadius": 10
+            }
+          },
+          "hasIcon=true,variant=link": {
+            "props": {
+              "variant": "link",
+              "size": "default",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
             },
             "geometry": {
               "height": 36,
@@ -3374,7 +3540,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
@@ -3390,7 +3557,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
@@ -3406,7 +3574,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
@@ -3422,7 +3591,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
@@ -3438,7 +3608,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
@@ -3454,7 +3625,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
@@ -3470,7 +3642,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
@@ -3486,7 +3659,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "width": 52,
@@ -3503,7 +3677,8 @@
               "size": "sm",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 32,
@@ -3519,7 +3694,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
@@ -3535,7 +3711,8 @@
               "size": "lg",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 48,
@@ -3551,7 +3728,8 @@
               "size": "icon",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "width": 40,
@@ -3568,7 +3746,8 @@
               "size": "icon-xs",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "width": 24,
@@ -3585,7 +3764,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
@@ -3601,11 +3781,80 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "muted"
+              "tone": "muted",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
               "paddingHorizontal": 24,
+              "gap": 8,
+              "borderWidth": 0,
+              "borderRadius": 9999
+            }
+          },
+          "hasIcon=true,size=default": {
+            "props": {
+              "variant": "default",
+              "size": "default",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 40,
+              "paddingHorizontal": 12,
+              "gap": 8,
+              "borderWidth": 0,
+              "borderRadius": 9999
+            }
+          },
+          "hasIcon=true,size=sm": {
+            "props": {
+              "variant": "default",
+              "size": "sm",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 32,
+              "paddingHorizontal": 10,
+              "gap": 4,
+              "borderWidth": 0,
+              "borderRadius": 9999
+            }
+          },
+          "hasIcon=true,size=lg": {
+            "props": {
+              "variant": "default",
+              "size": "lg",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 48,
+              "paddingHorizontal": 16,
+              "gap": 8,
+              "borderWidth": 0,
+              "borderRadius": 9999
+            }
+          },
+          "hasIcon=true,variant=link": {
+            "props": {
+              "variant": "link",
+              "size": "default",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 40,
+              "paddingHorizontal": 0,
               "gap": 8,
               "borderWidth": 0,
               "borderRadius": 9999
@@ -5035,7 +5284,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -5051,7 +5301,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -5067,7 +5318,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -5083,7 +5335,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -5099,7 +5352,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -5115,7 +5369,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -5131,7 +5386,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -5147,7 +5403,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "width": 52,
@@ -5164,7 +5421,8 @@
               "size": "sm",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 32,
@@ -5180,7 +5438,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -5196,7 +5455,8 @@
               "size": "lg",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 40,
@@ -5212,7 +5472,8 @@
               "size": "icon",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "width": 36,
@@ -5229,7 +5490,8 @@
               "size": "icon-xs",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "width": 24,
@@ -5246,7 +5508,8 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "default"
+              "tone": "default",
+              "hasIcon": false
             },
             "geometry": {
               "height": 36,
@@ -5262,7 +5525,76 @@
               "size": "default",
               "disabled": false,
               "loading": false,
-              "tone": "muted"
+              "tone": "muted",
+              "hasIcon": false
+            },
+            "geometry": {
+              "height": 36,
+              "paddingHorizontal": 16,
+              "gap": 8,
+              "borderWidth": 0,
+              "borderRadius": 10
+            }
+          },
+          "hasIcon=true,size=default": {
+            "props": {
+              "variant": "default",
+              "size": "default",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 36,
+              "paddingHorizontal": 12,
+              "gap": 8,
+              "borderWidth": 0,
+              "borderRadius": 10
+            }
+          },
+          "hasIcon=true,size=sm": {
+            "props": {
+              "variant": "default",
+              "size": "sm",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 32,
+              "paddingHorizontal": 10,
+              "gap": 6,
+              "borderWidth": 0,
+              "borderRadius": 10
+            }
+          },
+          "hasIcon=true,size=lg": {
+            "props": {
+              "variant": "default",
+              "size": "lg",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
+            },
+            "geometry": {
+              "height": 40,
+              "paddingHorizontal": 16,
+              "gap": 8,
+              "borderWidth": 0,
+              "borderRadius": 10
+            }
+          },
+          "hasIcon=true,variant=link": {
+            "props": {
+              "variant": "link",
+              "size": "default",
+              "disabled": false,
+              "loading": false,
+              "tone": "default",
+              "hasIcon": true
             },
             "geometry": {
               "height": 36,

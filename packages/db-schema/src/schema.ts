@@ -195,6 +195,12 @@ export const teams = pgTable(`teams`, {
   id: uuidPk(),
   name: varchar({ length: 255 }).notNull(),
   slug: varchar({ length: 255 }).notNull().unique(),
+  // #EXP-2516: the slugs this team went by before, oldest first. A rename
+  // appends the old one (the `teams_previous_slugs` trigger, so a SQL edit
+  // counts too); `/t/<previous>/…` 301s to the current slug and the apps'
+  // deep links resolve it. Never handed to another team while held here
+  // (`uniqueSlug`). Synced so every client's slug lookup reads it.
+  previousSlugs: text(`previous_slugs`).array().notNull().default(sql`'{}'::text[]`),
   iconUrl: text(`icon_url`),
   // Admin override: 'unlimited' lifts every limit (#EXP-2251; a paid-era
   // 'team' value reads as none). SERVER-ONLY — must stay behind the teams
@@ -280,6 +286,7 @@ export const teams = pgTable(`teams`, {
   ...timestamps,
 }, (table) => [
   uniqueIndex(`uniq_teams_personal_owner`).on(table.ownerId).where(sql`kind = 'personal'`),
+  index(`idx_teams_previous_slugs`).using(`gin`, table.previousSlugs),
 ])
 
 // Better Auth's Drizzle adapter resolves models by snake_case key, so this
@@ -1126,6 +1133,15 @@ export interface DeviceLaunchDefaults {
    * save without it keeps the stored one, an explicit null clears it to Auto
    * (spec: domain-contract `fixtures/work-screen.json`). */
   computerUseDisplayId?: string | null
+  /** #EXP-2524: the genUI model runs on this device write views with
+   * (`generate_ui`): a hosted alias or `local:<id>`; absent = Off. A save
+   * without it clears it, as for `computerUseModel` (spec: domain-contract
+   * `fixtures/genui-model.json`). */
+  genuiModel?: string | null
+  /** #EXP-2524: the model `generate_ui` falls back to (`off` or a hosted
+   * alias); absent = the fixture's `fallbackDefault` (haiku). Saved like
+   * `genuiModel`. */
+  genuiFallback?: string | null
   agents?: Record<string, DeviceAgentLaunchDefaults>
 }
 
@@ -4034,6 +4050,14 @@ export const ciJobs = pgTable(
     // #EXP-2193: when a lost or quitting runner handed it back (once; the
     // next loss fails it `runner_lost`).
     requeuedAt: timestamp(`requeued_at`, { withTimezone: true }),
+    // #EXP-2512: why a queued job waits — a runner declined it (pr-checks.json
+    // HELD): `held_reason` game | fullscreen | update | other, `held_by` =
+    // that device's label when it declined (synced: a viewer may not see
+    // the device row), `held_device_id` the device (server-only). Cleared
+    // when a runner claims the job.
+    heldDeviceId: uuid(`held_device_id`).references(() => devices.id, { onDelete: `set null` }),
+    heldBy: varchar(`held_by`, { length: 255 }),
+    heldReason: varchar(`held_reason`, { length: 16 }),
     // Byte length of each log chunk object, in order.
     logChunks: jsonb(`log_chunks`).$type<number[]>().notNull().default([]),
     // #EXP-2172: `github` = a GitHub Actions job (`workflow_job` webhook):

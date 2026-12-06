@@ -3901,7 +3901,7 @@
       "group": "overlay",
       "lite": false,
       "children": "one",
-      "description": "Actions, checkboxes, groups, submenus; opens from its child.",
+      "description": "Actions, checkboxes, groups, submenus; opens from its child; phones: a bottom action sheet.",
       "props": {
         "label": {
           "type": "string",
@@ -6696,7 +6696,7 @@
         "leading",
         "trailing"
       ],
-      "description": "THE list row: lead, title, subtitle, trailing meta/value/slot; nests, folds.",
+      "description": "THE list row: lead, title, subtitle, trailing meta/value/slot; nests, folds; a long-press opens its trailing Menu.",
       "props": {
         "title": {
           "type": "string",

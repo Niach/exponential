@@ -68,3 +68,37 @@ describe(`overlay-geometry.json inset (a pill Select) in Chromium`, () => {
     }
   })
 })
+
+// #EXP-2460 (`sheet`): an open press Menu on a phone (a touch viewport below
+// `md`) is the bottom sheet: the viewport's full width at x 0, its bottom
+// edge on the viewport's, the Drawer handle first, the scrim behind; a wide
+// mouse viewport keeps the anchored popup.
+type SheetCase = { name: string; viewport: { width: number; height: number } }
+describe(`overlay-geometry.json sheet in Chromium`, () => {
+  for (const c of overlays.sheet.geometry as SheetCase[]) {
+    it(c.name, async () => {
+      const page = await openPage(h, { view: `sheet` }, c.viewport, { context: { hasTouch: true, isMobile: true } })
+      await page.waitForSelector(`[data-xui-overlay="Menu"][data-xui-sheet]`)
+      await page.evaluate(() => Promise.all(document.querySelector(`[data-xui-overlay="Menu"]`)!.getAnimations({ subtree: true }).map((a) => a.finished)))
+      const got = await page.evaluate(() => {
+        const el = document.querySelector<HTMLElement>(`[data-xui-overlay="Menu"]`)!
+        const r = el.getBoundingClientRect()
+        return { x: r.left, bottom: r.bottom, w: r.width, first: el.firstElementChild?.getAttribute(`data-xui-part`), scrim: document.querySelector(`[data-xui-overlay-backdrop="Menu"]`)?.getAttribute(`data-xui-part`), rows: el.querySelectorAll(`.xui-Menu-item`).length }
+      })
+      await page.context().close()
+      expect(got.x).toBe(0)
+      expect(got.w).toBe(c.viewport.width)
+      expect(Math.abs(got.bottom - c.viewport.height)).toBeLessThanOrEqual(1)
+      expect(got.first).toBe(`Drawer/handle`)
+      expect(got.scrim).toBe(`Drawer/overlay`)
+      expect(got.rows).toBe(2)
+    })
+  }
+  it(`a wide mouse viewport keeps the popup`, async () => {
+    const page = await openPage(h, { view: `sheet` }, { width: 1024, height: 768 })
+    await page.waitForSelector(`[data-xui-overlay="Menu"]`)
+    const sheet = await page.evaluate(() => document.querySelector(`[data-xui-overlay="Menu"]`)!.hasAttribute(`data-xui-sheet`))
+    await page.context().close()
+    expect(sheet).toBe(false)
+  })
+})

@@ -530,6 +530,14 @@
           "type": "text",
           "nullable": true
         },
+        "held_by": {
+          "type": "varchar(255)",
+          "nullable": true
+        },
+        "held_reason": {
+          "type": "varchar(16)",
+          "nullable": true
+        },
         "created_at": {
           "type": "timestamp with time zone",
           "nullable": false
@@ -2651,6 +2659,10 @@
         },
         "slug": {
           "type": "varchar(255)",
+          "nullable": false
+        },
+        "previous_slugs": {
+          "type": "text[]",
           "nullable": false
         },
         "icon_url": {

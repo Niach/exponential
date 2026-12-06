@@ -124,6 +124,28 @@ public enum AppLink: Equatable, Sendable {
         return mine ? linkTeam : nil
     }
 
+    /// #EXP-2516 (app-link.json `teamSlugCases`): one team as
+    /// `linkTeamId` reads it (Foundation-only, so no `TeamEntity` here).
+    public struct SlugTeam: Equatable, Sendable {
+        public let id: String
+        public let slug: String
+        public let previousSlugs: [String]
+
+        public init(id: String, slug: String, previousSlugs: [String] = []) {
+            self.id = id
+            self.slug = slug
+            self.previousSlugs = previousSlugs
+        }
+    }
+
+    /// #EXP-2516 (app-link.json `teamSlugCases`): the team a link's slug
+    /// names. The team holding it now wins; else the first in `teams`' order
+    /// that held it before (`previousSlugs`); exact match. Nil = no team.
+    public static func linkTeamId(slug: String, teams: [SlugTeam]) -> String? {
+        if let current = teams.first(where: { $0.slug == slug }) { return current.id }
+        return teams.first(where: { $0.previousSlugs.contains(slug) })?.id
+    }
+
     /// The team an in-app link lands in: its route's, or for an `app` path
     /// the `/t/<team>/…` it is written under. Nil = no team (`/admin`, the
     /// root) or not an in-app link.

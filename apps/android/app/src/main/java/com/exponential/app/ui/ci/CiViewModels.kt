@@ -327,86 +327,14 @@ class CiRunViewModel @Inject constructor(
 }
 
 /**
- * #EXP-1617 / #EXP-1804 (runner-settings.json): a device's CI runner section:
- * the jobs it ran (with their run's number and repo) and the one write,
- * `ci.setRunner`, the whole settings object per change.
+ * #EXP-1617 / #EXP-1804 (runner-settings.json): a device's CI runner section's
+ * one write, `ci.setRunner`, the whole settings object per change.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class RunnerSettingsViewModel @Inject constructor(
     private val auth: AuthRepository,
-    holder: DatabaseHolder,
     private val api: CiApi,
-    private val repositoriesApi: RepositoriesApi,
 ) : ViewModel() {
-
-    private val dbFlow = accountDatabaseFlow(auth, holder)
-    private val deviceRowId = MutableStateFlow<String?>(null)
-
-    fun bind(rowId: String?) {
-        deviceRowId.value = rowId
-    }
-
-    /** repository id → `owner/name`, filled per team on demand. */
-    private val repoNames = MutableStateFlow<Map<String, String>>(emptyMap())
-    private val askedTeams = HashSet<String>()
-
-    private fun loadRepos(teamIds: Set<String>) {
-        val accountId = auth.activeAccountId.value ?: return
-        for (teamId in teamIds) {
-            if (!synchronized(askedTeams) { askedTeams.add(teamId) }) continue
-            viewModelScope.launch {
-                runCatching { repositoriesApi.list(accountId, teamId) }
-                    .onSuccess { repos -> repoNames.value = repoNames.value + repos.associate { it.id to it.fullName } }
-                    .onFailure {
-                        if (it is CancellationException) throw it
-                        synchronized(askedTeams) { askedTeams.remove(teamId) }
-                    }
-            }
-        }
-    }
-
-    private val rows = deviceRowId.flatMapLatest { id ->
-        if (id == null) {
-            flowOf(emptyList<Pair<CiJobEntity, CiRunEntity?>>())
-        } else {
-            dbFlow.flatMapLatest { db ->
-                if (db == null) {
-                    flowOf(emptyList())
-                } else {
-                    db.ciJobDao().observeByRunner(id, RECENT_WINDOW).flatMapLatest { jobs ->
-                        val runIds = jobs.map { it.runId }.distinct()
-                        if (runIds.isEmpty()) {
-                            flowOf(emptyList())
-                        } else {
-                            db.ciRunDao().observeByIds(runIds).map { runs ->
-                                val byId = runs.associateBy { it.id }
-                                jobs.map { it to byId[it.runId] }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    val jobs: StateFlow<List<RunnerSettings.RunnerJob>> = combine(rows, repoNames) { rows, names ->
-        loadRepos(rows.mapNotNull { it.second?.teamId }.toSet())
-        rows.map { (job, run) ->
-            RunnerSettings.RunnerJob(
-                id = job.id,
-                runnerDeviceId = job.runnerDeviceId,
-                check = job.check,
-                runNumber = run?.number ?: 0,
-                repo = run?.repositoryId?.let { names[it] }.orEmpty(),
-                status = job.status,
-                conclusion = job.conclusion,
-                startedAt = job.startedAt,
-                completedAt = job.completedAt,
-                runId = job.runId,
-            )
-        }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _failure = MutableStateFlow<FailedAction?>(null)
     val failure: StateFlow<FailedAction?> = _failure
@@ -425,10 +353,5 @@ class RunnerSettingsViewModel @Inject constructor(
                 _failure.value = FailedAction("save", "the CI runner", trpcErrorMessage(t, ""), retry = { setRunner(deviceId, settings, onFailed) })
             }
         }
-    }
-
-    private companion object {
-        /** Rows read before [RunnerSettings.recentJobs] sorts and caps them. */
-        const val RECENT_WINDOW = 25
     }
 }

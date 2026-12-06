@@ -17,6 +17,7 @@ import { closePrBody } from "@/components/close-pr-dialog"
 import { StackMergeConfirmDialog } from "@/components/stack-merge-choice-dialog"
 import { usePullRequestStackConfirm } from "@/hooks/use-stack-merge-choice"
 import { usePullRequestChecks } from "@/hooks/use-pull-request-checks"
+import { usePrHeld } from "@/hooks/use-pr-held"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { pullRequestCollection, pullRequestIssueCollection } from "@/lib/collections"
 import { mergeFailure } from "@/lib/merge-failure"
@@ -195,6 +196,7 @@ export function PullRequestStatusPill({
   const approve = usePullRequestApproval(approval ? pr : null)
   const checks = usePullRequestChecks(pr.id)
   const batchSize = useTrainSize(state === `testing` ? (pr.mergeTrainId ?? null) : null)
+  const held = usePrHeld(pr, open ? state : `closed`)
   const computed = statusPill({
     state,
     wait: (pr.mergeWait ?? null) as MergeWait | null,
@@ -203,6 +205,7 @@ export function PullRequestStatusPill({
     holdReason: (pr.mergeHold ?? null) as HoldReason | null,
     stack: approve.stack,
     checks: checks.length,
+    held,
   })
   // A viewer's `Needs approval` is a status they cannot act on.
   const view =

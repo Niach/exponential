@@ -71,6 +71,14 @@ pub struct DefaultsPatch {
     /// the stored one.
     #[serde(skip_serializing_if = "DisplayPick::is_unstated")]
     pub computer_use_display_id: DisplayPick,
+    /// #EXP-2524: `Settings.genui_model` (`fixtures/genui-model.json`). The
+    /// device sends it while on; the row stores no key for Off, so as with
+    /// the Work screen an ABSENT key in an applied snapshot is Off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub genui_model: Option<String>,
+    /// #EXP-2524: `Settings.genui_fallback`; absent in a snapshot = the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub genui_fallback: Option<String>,
     pub agents: BTreeMap<String, AgentDefaultsPatch>,
 }
 
@@ -270,6 +278,22 @@ pub fn apply_defaults_patch(settings: &mut Settings, patch: &DefaultsPatch) -> b
             changed = true;
         }
     }
+    // #EXP-2524: the snapshot's genUI keys, clamped; absent = Off / the
+    // default (the row never stores Off).
+    let genui = domain::genui_model::clamp(&domain::genui_model::GenuiSettings {
+        genui_model: patch.genui_model.clone(),
+        genui_fallback: patch.genui_fallback.clone(),
+    });
+    if settings.genui_model != genui.genui_model {
+        settings.genui_model = genui.genui_model.clone();
+        changed = true;
+    }
+    // Compared by VALUE: the wire always carries the fallback (the default
+    // when unset), so an unset local one equals a snapshot's `haiku`.
+    if domain::genui_model::fallback_value(&settings.genui_settings()) != domain::genui_model::fallback_value(&genui) {
+        settings.genui_fallback = genui.genui_fallback;
+        changed = true;
+    }
     for (agent_id, entry) in &patch.agents {
         let Some(agent) = CodingAgent::parse(agent_id) else {
             continue;
@@ -330,6 +354,8 @@ pub fn overlay_launch_defaults(onto: &mut Settings, from: &Settings) {
     onto.computer_use = from.computer_use;
     onto.computer_use_model = from.computer_use_model.clone();
     onto.computer_use_display_id = from.computer_use_display_id.clone();
+    onto.genui_model = from.genui_model.clone();
+    onto.genui_fallback = from.genui_fallback.clone();
 }
 
 /// The PUSH direction: this machine's launch defaults as the full wire
@@ -359,6 +385,8 @@ pub fn defaults_wire(settings: &Settings) -> DefaultsPatch {
             Some(id) => DisplayPick::Display(id.clone()),
             None => DisplayPick::Auto,
         },
+        genui_model: domain::genui_model::clamp(&settings.genui_settings()).genui_model,
+        genui_fallback: Some(domain::genui_model::fallback_value(&settings.genui_settings())),
         agents,
     }
 }
@@ -652,6 +680,32 @@ mod tests {
         assert!(wire["agents"].get("pi").is_none());
     }
 
+    /// #EXP-2524: the genUI keys ride the wire while on and an applied
+    /// snapshot without them is Off / the default fallback.
+    #[test]
+    fn genui_model_rides_the_wire_and_an_absent_key_is_off() {
+        let wire = serde_json::to_value(defaults_wire(&Settings::default())).unwrap();
+        assert!(wire.get("genuiModel").is_none(), "Off is never stored");
+        assert_eq!(wire["genuiFallback"], "haiku");
+        let mut settings = Settings::default();
+        let on: DefaultsPatch =
+            serde_json::from_value(serde_json::json!({ "genuiModel": "sonnet", "genuiFallback": "off" })).unwrap();
+        assert!(apply_defaults_patch(&mut settings, &on));
+        assert_eq!(settings.genui_model.as_deref(), Some("sonnet"));
+        assert_eq!(settings.genui_fallback.as_deref(), Some("off"));
+        let wire = serde_json::to_value(defaults_wire(&settings)).unwrap();
+        assert_eq!(wire["genuiModel"], "sonnet");
+        assert_eq!(wire["genuiFallback"], "off");
+        let unknown: DefaultsPatch =
+            serde_json::from_value(serde_json::json!({ "genuiModel": "opus", "genuiFallback": "opus" })).unwrap();
+        assert!(apply_defaults_patch(&mut settings, &unknown));
+        assert_eq!((settings.genui_model.clone(), settings.genui_fallback.clone()), (None, None));
+        assert!(apply_defaults_patch(&mut settings, &on));
+        let off: DefaultsPatch = serde_json::from_value(serde_json::json!({ "agents": {} })).unwrap();
+        assert!(apply_defaults_patch(&mut settings, &off));
+        assert_eq!(settings.genui_model, None, "a snapshot without the key is Off");
+    }
+
     #[test]
     fn defaults_wire_round_trips_through_apply() {
         let mut source = Settings::default();
@@ -685,6 +739,8 @@ mod tests {
             auto_rotate_accounts: false,
             computer_use: true,
             computer_use_model: "opus".into(),
+            genui_model: Some("haiku".into()),
+            genui_fallback: Some("sonnet".into()),
             computer_use_display_id: Some("uuid-b".into()),
             computer_use_display_id_pushed: true,
             computer_use_display_seen: Some("uuid-b@2".into()),

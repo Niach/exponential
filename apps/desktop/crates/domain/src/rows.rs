@@ -61,6 +61,7 @@ impl Team {
             id: id.into(),
             name: name.into(),
             slug,
+            previous_slugs: Vec::new(),
             icon_url: None,
             pr_opened_status_id: None,
             pr_opened_automation: None,

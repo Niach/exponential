@@ -21,7 +21,7 @@ import org.junit.Test
 /**
  * Session 58cb32df: Chats is fixture-locked ×4 — every case group of
  * `chats.json` (previewCases, timeCases, listCases, menuCases,
- * agentMenuCases, replyCases, dividerCases, plainCases, windowCases, digestCases,
+ * agentMenuCases, replyCases, dividerCases, plainCases, windowCases, followCases, digestCases,
  * selectionCases, rangeCases, dotCases, sectionCases) runs here (TS
  * `chats.test.ts`, iOS `ChatsTests`, desktop `domain::chats`). Outputs are
  * re-encoded in the fixture's JSON shape and compared WHOLE; the embedded
@@ -471,6 +471,30 @@ class ChatsTest {
     }
 
     @Test
+    fun `every follow case matches the fixture (EXP-2520)`() {
+        assertEquals(fixture.getValue("transcript").jsonObject.getValue("hintMax").jsonPrimitive.int, Chats.Transcript.HINT_MAX)
+        assertEquals(fixture.getValue("transcript").jsonObject.getValue("followSlack").jsonPrimitive.int, Chats.Transcript.FOLLOW_SLACK)
+        for (case in cases("followCases")) {
+            val input = case.getValue("input").jsonObject
+            val d = Chats.transcriptFollow(
+                distance = input.getValue("distance").jsonPrimitive.double.toFloat(),
+                event = Chats.FollowEvent.from(input.str("event")!!),
+                slack = input["slack"]?.jsonPrimitive?.double?.toFloat() ?: Chats.Transcript.FOLLOW_SLACK.toFloat(),
+                held = input["held"]?.jsonPrimitive?.boolean ?: false,
+                unseen = input["unseen"]?.jsonPrimitive?.int ?: 0,
+                added = input["added"]?.jsonPrimitive?.int ?: 1,
+            )
+            val actual = buildJsonObject {
+                put("follow", d.follow)
+                put("jump", d.jump)
+                put("hint", d.hint)
+                put("unseen", d.unseen)
+            }
+            assertEquals(case.str("name"), case.getValue("expected"), actual)
+        }
+    }
+
+    @Test
     fun `every digest case matches the fixture (session e4a04d22)`() {
         for (case in cases("digestCases")) {
             val sessionId = case.str("sessionId")!!
@@ -739,7 +763,8 @@ class ChatsTest {
         assertEquals(transcript.getValue("window").jsonPrimitive.int, Chats.Transcript.WINDOW)
         assertEquals(transcript.getValue("windowStep").jsonPrimitive.int, Chats.Transcript.WINDOW_STEP)
         assertEquals(transcript.getValue("followSlack").jsonPrimitive.int, Chats.Transcript.FOLLOW_SLACK)
-        assertEquals(3, transcript.size)
+        assertEquals(transcript.getValue("hintMax").jsonPrimitive.int, Chats.Transcript.HINT_MAX)
+        assertEquals(4, transcript.size)
 
         val sends = fixture.getValue("agentMenu").jsonObject.getValue("sends").jsonObject
         assertEquals(sends.str("compact"), Chats.agentMenuSend(Chats.AgentMenuEntry.Compact))

@@ -86,6 +86,17 @@ public enum LaunchVocabulary {
         seedModel(advertised, for: "claude", fallback: DomainContract.deviceComputerUseDefaultsModel)
     }
 
+    /// #EXP-2524: the stored `launchDefaults.genuiModel` / `genuiFallback`
+    /// as the pickers' drafts, through the contract clamp: model Off
+    /// (`GenuiModel.off`) when absent or unknown, fallback the default.
+    public static func seedGenuiModel(_ defaults: DeviceLaunchDefaults?) -> String {
+        GenuiModel.modelValue(defaults?.genuiSettings ?? .init())
+    }
+
+    public static func seedGenuiFallback(_ defaults: DeviceLaunchDefaults?) -> String {
+        GenuiModel.fallbackValue(defaults?.genuiSettings ?? .init())
+    }
+
     /// EXP-1005: auto-rotating accounts is a claude-only device setting.
     public static func supportsAccountRotation(_ agent: String) -> Bool {
         agent == "claude"

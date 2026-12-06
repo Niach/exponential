@@ -71,6 +71,8 @@ export type MenuContentProps = {
   /** The popper's collision padding (default `OVERLAY_PADDING`, the natives';
    *  the primitive set passes Radix's 0). */
   collisionPadding?: number
+  /** Radix's `avoidCollisions` (default true; #EXP-2460's sheet: false). */
+  avoidCollisions?: boolean
   /** A layer registered in this same mount pass is not visible to this
    *  content's FIRST style (Radix's default-body portals: the outer layer
    *  registers one commit after the nested content first renders), so its
@@ -161,7 +163,7 @@ export function MenuContent(props: MenuContentProps): JSX.Element {
     if (target) setTimeout(() => target.focus())
   }
   return (
-    <Popper anchor={props.anchor} side={props.side} align={props.align} sideOffset={props.sideOffset} alignOffset={props.alignOffset} collisionPadding={props.collisionPadding ?? OVERLAY_PADDING} dir={props.dir}>
+    <Popper anchor={props.anchor} side={props.side} align={props.align} sideOffset={props.sideOffset} alignOffset={props.alignOffset} collisionPadding={props.collisionPadding ?? OVERLAY_PADDING} dir={props.dir} avoidCollisions={props.avoidCollisions}>
       {(popper) => {
         const el = (
           <div

@@ -272,11 +272,6 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(rows, [DcRunnerOnboardingRow(deviceId: "d1", title: "mint", notice: nil, checked: true, disabled: false)])
             },
             "runner_os_label": { XCTAssertEqual(try runnerOsLabel(platform: "darwin"), "mac") },
-            "runner_recent_jobs": {
-                let jobs = [DcRunnerJob(id: "j", runnerDeviceId: "d1", check: "build", runNumber: 7, repo: "engine", status: "completed",
-                                        conclusion: "success", startedAt: "2026-11-13T10:00:00.000Z", completedAt: "2026-11-13T10:01:00.000Z")]
-                XCTAssertEqual(try runnerRecentJobs(deviceId: "d1", jobs: jobs, nowMs: self.jobNowMs).map(\.id), ["j"])
-            },
             // ── code_view ──
             "code_view_copy": { XCTAssertEqual(try codeViewCopy(path: "ref"), "Branch or tag") },
             "code_view_events": { XCTAssertTrue(try codeViewEvents().contains("code-open")) },

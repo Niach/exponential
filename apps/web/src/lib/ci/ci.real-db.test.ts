@@ -207,6 +207,27 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(pushes.map((row) => row.sha).sort()).toEqual([red, deploy].sort())
   })
 
+  it(`#EXP-2512: a runner's decline holds the queued job until a claim`, async () => {
+    const f = await fixture()
+    const started = await runs.startRun({ repositoryId: f.repositoryId, sha: `d`.repeat(40), trigger: `push`, ref: `main`, file: PIPELINE })
+    const [build, test] = await jobsOf((started as { runId: string }).runId)
+    const decline = (jobId: string, ok: boolean, message: string) =>
+      runs.recordJobDecline({ deviceRowId: f.deviceRowId, payload: { jobId }, ok, message })
+    // Not a decline, or a job not dispatched to this device: nothing held.
+    expect(await decline(build.id, true, `Another runner has this job.`)).toBe(false)
+    expect(await decline(test.id, true, `Paused: a game is running.`)).toBe(false)
+    // An old build's text maps to its kind; the device's label rides along.
+    expect(await decline(build.id, true, `Paused: a game is running.`)).toBe(true)
+    const [held] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
+    expect([held.heldReason, held.heldDeviceId, typeof held.heldBy]).toEqual([`game`, f.deviceRowId, `string`])
+    // The claim clears it.
+    expect(await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: build.id })).not.toBeNull()
+    const [claimed] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
+    expect([claimed.heldReason, claimed.heldBy, claimed.heldDeviceId]).toEqual([null, null, null])
+    // A claimed job is no longer queued: a late decline holds nothing.
+    expect(await decline(build.id, true, `An update is waiting: this runner takes no new jobs.`)).toBe(false)
+  })
+
   it(`plans, dispatches, claims, runs the chain and writes check rows`, async () => {
     const f = await fixture()
     const started = await runs.startRun({ repositoryId: f.repositoryId, sha: `a`.repeat(40), trigger: `push`, ref: `main`, file: PIPELINE })

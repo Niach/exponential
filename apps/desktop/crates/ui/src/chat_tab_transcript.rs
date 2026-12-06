@@ -325,6 +325,9 @@ pub(crate) struct ChatTranscript {
     /// The reader scrolled the list themselves (wheel, trackpad, a drag's
     /// auto-scroll) since the last take.
     reader_scrolled: Rc<std::cell::Cell<bool>>,
+    /// #EXP-2520 FOLLOW: rows landed while off the tail (THE new-messages
+    /// hint's count, `followCases`).
+    unseen: u32,
 }
 
 impl Default for ChatTranscript {
@@ -353,6 +356,7 @@ impl ChatTranscript {
             pinned: false,
             revealed: None,
             reader_scrolled: Rc::default(),
+            unseen: 0,
         }
     }
 
@@ -559,6 +563,7 @@ impl ChatTranscript {
 
     /// Back to the newest row, following it.
     pub(crate) fn scroll_to_end(&mut self) {
+        self.unseen = 0;
         self.follow = true;
         self.to_end = true;
         self.scroll_to = None;
@@ -633,12 +638,29 @@ impl ChatTranscript {
         self.follow || self.distance_from_bottom(cx).is_none_or(|d| d <= domain::chats::CHATS.transcript.follow_slack)
     }
 
-    /// Rows arrived: a reader inside the slack is still on the tail (never
-    /// while a deep link holds the list).
-    pub(crate) fn arrival(&mut self, cx: &App) {
-        if !self.pinned && !self.follow && self.near_tail(cx) {
+    /// #EXP-2520 THE new-messages hint's count (0 = none).
+    pub(crate) fn unseen(&self) -> u32 {
+        self.unseen
+    }
+
+    /// `added` rows arrived (#EXP-2520 FOLLOW, `followCases`): a reader
+    /// inside the slack is still on the tail (never while a deep link holds
+    /// the list); anyone else stays where they read and the rows count into
+    /// the hint.
+    pub(crate) fn arrival(&mut self, added: u32, cx: &App) {
+        let distance = if self.follow { 0. } else { self.distance_from_bottom(cx).unwrap_or(0.) };
+        let decision = domain::chats::transcript_follow(&domain::chats::FollowInput {
+            distance,
+            slack: None,
+            event: domain::chats::FollowEvent::Rows,
+            held: self.pinned,
+            unseen: self.unseen,
+            added: Some(added),
+        });
+        if decision.follow && !self.follow {
             self.scroll_to_end();
         }
+        self.unseen = decision.unseen;
     }
 
     /// The list left its top.
@@ -668,6 +690,10 @@ impl ChatTranscript {
             view.update(cx, |view, cx| view.keep_list_place(SCROLL, false, 1, cx));
         }
         self.follow = !self.pinned && view.read(cx).list_follows(SCROLL).unwrap_or(true);
+        // #EXP-2520: back inside the slack, the hint clears.
+        if self.unseen > 0 && !self.pinned && self.near_tail(cx) {
+            self.unseen = 0;
+        }
         self.extent(cx)
     }
 

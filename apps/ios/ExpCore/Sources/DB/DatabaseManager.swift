@@ -3708,6 +3708,47 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v127 (#EXP-2512, pr-checks.json HELD): `ci_jobs.held_by` +
+        // `held_reason` (a queued job a paused runner declined); the ci-jobs
+        // cursor resets only when the columns were added, so synced rows
+        // re-arrive carrying them.
+        migrator.registerMigration("v127_ci_job_held") { db in
+            guard try db.tableExists("ci_jobs") else { return }
+            let existing = Set(try db.columns(in: "ci_jobs").map(\.name))
+            let added = ["held_by", "held_reason"].filter { !existing.contains($0) }
+            guard !added.isEmpty else { return }
+            try db.alter(table: "ci_jobs") { t in
+                for column in added { t.add(column: column, .text) }
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'ci-jobs'
+                    """)
+            }
+        }
+
+        // v128 (#EXP-2516, app-link.json `teamSlugCases`): `teams.previous_slugs`
+        // (the slugs a renamed team went by, a Postgres text[] stored as text);
+        // the teams cursor resets only when the column was added, so synced
+        // rows re-arrive carrying it.
+        migrator.registerMigration("v128_team_previous_slugs") { db in
+            guard try db.tableExists("teams") else { return }
+            let existing = Set(try db.columns(in: "teams").map(\.name))
+            guard !existing.contains("previous_slugs") else { return }
+            try db.alter(table: "teams") { t in
+                t.add(column: "previous_slugs", .text)
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'teams'
+                    """)
+            }
+        }
+
         return migrator
     }
 

@@ -13,14 +13,15 @@
 import { Fragment, forwardRef, type ComponentType, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { ContextMenu as ContextPrimitive, Dialog as DialogPrimitive, DropdownMenu as MenuPrimitive, Popover as PopoverPrimitive, Slot, Tooltip as TooltipPrimitive } from "radix-ui"
-import { OVERLAY_OFFSET, OVERLAY_PADDING } from "@exponential_app/eui"
+import { MENU_SHEET_BREAKPOINT, OVERLAY_OFFSET, OVERLAY_PADDING, menuSheetMedia, type UiNode } from "@exponential_app/eui"
 import { useSurfaceContext } from "../context"
 import { findAnchor, isFieldAnchorElement, hostedPopupOf, mountHostedPopup, holdDialogBottom, isBinding, linkAnchor, markAnchor, overlayOpenFocus, tooltipFocusHost, tooltipPhysicalSide, virtualAnchor, watchAnchor, withinAnchor, withinOtherOverlay, type AnchorLink, type HostedPopup, type VirtualAnchor } from "@exponential_app/eui/web"
-import { absolutePath, imageMenuOwns, isPickerPopover, menuSwitchParts, propColor, popoverPanelWidth, switchTravel } from "@exponential_app/eui/web"
+import { MENU_OPEN_EVENT, absolutePath, imageMenuOwns, isPickerPopover, menuSwitchParts, propColor, popoverPanelWidth, switchTravel } from "@exponential_app/eui/web"
 import { IconGlyph } from "../icons"
 import type { NativeProps } from "../node-view"
 import { ClosePickerContext, CloseOnSubmitContext } from "../form"
 import { useBoundState } from "./bound"
+import { useMediaQuery } from "../platform"
 import { bool, BuiltinIcon, num, str, useParts, type PartFn, objects } from "./shared"
 import { SearchBody, searchMatches } from "./search"
 import { MenuPreviewContext, MenuPreviewPanel, anyPreview, hasPreview, insidePreview, menuModalityProps, useMenuPreview, useMenuPreviewRow } from "./menu-preview"
@@ -702,9 +703,32 @@ export function MenuNative(p: NativeProps) {
   return p.props.openOn === `contextmenu` ? <ContextMenuOpening {...p} /> : <PressMenuOpening {...p} />
 }
 
+/** #EXP-2460: a pick's click never reaches a press target around the Menu
+ *  through React's tree (the portal's DOM is elsewhere): a Row whose
+ *  trailing Menu it is fires no `press` (interactions-round1 `rowLongPress`). */
+const stopTreeClick = (e: { stopPropagation: () => void }) => e.stopPropagation()
+
+/** #EXP-2460: the Drawer recipe props a Menu's bottom sheet paints with. */
+const MENU_SHEET_PROPS = { side: `bottom`, dismissible: true }
+
+/** #EXP-2460 (overlay-geometry.json `sheet`): a press Menu on a compact
+ *  touch viewport (`menuSheetMedia` at the theme's `md`), not hosted and not
+ *  painted in place, presents as THE bottom action sheet: the Drawer's
+ *  overlay, content and handle parts (a drag down dismisses), its rows the
+ *  Menu's. Returns the Drawer parts while it does, else null. */
+function useMenuSheet(node: UiNode): PartFn | null {
+  const ctx = useSurfaceContext()
+  const md = Number(ctx.theme.tokens.breakpoint?.md) || MENU_SHEET_BREAKPOINT
+  const compact = useMediaQuery(menuSheetMedia(md))
+  const sheetNode = useMemo(() => ({ ...node, component: `Drawer`, recipe: undefined }), [node])
+  const sheetPart = useParts(sheetNode, MENU_SHEET_PROPS)
+  return compact && !ctx.host.popupHost && !ctx.inlineOverlays ? sheetPart : null
+}
+
 function PressMenuOpening({ node, props, rootProps, emit, children, scope }: NativeProps) {
   const ctx = useSurfaceContext()
   const part = useParts(node, props)
+  const sheet = useMenuSheet(node)
   const items = objects<MenuItem>(props.items)
   const label = str(props.label)
   const icon = str(props.icon)
@@ -726,6 +750,15 @@ function PressMenuOpening({ node, props, rootProps, emit, children, scope }: Nat
   const [hosted, reposition] = useHostedPopup(node.id, `Menu`, open, anchored ? anchor.el : triggerEl, side, align)
   useCloseOnAnchorLost(open, anchored && anchor.el ? anchor.el : triggerEl, () => setOpen(false), reposition)
   const preview = useMenuPreview(open)
+  const drag = useDragToDismiss(`bottom`, !!sheet, () => setOpen(false), ctx.reducedMotion)
+  // #EXP-2460: a Row's long-press (`attachRowLongPress`) opens this Menu.
+  useEffect(() => {
+    const el = wrapperRef.current
+    if (!el) return
+    const onOpen = () => setOpen(true)
+    el.addEventListener(MENU_OPEN_EVENT, onOpen)
+    return () => el.removeEventListener(MENU_OPEN_EVENT, onOpen)
+  }, [setOpen])
   return (
     <MenuPreviewContext.Provider value={anyPreview(items) ? preview : null}>
     <MenuPrimitive.Root open={open} onOpenChange={setOpen} dir={ctx.direction}>
@@ -753,10 +786,20 @@ function PressMenuOpening({ node, props, rootProps, emit, children, scope }: Nat
         </MenuPrimitive.Trigger>
         )}
       </div>
+      {sheet && open ? createPortal(<div data-state="open" {...(sheet(`overlay`, `open`) as Record<string, string>)} data-xui-overlay-backdrop="Menu" style={{ pointerEvents: `auto` }} aria-hidden="true" />, ctx.portal ?? document.body) : null}
       <OverlayPortal as={MenuPrimitive.Portal} hosted={hosted}>
-        <MenuPrimitive.Content {...(part(`content`, open && `open`) as Record<string, string>)} {...(anchored ? { id: contentId } : {})} {...menuModalityProps(preview)} onPointerDownOutside={insidePreview} onFocusOutside={insidePreview} side={side} align={align} sideOffset={OVERLAY_OFFSET} collisionPadding={OVERLAY_PADDING} data-xui-overlay="Menu" data-open-on="press">
+        {sheet ? (
+          // #EXP-2460: the bottom sheet (the popper wrapper pinned to the
+          // viewport's bottom edge by the base CSS on `data-xui-sheet`).
+          <MenuPrimitive.Content ref={drag.panel} {...(sheet(`content`, open && `open`) as Record<string, string>)} {...(anchored ? { id: contentId } : {})} {...menuModalityProps(preview)} onPointerDownOutside={insidePreview} onFocusOutside={insidePreview} onClick={stopTreeClick} side="bottom" align="start" avoidCollisions={false} data-xui-sheet="" data-xui-overlay="Menu" data-open-on="press">
+            <div {...(sheet(`handle`) as Record<string, string>)} aria-hidden="true" {...drag.handlers} />
+            <MenuItems ns={MenuPrimitive} items={items} rawItems={node.props.items} part={part} overlay="Menu" emit={emit} scope={scope} path="" close={() => setOpen(false)} />
+          </MenuPrimitive.Content>
+        ) : (
+        <MenuPrimitive.Content {...(part(`content`, open && `open`) as Record<string, string>)} {...(anchored ? { id: contentId } : {})} {...menuModalityProps(preview)} onPointerDownOutside={insidePreview} onFocusOutside={insidePreview} onClick={stopTreeClick} side={side} align={align} sideOffset={OVERLAY_OFFSET} collisionPadding={OVERLAY_PADDING} data-xui-overlay="Menu" data-open-on="press">
           <MenuItems ns={MenuPrimitive} items={items} rawItems={node.props.items} part={part} overlay="Menu" emit={emit} scope={scope} path="" close={() => setOpen(false)} />
         </MenuPrimitive.Content>
+        )}
       </OverlayPortal>
       {open ? <MenuPreviewPanel api={preview} items={items} part={part} emit={emit} /> : null}
     </MenuPrimitive.Root>

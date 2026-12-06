@@ -10,6 +10,7 @@ export const teamColumns = {
   id: teams.id,
   name: teams.name,
   slug: teams.slug,
+  previousSlugs: teams.previousSlugs,
   iconUrl: teams.iconUrl,
   prOpenedStatusId: teams.prOpenedStatusId,
   prOpenedAutomation: teams.prOpenedAutomation,

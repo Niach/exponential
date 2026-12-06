@@ -161,15 +161,26 @@ impl RecipeIndex {
         };
         let defaults = self.defaults.get(component);
         for name in &spec.props {
+            // A set value wins (a geometry case names `hasIcon` itself).
             let value = match props.get(name) {
-                Some(v) if !v.is_null() => Some(v),
-                _ => defaults.and_then(|d| d.get(name)),
+                Some(v) if !v.is_null() => Some(v.clone()),
+                _ => derived_recipe_prop(component, name, props).or_else(|| defaults.and_then(|d| d.get(name)).cloned()),
             };
             if let Some(v) = value {
-                out.insert(name.clone(), v.clone());
+                out.insert(name.clone(), v);
             }
         }
         out
+    }
+}
+
+/// #EXP-2421: a recipe prop a native DERIVES from its props (TS
+/// `derivedRecipeProp`): Button `hasIcon` = it shows an `icon` (an icon +
+/// label Button pads 12, not 16).
+pub fn derived_recipe_prop(component: &str, name: &str, props: &Props) -> Option<serde_json::Value> {
+    match (component, name) {
+        ("Button", "hasIcon") => Some(serde_json::Value::Bool(props.get("icon").and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()))),
+        _ => None,
     }
 }
 
@@ -207,7 +218,7 @@ mod tests {
         assert_eq!(parts["Segmented"].parts, ["root", "item", "icon", "label", "badge"]);
         assert_eq!(parts["Menu"].props, ["openOn", "destructive"]); // #EXP-1629: the item row's painter-supplied `destructive`
         assert!(parts["Switch"].parts.iter().any(|p| p == "track"));
-        assert_eq!(parts["Button"].props, ["variant", "size", "disabled", "loading", "tone"]); // #EXP-1629: + tone
+        assert_eq!(parts["Button"].props, ["variant", "size", "disabled", "loading", "tone", "hasIcon"]); // #EXP-1629: + tone; #EXP-2421: + the derived hasIcon
         // EXP-1280: + ChoiceTiles; N-12: + DockCard; VAPP-126: + the six layout macros; NEW-77: + VoiceWave;
         // VAPP-162: + MessageBubble, CallSurface, Plan, QrCode, QrScanner; EXP-1495: + Outline, Mosaic;
         // EXP-1586: + ZoomableImage; EXP-1604: + Motion; VAPP-232: + Calendar, Timeline; VAPP-217: + RecordForm, RecordTable; VAPP-280: + SettingsRow; #VAPP-285: + Tree.
