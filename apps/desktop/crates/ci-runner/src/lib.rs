@@ -12,7 +12,7 @@
 //! again or elsewhere) while
 //! - an update is about to restart ([`set_draining`], #EXP-2144, #EXP-2377): the restart waits for the
 //!   running jobs instead, at most until each one's timeout ([`hold_left`]);
-//! - a game or a full-screen app runs and the settings say `pauseWhenBusy`;
+//! - a game runs and the settings say `pauseWhenBusy` (#EXP-2377: games only);
 //! - the host requires the namespace sandbox and this machine cannot hide the
 //!   app's data from a job (#EXP-2181).
 //!
