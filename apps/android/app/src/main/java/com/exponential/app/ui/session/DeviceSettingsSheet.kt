@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.exponential.app.domain.CloudDevice
 import com.exponential.app.ui.theme.GlassTokens
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +39,7 @@ import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.data.api.deviceUpdateAvailable
 import com.exponential.app.domain.DeviceReadiness
 import com.exponential.app.domain.DeviceSandbox
+import com.exponential.app.domain.DevicesList
 import com.exponential.app.domain.GenuiModel
 import com.exponential.app.domain.MemberSpace
 import com.exponential.app.domain.DomainContract
@@ -49,6 +49,7 @@ import com.exponential.app.ui.components.LocalCloudDeviceSource
 import com.exponential.app.ui.components.CLI_DEFAULT_EFFORT
 import com.exponential.app.ui.components.COMPUTER_USE_MODEL_LABEL
 import com.exponential.app.ui.components.DEFAULT_AGENT
+import com.exponential.app.ui.components.DangerZoneSection
 import com.exponential.app.ui.components.DeviceReadinessBlock
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.GlassSheet
@@ -72,7 +73,6 @@ import com.exponential.app.ui.components.effortValuesFor
 import com.exponential.app.ui.components.seedComputerUseModel
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.issue.NeedsInputAmber
-import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.glassGroup
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.components.PromptAlert
@@ -93,7 +93,8 @@ import com.exponential.app.domain.WorkScreen
 // EXP-1043 (EXP-1020's Android half): ONE layout on the four clients. No
 // worktrees — a machine's worktrees are a LOCAL surface, the IDE's own, and
 // the remote command queue that drove them from here went with them.
-// "Remove device" is a plain row rather than a section of its own.
+// #EXP-2519: "Remove device" is the sheet's Danger zone (devices-list.json
+// `dangerZone`), the same band + row as team General's Delete team.
 //
 // EXP-490: settings sheet, not a form — there is no Cancel and no Save. Edits
 // AUTO-SAVE (debounced in the ViewModel, flushed on blur and on dismiss), and
@@ -783,26 +784,20 @@ fun DeviceSettingsSheet(
                     }
                 }
 
-                // ── Remove ───────────────────────────────────────────────
-                // EXP-1043: a plain row of the same shell — a whole section band
-                // over one destructive control read like a second settings page.
+                // ── Danger zone ──────────────────────────────────────────
+                // #EXP-2519 (devices-list.json `dangerZone`): the app's ONE
+                // Danger zone (team General's Delete team): the danger band
+                // over ONE row, the muted sentence + THE small destructive
+                // button trailing. Never a full-width red row.
                 Spacer(Modifier.height(8.dp))
-                // Pinned ×4: a full-width destructive ROW (iOS), not a capsule.
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .glassGroup()
-                        .clickable(enabled = !deviceMutating) { confirmRemove = true }
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                        .testTag("remove-device-button"),
-                ) {
-                    val red = DesignTokens.Semantic.Red.copy(alpha = if (deviceMutating) 0.5f else 1f)
-                    Icon(ExpIcons.uiDelete, contentDescription = null, tint = red, modifier = Modifier.size(18.dp))
-                    Text("Remove device", style = MaterialTheme.typography.bodyLarge, color = red)
-                }
+                DangerZoneSection(
+                    description = DevicesList.DangerZone.TEXT,
+                    label = DevicesList.DangerZone.BUTTON,
+                    onClick = { confirmRemove = true },
+                    enabled = !deviceMutating,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    buttonModifier = Modifier.testTag("remove-device-button"),
+                )
                 Spacer(Modifier.height(24.dp))
             }
         }

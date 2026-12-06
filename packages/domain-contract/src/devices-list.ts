@@ -10,6 +10,12 @@
 import fixture from "../fixtures-runtime/devices-list.json" with { type: "json" }
 
 export const DEVICES_LIST_COPY = fixture.copy
+/** #EXP-2519: the device settings page's Danger zone (`fixture.dangerZone`), ×4. */
+export const DEVICE_DANGER_ZONE = {
+  band: fixture.dangerZone.band,
+  text: fixture.dangerZone.text,
+  button: fixture.dangerZone.button,
+}
 /** EXP-1560: the card grid's geometry (`fixture.card`), ×4. */
 export const DEVICE_CARD = fixture.card
 /** EXP-1560: grid columns for a section `width` px wide. */

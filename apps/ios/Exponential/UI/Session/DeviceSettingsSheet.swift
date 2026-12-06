@@ -61,8 +61,8 @@ import SwiftUI
 //              carry. The row now carries the gear alone ×4.
 //   Remove   — EXP-909: devices.remove behind the confirm the row's menu used
 //              to raise. The sheet closes itself when the row goes away.
-//              EXP-1042 took its header away: it is one plain destructive row
-//              in the same shell, not a section of its own.
+//              #EXP-2519: the Danger zone (devices-list.json `dangerZone`),
+//              the same band + row as team General's Delete team.
 // EXP-1042 also retired the WORKTREES section: the inventory (shape 18) and
 // its Remove/Prune commands are an IDE surface now, and a phone had no use
 // for a list of branches it cannot open.
@@ -1038,23 +1038,24 @@ struct DeviceSettingsSheet: View {
 
     /// EXP-909: the row menu's last entry, now the sheet's last section. The
     /// sheet closes itself once the row is gone (`liveDevice` → nil).
+    /// #EXP-2519 (devices-list.json `dangerZone`): the app's ONE Danger zone
+    /// (team General's Delete team): the danger band over ONE row, the muted
+    /// sentence + THE small `DestructiveButton` trailing.
     private func removeSection(_ device: SteerDevice) -> some View {
         Section {
-            Button(role: .destructive) {
-                confirmingRemove = true
-            } label: {
-                HStack(spacing: 8) {
-                    AppIcon(AppIcons.uiDelete, size: AppIcon.Size.medium)
-                    Text("Remove device")
-                    Spacer(minLength: 0)
+            HStack(spacing: 12) {
+                Text(DevicesList.DangerZone.text)
+                    .font(.expSubheadline)
+                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                DestructiveButton(DevicesList.DangerZone.button) {
+                    confirmingRemove = true
                 }
-                .font(.expSubheadline.weight(.medium))
-                .foregroundStyle(DesignTokens.Palette.destructive)
-                // .plain hit-tests opaque pixels only — the whole row taps.
-                .contentShape(Rectangle())
+                .accessibilityIdentifier("device-remove")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("device-remove")
+        } header: {
+            GlassSectionBand(DevicesList.DangerZone.band, danger: true)
+                .listRowInsets(EdgeInsets())
         }
         .listRowBackground(glassFormRowFill)
     }
