@@ -12,8 +12,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Deserialize;
 
-const TRANSCRIPT_GROUPING_JSON: &str =
-    include_str!("../../../../../packages/domain-contract/fixtures/transcript-grouping.json");
+runtime_fixture! { const TRANSCRIPT_GROUPING_JSON = "transcript-grouping.json"; }
 
 /// `layout.maxWidth`: the bubble's width cap as a fraction of the column.
 #[derive(Debug, Clone, Copy, Deserialize)]

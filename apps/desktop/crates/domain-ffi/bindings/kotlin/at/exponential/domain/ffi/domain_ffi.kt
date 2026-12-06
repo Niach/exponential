@@ -938,6 +938,16 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_prompts_specs(
     ): Int
+    external fun uniffi_domain_ffi_checksum_func_session_index_apply(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_session_index_badges(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_session_index_chats(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_session_index_drop(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_session_index_new(
+    ): Int
     external fun uniffi_domain_ffi_checksum_method_dccipageindex_snapshot(
     ): Int
     external fun uniffi_domain_ffi_checksum_constructor_dccipageindex_new(
@@ -1232,6 +1242,16 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_prompts_specs(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_session_index_apply(`handle`: Long,`patch`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_domain_ffi_fn_func_session_index_badges(`handle`: Long,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_session_index_chats(`handle`: Long,`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_session_index_drop(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_domain_ffi_fn_func_session_index_new(uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
     external fun ffi_domain_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun ffi_domain_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2988,6 +3008,143 @@ public object FfiConverterTypeDcAssistantSpec: FfiConverterRustBuffer<DcAssistan
 
 
 
+/**
+ * The fields of `sessions.blocked` the list reads.
+ */
+data class DcBlocked (
+    var `kind`: kotlin.String?
+    , 
+    var `resumeSince`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcBlocked: FfiConverterRustBuffer<DcBlocked> {
+    override fun read(buf: ByteBuffer): DcBlocked {
+        return DcBlocked(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcBlocked) = (
+            FfiConverterOptionalString.allocationSize(value.`kind`) +
+            FfiConverterOptionalString.allocationSize(value.`resumeSince`)
+    )
+
+    override fun write(value: DcBlocked, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`kind`, buf)
+            FfiConverterOptionalString.write(value.`resumeSince`, buf)
+    }
+}
+
+
+
+/**
+ * A session's `sessions.digest` cell (the list's messages), verbatim.
+ */
+data class DcChatDigest (
+    var `sessionId`: kotlin.String
+    , 
+    var `digest`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatDigest: FfiConverterRustBuffer<DcChatDigest> {
+    override fun read(buf: ByteBuffer): DcChatDigest {
+        return DcChatDigest(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatDigest) = (
+            FfiConverterString.allocationSize(value.`sessionId`) +
+            FfiConverterOptionalString.allocationSize(value.`digest`)
+    )
+
+    override fun write(value: DcChatDigest, buf: ByteBuffer) {
+            FfiConverterString.write(value.`sessionId`, buf)
+            FfiConverterOptionalString.write(value.`digest`, buf)
+    }
+}
+
+
+
+/**
+ * The digests, by session id.
+ */
+data class DcChatDigestsPatch (
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    var `reset`: kotlin.Boolean
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcChatDigest>
+    , 
+    /**
+     * The keys that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatDigestsPatch: FfiConverterRustBuffer<DcChatDigestsPatch> {
+    override fun read(buf: ByteBuffer): DcChatDigestsPatch {
+        return DcChatDigestsPatch(
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeDcChatDigest.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatDigestsPatch) = (
+            FfiConverterBoolean.allocationSize(value.`reset`) +
+            FfiConverterSequenceTypeDcChatDigest.allocationSize(value.`rows`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`)
+    )
+
+    override fun write(value: DcChatDigestsPatch, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`reset`, buf)
+            FfiConverterSequenceTypeDcChatDigest.write(value.`rows`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+    }
+}
+
+
+
 data class DcChatDockQueue (
     var `sessionId`: kotlin.String
     , 
@@ -3021,6 +3178,117 @@ public object FfiConverterTypeDcChatDockQueue: FfiConverterRustBuffer<DcChatDock
     override fun write(value: DcChatDockQueue, buf: ByteBuffer) {
             FfiConverterString.write(value.`sessionId`, buf)
             FfiConverterOptionalString.write(value.`sessionName`, buf)
+    }
+}
+
+
+
+/**
+ * A `pull_requests` row as a chat row reads it (its lead, dim and word).
+ */
+data class DcChatPr (
+    var `id`: kotlin.String
+    , 
+    var `teamId`: kotlin.String?
+    , 
+    var `rootSessionId`: kotlin.String?
+    , 
+    var `state`: kotlin.String
+    , 
+    var `basePullRequestId`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatPr: FfiConverterRustBuffer<DcChatPr> {
+    override fun read(buf: ByteBuffer): DcChatPr {
+        return DcChatPr(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatPr) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterOptionalString.allocationSize(value.`teamId`) +
+            FfiConverterOptionalString.allocationSize(value.`rootSessionId`) +
+            FfiConverterString.allocationSize(value.`state`) +
+            FfiConverterOptionalString.allocationSize(value.`basePullRequestId`)
+    )
+
+    override fun write(value: DcChatPr, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterOptionalString.write(value.`teamId`, buf)
+            FfiConverterOptionalString.write(value.`rootSessionId`, buf)
+            FfiConverterString.write(value.`state`, buf)
+            FfiConverterOptionalString.write(value.`basePullRequestId`, buf)
+    }
+}
+
+
+
+/**
+ * `pull_requests`, by id.
+ */
+data class DcChatPrsPatch (
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    var `reset`: kotlin.Boolean
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcChatPr>
+    , 
+    /**
+     * The keys that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatPrsPatch: FfiConverterRustBuffer<DcChatPrsPatch> {
+    override fun read(buf: ByteBuffer): DcChatPrsPatch {
+        return DcChatPrsPatch(
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeDcChatPr.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatPrsPatch) = (
+            FfiConverterBoolean.allocationSize(value.`reset`) +
+            FfiConverterSequenceTypeDcChatPr.allocationSize(value.`rows`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`)
+    )
+
+    override fun write(value: DcChatPrsPatch, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`reset`, buf)
+            FfiConverterSequenceTypeDcChatPr.write(value.`rows`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
     }
 }
 
@@ -3122,6 +3390,464 @@ public object FfiConverterTypeDcChatQueueProbe: FfiConverterRustBuffer<DcChatQue
             FfiConverterString.write(value.`sessionId`, buf)
             FfiConverterOptionalLong.write(value.`activeAt`, buf)
             FfiConverterTypeDcChildQueueState.write(value.`state`, buf)
+    }
+}
+
+
+
+/**
+ * One row of the Chats list (chats.json `listCases`).
+ */
+data class DcChatRow (
+    var `sessionId`: kotlin.String
+    , 
+    var `teamId`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `deviceId`: kotlin.String?
+    , 
+    var `group`: DcChatsGroupKey
+    , 
+    var `lead`: DcChatLead
+    , 
+    var `previewKind`: DcChatPreviewKind
+    , 
+    var `previewText`: kotlin.String
+    , 
+    var `activityAt`: kotlin.String
+    , 
+    var `time`: kotlin.String
+    , 
+    var `unreadCount`: kotlin.Long
+    , 
+    var `needsYou`: kotlin.Boolean
+    , 
+    var `busy`: kotlin.Boolean
+    , 
+    var `word`: DcChatRowWord?
+    , 
+    /**
+     * #NEW-49: what the idle row waits on.
+     */
+    var `waiting`: kotlin.String?
+    , 
+    /**
+     * #FEED-263: the row's wall and its device's name.
+     */
+    var `wallKind`: kotlin.String?
+    , 
+    var `wallDevice`: kotlin.String?
+    , 
+    var `dim`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatRow: FfiConverterRustBuffer<DcChatRow> {
+    override fun read(buf: ByteBuffer): DcChatRow {
+        return DcChatRow(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterTypeDcChatsGroupKey.read(buf),
+            FfiConverterTypeDcChatLead.read(buf),
+            FfiConverterTypeDcChatPreviewKind.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeDcChatRowWord.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatRow) = (
+            FfiConverterString.allocationSize(value.`sessionId`) +
+            FfiConverterString.allocationSize(value.`teamId`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`deviceId`) +
+            FfiConverterTypeDcChatsGroupKey.allocationSize(value.`group`) +
+            FfiConverterTypeDcChatLead.allocationSize(value.`lead`) +
+            FfiConverterTypeDcChatPreviewKind.allocationSize(value.`previewKind`) +
+            FfiConverterString.allocationSize(value.`previewText`) +
+            FfiConverterString.allocationSize(value.`activityAt`) +
+            FfiConverterString.allocationSize(value.`time`) +
+            FfiConverterLong.allocationSize(value.`unreadCount`) +
+            FfiConverterBoolean.allocationSize(value.`needsYou`) +
+            FfiConverterBoolean.allocationSize(value.`busy`) +
+            FfiConverterOptionalTypeDcChatRowWord.allocationSize(value.`word`) +
+            FfiConverterOptionalString.allocationSize(value.`waiting`) +
+            FfiConverterOptionalString.allocationSize(value.`wallKind`) +
+            FfiConverterOptionalString.allocationSize(value.`wallDevice`) +
+            FfiConverterBoolean.allocationSize(value.`dim`)
+    )
+
+    override fun write(value: DcChatRow, buf: ByteBuffer) {
+            FfiConverterString.write(value.`sessionId`, buf)
+            FfiConverterString.write(value.`teamId`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`deviceId`, buf)
+            FfiConverterTypeDcChatsGroupKey.write(value.`group`, buf)
+            FfiConverterTypeDcChatLead.write(value.`lead`, buf)
+            FfiConverterTypeDcChatPreviewKind.write(value.`previewKind`, buf)
+            FfiConverterString.write(value.`previewText`, buf)
+            FfiConverterString.write(value.`activityAt`, buf)
+            FfiConverterString.write(value.`time`, buf)
+            FfiConverterLong.write(value.`unreadCount`, buf)
+            FfiConverterBoolean.write(value.`needsYou`, buf)
+            FfiConverterBoolean.write(value.`busy`, buf)
+            FfiConverterOptionalTypeDcChatRowWord.write(value.`word`, buf)
+            FfiConverterOptionalString.write(value.`waiting`, buf)
+            FfiConverterOptionalString.write(value.`wallKind`, buf)
+            FfiConverterOptionalString.write(value.`wallDevice`, buf)
+            FfiConverterBoolean.write(value.`dim`, buf)
+    }
+}
+
+
+
+/**
+ * A `sessions` row as the list reads it.
+ */
+data class DcChatSession (
+    var `id`: kotlin.String
+    , 
+    var `teamId`: kotlin.String
+    , 
+    var `parentId`: kotlin.String?
+    , 
+    /**
+     * The tree's root (the row's own id for a root).
+     */
+    var `rootId`: kotlin.String
+    , 
+    var `userId`: kotlin.String
+    , 
+    var `status`: kotlin.String
+    , 
+    var `busy`: kotlin.Boolean
+    , 
+    var `needsInput`: kotlin.Boolean
+    , 
+    /**
+     * `sessions.blocked` (`None` = not blocked).
+     */
+    var `blocked`: DcBlocked?
+    , 
+    var `title`: kotlin.String?
+    , 
+    var `deviceId`: kotlin.String?
+    , 
+    var `agentId`: kotlin.String?
+    , 
+    var `appId`: kotlin.String?
+    , 
+    var `createdAt`: kotlin.String
+    , 
+    var `updatedAt`: kotlin.String
+    , 
+    /**
+     * `sessions.watching` (#NEW-49).
+     */
+    var `watching`: List<DcWatch>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatSession: FfiConverterRustBuffer<DcChatSession> {
+    override fun read(buf: ByteBuffer): DcChatSession {
+        return DcChatSession(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeDcBlocked.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeDcWatch.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatSession) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`teamId`) +
+            FfiConverterOptionalString.allocationSize(value.`parentId`) +
+            FfiConverterString.allocationSize(value.`rootId`) +
+            FfiConverterString.allocationSize(value.`userId`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterBoolean.allocationSize(value.`busy`) +
+            FfiConverterBoolean.allocationSize(value.`needsInput`) +
+            FfiConverterOptionalTypeDcBlocked.allocationSize(value.`blocked`) +
+            FfiConverterOptionalString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`deviceId`) +
+            FfiConverterOptionalString.allocationSize(value.`agentId`) +
+            FfiConverterOptionalString.allocationSize(value.`appId`) +
+            FfiConverterString.allocationSize(value.`createdAt`) +
+            FfiConverterString.allocationSize(value.`updatedAt`) +
+            FfiConverterSequenceTypeDcWatch.allocationSize(value.`watching`)
+    )
+
+    override fun write(value: DcChatSession, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`teamId`, buf)
+            FfiConverterOptionalString.write(value.`parentId`, buf)
+            FfiConverterString.write(value.`rootId`, buf)
+            FfiConverterString.write(value.`userId`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterBoolean.write(value.`busy`, buf)
+            FfiConverterBoolean.write(value.`needsInput`, buf)
+            FfiConverterOptionalTypeDcBlocked.write(value.`blocked`, buf)
+            FfiConverterOptionalString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`deviceId`, buf)
+            FfiConverterOptionalString.write(value.`agentId`, buf)
+            FfiConverterOptionalString.write(value.`appId`, buf)
+            FfiConverterString.write(value.`createdAt`, buf)
+            FfiConverterString.write(value.`updatedAt`, buf)
+            FfiConverterSequenceTypeDcWatch.write(value.`watching`, buf)
+    }
+}
+
+
+
+/**
+ * One table's patch ([`DcSessionIndexPatch`]): `sessions`, by id.
+ */
+data class DcChatSessionsPatch (
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    var `reset`: kotlin.Boolean
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcChatSession>
+    , 
+    /**
+     * The keys that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatSessionsPatch: FfiConverterRustBuffer<DcChatSessionsPatch> {
+    override fun read(buf: ByteBuffer): DcChatSessionsPatch {
+        return DcChatSessionsPatch(
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeDcChatSession.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatSessionsPatch) = (
+            FfiConverterBoolean.allocationSize(value.`reset`) +
+            FfiConverterSequenceTypeDcChatSession.allocationSize(value.`rows`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`)
+    )
+
+    override fun write(value: DcChatSessionsPatch, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`reset`, buf)
+            FfiConverterSequenceTypeDcChatSession.write(value.`rows`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+    }
+}
+
+
+
+/**
+ * The Chats tab's badge (`chatsBadge`) and every conversation's row badge
+ * (`rowBadge` of each root that shows one: chats, agents' and apps'
+ * conversations).
+ */
+data class DcChatsBadges (
+    var `chats`: DcRowBadge
+    , 
+    var `rows`: List<DcRowBadge>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatsBadges: FfiConverterRustBuffer<DcChatsBadges> {
+    override fun read(buf: ByteBuffer): DcChatsBadges {
+        return DcChatsBadges(
+            FfiConverterTypeDcRowBadge.read(buf),
+            FfiConverterSequenceTypeDcRowBadge.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatsBadges) = (
+            FfiConverterTypeDcRowBadge.allocationSize(value.`chats`) +
+            FfiConverterSequenceTypeDcRowBadge.allocationSize(value.`rows`)
+    )
+
+    override fun write(value: DcChatsBadges, buf: ByteBuffer) {
+            FfiConverterTypeDcRowBadge.write(value.`chats`, buf)
+            FfiConverterSequenceTypeDcRowBadge.write(value.`rows`, buf)
+    }
+}
+
+
+
+/**
+ * The list: row `i` is the caller's previous row `keep[i]` when that is
+ * `>= 0`, else the next of `fresh`.
+ */
+data class DcChatsList (
+    /**
+     * Name this list in the next query's `base`.
+     */
+    var `generation`: kotlin.Long
+    , 
+    var `keep`: List<kotlin.Int>
+    , 
+    var `fresh`: List<DcChatRow>
+    , 
+    /**
+     * #EXP-1388: the archived chats (the Archived entry).
+     */
+    var `archived`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatsList: FfiConverterRustBuffer<DcChatsList> {
+    override fun read(buf: ByteBuffer): DcChatsList {
+        return DcChatsList(
+            FfiConverterLong.read(buf),
+            FfiConverterSequenceInt.read(buf),
+            FfiConverterSequenceTypeDcChatRow.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatsList) = (
+            FfiConverterLong.allocationSize(value.`generation`) +
+            FfiConverterSequenceInt.allocationSize(value.`keep`) +
+            FfiConverterSequenceTypeDcChatRow.allocationSize(value.`fresh`) +
+            FfiConverterLong.allocationSize(value.`archived`)
+    )
+
+    override fun write(value: DcChatsList, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`generation`, buf)
+            FfiConverterSequenceInt.write(value.`keep`, buf)
+            FfiConverterSequenceTypeDcChatRow.write(value.`fresh`, buf)
+            FfiConverterLong.write(value.`archived`, buf)
+    }
+}
+
+
+
+/**
+ * What a list recompute asks: the page, the clock and the viewer.
+ */
+data class DcChatsQuery (
+    var `view`: DcChatListView
+    , 
+    var `nowMs`: kotlin.Long
+    , 
+    var `utcOffsetMinutes`: kotlin.Int
+    , 
+    /**
+     * The `generation` of the list the caller holds (0 = none): its rows
+     * may be kept by index.
+     */
+    var `base`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatsQuery: FfiConverterRustBuffer<DcChatsQuery> {
+    override fun read(buf: ByteBuffer): DcChatsQuery {
+        return DcChatsQuery(
+            FfiConverterTypeDcChatListView.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatsQuery) = (
+            FfiConverterTypeDcChatListView.allocationSize(value.`view`) +
+            FfiConverterLong.allocationSize(value.`nowMs`) +
+            FfiConverterInt.allocationSize(value.`utcOffsetMinutes`) +
+            FfiConverterLong.allocationSize(value.`base`)
+    )
+
+    override fun write(value: DcChatsQuery, buf: ByteBuffer) {
+            FfiConverterTypeDcChatListView.write(value.`view`, buf)
+            FfiConverterLong.write(value.`nowMs`, buf)
+            FfiConverterInt.write(value.`utcOffsetMinutes`, buf)
+            FfiConverterLong.write(value.`base`, buf)
     }
 }
 
@@ -8116,6 +8842,107 @@ public object FfiConverterTypeDcDockSuggestionsRow: FfiConverterRustBuffer<DcDoc
 
 
 /**
+ * An issue a link names (only its title's parts).
+ */
+data class DcLinkIssue (
+    var `id`: kotlin.String
+    , 
+    var `identifier`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcLinkIssue: FfiConverterRustBuffer<DcLinkIssue> {
+    override fun read(buf: ByteBuffer): DcLinkIssue {
+        return DcLinkIssue(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcLinkIssue) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`identifier`) +
+            FfiConverterString.allocationSize(value.`title`)
+    )
+
+    override fun write(value: DcLinkIssue, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`identifier`, buf)
+            FfiConverterString.write(value.`title`, buf)
+    }
+}
+
+
+
+/**
+ * The issues, by id.
+ */
+data class DcLinkIssuesPatch (
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    var `reset`: kotlin.Boolean
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcLinkIssue>
+    , 
+    /**
+     * The keys that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcLinkIssuesPatch: FfiConverterRustBuffer<DcLinkIssuesPatch> {
+    override fun read(buf: ByteBuffer): DcLinkIssuesPatch {
+        return DcLinkIssuesPatch(
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeDcLinkIssue.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcLinkIssuesPatch) = (
+            FfiConverterBoolean.allocationSize(value.`reset`) +
+            FfiConverterSequenceTypeDcLinkIssue.allocationSize(value.`rows`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`)
+    )
+
+    override fun write(value: DcLinkIssuesPatch, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`reset`, buf)
+            FfiConverterSequenceTypeDcLinkIssue.write(value.`rows`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+    }
+}
+
+
+
+/**
  * A member as the Lead Assistant and `@` lists read them.
  */
 data class DcMemberRef (
@@ -8207,6 +9034,103 @@ public object FfiConverterTypeDcMemberVoice: FfiConverterRustBuffer<DcMemberVoic
             FfiConverterString.write(value.`voiceFile`, buf)
             FfiConverterString.write(value.`voiceTranscript`, buf)
             FfiConverterString.write(value.`wakePhrase`, buf)
+    }
+}
+
+
+
+/**
+ * A name by id: a member (a teammate's preview line) or a device (a
+ * wall's `{device}`; only a non-blank label).
+ */
+data class DcNamed (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcNamed: FfiConverterRustBuffer<DcNamed> {
+    override fun read(buf: ByteBuffer): DcNamed {
+        return DcNamed(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcNamed) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`)
+    )
+
+    override fun write(value: DcNamed, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+    }
+}
+
+
+
+/**
+ * The members' names by user id, or the devices' by device id.
+ */
+data class DcNamedPatch (
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    var `reset`: kotlin.Boolean
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcNamed>
+    , 
+    /**
+     * The keys that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcNamedPatch: FfiConverterRustBuffer<DcNamedPatch> {
+    override fun read(buf: ByteBuffer): DcNamedPatch {
+        return DcNamedPatch(
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeDcNamed.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcNamedPatch) = (
+            FfiConverterBoolean.allocationSize(value.`reset`) +
+            FfiConverterSequenceTypeDcNamed.allocationSize(value.`rows`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`)
+    )
+
+    override fun write(value: DcNamedPatch, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`reset`, buf)
+            FfiConverterSequenceTypeDcNamed.write(value.`rows`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
     }
 }
 
@@ -8462,6 +9386,55 @@ public object FfiConverterTypeDcResolvedVoice: FfiConverterRustBuffer<DcResolved
             FfiConverterString.write(value.`clipLabel`, buf)
             FfiConverterString.write(value.`transcript`, buf)
             FfiConverterString.write(value.`wakePhrase`, buf)
+    }
+}
+
+
+
+/**
+ * A count badge (nav-badges.json).
+ */
+data class DcRowBadge (
+    /**
+     * The root session (an empty id for the Chats tab's own badge).
+     */
+    var `sessionId`: kotlin.String
+    , 
+    var `count`: kotlin.Long
+    , 
+    var `attention`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcRowBadge: FfiConverterRustBuffer<DcRowBadge> {
+    override fun read(buf: ByteBuffer): DcRowBadge {
+        return DcRowBadge(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcRowBadge) = (
+            FfiConverterString.allocationSize(value.`sessionId`) +
+            FfiConverterLong.allocationSize(value.`count`) +
+            FfiConverterBoolean.allocationSize(value.`attention`)
+    )
+
+    override fun write(value: DcRowBadge, buf: ByteBuffer) {
+            FfiConverterString.write(value.`sessionId`, buf)
+            FfiConverterLong.write(value.`count`, buf)
+            FfiConverterBoolean.write(value.`attention`, buf)
     }
 }
 
@@ -8778,6 +9751,289 @@ public object FfiConverterTypeDcRunsOnRow: FfiConverterRustBuffer<DcRunsOnRow> {
 
 
 /**
+ * What changed since the index's last call; `None` = unchanged. A patch
+ * that removes a key the index does not hold fails WHOLE with
+ * [`DcError::Stale`] (nothing applied): the caller resends every table.
+ */
+data class DcSessionIndexPatch (
+    /**
+     * The viewer (a teammate's preview line names its author).
+     */
+    var `viewer`: DcViewer?
+    , 
+    var `sessions`: DcChatSessionsPatch?
+    , 
+    var `links`: DcSessionLinksPatch?
+    , 
+    var `issues`: DcLinkIssuesPatch?
+    , 
+    var `reads`: DcSessionReadsPatch?
+    , 
+    var `pullRequests`: DcChatPrsPatch?
+    , 
+    var `digests`: DcChatDigestsPatch?
+    , 
+    var `members`: DcNamedPatch?
+    , 
+    var `devices`: DcNamedPatch?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcSessionIndexPatch: FfiConverterRustBuffer<DcSessionIndexPatch> {
+    override fun read(buf: ByteBuffer): DcSessionIndexPatch {
+        return DcSessionIndexPatch(
+            FfiConverterOptionalTypeDcViewer.read(buf),
+            FfiConverterOptionalTypeDcChatSessionsPatch.read(buf),
+            FfiConverterOptionalTypeDcSessionLinksPatch.read(buf),
+            FfiConverterOptionalTypeDcLinkIssuesPatch.read(buf),
+            FfiConverterOptionalTypeDcSessionReadsPatch.read(buf),
+            FfiConverterOptionalTypeDcChatPrsPatch.read(buf),
+            FfiConverterOptionalTypeDcChatDigestsPatch.read(buf),
+            FfiConverterOptionalTypeDcNamedPatch.read(buf),
+            FfiConverterOptionalTypeDcNamedPatch.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcSessionIndexPatch) = (
+            FfiConverterOptionalTypeDcViewer.allocationSize(value.`viewer`) +
+            FfiConverterOptionalTypeDcChatSessionsPatch.allocationSize(value.`sessions`) +
+            FfiConverterOptionalTypeDcSessionLinksPatch.allocationSize(value.`links`) +
+            FfiConverterOptionalTypeDcLinkIssuesPatch.allocationSize(value.`issues`) +
+            FfiConverterOptionalTypeDcSessionReadsPatch.allocationSize(value.`reads`) +
+            FfiConverterOptionalTypeDcChatPrsPatch.allocationSize(value.`pullRequests`) +
+            FfiConverterOptionalTypeDcChatDigestsPatch.allocationSize(value.`digests`) +
+            FfiConverterOptionalTypeDcNamedPatch.allocationSize(value.`members`) +
+            FfiConverterOptionalTypeDcNamedPatch.allocationSize(value.`devices`)
+    )
+
+    override fun write(value: DcSessionIndexPatch, buf: ByteBuffer) {
+            FfiConverterOptionalTypeDcViewer.write(value.`viewer`, buf)
+            FfiConverterOptionalTypeDcChatSessionsPatch.write(value.`sessions`, buf)
+            FfiConverterOptionalTypeDcSessionLinksPatch.write(value.`links`, buf)
+            FfiConverterOptionalTypeDcLinkIssuesPatch.write(value.`issues`, buf)
+            FfiConverterOptionalTypeDcSessionReadsPatch.write(value.`reads`, buf)
+            FfiConverterOptionalTypeDcChatPrsPatch.write(value.`pullRequests`, buf)
+            FfiConverterOptionalTypeDcChatDigestsPatch.write(value.`digests`, buf)
+            FfiConverterOptionalTypeDcNamedPatch.write(value.`members`, buf)
+            FfiConverterOptionalTypeDcNamedPatch.write(value.`devices`, buf)
+    }
+}
+
+
+
+/**
+ * A `session_issues` row (key: `session_id` + `issue_id`).
+ */
+data class DcSessionLink (
+    var `sessionId`: kotlin.String
+    , 
+    var `issueId`: kotlin.String
+    , 
+    var `sortOrder`: kotlin.Double
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcSessionLink: FfiConverterRustBuffer<DcSessionLink> {
+    override fun read(buf: ByteBuffer): DcSessionLink {
+        return DcSessionLink(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcSessionLink) = (
+            FfiConverterString.allocationSize(value.`sessionId`) +
+            FfiConverterString.allocationSize(value.`issueId`) +
+            FfiConverterDouble.allocationSize(value.`sortOrder`)
+    )
+
+    override fun write(value: DcSessionLink, buf: ByteBuffer) {
+            FfiConverterString.write(value.`sessionId`, buf)
+            FfiConverterString.write(value.`issueId`, buf)
+            FfiConverterDouble.write(value.`sortOrder`, buf)
+    }
+}
+
+
+
+/**
+ * `session_issues`, by `session_id` + U+001F + `issue_id`.
+ */
+data class DcSessionLinksPatch (
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    var `reset`: kotlin.Boolean
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcSessionLink>
+    , 
+    /**
+     * The keys that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcSessionLinksPatch: FfiConverterRustBuffer<DcSessionLinksPatch> {
+    override fun read(buf: ByteBuffer): DcSessionLinksPatch {
+        return DcSessionLinksPatch(
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeDcSessionLink.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcSessionLinksPatch) = (
+            FfiConverterBoolean.allocationSize(value.`reset`) +
+            FfiConverterSequenceTypeDcSessionLink.allocationSize(value.`rows`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`)
+    )
+
+    override fun write(value: DcSessionLinksPatch, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`reset`, buf)
+            FfiConverterSequenceTypeDcSessionLink.write(value.`rows`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+    }
+}
+
+
+
+/**
+ * The viewer's `session_reads` row (key: `session_id`).
+ */
+data class DcSessionRead (
+    var `sessionId`: kotlin.String
+    , 
+    var `readAt`: kotlin.String
+    , 
+    var `archivedAt`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcSessionRead: FfiConverterRustBuffer<DcSessionRead> {
+    override fun read(buf: ByteBuffer): DcSessionRead {
+        return DcSessionRead(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcSessionRead) = (
+            FfiConverterString.allocationSize(value.`sessionId`) +
+            FfiConverterString.allocationSize(value.`readAt`) +
+            FfiConverterOptionalString.allocationSize(value.`archivedAt`)
+    )
+
+    override fun write(value: DcSessionRead, buf: ByteBuffer) {
+            FfiConverterString.write(value.`sessionId`, buf)
+            FfiConverterString.write(value.`readAt`, buf)
+            FfiConverterOptionalString.write(value.`archivedAt`, buf)
+    }
+}
+
+
+
+/**
+ * `session_reads`, by session id.
+ */
+data class DcSessionReadsPatch (
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    var `reset`: kotlin.Boolean
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcSessionRead>
+    , 
+    /**
+     * The keys that left the table.
+     */
+    var `removed`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcSessionReadsPatch: FfiConverterRustBuffer<DcSessionReadsPatch> {
+    override fun read(buf: ByteBuffer): DcSessionReadsPatch {
+        return DcSessionReadsPatch(
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeDcSessionRead.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcSessionReadsPatch) = (
+            FfiConverterBoolean.allocationSize(value.`reset`) +
+            FfiConverterSequenceTypeDcSessionRead.allocationSize(value.`rows`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`)
+    )
+
+    override fun write(value: DcSessionReadsPatch, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`reset`, buf)
+            FfiConverterSequenceTypeDcSessionRead.write(value.`rows`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
+    }
+}
+
+
+
+/**
  * A `run` binding's facts the Triggers row reads (`records.op/kind`, the
  * action, `upstream/tool`, a hand-off's agent).
  */
@@ -8883,6 +10139,42 @@ public object FfiConverterTypeDcTriggerText: FfiConverterRustBuffer<DcTriggerTex
     override fun write(value: DcTriggerText, buf: ByteBuffer) {
             FfiConverterString.write(value.`summary`, buf)
             FfiConverterOptionalString.write(value.`detail`, buf)
+    }
+}
+
+
+
+/**
+ * The viewer, when it changes (`id` `None` = signed out).
+ */
+data class DcViewer (
+    var `id`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcViewer: FfiConverterRustBuffer<DcViewer> {
+    override fun read(buf: ByteBuffer): DcViewer {
+        return DcViewer(
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcViewer) = (
+            FfiConverterOptionalString.allocationSize(value.`id`)
+    )
+
+    override fun write(value: DcViewer, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`id`, buf)
     }
 }
 
@@ -9130,6 +10422,248 @@ public object FfiConverterTypeDcWakeToggle: FfiConverterRustBuffer<DcWakeToggle>
             FfiConverterOptionalString.write(value.`error`, buf)
     }
 }
+
+
+
+/**
+ * One `sessions.watching` entry.
+ */
+data class DcWatch (
+    var `id`: kotlin.String
+    , 
+    var `kind`: kotlin.String
+    , 
+    var `subjectId`: kotlin.String?
+    , 
+    var `label`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcWatch: FfiConverterRustBuffer<DcWatch> {
+    override fun read(buf: ByteBuffer): DcWatch {
+        return DcWatch(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcWatch) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterOptionalString.allocationSize(value.`subjectId`) +
+            FfiConverterString.allocationSize(value.`label`)
+    )
+
+    override fun write(value: DcWatch, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterOptionalString.write(value.`subjectId`, buf)
+            FfiConverterString.write(value.`label`, buf)
+    }
+}
+
+
+
+
+enum class DcChatLead {
+    
+    NEEDS_YOU,
+    WORKING,
+    OPEN,
+    MERGED,
+    WAITING;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatLead: FfiConverterRustBuffer<DcChatLead> {
+    override fun read(buf: ByteBuffer) = try {
+        DcChatLead.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DcChatLead) = 4UL
+
+    override fun write(value: DcChatLead, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * #EXP-1388: the chats, or the Archived page.
+ */
+
+enum class DcChatListView {
+    
+    LIST,
+    ARCHIVED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatListView: FfiConverterRustBuffer<DcChatListView> {
+    override fun read(buf: ByteBuffer) = try {
+        DcChatListView.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DcChatListView) = 4UL
+
+    override fun write(value: DcChatListView, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class DcChatPreviewKind {
+    
+    WORKING,
+    QUESTION,
+    PLAN,
+    YOU,
+    MEMBER,
+    AGENT,
+    PICTURE,
+    SURFACE,
+    NEW,
+    COMPACT,
+    EMPTY,
+    LOCKED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatPreviewKind: FfiConverterRustBuffer<DcChatPreviewKind> {
+    override fun read(buf: ByteBuffer) = try {
+        DcChatPreviewKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DcChatPreviewKind) = 4UL
+
+    override fun write(value: DcChatPreviewKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class DcChatRowWord {
+    
+    STACK,
+    READY_TO_MERGE,
+    MERGED,
+    QUESTION,
+    WALL,
+    WAITING;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatRowWord: FfiConverterRustBuffer<DcChatRowWord> {
+    override fun read(buf: ByteBuffer) = try {
+        DcChatRowWord.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DcChatRowWord) = 4UL
+
+    override fun write(value: DcChatRowWord, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class DcChatsGroupKey {
+    
+    NEEDS_YOU,
+    RUNNING,
+    RECENT;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatsGroupKey: FfiConverterRustBuffer<DcChatsGroupKey> {
+    override fun read(buf: ByteBuffer) = try {
+        DcChatsGroupKey.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DcChatsGroupKey) = 4UL
+
+    override fun write(value: DcChatsGroupKey, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 
@@ -11327,6 +12861,70 @@ public object FfiConverterOptionalTypeDcAgentTrigger: FfiConverterRustBuffer<DcA
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeDcBlocked: FfiConverterRustBuffer<DcBlocked?> {
+    override fun read(buf: ByteBuffer): DcBlocked? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcBlocked.read(buf)
+    }
+
+    override fun allocationSize(value: DcBlocked?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcBlocked.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcBlocked?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcBlocked.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcChatDigestsPatch: FfiConverterRustBuffer<DcChatDigestsPatch?> {
+    override fun read(buf: ByteBuffer): DcChatDigestsPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcChatDigestsPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcChatDigestsPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcChatDigestsPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcChatDigestsPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcChatDigestsPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeDcChatDockQueue: FfiConverterRustBuffer<DcChatDockQueue?> {
     override fun read(buf: ByteBuffer): DcChatDockQueue? {
         if (buf.get().toInt() == 0) {
@@ -11349,6 +12947,70 @@ public object FfiConverterOptionalTypeDcChatDockQueue: FfiConverterRustBuffer<Dc
         } else {
             buf.put(1)
             FfiConverterTypeDcChatDockQueue.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcChatPrsPatch: FfiConverterRustBuffer<DcChatPrsPatch?> {
+    override fun read(buf: ByteBuffer): DcChatPrsPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcChatPrsPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcChatPrsPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcChatPrsPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcChatPrsPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcChatPrsPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcChatSessionsPatch: FfiConverterRustBuffer<DcChatSessionsPatch?> {
+    override fun read(buf: ByteBuffer): DcChatSessionsPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcChatSessionsPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcChatSessionsPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcChatSessionsPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcChatSessionsPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcChatSessionsPatch.write(value, buf)
         }
     }
 }
@@ -11935,6 +13597,134 @@ public object FfiConverterOptionalTypeDcDockStrip: FfiConverterRustBuffer<DcDock
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeDcLinkIssuesPatch: FfiConverterRustBuffer<DcLinkIssuesPatch?> {
+    override fun read(buf: ByteBuffer): DcLinkIssuesPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcLinkIssuesPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcLinkIssuesPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcLinkIssuesPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcLinkIssuesPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcLinkIssuesPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcNamedPatch: FfiConverterRustBuffer<DcNamedPatch?> {
+    override fun read(buf: ByteBuffer): DcNamedPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcNamedPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcNamedPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcNamedPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcNamedPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcNamedPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcSessionLinksPatch: FfiConverterRustBuffer<DcSessionLinksPatch?> {
+    override fun read(buf: ByteBuffer): DcSessionLinksPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcSessionLinksPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcSessionLinksPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcSessionLinksPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcSessionLinksPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcSessionLinksPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcSessionReadsPatch: FfiConverterRustBuffer<DcSessionReadsPatch?> {
+    override fun read(buf: ByteBuffer): DcSessionReadsPatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcSessionReadsPatch.read(buf)
+    }
+
+    override fun allocationSize(value: DcSessionReadsPatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcSessionReadsPatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcSessionReadsPatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcSessionReadsPatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeDcTriggerRun: FfiConverterRustBuffer<DcTriggerRun?> {
     override fun read(buf: ByteBuffer): DcTriggerRun? {
         if (buf.get().toInt() == 0) {
@@ -11957,6 +13747,70 @@ public object FfiConverterOptionalTypeDcTriggerRun: FfiConverterRustBuffer<DcTri
         } else {
             buf.put(1)
             FfiConverterTypeDcTriggerRun.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcViewer: FfiConverterRustBuffer<DcViewer?> {
+    override fun read(buf: ByteBuffer): DcViewer? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcViewer.read(buf)
+    }
+
+    override fun allocationSize(value: DcViewer?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcViewer.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcViewer?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcViewer.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcChatRowWord: FfiConverterRustBuffer<DcChatRowWord?> {
+    override fun read(buf: ByteBuffer): DcChatRowWord? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcChatRowWord.read(buf)
+    }
+
+    override fun allocationSize(value: DcChatRowWord?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcChatRowWord.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcChatRowWord?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcChatRowWord.write(value, buf)
         }
     }
 }
@@ -12251,6 +14105,34 @@ public object FfiConverterSequenceUInt: FfiConverterRustBuffer<List<kotlin.UInt>
 /**
  * @suppress
  */
+public object FfiConverterSequenceInt: FfiConverterRustBuffer<List<kotlin.Int>> {
+    override fun read(buf: ByteBuffer): List<kotlin.Int> {
+        val len = buf.getInt()
+        return List<kotlin.Int>(len) {
+            FfiConverterInt.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.Int>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterInt.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.Int>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterInt.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceLong: FfiConverterRustBuffer<List<kotlin.Long>> {
     override fun read(buf: ByteBuffer): List<kotlin.Long> {
         val len = buf.getInt()
@@ -12475,6 +14357,62 @@ public object FfiConverterSequenceTypeDcAssistantSchedule: FfiConverterRustBuffe
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeDcChatDigest: FfiConverterRustBuffer<List<DcChatDigest>> {
+    override fun read(buf: ByteBuffer): List<DcChatDigest> {
+        val len = buf.getInt()
+        return List<DcChatDigest>(len) {
+            FfiConverterTypeDcChatDigest.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcChatDigest>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcChatDigest.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcChatDigest>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcChatDigest.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcChatPr: FfiConverterRustBuffer<List<DcChatPr>> {
+    override fun read(buf: ByteBuffer): List<DcChatPr> {
+        val len = buf.getInt()
+        return List<DcChatPr>(len) {
+            FfiConverterTypeDcChatPr.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcChatPr>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcChatPr.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcChatPr>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcChatPr.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeDcChatQueueCandidate: FfiConverterRustBuffer<List<DcChatQueueCandidate>> {
     override fun read(buf: ByteBuffer): List<DcChatQueueCandidate> {
         val len = buf.getInt()
@@ -12521,6 +14459,62 @@ public object FfiConverterSequenceTypeDcChatQueueProbe: FfiConverterRustBuffer<L
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeDcChatQueueProbe.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcChatRow: FfiConverterRustBuffer<List<DcChatRow>> {
+    override fun read(buf: ByteBuffer): List<DcChatRow> {
+        val len = buf.getInt()
+        return List<DcChatRow>(len) {
+            FfiConverterTypeDcChatRow.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcChatRow>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcChatRow.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcChatRow>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcChatRow.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcChatSession: FfiConverterRustBuffer<List<DcChatSession>> {
+    override fun read(buf: ByteBuffer): List<DcChatSession> {
+        val len = buf.getInt()
+        return List<DcChatSession>(len) {
+            FfiConverterTypeDcChatSession.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcChatSession>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcChatSession.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcChatSession>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcChatSession.write(it, buf)
         }
     }
 }
@@ -13511,6 +15505,34 @@ public object FfiConverterSequenceTypeDcDockSuggestionsRow: FfiConverterRustBuff
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeDcLinkIssue: FfiConverterRustBuffer<List<DcLinkIssue>> {
+    override fun read(buf: ByteBuffer): List<DcLinkIssue> {
+        val len = buf.getInt()
+        return List<DcLinkIssue>(len) {
+            FfiConverterTypeDcLinkIssue.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcLinkIssue>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcLinkIssue.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcLinkIssue>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcLinkIssue.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeDcMemberRef: FfiConverterRustBuffer<List<DcMemberRef>> {
     override fun read(buf: ByteBuffer): List<DcMemberRef> {
         val len = buf.getInt()
@@ -13529,6 +15551,34 @@ public object FfiConverterSequenceTypeDcMemberRef: FfiConverterRustBuffer<List<D
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeDcMemberRef.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcNamed: FfiConverterRustBuffer<List<DcNamed>> {
+    override fun read(buf: ByteBuffer): List<DcNamed> {
+        val len = buf.getInt()
+        return List<DcNamed>(len) {
+            FfiConverterTypeDcNamed.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcNamed>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcNamed.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcNamed>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcNamed.write(it, buf)
         }
     }
 }
@@ -13613,6 +15663,34 @@ public object FfiConverterSequenceTypeDcPromptSpec: FfiConverterRustBuffer<List<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeDcPromptSpec.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcRowBadge: FfiConverterRustBuffer<List<DcRowBadge>> {
+    override fun read(buf: ByteBuffer): List<DcRowBadge> {
+        val len = buf.getInt()
+        return List<DcRowBadge>(len) {
+            FfiConverterTypeDcRowBadge.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcRowBadge>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcRowBadge.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcRowBadge>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcRowBadge.write(it, buf)
         }
     }
 }
@@ -13735,6 +15813,62 @@ public object FfiConverterSequenceTypeDcRunsOnRow: FfiConverterRustBuffer<List<D
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeDcSessionLink: FfiConverterRustBuffer<List<DcSessionLink>> {
+    override fun read(buf: ByteBuffer): List<DcSessionLink> {
+        val len = buf.getInt()
+        return List<DcSessionLink>(len) {
+            FfiConverterTypeDcSessionLink.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcSessionLink>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcSessionLink.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcSessionLink>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcSessionLink.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcSessionRead: FfiConverterRustBuffer<List<DcSessionRead>> {
+    override fun read(buf: ByteBuffer): List<DcSessionRead> {
+        val len = buf.getInt()
+        return List<DcSessionRead>(len) {
+            FfiConverterTypeDcSessionRead.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcSessionRead>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcSessionRead.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcSessionRead>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcSessionRead.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeDcTriggerText: FfiConverterRustBuffer<List<DcTriggerText>> {
     override fun read(buf: ByteBuffer): List<DcTriggerText> {
         val len = buf.getInt()
@@ -13809,6 +15943,34 @@ public object FfiConverterSequenceTypeDcWakeListener: FfiConverterRustBuffer<Lis
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeDcWakeListener.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcWatch: FfiConverterRustBuffer<List<DcWatch>> {
+    override fun read(buf: ByteBuffer): List<DcWatch> {
+        val len = buf.getInt()
+        return List<DcWatch>(len) {
+            FfiConverterTypeDcWatch.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcWatch>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcWatch.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcWatch>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcWatch.write(it, buf)
         }
     }
 }
@@ -16012,6 +18174,86 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
             return FfiConverterSequenceTypeDcPromptSpec.lift(
     uniffiRustCallWithError(DcException) { _status ->
     UniffiLib.uniffi_domain_ffi_fn_func_prompts_specs(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Applies the rows that changed since the last call: the index's data
+         * version (unchanged when the patch changes nothing).
+         */
+    @Throws(DcException::class) fun `sessionIndexApply`(`handle`: kotlin.Long, `patch`: DcSessionIndexPatch): kotlin.Long {
+            return FfiConverterLong.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_session_index_apply(
+    
+        
+        FfiConverterLong.lower(`handle`),
+        FfiConverterTypeDcSessionIndexPatch.lower(`patch`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The Chats tab's badge (`chatsBadge`) and every root's row badge.
+         */
+    @Throws(DcException::class) fun `sessionIndexBadges`(`handle`: kotlin.Long, `nowMs`: kotlin.Long): DcChatsBadges {
+            return FfiConverterTypeDcChatsBadges.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_session_index_badges(
+    
+        
+        FfiConverterLong.lower(`handle`),
+        FfiConverterLong.lower(`nowMs`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The Chats list (Android `Chats.chatList` over `SessionTree.partitionChats`,
+         * every team): roots by activity, each with its lead, preview, time,
+         * unread count, word, wait and wall; the archived count.
+         */
+    @Throws(DcException::class) fun `sessionIndexChats`(`handle`: kotlin.Long, `query`: DcChatsQuery): DcChatsList {
+            return FfiConverterTypeDcChatsList.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_session_index_chats(
+    
+        
+        FfiConverterLong.lower(`handle`),
+        FfiConverterTypeDcChatsQuery.lower(`query`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Frees the index: whether it held one.
+         */
+    @Throws(DcException::class) fun `sessionIndexDrop`(`handle`: kotlin.Long): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_session_index_drop(
+    
+        
+        FfiConverterLong.lower(`handle`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A new, empty index: its handle (never 0).
+         */
+    @Throws(DcException::class) fun `sessionIndexNew`(): kotlin.Long {
+            return FfiConverterLong.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_session_index_new(
     
         _status)
 }

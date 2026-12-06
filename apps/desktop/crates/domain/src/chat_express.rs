@@ -8,11 +8,10 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-const FIXTURE_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/chat-express.json");
+runtime_fixture! { const FIXTURE_JSON = "chat-express.json"; }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,17 +62,14 @@ pub static CHAT_EXPRESS: LazyLock<ChatExpressSpec> =
 
 /// The whole fixture (the replays read its cases).
 pub fn fixture() -> Value {
-    serde_json::from_str(FIXTURE_JSON).expect("chat-express.json parses")
+    serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/chat-express.json")).expect("chat-express.json parses")
 }
-
-static GATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?m){}", CHAT_EXPRESS.gate)).unwrap());
-static OPEN_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&CHAT_EXPRESS.gate).unwrap());
-static FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[ \t]*(```|~~~)[\w-]*[ \t]*$").unwrap());
-static CLOSE_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[ \t]*</a2ui>[ \t]*$").unwrap());
 
 /// A row's text holds blocks: one of its lines starts with the open tag.
 pub fn has_express_block(text: &str) -> bool {
-    GATE.is_match(text)
+    // #EXP-2547: hand-scanned (no regex on the phones); `plain_text` checks
+    // the scanner against this fixture's `gate`.
+    crate::plain_text::has_express_open_line(text)
 }
 
 const TAG: &str = "<a2ui>";
@@ -129,25 +125,25 @@ pub fn plain_prose(text: &str) -> String {
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
-        if !OPEN_LINE.is_match(line) {
+        let Some(tag) = crate::plain_text::express_open_tag(line) else {
             keep.push(Some(line));
             i += 1;
             continue;
-        }
+        };
         if let Some(Some(prev)) = keep.last() {
-            if FENCE.is_match(prev) {
+            if crate::plain_text::is_fence_line(prev) {
                 keep.pop();
             }
         }
-        let rest = OPEN_LINE.replace(line, "");
+        let rest = &line[tag..];
         let mut j = i;
         if !rest.contains("</a2ui>") {
             j = i + 1;
-            while j < lines.len() && !CLOSE_LINE.is_match(lines[j]) {
+            while j < lines.len() && !crate::plain_text::is_close_line(lines[j]) {
                 j += 1;
             }
         }
-        if j + 1 < lines.len() && FENCE.is_match(lines[j + 1]) {
+        if j + 1 < lines.len() && crate::plain_text::is_fence_line(lines[j + 1]) {
             j += 1;
         }
         keep.push(None);
