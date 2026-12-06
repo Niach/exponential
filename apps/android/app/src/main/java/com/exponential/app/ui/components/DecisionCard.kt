@@ -158,6 +158,13 @@ class DecisionModel(val row: SessionTree.SessionChatRow) {
     val kind = if (plan != null) DecisionCard.Kind.Plan else DecisionCard.Kind.Question
     val pages = decisionPages(row)
     val steps = DecisionCard.steps(kind, pages)
+
+    /** #EXP-2550: the questions THE CARD DRAWS (its pages', page order): what
+     *  the picks, Review and `approveDisabled` all read, one source; never the
+     *  row's own `questions` (a card from a skewed writer may disagree). */
+    val questions: List<SessionTree.SessionChatRow.PlanQuestion> = pages.mapNotNull { page ->
+        page.question?.let { SessionTree.SessionChatRow.PlanQuestion(it.id, it.prompt, it.multi, it.custom, it.options) }
+    }
     val title: String = if (plan != null) {
         DecisionCard.planCardTitle(plan.title, pages).ifEmpty { AskDock.Copy.PLAN_READY }
     } else {
@@ -1106,9 +1113,9 @@ internal fun DecisionFooterRow(
                 )
                 model.answered -> Unit
                 footer.primary == DecisionCard.Primary.Approve -> {
-                    val plan = model.plan ?: return@Row
+                    if (model.plan == null) return@Row
                     val issue = PlanCard.answerIssue(
-                        PlanCard.Card.Plan(plan.questions),
+                        PlanCard.Card.Plan(model.questions),
                         PlanCard.Input(decision = "approved", planAnswers = draft.answers(model)),
                     )
                     ApproveSplitButton(
