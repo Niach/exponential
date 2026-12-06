@@ -50,6 +50,8 @@ pub mod argv;
 pub mod auto_push;
 pub mod cargo_target_gc;
 pub mod disk_alert;
+// #EXP-2518: keeps the floor free (unused triples, DerivedData, ended sessions' temp dirs).
+pub mod disk_keeper;
 pub mod claude_oauth;
 // EXP-1533: a profile's long-lived `claude setup-token` login.
 pub mod claude_token;

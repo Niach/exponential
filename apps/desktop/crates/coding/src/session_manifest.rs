@@ -348,10 +348,7 @@ pub fn session_temp_dirs(roots: &[PathBuf], session: &str) -> Vec<PathBuf> {
     if id8.len() < 8 {
         return Vec::new();
     }
-    let ours = |name: &str| {
-        let rest = name.strip_prefix("exp-").unwrap_or(name);
-        rest == id8 || rest.strip_prefix(id8.as_str()).is_some_and(|tail| tail.starts_with('-'))
-    };
+    let ours = |name: &str| temp_dir_id8(name) == Some(id8.as_str());
     let mut dirs: Vec<PathBuf> = Vec::new();
     for root in roots {
         let Ok(entries) = std::fs::read_dir(root) else { continue };
@@ -364,6 +361,17 @@ pub fn session_temp_dirs(roots: &[PathBuf], session: &str) -> Vec<PathBuf> {
     }
     dirs.sort();
     dirs
+}
+
+/// (pure) The `<id8>` a temp dir is named after: `<id8>`, `<id8>-*`,
+/// `exp-<id8>` or `exp-<id8>-*`, `<id8>` = 8 lowercase hex characters (a
+/// session id's first 8). [`session_temp_dirs`] and [`crate::disk_keeper`]
+/// match by it.
+pub fn temp_dir_id8(name: &str) -> Option<&str> {
+    let rest = name.strip_prefix("exp-").unwrap_or(name);
+    let id8 = rest.get(..8)?;
+    let hex = id8.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    (hex && matches!(rest.as_bytes().get(8), None | Some(b'-'))).then_some(id8)
 }
 
 /// (pure) The pids of a `ps -A -E -ww -o pid= -o command=` listing whose
