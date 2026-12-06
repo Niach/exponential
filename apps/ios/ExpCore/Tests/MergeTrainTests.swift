@@ -81,7 +81,7 @@ final class MergeTrainTests: XCTestCase {
         ])
         // The Merge now alert IS prompts.json `merge-now-pr`.
         let prompt = try XCTUnwrap(f["mergeNowPrompt"] as? [String: Any])
-        XCTAssertEqual(prompt["id"] as? String, Prompts.MergeNowPr.entry.id)
+        XCTAssertEqual(prompt["id"] as? String, Prompts.MergeNowPr.id)
         XCTAssertEqual(Prompts.MergeNowPr.copy(number: 12, stack: false).title, "Merge PR #12 now?")
         XCTAssertEqual(Prompts.MergeNowPr.copy(number: 12, stack: true).title, prompt["titleStack"] as? String)
     }

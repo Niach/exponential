@@ -186,85 +186,12 @@ public enum Dock {
 
     // MARK: - Model
 
-    static func counted(_ n: Int, one: String, many: String) -> String {
-        n == 1 ? one : many.replacingOccurrences(of: "{count}", with: String(n))
-    }
-
-    private static func rank(_ kind: Kind) -> Int {
-        switch kind {
-        case .queued: order.firstIndex(of: "queued") ?? 0
-        case .tasks: order.firstIndex(of: "tasks") ?? 1
-        case .watches: order.firstIndex(of: "watches") ?? 2
-        case .suggestions: order.firstIndex(of: "suggestions") ?? 3
-        case .banner: order.firstIndex(of: "banner") ?? 4
-        case .plan, .question: order.firstIndex(of: "ask") ?? 5
-        }
-    }
-
     /// The cards, in the Dock's order (queued, tasks, watches, suggestions, banners, then the asks
     /// oldest first, ties by id). An empty queue or no queued message draws
-    /// nothing.
+    /// nothing. #EXP-2514 (P5b of #EXP-2408): the shared domain core's
+    /// (`dock_rows`), 2x faster than the Swift port with the fast reader.
     public static func rows(_ sources: [Source]) -> [Row] {
-        var rows: [(row: Row, createdAt: Double)] = []
-        for source in sources {
-            switch source {
-            case let .queued(messages):
-                guard let first = messages.first else { continue }
-                rows.append((Row(
-                    id: "queued", kind: .queued, tint: .muted, icon: Icons.queued,
-                    label: counted(messages.count, one: Copy.queuedOne, many: Copy.queuedMany),
-                    caption: nil, meta: nil, title: first, expandable: true, action: nil
-                ), 0))
-            case let .tasks(queue, sessionName):
-                guard let queue, let first = queue.items.first else { continue }
-                let caption = [sessionName, queue.completedTitle].compactMap { $0 }.joined(separator: " · ")
-                rows.append((Row(
-                    id: "tasks", kind: .tasks, tint: .muted, icon: Icons.tasks, label: queue.todoTitle,
-                    caption: caption.isEmpty ? nil : caption, meta: first.description, title: first.label,
-                    expandable: true, action: nil
-                ), 0))
-            case let .watches(watches, strip):
-                guard !watches.isEmpty else { continue }
-                rows.append((Row(
-                    id: "watches", kind: .watches, tint: .muted, icon: Icons.watches, label: Copy.watches,
-                    caption: strip?.caption, meta: strip.map(\.meta) ?? (watches.count > 1 ? String(watches.count) : nil),
-                    title: strip?.title ?? watches.map(\.label).joined(separator: ", "), expandable: true, action: nil
-                ), 0))
-            case let .suggestions(id, label, caption, title, _):
-                rows.append((Row(
-                    id: id, kind: .suggestions, tint: .muted, icon: Icons.suggestions, label: label,
-                    caption: caption, meta: nil, title: title, expandable: true, action: nil
-                ), 0))
-            case let .banner(id, icon, label, text, tone, action):
-                rows.append((Row(
-                    id: "banner:\(id)", kind: .banner, tint: tone, icon: icon, label: label,
-                    caption: nil, meta: nil, title: text, expandable: false, action: action
-                ), 0))
-            case let .plan(id, text, sessionName, questions, createdAt):
-                let label = AskDock.label(.plan)
-                let title = AskDock.title(text)
-                rows.append((Row(
-                    id: id, kind: .plan, tint: .plan, icon: Icons.plan, label: label, caption: sessionName,
-                    meta: questions > 0
-                        ? counted(questions, one: Copy.questionsOne, many: Copy.questionsMany) : nil,
-                    title: title.isEmpty ? label : title, expandable: true, action: nil
-                ), createdAt))
-            case let .question(id, text, sessionName, createdAt):
-                let label = AskDock.label(.question)
-                let title = AskDock.title(text)
-                rows.append((Row(
-                    id: id, kind: .question, tint: .question, icon: Icons.question, label: label,
-                    caption: sessionName, meta: nil, title: title.isEmpty ? label : title,
-                    expandable: true, action: nil
-                ), createdAt))
-            }
-        }
-        return rows.sorted { a, b in
-            let ra = rank(a.row.kind), rb = rank(b.row.kind)
-            if ra != rb { return ra < rb }
-            if a.createdAt != b.createdAt { return a.createdAt < b.createdAt }
-            return a.row.id < b.row.id
-        }.map(\.row)
+        dc([]) { try dockRows(sources: sources.map(\.dc)).map(Row.init) }
     }
 
     /// #EXP-1545: a session of a chat's tree that may carry the Dock's ONE
