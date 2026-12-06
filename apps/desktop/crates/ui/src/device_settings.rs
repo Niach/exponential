@@ -29,8 +29,8 @@
 //! worktrees section here any more — a machine's worktrees are a LOCAL
 //! surface, Settings → Worktrees, which is also the only place that cleans
 //! them; the remote `worktree_remove` / `worktree_prune` queue went with it.
-//! "Remove device" is a plain row of the same shell rather than a section of
-//! its own.
+//! #EXP-2519: "Remove device" is the page's Danger zone (devices-list.json
+//! `dangerZone`), the same band + row as team General's Delete team.
 //!
 //! Data comes from the SYNCED `devices` collection (never relay presence):
 //! defaults stay editable while the machine is offline ("Applies when the
@@ -2167,49 +2167,52 @@ impl DeviceSettingsView {
 
     /// EXP-909: the Remove section — the row's old "Remove…" entry, confirm
     /// copy unchanged. The dialog closes behind a successful remove: the row
-    /// it configures is gone.
+    /// it configures is gone. #EXP-2519 (devices-list.json `dangerZone`):
+    /// the app's Danger zone ×4 (team General's Delete team): the band with
+    /// its label in the danger red over ONE group row, the muted sentence +
+    /// THE small destructive button trailing (web `Button destructive xs`).
     fn render_remove_section(
         &self,
         row: Option<&domain::rows::DeviceRow>,
         cx: &mut gpui::Context<Self>,
     ) -> Div {
+        use domain::devices_list::{DANGER_ZONE_BAND, DANGER_ZONE_BUTTON, DANGER_ZONE_TEXT};
         let label = row
             .and_then(|row| row.label.clone())
             .unwrap_or_else(|| self.device_id.clone());
-        // EXP-1020: a ROW of the same shell, not a section of its own — a
-        // destructive row needs no headline to be found. ×4: a full-width
-        // ghost row in destructive text (web `justify-start text-destructive`).
-        let danger = cx.theme().danger;
+        let theme = cx.theme();
+        let band_label = div()
+            .min_w_0()
+            .truncate()
+            .text_sm()
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(theme.danger)
+            .child(DANGER_ZONE_BAND);
+        let sentence = div()
+            .flex_1()
+            .min_w_0()
+            .text_sm()
+            .text_color(theme.muted_foreground)
+            .child(DANGER_ZONE_TEXT);
+        let button = gpui_component::button::Button::new("device-remove")
+            .accessibility_label(DANGER_ZONE_BUTTON)
+            .danger()
+            .web_xs()
+            .flex_shrink_0()
+            .icon(Icon::new(registry::UI_DELETE))
+            .label(DANGER_ZONE_BUTTON)
+            .disabled(self.remove_busy)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.prompt_remove(label.clone(), window, cx);
+            }));
         v_flex()
             .w_full()
-            .gap_2()
-            .child(
-                surface::glass_group().child(
-                    gpui_component::button::Button::new("device-remove")
-                        .accessibility_label("Remove device")
-                        .ghost()
-                        .cursor_pointer()
-                        .w_full()
-                        .h_auto()
-                        .px_4()
-                        .py_3()
-                        .text_color(danger)
-                        // The button centres its content: a full-width child
-                        // is what lands it on the leading edge.
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .gap_2()
-                                .child(Icon::new(registry::UI_DELETE).size_3p5().text_color(danger))
-                                .child("Remove device"),
-                        )
-                        .disabled(self.remove_busy)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.prompt_remove(label.clone(), window, cx);
-                        })),
-                ),
-            )
+            .child(surface::glass_section_band(Some(band_label.into_any_element()), "", None, cx))
+            .child(surface::glass_group_rows(vec![surface::glass_row_shell()
+                .min_w_0()
+                .justify_between()
+                .child(sentence)
+                .child(button)]))
     }
 }
 

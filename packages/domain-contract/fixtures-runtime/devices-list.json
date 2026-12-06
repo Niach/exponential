@@ -89,5 +89,10 @@
   ],
   "accountRow": {
     "usageWidth": 288
+  },
+  "dangerZone": {
+    "band": "Danger zone",
+    "text": "Remove this device until Exponential starts on it again.",
+    "button": "Remove device"
   }
 }
