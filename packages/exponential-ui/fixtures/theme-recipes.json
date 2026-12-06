@@ -54638,6 +54638,61 @@
     },
     {
       "component": "Slider",
+      "part": "root",
+      "props": {},
+      "visuals": {
+        "neutral": {
+          "light": {
+            "default": {
+              "minWidth": 160
+            }
+          },
+          "dark": {
+            "default": {
+              "minWidth": 160
+            }
+          }
+        },
+        "exponential": {
+          "light": {
+            "default": {
+              "minWidth": 160
+            }
+          },
+          "dark": {
+            "default": {
+              "minWidth": 160
+            }
+          }
+        },
+        "playful": {
+          "light": {
+            "default": {
+              "minWidth": 160
+            }
+          },
+          "dark": {
+            "default": {
+              "minWidth": 160
+            }
+          }
+        },
+        "orange": {
+          "light": {
+            "default": {
+              "minWidth": 160
+            }
+          },
+          "dark": {
+            "default": {
+              "minWidth": 160
+            }
+          }
+        }
+      }
+    },
+    {
+      "component": "Slider",
       "part": "track",
       "props": {},
       "visuals": {

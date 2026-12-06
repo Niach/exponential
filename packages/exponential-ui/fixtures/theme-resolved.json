@@ -3688,6 +3688,13 @@
           ]
         },
         "Slider": {
+          "root": [
+            {
+              "style": {
+                "minWidth": 160
+              }
+            }
+          ],
           "track": [
             {
               "style": {
@@ -14305,6 +14312,13 @@
           ]
         },
         "Slider": {
+          "root": [
+            {
+              "style": {
+                "minWidth": 160
+              }
+            }
+          ],
           "track": [
             {
               "style": {
@@ -25851,6 +25865,13 @@
           ]
         },
         "Slider": {
+          "root": [
+            {
+              "style": {
+                "minWidth": 160
+              }
+            }
+          ],
           "track": [
             {
               "style": {
@@ -36820,6 +36841,13 @@
           ]
         },
         "Slider": {
+          "root": [
+            {
+              "style": {
+                "minWidth": 160
+              }
+            }
+          ],
           "track": [
             {
               "style": {
