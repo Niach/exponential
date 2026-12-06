@@ -26998,7 +26998,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
               "boxShadow": [
                 {
@@ -27008,8 +27008,7 @@
                   "spread": 0,
                   "color": "#0000000d"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -27149,7 +27148,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
               "boxShadow": [
                 {
@@ -27159,8 +27158,7 @@
                   "spread": 0,
                   "color": "#00000033"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -27294,10 +27292,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -27405,10 +27402,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -27526,7 +27522,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#7c3aed",
+              "backgroundColor": "#7c3aede6",
               "color": "#ffffff",
               "boxShadow": [
                 {
@@ -27536,8 +27532,7 @@
                   "spread": -2,
                   "color": "#7c3aed26"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -27677,7 +27672,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#c4b5fd",
+              "backgroundColor": "#c4b5fde6",
               "color": "#2e1065",
               "boxShadow": [
                 {
@@ -27687,8 +27682,7 @@
                   "spread": -2,
                   "color": "#00000059"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -27822,10 +27816,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#c2410c",
+              "backgroundColor": "#c2410ce6",
               "color": "#ffffff",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -27933,10 +27926,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#fb923c",
+              "backgroundColor": "#fb923ce6",
               "color": "#431407",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -28068,7 +28060,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#f5f5f5",
+              "backgroundColor": "#f5f5f5cc",
               "color": "#171717",
               "boxShadow": [
                 {
@@ -28078,8 +28070,7 @@
                   "spread": 0,
                   "color": "#0000000d"
                 }
-              ],
-              "opacity": 0.8
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -28219,7 +28210,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#262626",
+              "backgroundColor": "#262626cc",
               "color": "#fafafa",
               "boxShadow": [
                 {
@@ -28229,8 +28220,7 @@
                   "spread": 0,
                   "color": "#00000033"
                 }
-              ],
-              "opacity": 0.8
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -28364,10 +28354,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#f5f5f5",
+              "backgroundColor": "#f5f5f5cc",
               "color": "#171717",
-              "boxShadow": [],
-              "opacity": 0.8
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -28475,10 +28464,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#262626",
+              "backgroundColor": "#262626cc",
               "color": "#fafafa",
-              "boxShadow": [],
-              "opacity": 0.8
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -28596,7 +28584,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#ccfbf1",
+              "backgroundColor": "#ccfbf1cc",
               "color": "#134e4a",
               "boxShadow": [
                 {
@@ -28606,8 +28594,7 @@
                   "spread": -2,
                   "color": "#7c3aed26"
                 }
-              ],
-              "opacity": 0.8
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -28747,7 +28734,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#134e4a",
+              "backgroundColor": "#134e4acc",
               "color": "#ccfbf1",
               "boxShadow": [
                 {
@@ -28757,8 +28744,7 @@
                   "spread": -2,
                   "color": "#00000059"
                 }
-              ],
-              "opacity": 0.8
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -28892,10 +28878,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#f5f5f5",
+              "backgroundColor": "#f5f5f5cc",
               "color": "#171717",
-              "boxShadow": [],
-              "opacity": 0.8
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -29003,10 +28988,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#262626",
+              "backgroundColor": "#262626cc",
               "color": "#fafafa",
-              "boxShadow": [],
-              "opacity": 0.8
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -30986,7 +30970,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e7000b",
+              "backgroundColor": "#e7000be6",
               "color": "#fafafa",
               "boxShadow": [
                 {
@@ -30996,8 +30980,7 @@
                   "spread": 0,
                   "color": "#0000000d"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -31137,7 +31120,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff6467",
+              "backgroundColor": "#ff6467e6",
               "color": "#fafafa",
               "boxShadow": [
                 {
@@ -31147,8 +31130,7 @@
                   "spread": 0,
                   "color": "#00000033"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -31282,10 +31264,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e7000b",
+              "backgroundColor": "#e7000be6",
               "color": "#ffffff",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -31393,10 +31374,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff646799",
+              "backgroundColor": "#ff64678a",
               "color": "#ffffff",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -31514,7 +31494,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#e11d48",
+              "backgroundColor": "#e11d48e6",
               "color": "#ffffff",
               "boxShadow": [
                 {
@@ -31524,8 +31504,7 @@
                   "spread": -2,
                   "color": "#7c3aed26"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -31665,7 +31644,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#fb7185",
+              "backgroundColor": "#fb7185e6",
               "color": "#4c0519",
               "boxShadow": [
                 {
@@ -31675,8 +31654,7 @@
                   "spread": -2,
                   "color": "#00000059"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -31810,10 +31788,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e7000b",
+              "backgroundColor": "#e7000be6",
               "color": "#ffffff",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -31921,10 +31898,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff646799",
+              "backgroundColor": "#ff64678a",
               "color": "#ffffff",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -33788,7 +33764,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
               "boxShadow": [
                 {
@@ -33798,8 +33774,7 @@
                   "spread": 0,
                   "color": "#0000000d"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -33939,7 +33914,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
               "boxShadow": [
                 {
@@ -33949,8 +33924,7 @@
                   "spread": 0,
                   "color": "#00000033"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -34084,10 +34058,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -34195,10 +34168,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -34316,7 +34288,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#7c3aed",
+              "backgroundColor": "#7c3aede6",
               "color": "#ffffff",
               "boxShadow": [
                 {
@@ -34326,8 +34298,7 @@
                   "spread": -2,
                   "color": "#7c3aed26"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -34467,7 +34438,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#c4b5fd",
+              "backgroundColor": "#c4b5fde6",
               "color": "#2e1065",
               "boxShadow": [
                 {
@@ -34477,8 +34448,7 @@
                   "spread": -2,
                   "color": "#00000059"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -34612,10 +34582,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#c2410c",
+              "backgroundColor": "#c2410ce6",
               "color": "#ffffff",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -34723,10 +34692,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#fb923c",
+              "backgroundColor": "#fb923ce6",
               "color": "#431407",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -34858,7 +34826,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
               "boxShadow": [
                 {
@@ -34868,8 +34836,7 @@
                   "spread": 0,
                   "color": "#0000000d"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -35009,7 +34976,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
               "boxShadow": [
                 {
@@ -35019,8 +34986,7 @@
                   "spread": 0,
                   "color": "#00000033"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -35154,10 +35120,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -35265,10 +35230,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -35386,7 +35350,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#7c3aed",
+              "backgroundColor": "#7c3aede6",
               "color": "#ffffff",
               "boxShadow": [
                 {
@@ -35396,8 +35360,7 @@
                   "spread": -2,
                   "color": "#7c3aed26"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -35537,7 +35500,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#c4b5fd",
+              "backgroundColor": "#c4b5fde6",
               "color": "#2e1065",
               "boxShadow": [
                 {
@@ -35547,8 +35510,7 @@
                   "spread": -2,
                   "color": "#00000059"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -35682,10 +35644,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#c2410c",
+              "backgroundColor": "#c2410ce6",
               "color": "#ffffff",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -35793,10 +35754,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#fb923c",
+              "backgroundColor": "#fb923ce6",
               "color": "#431407",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -35929,7 +35889,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
               "boxShadow": [
                 {
@@ -35940,8 +35900,7 @@
                   "color": "#0000000d"
                 }
               ],
-              "width": 36,
-              "opacity": 0.9
+              "width": 36
             },
             "pressed": {
               "transition": 120,
@@ -36085,7 +36044,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
               "boxShadow": [
                 {
@@ -36096,8 +36055,7 @@
                   "color": "#00000033"
                 }
               ],
-              "width": 36,
-              "opacity": 0.9
+              "width": 36
             },
             "pressed": {
               "transition": 120,
@@ -36235,11 +36193,10 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
               "boxShadow": [],
-              "width": 36,
-              "opacity": 0.9
+              "width": 36
             },
             "pressed": {
               "transition": 120,
@@ -36351,11 +36308,10 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
               "boxShadow": [],
-              "width": 36,
-              "opacity": 0.9
+              "width": 36
             },
             "pressed": {
               "transition": 120,
@@ -36477,7 +36433,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#7c3aed",
+              "backgroundColor": "#7c3aede6",
               "color": "#ffffff",
               "boxShadow": [
                 {
@@ -36488,8 +36444,7 @@
                   "color": "#7c3aed26"
                 }
               ],
-              "width": 40,
-              "opacity": 0.9
+              "width": 40
             },
             "pressed": {
               "transition": 160,
@@ -36633,7 +36588,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#c4b5fd",
+              "backgroundColor": "#c4b5fde6",
               "color": "#2e1065",
               "boxShadow": [
                 {
@@ -36644,8 +36599,7 @@
                   "color": "#00000059"
                 }
               ],
-              "width": 40,
-              "opacity": 0.9
+              "width": 40
             },
             "pressed": {
               "transition": 160,
@@ -36783,11 +36737,10 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#c2410c",
+              "backgroundColor": "#c2410ce6",
               "color": "#ffffff",
               "boxShadow": [],
-              "width": 36,
-              "opacity": 0.9
+              "width": 36
             },
             "pressed": {
               "transition": 120,
@@ -36899,11 +36852,10 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#fb923c",
+              "backgroundColor": "#fb923ce6",
               "color": "#431407",
               "boxShadow": [],
-              "width": 36,
-              "opacity": 0.9
+              "width": 36
             },
             "pressed": {
               "transition": 120,
@@ -37039,7 +36991,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
               "boxShadow": [
                 {
@@ -37050,8 +37002,7 @@
                   "color": "#0000000d"
                 }
               ],
-              "width": 24,
-              "opacity": 0.9
+              "width": 24
             },
             "pressed": {
               "transition": 120,
@@ -37195,7 +37146,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
               "boxShadow": [
                 {
@@ -37206,8 +37157,7 @@
                   "color": "#00000033"
                 }
               ],
-              "width": 24,
-              "opacity": 0.9
+              "width": 24
             },
             "pressed": {
               "transition": 120,
@@ -37345,11 +37295,10 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
               "boxShadow": [],
-              "width": 24,
-              "opacity": 0.9
+              "width": 24
             },
             "pressed": {
               "transition": 120,
@@ -37461,11 +37410,10 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
               "boxShadow": [],
-              "width": 24,
-              "opacity": 0.9
+              "width": 24
             },
             "pressed": {
               "transition": 120,
@@ -37587,7 +37535,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#7c3aed",
+              "backgroundColor": "#7c3aede6",
               "color": "#ffffff",
               "boxShadow": [
                 {
@@ -37598,8 +37546,7 @@
                   "color": "#7c3aed26"
                 }
               ],
-              "width": 24,
-              "opacity": 0.9
+              "width": 24
             },
             "pressed": {
               "transition": 160,
@@ -37743,7 +37690,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#c4b5fd",
+              "backgroundColor": "#c4b5fde6",
               "color": "#2e1065",
               "boxShadow": [
                 {
@@ -37754,8 +37701,7 @@
                   "color": "#00000059"
                 }
               ],
-              "width": 24,
-              "opacity": 0.9
+              "width": 24
             },
             "pressed": {
               "transition": 160,
@@ -37893,11 +37839,10 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#c2410c",
+              "backgroundColor": "#c2410ce6",
               "color": "#ffffff",
               "boxShadow": [],
-              "width": 24,
-              "opacity": 0.9
+              "width": 24
             },
             "pressed": {
               "transition": 120,
@@ -38009,11 +37954,10 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#fb923c",
+              "backgroundColor": "#fb923ce6",
               "color": "#431407",
               "boxShadow": [],
-              "width": 24,
-              "opacity": 0.9
+              "width": 24
             },
             "pressed": {
               "transition": 120,
@@ -38148,7 +38092,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#737373",
               "boxShadow": [
                 {
@@ -38158,8 +38102,7 @@
                   "spread": 0,
                   "color": "#0000000d"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -38299,7 +38242,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#a1a1a1",
               "boxShadow": [
                 {
@@ -38309,8 +38252,7 @@
                   "spread": 0,
                   "color": "#00000033"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -38444,10 +38386,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#737373",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -38555,10 +38496,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#a1a1a1",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -38676,7 +38616,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#7c3aed",
+              "backgroundColor": "#7c3aede6",
               "color": "#6b5b8a",
               "boxShadow": [
                 {
@@ -38686,8 +38626,7 @@
                   "spread": -2,
                   "color": "#7c3aed26"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -38827,7 +38766,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#c4b5fd",
+              "backgroundColor": "#c4b5fde6",
               "color": "#c4b5fd",
               "boxShadow": [
                 {
@@ -38837,8 +38776,7 @@
                   "spread": -2,
                   "color": "#00000059"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -38972,10 +38910,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#c2410c",
+              "backgroundColor": "#c2410ce6",
               "color": "#737373",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -39083,10 +39020,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#fb923c",
+              "backgroundColor": "#fb923ce6",
               "color": "#a1a1a1",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -79301,7 +79237,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
               "boxShadow": [
                 {
@@ -79311,8 +79247,7 @@
                   "spread": 0,
                   "color": "#0000000d"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -79452,7 +79387,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
               "boxShadow": [
                 {
@@ -79462,8 +79397,7 @@
                   "spread": 0,
                   "color": "#00000033"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -79597,10 +79531,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -79708,10 +79641,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -79829,7 +79761,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#7c3aed",
+              "backgroundColor": "#7c3aede6",
               "color": "#ffffff",
               "boxShadow": [
                 {
@@ -79839,8 +79771,7 @@
                   "spread": -2,
                   "color": "#7c3aed26"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -79980,7 +79911,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#c4b5fd",
+              "backgroundColor": "#c4b5fde6",
               "color": "#2e1065",
               "boxShadow": [
                 {
@@ -79990,8 +79921,7 @@
                   "spread": -2,
                   "color": "#00000059"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -80125,10 +80055,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#c2410c",
+              "backgroundColor": "#c2410ce6",
               "color": "#ffffff",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -80236,10 +80165,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#fb923c",
+              "backgroundColor": "#fb923ce6",
               "color": "#431407",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -80371,7 +80299,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
               "boxShadow": [
                 {
@@ -80381,8 +80309,7 @@
                   "spread": 0,
                   "color": "#0000000d"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -80522,7 +80449,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
               "boxShadow": [
                 {
@@ -80532,8 +80459,7 @@
                   "spread": 0,
                   "color": "#00000033"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -80667,10 +80593,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -80778,10 +80703,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -80899,7 +80823,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#7c3aed",
+              "backgroundColor": "#7c3aede6",
               "color": "#ffffff",
               "boxShadow": [
                 {
@@ -80909,8 +80833,7 @@
                   "spread": -2,
                   "color": "#7c3aed26"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -81050,7 +80973,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#c4b5fd",
+              "backgroundColor": "#c4b5fde6",
               "color": "#2e1065",
               "boxShadow": [
                 {
@@ -81060,8 +80983,7 @@
                   "spread": -2,
                   "color": "#00000059"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -81195,10 +81117,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#c2410c",
+              "backgroundColor": "#c2410ce6",
               "color": "#ffffff",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -81306,10 +81227,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#fb923c",
+              "backgroundColor": "#fb923ce6",
               "color": "#431407",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -81441,7 +81361,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
               "boxShadow": [
                 {
@@ -81451,8 +81371,7 @@
                   "spread": 0,
                   "color": "#0000000d"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -81592,7 +81511,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
               "boxShadow": [
                 {
@@ -81602,8 +81521,7 @@
                   "spread": 0,
                   "color": "#00000033"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 120,
@@ -81737,10 +81655,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#171717",
+              "backgroundColor": "#171717e6",
               "color": "#fafafa",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -81848,10 +81765,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#e5e5e5",
+              "backgroundColor": "#e5e5e5e6",
               "color": "#171717",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -81969,7 +81885,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#7c3aed",
+              "backgroundColor": "#7c3aede6",
               "color": "#ffffff",
               "boxShadow": [
                 {
@@ -81979,8 +81895,7 @@
                   "spread": -2,
                   "color": "#7c3aed26"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -82120,7 +82035,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 700,
-              "backgroundColor": "#c4b5fd",
+              "backgroundColor": "#c4b5fde6",
               "color": "#2e1065",
               "boxShadow": [
                 {
@@ -82130,8 +82045,7 @@
                   "spread": -2,
                   "color": "#00000059"
                 }
-              ],
-              "opacity": 0.9
+              ]
             },
             "pressed": {
               "transition": 160,
@@ -82265,10 +82179,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#c2410c",
+              "backgroundColor": "#c2410ce6",
               "color": "#ffffff",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,
@@ -82376,10 +82289,9 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#fb923c",
+              "backgroundColor": "#fb923ce6",
               "color": "#431407",
-              "boxShadow": [],
-              "opacity": 0.9
+              "boxShadow": []
             },
             "pressed": {
               "transition": 120,

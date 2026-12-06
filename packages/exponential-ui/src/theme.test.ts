@@ -109,7 +109,9 @@ describe(`resolution`, () => {
     expect(q({ variant: `outline`, size: `sm` }, [`hover`])).toMatchObject({ backgroundColor: `#f5f5f5` })
     expect(q({ variant: `ghost`, size: `icon` })).toMatchObject({ width: 36, height: 36, backgroundColor: `#00000000`, boxShadow: [] })
     expect(q({ variant: `default`, size: `default` }, [`disabled`]).opacity).toBe(0.5)
-    expect(q({ variant: `default`, size: `default` }, [`hover`]).opacity).toBe(0.9)
+    // #EXP-2421: hover tints only the fill (primary at 90 %), never the label.
+    expect(q({ variant: `default`, size: `default` }, [`hover`])).toMatchObject({ backgroundColor: `#171717e6`, color: `#fafafa` })
+    expect(q({ variant: `default`, size: `default` }, [`hover`]).opacity).toBeUndefined()
   })
 
   test(`a state rule needs every listed state; a list value matches any`, () => {

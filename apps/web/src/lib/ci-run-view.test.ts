@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { NestedNode } from "@exponential_app/eui"
 import ciFixture from "@exp/domain-contract/fixtures/ci-run.json"
 import runnerFixture from "@exp/domain-contract/fixtures/runner-settings.json"
-import { CI_RUN_SPECIMEN, ciLogView, runnerRecentJobs } from "@exp/domain-contract/ci-run"
+import { CI_RUN_SPECIMEN, ciLogView } from "@exp/domain-contract/ci-run"
 import {
   appendLogChunk,
   ciRunTree,
@@ -106,8 +106,6 @@ describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
 
 describe(`runnerSectionTree (runner-settings.json LAYOUT)`, () => {
   const s = runnerFixture.specimen
-  const sample = runnerFixture.recentJobs[0]!
-  const recent = runnerRecentJobs(sample.deviceId, sample.jobs, sample.now)
   const base = {
     client: `desktop` as const,
     caps: s.device.caps,
@@ -116,10 +114,9 @@ describe(`runnerSectionTree (runner-settings.json LAYOUT)`, () => {
     settings: runnerSettingsOf(s.device.runner),
     owner: true,
     refused: false,
-    recent,
   }
 
-  it(`the specimen: switch, labels with the OS suggestion, slots, timeout, five recent rows`, () => {
+  it(`the specimen: switch, labels with the OS suggestion, slots, timeout, no jobs list (#EXP-2519)`, () => {
     const tree = runnerSectionTree(base)
     expect(tree).toMatchObject({ id: runnerFixture.testIds.section, component: `Section`, props: { title: runnerFixture.copy.section } })
     expect(find(tree, `runner-notice`)).toBeUndefined()
@@ -127,17 +124,14 @@ describe(`runnerSectionTree (runner-settings.json LAYOUT)`, () => {
     expect(find(tree, runnerFixture.testIds.labels)?.props).toMatchObject({ suggestions: [{ label: `linux`, value: `linux` }], max: 16 })
     expect(find(tree, runnerFixture.testIds.slots)?.props).toMatchObject({ value: 2, min: 1, max: 16, step: 1 })
     expect(find(tree, runnerFixture.testIds.timeout)?.props).toMatchObject({ value: `60`, options: runnerFixture.timeoutOptions })
-    expect(find(tree, runnerFixture.testIds.recent)?.children?.map((r) => r.props?.subtitle)).toEqual(
-      sample.expected.map((e) => e.subtitle)
-    )
+    expect(find(tree, `runner-recent`)).toBeUndefined()
   })
 
-  it(`disabled runner hides the fields; a phone gets the notice; a viewer is disabled; no jobs = the muted text`, () => {
-    const tree = runnerSectionTree({ ...base, client: `web-mobile`, owner: false, recent: [], settings: runnerSettingsOf(null) })
+  it(`disabled runner hides the fields; a phone gets the notice; a viewer is disabled`, () => {
+    const tree = runnerSectionTree({ ...base, client: `web-mobile`, owner: false, settings: runnerSettingsOf(null) })
     expect(find(tree, `runner-notice`)?.props).toEqual(runnerFixture.copy.notice.phone)
     expect(find(tree, runnerFixture.testIds.switch)?.props).toMatchObject({ checked: false, disabled: true })
     expect(find(tree, runnerFixture.testIds.labels)).toBeUndefined()
-    expect(find(tree, runnerFixture.testIds.recent)?.props?.text).toBe(runnerFixture.copy.noJobs)
   })
 
   it(`an old app is told to update`, () => {
@@ -194,7 +188,6 @@ describe(`appendLogChunk (the live tail)`, () => {
 describe(`the trees are valid core-catalog surfaces`, () => {
   it(`reduce without issues`, async () => {
     const { CORE_CATALOG_ID, SurfaceStore } = await import(`@exponential_app/eui`)
-    const sample = runnerFixture.recentJobs[0]!
     const trees: NestedNode[] = [
       ciRunTree(specimen(), opts),
       ciRunTree(specimen(), { ...opts, phone: true }),
@@ -206,7 +199,6 @@ describe(`the trees are valid core-catalog surfaces`, () => {
         settings: runnerSettingsOf(runnerFixture.specimen.device.runner),
         owner: true,
         refused: true,
-        recent: runnerRecentJobs(sample.deviceId, sample.jobs, sample.now),
       }),
     ]
     for (const tree of trees) {

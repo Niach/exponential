@@ -13,7 +13,6 @@ import at.exponential.domain.ffi.DcCiTone
 import at.exponential.domain.ffi.DcCiTraceStatus
 import at.exponential.domain.ffi.DcException
 import at.exponential.domain.ffi.DcRunnerDevice
-import at.exponential.domain.ffi.DcRunnerJob
 import at.exponential.domain.ffi.DcRunnerNotice
 import at.exponential.domain.ffi.DcRunnerSettings
 import at.exponential.domain.ffi.DcFast.ciRunActions
@@ -43,7 +42,6 @@ import at.exponential.domain.ffi.DcFast.runnerNotice
 import at.exponential.domain.ffi.DcFast.runnerOnboardingLabel
 import at.exponential.domain.ffi.DcFast.runnerOnboardingRows
 import at.exponential.domain.ffi.DcFast.runnerOsLabel
-import at.exponential.domain.ffi.DcFast.runnerRecentJobs
 import at.exponential.domain.ffi.DcFast.runnerSettings
 import at.exponential.domain.ffi.DcFast.runnerTestId
 import at.exponential.domain.ffi.DcFast.runnerTimeoutOptions
@@ -282,7 +280,7 @@ object CiRun {
         DcCiTraceStatus.ERROR -> StepStatus.Error
     }
 
-    /** A job row of the binding (run page and the runner's recent jobs). */
+    /** A job row of the binding (the run page). */
     internal fun jobRowOf(row: DcCiJobListRow) = JobRow(
         id = row.id,
         title = row.title,
@@ -457,9 +455,6 @@ object RunnerSettings {
         val TIMEOUT = runnerCopy("timeout")
         val MEMORY = runnerCopy("memory")
         val PAUSE = runnerCopy("pause")
-        val RECENT = runnerCopy("recent")
-        val NO_JOBS = runnerCopy("noJobs")
-        val RUN_SUBTITLE = runnerCopy("runSubtitle")
         val NOTICE: Map<Notice, NoticeCopy> = Notice.entries.associateWith {
             NoticeCopy(runnerCopy("notice.${it.wire}.type"), runnerCopy("notice.${it.wire}.title"), runnerCopy("notice.${it.wire}.message"))
         }
@@ -474,7 +469,6 @@ object RunnerSettings {
         val LABELS = runnerTestId("labels")
         val SLOTS = runnerTestId("slots")
         val TIMEOUT = runnerTestId("timeout")
-        val RECENT = runnerTestId("recent")
         val MEMORY = runnerTestId("memory")
         val PAUSE = runnerTestId("pause")
     }
@@ -505,9 +499,6 @@ object RunnerSettings {
     val MAX_LABELS: Int = limits.labels.toInt()
     val MIN_SLOTS: Int = limits.minSlots.toInt()
     val MAX_SLOTS: Int = limits.maxSlots.toInt()
-
-    /** runner-settings.json `limits.recent` (no export: the core applies it in `recentJobs`). */
-    const val MAX_RECENT = 5
 
     /** runner-settings.json `timeoutOptions` (value, label). */
     val TIMEOUT_OPTIONS: List<Pair<String, String>> = runnerTimeoutOptions().map { it.value to it.label }
@@ -574,33 +565,6 @@ object RunnerSettings {
     /** The OS label a runner always has. */
     fun osLabel(platform: String?): String? = runnerOsLabel(platform)
 
-    /** A job this runner ran (`ci_jobs` + its run's number + repo). */
-    data class RunnerJob(
-        val id: String,
-        val runnerDeviceId: String?,
-        val check: String,
-        val runNumber: Int,
-        val repo: String,
-        val status: String,
-        val conclusion: String?,
-        val startedAt: String?,
-        val completedAt: String?,
-        /** The run it belongs to (opens the run page); not part of the rule. */
-        val runId: String = "",
-    )
-
-    /** The runner's newest jobs. */
-    fun recentJobs(deviceId: String, jobs: List<RunnerJob>, nowMs: Long): List<CiRun.JobRow> = runnerRecentJobs(
-        deviceId,
-        jobs.map {
-            DcRunnerJob(
-                id = it.id, runnerDeviceId = it.runnerDeviceId, check = it.check, runNumber = it.runNumber.toLong(), repo = it.repo,
-                status = it.status, conclusion = it.conclusion, startedAt = it.startedAt, completedAt = it.completedAt,
-            )
-        },
-        nowMs,
-    ).map { CiRun.jobRowOf(it) }
-
     /** The synced `devices.runner` jsonb text; null = never set up (or not
      *  an object). */
     fun parse(json: String?): Settings? {
@@ -612,24 +576,13 @@ object RunnerSettings {
         }
     }
 
-    /** runner-settings.json `specimen`: mint's enabled runner, owner viewing,
-     *  with recentJobs[0]'s jobs (and its now). */
+    /** runner-settings.json `specimen`: mint's enabled runner, owner viewing. */
     const val SPECIMEN_DEVICE_ID = "d1"
     const val SPECIMEN_LABEL = "mint"
     const val SPECIMEN_PLATFORM = "linux"
     const val SPECIMEN_KIND = "desktop"
     val SPECIMEN_CAPS = listOf("ci-runner")
     val SPECIMEN_SETTINGS = Settings(enabled = true, labels = listOf("gpu"), slots = 2, timeoutMin = 60)
-    const val SPECIMEN_NOW = "2026-11-13T10:30:00.000Z"
-    val SPECIMEN_JOBS: List<RunnerJob> = listOf(
-        RunnerJob("a", "d1", "build", 10, "niach/exponential", "completed", "success", "2026-11-13T09:00:00.000Z", "2026-11-13T09:02:00.000Z"),
-        RunnerJob("b", "d2", "build", 11, "niach/exponential", "completed", "success", "2026-11-13T09:10:00.000Z", "2026-11-13T09:12:00.000Z"),
-        RunnerJob("c", "d1", "test (linux)", 12, "niach/exponential", "in_progress", null, "2026-11-13T10:20:00.000Z", null),
-        RunnerJob("d", "d1", "lint", 12, "niach/exponential", "completed", "failure", "2026-11-13T10:19:00.000Z", "2026-11-13T10:19:45.000Z"),
-        RunnerJob("e", "d1", "e2e", 9, "niach/spezl", "completed", "success", "2026-11-13T08:00:00.000Z", "2026-11-13T08:30:00.000Z"),
-        RunnerJob("f", "d1", "docs", 8, "niach/spezl", "completed", "success", "2026-11-13T07:00:00.000Z", "2026-11-13T07:00:20.000Z"),
-        RunnerJob("g", "d1", "old", 7, "niach/spezl", "completed", "success", "2026-11-13T06:00:00.000Z", "2026-11-13T06:00:20.000Z"),
-    )
 }
 
 /** #EXP-2172: `/ci` (query + hash ignored), THE CI page. */

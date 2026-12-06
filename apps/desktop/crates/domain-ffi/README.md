@@ -12,7 +12,7 @@ P4b (Android) and P4c (iOS) are call-site swaps:
 | module | exports | replaces |
 |---|---|---|
 | `ci_page` | `ci_page_*`: run list and day groups, Needs you, Running now, the merge queue, runners, tab counts, badge, run context, copy | iOS `CiPage` (+ `CiPageQueue`, `CiPageOverview`), Android `CiPage` |
-| `ci_run` | `ci_run_*` (job rows, chips, steps, log view, actions, fix prompt, link) and `runner_*` (settings, options, notice, onboarding, recent jobs) | iOS/Android `CiRun` + `RunnerSettings` |
+| `ci_run` | `ci_run_*` (job rows, chips, steps, log view, actions, fix prompt, link) and `runner_*` (settings, options, notice, onboarding) | iOS/Android `CiRun` + `RunnerSettings` |
 | `code_view` | `code_view_screen`, `code_commits_tree` (genUI trees as JSON) and the pure rules (`code_*`) | iOS `CodeView`, Android `CodeView` |
 | `diff` | `diff_*`: parse, patch, pull file, totals, merge, labels, render, file tree | iOS/Android `Diff` + `DiffTree` |
 

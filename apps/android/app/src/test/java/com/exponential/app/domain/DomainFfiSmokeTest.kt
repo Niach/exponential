@@ -128,7 +128,6 @@ import at.exponential.domain.ffi.DcFast.runnerNotice
 import at.exponential.domain.ffi.DcFast.runnerOnboardingLabel
 import at.exponential.domain.ffi.DcFast.runnerOnboardingRows
 import at.exponential.domain.ffi.DcFast.runnerOsLabel
-import at.exponential.domain.ffi.DcFast.runnerRecentJobs
 import at.exponential.domain.ffi.DcFast.runnerSettings
 import at.exponential.domain.ffi.DcFast.runnerTestId
 import at.exponential.domain.ffi.DcFast.runnerTimeoutOptions
@@ -531,13 +530,6 @@ class DomainFfiSmokeTest {
             assertEquals(listOf(DcRunnerOnboardingRow(deviceId = "d1", title = "mint", notice = null, checked = true, disabled = false)), rows)
         },
         "runner_os_label" to { assertEquals("mac", runnerOsLabel("darwin")) },
-        "runner_recent_jobs" to {
-            val jobs = listOf(
-                DcRunnerJob(id = "j", runnerDeviceId = "d1", check = "build", runNumber = 7, repo = "engine", status = "completed",
-                    conclusion = "success", startedAt = "2026-11-13T10:00:00.000Z", completedAt = "2026-11-13T10:01:00.000Z"),
-            )
-            assertEquals(listOf("j"), runnerRecentJobs("d1", jobs, jobNowMs).map { it.id })
-        },
         // ── code_view ──
         "code_view_copy" to { assertEquals("Branch or tag", codeViewCopy("ref")) },
         "code_view_events" to { assertTrue(codeViewEvents().contains("code-open")) },

@@ -63,6 +63,52 @@ export function phonePage(page: string): { tab: PhoneTabId | null; bar: boolean 
 /** #EXP-1380: the transcript window, its step and the follow slack (px). */
 export const CHATS_TRANSCRIPT = fixture.transcript
 
+/** #EXP-2520 FOLLOW: what moves a bottom-anchored feed (`followCases`). */
+export type TranscriptFollowEvent = `rows` | `grow` | `above` | `scrollUp` | `scrollDown` | `send` | `jump` | `hold`
+
+export interface TranscriptFollowInput {
+  /** px between the viewport's bottom and the content's end, measured before
+   *  this event's content lays out (after the scroll for scroll events). */
+  distance: number
+  /** The jump circle's threshold (default `transcript.followSlack`). */
+  slack?: number
+  event: TranscriptFollowEvent
+  /** A deep link's hold is pending. */
+  held?: boolean
+  /** Rows that landed off the tail so far (the hint's count). */
+  unseen?: number
+  /** Rows a `rows` event brought (default 1). */
+  added?: number
+}
+
+export interface TranscriptFollowDecision {
+  /** Scroll to the bottom; false = keep the reading position. */
+  follow: boolean
+  /** THE jump-to-bottom circle shows. */
+  jump: boolean
+  /** The new-messages hint (CountBadge on the circle) shows. */
+  hint: boolean
+  /** The hint's count, capped at `transcript.hintMax`. */
+  unseen: number
+}
+
+/** The FOLLOW rule (`followCases`): follow only within the jump circle's
+ *  threshold of the bottom; anywhere else the reading position never moves,
+ *  new rows light the hint; the reader's send and the circle always follow. */
+export function transcriptFollow(input: TranscriptFollowInput): TranscriptFollowDecision {
+  const slack = input.slack ?? CHATS_TRANSCRIPT.followSlack
+  const unseen = Math.max(0, input.unseen ?? 0)
+  const decide = (follow: boolean, count: number): TranscriptFollowDecision => {
+    const capped = follow ? 0 : Math.min(count, CHATS_TRANSCRIPT.hintMax)
+    return { follow, jump: !follow, hint: !follow && capped > 0, unseen: capped }
+  }
+  if (input.event === `send` || input.event === `jump`) return decide(true, 0)
+  const added = input.event === `rows` ? Math.max(0, input.added ?? 1) : 0
+  if (input.event === `hold` || input.held) return decide(false, unseen + added)
+  const follow = input.distance <= slack
+  return decide(follow, unseen + added)
+}
+
 /** The window's first painted row (`windowCases`, the WINDOW rule):
  *  `pinnedStart` = the start the chat's FIRST paint fixed (null before it /
  *  on reopen), `loadedSteps` = Load earlier presses since. A waiting

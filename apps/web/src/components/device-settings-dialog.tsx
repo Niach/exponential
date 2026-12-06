@@ -1081,7 +1081,7 @@ export function DeviceSettingsBody({
               }
             />
             {/* ── CI runner (#EXP-1617, runner-settings.json): the switch,
-                labels, parallel jobs, timeout and the recent jobs; this
+                labels, parallel jobs, timeout, memory and pause; this
                 dialog only opens on the viewer's own devices. */}
             {row && (
               <RunnerSection

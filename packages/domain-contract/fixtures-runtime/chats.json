@@ -292,7 +292,8 @@
   "transcript": {
     "window": 100,
     "windowStep": 100,
-    "followSlack": 32
+    "followSlack": 32,
+    "hintMax": 99
   },
   "testIds": {
     "chatRow": "chat-row",
