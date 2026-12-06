@@ -168,8 +168,8 @@
         "file": "shots/app/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 95926,
-        "sha256": "83bead28ed9903d977d5b194a4ce51b92ac575b3c573631670c2c9bad5b562ee"
+        "bytes": 89216,
+        "sha256": "7a403931f4cf2df871822453967eb09a9302b774c6dc649b7b156f8474d9d39c"
       },
       "web-mobile": {
         "file": "shots/app/web-mobile.webp",
@@ -1155,8 +1155,8 @@
         "file": "shots/board/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 89448,
-        "sha256": "7792afb3ca66767f09f6c9a72003624df4bfd0b20dc60d00729874804beec603"
+        "bytes": 91556,
+        "sha256": "0501fb8b7383ca7cd5c08cf5ac3a9e3ffa300d93f502535f95f096ab75a62ab9"
       },
       "web-mobile": {
         "file": "shots/board/web-mobile.webp",
@@ -1712,8 +1712,8 @@
         "file": "shots/chats/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 53424,
-        "sha256": "69dc74ca1f10e43db41d6665553335dc31fb373fd58dac9f4d68c6ad3685022b"
+        "bytes": 52294,
+        "sha256": "74a218ebca9457cc939d7be2ea0360173a75dbbad60128c28a3461e78a2d80bf"
       },
       "desktop": {
         "file": "shots/chats/desktop.webp",
@@ -1807,8 +1807,8 @@
         "file": "shots/ci-run/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 73440,
-        "sha256": "aded10f35d29a6a8e4733be07972bcc25a8c766c5c0e6b585d020103a6f72475"
+        "bytes": 85200,
+        "sha256": "324bf6eea569e99513a3ba02fae731a7f0413976564f83481fb97b5db6c42584"
       },
       "web-mobile": {
         "file": "shots/ci-run/web-mobile.webp",
@@ -7462,8 +7462,8 @@
         "file": "shots/session/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 66396,
-        "sha256": "6a98ac73cbda94ed9ca53d0cb9d8175ff285cd34a78421d44427e1f6ae72401d"
+        "bytes": 67654,
+        "sha256": "f40f6c5f66d2e4cc8ec2ee0a89df7f70a83faeeff417ece08c02cf1ea1ce9a32"
       },
       "desktop": {
         "file": "shots/session/desktop.webp",
