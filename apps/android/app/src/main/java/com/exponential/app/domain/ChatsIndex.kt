@@ -1,0 +1,268 @@
+package com.exponential.app.domain
+
+import at.exponential.domain.ffi.DcBlocked
+import at.exponential.domain.ffi.DcChatDigest
+import at.exponential.domain.ffi.DcChatDigestsPatch
+import at.exponential.domain.ffi.DcChatLead
+import at.exponential.domain.ffi.DcChatListView
+import at.exponential.domain.ffi.DcChatPr
+import at.exponential.domain.ffi.DcChatPreviewKind
+import at.exponential.domain.ffi.DcChatPrsPatch
+import at.exponential.domain.ffi.DcChatRow
+import at.exponential.domain.ffi.DcChatRowWord
+import at.exponential.domain.ffi.DcChatSession
+import at.exponential.domain.ffi.DcChatSessionsPatch
+import at.exponential.domain.ffi.DcChatsGroupKey
+import at.exponential.domain.ffi.DcChatsQuery
+import at.exponential.domain.ffi.DcException
+import at.exponential.domain.ffi.DcFast.sessionIndexApply
+import at.exponential.domain.ffi.DcFast.sessionIndexBadges
+import at.exponential.domain.ffi.DcFast.sessionIndexChats
+import at.exponential.domain.ffi.DcFast.sessionIndexDrop
+import at.exponential.domain.ffi.DcFast.sessionIndexNew
+import at.exponential.domain.ffi.DcLinkIssue
+import at.exponential.domain.ffi.DcLinkIssuesPatch
+import at.exponential.domain.ffi.DcNamed
+import at.exponential.domain.ffi.DcNamedPatch
+import at.exponential.domain.ffi.DcRowBadge
+import at.exponential.domain.ffi.DcSessionIndexPatch
+import at.exponential.domain.ffi.DcSessionLink
+import at.exponential.domain.ffi.DcSessionLinksPatch
+import at.exponential.domain.ffi.DcSessionRead
+import at.exponential.domain.ffi.DcSessionReadsPatch
+import at.exponential.domain.ffi.DcViewer
+import at.exponential.domain.ffi.DcWatch
+
+/**
+ * #EXP-2547 (P6a of #EXP-2408): the Chats list, its tab badge and every
+ * conversation's row badge, held by the shared core (domain-ffi
+ * `session_index`). The core keeps the synced rows the list reads; [sync]
+ * sends only the rows that changed since its last call (an unchanged row
+ * keeps its instance: [com.exponential.app.data.db.MappedRows], the digest
+ * cache), and [chats] / [badges] are ONE call each that answer with only
+ * the rows that differ from the list held here.
+ *
+ * Same answers as the Kotlin ports it replaced: `SessionTree.partitionChats`
+ * over every team, each row's wait (`sessionWaitingIn`), word
+ * (`chatRowWord`) and wall, `Chats.chatList`, `SessionTree.chatsNavBadge`
+ * and `Chats.rowBadges` (domain-ffi `tests_session.rs` holds the core to
+ * those rules; chat-list.json and chats.json replay through it).
+ * Thread-safe; [close] it with its owner.
+ */
+class ChatsIndex : AutoCloseable {
+    /** A session's `sessions.digest` cell; [token] = an identity that stays
+     *  while the cell does (its parsed messages), so an unchanged digest is
+     *  never compared by text. */
+    data class Digest(val sessionId: String, val text: String?, val token: Any?)
+
+    /** Every synced row the list reads. */
+    data class Rows(
+        val sessions: List<SessionTree.Session>,
+        val links: List<SessionTree.SessionIssue>,
+        val issues: List<SessionTree.Issue>,
+        val reads: List<SessionTree.SessionRead>,
+        val pullRequests: List<com.exponential.app.data.db.PullRequestEntity>,
+        val digests: List<Digest>,
+        /** The members' non-blank names by user id. */
+        val members: Map<String, String>,
+        /** The devices' non-blank labels by device id. */
+        val devices: Map<String, String>,
+        val viewer: String?,
+    )
+
+    data class Badges(
+        val chats: NavBadges.Badge = NavBadges.NONE,
+        /** `rowBadge` of every root that shows one. */
+        val rows: Map<String, NavBadges.Badge> = emptyMap(),
+    )
+
+    private val handle: Long = sessionIndexNew()
+
+    /** One table: what the core holds, by key (the instances sent). */
+    private class Table<T : Any, D>(val key: (T) -> String, val same: (T, T) -> Boolean, val toDc: (T) -> D) {
+        var held: HashMap<String, T> = HashMap()
+
+        /** (rows that changed, keys that left); null = nothing changed. */
+        fun diff(rows: List<T>, whole: Boolean): Pair<List<D>, List<String>>? {
+            val next = HashMap<String, T>(rows.size * 2)
+            val changed = ArrayList<D>()
+            var added = 0
+            for (row in rows) {
+                val k = key(row)
+                next[k] = row
+                val old = held[k]
+                if (old == null) added++
+                if (whole || old == null || !same(old, row)) changed += toDc(row)
+            }
+            // Every held key is still here unless fewer of them came back.
+            val removed = if (whole || held.size + added == next.size) emptyList() else held.keys.filter { it !in next }
+            held = next
+            return if (!whole && changed.isEmpty() && removed.isEmpty()) null else changed to removed
+        }
+    }
+
+    private fun <T> same(a: T, b: T) = a === b || a == b
+
+    private val sessions = Table<SessionTree.Session, DcChatSession>({ it.id }, ::same) { it.toDc() }
+    private val links = Table<SessionTree.SessionIssue, DcSessionLink>({ "${it.sessionId}\u001f${it.issueId}" }, ::same) {
+        DcSessionLink(it.sessionId, it.issueId, it.sortOrder)
+    }
+    private val issues = Table<SessionTree.Issue, DcLinkIssue>({ it.id }, ::same) { DcLinkIssue(it.id, it.identifier, it.title) }
+    private val reads = Table<SessionTree.SessionRead, DcSessionRead>({ it.sessionId }, ::same) {
+        DcSessionRead(it.sessionId, it.readAt, it.archivedAt)
+    }
+    private val prs = Table<com.exponential.app.data.db.PullRequestEntity, DcChatPr>({ it.id }, { a, b ->
+        a === b || (a.state == b.state && a.teamId == b.teamId && a.rootSessionId == b.rootSessionId && a.basePullRequestId == b.basePullRequestId)
+    }) { DcChatPr(it.id, it.teamId, it.rootSessionId, it.state, it.basePullRequestId) }
+    private val digests = Table<Digest, DcChatDigest>({ it.sessionId }, { a, b ->
+        if (a.token != null && b.token != null) a.token === b.token else a.text == b.text
+    }) { DcChatDigest(it.sessionId, it.text) }
+    private val members = Table<Map.Entry<String, String>, DcNamed>({ it.key }, { a, b -> a.value == b.value }) { DcNamed(it.key, it.value) }
+    private val devices = Table<Map.Entry<String, String>, DcNamed>({ it.key }, { a, b -> a.value == b.value }) { DcNamed(it.key, it.value) }
+    private var viewer: String? = null
+    private var synced = false
+
+    /** Sends what changed since the last call: the core's data version. */
+    @Synchronized
+    fun sync(rows: Rows): Long {
+        val whole = !synced
+        synced = false // a failure leaves the core unknown: the next call sends every table whole
+        val version = try {
+            sessionIndexApply(handle, patch(rows, whole))
+        } catch (_: DcException.Stale) {
+            sessionIndexApply(handle, patch(rows, true))
+        }
+        synced = true
+        return version
+    }
+
+    private fun patch(rows: Rows, whole: Boolean): DcSessionIndexPatch {
+        val viewerChanged = whole || rows.viewer != viewer
+        viewer = rows.viewer
+        return DcSessionIndexPatch(
+            viewer = if (viewerChanged) DcViewer(rows.viewer) else null,
+            sessions = sessions.diff(rows.sessions, whole)?.let { (r, d) -> DcChatSessionsPatch(whole, r, d) },
+            links = links.diff(rows.links, whole)?.let { (r, d) -> DcSessionLinksPatch(whole, r, d) },
+            issues = issues.diff(linkedIssues(rows), whole)?.let { (r, d) -> DcLinkIssuesPatch(whole, r, d) },
+            reads = reads.diff(rows.reads, whole)?.let { (r, d) -> DcSessionReadsPatch(whole, r, d) },
+            pullRequests = prs.diff(rows.pullRequests, whole)?.let { (r, d) -> DcChatPrsPatch(whole, r, d) },
+            digests = digests.diff(rows.digests, whole)?.let { (r, d) -> DcChatDigestsPatch(whole, r, d) },
+            members = members.diff(rows.members.entries.toList(), whole)?.let { (r, d) -> DcNamedPatch(whole, r, d) },
+            devices = devices.diff(rows.devices.entries.toList(), whole)?.let { (r, d) -> DcNamedPatch(whole, r, d) },
+        )
+    }
+
+    /** Only the issues a link names (a title reads nothing else). */
+    private fun linkedIssues(rows: Rows): List<SessionTree.Issue> {
+        if (rows.links.isEmpty()) return emptyList()
+        val linked = rows.links.mapTo(HashSet()) { it.issueId }
+        return rows.issues.filter { it.id in linked }
+    }
+
+    private var generation = 0L
+    private var held: List<Chats.ChatRow> = emptyList()
+
+    /** The Chats list ([Chats.ChatList]) at [nowMs]: only the rows that
+     *  differ from the last list cross. */
+    @Synchronized
+    fun chats(view: Chats.ChatListView, nowMs: Long, utcOffsetMinutes: Int): Chats.ChatList {
+        val query = DcChatsQuery(
+            if (view == Chats.ChatListView.Archived) DcChatListView.ARCHIVED else DcChatListView.LIST,
+            nowMs,
+            utcOffsetMinutes,
+            generation,
+        )
+        val list = sessionIndexChats(handle, query)
+        val previous = held
+        var fresh = 0
+        val rows = ArrayList<Chats.ChatRow>(list.keep.size)
+        for (i in list.keep) rows += if (i >= 0) previous[i] else list.fresh[fresh++].fromDc()
+        generation = list.generation
+        held = rows
+        return Chats.ChatList(rows, list.archived.toInt())
+    }
+
+    /** The Chats tab's badge and every root's row badge at [nowMs]. */
+    fun badges(nowMs: Long): Badges {
+        val b = sessionIndexBadges(handle, nowMs)
+        return Badges(b.chats.toBadge(), b.rows.associate { it.sessionId to it.toBadge() })
+    }
+
+    override fun close() {
+        sessionIndexDrop(handle)
+    }
+
+    private fun DcRowBadge.toBadge() = NavBadges.badge(count.toInt(), attention)
+
+    private fun SessionTree.Session.toDc() = DcChatSession(
+        id = id,
+        teamId = teamId,
+        parentId = parentId,
+        rootId = rootId,
+        userId = userId,
+        status = status,
+        busy = busy,
+        needsInput = needsInput,
+        blocked = blocked?.let { DcBlocked(it.kind, it.resumeSince) },
+        title = title,
+        deviceId = deviceId,
+        agentId = agentId,
+        appId = appId,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        watching = watching.map { DcWatch(it.id, it.kind, it.subjectId, it.label) },
+    )
+
+    private fun DcChatRow.fromDc() = Chats.ChatRow(
+        sessionId = sessionId,
+        teamId = teamId,
+        title = title,
+        deviceId = deviceId,
+        group = when (group) {
+            DcChatsGroupKey.NEEDS_YOU -> SessionTree.ChatsGroupKey.NeedsYou
+            DcChatsGroupKey.RUNNING -> SessionTree.ChatsGroupKey.Running
+            DcChatsGroupKey.RECENT -> SessionTree.ChatsGroupKey.Recent
+        },
+        lead = when (lead) {
+            DcChatLead.NEEDS_YOU -> Chats.ChatLead.NeedsYou
+            DcChatLead.WORKING -> Chats.ChatLead.Working
+            DcChatLead.OPEN -> Chats.ChatLead.Open
+            DcChatLead.MERGED -> Chats.ChatLead.Merged
+            DcChatLead.WAITING -> Chats.ChatLead.Waiting
+        },
+        preview = Chats.ChatPreview(previewKind.wire(), previewText),
+        activityAt = activityAt,
+        time = time,
+        unreadCount = unreadCount.toInt(),
+        needsYou = needsYou,
+        busy = busy,
+        word = when (word) {
+            null -> null
+            DcChatRowWord.STACK -> SessionTree.ChatRowWord.Stack
+            DcChatRowWord.READY_TO_MERGE -> SessionTree.ChatRowWord.ReadyToMerge
+            DcChatRowWord.MERGED -> SessionTree.ChatRowWord.Merged
+            DcChatRowWord.QUESTION -> SessionTree.ChatRowWord.Question
+            DcChatRowWord.WALL -> SessionTree.ChatRowWord.Wall
+            DcChatRowWord.WAITING -> SessionTree.ChatRowWord.Waiting
+        },
+        waiting = waiting,
+        wallKind = wallKind,
+        wallDevice = wallDevice,
+        dim = dim,
+    )
+
+    private fun DcChatPreviewKind.wire(): String = when (this) {
+        DcChatPreviewKind.WORKING -> "working"
+        DcChatPreviewKind.QUESTION -> "question"
+        DcChatPreviewKind.PLAN -> "plan"
+        DcChatPreviewKind.YOU -> "you"
+        DcChatPreviewKind.MEMBER -> "member"
+        DcChatPreviewKind.AGENT -> "agent"
+        DcChatPreviewKind.PICTURE -> "picture"
+        DcChatPreviewKind.SURFACE -> "surface"
+        DcChatPreviewKind.NEW -> Chats.DIVIDER_KIND_NEW
+        DcChatPreviewKind.COMPACT -> Chats.DIVIDER_KIND_COMPACT
+        DcChatPreviewKind.EMPTY -> "empty"
+        DcChatPreviewKind.LOCKED -> Chats.PREVIEW_KIND_LOCKED
+    }
+}

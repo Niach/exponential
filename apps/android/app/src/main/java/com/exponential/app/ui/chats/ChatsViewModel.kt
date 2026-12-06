@@ -18,6 +18,7 @@ import com.exponential.app.data.api.SessionsApi
 import com.exponential.app.data.api.SessionsSendInput
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.domain.Chats
+import com.exponential.app.domain.ChatsIndex
 import com.exponential.app.domain.NavBadges
 import com.exponential.app.domain.NeedsYou
 import com.exponential.app.data.db.PullRequestEntity
@@ -145,12 +146,14 @@ class ChatsViewModel @Inject constructor(
         // `digestCases`), so no transcript loads here and a new message
         // re-reads one row. #EXP-2109: every member team's, plus the
         // viewer's personal team's (the Assistant's chat).
+        // #EXP-2547: and each digest cell for the core (its parsed
+        // messages = the identity that says it did not change).
         sessionRows.combine(digestMessagesById) { rows, byId ->
-            rows.flatMap { row -> byId[row.id].orEmpty() }
+            rows.flatMap { row -> byId[row.id].orEmpty() } to rows.map { row -> ChatsIndex.Digest(row.id, row.digest, byId[row.id]) }
         },
         // EXP-1323: the viewer's read marks (bold rows + the badges).
         dbFlow.scopedQuery(emptyList()) { it.sessionReadDao().observeAll() }.map { it.map(SessionTree::sessionRead) },
-    ) { s, links, issues, messages, reads -> Inputs(s, links, issues, messages, reads) }
+    ) { s, links, issues, (messages, digests), reads -> Inputs(s, links, issues, messages, reads, digests) }
         .flowOn(Dispatchers.Default)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
@@ -160,110 +163,73 @@ class ChatsViewModel @Inject constructor(
         val issues: List<SessionTree.Issue>,
         val messages: List<SessionTree.Message>,
         val reads: List<SessionTree.SessionRead>,
+        val digests: List<ChatsIndex.Digest>,
     )
 
-    /** The grouped chat list of EVERY member team (chats.json PHONE SHELL);
-     *  #EXP-1461: root rows only. */
-    val groups: StateFlow<List<SessionTree.ChatsListGroup>> = inputs.map { input ->
-        com.exponential.app.domain.perfTrace("ChatsViewModel.groups") { SessionTree.partitionChats(
-            input.sessions,
-            input.links,
-            input.issues,
-            input.messages,
-            teamId = null,
-            reads = input.reads,
-            // NEW-1: Recent's 24 h window (read on every input change).
-            now = SessionTree.nowIso(),
-        ) }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, LIST_SHARING, emptyList())
+    /** #EXP-1990 (chats.json `chatPreview`): the viewer, and every synced
+     *  member's name by id: a teammate's line reads under their name. */
+    private val viewerAndMembers: Flow<Pair<String?, Map<String, String>>> = combine(
+        auth.userId,
+        dbFlow.scopedQuery(emptyList()) { it.userDao().observeAll() }
+            .map { users -> users.mapNotNull { user -> user.name?.takeIf { it.isNotBlank() }?.let { user.id to it } }.toMap() }
+            .distinctUntilChanged(),
+    ) { me, names -> me to names }
 
     /**
-     * #PERF-9 / #FEED-232: the Chats tab's count badge (`chatsBadge`), derived
-     * on its own: the nav bar collects it under an open chat, so off [groups]
-     * it kept the whole list recomputing on every sync tick of that chat;
-     * [SessionTree.chatsNavBadge] reads the same rule without building it and
-     * emits only on a change.
+     * #EXP-2547 (P6a of #EXP-2408): the Chats list, its tab badge and the
+     * row badges come from the shared core ([ChatsIndex], domain-ffi
+     * `session_index`), which holds the synced rows the list reads. Each
+     * database emission sends only the rows that changed ([ChatsIndex.sync]);
+     * a recompute is one call. It replaced the Kotlin ports
+     * (`SessionTree.partitionChats` over every member team, each row's wait,
+     * word and wall, `Chats.chatList`, `chatsNavBadge`, `Chats.rowBadges`):
+     * measured faster in a release build at 200 sessions / 1,000 messages
+     * and ×5 (#EXP-2547's table).
      */
-    val chatsBadge: StateFlow<NavBadges.Badge> = inputs.map { input ->
-        com.exponential.app.domain.perfTrace("ChatsViewModel.chatsBadge") {
-            SessionTree.chatsNavBadge(
-                input.sessions,
-                input.messages,
-                teamId = null,
-                reads = input.reads,
-                now = SessionTree.nowIso(),
+    private val index = ChatsIndex()
+
+    override fun onCleared() {
+        index.close()
+    }
+
+    /** The core's data version after each database emission. */
+    private val indexed: Flow<Long> = combine(
+        inputs,
+        pullRequestRows,
+        dbFlow.scopedQuery(emptyList()) { it.deviceDao().observeAll() }
+            .map { devices -> devices.mapNotNull { d -> d.label.takeIf { it.isNotBlank() }?.let { d.deviceId to it } }.toMap() }
+            .distinctUntilChanged(),
+        viewerAndMembers,
+    ) { input, prs, devices, (me, members) ->
+        com.exponential.app.domain.perfTrace("ChatsViewModel.sync") {
+            index.sync(
+                ChatsIndex.Rows(
+                    sessions = input.sessions,
+                    links = input.links,
+                    issues = input.issues,
+                    reads = input.reads,
+                    pullRequests = prs,
+                    digests = input.digests,
+                    members = members,
+                    devices = devices,
+                    viewer = me,
+                ),
             )
         }
-    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+    }.flowOn(Dispatchers.Default).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    private val badges: Flow<ChatsIndex.Badges> = indexed
+        .map { index.badges(System.currentTimeMillis()) }
+        .flowOn(Dispatchers.Default)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    /**
+     * #PERF-9 / #FEED-232: the Chats tab's count badge (`chatsBadge`): the
+     * nav bar collects it under an open chat; it reads the core's facts (no
+     * titles, no previews) and emits only on a change.
+     */
+    val chatsBadge: StateFlow<NavBadges.Badge> = badges.map { it.chats }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NavBadges.NONE)
-
-    /**
-     * EXP-1309 (web `chatRowWord` ×4): each listed row's ONE quiet word off
-     * the synced pull requests its root opened; a stack edge may cross
-     * chats, so the row's whole TEAM's PRs are the stack context.
-     */
-    /**
-     * #NEW-49 (chat-list.json `waiting`): what each listed IDLE root waits on
-     * ([SessionTree.sessionWaiting]: its live children by the names their
-     * cards show, then its watches), by root id; absent = nothing.
-     */
-    val waiting: StateFlow<Map<String, String>> = combine(groups, inputs) { g, input ->
-        val roots = g.flatMap { it.rows }.filter { it.depth == 0 && !it.busy && !it.needsYou }.map { it.sessionId }.toSet()
-        if (roots.isEmpty()) return@combine emptyMap()
-        val byId = input.sessions.associateBy { it.id }
-        // #ERR-28: the rows indexed once for every child's name, never per child.
-        val titleOf by lazy { SessionTree.titler(input.links, input.issues, input.messages) }
-        roots.mapNotNull { id ->
-            val root = byId[id] ?: return@mapNotNull null
-            SessionTree.sessionWaitingIn(root, input.sessions) { child -> titleOf(child) }?.let { id to it }
-        }.toMap()
-    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, LIST_SHARING, emptyMap())
-
-    val words: StateFlow<Map<String, SessionTree.ChatRowWord>> = combine(
-        groups,
-        pullRequestRows,
-        waiting,
-    ) { g, prs, waits ->
-        val byRoot = prs.filter { it.rootSessionId != null }.groupBy { it.rootSessionId }
-        val byTeam = prs.groupBy { it.teamId }
-        g.flatMap { it.rows }.mapNotNull { row ->
-            SessionTree.chatRowWord(
-                busy = row.busy,
-                needsYou = row.needsYou,
-                prs = byRoot[row.sessionId].orEmpty(),
-                teamPrs = byTeam[row.teamId].orEmpty(),
-                wall = row.wall != null,
-                waiting = waits[row.sessionId],
-            )?.let { row.sessionId to it }
-        }.toMap()
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, LIST_SHARING, emptyMap())
-
-    /** #FEED-263: each listed row's wall (kind, its device's name) by root id. */
-    val walls: StateFlow<Map<String, Pair<String, String?>>> = combine(
-        groups,
-        dbFlow.scopedQuery(emptyList()) { it.deviceDao().observeAll() },
-    ) { g, devices ->
-        val names = devices.associate { it.deviceId to it.label.takeIf { label -> label.isNotBlank() } }
-        g.flatMap { it.rows }.mapNotNull { row ->
-            row.wall?.let { wall -> row.sessionId to (wall.kind to wall.deviceId?.let { names[it] }) }
-        }.toMap()
-    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, LIST_SHARING, emptyMap())
-
-    /**
-     * The phone home's Running band (`composer-home.json`: phones keep their
-     * Running list of LIVE OWN sessions; never Recent): the caller's own
-     * chats in Needs you then Running, every team, list order.
-     */
-    val running: StateFlow<List<SessionTree.ChatsListRow>> = combine(groups, sessions, auth.userId) { g, s, me ->
-        if (me == null) {
-            emptyList()
-        } else {
-            val owner = s.associate { it.id to it.userId }
-            g.filter { it.key == SessionTree.ChatsGroupKey.NeedsYou || it.key == SessionTree.ChatsGroupKey.Running }
-                .flatMap { it.rows }
-                .filter { owner[it.sessionId] == me }
-        }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, LIST_SHARING, emptyList())
 
     private val agentDefinitions = dbFlow.scopedQuery(emptyList()) { it.agentDefinitionDao().observeAll() }
         .map { rows -> rows.map(SessionTree::agentDefinition) }
@@ -293,12 +259,6 @@ class ChatsViewModel @Inject constructor(
             delay(60_000)
         }
     }
-
-    /** Each root's PR states (the lead's open / merged glyph). */
-    private val prStates: Flow<Map<String, List<String>>> =
-        pullRequestRows.map { prs ->
-            prs.filter { it.rootSessionId != null }.groupBy { it.rootSessionId!! }.mapValues { (_, rows) -> rows.map { it.state } }
-        }
 
     /** #FEED-191 (needs-you.json): every plan, question and ready PR waiting on
      *  the viewer, ONE read over every member team and the Assistant's home
@@ -334,9 +294,8 @@ class ChatsViewModel @Inject constructor(
 
     /** Every conversation's `rowBadge` by root session id ([Chats.rowBadges]):
      *  the agent rows, the placed session rows, the dock's Assistant disc. */
-    val rowBadges: StateFlow<Map<String, NavBadges.Badge>> = inputs
-        .map { Chats.rowBadges(it.sessions, it.messages, it.reads) }
-        .distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, LIST_SHARING, emptyMap())
+    val rowBadges: StateFlow<Map<String, NavBadges.Badge>> = badges.map { it.rows }
+        .distinctUntilChanged().stateIn(viewModelScope, LIST_SHARING, emptyMap())
 
     /** #EXP-1710: the synced pull requests a Needs you PR row acts on (the
      *  row's PR + its team's stack pool for THE pill's confirm and Merge now). */
@@ -368,38 +327,10 @@ class ChatsViewModel @Inject constructor(
     /** chats.json `chatList`: the phone list (roots by activity, the preview,
      *  the time, the unread count); #FEED-191: no chips, the screen groups it
      *  under [Chats.chatSections]. */
-    /** #EXP-1990 (chats.json `chatPreview`): the viewer, and every synced
-     *  member's name by id: a teammate's line reads under their name. */
-    private val viewerAndMembers: Flow<Pair<String?, Map<String, String>>> = combine(
-        auth.userId,
-        dbFlow.scopedQuery(emptyList()) { it.userDao().observeAll() }
-            .map { users -> users.mapNotNull { user -> user.name?.takeIf { it.isNotBlank() }?.let { user.id to it } }.toMap() }
-            .distinctUntilChanged(),
-    ) { me, names -> me to names }
-
-    val chatList: StateFlow<Chats.ChatList> = combine(
-        combine(groups, inputs) { g, i -> g to i },
-        prStates,
-        combine(words, waiting, walls) { w, waits, ws -> Triple(w, waits, ws) },
-        combine(_view, viewerAndMembers) { view, names -> view to names },
-        minuteClock,
-    ) { (g, input), states, (w, waits, ws), (view, names), now ->
-        Chats.chatList(
-            groups = g,
-            messages = input.messages,
-            reads = input.reads,
-            prStates = states,
-            words = w,
-            waiting = waits,
-            walls = ws,
-            view = view,
-            now = SessionTree.nowIso(now),
-            utcOffsetMinutes = Chats.deviceUtcOffsetMinutes(now),
-            // #EXP-1399 review: an ask mirror of a session I cannot see shows no text.
-            visible = input.sessions.mapTo(HashSet()) { it.id },
-            me = names.first,
-            members = names.second,
-        )
+    val chatList: StateFlow<Chats.ChatList> = combine(indexed, _view, minuteClock) { _, view, now ->
+        com.exponential.app.domain.perfTrace("ChatsViewModel.chatList") {
+            index.chats(view, now, Chats.deviceUtcOffsetMinutes(now))
+        }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, LIST_SHARING, Chats.ChatList(emptyList()))
 
     /** #EXP-1733: every member team's live apps (the dao hides trashed rows). */

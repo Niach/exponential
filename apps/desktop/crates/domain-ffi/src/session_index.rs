@@ -369,22 +369,28 @@ struct Held {
     generation: i64,
 }
 
-/// What the rows say before the clock: every chat row, and every root's
-/// row badge.
+/// What the rows say before the clock: every chat root's facts (list
+/// order), their rows once a list asks, and every root's row badge.
 struct Derived {
     version: u64,
-    rows: Vec<Row>,
+    facts: Vec<Fact>,
+    /// `facts`' rows (derived on the first list at this version).
+    rows: Option<Vec<c::ChatRow>>,
     badges: Vec<DcRowBadge>,
 }
 
-/// One chat row before the clock (its group, its activity, whether it is
-/// archived).
-struct Row {
+/// One chat root before the clock.
+struct Fact {
+    /// The root's and its newest session's index in `sessions`.
+    root: usize,
+    activity: usize,
     key: t::ChatsListKey,
     activity_ms: i64,
     archived: bool,
     unread: bool,
-    row: c::ChatRow,
+    unread_count: usize,
+    needs_you: bool,
+    busy: bool,
 }
 
 fn ms(iso: Option<&str>) -> i64 {
@@ -599,32 +605,105 @@ impl Held {
         Ok(())
     }
 
-    /// The rows at this version (derived once per version).
-    fn derived(&mut self) -> &Derived {
+    /// The facts at this version (derived once per version).
+    fn derived(&mut self) -> &mut Derived {
         if self.derived.as_ref().is_none_or(|d| d.version != self.version) {
-            let derived = self.derive();
+            let derived = self.derive_facts();
             self.derived = Some(derived);
         }
-        self.derived.as_ref().expect("derived")
+        self.derived.as_mut().expect("derived")
     }
 
-    fn derive(&self) -> Derived {
+    /// Every root's state, activity, unread and archive, and the row
+    /// badges: what the badges read (no title, no preview, no word).
+    fn derive_facts(&self) -> Derived {
+        let reads: HashMap<&str, &SessionReadRow> = self.reads.rows.iter().map(|r| (r.session_id.as_str(), r)).collect();
+        let mut by_root: HashMap<&str, Vec<usize>> = HashMap::with_capacity(self.sessions.rows.len());
+        for (i, s) in self.sessions.rows.iter().enumerate() {
+            by_root.entry(s.row.root_id_or_self()).or_default().push(i);
+        }
+        let no_messages: Vec<MessageRow> = Vec::new();
+        let mut facts = Vec::new();
+        let mut badges = Vec::new();
+        for (index, root) in self.sessions.rows.iter().enumerate().filter(|(_, s)| s.row.is_root()) {
+            let alone = [index];
+            let tree: &[usize] = by_root.get(root.row.id.as_str()).map_or(&alone[..], Vec::as_slice);
+            let session = |i: &usize| &self.sessions.rows[*i];
+            let own = self.digests.get(&root.row.id).unwrap_or(&no_messages);
+            let read = reads.get(root.row.id.as_str());
+            // `rowBadges` reads an unparsable mark as -1, `partitionChats` as 0.
+            let read_ms = read.and_then(|r| r.read_at.as_deref()).filter(|at| !at.is_empty()).and_then(t::iso_ms);
+            let mut unread_count = 0usize;
+            let mut newest_agent: Option<i64> = None;
+            for m in own.iter().filter(|m| m.author_kind.as_deref() == Some("agent") && m.card_kind() != Some("event")) {
+                let at = ms(m.created_at.as_deref());
+                unread_count += usize::from(at > read_ms.unwrap_or(-1));
+                newest_agent = Some(newest_agent.map_or(at, |n| n.max(at)));
+            }
+            // The row badge (Android `Chats.rowBadges`): an agent's and an
+            // app's conversation read their own root alone.
+            let mine_only = root.row.is_agent() || root.row.is_app_editor();
+            let asks = tree.iter().map(session).any(|s| t::session_asks(&s.row) && (!mine_only || s.row.id == root.row.id));
+            if asks || unread_count > 0 {
+                let badge = nav_badges::row_badge(unread_count, asks);
+                badges.push(DcRowBadge {
+                    session_id: root.row.id.clone(),
+                    count: int(badge.count),
+                    attention: badge.tone == CountBadgeTone::Attention,
+                });
+            }
+            if mine_only {
+                continue;
+            }
+            let live = || tree.iter().map(session).filter(|s| !s.row.is_ended());
+            let needs_you = live().any(|s| t::session_asks(&s.row));
+            let busy = live().any(|s| s.row.busy);
+            let running = live().any(|s| s.row.is_queued() || s.row.busy);
+            let mut activity = index;
+            for &i in tree {
+                if self.sessions.rows[i].updated_ms > self.sessions.rows[activity].updated_ms {
+                    activity = i;
+                }
+            }
+            let key = if needs_you {
+                t::ChatsListKey::NeedsYou
+            } else if running {
+                t::ChatsListKey::Running
+            } else {
+                t::ChatsListKey::Recent
+            };
+            let unread = newest_agent.is_some_and(|newest| newest > read.map_or(-1, |_| read_ms.unwrap_or(0)));
+            let archived = !needs_you && read.is_some_and(|r| r.archived_at.as_deref().is_some_and(|at| !at.is_empty()));
+            facts.push(Fact {
+                root: index,
+                activity,
+                key,
+                activity_ms: self.sessions.rows[activity].updated_ms,
+                archived,
+                unread,
+                unread_count,
+                needs_you,
+                busy,
+            });
+        }
+        // Newest activity first, then by id (both the groups and the list).
+        let id = |f: &Fact| self.sessions.rows[f.root].row.id.as_str();
+        facts.sort_by(|a, b| b.activity_ms.cmp(&a.activity_ms).then_with(|| id(a).cmp(id(b))));
+        badges.sort_by(|a, b| a.session_id.cmp(&b.session_id));
+        Derived { version: self.version, facts, badges, rows: None }
+    }
+
+    /// Each fact's row (its title, preview, lead, word, wait and wall).
+    fn derive_rows(&self, facts: &[Fact]) -> Vec<c::ChatRow> {
         let me = self.me.as_deref();
-        let sessions: Vec<&SessionRow> = self.sessions.rows.iter().map(|s| &s.row).collect();
-        let updated: HashMap<&str, i64> = self.sessions.rows.iter().map(|s| (s.row.id.as_str(), s.updated_ms)).collect();
         let links: Vec<&SessionIssueRow> = self.links.rows.iter().collect();
         let messages: Vec<&MessageRow> = self.digests.values().flatten().collect();
         let titles = domain::session_title::TitleIndex::new(&links, &self.issues.rows, &messages);
-        let reads: HashMap<&str, &SessionReadRow> = self.reads.rows.iter().map(|r| (r.session_id.as_str(), r)).collect();
-        // A read mark as the badges read it (none or unparsable: -1).
-        let read_ms = |id: &str| {
-            reads.get(id).and_then(|r| r.read_at.as_deref()).filter(|at| !at.is_empty()).and_then(t::iso_ms).unwrap_or(-1)
-        };
-        let mut by_root: HashMap<&str, Vec<&SessionRow>> = HashMap::with_capacity(sessions.len());
-        for s in &sessions {
-            by_root.entry(s.root_id_or_self()).or_default().push(s);
+        let mut by_root: HashMap<&str, Vec<&SessionRow>> = HashMap::with_capacity(self.sessions.rows.len());
+        for s in &self.sessions.rows {
+            by_root.entry(s.row.root_id_or_self()).or_default().push(&s.row);
         }
-        let visible: HashSet<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
+        let visible: HashSet<&str> = self.sessions.rows.iter().map(|s| s.row.id.as_str()).collect();
         let mut pr_by_root: HashMap<&str, Vec<&DcChatPr>> = HashMap::new();
         let mut pr_by_team: HashMap<&str, Vec<t::StackPr>> = HashMap::new();
         for pr in &self.prs.rows {
@@ -636,150 +715,99 @@ impl Held {
             }
         }
         let no_messages: Vec<MessageRow> = Vec::new();
-        let mut rows = Vec::new();
-        let mut asking: HashSet<&str> = HashSet::new();
-        let mut badges = Vec::new();
-        for root in sessions.iter().copied().filter(|s| s.is_root()) {
-            let alone = [root];
-            let tree: &[&SessionRow] = by_root.get(root.id.as_str()).map_or(&alone[..], Vec::as_slice);
-            let own = self.digests.get(&root.id).unwrap_or(&no_messages);
-            let read = read_ms(&root.id);
-            let unread_count = own
-                .iter()
-                .filter(|m| m.author_kind.as_deref() == Some("agent") && m.card_kind() != Some("event") && ms(m.created_at.as_deref()) > read)
-                .count();
-            // The row badge (Android `Chats.rowBadges`): an agent's and an
-            // app's conversation read their own root alone.
-            let mine_only = root.is_agent() || root.is_app_editor();
-            if tree.iter().any(|s| t::session_asks(s) && (!mine_only || s.id == root.id)) {
-                asking.insert(root.id.as_str());
-            }
-            let asks = asking.contains(root.id.as_str());
-            if asks || unread_count > 0 {
-                let badge = nav_badges::row_badge(unread_count, asks);
-                badges.push(DcRowBadge {
-                    session_id: root.id.clone(),
-                    count: int(badge.count),
-                    attention: badge.tone == CountBadgeTone::Attention,
-                });
-            }
-            if root.is_agent() || root.is_app_editor() {
-                continue;
-            }
-            let live: Vec<&SessionRow> = tree.iter().copied().filter(|s| !s.is_ended()).collect();
-            let needs_you = live.iter().any(|s| t::session_asks(s));
-            let busy = live.iter().any(|s| s.busy);
-            let running = live.iter().any(|s| s.is_queued() || s.busy);
-            let mut activity = root;
-            let mut activity_ms = updated[root.id.as_str()];
-            for s in tree {
-                let at = updated[s.id.as_str()];
-                if at > activity_ms {
-                    activity = s;
-                    activity_ms = at;
-                }
-            }
-            let key = if needs_you {
-                t::ChatsListKey::NeedsYou
-            } else if running {
-                t::ChatsListKey::Running
-            } else {
-                t::ChatsListKey::Recent
-            };
-            let newest_agent = own
-                .iter()
-                .filter(|m| m.author_kind.as_deref() == Some("agent") && m.card_kind() != Some("event"))
-                .map(|m| ms(m.created_at.as_deref()))
-                .max();
-            // `partitionChats`' unread (an unparsable read mark = 0).
-            let unread = newest_agent.is_some_and(|newest| newest > reads.get(root.id.as_str()).map_or(-1, |r| ms(r.read_at.as_deref())));
-            let wall = t::tree_wall(tree);
-            // The Android model's rule: what a row neither busy nor asking waits on.
-            let waiting = (!busy && !needs_you).then(|| t::session_waiting_in(root, tree.iter().copied(), |child| titles.title(child))).flatten();
-            let prs = pr_by_root.get(root.id.as_str()).map_or(&[][..], Vec::as_slice);
-            let states: Vec<&str> = prs.iter().map(|pr| pr.state.as_str()).collect();
-            let in_stack = {
-                let own: Vec<t::StackPr> = prs.iter().map(|pr| stack_pr(pr)).collect();
-                let team = root.team_id.as_deref().and_then(|team| pr_by_team.get(team)).map_or(&[][..], Vec::as_slice);
-                t::chat_in_stack(&own, team)
-            };
-            let word = t::chat_row_word_waiting(states.iter().copied(), busy, needs_you, in_stack, wall.is_some(), waiting.is_some());
-            let mark = t::chat_row_mark_state(needs_you, busy);
-            let lead = match mark {
-                t::SessionState::NeedsYou => c::ChatLead::NeedsYou,
-                t::SessionState::Working => c::ChatLead::Working,
-                _ => match t::chat_row_lead_pr(states.iter().copied()) {
-                    Some(t::PrLead::Open) => c::ChatLead::Open,
-                    Some(t::PrLead::Merged) => c::ChatLead::Merged,
-                    None => c::ChatLead::Waiting,
-                },
-            };
-            let dim = mark == t::SessionState::Idle && !states.is_empty() && states.iter().all(|s| *s == "merged");
-            let own_refs: Vec<&MessageRow> = own.iter().collect();
-            let preview = c::chat_preview(&root.id, &own_refs, needs_you, busy, Some(&visible), me, Some(&self.members));
-            let archived = !needs_you && reads.get(root.id.as_str()).is_some_and(|r| r.archived_at.as_deref().is_some_and(|at| !at.is_empty()));
-            let wall_device = wall.as_ref().and_then(|w| w.device_id.as_deref()).and_then(|id| self.devices.get(id)).cloned();
-            rows.push(Row {
-                key,
-                activity_ms,
-                archived,
-                unread,
-                row: c::ChatRow {
+        facts
+            .iter()
+            .map(|fact| {
+                let root = &self.sessions.rows[fact.root].row;
+                let alone = [root];
+                let tree: &[&SessionRow] = by_root.get(root.id.as_str()).map_or(&alone[..], Vec::as_slice);
+                let (needs_you, busy) = (fact.needs_you, fact.busy);
+                let wall = t::tree_wall(tree);
+                // The Android model's rule: what a row neither busy nor asking waits on.
+                let waiting =
+                    (!busy && !needs_you).then(|| t::session_waiting_in(root, tree.iter().copied(), |child| titles.title(child))).flatten();
+                let prs = pr_by_root.get(root.id.as_str()).map_or(&[][..], Vec::as_slice);
+                let states: Vec<&str> = prs.iter().map(|pr| pr.state.as_str()).collect();
+                let in_stack = !prs.is_empty() && {
+                    let own: Vec<t::StackPr> = prs.iter().map(|pr| stack_pr(pr)).collect();
+                    let team = root.team_id.as_deref().and_then(|team| pr_by_team.get(team)).map_or(&[][..], Vec::as_slice);
+                    t::chat_in_stack(&own, team)
+                };
+                let word = t::chat_row_word_waiting(states.iter().copied(), busy, needs_you, in_stack, wall.is_some(), waiting.is_some());
+                let mark = t::chat_row_mark_state(needs_you, busy);
+                let lead = match mark {
+                    t::SessionState::NeedsYou => c::ChatLead::NeedsYou,
+                    t::SessionState::Working => c::ChatLead::Working,
+                    _ => match t::chat_row_lead_pr(states.iter().copied()) {
+                        Some(t::PrLead::Open) => c::ChatLead::Open,
+                        Some(t::PrLead::Merged) => c::ChatLead::Merged,
+                        None => c::ChatLead::Waiting,
+                    },
+                };
+                let dim = mark == t::SessionState::Idle && !states.is_empty() && states.iter().all(|s| *s == "merged");
+                let own = self.digests.get(&root.id).unwrap_or(&no_messages);
+                let own_refs: Vec<&MessageRow> = own.iter().collect();
+                let preview = c::chat_preview(&root.id, &own_refs, needs_you, busy, Some(&visible), me, Some(&self.members));
+                let wall_device = wall.as_ref().and_then(|w| w.device_id.as_deref()).and_then(|id| self.devices.get(id)).cloned();
+                c::ChatRow {
                     session_id: root.id.clone(),
                     team_id: root.team_id.clone().unwrap_or_default(),
                     title: titles.title(root),
                     device_id: root.device_id.clone(),
-                    group: key,
+                    group: fact.key,
                     lead,
                     preview,
-                    activity_at: activity.updated_at.clone().unwrap_or_default(),
+                    activity_at: self.sessions.rows[fact.activity].row.updated_at.clone().unwrap_or_default(),
                     time: String::new(),
-                    unread_count,
+                    unread_count: fact.unread_count,
                     needs_you,
                     busy,
                     word,
                     waiting,
                     wall: wall.map(|w| t::TreeWall { device_id: wall_device, ..w }),
                     dim,
-                },
-            });
-        }
-        // Newest activity first, then by id (both the groups and the list).
-        rows.sort_by(|a, b| b.activity_ms.cmp(&a.activity_ms).then_with(|| a.row.session_id.cmp(&b.row.session_id)));
-        badges.sort_by(|a, b| a.session_id.cmp(&b.session_id));
-        Derived { version: self.version, rows, badges }
+                }
+            })
+            .collect()
     }
 
-    /// The rows the groups keep at `now_ms` (Recent's window), in list order.
-    fn kept(rows: &[Row], now_ms: i64) -> impl Iterator<Item = &Row> {
+    /// The facts the groups keep at `now_ms` (Recent's window), in list
+    /// order, with their index.
+    fn kept(facts: &[Fact], now_ms: i64) -> impl Iterator<Item = (usize, &Fact)> {
         let rules = t::CHATS_LIST.recent;
         let window = rules.hours * 60 * 60 * 1000;
         let mut recent = 0usize;
-        rows.iter().filter(move |row| {
-            if row.key != t::ChatsListKey::Recent {
+        facts.iter().enumerate().filter(move |(_, fact)| {
+            if fact.key != t::ChatsListKey::Recent {
                 return true;
             }
             let index = recent;
             recent += 1;
-            index < rules.max || now_ms - row.activity_ms <= window
+            index < rules.max || now_ms - fact.activity_ms <= window
         })
     }
 
     fn chats(&mut self, q: DcChatsQuery) -> DcChatsList {
         let base = q.base;
         let derived = self.derived();
+        let mut derived = std::mem::replace(derived, Derived { version: 0, facts: Vec::new(), rows: None, badges: Vec::new() });
+        if derived.rows.is_none() {
+            derived.rows = Some(self.derive_rows(&derived.facts));
+        }
+        let all = derived.rows.as_ref().expect("rows");
         let want_archived = q.view == DcChatListView::Archived;
         let mut archived = 0usize;
         let mut rows: Vec<c::ChatRow> = Vec::new();
-        for row in Self::kept(&derived.rows, q.now_ms) {
-            archived += usize::from(row.archived);
-            if row.archived != want_archived {
+        for (i, fact) in Self::kept(&derived.facts, q.now_ms) {
+            archived += usize::from(fact.archived);
+            if fact.archived != want_archived {
                 continue;
             }
-            let mut out = row.row.clone();
-            out.time = c::chat_time_label_ms(row.activity_ms, q.now_ms, q.utc_offset_minutes);
+            let mut out = all[i].clone();
+            out.time = c::chat_time_label_ms(fact.activity_ms, q.now_ms, q.utc_offset_minutes);
             rows.push(out);
         }
+        self.derived = Some(derived);
         let reuse = base != 0 && base == self.last.0;
         let previous: HashMap<&str, usize> =
             if reuse { self.last.1.iter().enumerate().map(|(i, row)| (row.session_id.as_str(), i)).collect() } else { HashMap::new() };
@@ -805,10 +833,10 @@ impl Held {
         let mut attention = false;
         // `chatsBadge`: a kept row that needs the viewer, or an unread one
         // outside the archive (`archived` is never set on the former).
-        for row in Self::kept(&derived.rows, now_ms) {
-            if row.row.needs_you || (row.unread && !row.archived) {
+        for (_, fact) in Self::kept(&derived.facts, now_ms) {
+            if fact.needs_you || (fact.unread && !fact.archived) {
                 count += 1;
-                attention |= row.row.needs_you;
+                attention |= fact.needs_you;
             }
         }
         DcChatsBadges {

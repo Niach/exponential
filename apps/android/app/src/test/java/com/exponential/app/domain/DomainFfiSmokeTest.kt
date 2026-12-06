@@ -132,6 +132,11 @@ import at.exponential.domain.ffi.DcFast.runnerSettings
 import at.exponential.domain.ffi.DcFast.runnerTestId
 import at.exponential.domain.ffi.DcFast.runnerTimeoutOptions
 import at.exponential.domain.ffi.DcFast.runnerUnsupported
+import at.exponential.domain.ffi.DcFast.sessionIndexApply
+import at.exponential.domain.ffi.DcFast.sessionIndexBadges
+import at.exponential.domain.ffi.DcFast.sessionIndexChats
+import at.exponential.domain.ffi.DcFast.sessionIndexDrop
+import at.exponential.domain.ffi.DcFast.sessionIndexNew
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -641,7 +646,67 @@ class DomainFfiSmokeTest {
             assertEquals(0L, tree.single().children.single().index)
         },
         "diff_render_tree" to { assertTrue(diffRenderTree(diffFileTree(listOf(file), "")).isNotEmpty()) },
+        // ── session_index (#EXP-2547) ──
+        "session_index_new" to { withIndex { assertTrue(it != 0L) } },
+        "session_index_drop" to {
+            val handle = sessionIndexNew()
+            assertTrue(sessionIndexDrop(handle))
+            assertFalse(sessionIndexDrop(handle))
+        },
+        "session_index_apply" to { withIndex { h -> assertEquals(1L, sessionIndexApply(h, chatsPatch)) } },
+        "session_index_chats" to {
+            withIndex { h ->
+                sessionIndexApply(h, chatsPatch)
+                val list = sessionIndexChats(h, DcChatsQuery(DcChatListView.LIST, nowMs, 0, 0L))
+                val row = list.fresh.single()
+                assertEquals(listOf(-1), list.keep)
+                assertEquals("Fix the café", row.title)
+                assertEquals(DcChatPreviewKind.AGENT, row.previewKind)
+                assertEquals("Done ü ✓", row.previewText)
+                assertEquals("10:00", row.time)
+                assertEquals(1L, row.unreadCount)
+                // The same minute again: the row is kept, nothing crosses.
+                val again = sessionIndexChats(h, DcChatsQuery(DcChatListView.LIST, nowMs, 0, list.generation))
+                assertEquals(listOf(0), again.keep)
+                assertTrue(again.fresh.isEmpty())
+            }
+        },
+        "session_index_badges" to {
+            withIndex { h ->
+                sessionIndexApply(h, chatsPatch)
+                val badges = sessionIndexBadges(h, nowMs)
+                assertEquals(1L, badges.chats.count)
+                assertEquals(listOf(DcRowBadge("s1", 1L, false)), badges.rows)
+            }
+        },
     )
+
+    // #EXP-2547: the session index (one root, its digest, the viewer's read).
+    private val chatRoot = DcChatSession(
+        id = "s1", teamId = "t1", parentId = null, rootId = "s1", userId = "u1", status = "idle", busy = false, needsInput = false,
+        blocked = null, title = "Fix the café", deviceId = "dev-1", agentId = null, appId = null,
+        createdAt = "2026-11-27T09:00:00.000Z", updatedAt = "2026-11-27T10:00:00.000Z", watching = emptyList(),
+    )
+    private val chatDigest = """{"preview":{"id":"m1","authorKind":"agent","body":"Done **ü** ✓","createdAt":"2026-11-27T10:00:00.000Z"},"agentTimes":["2026-11-27T10:00:00.000Z"]}"""
+    private val chatsPatch = DcSessionIndexPatch(
+        viewer = DcViewer("u1"),
+        sessions = DcChatSessionsPatch(true, listOf(chatRoot), emptyList()),
+        links = null,
+        issues = null,
+        reads = DcSessionReadsPatch(true, listOf(DcSessionRead("s1", "2026-11-27T09:30:00.000Z", null)), emptyList()),
+        pullRequests = null,
+        digests = DcChatDigestsPatch(true, listOf(DcChatDigest("s1", chatDigest)), emptyList()),
+        members = null,
+        devices = null,
+    )
+    private fun <T> withIndex(body: (Long) -> T): T {
+        val handle = sessionIndexNew()
+        try {
+            return body(handle)
+        } finally {
+            sessionIndexDrop(handle)
+        }
+    }
 
     private fun exports(): List<String> {
         val path = System.getProperty("exponential.domain.exports") ?: error("exponential.domain.exports is unset (app/build.gradle.kts)")
