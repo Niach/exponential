@@ -571,6 +571,11 @@ function deriveColors(theme: ResolvedTheme): void {
     // #EXP-2419: a secondary / destructive Button's fill = `secondary` / `destructive` when the chain sets none.
     if (color.secondaryFill === undefined && color.secondary !== undefined) color.secondaryFill = color.secondary
     if (color.destructiveFill === undefined && color.destructive !== undefined) color.destructiveFill = color.destructive
+    // #EXP-2421: a filled Button's hover tints only its fill (the app's
+    // `bg-primary/90`, `bg-secondary/80`, `bg-destructive/90`), never the label.
+    if (color.primaryHover === undefined && color.primary !== undefined) color.primaryHover = withAlpha(color.primary, 0.9)
+    if (color.secondaryFillHover === undefined && color.secondaryFill !== undefined) color.secondaryFillHover = withAlpha(color.secondaryFill, 0.8)
+    if (color.destructiveFillHover === undefined && color.destructiveFill !== undefined) color.destructiveFillHover = withAlpha(color.destructiveFill, 0.9)
     // #EXP-2455: the quiet error stroke and wash = `destructive` at 50 % / 10 % when the chain sets none.
     if (color.destructiveBorder === undefined && color.destructive !== undefined) color.destructiveBorder = withAlpha(color.destructive, 0.5)
     if (color.destructiveSubtle === undefined && color.destructive !== undefined) color.destructiveSubtle = withAlpha(color.destructive, 0.1)

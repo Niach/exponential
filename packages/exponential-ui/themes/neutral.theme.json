@@ -1086,7 +1086,7 @@
             "state": "hover"
           },
           "style": {
-            "opacity": 0.9
+            "backgroundColor": "$color.primaryHover"
           }
         },
         {
@@ -1104,7 +1104,7 @@
             "state": "hover"
           },
           "style": {
-            "opacity": 0.8
+            "backgroundColor": "$color.secondaryFillHover"
           }
         },
         {
@@ -1163,7 +1163,7 @@
             "state": "hover"
           },
           "style": {
-            "opacity": 0.9
+            "backgroundColor": "$color.destructiveFillHover"
           }
         },
         {
