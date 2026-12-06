@@ -1,7 +1,9 @@
 import type * as React from "react"
+import { Badge } from "./badge"
 import { cn } from "./cn"
 import { FAB_CHROME_CLASS } from "./fab-chrome"
 import { conceptIcon } from "./icons.generated"
+import { CHATS_TRANSCRIPT } from "@exp/domain-contract/chats"
 
 // EXP-1191 — the ONE "jump to the newest row" control of a bottom-anchored
 // feed (the run transcript), ×4: a 32px glass circle holding only the down
@@ -21,11 +23,16 @@ export const JUMP_TO_BOTTOM_GAP = 12
 
 export function JumpToBottomButton({
   visible,
+  unseen = 0,
   className,
   ...props
 }: Omit<React.ComponentProps<`button`>, `children`> & {
   /** Scrolled away from the tail — the circle shows. */
   visible: boolean
+  /** #EXP-2520 THE NEW-MESSAGES HINT (chats.json FOLLOW): rows landed while
+   *  off the tail, THE count badge (attention) on the circle's top-right
+   *  corner; 0 = none. */
+  unseen?: number
 }) {
   return (
     <button
@@ -38,13 +45,22 @@ export function JumpToBottomButton({
       data-visible={visible}
       className={cn(
         FAB_CHROME_CLASS,
-        `flex size-8 items-center justify-center rounded-full text-foreground/70 outline-none transition-[opacity,scale,background-color,color] duration-fast ease-standard hover:text-foreground active:bg-glass-active focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:scale-100 motion-reduce:transition-opacity`,
+        `relative flex size-8 items-center justify-center rounded-full text-foreground/70 outline-none transition-[opacity,scale,background-color,color] duration-fast ease-standard hover:text-foreground active:bg-glass-active focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:scale-100 motion-reduce:transition-opacity`,
         visible ? `scale-100 opacity-100` : `pointer-events-none scale-90 opacity-0`,
         className
       )}
       {...props}
     >
       <ArrowDownIcon className="size-4" />
+      {visible && unseen > 0 && (
+        <Badge
+          count={unseen}
+          max={CHATS_TRANSCRIPT.hintMax}
+          tone="attention"
+          data-testid="jump-to-bottom-hint"
+          className="absolute -top-1 -right-1.5"
+        />
+      )}
     </button>
   )
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
-import { CHATS_TRANSCRIPT } from "@exp/domain-contract/chats"
+import { CHATS_TRANSCRIPT, transcriptFollow } from "@exp/domain-contract/chats"
 
 // EXP-1316 (1n): THE bottom-anchored feed's scroll, ×web — the session view's
 // transcript and a chat's Conversation (a chat is basically a session):
@@ -7,6 +7,9 @@ import { CHATS_TRANSCRIPT } from "@exp/domain-contract/chats"
 // reader scrolled up, and `jumpToBottom` (THE `JumpToBottomButton`) returns.
 // EXP-440: rows finish laying out AFTER the pin effect (deferred markdown,
 // decoded images), so every growth of the content column re-pins too.
+// #EXP-2520 FOLLOW (chats.json `followCases`, `transcriptFollow`): follow
+// only within the jump circle's slack of the bottom; off it the reading
+// position never moves, and new rows count into the new-messages hint.
 
 /** Within this many px of the tail counts as "at the bottom"
  *  (chats.json `transcript.followSlack`, #EXP-1383). */
@@ -28,6 +31,10 @@ export interface FollowScroll {
    *  never follows its newest row (no pin on arrival or growth); release
    *  leaves the reader where the link put them. */
   hold: (on: boolean) => void
+  /** Rows landed while off the tail (THE hint's count, 0 = none). */
+  unseen: number
+  /** The feed's row count now: a growth off the tail counts into `unseen`. */
+  countRows: (rows: number) => void
 }
 
 /** `deps` = what makes rows land (the pin effect re-runs on each change). */
@@ -35,6 +42,14 @@ export function useFollowScroll(deps: readonly unknown[]): FollowScroll {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const [atBottom, setAtBottom] = useState(true)
   const [scrolled, setScrolled] = useState(false)
+  const [unseen, setUnseen] = useState(0)
+  const unseenRef = useRef(0)
+  const rowsRef = useRef<number | null>(null)
+  const noteUnseen = useCallback((next: number) => {
+    if (unseenRef.current === next) return
+    unseenRef.current = next
+    setUnseen(next)
+  }, [])
 
   // #EXP-1383: the re-pin below reads this ref, written on the scroll event
   // itself: a reader who scrolled up is never yanked back by a row that
@@ -70,7 +85,10 @@ export function useFollowScroll(deps: readonly unknown[]): FollowScroll {
       }
       return
     }
-    const atTail = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_SCROLL_SLACK
+    const atTail = transcriptFollow({
+      distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+      event: up ? `scrollUp` : `scrollDown`,
+    }).follow
     const bottom = atTail || (atBottomRef.current && !up)
     // Still following but short of the tail: the content outgrew the pin.
     if (bottom && !atTail && !pressedRef.current) {
@@ -81,6 +99,7 @@ export function useFollowScroll(deps: readonly unknown[]): FollowScroll {
     // whole transcript on every scroll event (62 commits per 60 wheels).
     if (bottom !== atBottomRef.current) setAtBottom(bottom)
     atBottomRef.current = bottom
+    if (bottom) noteUnseen(0)
     const scrolledNow = el.scrollTop > 0
     if (scrolledNow !== scrolledRef.current) {
       scrolledRef.current = scrolledNow
@@ -98,7 +117,27 @@ export function useFollowScroll(deps: readonly unknown[]): FollowScroll {
     heldRef.current = false
     atBottomRef.current = true
     setAtBottom(true)
-  }, [])
+    noteUnseen(0)
+  }, [noteUnseen])
+
+  const countRows = useCallback(
+    (rows: number) => {
+      const before = rowsRef.current
+      rowsRef.current = rows
+      if (before === null || rows <= before) return
+      // The pinned state is this hook's tail (a pin can lag the growth).
+      noteUnseen(
+        transcriptFollow({
+          distance: atBottomRef.current ? 0 : Number.POSITIVE_INFINITY,
+          event: `rows`,
+          held: heldRef.current,
+          unseen: unseenRef.current,
+          added: rows - before,
+        }).unseen
+      )
+    },
+    [noteUnseen]
+  )
 
   const observerRef = useRef<ResizeObserver | null>(null)
   const unpressRef = useRef<(() => void) | null>(null)
@@ -164,5 +203,5 @@ export function useFollowScroll(deps: readonly unknown[]): FollowScroll {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [atBottom, ...deps])
 
-  return { scrollRef, contentRef, atBottom, scrolled, onScroll, jumpToBottom, hold }
+  return { scrollRef, contentRef, atBottom, scrolled, onScroll, jumpToBottom, hold, unseen, countRows }
 }

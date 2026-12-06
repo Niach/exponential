@@ -239,6 +239,8 @@ pub struct TranscriptSpec {
     pub window: usize,
     pub window_step: usize,
     pub follow_slack: f32,
+    /// #EXP-2520: the new-messages hint's cap (`CountBadge` max).
+    pub hint_max: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1547,6 +1549,77 @@ pub fn transcript_window_start(
     base.saturating_sub(loaded_steps.saturating_mul(spec.window_step))
 }
 
+// ── #EXP-2520 FOLLOW (`followCases`, the twin of TS `transcriptFollow`) ──
+
+/// What moves a bottom-anchored feed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FollowEvent {
+    /// New rows arrived (`added` of them).
+    Rows,
+    /// A row streams or grows.
+    Grow,
+    /// Content above the viewport grows.
+    Above,
+    ScrollUp,
+    ScrollDown,
+    /// The reader's own send.
+    Send,
+    /// The jump circle pressed.
+    Jump,
+    /// A deep link's hold starts.
+    Hold,
+}
+
+/// The FOLLOW rule's input: `distance` = px between the viewport's bottom
+/// and the content's end before this event's content lays out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FollowInput {
+    pub distance: f32,
+    /// The jump circle's threshold (`None` = `transcript.followSlack`).
+    pub slack: Option<f32>,
+    pub event: FollowEvent,
+    /// A deep link's hold is pending.
+    pub held: bool,
+    /// Rows landed off the tail so far.
+    pub unseen: u32,
+    /// Rows a `Rows` event brought (`None` = 1).
+    pub added: Option<u32>,
+}
+
+/// The FOLLOW rule's output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FollowDecision {
+    /// Scroll to the bottom; false = keep the reading position.
+    pub follow: bool,
+    /// THE jump-to-bottom circle shows.
+    pub jump: bool,
+    /// The new-messages hint shows.
+    pub hint: bool,
+    /// The hint's count (capped at `transcript.hintMax`).
+    pub unseen: u32,
+}
+
+/// #EXP-2520 FOLLOW: follow only within the jump circle's threshold of the
+/// bottom; anywhere else the reading position never moves and new rows
+/// count into the hint; the reader's send and the circle always follow.
+pub fn transcript_follow(input: &FollowInput) -> FollowDecision {
+    let spec = &CHATS.transcript;
+    let decide = |follow: bool, count: u32| {
+        let unseen = if follow { 0 } else { count.min(spec.hint_max) };
+        FollowDecision { follow, jump: !follow, hint: !follow && unseen > 0, unseen }
+    };
+    if matches!(input.event, FollowEvent::Send | FollowEvent::Jump) {
+        return decide(true, 0);
+    }
+    let added = if input.event == FollowEvent::Rows { input.added.unwrap_or(1) } else { 0 };
+    let count = input.unseen.saturating_add(added);
+    if input.event == FollowEvent::Hold || input.held {
+        return decide(false, count);
+    }
+    decide(input.distance <= input.slack.unwrap_or(spec.follow_slack), count)
+}
+
 // ── #EXP-1380 / chat e4a04d22: the list's per-conversation DIGEST ────────
 // The lists never read a transcript: the server keeps, on each conversation
 // row (`conversations.digest`, trigger-written), exactly the messages the
@@ -2130,6 +2203,32 @@ mod tests {
         assert_eq!(spec.follow_slack, 32.);
         assert_eq!(CHATS.copy.load_earlier, "Load earlier");
         assert_eq!(CHATS.test_ids.jump_to_bottom, "jump-to-bottom");
+    }
+
+    #[test]
+    fn follow_cases_match_the_fixture() {
+        let fixture = fixture();
+        let cases = fixture["followCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let input = &case["input"];
+            let decision = transcript_follow(&FollowInput {
+                distance: input["distance"].as_f64().unwrap() as f32,
+                slack: input["slack"].as_f64().map(|slack| slack as f32),
+                event: serde_json::from_value(input["event"].clone()).unwrap(),
+                held: input["held"].as_bool().unwrap_or(false),
+                unseen: input["unseen"].as_u64().unwrap_or(0) as u32,
+                added: input["added"].as_u64().map(|added| added as u32),
+            });
+            let expected = &case["expected"];
+            let want = FollowDecision {
+                follow: expected["follow"].as_bool().unwrap(),
+                jump: expected["jump"].as_bool().unwrap(),
+                hint: expected["hint"].as_bool().unwrap(),
+                unseen: expected["unseen"].as_u64().unwrap() as u32,
+            };
+            assert_eq!(decision, want, "{}", case["name"]);
+        }
     }
 
     #[test]

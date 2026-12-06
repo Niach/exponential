@@ -1152,7 +1152,9 @@ fn chat_tab_picture() {
     let image_events = short.clone();
     let menu_events = short.clone();
     let flip_events = short.clone();
-    for (name, events, attach) in [("chat-tab-long-answer", long_answer, false), ("chat-tab-long", long, false), ("chat-tab-short", short, false), ("chat-composer-menu", menu_events, false), ("chat-composer-switch-flipped", flip_events, false), ("chat-composer-image", image_events, true)] {
+    let jump_events = long.clone();
+    let hint_events = long.clone();
+    for (name, events, attach) in [("chat-tab-jump", jump_events, false), ("chat-tab-jump-hint", hint_events, false), ("chat-tab-long-answer", long_answer, false), ("chat-tab-long", long, false), ("chat-tab-short", short, false), ("chat-composer-menu", menu_events, false), ("chat-composer-switch-flipped", flip_events, false), ("chat-composer-image", image_events, true)] {
         let menu = name == "chat-composer-menu" || name == "chat-composer-switch-flipped";
         let window = cx
             .open_window(gpui::size(gpui::px(1100.), gpui::px(if name == "chat-tab-long-answer" { 1300. } else { 760. })), |window, cx| cx.new(|cx| SessionChatScreenView::new("r1".to_string(), window, cx)))
@@ -1187,6 +1189,26 @@ fn chat_tab_picture() {
                     document.update(cx, |document, cx| document.press(item, window, cx));
                 })
                 .expect("the switch flips");
+            }
+            // #EXP-2520: the reader up in the history (THE jump circle),
+            // then three rows land below (THE new-messages hint).
+            if name.starts_with("chat-tab-jump") && round == 2 {
+                cx.update_window(window.into(), |_, _, cx| {
+                    let inner = view.read(cx).root_view.read(cx).inner().clone();
+                    inner.update(cx, |inner, cx| {
+                        inner.chat_transcript_mut_for_test().reveal(0, "top");
+                        cx.notify();
+                    });
+                })
+                .expect("scrolled up");
+            }
+            if name == "chat-tab-jump-hint" && round == 4 {
+                cx.update_window(window.into(), |_, _, cx| {
+                    let inner = view.read(cx).root_view.read(cx).inner().clone();
+                    let more = (0..3u64).map(|n| steer::ViewerEvent::Activity(900 + n, steer::ActivityEvent::narration(format!("New reply {n}")))).collect();
+                    inner.update(cx, |inner, cx| inner.apply_events_for_test(more, cx));
+                })
+                .expect("rows land");
             }
             if attach && round == 2 {
                 let picture = picture.clone();
@@ -1227,6 +1249,18 @@ fn chat_tab_picture() {
                 window.draw(cx).clear(cx);
             })
             .expect("a frame draws");
+        }
+        // #EXP-2520: the jump circle AT REST (its enter fade has run).
+        if name.starts_with("chat-tab-jump") {
+            for _ in 0..2 {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .expect("a frame draws");
+                cx.run_until_parked();
+            }
         }
         let shot = cx.capture_screenshot(window.into()).expect("a capture");
         shot.save(format!("{dir}/{name}.png")).expect("saved");
@@ -1704,4 +1738,47 @@ fn the_chat_tabs_composer_drops_and_renumbers_image_markers(cx: &mut gpui::TestA
     assert_eq!(caret(cx), Some(15), "the caret stays in front of \"now\", moved left by the removed marker");
     assert_eq!(cx.update(|_, cx| inner.read(cx).composer_draft(cx)), "see [Image #1] now");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #EXP-2520 FOLLOW (chats.json `followCases`): a reader up in the history
+/// keeps the exact scroll offset while new messages land below (no jump),
+/// the rows count into THE new-messages hint, and the jump circle clears
+/// it and follows again.
+#[gpui::test]
+fn a_new_message_while_reading_history_keeps_the_offset(cx: &mut gpui::TestAppContext) {
+    seed_agent_chat("Hey", cx);
+    let (view, cx) = cx.add_window_view(|window, cx| SessionChatScreenView::new("r1".to_string(), window, cx));
+    let line = "A line of the agent's narration that wraps once or twice in the reading column of the chat, so rows differ.";
+    let mut events = vec![steer::ViewerEvent::Phase(steer::ViewerPhase::Live)];
+    for n in 0..150u64 {
+        events.push(steer::ViewerEvent::Activity(2 * n + 1, steer::ActivityEvent::tool("Bash", Some(format!("step {n}")))));
+        events.push(steer::ViewerEvent::Activity(2 * n + 2, steer::ActivityEvent::narration(&line.repeat(1 + (n % 3) as usize))));
+    }
+    apply_events(&view, events, cx);
+    settle_frames(cx);
+    wheel_chat(&view, 6000., cx);
+    settle_frames(cx);
+    assert!(!chat_follows(&view, cx), "a wheel up stops following");
+    let (offset, _, _) = chat_extent(&view, cx);
+    let unseen = |view: &Entity<SessionChatScreenView>, cx: &mut gpui::VisualTestContext| {
+        let inner = chat_inner(view, cx);
+        cx.update(|_, cx| inner.read(cx).chat_transcript().unseen())
+    };
+    assert_eq!(unseen(&view, cx), 0);
+    apply_events(&view, vec![steer::ViewerEvent::Activity(401, steer::ActivityEvent::user_message("a new message"))], cx);
+    settle_frames(cx);
+    apply_events(&view, vec![steer::ViewerEvent::Activity(402, steer::ActivityEvent::narration(&line.repeat(3)))], cx);
+    settle_frames(cx);
+    let (now, _, _) = chat_extent(&view, cx);
+    assert!((now - offset).abs() <= 0.5, "the reader's offset stays: {offset} -> {now}");
+    assert!(!chat_at_bottom(&view, cx), "not pulled to the bottom");
+    assert_eq!(unseen(&view, cx), 2, "both new rows light the hint");
+    let inner = chat_inner(&view, cx);
+    inner.update(cx, |inner, cx| {
+        inner.chat_transcript_mut_for_test().scroll_to_end();
+        cx.notify();
+    });
+    settle_frames(cx);
+    assert!(chat_at_bottom(&view, cx), "the jump circle follows again: {:?}", chat_extent(&view, cx));
+    assert_eq!(unseen(&view, cx), 0, "and clears the hint");
 }

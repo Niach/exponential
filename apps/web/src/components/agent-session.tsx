@@ -466,7 +466,6 @@ export function AgentSessionView({
   const [agentTab, setAgentTab] = useState<string | null>(null)
 
   // #PERF-9: stable, so a memoized transcript row keeps its element.
-  const sendMessage = useCallback((text: string): boolean => store.sendMessage(text), [store])
   const answerQuestion = useCallback(
     (item: QuestionItem, keys: string[], labels: string[], text?: string) =>
       store.answerQuestion(item, keys, labels, text),
@@ -479,6 +478,15 @@ export function AgentSessionView({
   // (`useFollowScroll`, shared with the chat Conversation, EXP-1316).
   const follow = useFollowScroll([feed, phase.kind, session.needsInput, compactingNow])
   const { scrollRef, atBottom, jumpToBottom } = follow
+  // #EXP-2520 FOLLOW: the reader's own send follows from anywhere.
+  const sendMessage = useCallback(
+    (text: string): boolean => {
+      const sent = store.sendMessage(text)
+      if (sent) jumpToBottom()
+      return sent
+    },
+    [store, jumpToBottom]
+  )
 
   // Switching conversation tabs re-pins to the newest event (EXP-356).
   useEffect(() => {
@@ -955,6 +963,9 @@ export function AgentSessionView({
           ),
     [session, sessionMessages, tree, issues, syncedTailIds]
   )
+  // #EXP-2520 FOLLOW: rows landing off the tail light THE new-messages hint.
+  const countRows = follow.countRows
+  useEffect(() => countRows(feed.length + syncedTailRows.length), [countRows, feed.length, syncedTailRows.length])
   const deviceName = device.label || `Desktop`
   // EXP-773: the device-offline copy names the machine the transcript lives on.
   useEffect(
@@ -1916,6 +1927,7 @@ export function AgentSessionView({
           {/* EXP-1191: the arrow-only circle ×4, 12px above the composer. */}
           <JumpToBottomButton
             visible={!atBottom && (feed.length > 0 || syncedTailRows.length > 0)}
+            unseen={follow.unseen}
             className="absolute left-1/2 z-30 -translate-x-1/2"
             style={{ bottom: dockHeight + JUMP_TO_BOTTOM_GAP }}
             onClick={() => {

@@ -869,7 +869,11 @@ impl SteerSessionView {
             .iter()
             .any(|op| matches!(op, ListOp::Splice { range, count } if *count > 0 && range.start > 0));
         if arrival {
-            self.chat.arrival(cx);
+            // #EXP-2520: the rows that were not there (the Working row is
+            // no message).
+            let before: std::collections::HashSet<FeedItemId> = self.row_keys.iter().map(|key| key.id).collect();
+            let added = keys.iter().filter(|key| key.id != WORKING_ROW_ID && !before.contains(&key.id)).count();
+            self.chat.arrival(added as u32, cx);
         }
         // #EDE-65 lane O: the Chat tab's document takes the rows on this
         // frame ([`Self::sync_chat`]): a changed host row lays out again.
@@ -1055,6 +1059,12 @@ impl SteerSessionView {
     #[cfg(test)]
     pub(crate) fn chat_transcript(&self) -> &crate::chat_tab_transcript::ChatTranscript {
         &self.chat
+    }
+
+    /// Test aid: the transcript, to press its jump.
+    #[cfg(test)]
+    pub(crate) fn chat_transcript_mut_for_test(&mut self) -> &mut crate::chat_tab_transcript::ChatTranscript {
+        &mut self.chat
     }
 
     /// EXP-1259 (DEV-ONLY): `EXP_DEV_SCROLL_TO=script-card` parks the
