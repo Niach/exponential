@@ -3426,8 +3426,8 @@
         "file": "shots/exponential-ui-dialog/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 37310,
-        "sha256": "1517f315ac0bc2c8de6dc2d69cf15899de8bec9820c1967a42abc0f4344fec06"
+        "bytes": 34918,
+        "sha256": "2b03922c52cb52a2001d30582915e9f7e52f32a67b0143d584a15d9d0e8402ce"
       },
       "ios": {
         "file": "shots/exponential-ui-dialog/ios.webp",
@@ -4777,8 +4777,8 @@
         "file": "shots/exponential-ui-row/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 51624,
-        "sha256": "8e7ac9e797fc4fcdcc7b09f6f8f36b9338be2d2c6b35ecd266d5bf411781ff30"
+        "bytes": 48238,
+        "sha256": "603bfcb9a0b648fd84a36ccf4d0742c54ac9d447933910d244fabad81f17663b"
       },
       "ios": {
         "file": "shots/exponential-ui-row/ios.webp",
@@ -4867,8 +4867,8 @@
         "file": "shots/exponential-ui-section/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 38924,
-        "sha256": "b99925e6599190fa18eddddd6a64645ecc9d823d2c78584ab814111da060efdf"
+        "bytes": 38742,
+        "sha256": "8428418319287beee67503e9c5b73357ea4707ae5aa6e8457954bb01ed891f25"
       },
       "ios": {
         "file": "shots/exponential-ui-section/ios.webp",
@@ -4994,8 +4994,8 @@
         "file": "shots/exponential-ui-settings-row/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 38592,
-        "sha256": "78f0523b2d77d326b838bfd892abe23fcf511eb3ae59664eea147d04130b96cf"
+        "bytes": 38346,
+        "sha256": "e0a1acba98250702a30b5bec6959274bb5d5f9f9c65bb8db138745448eda3488"
       },
       "ios": {
         "file": "shots/exponential-ui-settings-row/ios.webp",
@@ -5024,8 +5024,8 @@
         "file": "shots/exponential-ui-sidebar/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 39590,
-        "sha256": "4f144b9d6bb2899ae8e3015a2eaaebeffeb4b7dcf42fd6c1f6db109d1402faf5"
+        "bytes": 37568,
+        "sha256": "1be0bc823bff3f606b66d40072435bf4376a04098300345ccf5bb5def570daec"
       },
       "ios": {
         "file": "shots/exponential-ui-sidebar/ios.webp",
