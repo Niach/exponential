@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it, vi } from "vitest"
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { VOICE_CALL_SESSION } from "@exp/etalk/voice-call"
 import { db } from "@/db/connection"
-import { agents, devices, messages, sessions, teamMembers, teams } from "@/db/schema"
+import { agents, devices, messages, sessions, teamMembers, teams, userVoiceSettings } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 import { inSession, insertMessage } from "@/lib/sessions/messages"
 
@@ -36,7 +36,7 @@ const { composeSessionBrief } = await import(`@/lib/sessions/brief`)
 const id8 = () => crypto.randomUUID().slice(0, 8)
 const made = { teams: [] as string[], users: [] as string[] }
 
-async function world() {
+async function world(voice: { language?: string } = { language: `de` }) {
   const owner = `call-test-${id8()}`
   await db.execute(sql`
     INSERT INTO users (id, name, email, email_verified, is_admin, created_at, updated_at)
@@ -50,7 +50,7 @@ async function world() {
   await db.insert(devices).values({ userId: owner, deviceId, label: `box`, kind: `desktop`, sharedTeamIds: [] })
   const [agent] = await db
     .insert(agents)
-    .values({ teamId: team!.id, name: `Ops`, icon: `rocket`, color: `#ff0000`, instructions: ``, deviceId, ownerId: owner, role: `agent`, voice: { language: `de` } })
+    .values({ teamId: team!.id, name: `Ops`, icon: `rocket`, color: `#ff0000`, instructions: ``, deviceId, ownerId: owner, role: `agent`, voice })
     .returning({ id: agents.id })
   return { owner, agentId: agent!.id }
 }
@@ -161,5 +161,24 @@ describe.skipIf(!ready.ok)(`#EXP-1961 call sessions`, () => {
     expect(await reports()).toBe(before)
     const children = await db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.parentId, chat.sessionId)))
     expect(children).toHaveLength(2)
+  })
+
+  it(`#EXP-2531: an agent without its own language is called in the member's Settings → Voice language`, async () => {
+    const w = await world({})
+    await db.insert(userVoiceSettings).values({ userId: w.owner, language: `de` })
+    await sendSession({ userId: w.owner, input: { agentId: w.agentId, text: `Hallo` } })
+    const call = (await startCallSession({ userId: w.owner, agentId: w.agentId, callId: null }))!
+    expect((await rowsOf(call.sessionId))[0]!.body).toBe(VOICE_CALL_SESSION.request.replace(`{language}`, `German`))
+    await endCallSession({ userId: w.owner, sessionId: call.sessionId })
+    await startCallSession({ userId: w.owner, agentId: w.agentId, callId: null })
+    expect((await rowsOf(call.sessionId)).at(-1)!.body).toBe(VOICE_CALL_SESSION.resumeText.replace(`{language}`, `German`))
+  })
+
+  it(`#EXP-2531: the agent's own language wins over the member's`, async () => {
+    const w = await world({ language: `en` })
+    await db.insert(userVoiceSettings).values({ userId: w.owner, language: `de` })
+    await sendSession({ userId: w.owner, input: { agentId: w.agentId, text: `Hi` } })
+    const call = (await startCallSession({ userId: w.owner, agentId: w.agentId, callId: null }))!
+    expect((await rowsOf(call.sessionId))[0]!.body).toContain(`in English`)
   })
 })
