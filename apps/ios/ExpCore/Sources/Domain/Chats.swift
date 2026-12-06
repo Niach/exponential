@@ -165,6 +165,51 @@ public enum Chats {
         public static let window = 100
         public static let windowStep = 100
         public static let followSlack: Double = 32
+        /// #EXP-2520: the new-messages hint's cap (`CountBadge` max).
+        public static let hintMax = 99
+
+        /// #EXP-2520 FOLLOW: what moves a bottom-anchored feed (`followCases`).
+        public enum FollowEvent: String, Sendable, CaseIterable {
+            case rows, grow, above, scrollUp, scrollDown, send, jump, hold
+        }
+
+        /// What a FOLLOW event does: `follow` = scroll to the bottom (else
+        /// keep the reading position), `jump` = the jump circle shows,
+        /// `hint` = its CountBadge shows, counting `unseen` (capped).
+        public struct FollowDecision: Equatable, Sendable {
+            public let follow: Bool
+            public let jump: Bool
+            public let hint: Bool
+            public let unseen: Int
+
+            public init(follow: Bool, jump: Bool, hint: Bool, unseen: Int) {
+                self.follow = follow
+                self.jump = jump
+                self.hint = hint
+                self.unseen = unseen
+            }
+        }
+
+        /// The FOLLOW rule (`followCases`, TS `transcriptFollow`): follow only
+        /// within the jump circle's threshold of the bottom (`distance` <=
+        /// `slack`, px measured before this event's content lays out); anywhere
+        /// else the reading position never moves and new rows count into
+        /// `unseen`. The reader's send and the circle follow from anywhere,
+        /// release a hold and clear `unseen`; while `held` nothing follows.
+        public static func follow(
+            distance: Double, slack: Double = followSlack, event: FollowEvent,
+            held: Bool = false, unseen: Int = 0, added: Int = 1
+        ) -> FollowDecision {
+            func decide(_ follow: Bool, _ count: Int) -> FollowDecision {
+                let capped = follow ? 0 : min(count, hintMax)
+                return FollowDecision(follow: follow, jump: !follow, hint: !follow && capped > 0, unseen: capped)
+            }
+            if event == .send || event == .jump { return decide(true, 0) }
+            let unseen = max(0, unseen)
+            let added = event == .rows ? max(0, added) : 0
+            if event == .hold || held { return decide(false, unseen + added) }
+            return decide(distance <= slack, unseen + added)
+        }
 
         /// WINDOW (`windowCases`, TS `transcriptWindowStart`): the index of
         /// the first painted row. The newest `window` rows, the start reaching
