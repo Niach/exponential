@@ -1500,6 +1500,13 @@ mod tests {
             dispatch(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position: scroll.center(), delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(dy))), ..Default::default() }), &mut cx);
             frames(&mut cx);
         }
+        // #EDE-281: wheeled down, the pointer on a row: the bar on the
+        // rail's right edge, the nav rows scrolled away with the rest.
+        dispatch(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position: scroll.center(), delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-120.))), ..Default::default() }), &mut cx);
+        frames(&mut cx);
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-rail-scrolled.png")).expect("saved");
+        dispatch(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position: scroll.center(), delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(120.))), ..Default::default() }), &mut cx);
+        frames(&mut cx);
         let add = cx.update(|cx| {
             let view = surface.read(cx);
             view.placed_nodes().iter().filter(|node| node.id.starts_with("ide_teams_add") && node.pressable && !node.hidden && !node.removed).find_map(|node| view.painted_bounds(&node.id))
