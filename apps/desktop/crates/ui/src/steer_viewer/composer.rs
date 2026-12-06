@@ -753,6 +753,9 @@ impl SteerSessionView {
             let jobs = self.pending_images.jobs();
             self.pending_images.retain_keys(&[]);
             self.clear_at_press(window, cx);
+            // #EXP-2520 FOLLOW (`followCases`): the reader's own send
+            // follows from anywhere.
+            self.chat.scroll_to_end();
             crate::session_outbox::send(&self.session_id.to_string(), &text, input, jobs, cx);
             cx.notify();
             return;
