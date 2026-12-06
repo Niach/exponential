@@ -1084,9 +1084,6 @@ interface CiRunDao {
     @Query("SELECT * FROM ci_runs WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): CiRunEntity?
 
-    @Query("SELECT * FROM ci_runs WHERE id IN (:ids)")
-    fun observeByIds(ids: List<String>): Flow<List<CiRunEntity>>
-
     /** #EXP-2172 (ci-page.json): every run of every member team (the CI page
      *  and its badge; the rule orders and caps). */
     @Query("SELECT * FROM ci_runs")
@@ -1152,8 +1149,7 @@ interface MergeTrainEventDao {
     suspend fun clear()
 }
 
-// #EXP-1617 / #EXP-1804: the jobs of every run (the run page, a runner's
-// recent jobs).
+// #EXP-1617 / #EXP-1804: the jobs of every run (the run page, the CI page).
 @Dao
 interface CiJobDao {
     @Query("SELECT * FROM ci_jobs WHERE run_id = :runId ORDER BY position, id")
@@ -1170,9 +1166,6 @@ interface CiJobDao {
     /** #EXP-2512: the queued jobs of these runs a runner declined (held). */
     @Query("SELECT * FROM ci_jobs WHERE run_id IN (:runIds) AND status = 'queued' AND held_reason IS NOT NULL")
     fun observeHeld(runIds: List<String>): Flow<List<CiJobEntity>>
-
-    @Query("SELECT * FROM ci_jobs WHERE runner_device_id = :deviceRowId ORDER BY started_at DESC LIMIT :limit")
-    fun observeByRunner(deviceRowId: String, limit: Int): Flow<List<CiJobEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: CiJobEntity)

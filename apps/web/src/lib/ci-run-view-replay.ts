@@ -2,13 +2,10 @@
 // computed by the web reference from each case's inputs. Its test replays
 // the fixture; `scripts/bless-ci-run-view.ts` rewrites the outputs after a
 // deliberate change.
-import runnerFixture from "@exp/domain-contract/fixtures-runtime/runner-settings.json"
-import { runnerRecentJobs, type RunnerClient } from "@exp/domain-contract/ci-run"
+import type { RunnerClient } from "@exp/domain-contract/ci-run"
 import { ciRunTree, runnerSectionTree, runnerSettingsAfter, type CiRunBusy, type CiRunModel, type RunnerSettings } from "@/lib/ci-run-view"
 
 type Json = Record<string, unknown>
-
-const sample = runnerFixture.recentJobs[0]!
 
 export function replayCiRun(c: Json): unknown {
   return ciRunTree(c.model as CiRunModel, {
@@ -31,7 +28,6 @@ export function replayRunner(c: Json): unknown {
     settings: c.settings as RunnerSettings,
     owner: c.owner === true,
     refused: c.refused === true,
-    recent: c.recent === true ? runnerRecentJobs(sample.deviceId, sample.jobs, sample.now) : [],
   })
 }
 
