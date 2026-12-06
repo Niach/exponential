@@ -1104,6 +1104,9 @@ fn run_daemon(args: &[String]) -> CommandResult {
                     coding::pickup::device_reply(&trpc, session, text)
                 });
                 sweep_cargo_targets(&repos_root, &data_dir);
+                // #EXP-2518: then unused triples, stale DerivedData and ended
+                // sessions' temp dirs while the disk is under the floor.
+                keep_disk(&repos_root, &data_dir);
                 if let Some(open) = open {
                     sweep_stale_worktrees(&repos_root, &data_dir, live, open, &trpc);
                 }
@@ -3214,6 +3217,18 @@ fn sweep_cargo_targets(repos_root: &Path, data_dir: &Path) -> Vec<String> {
         }
     }
     walked
+}
+
+/// #EXP-2518: the disk keeper's pass over every clone's shared target
+/// (`coding::disk_keeper`, which logs its own line), right after the cargo
+/// sweep; its own cadence, shared with the IDE and the lanes.
+fn keep_disk(repos_root: &Path, data_dir: &Path) {
+    let targets: Vec<std::path::PathBuf> = coding::scan_clones(repos_root)
+        .iter()
+        .map(|clone| coding::git_worktree::shared_cargo_target_dir(&clone.path))
+        .filter(|target| coding::cargo_target_gc::is_cargo_target(target))
+        .collect();
+    coding::disk_keeper::keep_if_due(&targets, data_dir);
 }
 
 /// NEW-5: the nightly stale-worktree sweep over every clone under

@@ -9,7 +9,8 @@
 //! rule mirrors the manual cleanup that freed ~31 GB:
 //!
 //! - **Trigger:** free space on the target's volume below
-//!   [`Config::free_disk_gb`] (settings.json `cargoSweep`, default 20 GB).
+//!   [`Config::free_disk_gb`] (settings.json `cargoSweep`, default 30 GB;
+//!   [`crate::disk_keeper`] works to the same floor).
 //!   Callers (the CLI daemon's 5-min beat, the IDE's AutoSync prune, the
 //!   lanes through `exponential sweep-target --if-low`) pay a statvfs; a
 //!   target is walked at most once per [`INTERVAL`] per process.
@@ -49,8 +50,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::git_worktree::shared_cargo_target_dir;
 
-/// The default free-disk threshold, decimal GB (the `disk` row's unit).
-pub const DEFAULT_FREE_DISK_GB: u64 = 20;
+/// The default free-disk threshold, decimal GB (the `disk` row's unit), on
+/// every platform: the lanes' floor too (`LANE_MIN_FREE_GB`); the MacBook
+/// ran out of disk three times in two days at 20 (#EXP-2518).
+pub const DEFAULT_FREE_DISK_GB: u64 = 30;
 
 /// Units kept per crate and kind, however old.
 pub const KEEP_NEWEST: usize = 2;
@@ -690,7 +693,7 @@ fn profile_dirs(target: &Path) -> Vec<PathBuf> {
 /// All of the profile's cargo locks, held until dropped; `None` = a build
 /// holds one (or one can't be opened). Lock files an older cargo never
 /// made are skipped.
-fn try_lock_profile(profile: &Path) -> Option<Vec<File>> {
+pub(crate) fn try_lock_profile(profile: &Path) -> Option<Vec<File>> {
     let mut held = Vec::new();
     for name in LOCK_FILES {
         let path = profile.join(name);
@@ -793,7 +796,7 @@ fn newest_mtime_of(paths: &[PathBuf]) -> Option<SystemTime> {
     paths.iter().filter_map(|path| newest_mtime(path)).max()
 }
 
-fn newest_mtime(path: &Path) -> Option<SystemTime> {
+pub(crate) fn newest_mtime(path: &Path) -> Option<SystemTime> {
     let meta = path.symlink_metadata().ok()?;
     let mut newest = meta.modified().ok()?;
     if meta.is_dir() {
@@ -809,7 +812,7 @@ fn newest_mtime(path: &Path) -> Option<SystemTime> {
 }
 
 /// Total bytes of files under `path` (symlinks not followed).
-fn tree_size(path: &Path) -> u64 {
+pub(crate) fn tree_size(path: &Path) -> u64 {
     let Ok(meta) = path.symlink_metadata() else {
         return 0;
     };
@@ -823,7 +826,7 @@ fn tree_size(path: &Path) -> u64 {
 
 /// Delete a file, symlink or dir tree; returns the bytes it held. Failures
 /// are logged and count as nothing freed.
-fn remove(path: &Path) -> u64 {
+pub(crate) fn remove(path: &Path) -> u64 {
     let Ok(meta) = path.symlink_metadata() else {
         return 0;
     };
@@ -1203,7 +1206,7 @@ mod tests {
     fn config_reads_settings_json_and_defaults() {
         let tmp = temp_dir("config");
         assert_eq!(Config::load(&tmp.0), Config::default());
-        assert_eq!(Config::default().threshold_bytes(), 20_000_000_000);
+        assert_eq!(Config::default().threshold_bytes(), 30_000_000_000);
         fs::write(tmp.0.join("settings.json"), r#"{"cargoSweep":{"freeDiskGb":50,"dryRun":true}}"#).unwrap();
         assert_eq!(Config::load(&tmp.0), Config { enabled: true, free_disk_gb: 50, dry_run: true });
         fs::write(tmp.0.join("settings.json"), r#"{"cargoSweep":{"enabled":false}}"#).unwrap();

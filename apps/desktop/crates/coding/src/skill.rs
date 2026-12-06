@@ -133,11 +133,14 @@ pub struct Extras {
     /// #EXP-1961: a voice call's own session (`sessions.brief` `call`):
     /// [`VOICE_CALL_SECTION`].
     pub voice_call: bool,
+    /// #EXP-2524: the launch wired the device's `genui` server
+    /// ([`crate::genui_tool`]): one line, [`genui_line`].
+    pub genui: bool,
 }
 
 impl Extras {
     /// The bare playbook (an agent shell, a test).
-    pub const NONE: Extras = Extras { computer_use: None, code_mode: false, dispatch: false, voice_call: false };
+    pub const NONE: Extras = Extras { computer_use: None, code_mode: false, dispatch: false, voice_call: false, genui: false };
 }
 
 /// #EXP-1514: the launch's computer use as its prompt tells it. The models
@@ -285,7 +288,17 @@ pub fn fixed_append(extras: &Extras) -> String {
     if extras.voice_call {
         text = format!("{}\n\n{}", text.trim_end(), VOICE_CALL_SECTION);
     }
+    if extras.genui {
+        text = format!("{}\n\n{}\n", text.trim_end(), genui_line());
+    }
     text
+}
+
+/// #EXP-2524 (genui-model.json `tool.promptLine`): the ONE line a run with
+/// the device's `generate_ui` gets, outside the playbook like computer use
+/// (the runbook is at its byte cap). Off = no line.
+pub fn genui_line() -> &'static str {
+    domain::genui_model::tool()["promptLine"].as_str().unwrap_or_default()
 }
 
 /// #EXP-2069: the `express` layer: `chat-express.json` `prompt.preamble`,
@@ -531,6 +544,20 @@ mod tests {
         assert!(!text.contains("# Computer use"));
         let voice = system_append_with(None, &Extras { voice_call: true, ..none });
         assert!(voice.ends_with(VOICE_CALL_SECTION) && voice.contains(&format!("{line}\n\n# Voice call")));
+    }
+
+    /// #EXP-2524: `generate_ui` adds ONE line (`tool.promptLine`) after the
+    /// other fixed sections and before the team prompt; Off adds nothing.
+    #[test]
+    fn genui_adds_its_one_line_only_when_wired() {
+        let line = genui_line();
+        assert!(line.contains("generate_ui") && line.lines().count() == 1, "{line}");
+        assert!(!system_append_with(Some("Rules"), &Extras::NONE).contains(line));
+        let on = Extras { genui: true, ..Extras::NONE };
+        let text = system_append_with(Some("Rules"), &on);
+        assert!(text.starts_with(&format!("{}\n\n{line}\n\n{TEAM_PROMPT_HEADING}", playbook(false).trim_end())), "{text}");
+        let voice = system_append_with(None, &Extras { voice_call: true, ..on });
+        assert!(voice.ends_with(&format!("{}\n\n{line}\n", VOICE_CALL_SECTION.trim_end())), "{voice}");
     }
 
     /// S-3: code mode adds no section (the codemode server says it itself).

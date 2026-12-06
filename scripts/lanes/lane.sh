@@ -198,8 +198,9 @@ if [ -n "${CARGO_TARGET_DIR:-}" ] && [ ! -e "$CARGO_TARGET_DIR" ]; then
 fi
 # #EXP-2150: no heavy or emulator job on a nearly full disk: a cold build takes
 # 15-20 GB, and a full disk takes every session and the desktop with it.
-# LANE_MIN_FREE_GB: 30 on Linux, 25 on macOS (2026-12-05: the MacBook hit
-# 1.9 GB free with ios lanes still starting), 0 (= no refusal) elsewhere;
+# LANE_MIN_FREE_GB: 30 on Linux and macOS (2026-12-05: the MacBook hit
+# 1.9 GB free with ios lanes still starting; #EXP-2518: the disk keeper's
+# floor), 0 (= no refusal) elsewhere;
 # every lane, ios included.
 lane_free_gb() {
   if [ -n "${LANE_FREE_GB:-}" ]; then echo "$LANE_FREE_GB"; return; fi
@@ -211,7 +212,7 @@ min_free=${LANE_MIN_FREE_GB:-}
 if [ -z "$min_free" ]; then
   case "$(uname -s)" in
     Linux) min_free=30 ;;
-    Darwin) min_free=25 ;;
+    Darwin) min_free=30 ;;
     *) min_free=0 ;;
   esac
 fi

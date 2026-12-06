@@ -14,6 +14,7 @@
 // with teams (`shared_team_ids`, owner-toggled via `setShared`; FEED-33 made
 // it a set) so their members can remote-start on it.
 import { DEVICE_MODEL_COMMANDS, DEVICE_MODELS_CAP } from "@exp/domain-contract/device-models"
+import { clampGenuiSettings } from "@exp/domain-contract/genui-model"
 import {
   cleanLiveSessionIds,
   clearLiveStuckInTx,
@@ -174,6 +175,9 @@ function clampLaunchDefaults(
   if (typeof input.computerUseDisplayId === `string` && input.computerUseDisplayId.length > 0) {
     out.computerUseDisplayId = input.computerUseDisplayId
   }
+  // #EXP-2524: the genUI model + fallback (genui-model.json `clampCases`):
+  // a hosted alias or `local:<id>`; anything else (and Off) is dropped.
+  Object.assign(out, clampGenuiSettings(input))
   if (input.agents) {
     const agents: Record<string, DeviceAgentLaunchDefaults> = {}
     for (const [agent, d] of Object.entries(input.agents)) {

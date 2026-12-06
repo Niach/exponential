@@ -27,6 +27,9 @@ export const deviceLaunchDefaultsSchema = z.object({
   computerUseModel: z.string().max(32).nullish(),
   // NEW-59 / #FEED-161: see DeviceLaunchDefaults.computerUseDisplayId.
   computerUseDisplayId: displayIdSchema.nullish(),
+  // #EXP-2524: see DeviceLaunchDefaults.genuiModel / genuiFallback.
+  genuiModel: z.string().max(72).nullish(),
+  genuiFallback: z.string().max(32).nullish(),
   agents: z
     .record(
       z.string().min(1).max(32),

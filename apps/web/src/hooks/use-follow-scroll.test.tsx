@@ -13,6 +13,7 @@ let height = 1000
 function Feed({ rows, held = false }: { rows: string[]; held?: boolean }) {
   const follow = useFollowScroll([rows])
   useEffect(() => follow.hold(held), [held, follow.hold])
+  useEffect(() => follow.countRows(rows.length), [rows.length, follow.countRows])
   return (
     <div>
       <div
@@ -33,6 +34,7 @@ function Feed({ rows, held = false }: { rows: string[]; held?: boolean }) {
       </div>
       <JumpToBottomButton
         visible={!follow.atBottom}
+        unseen={follow.unseen}
         onClick={follow.jumpToBottom}
       />
     </div>
@@ -116,5 +118,59 @@ describe(`useFollowScroll`, () => {
     height = 1400
     rerender(<Feed rows={[`a`, `b`, `c`]} />)
     expect(scroller.scrollTop).toBe(1400)
+  })
+  // #EXP-2520 FOLLOW (chats.json `followCases`): off the tail nothing
+  // moves; new rows light THE hint; back inside the slack it follows.
+  it(`a new row while reading history keeps the position and lights the hint (#EXP-2520)`, () => {
+    height = 1000
+    const { rerender } = render(<Feed rows={[`a`]} />)
+    const scroller = screen.getByTestId(`scroller`)
+    act(() => {
+      scroller.scrollTop = 300
+      fireEvent.scroll(scroller)
+    })
+    expect(screen.queryByTestId(`jump-to-bottom-hint`)).toBeNull()
+    height = 1200
+    rerender(<Feed rows={[`a`, `b`]} />)
+    height = 1500
+    rerender(<Feed rows={[`a`, `b`, `c`, `d`]} />)
+    expect(scroller.scrollTop).toBe(300)
+    expect(screen.getByTestId(`jump-to-bottom-hint`).textContent).toBe(`3`)
+    // Back inside the slack (exactly followSlack px above the end): it
+    // follows again, the hint clears.
+    act(() => {
+      scroller.scrollTop = 1500 - 200 - 32
+      fireEvent.scroll(scroller)
+    })
+    expect(screen.getByTestId(`jump-to-bottom`).getAttribute(`data-visible`)).toBe(`false`)
+    expect(screen.queryByTestId(`jump-to-bottom-hint`)).toBeNull()
+    height = 1700
+    rerender(<Feed rows={[`a`, `b`, `c`, `d`, `e`]} />)
+    expect(scroller.scrollTop).toBe(1700)
+  })
+  it(`the jump circle clears the hint (#EXP-2520)`, () => {
+    height = 1000
+    const { rerender } = render(<Feed rows={[`a`]} />)
+    const scroller = screen.getByTestId(`scroller`)
+    act(() => {
+      scroller.scrollTop = 100
+      fireEvent.scroll(scroller)
+    })
+    height = 1200
+    rerender(<Feed rows={[`a`, `b`]} />)
+    expect(screen.getByTestId(`jump-to-bottom-hint`).textContent).toBe(`1`)
+    fireEvent.click(screen.getByTestId(`jump-to-bottom`))
+    expect(scroller.scrollTop).toBe(1200)
+    expect(screen.queryByTestId(`jump-to-bottom-hint`)).toBeNull()
+  })
+  it(`a held feed counts rows into the hint but never follows (#EXP-2520)`, () => {
+    height = 1000
+    const { rerender } = render(<Feed rows={[`a`]} />)
+    const scroller = screen.getByTestId(`scroller`)
+    rerender(<Feed rows={[`a`]} held />)
+    height = 1200
+    rerender(<Feed rows={[`a`, `b`]} held />)
+    expect(scroller.scrollTop).toBe(1000)
+    expect(screen.getByTestId(`jump-to-bottom-hint`).textContent).toBe(`1`)
   })
 })

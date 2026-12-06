@@ -135,7 +135,9 @@ public extension SteerDevice {
             agents: decoded.agents?.filter { AgentUsagePresentation.isContractAgent($0.key) },
             computerUse: decoded.computerUse,
             computerUseModel: decoded.computerUseModel,
-            computerUseDisplayId: decoded.computerUseDisplayId
+            computerUseDisplayId: decoded.computerUseDisplayId,
+            genuiModel: decoded.genuiModel,
+            genuiFallback: decoded.genuiFallback
         )
     }
 

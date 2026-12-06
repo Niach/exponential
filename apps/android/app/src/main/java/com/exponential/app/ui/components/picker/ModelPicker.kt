@@ -16,6 +16,8 @@ data class ModelPickerOption(
     /** The value's own glyph; null = none. */
     val icon: ImageVector? = null,
     val disabled: Boolean = false,
+    /** #EXP-2524: the muted second line (why a disabled option is). */
+    val description: String? = null,
 )
 
 fun modelPickerItems(options: List<ModelPickerOption>): List<PickerItem<String>> =
@@ -25,6 +27,7 @@ fun modelPickerItems(options: List<ModelPickerOption>): List<PickerItem<String>>
             label = option.label,
             icon = option.icon,
             disabled = option.disabled,
+            description = option.description,
         )
     }
 

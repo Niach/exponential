@@ -36,6 +36,10 @@ import SwiftUI
 //              NEW-59: "Work screen" (the display agents drive, fixture
 //              `work-screen.json`) sits right under it under the same rule
 //              and rides the same save as `computerUseDisplayId` (null = Auto).
+//              #EXP-2524 (genui-model.json): the genUI block
+//              (`DeviceGenuiSection`) sits right after the Computer use block
+//              and rides the same save as `genuiModel` (Off = no key) +
+//              `genuiFallback` (always sent).
 //              EXP-862 took the ACCOUNT and USAGE rows back out (×4). A login
 //              is a flow, not a setting: signing in lives on the account chips
 //              (`AgentLoginSheet`) and the numbers live on ONE surface, Devices
@@ -131,6 +135,10 @@ struct DeviceSettingsSheet: View {
     /// (the display's stable id; nil = Auto), sent explicitly on every
     /// defaults save.
     @State private var computerUseDisplayId: String?
+    /// #EXP-2524: the `launchDefaults.genuiModel` / `genuiFallback` drafts
+    /// (clamped; Off = `GenuiModel.off`), sent on every defaults save.
+    @State private var genuiModel = GenuiModel.off
+    @State private var genuiFallback = GenuiModel.fallbackDefault
     @State private var savingDefaults = false
     @State private var defaultsSaveTask: Task<Void, Never>?
     @State private var defaultsPending = false
@@ -187,6 +195,12 @@ struct DeviceSettingsSheet: View {
                     } else {
                         computerUseSection
                     }
+                    // #EXP-2524: the genUI block, after the Computer use one.
+                    DeviceGenuiSection(
+                        view: genuiView(device),
+                        model: genuiBinding($genuiModel),
+                        fallback: genuiBinding($genuiFallback)
+                    )
                     defaultsSection(device)
                     // #EXP-1617 / #EXP-1804 (runner-settings.json): the CI
                     // runner section, a genUI surface.
@@ -335,6 +349,8 @@ struct DeviceSettingsSheet: View {
         computerUse = device.launchDefaults?.computerUse ?? false
         computerUseModel = LaunchVocabulary.seedComputerUseModel(device.launchDefaults?.computerUseModel)
         computerUseDisplayId = device.launchDefaults?.computerUseDisplayId
+        genuiModel = LaunchVocabulary.seedGenuiModel(device.launchDefaults)
+        genuiFallback = LaunchVocabulary.seedGenuiFallback(device.launchDefaults)
     }
 
     /// The advertised per-agent defaults as a draft, contract-validated with
@@ -697,6 +713,34 @@ struct DeviceSettingsSheet: View {
         )
     }
 
+    // MARK: - genUI (#EXP-2524)
+
+    /// The fixture's view over the drafts: a phone is never the device.
+    private func genuiView(_ device: SteerDevice) -> GenuiModel.View {
+        GenuiModel.view(GenuiModel.Context(
+            settings: GenuiModel.Settings(genuiModel: genuiModel, genuiFallback: genuiFallback),
+            models: device.models,
+            claudeSignedIn: GenuiModel.claudeSignedIn(device.agentAccounts),
+            local: false,
+            owner: device.isMine,
+            online: device.isOnline,
+            capable: (device.caps ?? []).contains(GenuiModel.cap),
+            device: deviceName(device)
+        ))
+    }
+
+    /// A genUI pick saves through the same debounced launch-defaults path.
+    private func genuiBinding(_ draft: Binding<String>) -> Binding<String> {
+        Binding(
+            get: { draft.wrappedValue },
+            set: { newValue in
+                draft.wrappedValue = newValue
+                defaultsPending = true
+                scheduleDefaultsAutosave()
+            }
+        )
+    }
+
     /// NEW-59: the Work screen draft's binding, saved the same way.
     private var computerUseDisplayBinding: Binding<String?> {
         Binding(
@@ -866,7 +910,11 @@ struct DeviceSettingsSheet: View {
             computerUse: computerUse,
             computerUseModel: computerUseModel,
             // NEW-59: explicit, Auto = null (clears the stored display).
-            computerUseDisplayId: .init(computerUseDisplayId)
+            computerUseDisplayId: .init(computerUseDisplayId),
+            // #EXP-2524: an omitted key clears: Off = no model key, the
+            // fallback always (so the pick survives Off).
+            genuiModel: genuiModel == GenuiModel.off ? nil : genuiModel,
+            genuiFallback: genuiFallback
         )
         defaultsPending = false
         savingDefaults = true

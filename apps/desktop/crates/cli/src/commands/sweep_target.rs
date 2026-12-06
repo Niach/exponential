@@ -4,7 +4,10 @@
 //! build: a no-op unless the target's disk is under `cargoSweep.freeDiskGb`
 //! (and the setting is on). Without a dir it takes `$CARGO_TARGET_DIR`, else
 //! every clone's shared target under the repos root. The sweep is recorded
-//! for the doctor's `Build cache` row exactly like the daemon's.
+//! for the doctor's `Build cache` row exactly like the daemon's. #EXP-2518:
+//! then the disk keeper (`coding::disk_keeper`: unused triples, stale
+//! DerivedData, ended sessions' temp dirs): `--if-low` on its shared
+//! cadence, without it now (both only near or under the floor).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -40,12 +43,19 @@ pub fn run(args: &[String]) -> CommandResult {
             }
         },
     };
-    for target in targets {
-        if !cargo_target_gc::is_cargo_target(&target) || (if_low && !config.is_low(&target)) {
+    let targets: Vec<PathBuf> = targets.into_iter().filter(|target| cargo_target_gc::is_cargo_target(target)).collect();
+    for target in &targets {
+        if if_low && !config.is_low(target) {
             continue;
         }
         // It logs its one line (stderr + exponential-cli.log).
-        cargo_target_gc::sweep_now(&target, &data_dir, dry_flag || config.dry_run);
+        cargo_target_gc::sweep_now(target, &data_dir, dry_flag || config.dry_run);
+    }
+    // It logs its one line too.
+    if if_low {
+        coding::disk_keeper::keep_if_due(&targets, &data_dir);
+    } else {
+        coding::disk_keeper::keep_now(&targets, &data_dir, dry_flag);
     }
     Ok(ExitCode::SUCCESS)
 }
