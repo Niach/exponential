@@ -30,11 +30,7 @@
         "questions"
       ]
     },
-    "attach": "Attach file or image",
-    "answering": "Answering: {label}",
-    "leaveAnswer": "Stop answering",
-    "answerPlaceholder": "Type your answer",
-    "picked": "Picked: {labels}"
+    "attach": "Attach file or image"
   },
   "icons": {
     "fold": "ui-chevron-down",
@@ -42,7 +38,8 @@
     "answered": "ui-check",
     "unanswered": "ui-minus",
     "approveMenu": "ui-chevron-down",
-    "attach": "ui-attach"
+    "attach": "ui-attach",
+    "edit": "ui-edit"
   },
   "layout": {
     "radius": 12,
@@ -63,7 +60,9 @@
     "pageDotGap": 4,
     "maxBodyFraction": 0.5,
     "maxTitleHeight": 160,
-    "answerMinBody": 96
+    "fieldMinLines": 3,
+    "fieldMaxLines": 8,
+    "fieldExpandMs": 180
   },
   "testIds": {
     "card": "decision-card",
@@ -83,7 +82,6 @@
     "option": "decision-card-option",
     "attach": "decision-card-attach",
     "attachments": "decision-card-attachments",
-    "answerField": "decision-card-answer-field",
-    "answering": "decision-card-answering"
+    "answerField": "decision-card-answer-field"
   }
 }
