@@ -191,11 +191,6 @@ struct ChatAskCard: View {
     var caption: String?
     /// #EXP-1464: trailing the label line (`Open chat`).
     var headerTrailing: AnyView?
-    /// #EXP-2404 (decision-card.json ONE ANSWER PATH): a tap on the answer
-    /// row (answer mode already entered) where THE session composer is on
-    /// screen: the host brings the card to its band's front. nil = no
-    /// composer here: the card's chat opens first.
-    var onAnswerField: (() -> Void)?
     var onSubmit: (ChatCardAnswer) -> Void = { _ in }
 
     @Environment(AppDependencies.self) private var deps
@@ -320,33 +315,20 @@ struct ChatAskCard: View {
     }
 
     /// #EXP-2404: a question's answer is the card's ONE draft (the decision
-    /// drafts, shared with the band card and its composer).
+    /// drafts, shared with the band card and THE plan page).
     private func questionDraft(_ card: ChatQuestionRow) -> PlanCardDraft {
         DecisionDrafts.shared.draft(card.id)
     }
 
-    /// #EXP-2404: a tap on the answer row: THE session composer answers it
-    /// (the card open at the band's front); off a composer, its chat first.
-    private func answerField(_ card: ChatQuestionRow) {
-        guard let model = DecisionModel(.question(card)) else { return }
-        UIApplication.endEditing()
-        DecisionDrafts.shared.answer(model, step: 0, key: DecisionAttachments.customKey(""))
-        if let onAnswerField { onAnswerField(); return }
-        let deps = deps
-        let accountId = accountId
-        Task { pushRoute(await AppRoute.openingInbox(card.sessionId, accountId: accountId, deps: deps)) }
-    }
-
     /// A question card's form: its surface, the options (rows or tiles) +
-    /// the `custom` answer row, and the Answer button (small, primary, leading).
+    /// the `custom` answer field (#EXP-2550: typed in the card), the card's
+    /// strip, and the Answer button (small, primary, leading).
     private func questionForm(_ card: ChatQuestionRow) -> AnyView {
         let draft = questionDraft(card)
         let editable = canAnswer && !card.answered
         let picked = card.answered ? card.picked : draft.answer("")
         let busy = answeringId == card.id
-        let answering = DecisionDrafts.shared.answering.map {
-            $0.cardId == card.id && $0.key == DecisionAttachments.customKey("")
-        } ?? false
+        let attachments = DecisionDrafts.shared.attachments(card.id, sessionId: card.sessionId)
         return AnyView(VStack(alignment: .leading, spacing: Self.answerGap) {
             if let surface = card.surface {
                 // Closed: the person's stamped `surfaceData` over the agent's
@@ -368,10 +350,13 @@ struct ChatAskCard: View {
                     picked: picked,
                     editable: editable && !busy,
                     customText: draft.custom[""] ?? "",
-                    answering: answering,
+                    attachments: attachments,
                     onToggle: { draft.toggle("", label: $0, multi: card.multi, order: card.options.map(\.label)) },
-                    onAnswerField: { answerField(card) }
+                    onType: { draft.type("", text: $0, multi: card.multi) }
                 )
+            }
+            if editable {
+                DecisionAttachmentStrip(attachments: attachments)
             }
             // #EXP-2324: the answer's pictures and files, read-only.
             if card.answered {

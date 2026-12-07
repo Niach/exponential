@@ -35,10 +35,6 @@ public struct DecisionCardHeader: View {
     let onOpenFull: (() -> Void)?
     let onFold: (() -> Void)?
 
-    /// #EXP-2382: the card yields its height to the answering composer: the
-    /// headline's region asks for none (it still takes what is left).
-    var squeezable = false
-
     @State private var titleHeight: CGFloat = 0
     /// #EXP-2379: the headline's floor when squeezed: one line of it.
     @ScaledMetric(relativeTo: .body) private var firstLine: CGFloat = 22
@@ -46,8 +42,7 @@ public struct DecisionCardHeader: View {
     public init(
         caption: String, headline: DecisionCard.Headline, counter: String?,
         markdown: ((String) -> AnyView)? = nil,
-        onOpenFull: (() -> Void)? = nil, onFold: (() -> Void)? = nil,
-        squeezable: Bool = false
+        onOpenFull: (() -> Void)? = nil, onFold: (() -> Void)? = nil
     ) {
         self.caption = caption
         self.headline = headline
@@ -55,7 +50,6 @@ public struct DecisionCardHeader: View {
         self.markdown = markdown
         self.onOpenFull = onOpenFull
         self.onFold = onFold
-        self.squeezable = squeezable
     }
 
     public var body: some View {
@@ -107,7 +101,7 @@ public struct DecisionCardHeader: View {
                 // always shows: the card never loses its title).
                 .frame(
                     minHeight: min(max(titleHeight, 1), firstLine),
-                    idealHeight: squeezable ? 0 : min(max(titleHeight, 1), CGFloat(maxHeight)),
+                    idealHeight: min(max(titleHeight, 1), CGFloat(maxHeight)),
                     maxHeight: min(max(titleHeight, 1), CGFloat(maxHeight))
                 )
                 .layoutPriority(-2)
@@ -374,14 +368,6 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
     let content: Content
     let footer: Footer
 
-    /// #EXP-2382: answering in the composer: the body asks for at most
-    /// `layout.answerMinBody` (`DecisionAnswerSqueeze` swaps to the picked
-    /// line below it).
-    let squeezable: Bool
-    /// false = the body is drawn as is, never scrolled or squeezed (the
-    /// answering card's picked line).
-    let scrolls: Bool
-
     @State private var contentHeight: CGFloat = 0
     /// #EXP-2324: files hover the card: THE composer card's drop state.
     @Environment(\.composerDropTargeted) private var dropTargeted
@@ -390,8 +376,6 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
         header: DecisionCardHeader,
         maxBodyHeight: CGFloat,
         stepKey: Int,
-        squeezable: Bool = false,
-        scrolls: Bool = true,
         onSwipe: @escaping (Int) -> Void,
         @ViewBuilder content: () -> Content,
         @ViewBuilder footer: () -> Footer
@@ -399,8 +383,6 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
         self.header = header
         self.maxBodyHeight = maxBodyHeight
         self.stepKey = stepKey
-        self.squeezable = squeezable
-        self.scrolls = scrolls
         self.onSwipe = onSwipe
         self.content = content()
         self.footer = footer()
@@ -412,11 +394,7 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
             // the headline's scroll takes what the body leaves).
             header
                 .layoutPriority(-2)
-            if scrolls {
-                scrollingBody
-            } else {
-                content
-            }
+            scrollingBody
             footer
         }
         .padding(CGFloat(DecisionCard.Layout.padding))
@@ -441,12 +419,19 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
     }
 
     private var scrollingBody: some View {
-        ScrollView {
-            content
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier(DecisionCard.TestIds.step)
+        ScrollViewReader { proxy in
+            ScrollView {
+                content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier(DecisionCard.TestIds.step)
+            }
+            // #EXP-2550 KEYBOARD-SAFE: a focused answer field scrolls into
+            // view (its caret line fully visible).
+            .environment(\.decisionRevealField, DecisionRevealField { id in
+                proxy.scrollTo(id, anchor: .bottom)
+            })
         }
         .id(stepKey)
         .scrollBounceBehavior(.basedOnSize)
@@ -456,7 +441,7 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
         // card's header and footer get theirs first; the rest scrolls.
         .frame(
             minHeight: 0,
-            idealHeight: bodyIdeal,
+            idealHeight: min(max(contentHeight, 1), maxBodyHeight),
             maxHeight: min(max(contentHeight, 1), maxBodyHeight)
         )
         .layoutPriority(-1)
@@ -468,138 +453,112 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
             }
         )
     }
-
-    private var bodyIdeal: CGFloat {
-        let full = min(max(contentHeight, 1), maxBodyHeight)
-        return squeezable ? min(full, CGFloat(DecisionCard.Layout.answerMinBody)) : full
-    }
 }
 
-/// #EXP-2382 (decision-card.json ANSWER MODE): the card while THE composer
-/// answers one of its fields: the whole card while its body keeps
-/// `layout.answerMinBody`, else its header + the picked line only (`compact`).
-/// The full card must be built `squeezable`.
-public struct DecisionAnswerSqueeze<Full: View, Compact: View>: View {
-    let full: Full
-    let compact: Compact
+/// #EXP-2550: scrolls the card's (or the plan page's) body so the view with
+/// this id shows; nil outside a scrolling body.
+public struct DecisionRevealField {
+    let scroll: (AnyHashable) -> Void
 
-    public init(@ViewBuilder full: () -> Full, @ViewBuilder compact: () -> Compact) {
-        self.full = full()
-        self.compact = compact()
+    public init(_ scroll: @escaping (AnyHashable) -> Void) {
+        self.scroll = scroll
     }
 
-    public var body: some View {
-        ViewThatFits(in: .vertical) {
-            full
-            compact
-        }
-    }
+    public func callAsFunction(_ id: AnyHashable) { scroll(id) }
 }
 
-/// #EXP-2382: an answer text field in the card: ONE tap row (the option
-/// row's look: the `ui-edit` glyph, the typed text on one truncated line or
-/// the placeholder muted); a tap puts THE composer in answer mode for it.
-public struct DecisionAnswerRow: View {
+extension EnvironmentValues {
+    @Entry public var decisionRevealField: DecisionRevealField?
+}
+
+/// #EXP-2550 INLINE ANSWER FIELD (decision-card.json): a waiting card's
+/// answer text field, typed IN the card. At rest ONE row in the option row's
+/// look (the `icons.edit` glyph muted, the typed text on one truncated line,
+/// else the placeholder muted); a tap expands it in place into the host's
+/// multi-line `editor` (`layout.fieldMinLines`...`fieldMaxLines`, then it
+/// scrolls) on the `$color.muted` fill, its hairline `ring` while focused,
+/// `trailing` (the #EXP-2324 attach button) at its bottom-right. The host
+/// animates `expanded` over `layout.fieldExpandMs` (`DecisionAnswerFieldBox.animation`).
+public struct DecisionAnswerFieldBox<Editor: View, Trailing: View>: View {
     let text: String
     let placeholder: String
-    /// The composer is answering this field right now.
-    let answering: Bool
-    let onTap: () -> Void
+    let expanded: Bool
+    let focused: Bool
+    let onExpand: () -> Void
+    let editor: Editor
+    let trailing: Trailing
 
-    public init(text: String, placeholder: String, answering: Bool = false, onTap: @escaping () -> Void) {
+    public init(
+        text: String, placeholder: String, expanded: Bool, focused: Bool,
+        onExpand: @escaping () -> Void,
+        @ViewBuilder editor: () -> Editor,
+        @ViewBuilder trailing: () -> Trailing
+    ) {
         self.text = text
         self.placeholder = placeholder
-        self.answering = answering
-        self.onTap = onTap
+        self.expanded = expanded
+        self.focused = focused
+        self.onExpand = onExpand
+        self.editor = editor()
+        self.trailing = trailing()
+    }
+
+    /// `layout.fieldExpandMs` ease-out; reduce motion = none.
+    public static func animation(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeOut(duration: DecisionCard.Layout.fieldExpandMs / 1000)
     }
 
     public var body: some View {
-        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        Button(action: onTap) {
-            HStack(alignment: .center, spacing: 10) {
-                AppIcon(AppIcons.uiEdit, size: 14)
-                    .foregroundStyle(DesignTokens.Palette.mutedForeground)
-                    .frame(width: CGFloat(DecisionCard.Layout.radio), height: CGFloat(DecisionCard.Layout.radio))
-                Text(typed.isEmpty ? placeholder : typed.replacingOccurrences(of: "\n", with: " "))
-                    .font(.expSubheadline)
-                    .foregroundStyle(typed.isEmpty ? DesignTokens.Palette.mutedForeground : DesignTokens.Palette.foreground)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        let shape = RoundedRectangle(cornerRadius: CGFloat(DecisionCard.Layout.optionRowRadius))
+        Group {
+            if expanded {
+                ZStack(alignment: .bottomTrailing) {
+                    editor
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, 28)
+                    trailing
+                        .padding(.bottom, 2)
+                }
+                .padding(.vertical, 2)
+                .padding(.leading, CGFloat(DecisionCard.Layout.optionRowPaddingHorizontal) - 6)
+                .padding(.trailing, 4)
+                .background(DesignTokens.Palette.muted, in: shape)
+            } else {
+                Button(action: onExpand) {
+                    row
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(rowText.isEmpty ? placeholder : rowText)
             }
-            .padding(.vertical, CGFloat(DecisionCard.Layout.optionRowPaddingVertical))
-            .padding(.horizontal, CGFloat(DecisionCard.Layout.optionRowPaddingHorizontal))
-            .background(
-                answering ? DesignTokens.Palette.muted : Color.clear,
-                in: RoundedRectangle(cornerRadius: CGFloat(DecisionCard.Layout.optionRowRadius))
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: CGFloat(DecisionCard.Layout.optionRowRadius))
-                    .strokeBorder(answering ? DesignTokens.Palette.ring : DesignTokens.Palette.input, lineWidth: GlassTokens.hairline)
-            }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(answering ? [.isSelected] : [])
-        .accessibilityLabel(typed.isEmpty ? placeholder : typed)
-        .accessibilityIdentifier(DecisionCard.TestIds.answerField)
-    }
-}
-
-/// #EXP-2382: the squeezed card's body: the picked options' line
-/// (`copy.picked` / `copy.notAnswered`), muted, one line; a tap leaves
-/// answer mode.
-public struct DecisionPickedLine: View {
-    let text: String
-    let onTap: () -> Void
-
-    public init(_ text: String, onTap: @escaping () -> Void) {
-        self.text = text
-        self.onTap = onTap
-    }
-
-    public var body: some View {
-        Button(action: onTap) {
-            Text(text)
-                .font(.expCaption)
-                .foregroundStyle(DesignTokens.Palette.mutedForeground)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// #EXP-2382: THE answering chip above the composer's field
-/// (`copy.answering`): the `ui-edit` glyph, `Answering: {label}`
-/// on one truncated line, the ghost X (`copy.leaveAnswer`) leaving.
-public struct DecisionAnsweringChip: View {
-    let label: String
-    let onLeave: () -> Void
-
-    public init(label: String, onLeave: @escaping () -> Void) {
-        self.label = label
-        self.onLeave = onLeave
-    }
-
-    public var body: some View {
-        HStack(spacing: 6) {
-            AppIcon(AppIcons.uiEdit, size: 12)
-                .foregroundStyle(DesignTokens.Palette.mutedForeground)
-            Text(DecisionCard.Copy.answering.replacingOccurrences(of: "{label}", with: label.replacingOccurrences(of: "\n", with: " ")))
-                .font(.expCaption)
-                .foregroundStyle(DesignTokens.Palette.mutedForeground)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            GhostIconButton(
-                AppIcons.uiClose, accessibilityLabel: DecisionCard.Copy.leaveAnswer,
-                size: 24, glyphSize: 12, tint: DesignTokens.Palette.mutedForeground, action: onLeave
+        .overlay {
+            shape.strokeBorder(
+                expanded && focused ? DesignTokens.Palette.ring : DesignTokens.Palette.input,
+                lineWidth: GlassTokens.hairline
             )
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(DecisionCard.TestIds.answering)
+        .accessibilityIdentifier(DecisionCard.TestIds.answerField)
+    }
+
+    private var rowText: String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
+    }
+
+    private var row: some View {
+        HStack(alignment: .center, spacing: 10) {
+            AppIcon(AppIcons.uiEdit, size: 14)
+                .foregroundStyle(DesignTokens.Palette.mutedForeground)
+                .frame(width: CGFloat(DecisionCard.Layout.radio), height: CGFloat(DecisionCard.Layout.radio))
+            Text(rowText.isEmpty ? placeholder : rowText)
+                .font(.expSubheadline)
+                .foregroundStyle(rowText.isEmpty ? DesignTokens.Palette.mutedForeground : DesignTokens.Palette.foreground)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, CGFloat(DecisionCard.Layout.optionRowPaddingVertical))
+        .padding(.horizontal, CGFloat(DecisionCard.Layout.optionRowPaddingHorizontal))
+        .contentShape(Rectangle())
     }
 }

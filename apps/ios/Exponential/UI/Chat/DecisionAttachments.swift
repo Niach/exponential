@@ -7,10 +7,10 @@ import UIKit
 
 // #EXP-2324 (decision-card.json ATTACH, plan-card.json ANSWER ATTACHMENTS):
 // a waiting card's answer takes pictures and files exactly like THE
-// composer. #EXP-2382: every answer TEXT field (a question's or a plan
-// question's free text, Review's notes) is typed in THE session composer in
-// answer mode (`DecisionAnswerComposer`), whose "+" and paste stage here;
-// files dropped on the card stage too. ONE strip per card (part of its draft,
+// composer. #EXP-2550: every answer TEXT field (a question's or a plan
+// question's free text, Review's notes) is typed IN the card
+// (`DecisionAnswerField`: a row that expands in place), whose paperclip and
+// paste stage here; files dropped on the card stage too. ONE strip per card (part of its draft,
 // shared by the band's card and the plan page, never synced): THE composer's
 // strip, its X dropping the image's marker from EVERY field. The decision
 // uploads the strip (the composer's session upload) and sends the ids as the
@@ -160,8 +160,164 @@ extension ChatCardAnswer {
             attachmentIds: attachmentIds
         )
         staged?.clear()
-        // #EXP-2382: the answered card leaves answer mode.
-        DecisionDrafts.shared.leaveAnswer(messageId)
+    }
+}
+
+/// #EXP-2550 INLINE ANSWER FIELD (decision-card.json): an answer text field
+/// IN the card. At rest the one-line row (`DecisionAnswerFieldBox`); a tap
+/// expands it in place (`layout.fieldExpandMs`, reduce motion: none) into
+/// THE composer's caret-bearing field (`fieldMinLines`...`fieldMaxLines`,
+/// then it scrolls) with the ghost paperclip bottom-right (Camera | Photos |
+/// File), a pasted image staging at the caret. Return = a newline. On blur
+/// an EMPTY field collapses; one holding text stays open while its step is
+/// shown. Focus scrolls it into view (`decisionRevealField`).
+struct DecisionAnswerField: View {
+    let attachments: DecisionAttachments
+    let key: String
+    let text: String
+    let placeholder: String
+    let write: (String) -> Void
+
+    @State private var expanded = false
+    @State private var menu = false
+    @State private var photoPicker = false
+    @State private var fileImporter = false
+    @State private var camera = false
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var anchor: CGRect = .zero
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.decisionRevealField) private var reveal
+
+    /// One line of THE composer field's text (its font + leading).
+    private static var line: CGFloat { MarkdownStyle.bodyFont.lineHeight + MarkdownStyle.editorLeading }
+    private static var insets: CGFloat { 2 * MarkdownStyle.tableCellPadY }
+
+    var body: some View {
+        let editor = attachments.editor(key, text: text, write: write)
+        DecisionAnswerFieldBox(
+            text: text,
+            placeholder: placeholder,
+            expanded: expanded,
+            focused: editor.isEditing,
+            onExpand: { expand(editor) }
+        ) {
+            MarkdownComposerField(
+                model: editor,
+                placeholder: placeholder,
+                // Return = a newline (the field stays ONE block).
+                onReturn: { newline(editor) },
+                onPasteImage: { image in
+                    attachments.target = key
+                    attachments.ingestPastedImage(image)
+                },
+                minHeight: Self.line * CGFloat(DecisionCard.Layout.fieldMinLines) + Self.insets,
+                maxHeight: Self.line * CGFloat(DecisionCard.Layout.fieldMaxLines) + Self.insets,
+                returnKeyType: .default
+            )
+        } trailing: {
+            GhostIconButton(
+                AppIcons.uiAttach, accessibilityLabel: DecisionCard.Copy.attach,
+                size: 24, glyphSize: 14, tint: DesignTokens.Palette.mutedForeground,
+                enabled: !attachments.attachFull
+            ) {
+                attachments.target = key
+                UIApplication.endEditing()
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { menu = true }
+            }
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { anchor = $0 }
+            .accessibilityIdentifier(DecisionCard.TestIds.attach)
+        }
+        .id(key)
+        // Typing (and a marker landing) writes the field into the draft;
+        // a pick that clears the typed text (a single choice) clears it here.
+        .onChange(of: editor.plainText) { _, _ in attachments.write(key) }
+        .onChange(of: text) { _, next in
+            if editor.plainText != next, !editor.isEditing { editor.setPlainText(next) }
+        }
+        .onChange(of: editor.isEditing) { _, editing in
+            if editing {
+                if !expanded { setExpanded(true) }
+                revealSoon()
+            } else if !menu, !photoPicker, !fileImporter, !camera,
+                      editor.plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // An EMPTY field collapses on blur (the picker's own blur keeps it).
+                setExpanded(false)
+            }
+        }
+        .steerAttachChoiceMenu(
+            isPresented: $menu,
+            anchor: anchor,
+            onCamera: { camera = true },
+            onPhoto: { photoPicker = true },
+            onFile: { fileImporter = true }
+        )
+        .photosPicker(
+            isPresented: $photoPicker,
+            selection: $photoItems,
+            maxSelectionCount: SteerImageMessage.maxImages,
+            matching: .images
+        )
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
+            Task {
+                attachments.target = key
+                await attachments.ingestPhotos(items)
+                photoItems = []
+            }
+        }
+        .background {
+            Color.clear.systemCamera(isPresented: $camera) { image in
+                attachments.target = key
+                attachments.ingestPastedImage(image)
+            }
+        }
+        .background {
+            Color.clear.fileImporter(
+                isPresented: $fileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true
+            ) { result in
+                guard case let .success(urls) = result else { return }
+                Task {
+                    attachments.target = key
+                    await attachments.ingestFiles(urls)
+                }
+            }
+        }
+    }
+
+    private func setExpanded(_ next: Bool) {
+        withAnimation(DecisionAnswerFieldBox<EmptyView, EmptyView>.animation(reduceMotion: reduceMotion)) {
+            expanded = next
+        }
+    }
+
+    /// A tap on the row: expand in place, the caret at the end, keyboard up.
+    private func expand(_ editor: IssueEditorModel) {
+        setExpanded(true)
+        Task { @MainActor in
+            await Task.yield()
+            editor.setFocused(editor.blocks.first?.id)
+        }
+    }
+
+    private func newline(_ editor: IssueEditorModel) {
+        let text = editor.plainText
+        let caret = min(editor.plainTextCaret ?? (text as NSString).length, (text as NSString).length)
+        editor.setPlainText((text as NSString).replacingCharacters(in: NSRange(location: caret, length: 0), with: "\n"), caret: caret + 1)
+        revealSoon()
+    }
+
+    /// Scroll the field into view now and once the keyboard (and the
+    /// expand) has settled.
+    private func revealSoon() {
+        guard let reveal else { return }
+        let id = key
+        reveal(id)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(Int(DecisionCard.Layout.fieldExpandMs) + 250))
+            reveal(id)
+        }
     }
 }
 

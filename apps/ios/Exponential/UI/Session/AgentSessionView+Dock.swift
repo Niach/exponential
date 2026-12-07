@@ -57,11 +57,7 @@ extension AgentSessionView {
             busy: toolAnsweringId == row.id,
             markdownContext: markdownContext,
             maxBodyHeight: max(160, faceHeight * CGFloat(DecisionCard.Layout.maxBodyFraction)),
-            // #EXP-2382: a folded card leaves answer mode.
-            onFold: {
-                DecisionDrafts.shared.leaveAnswer(row.id)
-                fold()
-            },
+            onFold: fold,
             onOpenFull: { openPlanPage(row.id, sessionId: sessionId ?? session.id) },
             onSubmit: submitToolAnswer
         ))
