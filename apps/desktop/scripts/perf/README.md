@@ -57,21 +57,23 @@ You can also run the headless bench alone: `EXP_LAG_STRESS=<threads|all> cargo t
 
 ### Real window, the IDE vs Chromium (ms, p50 / p95 / max)
 
-Round 1 has both modes. A Steam game started during round 2, and the run stopped there by design.
+Medians of 2 interleaved rounds (2026-12-08, host load ~35 from other sessions):
 
 | scenario | IDE idle | IDE stressed | Chrome idle | Chrome stressed |
 |---|---|---|---|---|
-| hover (sidebar row ↔ row) | 16.1 / 22.6 / 43.8 | 98.5 / 382.9 / 453.7 (3/60 no paint) | 3.3 / 3.9 / 8.2 | 10.4 / 125.5 / 225.4 |
-| wheel tick (sidebar) | 17.1 / 56.2 / 64.0 | 97.3 / 327.9 / 444.3 (5/60) | 13.8 / 15.7 / 23.0 | 42.6 / 197.5 / 329.7 |
-| click (row → board / select) | 60.1 / 83.3 / 87.2 | 150.2 / 413.7 / 452.7 (2/30) | 3.3 / 17.9 / 33.0 | 29.4 / 158.1 / 301.5 |
-| type (Assistant composer / textarea) | – (rig bug, fixed after the run: typing ran after the click's navigation) | – | 2.4 / 3.5 / 6.0 | 47.8 / 150.4 / 370.9 |
+| hover (sidebar row ↔ row) | 17.4 / 48.2 / 73.0 | 101.2 / 321.3 / 427.3 (2/60 no paint) | 4.3 / 6.0 / 7.9 | 10.5 / 34.7 / 113.0 |
+| wheel tick (sidebar) | 19.6 / 56.0 / 66.1 | 85.4 / 280.3 / 338.8 | 14.0 / 15.7 / 21.2 | 16.8 / 33.3 / 198.2 |
+| type (Assistant composer / textarea) | 33.3 / 75.2 / 94.8 | 202.2 / 362.7 / 452.4 | 2.1 / 3.4 / 16.0 | 7.6 / 18.0 / 25.4 |
+| click (row → board / select) | 35.9 / 78.7 / 85.2 | 49.8 / 204.7 / 266.7 | 3.8 / 11.3 / 15.5 | 18.1 / 92.1 / 110.2 |
 | noise (no input) | 30/30 no paint | 30/30 | 30/30 | 30/30 |
+
+An earlier run (2026-12-07, one round with both modes) agrees: IDE idle hover 16.1, wheel 17.1 and click 60.1 ms p50; stressed 98.5, 97.3 and 150 ms p50. That run stopped in round 2 when a Steam game started, by design.
 
 Without a region, the idle IDE damages the whole window about every 130–150 ms with no input: the offline "Syncing…" / "Retrying…" spinners repaint everything.
 
-Chrome's own Event Timing (`chrome-*.event-timing.txt`) gives these p50/p95 values: idle keydown 16/16 and pointerover 16/32; stressed keydown 56/120, pointerover 32/136 and click 32/144. Entries start at 16 ms and have 8 ms granularity.
+Chrome's own Event Timing (`chrome-*.event-timing.txt`, the 2026-12-07 run) gives these p50/p95 values: idle keydown 16/16 and pointerover 16/32; stressed keydown 56/120, pointerover 32/136 and click 32/144. Entries start at 16 ms and have 8 ms granularity.
 
-On this rig, both apps rasterise on the CPU, so under stress the IDE's llvmpipe threads compete with the hogs as well. That penalty is real on a GPU-less machine but larger than on a machine with a real GPU. Still, the ordering holds: Chrome stays at 3–14 ms idle where the IDE needs 16–60 ms, and under stress Chrome's p50 is 2–9× lower.
+On this rig, both apps rasterise on the CPU, so under stress the IDE's llvmpipe threads compete with the hogs as well. That penalty is real on a GPU-less machine but larger than on a machine with a real GPU. Still, the ordering holds: Chrome stays at 2–14 ms idle where the IDE needs 17–36 ms, and under stress the IDE's p50 is 3–27× Chrome's. Typing is the worst case: 202 ms against 7.6 ms.
 
 ## Where the frame goes (headless spans, idle round)
 
