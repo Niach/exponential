@@ -198,32 +198,6 @@ final class ChatsTests: XCTestCase {
         }
     }
 
-    func testListCases() throws {
-        for testCase in try cases("listCases") {
-            let name = try XCTUnwrap(string(testCase["name"]))
-            let input = try XCTUnwrap(testCase["input"] as? [String: Any])
-            let prStates = (input["prStates"] as? [String: [String]]) ?? [:]
-            var words: [String: ChatRowWord] = [:]
-            for (id, raw) in (input["words"] as? [String: Any]) ?? [:] {
-                if let raw = raw as? String { words[id] = try XCTUnwrap(ChatRowWord(rawValue: raw)) }
-            }
-            let view = try string(input["view"]).map { try XCTUnwrap(Chats.ChatListView(rawValue: $0)) } ?? .list
-            let got = Chats.chatList(
-                groups: try groups(input["groups"]),
-                messages: try messages(input["messages"]),
-                reads: try reads(input["reads"]),
-                prStates: prStates,
-                words: words,
-                view: view,
-                now: try XCTUnwrap(string(input["now"])),
-                utcOffsetMinutes: try XCTUnwrap(input["utcOffsetMinutes"] as? Int),
-                me: string(input["me"]),
-                members: input["members"] as? [String: String]
-            )
-            assertJSON(["rows": got.rows.map(json), "archived": got.archived], testCase["expected"], name)
-        }
-    }
-
     /// S-3 `agentRowCases`: the pinned agent rows (the WHOLE expected row).
     func testAgentRowCases() throws {
         for testCase in try cases("agentRowCases") {

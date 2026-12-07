@@ -452,14 +452,14 @@
     "kitchen-sink/exponential/dark/1280/ltr" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
     "kitchen-sink/exponential/dark/1280/rtl" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
@@ -494,28 +494,28 @@
     "kitchen-sink/exponential/dark/900/ltr" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
     "kitchen-sink/exponential/dark/900/rtl" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
     "kitchen-sink/exponential/light/1280/ltr" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
     "kitchen-sink/exponential/light/1280/rtl" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
@@ -550,14 +550,14 @@
     "kitchen-sink/exponential/light/900/ltr" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
     "kitchen-sink/exponential/light/900/rtl" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
@@ -676,14 +676,14 @@
     "kitchen-sink/orange/dark/1280/ltr" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
     "kitchen-sink/orange/dark/1280/rtl" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
@@ -718,28 +718,28 @@
     "kitchen-sink/orange/dark/900/ltr" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
     "kitchen-sink/orange/dark/900/rtl" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
     "kitchen-sink/orange/light/1280/ltr" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
     "kitchen-sink/orange/light/1280/rtl" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
@@ -774,14 +774,14 @@
     "kitchen-sink/orange/light/900/ltr" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
     "kitchen-sink/orange/light/900/rtl" : {
       "onlyCand" : 2,
       "onlyRef" : 5,
-      "position" : 219,
+      "position" : 218,
       "size" : 3,
       "wrap" : 0
     },
