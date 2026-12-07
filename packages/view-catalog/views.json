@@ -2325,7 +2325,7 @@
       "id": "settings-team",
       "group": "settings",
       "title": "Settings · Team (mobile)",
-      "blurb": "The condensed native team settings screen: one list covering general, members, labels, statuses, boards and repositories.",
+      "blurb": "#EXP-2549: a team's … › Settings = the phones' settings list with that team in the Team band's switcher, scrolled to the team rows (General, Members, Labels, Repositories, Prompts, Design systems, Boards, Agents, MCP, Skills).",
       "order": 13,
       "ios": {
         "shot": "sg_settings-team",
@@ -2345,7 +2345,7 @@
       "id": "settings-root",
       "group": "settings",
       "title": "Settings root (phone)",
-      "blurb": "The phones' Settings tab (settings-nav.json nav.phone): the viewer's card, the personal pages, Devices, then the rest.",
+      "blurb": "#EXP-2549: the phones' settings LIST (settings-nav.json dialog.phone): the search field, Personal, Devices (one row per own device), Team with its switcher, About, then the servers and the app's own rows.",
       "order": 14,
       "ios": {
         "shot": "sg_settings-root",

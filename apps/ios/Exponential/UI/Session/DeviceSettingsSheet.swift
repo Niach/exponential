@@ -77,6 +77,10 @@ struct DeviceSettingsSheet: View {
     let viewModel: AgentsViewModel
     let deviceId: String
     let teams: [TeamEntity]
+    /// #EXP-2549 (settings-nav.json `dialog`): the device's PAGE of the
+    /// settings layer (Settings › Devices › it): the device's name as the
+    /// title, `devices.description` as the head line; else the sheet.
+    var asPage = false
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
@@ -173,13 +177,27 @@ struct DeviceSettingsSheet: View {
         }
     }
 
-    private func content(_ device: SteerDevice) -> some View {
-        // EXP-686: the static sheet title — the machine's name is already the
-        // first field below it.
-        GlassSheetChrome(
-            title: "Device settings",
-            height: .full,
-            content: {
+    @ViewBuilder
+    private func chrome(_ device: SteerDevice) -> some View {
+        if asPage {
+            ZStack {
+                AppBackground()
+                form(device)
+            }
+            .settingsPageHead(SettingsDialog.pageHead(SettingsDialog.devicePageId(deviceId), deviceName: deviceName(device)).description)
+            .pageHeader(deviceName(device), pushed: true)
+        } else {
+            // EXP-686: the static sheet title — the machine's name is already
+            // the first field below it.
+            GlassSheetChrome(
+                title: "Device settings",
+                height: .full,
+                content: { form(device) }
+            )
+        }
+    }
+
+    private func form(_ device: SteerDevice) -> some View {
                 Form {
                     nameSection(device)
                     defaultDeviceSection(device)
@@ -227,8 +245,10 @@ struct DeviceSettingsSheet: View {
                 // grouped list; rows carry the glass fill.
                 .scrollContentBackground(.hidden)
                 .listSectionSpacing(8)
-            }
-        )
+    }
+
+    private func content(_ device: SteerDevice) -> some View {
+        chrome(device)
         // EXP-694: no Done button — every field autosaves, so the only exits
         // are a swipe down and the scrim, and both have to flush what the
         // debounce still owes.

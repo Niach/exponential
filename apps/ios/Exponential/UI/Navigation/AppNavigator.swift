@@ -14,6 +14,9 @@ enum AppRoute: Hashable {
     case teamSettings(accountId: String, teamId: String)
     /// The Devices page (Settings › Devices).
     case devices(accountId: String)
+    /// #EXP-2549 (settings-nav.json `dialog`): one of the viewer's own
+    /// devices as a page of the settings layer (Settings › Devices › it).
+    case deviceSettings(accountId: String, deviceId: String)
     /// NEW-2: one prompt's page in Settings → Prompts (`id` nil = New
     /// prompt) — pushed from a Prompts row or a `prompt` entity ref.
     case prompt(accountId: String, teamId: String, id: String?)
@@ -138,7 +141,7 @@ enum AppRoute: Hashable {
         case .teamSettings, .teamSettingsSection, .prompt, .skill, .designSystem, .designSystemEditor, .mcpActivity, .repo, .repoCode, .repoCommits: .teamSettings
         case .devices: .devices
         case .serverDetail, .voiceSettings, .notificationSettings, .securitySettings, .assistantSettings,
-             .syncDebug, .about, .thirdPartyLicenses: .settingsPage
+             .deviceSettings, .syncDebug, .about, .thirdPartyLicenses: .settingsPage
         case .chats: .chats
         case .settings: .settings
         default: nil
@@ -1495,6 +1498,10 @@ extension MainNavigator {
                 .environment(\.accountId, accountId)
         case let .devices(accountId):
             AgentsView()
+                .environment(\.accountId, accountId)
+        case let .deviceSettings(accountId, deviceId):
+            DeviceSettingsPage(deviceId: deviceId)
+                .id(deviceId)
                 .environment(\.accountId, accountId)
         case let .prompt(accountId, teamId, id):
             PromptSettingsPage(teamId: teamId, promptId: id)

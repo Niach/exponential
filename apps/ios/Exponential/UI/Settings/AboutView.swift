@@ -25,6 +25,7 @@ struct AboutView: View {
                 .padding(.bottom, 24)
             }
         }
+        .settingsPageHead(page: "about")
         .pageHeader("About", pushed: true)
     }
 

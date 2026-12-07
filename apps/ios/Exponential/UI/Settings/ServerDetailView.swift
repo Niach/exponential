@@ -88,6 +88,7 @@ struct ServerDetailView: View {
                 .padding(.bottom, 96)
             }
         }
+        .settingsPageHead(page: "account")
         .pageHeader("Account", pushed: true)
         .onAppear { startObservingUser() }
         .task(id: accountId) { await loadTimezone() }
