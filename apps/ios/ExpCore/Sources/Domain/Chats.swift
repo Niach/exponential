@@ -579,6 +579,11 @@ public enum Chats {
         /// S-3: the chat is DONE (every PR of the root merged, nothing works
         /// or needs you): it stays in the list at `Shell.dimOpacity`.
         public let dim: Bool
+        /// #NEW-49: what the idle row waits on (the `waiting` word's labels).
+        public var waiting: String? = nil
+        /// #FEED-263: the row's wall and its device's name (the `wall` word).
+        public var wallKind: String? = nil
+        public var wallDevice: String? = nil
 
         public var id: String { sessionId }
     }

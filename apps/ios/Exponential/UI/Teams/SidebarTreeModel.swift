@@ -124,10 +124,7 @@ final class SidebarTreeModel {
         case .agent:
             lists.agents.first { $0.agentId == id }.map(lists.agentBadge) ?? .none
         case .session:
-            NavBadges.rowBadge(
-                unreadCount: Chats.unreadCount(rootId: id, messages: lists.chatMessages, reads: lists.reads),
-                needsYou: lists.chatRow(id)?.needsYou ?? false
-            )
+            lists.rowBadge(id)
         case .board, .repository, .app: .none
         }
     }
