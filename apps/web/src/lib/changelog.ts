@@ -37,6 +37,18 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Links keep working**: every old settings link opens the dialog on its page.`,
   },
   {
+    id: `2026-12-07-answer-in-the-card`,
+    date: `2026-12-07`,
+    title: `Answer in the card, chats that keep your place, and generated UI on your device`,
+    summary: `Desktop and CLI 0.14.198, Android 0.14.170 and iOS 0.14.154 (after App Store review): you type a card's answer right in the card, chats keep your place when new messages arrive, and each device can pick the model that generates its UI.`,
+    body: `- **Answer in the card**: a question or plan card has its own answer field; the composer no longer switches into an answer mode.
+- **Chats keep your place**: reading older messages, a new one shows a hint instead of jumping; your own send scrolls to the bottom.
+- **Generated UI**: pick a device's genUI model (Off, Claude Haiku or Sonnet, with a fallback).
+- **Calls**: a voice call opens in your voice language.
+- **CI**: the desktop runner pauses only for games, and a waiting update no longer stops CI before the restart is due.
+- **Fixes**: Android approves plans again, iOS keeps the last line of wrapped list items, and the desktop no longer stalls while trimming memory.`,
+  },
+  {
     id: `2026-12-06-one-look`,
     date: `2026-12-06`,
     title: `One look on every device, action sheets on phones, and clearer CI waits`,
