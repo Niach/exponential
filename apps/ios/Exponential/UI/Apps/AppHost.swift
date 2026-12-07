@@ -246,7 +246,19 @@ final class ExpAppHost {
                     }
                     guard case let .object(given)? = CardJSON(any: JSONValue.object(args).any),
                           AppActions.callSeals(name, args: given) else { return try await run(args) }
-                    let result = try await AppSealedAction.run(name: name, args: given, accountId: accountId, sealer: sealing.sealer) { sealed in
+                    let result = try await AppSealedAction.run(
+                        name: name, args: given, accountId: accountId, sealer: sealing.sealer,
+                        findCard: { sessionId, messageId in
+                            // The card an answer answers, read like the gateway reads it.
+                            let tree = try await AppHostMcp.call(
+                                tool: "exponential_sessions",
+                                arguments: ["op": .string("get"), "id": .string(sessionId), "messages": .number(100)],
+                                accountId: accountId, base: base, httpClient: httpClient,
+                                viaApp: await AppHostMcp.hostClaim(appId: appId, pool: pool)
+                            )
+                            return AppSealedAction.cardInTree(CardJSON(any: tree) ?? .null, sessionId: sessionId, messageId: messageId)
+                        }
+                    ) { sealed in
                         CardJSON(any: try await run(sealed.mapValues { JSONValue(any: $0.any) })) ?? .null
                     }
                     return result.any

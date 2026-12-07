@@ -212,7 +212,7 @@ final class AppActionsTests: XCTestCase {
         return object
     }
 
-    /// #VAPP-342 `sealedWrites`: the lists, `sealsCases`, `mergeCases`, `sealedWriteCases`.
+    /// #VAPP-342 `sealedWrites`: the lists, `sealsCases`, `mergeCases`, `answerCases`, `sealedWriteCases`.
     func testSealedWrites() throws {
         let fixture = try XCTUnwrap(try fixture()["sealedWrites"] as? [String: Any])
         XCTAssertEqual(fixture["functions"] as? [String], AppActions.SealedWrites.functions)
@@ -229,6 +229,18 @@ final class AppActionsTests: XCTestCase {
         for c in merges {
             XCTAssertEqual(
                 AppActions.sealedCallArgs(json(c["args"]), sealed: json(c["sealed"])),
+                json(c["expected"]),
+                c["id"] as? String ?? ""
+            )
+        }
+        let answers = try XCTUnwrap(fixture["answerCases"] as? [[String: Any]])
+        XCTAssertFalse(answers.isEmpty)
+        for c in answers {
+            XCTAssertEqual(
+                AppActions.sealedAnswerArg(
+                    json(c["answer"]), messageId: try XCTUnwrap(c["messageId"] as? String),
+                    sealedCard: try XCTUnwrap(CardJSON(any: c["sealedCard"]))
+                ),
                 json(c["expected"]),
                 c["id"] as? String ?? ""
             )

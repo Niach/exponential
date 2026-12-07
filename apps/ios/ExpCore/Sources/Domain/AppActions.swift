@@ -408,23 +408,44 @@ extension AppActions {
         public static let keys = ["text", "name", "sealedName", "seal", "mentionUserIds", "refIssueIds"]
     }
 
-    /// #VAPP-342: a call the host seals before its tools/call:
-    /// `exponential_sessions_send` with a non-empty `text` or `name`, no
-    /// `stop` or `answer` (the card's own rule).
+    /// #VAPP-342: a call the host seals like the composer's send and card
+    /// answer before its tools/call: `exponential_sessions_send` with a
+    /// non-empty `text` or `name`, or an `answer` that is no dismiss; never
+    /// a `stop`.
     public static func callSeals(_ name: String, args: [String: CardJSON]) -> Bool {
         guard SealedWrites.functions.contains(canonicalAction(name)) else { return false }
-        func set(_ key: String) -> Bool {
-            switch args[key] {
-            case nil, .null?, .bool(false)?: false
-            default: true
-            }
+        switch args["stop"] {
+        case nil, .null?, .bool(false)?: break
+        default: return false
         }
-        if set("stop") || set("answer") { return false }
+        return textSeals(args) || answerSeals(args)
+    }
+
+    /// #VAPP-342: the call's `text` or `name` is sealed (the composer's sealer).
+    public static func textSeals(_ args: [String: CardJSON]) -> Bool {
         func filled(_ key: String) -> Bool {
             if case let .string(value)? = args[key] { return !value.isEmpty }
             return false
         }
         return filled("text") || filled("name")
+    }
+
+    /// #VAPP-342: the call's `answer` is sealed (a card answer, not a dismiss).
+    public static func answerSeals(_ args: [String: CardJSON]) -> Bool {
+        guard case let .object(answer)? = args["answer"] else { return false }
+        return answer["dismissed"] != .bool(true)
+    }
+
+    /// #VAPP-342 (`answerCases`): a sealed card's answer as the call's
+    /// `answer`: the card's id, the clear `decision`/`fresh`/`attachmentIds`,
+    /// `sealedCard`.
+    public static func sealedAnswerArg(_ answer: [String: CardJSON], messageId: String, sealedCard: CardJSON) -> [String: CardJSON] {
+        var out: [String: CardJSON] = ["messageId": .string(messageId)]
+        for key in ["decision", "fresh", "attachmentIds"] {
+            if let value = answer[key], value != .null { out[key] = value }
+        }
+        out["sealedCard"] = sealedCard
+        return out
     }
 
     /// #VAPP-342: the tools/call's args of a sealed call: the call's own,

@@ -266,8 +266,15 @@ public final class SessionSealer: @unchecked Sendable {
             guard let message = try MessageEntity.fetchOne(db, key: input.messageId), let card = message.card else { return nil }
             return (card, message.rootId)
         }
-        guard let row, SealedEnvelope.mayBeSealedCard(row.card) else { return nil }
-        let opened = opener.card(row.card, rootId: row.rootId)
+        guard let row else { return nil }
+        return try await sealAnswer(accountId: accountId, input, card: row.card, rootId: row.rootId)
+    }
+
+    /// #VAPP-342: `sealAnswer` for a card read elsewhere (an app's answer:
+    /// the card the server's tree holds, `card` its JSON, `rootId` its tree).
+    func sealAnswer(accountId: String, _ input: AnswerMessageInput, card cardJson: String, rootId: String) async throws -> SealedAnswerInput? {
+        guard SealedEnvelope.mayBeSealedCard(cardJson) else { return nil }
+        let opened = opener.card(cardJson, rootId: rootId)
         if opened.status == .plain { return nil }
         guard crypto.isAvailable else { throw SealedOnlyError() }
         // An escalated card this install can't open in its own tree: the
@@ -275,15 +282,15 @@ public final class SessionSealer: @unchecked Sendable {
         let json = opened.status == .opened ? opened.json : escalatedCard(accountId: accountId, messageId: input.messageId)
         guard let json,
               let card = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { throw SealedOnlyError() }
-        let root = read(accountId) { db in try SessionEntity.fetchOne(db, key: row.rootId) }
+        let root = read(accountId) { db in try SessionEntity.fetchOne(db, key: rootId) }
         guard let key = await holder.sealKey(
             accountId: accountId,
-            rootId: row.rootId,
+            rootId: rootId,
             known: root?.sealKey,
             teamId: root?.teamId,
             deviceIds: [],
             shared: root?.shared ?? false
-        ), await holder.sealAllowed(accountId: accountId, rootId: row.rootId, key: key) else { throw SealedOnlyError() }
+        ), await holder.sealAllowed(accountId: accountId, rootId: rootId, key: key) else { throw SealedOnlyError() }
         let answered = SealedAnswer.answeredCard(card, input)
         guard let data = try? JSONSerialization.data(withJSONObject: answered, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8),
@@ -294,6 +301,14 @@ public final class SessionSealer: @unchecked Sendable {
             messageId: input.messageId, decision: input.decision, fresh: input.fresh, sealedCard: sealedCard,
             attachmentIds: input.attachmentIds
         )
+    }
+
+    /// #VAPP-342: the tree `sessionId` lands in holds a key (this store's row).
+    func treeKeyed(accountId: String, sessionId: String) -> Bool {
+        read(accountId) { db -> Bool? in
+            guard let session = try SessionEntity.fetchOne(db, key: sessionId) else { return nil }
+            return try SessionEntity.fetchOne(db, key: session.rootId)?.sealKey != nil
+        } ?? false
     }
 
     /// The opened `sealedCard` of an `ask` mirror escalating `messageId`.
