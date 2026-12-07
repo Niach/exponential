@@ -2,7 +2,7 @@
 //! `packages/domain-contract/src/app-actions.ts` (iOS `AppActions.swift`,
 //! Android `AppActions.kt`), byte-locked by `fixtures/app-actions.json`
 //! (`parseCases`, `grantCases`, `declaredCases`, `consentCases`,
-//! `ownerOnlyCases`, `failureCases`): which
+//! `ownerOnlyCases`, `failureCases`, `sealedWrites`): which
 //! `exponential_<noun>_<op>` functions exist, what a name resolves to, what a
 //! package declares, what an app's grants allow, and the consent card's
 //! words. Pure: the app host feeds it names, grants and args.
@@ -51,6 +51,15 @@ struct ActionsSpec {
     aliases: BTreeMap<String, String>,
     copy: ActionsCopy,
     failure: FailureCopy,
+    #[serde(rename = "sealedWrites")]
+    sealed_writes: SealedWrites,
+}
+
+/// #VAPP-342: the fixture's `sealedWrites`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct SealedWrites {
+    functions: Vec<String>,
+    keys: Vec<String>,
 }
 
 /// FEED-301: the fixture's `failure`: a failed call's toast words.
@@ -298,6 +307,38 @@ pub fn action_failure(name: &str, args: &Map<String, Value>, result: &Value) -> 
     Some(ActionFailure { verb, thing, description })
 }
 
+/// #VAPP-342 (`sealedWrites`): a call the host seals like the composer's
+/// send before its tools/call: `exponential_sessions_send` with a
+/// non-empty `text` or `name`, no `stop` or `answer`.
+pub fn call_seals(name: &str, args: &Map<String, Value>) -> bool {
+    if !SPEC.sealed_writes.functions.contains(&canonical_action(name)) {
+        return false;
+    }
+    let set = |key: &str| !matches!(args.get(key), None | Some(Value::Null) | Some(Value::Bool(false)));
+    if set("stop") || set("answer") {
+        return false;
+    }
+    let filled = |key: &str| args.get(key).and_then(Value::as_str).is_some_and(|s| !s.is_empty());
+    filled("text") || filled("name")
+}
+
+/// #VAPP-342: the tools/call's args of a sealed call: the call's own, with
+/// `sealedWrites.keys` taken from the sealer's output (a key it lacks dropped).
+pub fn sealed_call_args(args: &Map<String, Value>, sealed: &Map<String, Value>) -> Map<String, Value> {
+    let mut out = args.clone();
+    for key in &SPEC.sealed_writes.keys {
+        match sealed.get(key) {
+            None | Some(Value::Null) => {
+                out.remove(key);
+            }
+            Some(value) => {
+                out.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,6 +469,24 @@ mod tests {
             });
             let expected = (!case["expected"].is_null()).then(|| case["expected"].clone());
             assert_eq!(got, expected, "{name} {}", case["result"]);
+        }
+    }
+
+    #[test]
+    fn seals_cases() {
+        let fixture: Value = serde_json::from_str(ACTIONS_JSON).unwrap();
+        for case in fixture["sealedWrites"]["sealsCases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            assert_eq!(call_seals(name, case["args"].as_object().unwrap()), case["expected"].as_bool().unwrap(), "{name} {}", case["args"]);
+        }
+    }
+
+    #[test]
+    fn merge_cases() {
+        let fixture: Value = serde_json::from_str(ACTIONS_JSON).unwrap();
+        for case in fixture["sealedWrites"]["mergeCases"].as_array().unwrap() {
+            let got = sealed_call_args(case["args"].as_object().unwrap(), case["sealed"].as_object().unwrap());
+            assert_eq!(Value::Object(got), case["expected"], "{}", case["id"]);
         }
     }
 }

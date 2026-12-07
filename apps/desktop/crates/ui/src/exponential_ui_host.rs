@@ -1180,11 +1180,40 @@ pub(crate) fn action_arguments(op: Option<&str>, args: &Value) -> Value {
 }
 
 /// VAPP-120: `exponential.<noun>.<op>` → a `tools/call` of its tool.
+/// #VAPP-342: a write into a session leaves sealed, like the composer's.
 fn action_fn(name: String, target: domain::app_actions::ActionTarget, app_id: Option<String>) -> HostFunction {
     Rc::new(move |args: Value, _: &FunctionCallInfo, cx: &mut App| -> Task<Result<Value, String>> {
         let via_app = host_claim(app_id.as_deref(), cx);
-        let call = mcp_call(target.tool.clone(), action_arguments(target.op.as_deref(), &args), via_app, cx);
+        let given = args.as_object().cloned().unwrap_or_default();
+        let call = if domain::app_actions::call_seals(&name, &given) {
+            sealed_action_call(name.clone(), target.clone(), given, via_app, cx)
+        } else {
+            mcp_call(target.tool.clone(), action_arguments(target.op.as_deref(), &args), via_app, cx)
+        };
         mcp_outcome(name.clone(), args, call, cx)
+    })
+}
+
+/// #VAPP-342 (app-actions.json `sealedWrites`): [`action_fn`]'s tools/call
+/// with the args sealed by the composer's sealer
+/// (`sealing::sealed_action_blocking`); can't seal = the no-key refusal,
+/// nothing leaves in clear.
+fn sealed_action_call(
+    name: String,
+    target: domain::app_actions::ActionTarget,
+    args: serde_json::Map<String, Value>,
+    via_app: Option<ViaAppClaim>,
+    cx: &mut App,
+) -> Task<Result<Value, String>> {
+    let Some(trpc) = crate::queries::trpc_client(cx) else {
+        return Task::ready(Err("not signed in".to_string()));
+    };
+    let plan = crate::sealing::plan_send(&crate::sealing::action_input(&args), cx);
+    cx.background_spawn(async move {
+        crate::sealing::sealed_action_blocking(&trpc, &name, &args, &plan, &mut |wire| {
+            let arguments = action_arguments(target.op.as_deref(), &Value::Object(wire.clone()));
+            api::mcp_tools::call_tool_result_via(&trpc, &target.tool, &arguments, via_app.as_ref()).map_err(|e| format!("MCP {e}"))
+        })
     })
 }
 

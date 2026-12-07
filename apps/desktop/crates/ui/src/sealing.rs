@@ -12,6 +12,9 @@
 //!   desktop (#EDE-55: no server, no keys); without a service or a key the
 //!   send FAILS with `clearTree.noKeyRefusal` (the failed-action toast, the
 //!   draft stays).
+//! * #VAPP-342 (app-actions.json `sealedWrites`): an app's typed
+//!   `exponential_sessions_send` goes through the same sealer
+//!   ([`sealed_action_blocking`]) and leaves as its MCP tools/call.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,7 +25,7 @@ use domain::plan_card::{CardAnswerInput, CardAnswers};
 use domain::rows::{MessageRow, SessionRow};
 use domain::sealed::SealState;
 use gpui::App;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use steer::enet::InstallNode;
 use sync::sealed::{OpenedBody, OpenedCard, Opener, Opens};
 use sync::Store;
@@ -491,6 +494,17 @@ fn no_key(message: String) -> api::ApiError {
 
 /// THE sealed `sessions.send` (BLOCKING, off the UI thread).
 pub fn send_blocking(trpc: &api::TrpcClient, input: &SendInput, plan: &SendPlan) -> Result<SendOutput, api::ApiError> {
+    send_blocking_via(trpc, input, plan, &mut |input| api::sessions::send(trpc, input))
+}
+
+/// [`send_blocking`] with the sealed wire handed to `send` (the composer's
+/// `sessions.send`, an app's tools/call).
+fn send_blocking_via(
+    trpc: &api::TrpcClient,
+    input: &SendInput,
+    plan: &SendPlan,
+    send: &mut dyn FnMut(&SendInput) -> Result<SendOutput, api::ApiError>,
+) -> Result<SendOutput, api::ApiError> {
     let mut input = input.clone();
     if !plan.mention_user_ids.is_empty() {
         input.mention_user_ids = Some(plan.mention_user_ids.clone());
@@ -502,11 +516,94 @@ pub fn send_blocking(trpc: &api::TrpcClient, input: &SendInput, plan: &SendPlan)
     // Local desktop) or nothing is sealed (an attachment-only send).
     if plan.clear || plan.target == SealTarget::None {
         card_tap_leaves_sealed(&input)?;
-        return api::sessions::send(trpc, &input);
+        return send(&input);
     }
     let writer = Live { node: plan.node.clone(), trpc: Some(trpc) };
     // A key holder still coming up is waited for (`clearTree.holderWaitMs`).
-    deliver(&writer, &input, &plan.target, sealing::sealer().is_ok(), &mut |input| api::sessions::send(trpc, input))
+    deliver(&writer, &input, &plan.target, sealing::sealer().is_ok(), send)
+}
+
+/// #VAPP-342 (app-actions.json `sealedWrites`): an app's typed
+/// `exponential_sessions_send` args as the sealer's input: what picks the
+/// tree and the content it seals (every other arg rides as given,
+/// `sealed_call_args`).
+pub fn action_input(args: &Map<String, Value>) -> SendInput {
+    let string = |key: &str| args.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let attachment_ids = args
+        .get("attachmentIds")
+        .and_then(Value::as_array)
+        .map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_string).collect());
+    SendInput {
+        team_id: string("teamId"),
+        session_id: string("sessionId"),
+        parent_id: string("parentId"),
+        device_id: string("deviceId"),
+        agent_id: string("agentId"),
+        app_id: string("appId"),
+        text: string("text"),
+        name: string("name"),
+        attachment_ids,
+        ..SendInput::default()
+    }
+}
+
+/// #VAPP-342: an app's session write sealed like the composer's send, then
+/// run as its tools/call (`call`: the via-app claim and all) with the call's
+/// args and the sealer's keys (`sealed_call_args`). A refused result
+/// (`isError`) fails like a refused send, so a tree that moved on is
+/// re-sealed once; the result's `sessionId` keeps a key the send created.
+/// Can't seal = the no-key refusal, `call` never runs. BLOCKING.
+pub fn sealed_action_blocking(
+    trpc: &api::TrpcClient,
+    name: &str,
+    args: &Map<String, Value>,
+    plan: &SendPlan,
+    call: &mut dyn FnMut(&Map<String, Value>) -> Result<Value, String>,
+) -> Result<Value, String> {
+    let mut result = None;
+    send_blocking_via(trpc, &action_input(args), plan, &mut action_send(name, args, call, &mut result)).map_err(|err| match err {
+        api::ApiError::Http { message, .. } => message,
+        other => other.to_string(),
+    })?;
+    Ok(result.unwrap_or(Value::Null))
+}
+
+/// [`sealed_action_blocking`]'s `send`: the sealed wire merged into the
+/// call's args, the tools/call's result kept in `kept`.
+fn action_send<'a>(
+    name: &'a str,
+    args: &'a Map<String, Value>,
+    call: &'a mut dyn FnMut(&Map<String, Value>) -> Result<Value, String>,
+    kept: &'a mut Option<Value>,
+) -> impl FnMut(&SendInput) -> Result<SendOutput, api::ApiError> + 'a {
+    move |wire| {
+        let sealed = match serde_json::to_value(wire) {
+            Ok(Value::Object(sealed)) => sealed,
+            _ => Map::new(),
+        };
+        let result = call(&domain::app_actions::sealed_call_args(args, &sealed))
+            .map_err(|message| api::ApiError::Http { status: 502, message })?;
+        if let Some(failure) = domain::app_actions::action_failure(name, args, &result) {
+            let status = if enet_core::install_trust::is_key_maker_refusal(&failure.description) { 403 } else { 400 };
+            return Err(api::ApiError::Http { status, message: failure.description });
+        }
+        let session_id = result_session_id(&result);
+        *kept = Some(result);
+        Ok(SendOutput { session_id, ..SendOutput::default() })
+    }
+}
+
+/// A tools/call result's `sessionId` (its JSON text), else empty.
+fn result_session_id(result: &Value) -> String {
+    result
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item.get("text").and_then(Value::as_str))
+        .filter_map(|text| serde_json::from_str::<Value>(text).ok())
+        .find_map(|json| json.get("sessionId").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default()
 }
 
 /// #EXP-1958 (`cardStamps` NEVER IN CLEAR): a sealed card's tap hands OPENED
@@ -606,7 +703,8 @@ fn send_sealed(
             };
             log::info!("[sealing] {}: sent under its message id, sealed to {kind}", out.session_id);
         }
-        if let Some(seal) = seal.filter(|seal| keyed_the_tree(writer, &wire, &out, seal)) {
+        // #VAPP-342: an app's call names its session in its result (none = none to key).
+        if let Some(seal) = seal.filter(|seal| !out.session_id.is_empty() && keyed_the_tree(writer, &wire, &out, seal)) {
             writer.adopt(&out.session_id, &seal);
         }
         Ok(out)
@@ -829,6 +927,65 @@ mod tests {
         assert_eq!(wire["kind"], "action");
         assert_eq!(writer.open_card(&wire).card, card);
         assert_eq!(input.text, None);
+    }
+
+    /// #VAPP-342: an app's `exponential_sessions_send` into a keyed tree
+    /// leaves as its tools/call with the text sealed (it opens) and every
+    /// other arg as given; no key holder = the no-key refusal, no call.
+    #[test]
+    fn an_apps_session_write_leaves_sealed_with_its_other_args() {
+        let writer = tree();
+        let name = "exponential_sessions_send";
+        let args = serde_json::json!({"sessionId": "s1", "text": "[Wohnung Watch] stop", "wakeOn": ["pr:1"]});
+        let args = args.as_object().unwrap();
+        assert!(domain::app_actions::call_seals(name, args));
+        let input = action_input(args);
+        let target = SealTarget::Root("r1".into());
+        let mut calls: Vec<Map<String, Value>> = Vec::new();
+        let mut kept = None;
+        let out = {
+            let mut call = |wire: &Map<String, Value>| {
+                calls.push(wire.clone());
+                Ok(serde_json::json!({"content": [{"type": "text", "text": "{\"sessionId\":\"s1\"}"}]}))
+            };
+            deliver(&writer, &input, &target, true, &mut action_send(name, args, &mut call, &mut kept)).unwrap()
+        };
+        assert_eq!(out.session_id, "s1");
+        assert!(kept.is_some());
+        assert_eq!(calls.len(), 1);
+        let wire = &calls[0];
+        let text = wire["text"].as_str().unwrap();
+        assert!(text.starts_with("exp-sealed:v1:1:"));
+        assert_eq!(writer.open_body(text).text.as_deref(), Some("[Wohnung Watch] stop"));
+        assert_eq!(wire["sessionId"], "s1");
+        assert_eq!(wire["wakeOn"], serde_json::json!(["pr:1"]));
+        assert_eq!(wire.keys().collect::<Vec<_>>(), vec!["sessionId", "text", "wakeOn"]);
+
+        // No key holder: refused, nothing leaves.
+        let mut called = false;
+        let refused = {
+            let mut call = |_: &Map<String, Value>| {
+                called = true;
+                Ok(Value::Null)
+            };
+            let mut kept = None;
+            deliver(&writer, &input, &target, false, &mut action_send(name, args, &mut call, &mut kept))
+        };
+        assert!(matches!(refused, Err(api::ApiError::Http { message, .. }) if message == sealing::NO_KEY_REFUSAL));
+        assert!(!called);
+    }
+
+    /// #VAPP-342: a refused tools/call fails the send with the server's sentence.
+    #[test]
+    fn an_apps_refused_session_write_fails() {
+        let writer = tree();
+        let args = serde_json::json!({"sessionId": "s1", "text": "hi"});
+        let args = args.as_object().unwrap();
+        let mut call = |_: &Map<String, Value>| Ok(serde_json::json!({"isError": true, "content": [{"type": "text", "text": "Nope"}]}));
+        let mut kept = None;
+        let out = deliver(&writer, &action_input(args), &SealTarget::Root("r1".into()), true, &mut action_send("exponential_sessions_send", args, &mut call, &mut kept));
+        assert!(matches!(out, Err(api::ApiError::Http { status: 400, message }) if message == "Nope"));
+        assert!(kept.is_none());
     }
 
     #[test]
