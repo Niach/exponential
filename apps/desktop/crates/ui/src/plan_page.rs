@@ -460,7 +460,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     match steps.get(step).map(|step| step.kind) {
         Some(DecisionStepKind::Review) => {
             let answers = crate::decision_card::plan_answers(row, &questions, cx);
-            content = content.child(crate::decision_card::review_block(message_id, &pages, &answers, interactive, plan_session(row), window, cx));
+            content = content.child(crate::decision_card::review_block(message_id, &pages, &answers, interactive, window, cx));
             if let Some(decision) = facts.decision {
                 content = content.child(crate::plan_card::closed_decision(&facts, decision, cx));
                 // #EXP-2324: the decision's pictures and files, read-only.
@@ -506,7 +506,6 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                     question.custom,
                     interactive,
                     closed.as_deref(),
-                    plan_session(row),
                     props.images,
                     window,
                     cx,
@@ -844,14 +843,5 @@ mod tests {
         let plan = heights(cx, false, 560.);
         assert!(reference[1][0] > reference[0][0], "the narrow column wraps more: {reference:?}");
         assert_eq!(plan, reference, "each block's box = its content's height");
-    }
-}
-
-/// #EXP-2382: the plan's session: an answer row pressed on THE plan page
-/// returns to its chat, the composer answering there.
-fn plan_session(row: &domain::session_tree::SessionChatRow) -> Option<&str> {
-    match row {
-        domain::session_tree::SessionChatRow::Plan { session_id, .. } => Some(session_id.as_str()),
-        _ => None,
     }
 }

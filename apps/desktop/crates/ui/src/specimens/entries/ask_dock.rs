@@ -125,6 +125,8 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
         (plan("specimen-plan-page"), plan("specimen-plan-review"), question(), plan("specimen-plan-folded"));
     crate::plan_card::seed_draft("specimen-plan-page", 1, &[("q-lazy", &["Yes, in this PR"])], cx);
     crate::plan_card::seed_draft("specimen-plan-review", 5, &[("q-lazy", &["Yes, in this PR"]), ("q-devices", &["Pixel 6a", "Galaxy A54"])], cx);
+    // #EXP-2550: Review's notes typed IN the card (the field expanded).
+    crate::plan_card::seed_field("specimen-plan-review", crate::answer_attachments::NOTES_KEY, "Keep the A54 numbers in the PR description.\nMeasure cold start twice.", cx);
     crate::plan_card::seed_draft("specimen-question", 0, &[(crate::plan_card::QUESTION_KEY, &["Open the PR with what we have"])], cx);
     let card = |row: &SessionChatRow, window: &mut Window, cx: &mut App| {
         crate::dock::sheet_host(|| crate::decision_card::decision_card(row, None, &text, true, &images, window, cx))

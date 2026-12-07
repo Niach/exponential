@@ -194,9 +194,6 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
     var onArrow: ((Int) -> Bool)?
     var onEscape: (() -> Bool)?
     var fieldIdentifier: String?
-    /// #EXP-2382 ANSWER MODE: the composer types a waiting card's answer:
-    /// THE answering chip above the field (its X leaves).
-    var answering: DecisionAnsweringChip?
 
     /// The "+" row the sheet closed on, run once it has dismissed (a sheet
     /// cannot present while its sibling is still animating away).
@@ -227,12 +224,6 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(fieldIdentifier ?? "session-composer-field")
         } strip: {
-            if let answering {
-                answering
-                    .padding(.leading, 12)
-                    .padding(.trailing, 6)
-                    .padding(.top, 6)
-            }
             // #EXP-2263: THE scope pill (the flat card's one row is the
             // field's, so the pill leads the strip); #EXP-2321 the one place
             // the pick shows (no chip row).

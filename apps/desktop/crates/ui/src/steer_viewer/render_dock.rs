@@ -846,9 +846,6 @@ impl SteerSessionView {
             .map(|row| row.id.as_str())
             .collect();
         let front = crate::decision_card::open_front(&ask_ids, cx);
-        // #EXP-2382: a tap row's request for one of these cards (answer
-        // mode in THE composer below), or the answered card gone.
-        self.answer_band(&ask_ids, front.as_deref(), window, cx);
         for row in rows.iter_mut() {
             if let Some((ask, name)) = asks.iter().find(|(ask, _)| ask.id() == row.id) {
                 crate::decision_card::fold_row(row, ask, name.as_deref(), cx);

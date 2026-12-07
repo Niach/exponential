@@ -25,8 +25,8 @@ export type ComposerMenuCondition = keyof typeof fixture.conditions
 
 export type ComposerMenuConditions = Record<ComposerMenuCondition, boolean>
 
-/** S-3: which composer the "+" sits on (a row's `surfaces`); #EXP-2382 `answer` = the session composer typing a card's answer. */
-export type ComposerMenuSurface = `launch` | `session` | `agent` | `answer`
+/** S-3: which composer the "+" sits on (a row's `surfaces`). */
+export type ComposerMenuSurface = `launch` | `session` | `agent`
 
 export interface ComposerMenuRow {
   id: ComposerMenuRowId

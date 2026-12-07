@@ -16,8 +16,7 @@
       "surfaces": [
         "launch",
         "session",
-        "agent",
-        "answer"
+        "agent"
       ]
     },
     {

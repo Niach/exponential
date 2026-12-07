@@ -40,7 +40,7 @@ use gpui::{
 };
 use gpui_component::{
     button::{Button, ButtonVariants as _},
-    input::{InputEvent, InputState, TextareaState},
+    input::{InputEvent, TextareaState},
     h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
 };
 use serde_json::{json, Value};
@@ -199,9 +199,10 @@ pub(crate) fn closed_picks(options: &[QuestionOption], answer: Option<&str>, ans
 pub(crate) struct CardDraft {
     /// Question id ([`QUESTION_KEY`] on a question card) → picked labels.
     picks: BTreeMap<String, Vec<String>>,
-    /// Question id → its free-text field.
-    custom: HashMap<String, Entity<InputState>>,
-    /// THE feedback field (multi-line, `card.fieldMinHeight`).
+    /// Question id → its free-text field (#EXP-2550: multi-line, typed IN
+    /// the card).
+    custom: HashMap<String, Entity<TextareaState>>,
+    /// THE notes field of Review (multi-line).
     pub(crate) feedback: Option<Entity<TextareaState>>,
     surface: Option<Entity<SurfaceView>>,
     /// #EXP-2374: each page's own view by page index (an entry = attempted;
@@ -220,26 +221,54 @@ pub(crate) struct CardDraft {
     /// #EXP-2324 (decision-card.json ATTACH): THE card's ONE strip, staged
     /// from any of its text fields ([`crate::answer_attachments`]).
     pub(crate) attachments: crate::composer_images::PendingImages,
-    /// #EXP-2382: the free-text fields of a SINGLE choice (their text takes
-    /// the answer INSTEAD of a pick).
-    singles: std::collections::HashSet<String>,
+    /// #EXP-2550 INLINE ANSWER FIELD: each answer field's state (key →
+    /// expanded, since when), local, never synced.
+    open: HashMap<String, FieldOpen>,
+    /// #EXP-2550: what Mod+Enter in a field does = the step's primary as
+    /// the card's footer draws it now (`None` = none may go).
+    primary: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    /// A specimen's field text, taken when the field is built (expanded).
+    seeds: HashMap<String, String>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// #EXP-2550 (decision-card.json INLINE ANSWER FIELD): an answer field's
+/// fold: at rest the one row, expanded the multi-line field; `since` = the
+/// last change (the height animates for `layout.fieldExpandMs` after it).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FieldOpen {
+    pub(crate) expanded: bool,
+    pub(crate) since: Option<std::time::Instant>,
+}
+
+impl FieldOpen {
+    /// Still animating its expand / collapse.
+    pub(crate) fn animating(&self) -> bool {
+        let span = std::time::Duration::from_millis(domain::decision_card::DECISION_CARD.layout.field_expand_ms);
+        self.since.is_some_and(|since| since.elapsed() < span)
+    }
 }
 
 impl CardDraft {
     /// #EXP-2324: the card's answer text fields by key: every free-text
     /// row (question id / [`QUESTION_KEY`]), then THE notes
     /// ([`crate::answer_attachments::NOTES_KEY`]).
-    pub(crate) fn fields(&self) -> Vec<(String, crate::answer_attachments::AnswerField)> {
-        use crate::answer_attachments::{AnswerField, NOTES_KEY};
+    pub(crate) fn fields(&self) -> Vec<(String, Entity<TextareaState>)> {
         let mut keys: Vec<&String> = self.custom.keys().collect();
         keys.sort();
-        let mut fields: Vec<(String, AnswerField)> =
-            keys.into_iter().map(|key| (key.clone(), AnswerField::Input(self.custom[key].clone()))).collect();
+        let mut fields: Vec<(String, Entity<TextareaState>)> = keys.into_iter().map(|key| (key.clone(), self.custom[key].clone())).collect();
         if let Some(notes) = &self.feedback {
-            fields.push((NOTES_KEY.to_string(), AnswerField::Textarea(notes.clone())));
+            fields.push((crate::answer_attachments::NOTES_KEY.to_string(), notes.clone()));
         }
         fields
+    }
+
+    /// The answer field `key` (a free-text row, or THE notes).
+    pub(crate) fn field(&self, key: &str) -> Option<&Entity<TextareaState>> {
+        if key == crate::answer_attachments::NOTES_KEY {
+            return self.feedback.as_ref();
+        }
+        self.custom.get(key)
     }
 }
 
@@ -271,37 +300,52 @@ pub(crate) fn picks(message_id: &str, key: &str, cx: &App) -> Vec<String> {
     draft(message_id, cx).and_then(|draft| draft.picks.get(key).cloned()).unwrap_or_default()
 }
 
-/// #EXP-2382 ANSWER MODE: the text of the card's answer field `key` (a
-/// free-text row, or THE notes), as the composer and its tap row read it.
-pub(crate) fn field_text(message_id: &str, key: &str, cx: &App) -> String {
-    if key == crate::answer_attachments::NOTES_KEY {
-        return draft(message_id, cx)
-            .and_then(|draft| draft.feedback.as_ref())
-            .map(|state| state.read(cx).value().to_string())
-            .unwrap_or_default();
-    }
-    custom_text(message_id, key, cx)
+/// The card's answer field `key` (a free-text row, or THE notes).
+pub(crate) fn field_state(message_id: &str, key: &str, cx: &App) -> Option<Entity<TextareaState>> {
+    draft(message_id, cx)?.field(key).cloned()
 }
 
-/// #EXP-2382 ANSWER MODE: the composer's text becomes the field's draft (a
-/// single choice's free text replaces its pick, as typing did). `false` =
-/// the card has no such field (any more).
-pub(crate) fn set_field_text(message_id: &str, key: &str, text: &str, window: &mut Window, cx: &mut App) -> bool {
-    let Some(draft) = draft(message_id, cx) else { return false };
-    if key == crate::answer_attachments::NOTES_KEY {
-        let Some(state) = draft.feedback.clone() else { return false };
-        if state.read(cx).value() != text {
-            state.update(cx, |state, cx| state.set_value(text.to_string(), window, cx));
-        }
-        return true;
+/// The text of the card's answer field `key`.
+pub(crate) fn field_text(message_id: &str, key: &str, cx: &App) -> String {
+    field_state(message_id, key, cx).map(|state| state.read(cx).value().to_string()).unwrap_or_default()
+}
+
+/// #EXP-2550: the answer field `key`'s fold.
+pub(crate) fn field_open(message_id: &str, key: &str, cx: &App) -> FieldOpen {
+    draft(message_id, cx).and_then(|draft| draft.open.get(key).copied()).unwrap_or_default()
+}
+
+/// #EXP-2550: expand (a click or keyboard focus) or collapse (an EMPTY
+/// field's blur) the field `key` in place; `false` = it already was.
+pub(crate) fn set_field_open(message_id: &str, key: &str, expanded: bool, cx: &mut App) -> bool {
+    if draft(message_id, cx).is_none() || field_open(message_id, key, cx).expanded == expanded {
+        return false;
     }
-    let Some(state) = draft.custom.get(key).cloned() else { return false };
-    let single = draft.singles.contains(key);
+    draft_mut(message_id, cx).open.insert(key.to_string(), FieldOpen { expanded, since: Some(std::time::Instant::now()) });
+    cx.refresh_windows();
+    true
+}
+
+/// #EXP-2550: what the step's primary does now (the footer registers it
+/// each frame it draws; `None` = none may go).
+pub(crate) fn set_primary(message_id: &str, primary: Option<Rc<dyn Fn(&mut Window, &mut App)>>, cx: &mut App) {
+    draft_mut(message_id, cx).primary = primary;
+}
+
+/// #EXP-2550 KEYS: Mod+Enter in a field = the step's primary.
+pub(crate) fn run_primary(message_id: &str, window: &mut Window, cx: &mut App) {
+    if let Some(primary) = draft(message_id, cx).and_then(|draft| draft.primary.clone()) {
+        primary(window, cx);
+    }
+}
+
+/// The field's text set from outside (a test, a specimen): a single
+/// choice's free text replaces its pick, as typing does. `false` = the card
+/// has no such field (yet).
+pub(crate) fn set_field_text(message_id: &str, key: &str, text: &str, window: &mut Window, cx: &mut App) -> bool {
+    let Some(state) = field_state(message_id, key, cx) else { return false };
     if state.read(cx).value() != text {
         state.update(cx, |state, cx| state.set_value(text.to_string(), window, cx));
-    }
-    if single && !text.trim().is_empty() {
-        draft_mut(message_id, cx).picks.remove(key);
     }
     true
 }
@@ -329,6 +373,15 @@ pub(crate) fn seed_draft(message_id: &str, step: usize, picks: &[(&str, &[&str])
     for (key, labels) in picks {
         draft.picks.insert(key.to_string(), labels.iter().map(|label| label.to_string()).collect());
     }
+}
+
+/// A specimen's answer field `key` at rest holding `text`: built expanded
+/// with it (once, never over a field that exists).
+pub(crate) fn seed_field(message_id: &str, key: &str, text: &str, cx: &mut App) {
+    if draft(message_id, cx).is_some_and(|draft| draft.field(key).is_some() || draft.seeds.contains_key(key)) {
+        return;
+    }
+    draft_mut(message_id, cx).seeds.insert(key.to_string(), text.to_string());
 }
 
 pub(crate) fn set_step(message_id: &str, step: usize, cx: &mut App) {
@@ -386,28 +439,13 @@ fn build(message_id: &str, needs: Needs, window: &mut Window, cx: &mut App) {
         if draft(message_id, cx).is_some_and(|draft| draft.custom.contains_key(&key)) {
             continue;
         }
-        let state = cx.new(|cx| InputState::new(window, cx).placeholder(copy.custom.clone()));
-        let (id, question) = (message_id.to_string(), key.clone());
-        // A single choice takes the free text INSTEAD of a pick.
-        let subscription = cx.subscribe(&state, move |state, event: &InputEvent, cx| {
-            if let InputEvent::Change = event {
-                if single && !state.read(cx).value().trim().is_empty() {
-                    draft_mut(&id, cx).picks.remove(&question);
-                }
-                cx.refresh_windows();
-            }
-        });
-        let draft = draft_mut(message_id, cx);
-        if single {
-            draft.singles.insert(key.clone());
-        }
-        draft.custom.insert(key, state);
-        draft._subscriptions.push(subscription);
+        let state = answer_state(message_id, &key, &copy.custom, single, window, cx);
+        draft_mut(message_id, cx).custom.insert(key, state);
     }
     if needs.feedback && draft(message_id, cx).is_none_or(|draft| draft.feedback.is_none()) {
         // #EXP-2293 (decision-card.json): THE notes field of Review.
         let placeholder = domain::decision_card::DECISION_CARD.copy.notes_placeholder.clone();
-        let state = cx.new(|cx| crate::controls::web_textarea(2, 6, window, cx).placeholder(placeholder));
+        let state = answer_state(message_id, crate::answer_attachments::NOTES_KEY, &placeholder, false, window, cx);
         draft_mut(message_id, cx).feedback = Some(state);
     }
     if let Some(surface) = needs.surface {
@@ -419,6 +457,66 @@ fn build(message_id: &str, needs: Needs, window: &mut Window, cx: &mut App) {
         }
     }
     draft_mut(message_id, cx).building = false;
+}
+
+fn caret_to_end(state: &Entity<TextareaState>, cx: &mut App) {
+    state.update(cx, |state, cx| {
+        let end = state.value().len();
+        state.set_selected_range(end..end, cx);
+    });
+}
+
+/// #EXP-2550: a click on the field's row: expanded in place, focused, the
+/// caret at the end (keyboard focus reaches the same through `Focus`).
+pub(crate) fn expand_field(message_id: &str, key: &str, state: &Entity<TextareaState>, window: &mut Window, cx: &mut App) {
+    if set_field_open(message_id, key, true, cx) {
+        caret_to_end(state, cx);
+    }
+    state.update(cx, |state, cx| state.focus(window, cx));
+}
+
+/// #EXP-2550 INLINE ANSWER FIELD: one answer text field of the card, THE
+/// app's multi-line textarea growing `layout.fieldMinLines` to
+/// `fieldMaxLines` lines, then scrolling (Enter = a newline). Focus expands
+/// it in place (the caret at the end); a blur with no text collapses it.
+/// `single` = a single choice's free text, which replaces its pick.
+fn answer_state(message_id: &str, key: &str, placeholder: &str, single: bool, window: &mut Window, cx: &mut App) -> Entity<TextareaState> {
+    let layout = &domain::decision_card::DECISION_CARD.layout;
+    let (min, max) = (layout.field_min_lines as usize, layout.field_max_lines as usize);
+    let placeholder = placeholder.to_string();
+    let seed = draft_mut(message_id, cx).seeds.remove(key);
+    if seed.is_some() {
+        draft_mut(message_id, cx).open.insert(key.to_string(), FieldOpen { expanded: true, since: None });
+    }
+    let state = cx.new(|cx| {
+        let state = crate::controls::web_textarea(min, max, window, cx).placeholder(placeholder);
+        match seed {
+            Some(seed) => state.default_value(seed),
+            None => state,
+        }
+    });
+    let (id, field) = (message_id.to_string(), key.to_string());
+    let subscription = cx.subscribe(&state, move |state, event: &InputEvent, cx| match event {
+        InputEvent::Change => {
+            if single && !state.read(cx).value().trim().is_empty() {
+                draft_mut(&id, cx).picks.remove(&field);
+            }
+            cx.refresh_windows();
+        }
+        InputEvent::Focus => {
+            if set_field_open(&id, &field, true, cx) {
+                caret_to_end(&state, cx);
+            }
+        }
+        InputEvent::Blur => {
+            if state.read(cx).value().trim().is_empty() {
+                set_field_open(&id, &field, false, cx);
+            }
+        }
+        _ => {}
+    });
+    draft_mut(message_id, cx)._subscriptions.push(subscription);
+    state
 }
 
 /// A closed card's surface shows what the person answered: its data model
@@ -1036,15 +1134,14 @@ pub(crate) fn question_content(facts: &QuestionFacts, interactive: bool, images:
                 .into_any_element(),
         );
     }
-    // #EXP-2404 ONE ANSWER PATH: the free-text row is THE answer tap row
-    // (the band card's); a tap brings this card open to the band's front and
-    // THE composer answers it from the card's ONE draft.
+    // #EXP-2550 INLINE ANSWER FIELD: the free text is typed IN this card
+    // (the card's ONE draft, shared with the band card).
     if interactive && facts.custom {
         content.push(
             div()
                 .mt_1()
                 .w_full()
-                .child(crate::decision_card::answer_row(message_id, QUESTION_KEY, &domain::plan_card::PLAN_CARD.copy.custom, None, cx))
+                .child(crate::decision_card::answer_field(message_id, QUESTION_KEY, &domain::plan_card::PLAN_CARD.copy.custom, window, cx))
                 .into_any_element(),
         );
     }
@@ -1103,26 +1200,31 @@ fn answer_button(facts: &QuestionFacts, cx: &mut App) -> AnyElement {
     let surface = facts.surface.cloned();
     let options = facts.options.to_vec();
     let (multi, custom) = (facts.multi, facts.custom);
+    let send: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |_: &mut Window, cx: &mut App| {
+        let labels = question_answer(&picks(&id, QUESTION_KEY, cx), &custom_text(&id, QUESTION_KEY, cx), multi);
+        if question_issue(&options, multi, custom, &labels).is_some() {
+            return;
+        }
+        let input = api::sessions::AnswerInput {
+            message_id: id.clone(),
+            answer: Some(labels.join(&model::PLAN_CARD.answer_text.joiner)),
+            answers: Some(json!(labels)),
+            surface_data: surface_data(&id, surface.as_ref(), cx),
+            ..Default::default()
+        };
+        crate::answer_attachments::answer(input, cx);
+    });
+    // #EXP-2550 KEYS: Mod+Enter in the free text = Send answer, when it can.
+    set_primary(facts.message_id, (!blocked).then(|| send.clone()), cx);
     Button::new(SharedString::from(format!("chat-question-{}-answer", facts.message_id)))
         .primary()
         .small()
         .cursor_pointer()
         .label(model::copy().answer.clone())
         .disabled(blocked)
-        .on_click(move |_, _, cx| {
+        .on_click(move |_, window, cx| {
             cx.stop_propagation();
-            let labels = question_answer(&picks(&id, QUESTION_KEY, cx), &custom_text(&id, QUESTION_KEY, cx), multi);
-            if question_issue(&options, multi, custom, &labels).is_some() {
-                return;
-            }
-            let input = api::sessions::AnswerInput {
-                message_id: id.clone(),
-                answer: Some(labels.join(&model::PLAN_CARD.answer_text.joiner)),
-                answers: Some(json!(labels)),
-                surface_data: surface_data(&id, surface.as_ref(), cx),
-                ..Default::default()
-            };
-            crate::answer_attachments::answer(input, cx);
+            send(window, cx);
         })
         .into_any_element()
 }
@@ -1153,12 +1255,15 @@ mod tests {
 
     use super::*;
 
-    /// #EXP-2404 ONE ANSWER PATH: the transcript's inline question card
-    /// draws THE answer tap row (no field of its own); a press brings the
-    /// card to the band's front and asks THE composer to answer it.
+    /// #EXP-2550 INLINE ANSWER FIELD: the transcript's inline question card
+    /// draws its free text as the one-line field row; a click expands it in
+    /// place (focused), typed text lands in the card's answer, Mod+Enter is
+    /// Send answer's, Escape blurs and keeps it; an EMPTY field collapses on
+    /// blur.
     #[gpui::test]
     #[cfg_attr(not(debug_assertions), ignore = "debug_bounds reads gpui debug selectors (debug_assertions only)")]
-    fn a_tap_on_the_inline_free_text_row_enters_answer_mode(cx: &mut gpui::TestAppContext) {
+    fn a_click_expands_the_inline_field_and_typing_answers(cx: &mut gpui::TestAppContext) {
+        use gpui::Focusable as _;
         struct Inline {
             images: Entity<ImageCache>,
         }
@@ -1185,24 +1290,70 @@ mod tests {
             theme::init(cx);
         });
         let (_view, cx) = cx.add_window_view(|_, cx| Inline { images: cx.new(|_| ImageCache::new(None)) });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        let selector = format!("{}-q-inline-{QUESTION_KEY}", domain::decision_card::DECISION_CARD.test_ids.answer_field);
-        let row = cx.debug_bounds(Box::leak(selector.into_boxed_str())).expect("the inline card draws THE answer tap row");
+        // Focus and blur reach the field's listeners in an active window.
+        cx.update(|window, _| window.activate_window());
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            cx.run_until_parked();
+        };
+        // The first frame builds the card's fields.
+        draw(cx);
+        draw(cx);
+        let selector: &'static str = Box::leak(format!("{}-q-inline-{QUESTION_KEY}", domain::decision_card::DECISION_CARD.test_ids.answer_field).into_boxed_str());
+        let row = cx.debug_bounds(selector).expect("the inline card draws the answer field row");
+        cx.update(|_, cx| assert!(!field_open("q-inline", QUESTION_KEY, cx).expanded, "at rest: one row"));
         cx.simulate_click(row.center(), gpui::Modifiers::default());
-        cx.update(|_, cx| {
-            assert_eq!(crate::decision_card::open_front(&["other", "q-inline"], cx).as_deref(), Some("q-inline"), "the card comes to the band's front");
-            let request = crate::answer_mode::take_request(|id| id == "q-inline", cx).expect("THE composer is asked to answer");
-            assert_eq!(request.key, QUESTION_KEY);
+        draw(cx);
+        cx.update(|window, cx| {
+            assert!(field_open("q-inline", QUESTION_KEY, cx).expanded, "a click expands it in place");
+            let state = field_state("q-inline", QUESTION_KEY, cx).expect("the field");
+            assert!(state.focus_handle(cx).is_focused(window), "focused, the keyboard is in it");
         });
+        // Past the expand animation (it runs only while it changes).
+        std::thread::sleep(std::time::Duration::from_millis(domain::decision_card::DECISION_CARD.layout.field_expand_ms + 20));
+        draw(cx);
+        let field = cx.debug_bounds(selector).expect("the expanded field");
+        assert!(field.size.height > row.size.height, "the field grew from the row ({:?} → {:?})", row.size.height, field.size.height);
+        cx.simulate_input("Use the launcher token");
+        draw(cx);
+        cx.update(|_, cx| {
+            assert_eq!(custom_text("q-inline", QUESTION_KEY, cx), "Use the launcher token");
+            assert_eq!(question_answer(&picks("q-inline", QUESTION_KEY, cx), &custom_text("q-inline", QUESTION_KEY, cx), false), ["Use the launcher token"], "the typed text is the answer");
+            assert!(draft("q-inline", cx).is_some_and(|draft| draft.primary.is_some()), "Mod+Enter = Send answer, which may go");
+        });
+        // Escape blurs; the text stays and the field stays expanded.
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+        cx.update(|window, cx| {
+            let state = field_state("q-inline", QUESTION_KEY, cx).expect("the field");
+            assert!(!state.focus_handle(cx).is_focused(window), "Escape blurs");
+            assert_eq!(custom_text("q-inline", QUESTION_KEY, cx), "Use the launcher token");
+            assert!(field_open("q-inline", QUESTION_KEY, cx).expanded, "a field holding text stays expanded");
+        });
+        // Emptied, a blur collapses it back to the row.
+        cx.update(|window, cx| {
+            let state = field_state("q-inline", QUESTION_KEY, cx).expect("the field");
+            state.update(cx, |state, cx| {
+                state.set_value("", window, cx);
+                state.focus(window, cx);
+            });
+        });
+        draw(cx);
+        cx.update(|window, cx| window.blur(cx));
+        draw(cx);
+        cx.update(|_, cx| assert!(!field_open("q-inline", QUESTION_KEY, cx).expanded, "an empty field collapses on blur"));
     }
 
-    /// #EXP-2404 pictures: the transcript's inline question card with THE
-    /// answer tap row (placeholder, then the card draft's text the composer
-    /// typed). Run with `EXP_ANSWER_SHOTS=/tmp/answer cargo test -p ui --
-    /// --ignored inline_answer_row_pictures --nocapture`.
+    /// #EXP-2550 pictures: the transcript's inline question card with its
+    /// answer field at rest, then expanded holding text. Run with
+    /// `EXP_ANSWER_SHOTS=/tmp/answer cargo test -p ui -- --ignored
+    /// inline_answer_field_pictures --nocapture`.
     #[test]
     #[ignore]
-    fn inline_answer_row_pictures() {
+    fn inline_answer_field_pictures() {
         let dir = std::env::var("EXP_ANSWER_SHOTS").expect("EXP_ANSWER_SHOTS = the output folder");
         struct Inline {
             images: Entity<ImageCache>,
@@ -1259,10 +1410,14 @@ mod tests {
         cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-inline-answer-row.png")).expect("saved");
         cx.update_window(window.into(), |_, window, cx| {
             assert!(set_field_text("q-inline", QUESTION_KEY, "Use the launcher's token, fall back to the authenticator after a day.", window, cx), "the draft field");
+            let state = field_state("q-inline", QUESTION_KEY, cx).expect("the field");
+            expand_field("q-inline", QUESTION_KEY, &state, window, cx);
         })
         .expect("typed");
+        // Past the expand animation.
+        std::thread::sleep(std::time::Duration::from_millis(domain::decision_card::DECISION_CARD.layout.field_expand_ms + 50));
         frames(&mut cx);
-        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-inline-answer-row-draft.png")).expect("saved");
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-inline-answer-field.png")).expect("saved");
     }
 
     /// Sandbox: the card's host plays no media and opens no picker (web's

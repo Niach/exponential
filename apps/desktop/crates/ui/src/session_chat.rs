@@ -246,17 +246,6 @@ pub(crate) fn decide_on_plan_tab(message_id: &str, session_id: &str, cx: &mut Ap
     cx.default_global::<PlanTabDecisions>().asked.insert(message_id.to_string(), root);
 }
 
-/// #EXP-2382: an answer row pressed on THE plan page returns to the chat of
-/// `session_id` the way a decision taken there does (the plan tab closes on
-/// the chat's next frame), so its composer answers.
-pub(crate) fn leave_plan_tab(session_id: &str, cx: &mut App) {
-    let Some(root) = crate::session_data::session(session_id, cx).map(|session| session.root_id_or_self().to_string()) else {
-        return;
-    };
-    cx.default_global::<PlanTabDecisions>().landed.insert(root);
-    cx.refresh_windows();
-}
-
 /// An answer's outcome: a tab decision that succeeded lands, a refusal stays on
 /// the tab.
 fn settle_plan_tab_decision(message_id: &str, ok: bool, cx: &mut App) {
