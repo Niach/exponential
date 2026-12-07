@@ -81,7 +81,12 @@ pub(crate) fn mount_layered(surface_id: &str, host: Rc<dyn HostPlugin>, layer_pr
         }),
         ..Default::default()
     };
-    cx.new(|cx| SurfaceView::new(options, window, cx))
+    cx.new(|cx| {
+        let mut view = SurfaceView::new(options, window, cx);
+        // #EXP-2549: the Settings search draws these sections filtered.
+        view.set_filterable(true);
+        view
+    })
 }
 
 /// Shows `tree` (a nested catalog node) on `view` when it changed.

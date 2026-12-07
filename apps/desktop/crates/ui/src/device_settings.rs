@@ -1770,7 +1770,7 @@ impl DeviceSettingsView {
         &mut self,
         online: bool,
         cx: &mut gpui::Context<Self>,
-    ) -> gpui::Div {
+    ) -> Option<gpui::Div> {
         let tab_agents = self.editor_agents.clone();
         // The picked tab can drop out of the editor's set between heartbeats
         // (a probe failed, a CLI went away): fall back to the first tab for
@@ -1798,6 +1798,19 @@ impl DeviceSettingsView {
             CodingAgent::Claude => (self.model_select.clone(), self.effort_select.clone()),
             CodingAgent::Codex => (self.codex_model_select.clone(), self.codex_effort_select.clone()),
         };
+        // #EXP-2549: filter mode keeps the group when one of its rows
+        // matches (each counted).
+        let filtering = crate::settings::filter::active();
+        if filtering {
+            let mut labels = vec!["Model", "Effort"];
+            if agent_tab == CodingAgent::Claude {
+                labels.push("Auto-rotate accounts");
+            }
+            let matched = labels.into_iter().filter(|label| crate::settings::filter::row(label, None)).count();
+            if matched == 0 {
+                return None;
+            }
+        }
         let mut group = AgentDefaultsGroup::new(
             "device-defaults",
             agent_tab,
@@ -1829,7 +1842,7 @@ impl DeviceSettingsView {
         // EXP-1158: no account row — every start runs on the login last
         // used on that machine.
         let mut body = v_flex().w_full().gap_2().child(group.render(cx));
-        if !online {
+        if !online && !filtering {
             body = body.child(
                 div()
                     .text_xs()
@@ -1838,10 +1851,10 @@ impl DeviceSettingsView {
             );
         }
         // EXP-1259 D8: the inline status (spinner + "Saving").
-        if self.busy_section == Some("defaults") {
+        if self.busy_section == Some("defaults") && !filtering {
             body = body.child(crate::feedback::inline_status(crate::feedback::WORD_SAVING, true, cx));
         }
-        body
+        Some(body)
     }
 
     /// FEED-33: the Sharing group — one switch per team the signed-in user
@@ -1854,14 +1867,12 @@ impl DeviceSettingsView {
         &self,
         row: Option<&domain::rows::DeviceRow>,
         cx: &mut gpui::Context<Self>,
-    ) -> Div {
+    ) -> Option<Div> {
         let muted = cx.theme().muted_foreground;
         let teams = Store::global(cx).collections().teams_sorted(cx);
+        let filtering = crate::settings::filter::active();
         if teams.is_empty() {
-            return div()
-                .text_xs()
-                .text_color(muted)
-                .child("Join a team to share this device.");
+            return (!filtering).then(|| div().text_xs().text_color(muted).child("Join a team to share this device."));
         }
         let busy = self.busy_section.is_some();
         // #EXP-2161: the opt-in row reads this machine's doctor item.
@@ -1876,7 +1887,13 @@ impl DeviceSettingsView {
                 let team_name = team.name.to_string();
                 // #EXP-2161 (member-space.json UI ×4): under each SHARED
                 // team's switch, members' Assistants; on confirms first.
-                let opt_in = (checked && !self.device_id.is_empty()).then(|| {
+                let opt_in_shown = checked && !self.device_id.is_empty() && {
+                    let detail = crate::member_spaces::opt_in_row(row.is_some_and(|row| row.is_assistant_team(&team.id)), &kind, doctor.as_ref()).1;
+                    crate::settings::filter::row(&domain::member_space::MEMBER_SPACE.copy.opt_in, detail.as_deref())
+                };
+                // #EXP-2549: filter mode keeps a team's switch when it matches.
+                let share_shown = crate::settings::filter::row(&team.name, Some(SHARE_CAPTION));
+                let opt_in = opt_in_shown.then(|| {
                     let on = row.is_some_and(|row| row.is_assistant_team(&team.id));
                     let (disabled, detail) = crate::member_spaces::opt_in_row(on, &kind, doctor.as_ref());
                     let (view, team_id) = (view.clone(), team.id.clone());
@@ -1930,20 +1947,26 @@ impl DeviceSettingsView {
                         .into_any_element(),
                     cx,
                 );
-                std::iter::once(share).chain(opt_in)
+                share_shown.then_some(share).into_iter().chain(opt_in)
             })
             .collect();
-        v_flex()
-            .w_full()
-            .gap_1()
-            .child(surface::glass_group_rows(rows))
-            .child(div().text_xs().text_color(muted).child(
-                "Teammates of a shared team can start sessions on this device.",
-            ))
-            // #EXP-2161: `copy.members`, one row per member with a space here.
-            .child(self.members.clone())
+        if filtering {
+            return (!rows.is_empty()).then(|| v_flex().w_full().gap_1().child(surface::glass_group_rows(rows)));
+        }
+        Some(
+            v_flex()
+                .w_full()
+                .gap_1()
+                .child(surface::glass_group_rows(rows))
+                .child(div().text_xs().text_color(muted).child(SHARE_CAPTION))
+                // #EXP-2161: `copy.members`, one row per member with a space here.
+                .child(self.members.clone()),
+        )
     }
 }
+
+/// FEED-33: the caption under the Sharing group.
+const SHARE_CAPTION: &str = "Teammates of a shared team can start sessions on this device.";
 
 /// FEED-36: the caption under a QUEUED update — the daemon's own rules for
 /// getting there (EXP-1489: the next pause between turns, at most 10 minutes). Web
@@ -1971,6 +1994,7 @@ impl DeviceSettingsView {
         if !server {
             return div();
         }
+        let filtering = crate::settings::filter::active();
         self.ensure_latest_loaded(cx);
         let muted = cx.theme().muted_foreground;
         let amber = theme::tokens::YELLOW.to_hsla();
@@ -2055,6 +2079,14 @@ impl DeviceSettingsView {
             );
         }
 
+        // #EXP-2549: filter mode keeps the row when its text matches.
+        if filtering {
+            let version_text = version.as_ref().map(|version| format!("v{version}")).unwrap_or_else(|| "Version unknown".into());
+            let action = if !can_update { "" } else if queued { "Queued" } else if updating { "Updating…" } else { "Update" };
+            if !crate::settings::filter::row("Update", Some(&format!("{version_text} {action}"))) {
+                return div();
+            }
+        }
         let rows = vec![surface::glass_row_shell()
             .min_w_0()
             .gap_2()
@@ -2065,7 +2097,7 @@ impl DeviceSettingsView {
             .gap_2()
             .child(surface::glass_section_header("Update", None, cx))
             .child(surface::glass_group_rows(rows));
-        if queued {
+        if queued && !filtering {
             body = body.child(
                 div()
                     .text_xs()
@@ -2181,8 +2213,12 @@ impl DeviceSettingsView {
         &self,
         row: Option<&domain::rows::DeviceRow>,
         cx: &mut gpui::Context<Self>,
-    ) -> Div {
+    ) -> Option<Div> {
         use domain::devices_list::{DANGER_ZONE_BAND, DANGER_ZONE_BUTTON, DANGER_ZONE_TEXT};
+        // #EXP-2549: filter mode keeps the Danger zone when its row matches.
+        if !crate::settings::filter::row(DANGER_ZONE_BUTTON, Some(DANGER_ZONE_TEXT)) {
+            return None;
+        }
         let label = row
             .and_then(|row| row.label.clone())
             .unwrap_or_else(|| self.device_id.clone());
@@ -2211,14 +2247,16 @@ impl DeviceSettingsView {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.prompt_remove(label.clone(), window, cx);
             }));
-        v_flex()
-            .w_full()
-            .child(surface::glass_section_band(Some(band_label.into_any_element()), "", None, cx))
-            .child(surface::glass_group_rows(vec![surface::glass_row_shell()
-                .min_w_0()
-                .justify_between()
-                .child(sentence)
-                .child(button)]))
+        Some(
+            v_flex()
+                .w_full()
+                .child(surface::glass_section_band(Some(band_label.into_any_element()), "", None, cx))
+                .child(surface::glass_group_rows(vec![surface::glass_row_shell()
+                    .min_w_0()
+                    .justify_between()
+                    .child(sentence)
+                    .child(button)])),
+        )
     }
 }
 
@@ -2374,22 +2412,29 @@ impl Render for DeviceSettingsView {
                         .text_left(),
                 ),
             );
-        let mut body = v_flex()
-            .w_full()
-            .gap_2()
-            .child(surface::glass_group_rows(vec![identity_row]))
-            .child(surface::glass_group_rows(vec![Self::toggle_row(
+        // #EXP-2549: in the Settings search (filter mode) only the rows that
+        // match show.
+        let filtering = crate::settings::filter::active();
+        let mut body = v_flex().w_full().gap_2();
+        if crate::settings::filter::row("Machine name", None) {
+            body = body.child(surface::glass_group_rows(vec![identity_row]));
+        }
+        if crate::settings::filter::row("Default device", None) {
+            body = body.child(surface::glass_group_rows(vec![Self::toggle_row(
                 "device-default",
                 "Default device",
                 is_default,
                 move |this, checked, cx| this.save_default(*checked, cx),
                 cx,
             )]));
+        }
         if server {
             // #EXP-2161: the members list follows this row and its opt-ins.
             let (row_id, version) = (row.as_ref().map(|row| row.id.clone()), row.as_ref().map(|row| row.assistant_team_ids.join(",")).unwrap_or_default());
             self.members.update(cx, |members, cx| members.set_device(row_id, version, cx));
-            body = body.child(self.render_sharing_section(row.as_ref(), cx));
+            if let Some(sharing) = self.render_sharing_section(row.as_ref(), cx) {
+                body = body.child(sharing);
+            }
             // #EXP-2231 (device-sandbox.json UI ×4): the Sandbox group,
             // right under Sharing.
             if let Some(row) = row.as_ref().filter(|row| row.device_id.is_some()) {
@@ -2405,13 +2450,15 @@ impl Render for DeviceSettingsView {
                     refused: false,
                 };
                 self.sandbox.update(cx, |sandbox, cx| sandbox.set_input(input, cx));
-                body = body.child(self.sandbox.clone());
+                if crate::device_sandbox::shows_in_filter(row.sandbox) {
+                    body = body.child(self.sandbox.clone());
+                }
             }
         }
         // The autosave says nothing while it succeeds; a write in flight or a
         // failed one reports under the group it belongs to.
         for section in ["name", "icon", "default", "sharing"] {
-            if self.busy_section == Some(section) {
+            if self.busy_section == Some(section) && !filtering {
                 body = body.child(crate::feedback::inline_status(crate::feedback::WORD_SAVING, true, cx));
             }
         }
@@ -2431,7 +2478,10 @@ impl Render for DeviceSettingsView {
         // #EXP-2524 (genui-model.json LAYOUT): the genUI block directly
         // after the Computer use band (the readiness block's last group).
         let body = body.child(self.render_genui(row.as_ref(), online, mine, cx));
-        let mut body = body.child(self.render_defaults_section(online, cx));
+        let mut body = match self.render_defaults_section(online, cx) {
+            Some(defaults) => body.child(defaults),
+            None => body,
+        };
         // #EXP-1804: the CI runner section (runner-settings.json): the owner
         // writes `ci.setRunner`; a teammate's shared machine reads it.
         if let Some(row) = row.clone().filter(|_| self.part == DevicePart::All) {
@@ -2458,7 +2508,10 @@ impl Render for DeviceSettingsView {
         // Desktops update themselves: the daemon row is the server's; the
         // agent CLI rows (claude/codex self-update) show for both kinds.
         body = body.child(self.render_update_section(row.as_ref(), online, server, cx));
-        let body = body.child(self.render_remove_section(row.as_ref(), cx));
+        let body = match self.render_remove_section(row.as_ref(), cx) {
+            Some(remove) => body.child(remove),
+            None => body,
+        };
 
         // EXP-1020: ONE column. The second one (EXP-762/798) existed to park
         // the worktrees beside the settings, and a machine's worktrees are a

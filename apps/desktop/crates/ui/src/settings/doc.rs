@@ -550,6 +550,8 @@ pub(super) fn mount_with<S: 'static>(surface_id: &str, tree: Value, binding: &gp
     let tree: eui_core::NestedNode = serde_json::from_value(tree).expect("a settings document parses");
     let view = cx.new(|cx| {
         let mut view = eui_gpui::view::SurfaceView::new(options, window, cx);
+        // #EXP-2549: the Settings search draws every page filtered.
+        view.set_filterable(true);
         let outcome = view.set_nested(tree, cx);
         // Only [`unexpected_issues`] are mistakes.
         #[cfg(debug_assertions)]

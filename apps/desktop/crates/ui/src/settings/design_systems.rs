@@ -921,7 +921,7 @@ mod tests {
     fn the_nav_row_is_the_fixtures() {
         assert_eq!(super::super::DESIGN_SYSTEMS_TITLE, spec::pages("/navRow/label").as_str().unwrap());
         assert_eq!(ICON, spec::pages("/navRow/icon").as_str().unwrap());
-        assert_eq!(super::super::shell::section_icon(&SettingsSection::DesignSystem("x".into())), ICON);
+        assert_eq!(domain::settings_dialog::page("design-systems").map(|page| page.icon), Some(ICON));
         assert_eq!(super::super::section_for_link("design-systems"), Some(SettingsSection::DesignSystems));
     }
 

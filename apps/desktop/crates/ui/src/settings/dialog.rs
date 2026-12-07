@@ -13,10 +13,13 @@
 //! [`SettingsView`] draws the head (h3 title + muted description) over the
 //! existing pane. A ghost × top right; Escape and the scrim close it.
 //!
-//! SEARCH: typing replaces the pane with the results over the index
-//! (`settings_dialog::search`): the head, then one Section per page with
-//! matches (caption = the page's label, its action Open), holding the
-//! matching rows; no match = the list EmptyState.
+//! SEARCH: typing replaces the pane with the results (`search_view`: the
+//! index picks the pages): the head (`search_head` over what the pages
+//! really show), then one Section per page with matches in nav order
+//! (caption = the page's label, its action Open), holding THE PAGE ITSELF
+//! in filter mode ([`super::filter`]: its matching rows, live controls and
+//! all); a page showing nothing hides its band; nothing at all = the list
+//! EmptyState.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -26,7 +29,7 @@ use gpui::{
     IntoElement, KeyBinding, MouseButton, ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, WeakEntity, Window,
 };
-use gpui_component::{button::{Button, ButtonVariants as _}, ActiveTheme as _, Sizable as _};
+use gpui_component::{button::{Button, ButtonVariants as _}, ActiveTheme as _, ElementExt as _, Sizable as _};
 use serde_json::{json, Value};
 
 use domain::settings_dialog as sd;
@@ -372,67 +375,121 @@ fn search_tree() -> Value {
             "props": {"label": "", "name": "q", "type": "search", "placeholder": sd::tables::search::PLACEHOLDER, "variant": "box", "size": "sm"}}]})
 }
 
-/// One results group: the page, its caption and the matching rows.
+/// One band of the results pane (`searchCases[].view.sections`): the page
+/// in filter mode under its caption (the page's label) and Open.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ResultGroup {
+pub(crate) struct ResultBand {
     pub(crate) page: String,
-    pub(crate) caption: String,
-    pub(crate) rows: Vec<(String, Option<String>)>,
+    pub(crate) title: String,
+    pub(crate) action: String,
+    /// The band's node id (`testIds.resultGroup`-<page>).
+    pub(crate) id: String,
+    /// The index's matching rows (the count until the page has drawn).
+    pub(crate) index_rows: usize,
+    /// The rows the page shows in filter mode (`None` = not drawn yet;
+    /// `Some(0)` = no match after all: the band hides).
+    pub(crate) shown: Option<usize>,
 }
 
-/// THE results of `query` for `data` (`searchCases` over the index), each
-/// group's caption = the page's label (a team page's: `<team> · <label>`).
-pub(crate) fn results_model(query: &str, data: &ViewerData, team_name: Option<&str>) -> Vec<ResultGroup> {
-    let team_pages = sd::tables::GROUPS.iter().find(|group| group.id == "team").map(|group| group.items).unwrap_or(&[]);
-    sd::search(query, &data.viewer())
-        .into_iter()
-        .map(|(page, rows)| {
-            let label = sd::page(&page).map(|p| p.label).unwrap_or_default();
-            let caption = match team_name.filter(|_| team_pages.contains(&page.as_str())) {
-                Some(team) => format!("{team} · {label}"),
-                None => label.to_string(),
-            };
-            ResultGroup { page, caption, rows: rows.iter().map(|row| (row.label.to_string(), row.description.map(str::to_string))).collect() }
+/// THE results of `query` for `data` (`search_view`: the pages with
+/// matches over the index, in nav order); `None` = no search.
+pub(crate) fn results_bands(query: &str, data: &ViewerData) -> Option<(sd::SearchView, Vec<ResultBand>)> {
+    let viewer = data.viewer();
+    let view = sd::search_view(query, &viewer)?;
+    let index: std::collections::HashMap<String, usize> = sd::search(query, &viewer).into_iter().map(|(page, rows)| (page, rows.len())).collect();
+    let bands = view
+        .sections
+        .iter()
+        .map(|section| ResultBand {
+            page: section.page.clone(),
+            title: section.title.clone(),
+            action: section.action.to_string(),
+            id: section.id.clone(),
+            index_rows: index.get(&section.page).copied().unwrap_or_default(),
+            shown: None,
         })
-        .collect()
+        .collect();
+    Some((view, bands))
 }
 
-/// The results pane's tree: the head (`search_head`) and one Section per
-/// page (its action Open) of SettingsRows, or the list EmptyState.
-pub(crate) fn results_tree(query: &str, groups: &[ResultGroup]) -> Value {
-    let rows: usize = groups.iter().map(|group| group.rows.len()).sum();
-    let mut children = Vec::new();
-    if groups.is_empty() {
+/// The Embed a band draws its page in.
+fn pane_slot_id(band_id: &str) -> String {
+    band_id.replacen(sd::tables::test_ids::RESULT_GROUP, "settings-search-pane", 1)
+}
+
+/// The results pane's tree (web `wideTree` + `resultBody`): the head
+/// (`search_head` over what the pages really show), the list EmptyState
+/// when nothing shows, then one Section per page (caption = its label,
+/// action Open) holding the PAGE (the host's view in an Embed, drawn in
+/// filter mode); a band whose page shows nothing hides.
+pub(crate) fn results_tree(query: &str, bands: &[ResultBand]) -> Value {
+    let shown: Vec<&ResultBand> = bands.iter().filter(|band| band.shown != Some(0)).collect();
+    let rows: usize = shown.iter().map(|band| band.shown.unwrap_or(band.index_rows)).sum();
+    let (title, caption) = sd::search_head(query, rows, shown.len());
+    let none = shown.is_empty();
+    let mut head = vec![json!({"id": "settings-search-title", "component": "Heading", "props": {"text": title, "level": "h3"}})];
+    if !none {
+        head.push(json!({"id": "settings-search-caption", "component": "Text", "props": {"text": caption, "variant": "muted"}}));
+    }
+    let mut children = vec![json!({"id": "settings-search-head", "component": "Stack", "props": {"direction": "vertical", "gap": "xs"}, "children": head})];
+    if none {
         let empty = sd::tables::search::EMPTY.replace("{query}", query.trim());
         children.push(json!({"id": "settings-search-empty", "component": "EmptyState", "props": {"icon": "nav-search", "title": empty, "size": "list"}}));
-    } else {
-        let (title, caption) = sd::search_head(query, rows, groups.len());
-        children.push(json!({"id": "settings-search-head", "component": "Stack", "props": {"direction": "vertical", "gap": "xs"}, "children": [
-            {"id": "settings-search-title", "component": "Heading", "props": {"text": title, "level": "h3"}},
-            {"id": "settings-search-caption", "component": "Text", "props": {"text": caption, "variant": "muted"}},
-        ]}));
-        for group in groups {
-            let key = node_key(&group.page);
-            let rows: Vec<Value> = group
-                .rows
-                .iter()
-                .enumerate()
-                .map(|(ix, (label, description))| {
-                    let mut row = json!({"id": format!("settings-search-row-{key}-{ix}"), "component": "SettingsRow", "props": {"label": label}});
-                    if let Some(description) = description {
-                        row["props"]["description"] = json!(description);
-                    }
-                    row
-                })
-                .collect();
-            children.push(json!({"id": format!("{}-{key}", sd::tables::test_ids::RESULT_GROUP), "component": "Section",
-                "props": {"title": group.caption, "actionLabel": sd::tables::search::OPEN},
-                "on": {"action": {"event": {"name": "open", "context": {"key": group.page}}}},
-                "children": rows}));
-        }
+    }
+    for band in bands {
+        children.push(json!({"id": band.id, "component": "Section", "visible": band.shown != Some(0),
+            "props": {"title": band.title, "actionLabel": band.action},
+            "on": {"action": {"event": {"name": "open", "context": {"key": band.page}}}},
+            "children": [{"id": pane_slot_id(&band.id), "component": "Embed", "props": {"surface": {}}, "style": {"width": "100%"}}]}));
     }
     json!({"id": sd::tables::test_ids::RESULTS, "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "minWidth": 0, "paddingVertical": 28, "paddingHorizontal": 32, "gap": 24},
         "children": children})
+}
+
+/// One results band's page as the results document's host draws it.
+struct ResultSlot {
+    page: String,
+    slot_id: String,
+    build: super::shell::PaneBuild,
+    filter: Rc<super::filter::PageFilter>,
+    height: std::cell::Cell<f32>,
+    shown: std::cell::Cell<Option<usize>>,
+}
+
+/// The bands' pages for the results document's Embeds, and the dialog to
+/// redraw when what a page shows moved.
+#[derive(Default)]
+struct ResultSlots {
+    slots: RefCell<Vec<Rc<ResultSlot>>>,
+    dialog: std::cell::Cell<Option<gpui::EntityId>>,
+}
+
+impl ResultSlots {
+    fn find(&self, component_id: &str) -> Option<Rc<ResultSlot>> {
+        self.slots.borrow().iter().find(|slot| component_id.ends_with(slot.slot_id.as_str())).cloned()
+    }
+
+    /// The page in filter mode.
+    fn element(slot: &ResultSlot, window: &mut Window, cx: &mut App) -> gpui::AnyElement {
+        super::filter::FilterScope::new(slot.filter.clone(), (slot.build)(window, cx)).into_any_element()
+    }
+
+    /// Lay `slot`'s page out at `width` in filter mode: its height and what
+    /// it shows (a change redraws the dialog: the head counts it, a page
+    /// showing nothing hides its band). `true` = the height moved.
+    fn measure(&self, slot: &ResultSlot, width: f32, window: &mut Window, cx: &mut App) -> bool {
+        slot.filter.reset();
+        let element = Self::element(slot, window, cx);
+        let height = crate::chat_tab_transcript::measure(element, width, window, cx);
+        let shown = Some(slot.filter.shown());
+        if slot.shown.replace(shown) != shown {
+            if let Some(dialog) = self.dialog.get() {
+                cx.notify(dialog);
+            }
+        }
+        let old = slot.height.replace(height);
+        (old - height).abs() > 0.01
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -453,6 +510,8 @@ struct DialogPlugin {
     inner: crate::exponential_ui_host::IdePlugin,
     dialog: Rc<RefCell<Option<WeakEntity<SettingsDialog>>>>,
     window: AnyWindowHandle,
+    /// The results document's: the pages its bands' Embeds draw.
+    results: Option<Rc<ResultSlots>>,
 }
 
 impl DialogPlugin {
@@ -475,6 +534,21 @@ impl HostPlugin for DialogPlugin {
 
     fn on_unknown(&self, node: &eui_core::surface::PlacedNode) {
         self.inner.on_unknown(node)
+    }
+
+    fn host_leaf_height(&self, component_id: &str, _width: f32, _window: &mut Window, _cx: &mut App) -> Option<f32> {
+        self.results.as_ref()?.find(component_id).map(|slot| slot.height.get())
+    }
+
+    fn host_leaf_prepaint(&self, component_id: &str, width: f32, window: &mut Window, cx: &mut App) -> bool {
+        let Some(results) = self.results.as_ref() else { return false };
+        let Some(slot) = results.find(component_id) else { return false };
+        results.measure(&slot, width, window, cx)
+    }
+
+    fn host_leaf(&self, component_id: &str, window: &mut Window, cx: &mut App) -> Option<gpui::AnyElement> {
+        let slot = self.results.as_ref()?.find(component_id)?;
+        Some(ResultSlots::element(&slot, window, cx))
     }
 
     fn on_input(&self, event: &InputEvent, cx: &mut App) {
@@ -511,6 +585,10 @@ pub(crate) struct SettingsDialog {
     nav_shown: Option<Value>,
     results: Entity<SurfaceView>,
     results_shown: Option<Value>,
+    /// The results' pages (the results document's Embeds) and the query
+    /// their counts belong to.
+    result_slots: Rc<ResultSlots>,
+    result_query: String,
     query: String,
     search_binding: Entity<Binding<Value>>,
     search_plugin: Rc<dyn HostPlugin>,
@@ -533,7 +611,9 @@ impl SettingsDialog {
         let pane = cx.new(|cx| SettingsView::new(window, cx));
         let slot: Rc<RefCell<Option<WeakEntity<SettingsDialog>>>> = Rc::new(RefCell::new(Some(cx.weak_entity())));
         let handle = window.window_handle();
-        let plugin = || -> Rc<dyn HostPlugin> { Rc::new(DialogPlugin { inner: super::doc::ide_plugin(), dialog: slot.clone(), window: handle }) };
+        let plugin = || -> Rc<dyn HostPlugin> { Rc::new(DialogPlugin { inner: super::doc::ide_plugin(), dialog: slot.clone(), window: handle, results: None }) };
+        let result_slots = Rc::new(ResultSlots::default());
+        result_slots.dialog.set(Some(cx.entity_id()));
         let binding = |cx: &mut gpui::Context<Self>, path: &str| {
             let path = path.to_string();
             cx.new(|_| Binding::new(path, Value::Null, |state: &Value, _| state.clone()))
@@ -542,7 +622,8 @@ impl SettingsDialog {
         let search_plugin = plugin();
         let search = super::doc::mount_with("settings-dialog-search", search_tree(), &search_binding, search_plugin.clone(), false, window, cx);
         let nav_view = super::doc::mount_with("settings-dialog-nav", nav_tree(&[], &[], None), &nav_binding, plugin(), true, window, cx);
-        let results = super::doc::mount_with("settings-dialog-results", results_tree("", &[]), &results_binding, plugin(), true, window, cx);
+        let results_plugin: Rc<dyn HostPlugin> = Rc::new(DialogPlugin { inner: super::doc::ide_plugin(), dialog: slot.clone(), window: handle, results: Some(result_slots.clone()) });
+        let results = super::doc::mount_with("settings-dialog-results", results_tree("", &[]), &results_binding, results_plugin, true, window, cx);
         let mut subscriptions = vec![
             cx.observe(&nav, |this, nav, cx| {
                 // Closed: the next open takes the keyboard again.
@@ -573,6 +654,8 @@ impl SettingsDialog {
             nav_shown: None,
             results,
             results_shown: None,
+            result_slots,
+            result_query: String::new(),
             query: String::new(),
             search_binding: search_binding.clone(),
             search_plugin,
@@ -650,6 +733,39 @@ impl SettingsDialog {
         }
     }
 
+    /// The results pane for the query now: the bands' pages (built off the
+    /// page engine, each in filter mode) handed to the document's Embeds,
+    /// and its tree with what the pages showed so far.
+    fn results_tree_now(&mut self, data: &ViewerData, window: &mut Window, cx: &mut gpui::Context<Self>) -> Value {
+        let Some((_, mut bands)) = results_bands(&self.query, data) else { return results_tree(&self.query, &[]) };
+        // Only a page this dialog draws can show its rows.
+        bands.retain(|band| section_for_page(&band.page).is_some());
+        // A new query counts afresh.
+        if self.result_query != self.query {
+            self.result_query = self.query.clone();
+            self.result_slots.slots.borrow_mut().clear();
+        }
+        let previous: Vec<Rc<ResultSlot>> = self.result_slots.slots.borrow().clone();
+        let mut slots = Vec::with_capacity(bands.len());
+        for band in &mut bands {
+            let Some(section) = section_for_page(&band.page) else { continue };
+            let build = self.pane.update(cx, |pane, cx| pane.pane_for(&section, window, cx));
+            let label = sd::page(&band.page).map(|page| page.label).unwrap_or_default();
+            let before = previous.iter().find(|slot| slot.page == band.page);
+            band.shown = before.and_then(|slot| slot.shown.get());
+            slots.push(Rc::new(ResultSlot {
+                page: band.page.clone(),
+                slot_id: pane_slot_id(&band.id),
+                build,
+                filter: super::filter::PageFilter::of(&self.query, label, cx),
+                height: std::cell::Cell::new(before.map(|slot| slot.height.get()).unwrap_or_default()),
+                shown: std::cell::Cell::new(band.shown),
+            }));
+        }
+        *self.result_slots.slots.borrow_mut() = slots;
+        results_tree(&self.query, &bands)
+    }
+
     fn close(window: &mut Window, cx: &mut App) {
         crate::navigation::close_settings_dialog(window, cx);
     }
@@ -711,6 +827,9 @@ impl Render for SettingsDialog {
             // and takes the keyboard (Escape).
             self.was_open = true;
             self.pane.update(cx, |pane, cx| pane.mark_personal_stale(cx));
+            // It opens on the page (the gear: the one last open), never on
+            // an old search.
+            self.clear_search(window, cx);
             // Next frame: the press that opened it may have moved the
             // focus in this one (gpui allows one focus change per frame).
             let focus = self.focus.clone();
@@ -786,9 +905,7 @@ impl Render for SettingsDialog {
             );
 
         let page = if searching {
-            let team_name = data.team.as_deref().and_then(|team| team_name(team, cx));
-            let groups = results_model(&self.query, &data, team_name.as_deref());
-            let tree = results_tree(&self.query, &groups);
+            let tree = self.results_tree_now(&data, window, cx);
             if self.results_shown.as_ref() != Some(&tree) {
                 self.results_shown = Some(tree.clone());
                 if let Ok(tree) = serde_json::from_value(tree) {
@@ -797,12 +914,22 @@ impl Render for SettingsDialog {
                     });
                 }
             }
+            // A page that showed nothing hides its band (no Embed lays it
+            // out): look again each frame, data arriving may bring it back.
+            let slots = self.result_slots.clone();
             div()
                 .id(sd::tables::test_ids::RESULTS)
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(&self.results_scroll)
                 .child(crate::controls::web_rem(div().w_full().child(self.results.clone())))
+                .on_prepaint(move |bounds, window, cx| {
+                    let width = (f32::from(bounds.size.width) - 64.).max(160.);
+                    let hidden: Vec<Rc<ResultSlot>> = slots.slots.borrow().iter().filter(|slot| slot.shown.get() == Some(0)).cloned().collect();
+                    for slot in hidden {
+                        slots.measure(&slot, width, window, cx);
+                    }
+                })
                 .into_any_element()
         } else {
             div().id(sd::tables::test_ids::PAGE).size_full().child(self.pane.clone()).into_any_element()
@@ -936,21 +1063,41 @@ mod tests {
         }
     }
 
-    /// The search replays `searchCases` (desktop) into the results pane, and
-    /// the documents raise no unexpected issue.
+    /// The results pane replays `searchCases[].view` (desktop): the head,
+    /// the bands (caption, action, node id, the page drawn in filter mode)
+    /// in nav order, the empty title; and the documents raise no
+    /// unexpected issue.
     #[test]
     fn the_results_replay_the_search_cases() {
         let fixture = fixture();
+        let mut replayed = 0;
         for case in fixture["searchCases"].as_array().unwrap() {
             if case["platform"] != PLATFORM {
                 continue;
             }
-            let groups = results_model(case["query"].as_str().unwrap(), &data(case), None);
-            let got: Vec<Value> = groups.iter().map(|g| json!({"page": g.page, "rows": g.rows.iter().map(|(label, _)| label.clone()).collect::<Vec<_>>()})).collect();
-            assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
+            replayed += 1;
+            let query = case["query"].as_str().unwrap();
+            let view = &case["view"];
+            let (_, bands) = results_bands(query, &data(case)).expect("a search");
+            let got: Vec<Value> = bands.iter().map(|b| json!({"page": b.page, "title": b.title, "action": b.action, "id": b.id, "render": "page"})).collect();
+            assert_eq!(Value::Array(got), view["sections"], "{}", case["name"]);
+            let tree = results_tree(query, &bands);
+            let children = tree["children"].as_array().unwrap();
+            assert_eq!(children[0]["children"][0]["props"]["text"], view["title"], "{}", case["name"]);
+            match view["empty"].as_str() {
+                Some(empty) => assert_eq!(children[1]["props"]["title"], empty, "{}", case["name"]),
+                None => assert_eq!(children[0]["children"][1]["props"]["text"], view["caption"], "{}", case["name"]),
+            }
+            // Each band holds the page (an Embed the host draws), never rows.
+            for band in &bands {
+                let node = children.iter().find(|node| node["id"] == band.id.as_str()).expect("the band");
+                assert_eq!(node["component"], "Section");
+                assert_eq!(node["children"][0]["component"], "Embed");
+            }
         }
+        assert!(replayed > 0);
         let viewer = ViewerData { owner: true, teams: vec![("t1".into(), "Acme".into())], team: Some("t1".into()), ..Default::default() };
-        let digest = results_model("digest", &viewer, Some("Acme"));
+        let (_, digest) = results_bands("digest", &viewer).expect("a search");
         let trees = [
             ("settings-dialog-search", search_tree()),
             ("settings-dialog-nav", nav_tree(&nav_model(&viewer, Some("general")), &viewer.teams, Some("t1"))),
@@ -965,5 +1112,22 @@ mod tests {
             let issues = super::super::doc::unexpected_issues(&bound, &outcome.issues);
             assert!(issues.is_empty(), "{id}: {issues:?}");
         }
+    }
+
+    /// The head counts what the pages really show: a page that shows
+    /// nothing after all hides its band and leaves the count; none left =
+    /// the empty state.
+    #[test]
+    fn the_head_counts_what_the_pages_show() {
+        let band = |page: &str, index_rows, shown| ResultBand { page: page.into(), title: page.into(), action: "Open".into(), id: format!("settings-search-group-{page}"), index_rows, shown };
+        let tree = results_tree("digest", &[band("notifications", 2, Some(1)), band("tools", 3, None), band("account", 1, Some(0))]);
+        let children = tree["children"].as_array().unwrap();
+        assert_eq!(children[0]["children"][1]["props"]["text"], "4 settings on 2 pages");
+        let hidden = children.iter().find(|node| node["id"] == "settings-search-group-account").unwrap();
+        assert_eq!(hidden["visible"], false);
+        let tree = results_tree("digest", &[band("account", 1, Some(0))]);
+        let children = tree["children"].as_array().unwrap();
+        assert_eq!(children[0]["children"].as_array().unwrap().len(), 1);
+        assert_eq!(children[1]["component"], "EmptyState");
     }
 }

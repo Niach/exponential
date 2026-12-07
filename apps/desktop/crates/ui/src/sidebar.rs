@@ -1088,10 +1088,7 @@ impl Render for RailView {
         // animates into Settings the rows are clipped instead of reflowing
         // frame by frame.
         v_flex()
-            .w(px(crate::shell::left_column_width_for(
-                crate::shell::LeftOccupant::Rail,
-                crate::shell::window_extent(window),
-            )))
+            .w(px(crate::shell::left_column_width(crate::shell::window_extent(window))))
             .flex_shrink_0()
             .h_full()
             .pb_2()
