@@ -54,6 +54,7 @@ import com.exponential.app.ui.components.DecisionAttachments
 import com.exponential.app.ui.components.GlassComposerDefaults
 import com.exponential.app.ui.components.composerDropTarget
 import com.exponential.app.ui.components.rememberDecisionAttach
+import com.exponential.app.ui.components.rememberDecisionDecider
 import com.exponential.app.ui.components.DecisionDrafts
 import com.exponential.app.ui.components.DecisionFooterRow
 import com.exponential.app.ui.components.DecisionModel
@@ -144,9 +145,6 @@ fun PlanPageContent(
     bottomInset: Dp = 0.dp,
     /** The specimen's still: start on this step. */
     initialStep: Int = 0,
-    /** #EXP-2382: an answer row (no composer here): the host returns to the
-     *  chat with the card open on [step] and THE composer answering [field]. */
-    onAnswerField: ((field: String, step: Int) -> Unit)? = null,
 ) {
     val row = state.row
     val model = remember(row) { DecisionModel(row) }
@@ -177,6 +175,7 @@ fun PlanPageContent(
     // composer's drop look over the page); the draft's strip is shared.
     val attach = rememberDecisionAttach(draft, enabled = waiting) { DecisionCard.stepField(model.steps, model.pages, step) }
     val over = attach.drop?.over == true
+    val decider = rememberDecisionDecider(model, draft, actions, surfaceHandle)
     Column(
         modifier
             .fillMaxSize()
@@ -235,7 +234,8 @@ fun PlanPageContent(
                 large = true,
                 surfaceHandle = surfaceHandle,
                 attach = attach,
-                onAnswerField = onAnswerField,
+                // #EXP-2550: the answer fields type in place (never the chat).
+                decider = decider,
             )
         }
         DecisionAttachments(model, draft)
@@ -246,6 +246,7 @@ fun PlanPageContent(
             step = step,
             onStep = { step = it },
             surfaceHandle = surfaceHandle,
+            decider = decider,
         )
     }
     lightbox?.let { start ->

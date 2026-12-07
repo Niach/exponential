@@ -21,14 +21,12 @@ import androidx.compose.ui.semantics.getOrNull
 import com.exponential.app.domain.DecisionCard
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.ui.chat.PlanAnswer
-import com.exponential.app.ui.components.DecisionAnswerMode
 import com.exponential.app.ui.theme.ExponentialTheme
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -50,9 +48,6 @@ import org.robolectric.shadows.ShadowLooper
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-420dpi", application = android.app.Application::class)
 class PlanPageApproveTest {
-    @Before
-    fun reset() = DecisionAnswerMode.reset()
-
     private val card = Json.parseToJsonElement(
         """{"kind":"plan","title":"Settings dialog, draft 2","pages":[
         {"title":"Layout","text":"One dialog, two tabs.","pictures":[],"question":null},
