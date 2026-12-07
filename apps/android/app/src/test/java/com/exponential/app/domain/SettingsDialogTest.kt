@@ -124,4 +124,46 @@ class SettingsDialogTest {
         assertEquals("2 settings on 1 page", head.description)
         assertEquals("No settings match “zz”", SettingsDialog.searchEmpty("zz"))
     }
+
+    @Test
+    fun `the results head counts what the filtered pages show`() {
+        assertEquals(SettingsDialog.Head("Results for “mail”", "1 setting on 1 page"), SettingsDialog.searchHead("mail", rows = 1, pages = 1))
+        assertEquals(SettingsDialog.Head("Results for “mail”", "5 settings on 3 pages"), SettingsDialog.searchHead(" mail ", rows = 5, pages = 3))
+        // The index's groups give the same head as their counts.
+        val viewer = SettingsDialog.Viewer(platform = "android", isOwner = true, teams = listOf("acme"))
+        val groups = SettingsDialog.search("email", viewer)
+        assertEquals(SettingsDialog.searchHead("email", groups), SettingsDialog.searchHead("email", groups.sumOf { it.rows.size }, groups.size))
+    }
+
+    @Test
+    fun `every android results band renders its page`() {
+        val viewer = SettingsDialog.Viewer(platform = "android", isOwner = true, teams = listOf("acme"))
+        val view = SettingsDialog.searchView("new", viewer)!!
+        assertTrue(view.sections.isNotEmpty())
+        for (section in view.sections) {
+            assertEquals(SettingsDialogTables.Search.RENDER, section.render)
+            assertEquals(SettingsDialogTables.Search.OPEN, section.action)
+            assertTrue(section.id, section.id.startsWith(SettingsDialogTables.TestIds.RESULT_GROUP + "-"))
+        }
+        // The phones' web-only pages never reach the results.
+        assertTrue(view.sections.none { it.page in SettingsDialogTables.PHONE_WEB_ONLY })
+        assertEquals(null, SettingsDialog.searchView("   ", viewer))
+    }
+
+    @Test
+    fun `the page memory reopens the last page of the run`() {
+        val memory = SettingsDialog.PageMemory()
+        assertEquals(null, memory.entryPage())
+        memory.record("notifications", null)
+        assertEquals(SettingsDialog.OpenPage("notifications", null), memory.entryPage())
+        memory.record("members", "t1")
+        assertEquals(SettingsDialog.OpenPage("members", "t1"), memory.entryPage())
+        memory.record(SettingsDialog.devicePageId("d-1"), null)
+        assertEquals(SettingsDialog.OpenPage("device:d-1", null), memory.entryPage())
+        // Not a page of the layer: ignored.
+        memory.record("nope", null)
+        assertEquals(SettingsDialog.OpenPage("device:d-1", null), memory.entryPage())
+        memory.reset()
+        assertEquals(null, memory.entryPage())
+    }
 }

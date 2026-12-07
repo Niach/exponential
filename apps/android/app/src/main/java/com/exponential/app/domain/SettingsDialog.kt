@@ -221,16 +221,19 @@ object SettingsDialog {
     }
 
     /** The results head: `Results for “q”` over `4 settings on 2 pages`. */
-    fun searchHead(query: String, groups: List<SearchGroup>): Head {
-        val rows = groups.sumOf { it.rows.size }
+    fun searchHead(query: String, groups: List<SearchGroup>): Head =
+        searchHead(query, rows = groups.sumOf { it.rows.size }, pages = groups.size)
+
+    /** The results head over the counts the filtered pages really show. */
+    fun searchHead(query: String, rows: Int, pages: Int): Head {
         val copy = SettingsDialogTables.Search
         return Head(
             title = copy.TITLE.replace("{query}", query.trim()),
             description = copy.CAPTION
                 .replace("{rows}", rows.toString())
                 .replace("{rowsWord}", if (rows == 1) copy.ROWS_ONE else copy.ROWS_OTHER)
-                .replace("{pages}", groups.size.toString())
-                .replace("{pagesWord}", if (groups.size == 1) copy.PAGES_ONE else copy.PAGES_OTHER),
+                .replace("{pages}", pages.toString())
+                .replace("{pagesWord}", if (pages == 1) copy.PAGES_ONE else copy.PAGES_OTHER),
         )
     }
 
@@ -260,4 +263,34 @@ object SettingsDialog {
             empty = if (none) searchEmpty(query) else null,
         )
     }
+
+    // ── Opening ─────────────────────────────────────────────────────────
+
+    /** A page the layer opened on: its id (`device:<id>` too) and team. */
+    data class OpenPage(val page: String, val teamId: String?)
+
+    /**
+     * OPENING (phones): the page last open in this app run. The Settings
+     * entry (More › Settings) opens the list WITH it pushed over it (back =
+     * the list); none yet = the list alone. Every settings page records
+     * itself when it shows; a search result's band never does.
+     */
+    class PageMemory {
+        @Volatile
+        private var last: OpenPage? = null
+
+        fun record(page: String, teamId: String?) {
+            if (PAGES.containsKey(page) || devicePageDevice(page) != null) last = OpenPage(page, teamId)
+        }
+
+        /** The page the entry pushes over the list; null = the list alone. */
+        fun entryPage(): OpenPage? = last
+
+        fun reset() {
+            last = null
+        }
+    }
+
+    /** THE app run's memory. */
+    val lastPage = PageMemory()
 }

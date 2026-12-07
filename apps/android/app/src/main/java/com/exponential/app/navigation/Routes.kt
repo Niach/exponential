@@ -120,6 +120,17 @@ object Routes {
         }
     }
 
+    /**
+     * #EXP-2549 OPENING (phones): the page the Settings entry (More ›
+     * Settings) pushes over the list — the page last open in this app run
+     * ([com.exponential.app.domain.SettingsDialog.PageMemory]); null = the
+     * list alone (the first open in a run).
+     */
+    fun settingsEntry(
+        accountId: String?,
+        memory: com.exponential.app.domain.SettingsDialog.PageMemory = com.exponential.app.domain.SettingsDialog.lastPage,
+    ): String? = memory.entryPage()?.let { last -> settingsPage(last.page, last.teamId, accountId) }
+
     const val SERVER_PATTERN = "server/{accountId}"
     const val SERVER_VOICE_PATTERN = "server/{accountId}/voice"
     const val ABOUT = "about"

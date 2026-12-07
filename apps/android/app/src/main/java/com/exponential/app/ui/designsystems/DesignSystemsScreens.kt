@@ -1,5 +1,10 @@
 package com.exponential.app.ui.designsystems
 
+import com.exponential.app.ui.components.SettingsBand
+import com.exponential.app.ui.components.SettingsChrome
+import com.exponential.app.ui.components.SettingsFilterRow
+import com.exponential.app.ui.components.settingsRowShown
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -107,18 +112,6 @@ fun DesignSystemsSettingsScreen(
     onOpenEditor: (designSystemId: String, tab: String?) -> Unit,
     viewModel: DesignSystemsListViewModel = hiltViewModel(key = "design-systems-list"),
 ) {
-    val rows by viewModel.rows.collectAsStateWithLifecycle()
-    val apps by viewModel.apps.collectAsStateWithLifecycle()
-    val busy by viewModel.busy.collectAsStateWithLifecycle()
-    val failure by viewModel.failure.collectAsStateWithLifecycle()
-    val toast by viewModel.toast.collectAsStateWithLifecycle()
-    FailedActionToast(failure, onShown = viewModel::clearFailure)
-    ToastLine(toast, viewModel::clearToast)
-    var menuOpen by remember { mutableStateOf(false) }
-    var importKind by rememberSaveable { mutableStateOf<String?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) viewModel.importScreenshot(uri, onOpenEditor)
-    }
     PinnedScaffold(
         topBar = {
             PageHeader(
@@ -137,9 +130,31 @@ fun DesignSystemsSettingsScreen(
                 .pageEnd(),
         ) {
             com.exponential.app.ui.components.SettingsPageLead()
-            DesignSystemsList(rows = rows, busy = busy, onNew = { menuOpen = true }, onOpen = onOpen)
+            DesignSystemsSettingsBody(onOpen = onOpen, onOpenEditor = onOpenEditor, viewModel = viewModel)
         }
     }
+}
+
+/** #EXP-2549: the Design systems page's content (the page, and the settings search's filter mode). */
+@Composable
+fun DesignSystemsSettingsBody(
+    onOpen: (designSystemId: String) -> Unit,
+    onOpenEditor: (designSystemId: String, tab: String?) -> Unit,
+    viewModel: DesignSystemsListViewModel = hiltViewModel(key = "design-systems-list"),
+) {
+    val rows by viewModel.rows.collectAsStateWithLifecycle()
+    val apps by viewModel.apps.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val failure by viewModel.failure.collectAsStateWithLifecycle()
+    val toast by viewModel.toast.collectAsStateWithLifecycle()
+    FailedActionToast(failure, onShown = viewModel::clearFailure)
+    ToastLine(toast, viewModel::clearToast)
+    var menuOpen by remember { mutableStateOf(false) }
+    var importKind by rememberSaveable { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.importScreenshot(uri, onOpenEditor)
+    }
+    DesignSystemsList(rows = rows, busy = busy, onNew = { menuOpen = true }, onOpen = onOpen)
     if (menuOpen) {
         ChatMenuSheet(
             title = DesignSystemPages.Copy.TITLE,
@@ -186,20 +201,23 @@ internal fun DesignSystemsList(
     onNew: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
-    Column(Modifier.testTag(DesignSystemPages.TestIds.LIST)) {
+    SettingsBand(Modifier.testTag(DesignSystemPages.TestIds.LIST)) {
         SectionHeader(DesignSystemPages.Copy.TITLE) {
-            GlassPill(
-                DesignSystemPages.Copy.NEW,
-                icon = ExpIcons.uiAdd,
-                size = PillSize.Sm,
-                onClick = onNew,
-                loading = busy,
-                modifier = Modifier.testTag(DesignSystemPages.TestIds.NEW),
-            )
+            // #EXP-2549: the pill opens the New menu: its items are its text.
+            SettingsFilterRow(DesignSystemPages.Copy.NEW, DesignSystemPages.NEW_MENU.joinToString(" ") { DesignSystemPages.Copy.NEW_MENU.getValue(it) }) {
+                GlassPill(
+                    DesignSystemPages.Copy.NEW,
+                    icon = ExpIcons.uiAdd,
+                    size = PillSize.Sm,
+                    onClick = onNew,
+                    loading = busy,
+                    modifier = Modifier.testTag(DesignSystemPages.TestIds.NEW),
+                )
+            }
         }
         when {
-            rows == null -> SkeletonRows(modifier = Modifier.padding(vertical = 4.dp))
-            rows.isEmpty() -> EmptyState(title = DesignSystemPages.Copy.EMPTY, icon = designSystemGlyph, size = EmptyStateSize.List)
+            rows == null -> SettingsChrome { SkeletonRows(modifier = Modifier.padding(vertical = 4.dp)) }
+            rows.isEmpty() -> SettingsChrome { EmptyState(title = DesignSystemPages.Copy.EMPTY, icon = designSystemGlyph, size = EmptyStateSize.List) }
             else -> rows.forEach { row -> DesignSystemRow(row, onClick = { onOpen(row.id) }) }
         }
     }
@@ -207,6 +225,7 @@ internal fun DesignSystemsList(
 
 @Composable
 private fun DesignSystemRow(row: DesignSystemPages.ListRow, onClick: () -> Unit) {
+    if (!settingsRowShown(row.title, row.caption)) return
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
     Row(
         verticalAlignment = Alignment.CenterVertically,

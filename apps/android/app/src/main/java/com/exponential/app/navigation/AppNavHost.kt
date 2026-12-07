@@ -854,11 +854,15 @@ private fun AuthenticatedNav(
                     onAddServer = { navController.navigate("add-server") },
                     onOpenComposer = { navController.navigateDeepLink(AGENT_ROUTE) },
                     onBack = { navController.popBackStack() },
+                    onNavigate = { route -> navController.navigate(route) },
                     initialTeamId = entry.arguments?.getString("teamId"),
                 )
             }
         }
         composable(Routes.DEVICE_SETTINGS_PAGE_PATTERN) { entry ->
+            // #EXP-2549 OPENING: the page last open in this app run.
+            val pageDeviceId = entry.arguments?.getString("deviceId").orEmpty()
+            LaunchedEffect(pageDeviceId) { com.exponential.app.domain.SettingsDialog.lastPage.record(com.exponential.app.domain.SettingsDialog.devicePageId(pageDeviceId), null) }
             Docked {
                 com.exponential.app.ui.session.DeviceSettingsPage(
                     deviceId = entry.arguments?.getString("deviceId").orEmpty(),
@@ -1009,6 +1013,7 @@ private fun AuthenticatedNav(
                 onOpenSyncDiagnostics = { navController.navigate(Routes.SYNC_DIAGNOSTICS) },
                 onAddServer = { navController.navigate("add-server") },
                 onOpenComposer = { navController.navigateDeepLink(AGENT_ROUTE) },
+                onNavigate = { route -> navController.navigate(route) },
             )
         }
         composable(
@@ -1612,7 +1617,7 @@ private fun AuthenticatedNav(
         PhoneMoreMenu(
             onPick = { item ->
                 moreOpen = false
-                guarded { navController.openMoreItem(item, tabSwitch) }
+                guarded { navController.openMoreItem(item, tabSwitch, activeAccountId) }
             },
             onDismiss = { moreOpen = false },
         )
@@ -1713,9 +1718,14 @@ private fun moreBadge(destinations: Map<String, NavBadges.Badge>): NavBadges.Bad
  * #EXP-2171 a More menu row: its page riding the More tab (the Settings tab
  * root of old): Settings = that root, Devices = the devices list on it.
  */
-private fun NavHostController.openMoreItem(item: String, marker: TabSwitchMarker) {
+private fun NavHostController.openMoreItem(item: String, marker: TabSwitchMarker, accountId: String?) {
     when (item) {
-        "settings" -> selectTab(MainTabs.SETTINGS, marker, restore = false)
+        // #EXP-2549 OPENING: the list WITH the page last open in this app run
+        // pushed over it (back = the list); the first open = the list alone.
+        "settings" -> {
+            selectTab(MainTabs.SETTINGS, marker, restore = false)
+            Routes.settingsEntry(accountId)?.let { navigate(it) }
+        }
         "devices" -> {
             selectTab(MainTabs.SETTINGS, marker, restore = false)
             navigate(Routes.DEVICES) { launchSingleTop = true }

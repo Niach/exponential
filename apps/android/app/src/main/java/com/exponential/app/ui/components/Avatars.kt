@@ -297,6 +297,8 @@ fun TeamImageRow(
     /** The team setup's card owns the row's inset. */
     inset: Dp = 16.dp,
 ) {
+    // #EXP-2549: a settings search draws only the matching rows.
+    if (!settingsRowShown(TeamImage.Copy.ROW)) return
     var pickerOpen by remember { mutableStateOf(false) }
     Row(
         modifier = modifier

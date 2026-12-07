@@ -69,7 +69,8 @@ import com.exponential.app.ui.theme.glassGroup
 // borderless [glassGroup] (EXP-698).
 @Composable
 internal fun OptionGroup(content: @Composable () -> Unit) {
-    Column(
+    // #EXP-2549: a group without a matching row hides in a settings search.
+    SettingsBand(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
@@ -82,6 +83,8 @@ internal fun OptionGroup(content: @Composable () -> Unit) {
 /** THE hairline between rows in a group — every list card uses this one. */
 @Composable
 fun GroupDivider() {
+    // #EXP-2549: a page in a settings search draws its matching rows only, no hairlines.
+    if (LocalSettingsFilter.current != null) return
     HorizontalDivider(thickness = GlassTokens.Hairline, color = GlassTokens.StrokeRow)
 }
 

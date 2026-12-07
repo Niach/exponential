@@ -1,5 +1,10 @@
 package com.exponential.app.ui.settings
 
+import com.exponential.app.ui.components.SettingsBand
+import com.exponential.app.ui.components.SettingsChrome
+import com.exponential.app.ui.components.SettingsFilterRow
+import com.exponential.app.ui.components.settingsRowShown
+
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.PinnedScaffold
@@ -120,9 +125,9 @@ internal fun PromptsSettingsListContent(
     onNewPrompt: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.testTag("prompts-settings-list")) {
+    SettingsBand(modifier = modifier.testTag("prompts-settings-list")) {
         SectionHeader(PROMPTS_TITLE) {
-            if (canCreate) {
+            if (canCreate) SettingsFilterRow(NEW_PROMPT_LABEL) {
                 GlassPill(
                     NEW_PROMPT_LABEL,
                     icon = ExpIcons.uiAdd,
@@ -133,13 +138,16 @@ internal fun PromptsSettingsListContent(
             }
         }
         when {
-            prompts == null -> SkeletonRows(modifier = Modifier.padding(vertical = 4.dp))
-            prompts.isEmpty() -> EmptyState(
-                title = NO_PROMPTS,
-                icon = ExpIcons.navActions,
-                size = EmptyStateSize.List,
-            )
+            prompts == null -> SettingsChrome { SkeletonRows(modifier = Modifier.padding(vertical = 4.dp)) }
+            prompts.isEmpty() -> SettingsChrome {
+                EmptyState(
+                    title = NO_PROMPTS,
+                    icon = ExpIcons.navActions,
+                    size = EmptyStateSize.List,
+                )
+            }
             else -> prompts.forEach { prompt ->
+                if (!settingsRowShown(prompt.name)) return@forEach
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

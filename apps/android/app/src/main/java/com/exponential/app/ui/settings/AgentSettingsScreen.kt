@@ -1,5 +1,12 @@
 package com.exponential.app.ui.settings
 
+import com.exponential.app.ui.components.SettingsBand
+import com.exponential.app.ui.components.SettingsChrome
+import com.exponential.app.ui.components.SettingsFilterRow
+import com.exponential.app.ui.components.settingsBodyArrangement
+import com.exponential.app.ui.components.settingsFiltering
+import com.exponential.app.ui.components.settingsRowShown
+
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.PinnedScaffold
@@ -145,7 +152,7 @@ fun AgentsSettingsList(
     FailedActionToast(failure, onShown = viewModel::clearFailure)
     LaunchedEffect(Unit) { viewModel.ensureAssistant() }
     // NEW-2 (web Settings → Agents): the agents band over the team's Events.
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+    Column(modifier = modifier, verticalArrangement = settingsBodyArrangement(24.dp)) {
         // #EXP-1735: the Lead Assistant row heads the group where the
         // Coordinator row was (owners pick it).
         LeadAssistantRow(lead, enabled = isOwner && !busy && lead.known, onPick = viewModel::setLeadAssistant)
@@ -179,7 +186,7 @@ internal fun LeadAssistantRow(
         com.exponential.app.ui.components.picker.PickerItem(id ?: none, name)
     }
     val current = state.value ?: none
-    Column(modifier.fillMaxWidth().glassGroup()) {
+    SettingsBand(modifier.fillMaxWidth().glassGroup()) {
         com.exponential.app.ui.components.picker.Picker(
             items = items,
             mode = com.exponential.app.ui.components.picker.PickerMode.Single,
@@ -208,19 +215,22 @@ internal fun LeadAssistantRow(
  */
 @Composable
 internal fun AgentEventsBand(events: List<AgentEventRow>?, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.testTag("agent-events")) {
+    SettingsBand(modifier = modifier.testTag("agent-events")) {
         SectionHeader(AgentSettings.EVENTS_TITLE)
         when {
-            events == null -> com.exponential.app.ui.components.SkeletonRows(modifier = Modifier.padding(vertical = 4.dp))
-            events.isEmpty() -> com.exponential.app.ui.components.EmptyState(
-                title = AgentSettings.NO_EVENTS,
-                icon = ExpIcons.triggerEvent,
-                size = at.exponential.ui.primitives.EmptyStateSize.List,
-            )
+            events == null -> SettingsChrome { com.exponential.app.ui.components.SkeletonRows(modifier = Modifier.padding(vertical = 4.dp)) }
+            events.isEmpty() -> SettingsChrome {
+                com.exponential.app.ui.components.EmptyState(
+                    title = AgentSettings.NO_EVENTS,
+                    icon = ExpIcons.triggerEvent,
+                    size = at.exponential.ui.primitives.EmptyStateSize.List,
+                )
+            }
             else -> {
                 val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
                 val now = System.currentTimeMillis()
                 events.forEach { event ->
+                    if (!settingsRowShown(event.name, event.emitter)) return@forEach
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -274,9 +284,9 @@ internal fun AgentsSettingsListContent(
     onNewAgent: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.testTag(AgentSettings.TEST_ID_LIST)) {
+    SettingsBand(modifier = modifier.testTag(AgentSettings.TEST_ID_LIST)) {
         SectionHeader(AgentSettings.Copy.TITLE) {
-            if (canCreate) {
+            if (canCreate) SettingsFilterRow(AgentSettings.Copy.NEW_AGENT) {
                 GlassPill(
                     AgentSettings.Copy.NEW_AGENT,
                     icon = ExpIcons.uiAdd,
@@ -287,15 +297,18 @@ internal fun AgentsSettingsListContent(
             }
         }
         if (agents == null) {
-            com.exponential.app.ui.components.SkeletonRows(modifier = Modifier.padding(vertical = 4.dp), rowHeight = AGENT_ROW_HEIGHT)
+            SettingsChrome { com.exponential.app.ui.components.SkeletonRows(modifier = Modifier.padding(vertical = 4.dp), rowHeight = AGENT_ROW_HEIGHT) }
         } else if (agents.isEmpty()) {
-            EmptyState(
-                title = AgentSettings.Copy.NO_AGENTS,
-                icon = ExpIcons.settingsAgents,
-                size = EmptyStateSize.List,
-            )
+            SettingsChrome {
+                EmptyState(
+                    title = AgentSettings.Copy.NO_AGENTS,
+                    icon = ExpIcons.settingsAgents,
+                    size = EmptyStateSize.List,
+                )
+            }
         }
         agents.orEmpty().forEach { row ->
+            if (!settingsRowShown(row.name)) return@forEach
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -373,6 +386,42 @@ fun AgentSettingsScreen(
     onDeleted: () -> Unit,
     /** #EXP-2295: the header's second line (the chat's settings item: `Agent settings`). */
     subtitle: String? = null,
+    viewModel: AgentSettingsViewModel = hiltViewModel(),
+) {
+    val agent by viewModel.agent.collectAsStateWithLifecycle()
+    PinnedScaffold(
+        topBar = {
+            PageHeader(
+                title = if (viewModel.agentId == null) AgentSettings.Copy.NEW_AGENT else agent?.name.orEmpty(),
+                subtitle = subtitle,
+                onBack = onBack,
+                modifier = Modifier.statusBarsPadding(),
+            )
+        },
+    ) { padding ->
+        AgentSettingsBody(
+            onCreated = onCreated,
+            onDeleted = onDeleted,
+            viewModel = viewModel,
+            modifier = Modifier
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
+                .fillMaxSize(),
+        )
+    }
+}
+
+/**
+ * #EXP-2549: ONE agent's page content without its top bar — the page
+ * itself, and (the Assistant's) what the settings search draws in filter
+ * mode. It scrolls itself outside a search.
+ */
+@Composable
+fun AgentSettingsBody(
+    onCreated: (agentId: String) -> Unit,
+    onDeleted: () -> Unit,
+    modifier: Modifier = Modifier,
     viewModel: AgentSettingsViewModel = hiltViewModel(),
 ) {
     val agent by viewModel.agent.collectAsStateWithLifecycle()
@@ -489,16 +538,7 @@ fun AgentSettingsScreen(
         if (!isNew) viewModel.update(update)
     }
 
-    PinnedScaffold(
-        topBar = {
-            PageHeader(
-                title = if (isNew) AgentSettings.Copy.NEW_AGENT else agent?.name ?: name,
-                subtitle = subtitle,
-                onBack = onBack,
-                modifier = Modifier.statusBarsPadding(),
-            )
-        },
-    ) { padding ->
+    run {
         AgentSettingsContent(
             isNew = isNew,
             editable = editable,
@@ -666,11 +706,7 @@ fun AgentSettingsScreen(
             } else {
                 null
             },
-            modifier = Modifier
-                .padding(padding)
-                .consumeWindowInsets(padding)
-                .imePadding()
-                .fillMaxSize(),
+            modifier = modifier,
         )
     }
 
@@ -760,15 +796,18 @@ internal fun AgentSettingsContent(
     fun label(field: String) = AgentSettings.FIELDS.first { it.key == field }.label
     val device = devices.firstOrNull { it.id == deviceId }
 
+    // #EXP-2549: in a settings search the results scroll; the page draws its rows only.
+    val filtering = settingsFiltering()
     Column(
         modifier = modifier
             .testTag(AgentSettings.TEST_ID_PAGE)
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 8.dp)
-            .pageEnd(),
+            .then(if (filtering) Modifier else Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp).pageEnd()),
     ) {
         com.exponential.app.ui.components.SettingsPageLead(Modifier.padding(horizontal = 16.dp))
         // ── identity ─────────────────────────────────────────────────────
+        SettingsBand {
+        // The identity row reads as the Name row in a settings search.
+        if (!settingsRowShown("Name", name)) return@SettingsBand
         OptionGroup {
             // The board form's ONE identity field: icon picker, colour
             // swatch and the name, all one row.
@@ -803,9 +842,11 @@ internal fun AgentSettingsContent(
             }
         }
         FieldErrors(listOfNotNull(errorOf(AgentSettings.FIELD_IDENTITY)))
-        Spacer(Modifier.height(12.dp))
+        if (!filtering) Spacer(Modifier.height(12.dp))
+        }
 
         // ── Runs on: Device, Account, Model, Skills, MCP servers ─────────
+        SettingsBand {
         SectionHeader(AgentSettings.Copy.RUNS_ON, modifier = Modifier.padding(horizontal = 16.dp))
         OptionGroup {
             AgentRunsOnRows(
@@ -827,7 +868,8 @@ internal fun AgentSettingsContent(
             )
         }
         FieldErrors(listOfNotNull(errorOf(AgentSettings.FIELD_DEVICE)))
-        Spacer(Modifier.height(12.dp))
+        if (!filtering) Spacer(Modifier.height(12.dp))
+        }
 
         // ── #EXP-1988: the Assistant's skills + MCP servers, per team ────
         teamPicksSections?.invoke()
@@ -837,13 +879,13 @@ internal fun AgentSettingsContent(
 
         // ── Voice (every agent, #EXP-1847) ───────────────────────────────
         if (voice != null) {
-            Spacer(Modifier.height(12.dp))
+            if (!filtering) Spacer(Modifier.height(12.dp))
             voice()
         }
-        Spacer(Modifier.height(12.dp))
+        if (!filtering) Spacer(Modifier.height(12.dp))
 
         // ── Instructions (markdown, server-only; never an Assistant's) ───
-        if (!assistant) {
+        if (!assistant && !filtering) {
             OptionGroup {
                 GlassTextField(
                     value = instructions,
@@ -868,7 +910,7 @@ internal fun AgentSettingsContent(
             Spacer(Modifier.height(20.dp))
         }
 
-        if (onCreate != null) {
+        if (onCreate != null && !filtering) {
             GlassSubmitButton(
                 label = CREATE_AGENT_LABEL,
                 enabled = editable && !busy,
@@ -876,7 +918,7 @@ internal fun AgentSettingsContent(
                 modifier = Modifier.padding(horizontal = 16.dp).testTag("agent-settings-create"),
             )
         }
-        if (onDelete != null) {
+        if (onDelete != null && !filtering) {
             // EXP-1554: THE destructive button, under the form, left-aligned.
             DestructiveButton(
                 label(AgentSettings.FIELD_DELETE),
@@ -884,7 +926,7 @@ internal fun AgentSettingsContent(
                 modifier = Modifier.padding(horizontal = 16.dp).testTag("agent-settings-delete"),
             )
         }
-        Spacer(Modifier.height(24.dp))
+        if (!filtering) Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -999,6 +1041,7 @@ internal fun AgentTeamPicksSections(
 ) {
     for (section in sections) {
         val row = section.agent ?: continue
+        SettingsBand {
         SectionHeader(section.teamName, modifier = Modifier.padding(horizontal = 16.dp).testTag("agent-settings-team-${section.teamId}"))
         OptionGroup {
             AgentSkillsRow(row, section.skills, editable) { onPick(row.id, it.copy(pickTeamId = section.teamId)) }
@@ -1007,7 +1050,8 @@ internal fun AgentTeamPicksSections(
                 AgentMcpRow(row, section.mcpServers, editable) { onPick(row.id, it.copy(pickTeamId = section.teamId)) }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        com.exponential.app.ui.components.SettingsChrome { Spacer(Modifier.height(12.dp)) }
+        }
     }
 }
 
@@ -1166,7 +1210,7 @@ private fun AgentVoiceSectionBlock(
         onSave(AgentVoicePatch(wakePhrase = trimmed), "the wake phrase")
     }
 
-    Column(Modifier.fillMaxWidth().testTag(AgentVoiceSection.TestIds.SECTION)) {
+    SettingsBand(Modifier.fillMaxWidth().testTag(AgentVoiceSection.TestIds.SECTION)) {
         SectionHeader(AgentVoiceSection.Copy.LABEL, modifier = Modifier.padding(horizontal = 16.dp))
         OptionGroup {
             // The plain language name, as web, iOS and desktop (the GPU

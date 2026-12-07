@@ -1,5 +1,11 @@
 package com.exponential.app.ui.settings
 
+import com.exponential.app.ui.components.SettingsBand
+import com.exponential.app.ui.components.SettingsChrome
+import com.exponential.app.ui.components.SettingsFilterRow
+import com.exponential.app.ui.components.settingsBodyArrangement
+import com.exponential.app.ui.components.settingsRowShown
+
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.PinnedScaffold
@@ -126,6 +132,17 @@ fun McpSettingsScreen(
     onOpenActivity: () -> Unit,
     viewModel: McpSettingsViewModel = hiltViewModel(),
 ) {
+    McpPageScaffold(McpSettings.TITLE, onBack, McpSettings.TestIds.PAGE) {
+        McpSettingsBody(onOpenActivity = onOpenActivity, viewModel = viewModel)
+    }
+}
+
+/** #EXP-2549: the MCP page's content (the page, and the settings search's filter mode). */
+@Composable
+fun McpSettingsBody(
+    onOpenActivity: () -> Unit,
+    viewModel: McpSettingsViewModel = hiltViewModel(),
+) {
     val isOwner by viewModel.isOwner.collectAsStateWithLifecycle()
     val instance by viewModel.instanceUrl.collectAsStateWithLifecycle()
     val servers by viewModel.serverRows.collectAsStateWithLifecycle()
@@ -139,8 +156,7 @@ fun McpSettingsScreen(
     LaunchedEffect(Unit) { viewModel.load() }
     val context = LocalContext.current
 
-    McpSettingsPage(
-        onBack = onBack,
+    McpSettingsPageContent(
         instance = instance,
         servers = servers,
         serverTools = serverTools,
@@ -186,12 +202,61 @@ internal fun McpSettingsPage(
     initiallyOpen: List<String> = emptyList(),
 ) {
     McpPageScaffold(McpSettings.TITLE, onBack, McpSettings.TestIds.PAGE) {
-        Text(
-            McpSettings.OVERVIEW,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
-            modifier = Modifier.testTag(McpSettings.TestIds.OVERVIEW),
+        McpSettingsPageContent(
+            instance = instance,
+            servers = servers,
+            serverTools = serverTools,
+            pending = pending,
+            isOwner = isOwner,
+            scope = scope,
+            clients = clients,
+            access = access,
+            onConnect = onConnect,
+            onDisconnect = onDisconnect,
+            onLoadTools = onLoadTools,
+            onScope = onScope,
+            onRevoke = onRevoke,
+            onLevel = onLevel,
+            onOpenActivity = onOpenActivity,
+            onDefaultLevel = onDefaultLevel,
+            initiallyOpen = initiallyOpen,
         )
+    }
+}
+
+/** The page's bands (no scaffold): the overview, Servers, Access, Clients. */
+@Composable
+internal fun McpSettingsPageContent(
+    instance: String?,
+    servers: List<McpServerListRow>?,
+    serverTools: Map<String, McpToolsLoad>,
+    pending: String?,
+    isOwner: Boolean,
+    scope: String,
+    clients: McpClientsList?,
+    access: AppAccessList?,
+    onConnect: (McpServerListRow) -> Unit,
+    onDisconnect: (McpServerListRow) -> Unit,
+    onLoadTools: (serverId: String, force: Boolean) -> Unit,
+    onScope: (String) -> Unit,
+    onRevoke: (McpClientRow) -> Unit,
+    onLevel: (appId: String, userId: String, level: String) -> Unit,
+    onOpenActivity: () -> Unit,
+    onDefaultLevel: (appId: String, level: String) -> Unit = { _, _ -> },
+    initiallyOpen: List<String> = emptyList(),
+) {
+    Column(verticalArrangement = settingsBodyArrangement(24.dp)) {
+        // #EXP-2549: the overview reads as the Endpoint row in a settings search.
+        SettingsBand {
+            SettingsFilterRow("Endpoint", McpSettings.OVERVIEW) {
+                Text(
+                    McpSettings.OVERVIEW,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                    modifier = Modifier.testTag(McpSettings.TestIds.OVERVIEW),
+                )
+            }
+        }
         ServersSection(
             instance = instance,
             servers = servers,
@@ -263,7 +328,8 @@ internal fun McpActivityList(data: McpActivityList?) {
 /** One glass group of rows (web `SETTINGS_LIST_CLASS`). */
 @Composable
 private fun McpGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier = modifier.fillMaxWidth().glassGroup(), content = content)
+    // #EXP-2549: a group without a matching row hides in a settings search.
+    SettingsBand(modifier = modifier.fillMaxWidth().glassGroup(), content = content)
 }
 
 /** One row of a group (web `ListRow className="gap-3 px-3 py-2"`). */
@@ -374,7 +440,7 @@ private fun ServersSection(
     }
     val toolApps = apps.filter { it.toolCount > 0 || it.tools.isNotEmpty() }
     val order = McpSettings.serverOrder(toolApps.isNotEmpty(), servers.orEmpty())
-    Column(Modifier.testTag(McpSettings.TestIds.SERVERS)) {
+    SettingsBand(Modifier.testTag(McpSettings.TestIds.SERVERS)) {
         SectionHeader(McpSettings.LABELS.getValue("servers"))
         McpGroup {
             order.forEachIndexed { i, entry ->
@@ -403,7 +469,7 @@ private fun ServersSection(
                     )
                 }
             }
-            if (servers == null) {
+            if (servers == null) SettingsChrome {
                 GroupDivider()
                 SkeletonRows(modifier = Modifier.padding(vertical = 4.dp), rowHeight = MCP_SERVER_ROW_HEIGHT)
             }
@@ -429,6 +495,7 @@ private fun ExpandableServerRow(
     actions: @Composable RowScope.() -> Unit = {},
     tools: @Composable ColumnScope.() -> Unit,
 ) {
+    if (!settingsRowShown(name, listOfNotNull(caption, pill).joinToString(" ").ifEmpty { null })) return
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -705,9 +772,9 @@ private fun ClientsSection(
     var target by remember { mutableStateOf<McpClientRow?>(null) }
     // #EXP-1788: every Revoke is off while one revoke is in flight (the IDE's `revoking`).
     val revoking = pending != null && data?.clients?.any { it.clientId == pending } == true
-    Column(Modifier.testTag(McpSettings.TestIds.CLIENTS)) {
+    SettingsBand(Modifier.testTag(McpSettings.TestIds.CLIENTS)) {
         SectionHeader(McpSettings.LABELS.getValue("clients"))
-        if (isOwner) {
+        if (isOwner) SettingsFilterRow(McpSettings.LABELS.getValue("clients"), McpSettings.SCOPES.joinToString(" · ") { it.label }) {
             GlassSegmentedControl(
                 options = McpSettings.SCOPES.map { it.value },
                 selected = scope,
@@ -718,10 +785,11 @@ private fun ClientsSection(
             Spacer(Modifier.height(8.dp))
         }
         when {
-            data == null -> SkeletonRows(modifier = Modifier.padding(vertical = 4.dp), rowHeight = MCP_ROW_HEIGHT)
-            data.clients.isEmpty() -> EmptyState(EmptyStateCopy.mcpClients)
+            data == null -> SettingsChrome { SkeletonRows(modifier = Modifier.padding(vertical = 4.dp), rowHeight = MCP_ROW_HEIGHT) }
+            data.clients.isEmpty() -> SettingsChrome { EmptyState(EmptyStateCopy.mcpClients) }
             else -> McpGroup {
                 data.clients.forEachIndexed { i, client ->
+                    if (!settingsRowShown(client.name, memberLabel(client.userName, client.userEmail))) return@forEachIndexed
                     if (i > 0) GroupDivider()
                     McpRow(Modifier.testTag("mcp-client-row")) {
                         if (client.icon != null) {
@@ -777,9 +845,9 @@ private fun AccessSection(
     onOpenActivity: () -> Unit,
 ) {
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
-    Column(Modifier.testTag(McpSettings.TestIds.ACCESS)) {
+    SettingsBand(Modifier.testTag(McpSettings.TestIds.ACCESS)) {
         SectionHeader(McpSettings.LABELS.getValue("access"))
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = settingsBodyArrangement(12.dp)) {
             data.apps.forEach { app ->
                 McpGroup(Modifier.testTag("mcp-access-app-${app.slug}")) {
                     McpRow {
@@ -834,9 +902,11 @@ private fun AccessSection(
                 }
             }
             McpGroup {
-                McpRow(Modifier.testTag(McpSettings.TestIds.ACTIVITY), onClick = onOpenActivity) {
-                    Text(McpSettings.ACTIVITY, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    RowGlyph(ExpIcons.uiChevronRight)
+                SettingsFilterRow(McpSettings.ACTIVITY) {
+                    McpRow(Modifier.testTag(McpSettings.TestIds.ACTIVITY), onClick = onOpenActivity) {
+                        Text(McpSettings.ACTIVITY, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        RowGlyph(ExpIcons.uiChevronRight)
+                    }
                 }
             }
         }
@@ -857,6 +927,7 @@ private fun AccessMemberRow(name: String, image: String?, userId: String, level:
 /** One Access row: [leading] (the avatar, or the default's glyph at its size), the name, the level. */
 @Composable
 private fun AccessLevelRow(leading: @Composable () -> Unit, name: String, level: String, onClick: (() -> Unit)?, testTag: String) {
+    if (!settingsRowShown(name, McpSettings.LEVELS.joinToString(" · ") { it.label })) return
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
     McpRow(Modifier.testTag(testTag), onClick = onClick) {
         leading()

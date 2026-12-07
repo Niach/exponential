@@ -168,6 +168,8 @@ fun SettingsScreen(
     onOpenComposer: () -> Unit,
     /** A pushed list (a team's `…` › Settings) wears the back. */
     onBack: (() -> Unit)? = null,
+    /** #EXP-2549: a route a search result's page opens (a prompt, an agent, a repo…). */
+    onNavigate: (route: String) -> Unit = {},
     initialTeamId: String? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
     gettingStartedViewModel: GettingStartedViewModel = hiltViewModel(),
@@ -257,10 +259,13 @@ fun SettingsScreen(
                     SettingsSearchResults(
                         query = query,
                         viewer = viewer,
+                        teamId = team?.id,
+                        accountId = activeId,
                         onOpen = { page ->
                             query = ""
                             openPage(page)
                         },
+                        onNavigate = onNavigate,
                     )
                     return@Column
                 }
@@ -395,74 +400,6 @@ private fun DialogPageRow(id: String, count: Int?, team: Boolean, onClick: () ->
             null
         },
     )
-}
-
-/**
- * #EXP-2549 `search`: THE results — the head (`Results for “q”` over the
- * muted count), then one Section per page with matches in nav order, caption
- * = the page's label with its `Open` action, holding the matching rows. A
- * page with a filter mode (Notifications) draws its OWN rows, live switches
- * and all; the rest of the index's rows read as rows that open their page.
- * No match = the list EmptyState.
- */
-@Composable
-private fun SettingsSearchResults(
-    query: String,
-    viewer: SettingsDialog.Viewer,
-    onOpen: (page: String) -> Unit,
-) {
-    val results = SettingsDialog.search(query, viewer)
-    val words = SettingsDialog.searchWords(query)
-    if (results.isEmpty()) {
-        EmptyState(
-            title = SettingsDialog.searchEmpty(query),
-            size = EmptyStateSize.List,
-            modifier = Modifier.testTag(SettingsDialogTables.TestIds.RESULTS),
-        )
-        return
-    }
-    val head = SettingsDialog.searchHead(query, results)
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.testTag(SettingsDialogTables.TestIds.RESULTS)) {
-        Column {
-            Text(
-                head.title,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                head.description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-            )
-        }
-        results.forEach { result ->
-            val label = SettingsDialog.page(result.page)?.label ?: result.page
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag(SettingsDialogTables.TestIds.RESULT_GROUP)) {
-                SectionHeader(label) {
-                    GlassPill(label = SettingsDialogTables.Search.OPEN, onClick = { onOpen(result.page) }, size = PillSize.Sm)
-                }
-                CompositionLocalProvider(LocalSettingsFilter provides SettingsFilter(words, label)) {
-                    when (result.page) {
-                        "notifications" -> NotificationSettingsSearchBands { drawn ->
-                            IndexRows(result.rows.filter { it.label !in drawn }) { onOpen(result.page) }
-                        }
-                        else -> IndexRows(result.rows) { onOpen(result.page) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** The index's matching rows of a page without a filter mode: each opens its page. */
-@Composable
-private fun IndexRows(rows: List<SettingsDialogTables.IndexRow>, onOpen: () -> Unit) {
-    if (rows.isEmpty()) return
-    Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
-        rows.forEach { row ->
-            PickerValueRow(label = row.label, value = "", subtitle = row.description, onClick = onOpen)
-        }
-    }
 }
 
 /**
@@ -636,9 +573,6 @@ fun SecuritySettingsScreen(
     settings: SettingsViewModel = hiltViewModel(),
     viewModel: ServerDetailViewModel = hiltViewModel(),
 ) {
-    val accounts by settings.accounts.collectAsStateWithLifecycle()
-    val activeId by settings.activeAccountId.collectAsStateWithLifecycle()
-    val account = accounts.firstOrNull { it.id == activeId }
     PinnedScaffold(
         topBar = {
             PageHeader(
@@ -657,11 +591,23 @@ fun SecuritySettingsScreen(
                 .pageEnd(),
         ) {
             SettingsPageLead()
-            if (account?.token != null) {
-                LaunchedEffect(account.id, account.token) { viewModel.loadMethods(account.id) }
-                SignInMethodsSection(accountId = account.id, viewModel = viewModel)
-            }
+            SecuritySettingsBody(settings, viewModel)
         }
+    }
+}
+
+/** #EXP-2549: the Security page's content (the page, and the settings search's filter mode). */
+@Composable
+fun SecuritySettingsBody(
+    settings: SettingsViewModel = hiltViewModel(),
+    viewModel: ServerDetailViewModel = hiltViewModel(),
+) {
+    val accounts by settings.accounts.collectAsStateWithLifecycle()
+    val activeId by settings.activeAccountId.collectAsStateWithLifecycle()
+    val account = accounts.firstOrNull { it.id == activeId }
+    if (account?.token != null) {
+        LaunchedEffect(account.id, account.token) { viewModel.loadMethods(account.id) }
+        SignInMethodsSection(accountId = account.id, viewModel = viewModel)
     }
 }
 
@@ -680,6 +626,8 @@ fun SettingsPageHost(
 ) {
     val teams by viewModel.teams.collectAsStateWithLifecycle()
     val id = if (page == "boards" && SettingsDialog.page("boards") == null) "all-boards" else page
+    // #EXP-2549 OPENING: the page last open in this app run (the entry reopens it).
+    LaunchedEffect(id, teamId) { SettingsDialog.lastPage.record(id, teamId) }
     val head = SettingsDialog.pageHead(id, team = teams.firstOrNull { it.id == teamId }?.name)
     CompositionLocalProvider(com.exponential.app.ui.components.LocalSettingsPageHead provides head) {
         content()

@@ -1,5 +1,10 @@
 package com.exponential.app.ui.settings
 
+import com.exponential.app.ui.components.SettingsBand
+import com.exponential.app.ui.components.SettingsFilterRow
+import com.exponential.app.ui.components.settingsBodyArrangement
+import com.exponential.app.ui.components.settingsRowShown
+
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.PinnedScaffold
@@ -681,14 +686,6 @@ fun ServerDetailScreen(
     onOpenVoice: () -> Unit = {},
     viewModel: ServerDetailViewModel = hiltViewModel(),
 ) {
-    val accounts by viewModel.accounts.collectAsStateWithLifecycle()
-    val account = accounts.firstOrNull { it.id == accountId }
-    // EXP-311: the synced users row carries the profile image for the avatar.
-    val user by remember(accountId) { viewModel.userFor(accountId) }
-        .collectAsStateWithLifecycle(initialValue = null)
-    var showRemoveConfirm by remember { mutableStateOf(false) }
-    var showDeleteAccountConfirm by remember { mutableStateOf(false) }
-
     PinnedScaffold(
         topBar = {
             PageHeader(
@@ -705,7 +702,36 @@ fun ServerDetailScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .pageEnd(),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            ServerDetailBody(accountId = accountId, onLeave = onBack, viewModel = viewModel)
+        }
+    }
+}
+
+/**
+ * #EXP-2549: the Account page's content without its top bar or scroll — the
+ * page itself, and what the settings search draws in filter mode. [onLeave]
+ * = the account went (signed out, removed, deleted).
+ */
+@Composable
+fun ServerDetailBody(
+    accountId: String,
+    onLeave: () -> Unit,
+    viewModel: ServerDetailViewModel = hiltViewModel(),
+) {
+    val onBack = onLeave
+    val accounts by viewModel.accounts.collectAsStateWithLifecycle()
+    val account = accounts.firstOrNull { it.id == accountId }
+    // EXP-311: the synced users row carries the profile image for the avatar.
+    val user by remember(accountId) { viewModel.userFor(accountId) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    var showRemoveConfirm by remember { mutableStateOf(false) }
+    var showDeleteAccountConfirm by remember { mutableStateOf(false) }
+
+    run {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = settingsBodyArrangement(20.dp),
         ) {
             com.exponential.app.ui.components.SettingsPageLead()
             // Signed in: the ACCOUNT identity (avatar + "Firstname Lastname" +
@@ -713,6 +739,9 @@ fun ServerDetailScreen(
             // (EXP-1676). Signed out the server block stays, so the row remains
             // identifiable.
             if (account != null && account.token != null && !account.userEmail.isNullOrBlank()) {
+                // #EXP-2549: the identity reads as the Name + Email rows.
+                val identity = account.userName?.takeIf { it.isNotBlank() } ?: user?.name.orEmpty()
+                SettingsBand { SettingsFilterRow("Name", "$identity Email ${account.userEmail}") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -746,8 +775,10 @@ fun ServerDetailScreen(
                         }
                     }
                 }
+                } }
             } else {
-                Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
+                SettingsBand(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
+                    if (!settingsRowShown(account?.displayName.orEmpty(), if (account?.token == null) "Signed out" else "Signed in")) return@SettingsBand
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -787,7 +818,7 @@ fun ServerDetailScreen(
                 if (viewModel.timezoneLoaded) {
                     val current = viewModel.timezone ?: "UTC"
                     val zones = remember(current) { timezoneOptions(current) }
-                    Column(Modifier.fillMaxWidth().glassGroup()) {
+                    SettingsBand(Modifier.fillMaxWidth().glassGroup()) {
                         PickerRow(
                             label = "Timezone",
                             value = current,
@@ -816,7 +847,7 @@ fun ServerDetailScreen(
             PrivacySection(sendDiagnostics, Observability::setSendDiagnostics)
 
             // Actions card.
-            Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
+            SettingsBand(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
                 if (account?.token != null) {
                     ActionRow(
                         icon = ExpIcons.navSignOut,
@@ -904,7 +935,7 @@ fun ServerDetailScreen(
 /** #LOGS-2: Account › Privacy, the device's "Send diagnostics" toggle. */
 @Composable
 internal fun PrivacySection(sendDiagnostics: Boolean, onSendDiagnosticsChange: (Boolean) -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
+    SettingsBand(Modifier.fillMaxWidth()) {
         SectionHeader("Privacy")
         Column(Modifier.fillMaxWidth().glassGroup()) {
             SwitchRow(
@@ -925,6 +956,7 @@ private fun ActionRow(
     tint: Color? = null,
     onClick: () -> Unit,
 ) {
+    if (!settingsRowShown(title)) return
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier

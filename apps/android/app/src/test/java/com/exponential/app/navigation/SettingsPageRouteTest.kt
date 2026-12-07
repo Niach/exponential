@@ -42,4 +42,20 @@ class SettingsPageRouteTest {
         val list = SettingsDialog.linkTarget("/t/acme/settings", isOwner = true, currentTeam = null)!!
         assertNull(list.page)
     }
+
+    @Test
+    fun `the Settings entry pushes the page last open in the run`() {
+        val memory = SettingsDialog.PageMemory()
+        // The first open in a run = the list alone.
+        assertNull(Routes.settingsEntry("acc", memory))
+        memory.record("notifications", null)
+        assertEquals(Routes.NOTIFICATION_SETTINGS, Routes.settingsEntry("acc", memory))
+        memory.record("members", "t1")
+        assertEquals(Routes.teamSettings("t1", "members"), Routes.settingsEntry("acc", memory))
+        memory.record("account", null)
+        assertEquals("server/acc", Routes.settingsEntry("acc", memory))
+        assertNull(Routes.settingsEntry(null, memory))
+        memory.record(SettingsDialog.devicePageId("d-mac"), null)
+        assertEquals(Routes.deviceSettingsPage("d-mac"), Routes.settingsEntry("acc", memory))
+    }
 }

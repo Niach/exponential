@@ -31,7 +31,18 @@ import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.NotificationDelivery
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.SectionHeader
-import com.exponential.app.ui.components.LocalSettingsFilter
+import com.exponential.app.ui.components.PickerValueRow
+import com.exponential.app.ui.components.SettingsBand
+import com.exponential.app.ui.components.SettingsChrome
+import com.exponential.app.ui.components.settingsBodyArrangement
+import com.exponential.app.ui.components.picker.Picker
+import com.exponential.app.ui.components.picker.PickerItem
+import com.exponential.app.ui.components.picker.PickerMode
+import com.exponential.app.data.api.EmailPrefsPatch
+import com.exponential.app.domain.NotificationEmail
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.platform.testTag
 import com.exponential.app.ui.components.SettingsPageLead
 import com.exponential.app.ui.components.SwitchRow
 import com.exponential.app.ui.components.pageEnd
@@ -80,6 +91,10 @@ class NotificationSettingsViewModel @Inject constructor(
     private val _prefs = MutableStateFlow<NotificationDelivery.SourcePrefs?>(null)
     val prefs: StateFlow<NotificationDelivery.SourcePrefs?> = _prefs.asStateFlow()
 
+    /** #EXP-2549: the email card's prefs (web `EmailNotificationsCard`); null = not loaded yet. */
+    private val _email = MutableStateFlow<NotificationEmail.Prefs?>(null)
+    val email: StateFlow<NotificationEmail.Prefs?> = _email.asStateFlow()
+
     private val _failures = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val failures: SharedFlow<String> = _failures.asSharedFlow()
 
@@ -91,7 +106,16 @@ class NotificationSettingsViewModel @Inject constructor(
         val account = auth.activeAccountId.value ?: return
         viewModelScope.launch {
             try {
-                _prefs.value = api.sourcePrefs(account).toDomain()
+                val dto = api.emailPrefs(account)
+                _prefs.value = (dto.sourcePrefs ?: SourcePrefsDto()).toDomain()
+                _email.value = NotificationEmail.prefs(
+                    emailEnabled = dto.emailEnabled,
+                    typePrefs = dto.typePrefs,
+                    digest = dto.digest,
+                    digestHour = dto.digestHour,
+                    allowAgentMessages = dto.allowAgentMessages,
+                    transportConfigured = dto.transportConfigured,
+                )
             } catch (err: CancellationException) {
                 throw err
             } catch (err: Throwable) {
@@ -117,6 +141,34 @@ class NotificationSettingsViewModel @Inject constructor(
             }
         }
     }
+
+    fun setEmailEnabled(on: Boolean) = writeEmail({ it.copy(emailEnabled = on) }) { EmailPrefsPatch(emailEnabled = on) }
+
+    fun setType(type: String, on: Boolean) = writeEmail({ NotificationEmail.withType(it, type, on) }) { EmailPrefsPatch(typePrefs = it.typePrefs) }
+
+    fun setDigest(digest: String) = writeEmail({ it.copy(digest = digest) }) { EmailPrefsPatch(digest = digest) }
+
+    fun setDigestHour(hour: Int) = writeEmail({ it.copy(digestHour = hour) }) { EmailPrefsPatch(digestHour = hour) }
+
+    fun setAllowAgentMessages(on: Boolean) = writeEmail({ it.copy(allowAgentMessages = on) }) { EmailPrefsPatch(allowAgentMessages = on) }
+
+    /** Optimistic: the card changes at once; a failed write = THE toast and the change goes back. */
+    private fun writeEmail(edit: (NotificationEmail.Prefs) -> NotificationEmail.Prefs, patch: (NotificationEmail.Prefs) -> EmailPrefsPatch) {
+        val account = auth.activeAccountId.value ?: return
+        val before = _email.value ?: return
+        val after = edit(before)
+        _email.value = after
+        viewModelScope.launch {
+            try {
+                api.updateEmailPrefs(account, patch(after))
+            } catch (err: CancellationException) {
+                throw err
+            } catch (err: Throwable) {
+                if (_email.value == after) _email.value = before
+                _failures.tryEmit("Couldn't save notification settings")
+            }
+        }
+    }
 }
 
 private fun SourcePrefsDto.toDomain() = NotificationDelivery.SourcePrefs(assistant, temporary, agents)
@@ -127,23 +179,6 @@ private fun NotificationDelivery.SourcePrefs.toDto() = SourcePrefsDto(assistant,
 fun NotificationSettingsScreen(
     onBack: () -> Unit,
     viewModel: NotificationSettingsViewModel = hiltViewModel(),
-) {
-    val groups by viewModel.groups.collectAsStateWithLifecycle()
-    val prefs by viewModel.prefs.collectAsStateWithLifecycle()
-    val toaster = LocalToaster.current
-    LaunchedEffect(viewModel) { viewModel.failures.collect { toaster.error(it) } }
-
-    NotificationSettingsContent(groups, prefs, onBack, viewModel::toggle)
-}
-
-/** The page itself: the bands of [groups], each row a switch over [prefs] (null = loading). */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun NotificationSettingsContent(
-    groups: List<NotificationDelivery.SettingsGroup>,
-    prefs: NotificationDelivery.SourcePrefs?,
-    onBack: () -> Unit,
-    onToggle: (key: String, on: Boolean) -> Unit,
 ) {
     AppBackground {
         PinnedScaffold(
@@ -162,33 +197,80 @@ fun NotificationSettingsContent(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .pageEnd(),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                SettingsPageLead()
-                NotificationSettingsBands(groups, prefs, onToggle)
+                NotificationSettingsBody(viewModel)
             }
         }
     }
 }
 
 /**
- * The page's bands — also what the settings search draws in filter mode
- * (#EXP-2549): only the matching switches, a band without one hides.
+ * #EXP-2549: the Notifications page's content without its top bar or
+ * scroll — the page itself, and what the settings search draws in filter
+ * mode (only the matching rows, a band without one hides).
  */
+@Composable
+fun NotificationSettingsBody(viewModel: NotificationSettingsViewModel = hiltViewModel()) {
+    val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val prefs by viewModel.prefs.collectAsStateWithLifecycle()
+    val email by viewModel.email.collectAsStateWithLifecycle()
+    val toaster = LocalToaster.current
+    LaunchedEffect(viewModel) { viewModel.failures.collect { toaster.error(it) } }
+    NotificationSettingsContent(
+        groups = groups,
+        prefs = prefs,
+        onToggle = viewModel::toggle,
+        email = email,
+        emailActions = EmailActions(
+            onEmailEnabled = viewModel::setEmailEnabled,
+            onType = viewModel::setType,
+            onDigest = viewModel::setDigest,
+            onDigestHour = viewModel::setDigestHour,
+            onAllowAgentMessages = viewModel::setAllowAgentMessages,
+        ),
+    )
+}
+
+/** The email card's writes. */
+data class EmailActions(
+    val onEmailEnabled: (Boolean) -> Unit = {},
+    val onType: (type: String, on: Boolean) -> Unit = { _, _ -> },
+    val onDigest: (String) -> Unit = {},
+    val onDigestHour: (Int) -> Unit = {},
+    val onAllowAgentMessages: (Boolean) -> Unit = {},
+)
+
+/** The page itself: the source bands over [prefs] (null = loading), then the email card over [email]. */
+@Composable
+fun NotificationSettingsContent(
+    groups: List<NotificationDelivery.SettingsGroup>,
+    prefs: NotificationDelivery.SourcePrefs?,
+    onToggle: (key: String, on: Boolean) -> Unit,
+    email: NotificationEmail.Prefs? = null,
+    emailActions: EmailActions = EmailActions(),
+) {
+    Column(verticalArrangement = settingsBodyArrangement(24.dp)) {
+        SettingsPageLead()
+        Column(verticalArrangement = settingsBodyArrangement(12.dp)) {
+            NotificationSettingsBands(groups, prefs, onToggle)
+        }
+        if (email != null) EmailNotificationsBands(email, emailActions)
+    }
+}
+
+/** #EXP-1815: the source switches' bands (Sessions, Team agents). */
 @Composable
 fun NotificationSettingsBands(
     groups: List<NotificationDelivery.SettingsGroup>,
     prefs: NotificationDelivery.SourcePrefs?,
     onToggle: (key: String, on: Boolean) -> Unit,
 ) {
-    val filter = LocalSettingsFilter.current
     groups.forEach { group ->
-        val rows = group.rows.filter { row -> filter?.matches(row.label, row.detail) ?: true }
-        if (rows.isEmpty()) return@forEach
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (group.rows.isEmpty()) return@forEach
+        SettingsBand(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionHeader(group.band, loading = prefs == null)
             Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
-                rows.forEach { row ->
+                group.rows.forEach { row ->
                     SwitchRow(
                         title = row.label,
                         description = row.detail,
@@ -202,20 +284,90 @@ fun NotificationSettingsBands(
     }
 }
 
-/** #EXP-2549: the bands over the page's own ViewModel (the search results'
- *  section), then [rest] given the labels the page drew (the index's rows
- *  it has none of read as rows that open the page). */
+/**
+ * #EXP-2549 (web `EmailNotificationsCard`): the no-transport notice, ONE
+ * group (Email notifications, the per-type switches, Messages from
+ * teammates' agents), then the digest group (Delivery; Send time while daily).
+ */
 @Composable
-fun NotificationSettingsSearchBands(
-    viewModel: NotificationSettingsViewModel = hiltViewModel(),
-    rest: @Composable (drawn: Set<String>) -> Unit,
-) {
-    val groups by viewModel.groups.collectAsStateWithLifecycle()
-    val prefs by viewModel.prefs.collectAsStateWithLifecycle()
-    val toaster = LocalToaster.current
-    LaunchedEffect(viewModel) { viewModel.failures.collect { toaster.error(it) } }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        NotificationSettingsBands(groups, prefs, viewModel::toggle)
-        rest(groups.flatMap { group -> group.rows.map { it.label } }.toSet())
+fun EmailNotificationsBands(email: NotificationEmail.Prefs, actions: EmailActions) {
+    Column(verticalArrangement = settingsBodyArrangement(12.dp)) {
+        if (!email.transportConfigured) {
+            SettingsChrome {
+                Text(
+                    NotificationEmail.NO_TRANSPORT,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.fillMaxWidth().glassGroup().padding(horizontal = 12.dp, vertical = 10.dp).testTag("notifications-no-transport"),
+                )
+            }
+        }
+        SettingsBand(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
+            SwitchRow(
+                title = NotificationEmail.EMAIL_LABEL,
+                description = NotificationEmail.EMAIL_HINT,
+                checked = email.emailEnabled,
+                enabled = !NotificationEmail.emailDisabled(email),
+                onCheckedChange = actions.onEmailEnabled,
+                modifier = Modifier.testTag("notifications-email-enabled"),
+            )
+            NotificationEmail.TYPE_ROWS.forEach { row ->
+                SwitchRow(
+                    title = row.label,
+                    description = row.hint,
+                    checked = NotificationEmail.typeOn(email, row.type),
+                    enabled = !NotificationEmail.emailDisabled(email),
+                    onCheckedChange = { on -> actions.onType(row.type, on) },
+                    modifier = Modifier.testTag("notifications-type-${row.type}"),
+                )
+            }
+            // EXP-801: a BLOCK, not a delivery mute: live whatever the transport.
+            SwitchRow(
+                title = NotificationEmail.AGENTS_LABEL,
+                description = NotificationEmail.AGENTS_HINT,
+                checked = email.allowAgentMessages,
+                onCheckedChange = actions.onAllowAgentMessages,
+                modifier = Modifier.testTag("notifications-allow-agent-messages"),
+            )
+        }
+        SettingsBand(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
+            val disabled = NotificationEmail.digestDisabled(email)
+            Picker(
+                items = NotificationEmail.DIGESTS.map { (value, label) -> PickerItem(value = value, label = label) },
+                mode = PickerMode.Single,
+                value = setOf(email.digest),
+                onChange = { picked -> picked.firstOrNull()?.takeIf { it != email.digest }?.let(actions.onDigest) },
+                title = NotificationEmail.DELIVERY_LABEL,
+                enabled = !disabled,
+            ) { open ->
+                PickerValueRow(
+                    label = NotificationEmail.DELIVERY_LABEL,
+                    value = NotificationEmail.digestLabel(email.digest),
+                    subtitle = NotificationEmail.DELIVERY_HINT,
+                    onClick = open,
+                    enabled = !disabled,
+                    modifier = Modifier.testTag("notifications-delivery"),
+                )
+            }
+            if (NotificationEmail.showSendTime(email)) {
+                Picker(
+                    items = NotificationEmail.HOURS.map { hour -> PickerItem(value = hour.toString(), label = NotificationEmail.hourLabel(hour)) },
+                    mode = PickerMode.Single,
+                    value = setOf(email.digestHour.toString()),
+                    onChange = { picked -> picked.firstOrNull()?.toIntOrNull()?.takeIf { it != email.digestHour }?.let(actions.onDigestHour) },
+                    title = NotificationEmail.SEND_TIME_LABEL,
+                    enabled = !disabled,
+                ) { open ->
+                    PickerValueRow(
+                        label = NotificationEmail.SEND_TIME_LABEL,
+                        value = NotificationEmail.hourLabel(email.digestHour),
+                        subtitle = NotificationEmail.SEND_TIME_HINT,
+                        onClick = open,
+                        enabled = !disabled,
+                        modifier = Modifier.testTag("notifications-send-time"),
+                    )
+                }
+            }
+        }
     }
 }
