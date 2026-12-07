@@ -648,6 +648,22 @@ fn sealed_inputs_reach_the_agent_opened() {
 /// unread): it waits, and once the store re-opens it the same message
 /// wakes the session with its text. One that can never open reads the
 /// locked placeholder, never an empty turn.
+/// #FEED-350: a pending input held for its key is said in the log once
+/// per message (the server only sees "Not picked up").
+#[test]
+fn a_message_waiting_for_its_key_is_said_once() {
+    let row = session("sk-said", "idle", DEV, "2026-10-01T00:00:00Z");
+    let locked = MessageRow {
+        body: Some(String::new()),
+        seal: Some(SealState::Locked),
+        ..message("mk-said", "sk-said", "2026-10-02T00:00:01Z")
+    };
+    assert!(Pass::new(vec![row.clone()], vec![locked.clone()]).run().is_empty());
+    assert!(!super::note_awaiting_key(&locked), "the pass said it already");
+    let other = MessageRow { id: "mk-said-2".to_string(), ..locked };
+    assert!(super::note_awaiting_key(&other), "a new message is said");
+}
+
 #[test]
 fn a_message_waiting_for_its_key_is_held_not_consumed_empty() {
     let row = session("sk", "idle", DEV, "2026-10-01T00:00:00Z");
