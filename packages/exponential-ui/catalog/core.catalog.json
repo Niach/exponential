@@ -84,6 +84,10 @@
       "bottom",
       "left"
     ],
+    "dialogSize": [
+      "default",
+      "panel"
+    ],
     "overlayAlign": [
       "start",
       "center",
@@ -3644,6 +3648,12 @@
           "type": "boolean",
           "default": true,
           "description": "Closes on the backdrop or Escape."
+        },
+        "size": {
+          "type": "enum",
+          "enum": "dialogSize",
+          "default": "default",
+          "description": "panel = an ~860×600 frame its children fill (no padding or header), full screen on phones."
         }
       },
       "events": [
