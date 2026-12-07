@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { closeSettings, isSettingsHref, openSettingsFromRoute, settingsDialogState, showSettingsPage } from "./settings-dialog-state"
 
 // A wide browser (the dialog opens only in the client), for this file only.

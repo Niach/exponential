@@ -258,36 +258,6 @@ class NeedsYouResultsUiTest {
         )
     }
 
-    // Every conversation's `rowBadge`: event cards and walls never count.
-    @Test
-    fun `row badges count a root's own agent messages and its asks`() {
-        fun message(id: String, sessionId: String, card: String? = null) = SessionTree.Message(
-            id = id, sessionId = sessionId, authorKind = "agent", authorId = null, body = "x",
-            card = card?.let { Json.parseToJsonElement(it).jsonObject },
-            answeredAt = null, consumedAt = null, createdAt = "2027-01-15T07:00:00.000Z", authorSessionId = sessionId,
-        )
-        val badges = com.exponential.app.domain.Chats.rowBadges(
-            sessions = listOf(
-                session("a"), session("read"), session("asks"),
-                session("child").copy(parentId = "asks", rootId = "asks", needsInput = true),
-                session("agent", agentId = "x"),
-                session("agent-child").copy(parentId = "agent", rootId = "agent", needsInput = true),
-            ),
-            messages = listOf(
-                message("1", "a"), message("2", "a"), message("3", "a", """{"kind":"event"}"""),
-                message("4", "read"), message("5", "child"),
-            ),
-            reads = listOf(SessionTree.SessionRead("read", "2027-01-15T08:00:00.000Z", null)),
-        )
-        assertEquals(
-            mapOf(
-                "a" to com.exponential.app.domain.NavBadges.Badge(2, com.exponential.app.domain.NavBadges.Tone.Muted),
-                "asks" to com.exponential.app.domain.NavBadges.Badge(1, com.exponential.app.domain.NavBadges.Tone.Attention),
-            ),
-            badges,
-        )
-    }
-
     // #EXP-1710 (merge-train.json NEEDS YOU): `auto` mode drops the ready
     // rows; a PR held by the limits, or a conflict whose opener's device has
     // been offline 2 h+, is the stuck row with its actions (owners: Merge now).

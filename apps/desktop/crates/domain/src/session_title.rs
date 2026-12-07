@@ -57,19 +57,14 @@ fn clip(text: &str, max: usize) -> String {
     }
 }
 
-/// The composer's positional image markers (EXP-698), with the spaces and
-/// tabs around a run of them: one space in a title line.
-fn image_markers() -> &'static regex::Regex {
-    static MARKERS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    MARKERS.get_or_init(|| regex::Regex::new(r"[ \t]*(?:\[Image #[0-9]+\][ \t]*)+").unwrap())
-}
-
-/// One line as a title reads it: trimmed, `[Image #N]` markers removed.
+/// One line as a title reads it: trimmed, `[Image #N]` markers removed
+/// (the composer's positional markers, EXP-698, with the spaces and tabs
+/// around a run of them: one space; #EXP-2547: hand-scanned, no regex).
 pub fn title_line(line: &str) -> Cow<'_, str> {
     let line = line.trim();
-    match image_markers().replace_all(line, " ") {
-        Cow::Borrowed(line) => Cow::Borrowed(line),
-        Cow::Owned(stripped) => Cow::Owned(stripped.trim().to_string()),
+    match crate::plain_text::without_image_markers(line) {
+        None => Cow::Borrowed(line),
+        Some(stripped) => Cow::Owned(stripped.trim().to_string()),
     }
 }
 

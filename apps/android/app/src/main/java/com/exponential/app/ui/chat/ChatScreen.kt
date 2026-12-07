@@ -1202,16 +1202,6 @@ fun ChatContent(
                                 PlanPageContent(
                                     state = plan,
                                     onDecidePlan = decideOnPlanItem,
-                                    // #EXP-2382: an answer row = back to the chat, the card
-                                    // open in the band on that step, THE composer answering.
-                                    onAnswerField = if (plan.row.decision == null) {
-                                        { field, at ->
-                                            com.exponential.app.ui.components.DecisionAnswerMode.start(plan.row.id, field, at)
-                                            onCloseItem()
-                                        }
-                                    } else {
-                                        null
-                                    },
                                     topInset = padding.calculateTopPadding(),
                                     bottomInset = padding.calculateBottomPadding(),
                                 )

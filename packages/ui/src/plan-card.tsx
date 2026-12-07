@@ -389,8 +389,8 @@ export function PlanCardQuestionBlock({
   /** Absent = closed. */
   onPick?: (next: string[]) => void
   onCustom?: (text: string) => void
-  /** #EXP-2404: the free-text row the host draws instead of a field (THE
-   *  answer tap row; the composer types it). */
+  /** #EXP-2550: the free-text row the host draws instead of a field (THE
+   *  in-card answer field typing the card's draft). */
   customRow?: ReactNode
   attachmentSrc: (attachmentId: string) => string
   /** A closed card's free answer (not an option), shown as a line. */

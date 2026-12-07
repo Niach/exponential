@@ -19,12 +19,8 @@ import {
   Prompt,
   Spinner,
   toast,
-  conceptIcon,
-  leaveAnswer,
-  useAnswerBinding,
   type ValueChoice,
 } from "@exp/ui"
-import { DECISION_CARD_COPY, DECISION_CARD_TEST_IDS } from "@exp/domain-contract/decision-card"
 import type { User } from "@/db/schema"
 import {
   MentionTextarea,
@@ -411,10 +407,6 @@ export function SessionComposerReplies({ sessionId }: { sessionId: string }) {
   )
 }
 
-const AnsweringIcon = conceptIcon(`ui-edit`)
-const LeaveAnswerIcon = conceptIcon(`ui-close`)
-const NO_USERS: User[] = []
-
 export function SessionComposer({
   teamId,
   sessionId,
@@ -765,29 +757,6 @@ export function SessionComposer({
   const showStop = canStop && busy && empty && !sending
   const confirmCopy = steerCommandConfirmCopy(confirming?.name ?? ``)
 
-  // #EXP-2382 (decision-card.json ANSWER MODE): while a waiting card's
-  // answer field is typed here, the field, the "+" (surface `answer`), the
-  // strip and the send are the card's; the chat's draft and files wait aside.
-  const answering = useAnswerBinding()
-  const answerKey = answering ? `${answering.rowId}:${answering.field.kind}:${answering.field.kind === `custom` ? answering.field.questionId : ``}` : null
-  // Entering answer mode TAKES the focus (setCaret only restores it), the
-  // caret behind the field's draft.
-  const fieldBoxRef = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    if (!answerKey) return
-    requestAnimationFrame(() => {
-      const field = fieldBoxRef.current?.querySelector(`textarea`)
-      if (!field) return
-      field.focus()
-      field.setSelectionRange(field.value.length, field.value.length)
-    })
-  }, [answerKey])
-  const answerFiles = (picked: File[]) => {
-    if (!answering?.attach) return
-    const at = answering.attach(picked, fieldRef.current?.caret())
-    if (at !== null) fieldRef.current?.setCaret(at)
-  }
-
   return (
     <ChatTeamsScope chatTeams={chatTeams}>
     <ComposerFrame
@@ -818,40 +787,13 @@ export function SessionComposer({
         // card: `+` left, the context ring + send right, growing upward.
         flat
         strip={
-          answering ? (
-            <div className="flex flex-col gap-2 px-3 pt-3" data-testid={DECISION_CARD_TEST_IDS.answering}>
-              <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-                <AnsweringIcon aria-hidden="true" className="size-3.5 shrink-0" />
-                <span className="min-w-0 flex-1 truncate">{DECISION_CARD_COPY.answering.replace(`{label}`, () => answering.label)}</span>
-                <button
-                  type="button"
-                  aria-label={DECISION_CARD_COPY.leaveAnswer}
-                  onClick={() => leaveAnswer()}
-                  className="flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted"
-                >
-                  <LeaveAnswerIcon aria-hidden="true" className="size-3.5" />
-                </button>
-              </div>
-              {answering.strip}
-            </div>
-          ) : files.length > 0 ? (
+          files.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
               <ComposerAttachmentTiles attachments={files} onRemove={pending.remove} />
             </div>
           ) : undefined
         }
         tools={
-          answering ? (
-            <>
-              <ComposerOptionsMenu
-                surface="answer"
-                agent={agent}
-                onAttach={(choice) => toolsRef.current?.attach(choice)}
-                disabled={!answering.attach}
-              />
-              <ComposerInlineTools ref={toolsRef} onFiles={answerFiles} />
-            </>
-          ) : (
           <>
             <ComposerOptionsMenu
               surface={surface}
@@ -907,12 +849,8 @@ export function SessionComposer({
             {teamsPick && <TeamScopePill pick={teamsPick} disabled={sending || (row !== null && ended && appId === undefined)} />}
             <ComposerInlineTools ref={toolsRef} onFiles={addFiles} />
           </>
-          )
         }
         submit={
-          answering ? (
-            <ComposerSubmit aria-label={DECISION_CARD_COPY.answer} disabled={answering.sendDisabled} onClick={() => answering.send()} />
-          ) : (
           <>
             {(percent !== null || weekly !== null) && (
               <MobilePopover open={usageOpen} onOpenChange={setUsageOpen}>
@@ -953,29 +891,18 @@ export function SessionComposer({
               {sending ? <Spinner size={16} label="Sending" /> : undefined}
             </ComposerSubmit>
           </>
-          )
         }
         // #EXP-2253: the card is the drop target (drop state while files hover).
-        onFiles={answering ? answerFiles : addFiles}
+        onFiles={addFiles}
       >
-        <div className="relative" ref={fieldBoxRef}>
+        <div className="relative">
           <MentionTextarea
             ref={fieldRef}
-            value={answering ? answering.text : text}
-            onValueChange={(next) => (answering ? answering.setText(next) : setText(next))}
-            users={answering ? NO_USERS : (users as User[])}
+            value={text}
+            onValueChange={(next) => setText(next)}
+            users={users as User[]}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return
-              if (answering) {
-                if (event.key === `Escape`) {
-                  event.preventDefault()
-                  leaveAnswer()
-                } else if (event.key === `Enter` && !event.shiftKey) {
-                  event.preventDefault()
-                  if (!answering.sendDisabled) answering.send()
-                }
-                return
-              }
               // The `/` menu gets first refusal: Enter/Tab accept a command
               // and never send the half-typed draft.
               if (menu.handleKeyDown(event)) return
@@ -986,14 +913,14 @@ export function SessionComposer({
             onPaste={(event) => {
               if (event.clipboardData.files.length === 0) return
               event.preventDefault()
-              ;(answering ? answerFiles : addFiles)(Array.from(event.clipboardData.files))
+              addFiles(Array.from(event.clipboardData.files))
             }}
-            placeholder={answering ? DECISION_CARD_COPY.answerPlaceholder : placeholder}
+            placeholder={placeholder}
             autoFocus={autoFocus}
             className="max-h-60 min-h-0 resize-none border-0 bg-transparent px-1.5 py-2.5 shadow-none focus-visible:ring-0"
             maxLength={SESSIONS_SEND_TEXT_MAX}
           />
-          {!answering && menu.open && (
+          {menu.open && (
             <SlashCommandMenu
               candidates={menu.candidates}
               active={menu.active}

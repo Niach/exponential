@@ -94,20 +94,6 @@ class ChatsTest {
 
     private fun groupKey(wire: String) = SessionTree.ChatsGroupKey.entries.first { it.wire == wire }
 
-    private fun listRow(json: JsonObject) = SessionTree.ChatsListRow(
-        sessionId = json.str("sessionId")!!,
-        teamId = json.str("teamId")!!,
-        title = json.str("title")!!,
-        busy = json.bool("busy"),
-        needsYou = json.bool("needsYou"),
-        activityAt = json.str("activityAt")!!,
-        deviceId = json.str("deviceId"),
-        depth = json.getValue("depth").jsonPrimitive.int,
-        parentId = json.str("parentId"),
-        rootId = json.str("rootId")!!,
-        unread = json.bool("unread"),
-    )
-
     private fun encode(preview: Chats.ChatPreview): JsonObject = buildJsonObject {
         put("kind", preview.kind)
         put("text", preview.text)
@@ -155,41 +141,6 @@ class ChatsTest {
                 case.str("expected"),
                 Chats.chatTimeLabel(case.str("at")!!, case.str("now")!!, case.getValue("utcOffsetMinutes").jsonPrimitive.int),
             )
-        }
-    }
-
-    @Test
-    fun `every list case matches the fixture`() {
-        for (case in cases("listCases")) {
-            val input = case.getValue("input").jsonObject
-            val groups = input.list("groups").map { group ->
-                SessionTree.ChatsListGroup(
-                    key = groupKey(group.str("key")!!),
-                    title = group.str("title")!!,
-                    rows = group.list("rows").map(::listRow),
-                )
-            }
-            val prStates = (input["prStates"] as? JsonObject).orEmpty().mapValues { (_, states) ->
-                states.jsonArray.map { it.jsonPrimitive.content }
-            }
-            val words = (input["words"] as? JsonObject).orEmpty().mapValues { (_, word) ->
-                SessionTree.ChatRowWord.entries.first { it.wire == word.jsonPrimitive.content }
-            }
-            val actual = Chats.chatList(
-                groups = groups,
-                messages = input.list("messages").map(::message),
-                reads = input.list("reads").map(::read),
-                prStates = prStates,
-                words = words,
-                view = Chats.ChatListView.entries.first { it.wire == (input.str("view") ?: "list") },
-                now = input.str("now")!!,
-                utcOffsetMinutes = input.getValue("utcOffsetMinutes").jsonPrimitive.int,
-            )
-            val encoded = buildJsonObject {
-                put("rows", JsonArray(actual.rows.map(::encode)))
-                put("archived", actual.archived)
-            }
-            assertEquals(case.str("name"), case.getValue("expected"), encoded)
         }
     }
 
@@ -317,14 +268,6 @@ class ChatsTest {
         }
     }
 
-    private fun groups(input: JsonObject) = input.list("groups").map { group ->
-        SessionTree.ChatsListGroup(
-            key = groupKey(group.str("key")!!),
-            title = group.str("title")!!,
-            rows = group.list("rows").map(::listRow),
-        )
-    }
-
     @Test
     fun `every selection, range and dot case matches the fixture (EXP-1388)`() {
         for (case in cases("selectionCases")) {
@@ -373,14 +316,6 @@ class ChatsTest {
                     boardOf = { it.str("boardId")!! },
                     assigneeOf = { it.str("assigneeId") },
                 ).map { it.str("id")!! },
-            )
-        }
-        for (case in cases("dotCases")) {
-            val input = case.getValue("input").jsonObject
-            assertEquals(
-                case.str("name"),
-                case.bool("expected"),
-                Chats.chatsUnread(groups(input), input.list("reads").map(::read)),
             )
         }
         assertEquals("Delete this chat?", Chats.chatDeleteTitle(1))

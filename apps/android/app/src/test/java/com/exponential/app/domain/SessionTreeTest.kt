@@ -440,42 +440,6 @@ class SessionTreeTest {
         }
     } ?: JsonNull
 
-    private fun encode(group: SessionTree.ChatsListGroup): JsonObject = buildJsonObject {
-        put("key", group.key.wire)
-        put("title", group.title)
-        put(
-            "rows",
-            JsonArray(
-                group.rows.map { row ->
-                    buildJsonObject {
-                        put("sessionId", row.sessionId)
-                        put("teamId", row.teamId)
-                        put("title", row.title)
-                        put("busy", row.busy)
-                        put("needsYou", row.needsYou)
-                        put("activityAt", row.activityAt)
-                        put("deviceId", nullable(row.deviceId))
-                        put("depth", row.depth)
-                        put("parentId", nullable(row.parentId))
-                        put("rootId", row.rootId)
-                        put("unread", row.unread)
-                        // #FEED-263: set only when one holds.
-                        row.wall?.let { wall ->
-                            put(
-                                "wall",
-                                buildJsonObject {
-                                    put("sessionId", wall.sessionId)
-                                    put("kind", wall.kind)
-                                    put("deviceId", nullable(wall.deviceId))
-                                },
-                            )
-                        }
-                    }
-                },
-            ),
-        )
-    }
-
     private fun encode(agent: SessionTree.AgentRow): JsonObject = buildJsonObject {
         put("agentId", agent.agentId)
         put("teamId", agent.teamId)
@@ -683,47 +647,6 @@ class SessionTreeTest {
     }
 
     @Test
-    fun `every chats-list case matches the fixture`() {
-        val cases = listFixture.list("cases")
-        assertTrue(cases.isNotEmpty())
-        for (case in cases) {
-            val input = case.getValue("input").jsonObject
-            val actual = SessionTree.partitionChats(
-                sessions = input.list("sessions").map(::session),
-                sessionIssues = input.list("sessionIssues").map(::sessionIssue),
-                issues = input.list("issues").map(::issue),
-                messages = input.list("messages").map(::message),
-                teamId = input.str("teamId"),
-                reads = input.list("reads").map(::read),
-                now = input.str("now"),
-            )
-            assertEquals(case.str("name"), case.getValue("expected"), JsonArray(actual.map(::encode)))
-        }
-    }
-
-    @Test
-    fun `every recent window case matches the fixture`() {
-        val cases = listFixture.list("recentCases")
-        assertTrue(cases.isNotEmpty())
-        for (case in cases) {
-            val input = case.getValue("input").jsonObject
-            val groups = SessionTree.partitionChats(
-                sessions = input.list("sessions").map(::session),
-                sessionIssues = input.list("sessionIssues").map(::sessionIssue),
-                issues = input.list("issues").map(::issue),
-                messages = input.list("messages").map(::message),
-                teamId = input.str("teamId"),
-                reads = input.list("reads").map(::read),
-                now = input.str("now"),
-            )
-            val recent = groups.firstOrNull { it.key == SessionTree.ChatsGroupKey.Recent }
-            val actual = recent?.rows.orEmpty().filter { it.depth == 0 }.map { it.sessionId }
-            val expected = case.getValue("expected").jsonArray.map { it.jsonPrimitive.content }
-            assertEquals(case.str("name"), expected, actual)
-        }
-    }
-
-    @Test
     fun `every tree state case matches the fixture`() {
         val cases = listFixture.list("treeStateCases")
         assertTrue(cases.isNotEmpty())
@@ -738,20 +661,6 @@ class SessionTreeTest {
         }
     }
 
-    // #FEED-263 (TS `treeWall`): the wall a tree's row names.
-    @Test
-    fun `every tree wall case matches the fixture`() {
-        val cases = listFixture.list("wallCases")
-        assertTrue(cases.isNotEmpty())
-        for (case in cases) {
-            val tree = case.getValue("tree").jsonArray.map { session(it.jsonObject) }
-            val expected = case["expected"]?.takeUnless { it is JsonNull }?.jsonObject?.let {
-                SessionTree.TreeWall(it.str("sessionId")!!, it.str("kind")!!, it.str("deviceId"))
-            }
-            assertEquals(case.str("name"), expected, SessionTree.treeWall(tree))
-        }
-    }
-
     // #FEED-263: every wall of the fixture's `copy.walls` has words here.
     @Test
     fun `the walls match the fixture copy`() {
@@ -761,36 +670,6 @@ class SessionTreeTest {
             listFixture.getValue("copy").jsonObject.getValue("wallDevice").jsonPrimitive.content,
             SessionTree.WALL_DEVICE,
         )
-    }
-
-    @Test
-    fun `every nav dot case matches the fixture`() {
-        val cases = listFixture.list("unreadCases")
-        assertTrue(cases.isNotEmpty())
-        for (case in cases) {
-            val groups = case.list("groups").map { group ->
-                SessionTree.ChatsListGroup(
-                    key = SessionTree.ChatsGroupKey.entries.first { it.wire == group.str("key") },
-                    title = group.str("title")!!,
-                    rows = group.list("rows").map { row ->
-                        SessionTree.ChatsListRow(
-                            sessionId = row.str("sessionId")!!,
-                            teamId = row.str("teamId")!!,
-                            title = row.str("title")!!,
-                            busy = row.bool("busy"),
-                            needsYou = row.bool("needsYou"),
-                            activityAt = row.str("activityAt")!!,
-                            deviceId = row.str("deviceId"),
-                            depth = row.getValue("depth").jsonPrimitive.int,
-                            parentId = row.str("parentId"),
-                            rootId = row.str("rootId")!!,
-                            unread = row.bool("unread"),
-                        )
-                    },
-                )
-            }
-            assertEquals(case.str("name"), case.bool("expected"), SessionTree.chatsUnread(groups))
-        }
     }
 
     @Test

@@ -131,8 +131,7 @@ impl Placeholder {
     }
 }
 
-pub(crate) const SEALED_CONTENT_JSON: &str =
-    include_str!("../../../../../packages/domain-contract/fixtures/sealed-content.json");
+runtime_fixture! { pub(crate) const SEALED_CONTENT_JSON = "sealed-content.json"; }
 
 pub static PLACEHOLDER: LazyLock<Placeholder> = LazyLock::new(|| {
     let fixture: serde_json::Value = serde_json::from_str(SEALED_CONTENT_JSON).expect("sealed-content.json parses");
