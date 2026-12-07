@@ -17,12 +17,19 @@
 //! id that isn't on disk would break the callback. Best-effort throughout —
 //! a failure just means the user may need to pick the handler once; it must
 //! never block startup.
+//!
+//! #EXP-2148: only the user's app asserts itself
+//! ([`updater::install::macos_handler_skip`]): a test instance
+//! (`EXP_DATA_DIR`) or a bundle whose Info.plist declares no `exponential`
+//! scheme registers nothing, as on Linux (#EXP-1875).
 
 #![cfg(target_os = "macos")]
 
 use std::ffi::c_void;
 
-use core_foundation::base::TCFType;
+use core_foundation::array::CFArray;
+use core_foundation::base::{CFType, CFTypeRef, TCFType};
+use core_foundation::dictionary::CFDictionary;
 use core_foundation::string::{CFString, CFStringRef};
 
 /// The deep-link scheme (EXP-41 single source) — must match the
@@ -41,6 +48,7 @@ extern "C" {
 extern "C" {
     fn CFBundleGetMainBundle() -> *mut c_void;
     fn CFBundleGetIdentifier(bundle: *mut c_void) -> CFStringRef;
+    fn CFBundleGetValueForInfoDictionaryKey(bundle: *mut c_void, key: CFStringRef) -> CFTypeRef;
     static kCFPreferencesCurrentApplication: CFStringRef;
     fn CFPreferencesSetAppValue(key: CFStringRef, value: *const c_void, app: CFStringRef);
 }
@@ -73,6 +81,11 @@ pub fn ensure_scheme_registered() {
         // exponential:// routing.
         return;
     };
+    let data_dir = std::env::var_os("EXP_DATA_DIR");
+    if let Some(why) = updater::install::macos_handler_skip(data_dir.as_deref(), &declared_url_schemes(), SCHEME) {
+        eprintln!("[exp-desktop] not registering {SCHEME}://: {}", why.reason());
+        return;
+    }
 
     let scheme = CFString::new(SCHEME);
     let id = CFString::new(&bundle_id);
@@ -102,4 +115,42 @@ fn main_bundle_identifier() -> Option<String> {
         // so wrap under the get rule (retain-on-wrap / release-on-drop).
         Some(CFString::wrap_under_get_rule(id_ref).to_string())
     }
+}
+
+/// Every `CFBundleURLSchemes` entry of the main bundle's Info.plist
+/// `CFBundleURLTypes` (empty when it declares none or isn't a bundle).
+fn declared_url_schemes() -> Vec<String> {
+    // Get Rule throughout: nothing here is owned, so wrap under the get rule.
+    let get = |dict: CFTypeRef, key: &str| -> Option<CFType> {
+        if dict.is_null() {
+            return None;
+        }
+        let dict = unsafe { CFType::wrap_under_get_rule(dict) }.downcast::<CFDictionary>()?;
+        let key = CFString::new(key);
+        let value = dict.find(key.as_concrete_TypeRef() as *const c_void)?;
+        (!value.is_null()).then(|| unsafe { CFType::wrap_under_get_rule(*value) })
+    };
+    let items = |array: CFType| -> Vec<CFType> {
+        array.downcast::<CFArray>().map_or_else(Vec::new, |array| {
+            array.iter().filter(|item| !item.is_null()).map(|item| unsafe { CFType::wrap_under_get_rule(*item) }).collect()
+        })
+    };
+    let url_types = unsafe {
+        let bundle = CFBundleGetMainBundle();
+        if bundle.is_null() {
+            return Vec::new();
+        }
+        let key = CFString::new("CFBundleURLTypes");
+        let value = CFBundleGetValueForInfoDictionaryKey(bundle, key.as_concrete_TypeRef());
+        if value.is_null() {
+            return Vec::new();
+        }
+        CFType::wrap_under_get_rule(value)
+    };
+    items(url_types)
+        .into_iter()
+        .filter_map(|url_type| get(url_type.as_CFTypeRef(), "CFBundleURLSchemes"))
+        .flat_map(items)
+        .filter_map(|scheme| scheme.downcast::<CFString>().map(|scheme| scheme.to_string()))
+        .collect()
 }

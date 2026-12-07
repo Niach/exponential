@@ -102,6 +102,11 @@ function ModalNative(props: NativeProps & { kind: `Dialog` | `Drawer` }): JSX.El
   const side = () => str(props.props.side, `bottom`)
   const title = () => str(props.props.title)
   const description = () => str(props.props.description)
+  // #EXP-2549: a `panel` Dialog = the settings frame its children fill: no
+  // head (the title stays its accessible name), no bottom hold, and below
+  // `sm` a full-screen sheet (`data-xui-sheet`, base-css.ts).
+  const panel = () => props.kind === `Dialog` && props.props.size === `panel`
+  const sheet = () => panel() && ctx.breakpoint === null
   const contentId = createUniqueId()
   const titleId = createUniqueId()
   const descriptionId = createUniqueId()
@@ -146,18 +151,23 @@ function ModalNative(props: NativeProps & { kind: `Dialog` | `Drawer` }): JSX.El
       <div
         {...part(`content`, open() && `open`)}
         data-side={props.kind === `Drawer` ? side() : undefined}
+        data-xui-sheet={sheet() ? `` : undefined}
         data-xui-overlay={props.kind}
         dir={ctx.direction}
         role={props.kind === `Dialog` && !dismissible() ? `alertdialog` : `dialog`}
         id={contentId}
-        aria-describedby={description() ? descriptionId : undefined}
+        aria-describedby={description() && !panel() ? descriptionId : undefined}
         aria-labelledby={titleId}
         data-state={state()}
         tabindex="-1"
         onKeyDown={scope.onKeyDown}
       >
         {props.kind === `Drawer` && (side() === `bottom` || side() === `top`) ? <div {...part(`handle`)} aria-hidden="true" onPointerDown={drag.onPointerDown} onPointerMove={drag.onPointerMove} onPointerUp={drag.onPointerUp} on:pointercancel={drag.onPointerCancel} /> : null}
-        {title() || description() ? (
+        {panel() ? (
+          <h2 class="xui-sr-only" id={titleId}>
+            {title() || ctx.t(`dialog`)}
+          </h2>
+        ) : title() || description() ? (
           props.kind === `Drawer` ? (
             <div class="xui-overlay-head" onPointerDown={drag.onPointerDown} onPointerMove={drag.onPointerMove} onPointerUp={drag.onPointerUp} on:pointercancel={drag.onPointerCancel}>
               <ModalHead part={part} title={title()} description={description()} titleId={titleId} descriptionId={descriptionId} fallback={ctx.t(`dialog`)} />
@@ -200,7 +210,7 @@ function ModalNative(props: NativeProps & { kind: `Dialog` | `Drawer` }): JSX.El
       useFocusGuards()
       useModalEffects(el, false)
       // EXP-1676: an open Dialog holds its bottom edge (the core's rule).
-      if (props.kind === `Dialog`) onCleanup(holdDialogBottom(el))
+      if (props.kind === `Dialog` && !untrack(panel)) onCleanup(holdDialogBottom(el))
     })
     return el
   }

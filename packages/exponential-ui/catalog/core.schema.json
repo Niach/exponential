@@ -5786,6 +5786,14 @@
           "description": "Closes on the backdrop or Escape.",
           "default": true
         },
+        "size": {
+          "enum": [
+            "default",
+            "panel"
+          ],
+          "description": "panel = an ~860×600 frame its children fill (no padding or header), full screen on phones.",
+          "default": "default"
+        },
         "children": {
           "$ref": "#/$defs/ChildList"
         },
