@@ -58,7 +58,9 @@ pub(crate) fn mount(surface_id: &str, on_action: Rc<dyn Fn(ActionEvent, &mut App
 
 /// [`mount`] with the document's own host plugin.
 pub(crate) fn mount_host(surface_id: &str, host: Rc<dyn HostPlugin>, window: &mut Window, cx: &mut App) -> Entity<SurfaceView> {
-    mount_layered(surface_id, host, 0, window, cx)
+    // #EXP-2549: the runner and Models sections draw inside the Settings
+    // dialog's layer: their popups paint above it.
+    mount_layered(surface_id, host, crate::settings::dialog::LAYER_PRIORITY, window, cx)
 }
 
 /// #EXP-2443: [`mount_host`] whose Menus and Popovers paint from

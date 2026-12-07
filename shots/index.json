@@ -6248,8 +6248,8 @@
         "file": "shots/machine-settings/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 49386,
-        "sha256": "a9d6579936ed612fc7b71d3ab811bc9782dba9de8a348667d0c59282e6125666"
+        "bytes": 44982,
+        "sha256": "40a37d08f1dc48736b0b707f3f564174851122cb5de2c5dbb5bdaa7872b0a41f"
       },
       "ios": {
         "file": "shots/machine-settings/ios.webp",
@@ -7640,8 +7640,8 @@
         "file": "shots/settings-account/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 31600,
-        "sha256": "a7f10adc8952d690e5ded1b4ff090b7106eb5627f479641f7474a725a178895a"
+        "bytes": 42698,
+        "sha256": "3daa5b283c4033b5a1f23c28675ae2231773882e206e52a913a78ba516cda17c"
       },
       "ios": {
         "file": "shots/settings-account/ios.webp",
@@ -7931,8 +7931,8 @@
         "file": "shots/settings-general/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 27272,
-        "sha256": "2a37223379b1e532500c595e0bb03ec2ef6d160fc485b6ce69a4ecd7ea0c0334"
+        "bytes": 39046,
+        "sha256": "c2484d188150b852d601b2d13eb95e936351d89c7f9e7a39af06fa0a2ccf3913"
       },
       "ios": {
         "file": "shots/settings-general/ios.webp",
@@ -8120,8 +8120,8 @@
         "file": "shots/settings-notifications/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 32030,
-        "sha256": "f9975e234d050b5a77d77f18ef0ba99c584b16e996f8b7f39f1e6e99ded4ee5f"
+        "bytes": 44154,
+        "sha256": "cba090dab313d48ea3a1e0be93af4d83fa8be421cb0ac256f3182046e11deb0d"
       },
       "web": {
         "file": "shots/settings-notifications/web.webp",

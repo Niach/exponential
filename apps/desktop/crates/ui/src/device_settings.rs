@@ -69,7 +69,7 @@ use crate::coding_selects::{
 };
 use crate::icons::registry;
 use crate::launch_options::{AgentDefaultsGroup, AgentPill, DefaultsToggle};
-use crate::native_dialog::{self, AlertSpec, DialogContent, DialogSpec};
+use crate::native_dialog::{self, AlertSpec};
 use crate::queries;
 use crate::surface;
 
@@ -130,28 +130,10 @@ pub(crate) fn editor_agents(
 /// Open the dialog for a synced devices row (own devices only — the
 /// machines menu never offers Edit on teammates' rows).
 pub fn open(window: &mut Window, cx: &mut App, device_row_id: String) {
-    // EXP-862: the dialog is CONTENT-sized. Name, Default device, Sharing
-    // and the agent defaults are a short form now that the account and usage
-    // rows are gone (they live on the Devices page's Accounts section), and
-    // a window taking 85% of a 1440p display to render six rows read as a
-    // page, not as a dialog. It stays resizable and scrolls inside.
-    //
-    // EXP-1020: ONE column since the worktrees left, so the landscape width
-    // the second one needed (EXP-762's 820) narrows to the form's own.
-    //
-    // The window opens at the cap and then FITS its form (the trigger
-    // dialog's P66 fit): no empty band under Remove device.
-    let height = (window.viewport_size().height * 0.85).min(px(CONTENT_H));
-    let spec = DialogSpec::new("Device settings", size(px(560.), height))
-        .resizable(size(px(440.), px(360.)));
-    native_dialog::open_dialog_window(window, cx, spec, move |window, cx| {
-        let view = cx.new(|cx| {
-            let mut view = DeviceSettingsView::new(device_row_id, window, cx);
-            view.max_height = height;
-            view
-        });
-        DialogContent::new(view).self_scrolling()
-    });
+    // #EXP-2549 (settings-nav.json `dialog` OPENING): a device's gear opens
+    // the Settings dialog on its page (this device's = This device ›
+    // General, another's = `device:<id>`).
+    crate::navigation::navigate(window, cx, crate::navigation::Screen::DeviceSettings { device_id: device_row_id });
 }
 
 /// One queued command the dialog tracks until terminal.
@@ -422,6 +404,18 @@ fn remote_baseline(launch_defaults: Option<&serde_json::Value>) -> coding::Setti
     seeded
 }
 
+/// #EXP-2549 (settings-nav.json `dialog` `this-device`): which part of a
+/// device's settings page a [`DeviceSettingsView`] draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DevicePart {
+    /// The whole page (another own device, the old page).
+    All,
+    /// This device › General: everything but the CI runner and Models.
+    General,
+    /// This device › CI runner: the runner section alone.
+    Runner,
+}
+
 pub struct DeviceSettingsView {
     device_row_id: String,
     /// The steer device id (the tRPC target) — snapshotted at seed.
@@ -545,6 +539,9 @@ pub struct DeviceSettingsView {
     /// content card ([`crate::device_page::DeviceSettingsPage`]): no window
     /// fit, no scroll pane of its own, a Remove goes back instead of closing.
     page: bool,
+    /// #EXP-2549: what of the page this view draws (the Settings dialog
+    /// splits THIS device's page into General and CI runner).
+    part: DevicePart,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -748,8 +745,17 @@ impl DeviceSettingsView {
             body_h: Rc::default(),
             fitted: None,
             page: false,
+            part: DevicePart::All,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// #EXP-2549: `part` of the page (the Settings dialog's This device ›
+    /// General / CI runner, or another device's whole page).
+    pub(crate) fn new_part(device_row_id: String, part: DevicePart, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        let mut view = Self::new_page(device_row_id, window, cx);
+        view.part = part;
+        view
     }
 
     /// #EXP-2027: the same body for the device settings PAGE.
@@ -2269,6 +2275,18 @@ impl Render for DeviceSettingsView {
         let (content_slot, body_slot) = (self.content_h.clone(), self.body_h.clone());
         let row = self.row(cx);
         let online = self.online(cx);
+        // #EXP-2549: This device › CI runner = the runner section alone.
+        if self.part == DevicePart::Runner {
+            let mine = row.as_ref().and_then(|row| row.user_id.clone()).is_some_and(|user_id| queries::active_account(cx).is_some_and(|me| me.user_id == user_id));
+            return match row {
+                Some(device) => {
+                    let input = crate::ci_run::RunnerInput { device, owner: mine, specimen: false };
+                    self.runner.update(cx, |runner, cx| runner.set_input(input, cx));
+                    div().w_full().min_w_0().child(self.runner.clone()).into_any_element()
+                }
+                None => crate::settings::settings_skeleton("device-runner-skeleton", cx),
+            };
+        }
         // EXP-909: Remove lives in this dialog now — once it lands, the row
         // this dialog configures is gone and the dialog goes with it. The
         // close DEFERS, so calling it from a render is safe (and the confirm's
@@ -2416,7 +2434,7 @@ impl Render for DeviceSettingsView {
         let mut body = body.child(self.render_defaults_section(online, cx));
         // #EXP-1804: the CI runner section (runner-settings.json): the owner
         // writes `ci.setRunner`; a teammate's shared machine reads it.
-        if let Some(row) = row.clone() {
+        if let Some(row) = row.clone().filter(|_| self.part == DevicePart::All) {
             // #EXP-2248: the Models section's source (drawn after the runner).
             let models_source = crate::device_models::ModelsSource::Remote { row: row.clone(), owner: mine, online };
             let input = crate::ci_run::RunnerInput { device: row, owner: mine, specimen: false };

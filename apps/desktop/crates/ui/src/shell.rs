@@ -233,6 +233,8 @@ pub struct Shell {
     /// as the rail slides out; the settings detail fills everything right of
     /// it.
     settings_nav: Entity<SettingsNavPanel>,
+    /// #EXP-2549: THE Settings dialog over the window (built on first open).
+    settings_dialog: Option<Entity<crate::settings::dialog::SettingsDialog>>,
     /// EXP-456/EXP-851: the left column's occupant-swap transition state.
     left_anim: SwapAnim<LeftOccupant>,
     _left_anim_task: Option<Task<()>>,
@@ -586,6 +588,7 @@ impl Shell {
             assistant_fab,
             rail,
             settings_nav,
+            settings_dialog: None,
             left_anim,
             _left_anim_task: None,
             resize_drag: None,
@@ -1269,6 +1272,21 @@ impl Render for Shell {
         // preview, never the other way round. The element itself is empty —
         // the card is `deferred(anchored(..))`.
         let preview_host = crate::issue_preview::host_for_window(window, cx);
+        // #EXP-2549: the Settings dialog over the window's content, under
+        // the in-window dialogs its pages open.
+        let settings_layer = if crate::navigation::settings_dialog_open(window, cx) {
+            let dialog = match self.settings_dialog.clone() {
+                Some(dialog) => dialog,
+                None => {
+                    let dialog = cx.new(|cx| crate::settings::dialog::SettingsDialog::new(window, cx));
+                    self.settings_dialog = Some(dialog.clone());
+                    dialog
+                }
+            };
+            Some(gpui::deferred(div().absolute().inset_0().child(dialog)).with_priority(crate::settings::dialog::LAYER_PRIORITY).into_any_element())
+        } else {
+            None
+        };
         // EXP-1557: the in-window dialogs, above the content.
         let native_dialog_layer = crate::native_dialog::render_layer(window, cx);
         let toast_layer = crate::toast::render_layer(window, cx);
@@ -1345,6 +1363,7 @@ impl Render for Shell {
                     // the mouse-up that would have ended a selection drag.
                     .child(crate::text_selection_guard::selection_guard())
                     .child(preview_host)
+                    .children(settings_layer)
                     .children(native_dialog_layer)
                     .child(toast_layer)
                     .children(blocking_layer),

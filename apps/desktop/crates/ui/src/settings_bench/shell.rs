@@ -263,7 +263,7 @@ struct DetailFrame {
 impl Render for DetailFrame {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "DetailFrame").entered();
-        let column = self.shell.render("settings-detail-shot".into(), self.pane.clone(), window, cx);
+        let column = self.shell.render("settings-detail-shot".into(), Default::default(), self.pane.clone(), window, cx);
         div().size_full().bg(cx.theme().background).child(column)
     }
 }

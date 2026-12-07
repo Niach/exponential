@@ -439,6 +439,7 @@ pub fn init(cx: &mut App) {
     // EXP-284: native dialog windows — Escape/Enter bindings + the
     // dialog-window → opener registry every dialog opens through.
     native_dialog::init(cx);
+    settings::dialog::init(cx);
     // #VAPP-318: format 7 apps installed on this device from a file.
     local_apps::LocalApps::init(cx);
     // §4.5 seam: the issue-detail description edits through the vendored

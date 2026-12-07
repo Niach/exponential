@@ -106,20 +106,32 @@ impl HostPlugin for ShellPlugin {
     }
 }
 
-/// The column's tree: the header, its hairline, the pane slot, in the
-/// web's `mx-auto w-full max-w-4xl space-y-6 p-6` (laid out at the web's
-/// 16px rem, EXP-1557: `text-2xl` = 24px).
-fn detail_document(foreground: &str, stroke: &str) -> Value {
-    let size = 24.;
-    let header = json!({"id": "header", "component": "Text", "props": {"text": "Settings"},
-        "style": {"fontSize": size, "lineHeight": size * LINE, "fontWeight": 700, "color": foreground, "minWidth": 0}});
-    // `flexShrink: 0`: a 1px child in a flex column is the first thing the
-    // layout eats.
-    let separator = json!({"id": "separator", "component": "Box", "style": {"height": 1, "flexShrink": 0, "width": "100%", "backgroundColor": stroke}});
+/// #EXP-2549 (settings-nav.json `dialog`): the column's tree inside the
+/// Settings dialog's pane: the page's HEAD (genUI Heading h3 = the page's
+/// label, under it the muted description) over the pane slot, padded like
+/// the panel's page (28 / 32, 24 between).
+fn detail_document() -> Value {
+    let head = json!({"id": "head", "component": "Stack", "props": {"direction": "vertical", "gap": "xs"}, "children": [
+        {"id": "head_title", "component": "Heading", "props": {"text": path("/shell/title"), "level": "h3"}},
+        {"id": "head_description", "component": "Text", "visible": path("/shell/hasDescription"), "props": {"text": path("/shell/description"), "variant": "muted"}},
+    ]});
     let pane = json!({"id": PANE_SLOT, "component": "Embed", "props": {"surface": {}}, "style": {"width": "100%"}});
     json!({"id": "shell", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "justifyContent": "center", "width": "100%"},
-        "children": [{"id": "column", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "maxWidth": 896, "minWidth": 0, "padding": 24, "gap": 24},
-            "children": [header, separator, pane]}]})
+        "children": [{"id": "column", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "minWidth": 0, "paddingVertical": 28, "paddingHorizontal": 32, "gap": 24},
+            "children": [head, pane]}]})
+}
+
+/// #EXP-2549: a page's head: its title and muted description.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PageHead {
+    pub(crate) title: String,
+    pub(crate) description: String,
+}
+
+impl PageHead {
+    fn state(&self) -> Value {
+        json!({"title": self.title, "description": self.description, "hasDescription": !self.description.is_empty()})
+    }
 }
 
 /// The detail column: the document and its ONE scroll offset (the header
@@ -132,17 +144,17 @@ pub(crate) struct DetailShell {
     dev_parked_end: Cell<gpui::Pixels>,
     slot: Rc<PaneSlot>,
     view: Entity<SurfaceView>,
-    _binding: Entity<Binding<Value>>,
+    binding: Entity<Binding<Value>>,
 }
 
 impl DetailShell {
     pub(crate) fn new(window: &mut Window, cx: &mut App) -> Self {
         let slot = Rc::new(PaneSlot::default());
-        let binding = cx.new(|_| Binding::new("/shell", Value::Null, |state: &Value, _| state.clone()));
-        let tree = detail_document(&hex(cx.theme().foreground), &hex(super::row_stroke(cx)));
+        let binding = cx.new(|_| Binding::new("/shell", PageHead::default().state(), |state: &Value, _| state.clone()));
+        let tree = detail_document();
         let plugin: Rc<dyn HostPlugin> = Rc::new(ShellPlugin { inner: super::doc::ide_plugin(), slot: slot.clone() });
         let view = super::doc::mount_with("settings-detail", tree, &binding, plugin, false, window, cx);
-        Self { scroll: gpui::ScrollHandle::new(), dev_parked_end: Default::default(), slot, view, _binding: binding }
+        Self { scroll: gpui::ScrollHandle::new(), dev_parked_end: Default::default(), slot, view, binding }
     }
 
     /// The detail column's scroller (#EXP-2234: a page scrolls a deep
@@ -156,10 +168,16 @@ impl DetailShell {
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
     }
 
-    /// The column showing `pane`; `key` names the scroll region (one per
-    /// section).
-    pub(crate) fn render(&mut self, key: SharedString, pane: PaneBuild, window: &mut Window, cx: &mut App) -> AnyElement {
+    /// The column showing `head` over `pane`; `key` names the scroll region
+    /// (one per section).
+    pub(crate) fn render(&mut self, key: SharedString, head: PageHead, pane: PaneBuild, window: &mut Window, cx: &mut App) -> AnyElement {
         *self.slot.pane.borrow_mut() = Some(pane);
+        let head = head.state();
+        self.binding.update(cx, |binding, cx| {
+            if *binding.state() != head {
+                binding.update_state(|state| *state = head, cx);
+            }
+        });
         // EXP-1558 (DEV-ONLY): `settings-assistant-meeting` = the Assistant
         // pane at its end (the Meeting mode rows), web's `scrollToMeetingMode`.
         crate::screens::dev_park_at_end(&self.scroll, &self.dev_parked_end, window);
@@ -266,6 +284,9 @@ pub(crate) fn section_icon(section: &SettingsSection) -> &'static str {
         SettingsSection::Voice => "settings-voice",
         SettingsSection::ApiKeys => "settings-api",
         SettingsSection::About => "settings-about",
+        // #EXP-2549: the dialog's This device / Devices pages.
+        SettingsSection::ThisDevice | SettingsSection::Device(_) => "ui-device",
+        SettingsSection::CiRunner => "nav-ci",
     }
 }
 
@@ -491,7 +512,7 @@ mod tests {
     /// refuses (#EXP-1767).
     #[test]
     fn the_documents_raise_no_unexpected_issue() {
-        for (id, tree) in [("settings-detail", detail_document("#ffffffff", "#ffffff14")), ("settings-nav", nav_document(&paint())), ("settings-nav-back", back_document(&paint()))] {
+        for (id, tree) in [("settings-detail", detail_document()), ("settings-nav", nav_document(&paint())), ("settings-nav-back", back_document(&paint()))] {
             let bound = super::super::doc::bound_values(&tree);
             let mut surface = eui_core::surface::Surface::new(id, Default::default());
             let outcome = surface.set_nested(serde_json::from_value(tree).expect("parses"));

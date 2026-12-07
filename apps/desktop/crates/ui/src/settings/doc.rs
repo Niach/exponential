@@ -527,6 +527,9 @@ pub(super) fn mount_with<S: 'static>(surface_id: &str, tree: Value, binding: &gp
         mode: eui_core::theme::Mode::Dark,
         host,
         lift_layers,
+        // #EXP-2549: the settings pages draw inside the Settings dialog's
+        // layer: their popups paint above it.
+        layer_priority: super::dialog::LAYER_PRIORITY,
         settings: Some(eui_core::surface::SurfaceSettings { mode: eui_core::theme::ModeSetting::Dark, reduced_motion: theme::motion::reduce_motion(), ..Default::default() }),
         ..Default::default()
     };

@@ -34,7 +34,7 @@ use eui_gpui::host::HostPlugin;
 use eui_gpui::view::SurfaceView;
 
 use crate::native_dialog::{self, AlertSpec};
-use crate::navigation::{navigate, screen_team_id, Navigation, Screen};
+use crate::navigation::{navigate, settings_team_id, Navigation, Screen};
 use crate::queries;
 use crate::sidebar::select_settings_section;
 use crate::themed_surface::{themed_frame, themed_surface_view, ThemedLook};
@@ -446,7 +446,7 @@ impl DesignSystemsPane {
     }
 
     fn team_id(&self, cx: &App) -> Option<String> {
-        screen_team_id(&self.nav, cx)
+        settings_team_id(&self.nav, cx)
     }
 
     fn action(&mut self, name: &str, context: &Value, payload: &Value, window: &mut Window, cx: &mut gpui::Context<Self>) {
