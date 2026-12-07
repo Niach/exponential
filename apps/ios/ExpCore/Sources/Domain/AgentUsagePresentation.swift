@@ -443,6 +443,20 @@ public enum AgentUsagePresentation {
         return "\(label) · \(countdown)"
     }
 
+    /// #FEED-350: the Dock banner's label and icon over `blockedBadgeLabel`.
+    /// A usage wall (`rate_limit`, or a kind this build has no word for)
+    /// reads `Usage limit` with the usage icon; a watchdog flag (`unclaimed`,
+    /// `stuck`, `start_failed`) is no usage limit: it reads the card's
+    /// `Needs you` with the warning icon, its own word the banner's text.
+    /// Locked ×4 (web `blockedBannerHead`).
+    public static func blockedBannerHead(_ blocked: SessionBlocked?) -> (label: String, icon: String) {
+        let kind = blocked?.kind ?? "rate_limit"
+        if kind != "rate_limit", SessionTree.CardCopy.blockedKinds[kind] != nil {
+            return (SessionState.needsYou.word, "ui-warning")
+        }
+        return (SessionTree.CardCopy.blockedKinds["rate_limit"] ?? "Usage limit", "ui-usage")
+    }
+
     // MARK: - Accounts
 
     /// The caption after the agent name. Locked ×4 and, since EXP-694, as

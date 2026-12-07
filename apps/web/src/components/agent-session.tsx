@@ -160,7 +160,7 @@ import { SessionDeviceMoveButton } from "@/components/session-device-move"
 import { useTeamsUsers } from "@/hooks/use-team-data"
 import { useSessionChatTeams } from "@/hooks/use-chat-teams"
 import { useNow } from "@/hooks/use-now"
-import { blockedBadgeLabel } from "@/lib/agent-usage"
+import { blockedBadgeLabel, blockedBannerHead } from "@/lib/agent-usage"
 import {
   activeQuestionIds,
   answerKey,
@@ -3507,12 +3507,14 @@ export function useSessionDock(
         action: `Reconnect`,
       })
     }
-    if (blockedLabel) {
+    if (blockedLabel && session.blocked) {
+      // #FEED-350: a watchdog flag is no usage limit.
+      const head = blockedBannerHead(session.blocked)
       out.push({
         kind: `banner`,
         id: `blocked`,
-        icon: `ui-usage`,
-        label: `Usage limit`,
+        icon: head.icon,
+        label: head.label,
         text: blockedLabel,
         tone: `warning`,
         action: !sessionEnded && (session.blocked?.kind ?? `rate_limit`) === `rate_limit` ? `Switch account` : null,
