@@ -16,7 +16,7 @@ import { chatTeamIds, issueIdsInTeams } from "@/lib/chat-teams"
 import { trpc } from "@/lib/trpc-client"
 import { awaitKeyHolder, currentKeyHolder } from "./current-key-holder"
 import { SEALED_BODY_PREFIX } from "@exp/domain-contract/sealed-content"
-import { NoKeyError, sealAnswerInput, sendSealed, sendSealedAction, type SealDeps, type SealSessionRow } from "./seal-send"
+import { NoKeyError, sealAnswerInput, cardInTree, sendSealed, sendSealedAction, type SealDeps, type SealSessionRow } from "./seal-send"
 import { openCardCached } from "./sealed-open"
 import { ownAssistantAgent } from "./own-assistant"
 
@@ -117,7 +117,15 @@ async function standInFor(origin: MessageLike, root: SealSessionRow | undefined)
 }
 
 /** #VAPP-342: an app's typed session write, sealed like the composer's send
- *  (`sendSealedAction`) over this tab's key holder. */
-export function sealedActionCall(name: string, args: Record<string, unknown>, call: (args: Record<string, unknown>) => Promise<unknown>): Promise<unknown> {
-  return sendSealedAction(name, args, sealDeps(), call)
+ *  and card answer (`sendSealedAction`) over this tab's key holder; `read`
+ *  = the tools/call its answer's card is read with (`exponential_sessions get`). */
+export function sealedActionCall(
+  name: string,
+  args: Record<string, unknown>,
+  call: (args: Record<string, unknown>) => Promise<unknown>,
+  read: (tool: string, args: Record<string, unknown>) => Promise<unknown>
+): Promise<unknown> {
+  const findCard = async (sessionId: string, messageId: string | undefined) =>
+    cardInTree(await read(`exponential_sessions`, { op: `get`, id: sessionId, messages: 100 }), sessionId, messageId)
+  return sendSealedAction(name, args, { ...sealDeps(), findCard }, call)
 }
