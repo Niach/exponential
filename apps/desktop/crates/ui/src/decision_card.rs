@@ -22,11 +22,12 @@ use domain::decision_card::{
 use domain::dock::{DockKind, DockRow, DockTint};
 use domain::session_tree::{PlanQuestion, SessionChatRow};
 use gpui::{
-    div, prelude::FluentBuilder as _, px, AnyElement, App, Entity, FontWeight, Hsla, InteractiveElement as _,
+    div, prelude::FluentBuilder as _, px, AnyElement, App, Entity, Focusable as _, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
 };
 use gpui_component::{
     button::{Button, ButtonVariants as _},
+    input::Textarea,
     h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
 };
 use serde_json::{json, Value};
@@ -315,61 +316,131 @@ fn option_row(
         .into_any_element()
 }
 
-/// #EXP-2382 ANSWER MODE: an answer text field of a waiting card as ONE
-/// tap row (the option row's look: the `ui-edit` glyph, the typed text on
-/// one truncated line or `placeholder` muted, test id `testIds.answerField`).
-/// A press puts THE session composer into answer mode for it; on THE plan
-/// page (`on_tab` = the card's session) it first returns to the chat, the
-/// card open at the band's front on this step. The field the composer
-/// answers now reads picked.
-pub(crate) fn answer_row(message_id: &str, key: &str, placeholder: &str, on_tab: Option<&str>, cx: &App) -> AnyElement {
+/// #EXP-2550 INLINE ANSWER FIELD (decision-card.json `$comment`): an answer
+/// text field of a waiting card (a question's or a plan question's free
+/// text, Review's notes), typed IN the card wherever it is drawn. AT REST
+/// the option row's look: the `icons.edit` glyph muted, the typed text on one
+/// truncated line or `placeholder` muted, test id `testIds.answerField`. A
+/// click or keyboard focus (the row tracks the field's focus) EXPANDS it in
+/// place to THE app textarea (`fieldMinLines`..`fieldMaxLines`, then it
+/// scrolls) on the muted fill, its hairline the ring while focused, the
+/// #EXP-2324 attach button bottom-right; the height animates over
+/// `fieldExpandMs` ease-out only while it changes (gpui skips it under
+/// reduce-motion). An EMPTY field collapses back on blur. Keys: Enter = a
+/// newline, Mod+Enter = the step's primary ([`card::run_primary`]), Escape
+/// = blur (the text stays).
+pub(crate) fn answer_field(message_id: &str, key: &str, placeholder: &str, window: &Window, cx: &App) -> AnyElement {
+    use gpui::{Animation, AnimationExt as _};
     let layout = &DECISION_CARD.layout;
     let theme = cx.theme();
-    let (muted_fill, foreground, muted, hover) = (theme.muted, theme.foreground, theme.muted_foreground, theme.list_hover);
-    let text = card::field_text(message_id, key, cx);
-    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let answering = crate::answer_mode::active_key(message_id, cx).as_deref() == Some(key);
-    let (id, field, session) = (message_id.to_string(), key.to_string(), on_tab.map(str::to_string));
-    h_flex()
-        .id(SharedString::from(format!("{}-{message_id}-{key}", DECISION_CARD.test_ids.answer_field)))
+    let (muted_fill, foreground, muted, hover, border, ring) =
+        (theme.muted, theme.foreground, theme.muted_foreground, theme.list_hover, theme.border, theme.ring);
+    let selector = format!("{}-{message_id}-{key}", DECISION_CARD.test_ids.answer_field);
+    let Some(state) = card::field_state(message_id, key, cx) else {
+        // The field is built on the next frame (`card::ensure`).
+        return div().into_any_element();
+    };
+    let fold = card::field_open(message_id, key, cx);
+    let text = state.read(cx).value().to_string();
+    let (pad_y, pad_x) = (layout.option_row_padding[0], layout.option_row_padding[1]);
+    // The text-sm line: the field's laid-out one, else the window's scaled.
+    let line = state.read(cx).line_height().map(f32::from).unwrap_or_else(|| f32::from(window.line_height()) * 0.875);
+    // The row's one line is the window's text-sm line (its own text style).
+    let row_h = f32::from(window.line_height()) * 0.875 + pad_y * 2.;
+    let lines = text.split('\n').count().clamp(layout.field_min_lines as usize, layout.field_max_lines as usize);
+    let field_h = line * lines as f32 + pad_y * 2. + 2.;
+    let duration = std::time::Duration::from_millis(layout.field_expand_ms);
+    let animation_id = SharedString::from(format!("{selector}-{}", if fold.expanded { "expand" } else { "collapse" }));
+    if !fold.expanded {
+        let line_text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let row = h_flex()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector({
+                let selector = selector.clone();
+                move || selector
+            })
+            .track_focus(&state.focus_handle(cx))
+            .role(gpui::Role::TextInput)
+            .aria_label(placeholder.to_string())
+            .w_full()
+            .min_w_0()
+            .gap_2()
+            .items_center()
+            .py(px(pad_y))
+            .px(px(pad_x))
+            .rounded(px(layout.option_row_radius))
+            .cursor_text()
+            .hover(move |style| style.bg(hover))
+            .child(Icon::new(registry::UI_EDIT).xsmall().flex_shrink_0().text_color(muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .text_color(if line_text.is_empty() { muted } else { foreground })
+                    .child(SharedString::from(if line_text.is_empty() { placeholder.to_string() } else { line_text })),
+            )
+            .on_click({
+                let (state, id, field) = (state.clone(), message_id.to_string(), key.to_string());
+                move |_, window, cx| {
+                    cx.stop_propagation();
+                    card::expand_field(&id, &field, &state, window, cx);
+                }
+            });
+        // Collapsing: the box shrinks from the field back to the row.
+        return if fold.animating() {
+            row.with_animation(animation_id, Animation::new(duration).with_easing(theme::motion::decelerate()), move |row, delta| {
+                if delta < 1. { row.min_h(px(field_h + (row_h - field_h) * delta)) } else { row }
+            })
+            .into_any_element()
+        } else {
+            row.into_any_element()
+        };
+    }
+    let focused = state.focus_handle(cx).is_focused(window);
+    let (primary_id, field) = (message_id.to_string(), key.to_string());
+    let box_ = h_flex()
+        .id(SharedString::from(selector.clone()))
         .debug_selector({
-            let selector = format!("{}-{message_id}-{key}", DECISION_CARD.test_ids.answer_field);
+            let selector = selector.clone();
             move || selector
         })
-        .role(gpui::Role::Button)
-        .aria_label(DECISION_CARD.copy.answer_placeholder.clone())
         .w_full()
         .min_w_0()
-        .gap_2()
-        .items_center()
-        .py(px(layout.option_row_padding[0]))
-        .px(px(layout.option_row_padding[1]))
+        .items_end()
+        .gap_1()
+        .py(px(pad_y))
+        .pl(px(pad_x))
+        .pr_1()
         .rounded(px(layout.option_row_radius))
-        .when(answering, |row| row.bg(muted_fill))
-        .cursor_pointer()
-        .when(!answering, |row| row.hover(move |style| style.bg(hover)))
-        .child(Icon::new(registry::UI_EDIT).xsmall().flex_shrink_0().text_color(muted))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_sm()
-                .text_color(if line.is_empty() { muted } else { foreground })
-                .child(SharedString::from(if line.is_empty() { placeholder.to_string() } else { line })),
-        )
-        .on_click(move |_, _, cx| {
-            cx.stop_propagation();
-            // #EXP-2404: from wherever the row is drawn (the band, the
-            // transcript's inline card, the plan page) the card comes open
-            // to the band's front and THE composer answers it.
-            if let Some(session_id) = &session {
-                crate::session_chat::leave_plan_tab(session_id, cx);
+        .border_1()
+        .border_color(if focused { ring } else { border })
+        .bg(muted_fill)
+        .text_color(foreground)
+        .overflow_hidden()
+        .child(div().flex_1().min_w_0().child(Textarea::new(&state).appearance(false).w_full().text_sm().aria_label(placeholder.to_string())))
+        .child(crate::answer_attachments::attach_button(message_id, key, cx))
+        // Mod+Enter = the step's primary (never a newline); Escape = blur.
+        .capture_action(move |action: &gpui_component::input::Enter, window, cx| {
+            if action.secondary {
+                cx.stop_propagation();
+                card::run_primary(&primary_id, window, cx);
             }
-            bring_front(&id, cx);
-            crate::answer_mode::request(&id, &field, None, cx);
+        })
+        .capture_action(|_: &gpui_component::input::Escape, window, cx| {
+            cx.stop_propagation();
+            window.blur(cx);
+        });
+    let box_ = crate::answer_attachments::pastes_files(box_, message_id, &field);
+    if fold.animating() {
+        box_.with_animation(animation_id, Animation::new(duration).with_easing(theme::motion::decelerate()), move |el, delta| {
+            if delta < 1. { el.max_h(px(row_h + (field_h - row_h) * delta)) } else { el }
         })
         .into_any_element()
+    } else {
+        box_.into_any_element()
+    }
 }
 
 /// A page's question block: the prompt (caption semibold), the quiet option
@@ -386,12 +457,10 @@ pub(crate) fn question_block(
     custom: bool,
     interactive: bool,
     closed: Option<&[String]>,
-    on_tab: Option<&str>,
     images: &Entity<ImageCache>,
     window: &Window,
     cx: &mut App,
 ) -> AnyElement {
-    let _ = window;
     let layout = &DECISION_CARD.layout;
     let picked: Vec<String> = match closed {
         Some(closed) => closed.to_vec(),
@@ -429,10 +498,9 @@ pub(crate) fn question_block(
             ));
         }
     }
-    // #EXP-2382: the free-text row is a tap row; the answer is typed in
-    // THE composer.
+    // #EXP-2550: the free-text row is the card's own answer field.
     if interactive && custom {
-        block = block.child(answer_row(message_id, key, &domain::plan_card::PLAN_CARD.copy.custom, on_tab, cx));
+        block = block.child(answer_field(message_id, key, &domain::plan_card::PLAN_CARD.copy.custom, window, cx));
     }
     // A closed card's free-text answer (not an option) reads as a line.
     if !interactive {
@@ -457,11 +525,9 @@ pub(crate) fn review_block(
     pages: &[DecisionPage],
     answers: &BTreeMap<String, Vec<String>>,
     notes: bool,
-    on_tab: Option<&str>,
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    let _ = window;
     let copy = &DECISION_CARD.copy;
     let theme = cx.theme();
     let (foreground, muted, border, hover) = (theme.foreground, theme.muted_foreground, theme.border, theme.list_hover);
@@ -511,7 +577,7 @@ pub(crate) fn review_block(
                 }),
         );
     }
-    // #EXP-2382: THE notes are a tap row; the text is typed in THE composer.
+    // #EXP-2550: THE notes are the card's own answer field.
     let notes = (notes && card::draft(message_id, cx).is_some_and(|draft| draft.feedback.is_some())).then(|| {
         v_flex()
             .id(SharedString::from(format!("{}-{message_id}", DECISION_CARD.test_ids.notes)))
@@ -519,7 +585,7 @@ pub(crate) fn review_block(
             .min_w_0()
             .gap_1p5()
             .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(copy.notes.clone())))
-            .child(answer_row(message_id, crate::answer_attachments::NOTES_KEY, &copy.notes_placeholder, on_tab, cx))
+            .child(answer_field(message_id, crate::answer_attachments::NOTES_KEY, &copy.notes_placeholder, window, cx))
     });
     v_flex()
         .w_full()
@@ -595,8 +661,12 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
     let copy = &DECISION_CARD.copy;
     let ids = &DECISION_CARD.test_ids;
     if crate::session_chat::answering(&message_id, cx) {
+        card::set_primary(&message_id, None, cx);
         return crate::session_chat::card_answering(cx);
     }
+    // #EXP-2550 KEYS: what Mod+Enter in the card's fields does (= the
+    // primary drawn below, when it may go).
+    let mut primary: Option<Rc<dyn Fn(&mut Window, &mut App)>> = None;
     let model = decision_footer(facts.kind, facts.step as i64, facts.steps.max(1));
     let mut leading = h_flex().flex_1().min_w_0().gap_1().items_center();
     if model.back {
@@ -610,6 +680,10 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
     match model.primary {
         DecisionPrimary::Next => {
             let (id, to) = (message_id.clone(), facts.step + 1);
+            primary = Some({
+                let id = id.clone();
+                Rc::new(move |_: &mut Window, cx: &mut App| card::set_step(&id, to, cx))
+            });
             trailing = trailing.child(
                 Button::new(SharedString::from(format!("{}-{message_id}", ids.next)))
                     .primary()
@@ -632,9 +706,7 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
             let on_tab = facts.on_tab.then(|| session_id.clone());
             let decide = {
                 let id = message_id.clone();
-                Rc::new(move |decision: &str, fresh: bool, window: &mut Window, cx: &mut App| {
-                    // #EXP-2382: the composer answering it hands back first.
-                    crate::answer_mode::release(&id, window, cx);
+                Rc::new(move |decision: &str, fresh: bool, _: &mut Window, cx: &mut App| {
                     if let Some(session_id) = &on_tab {
                         crate::session_chat::decide_on_plan_tab(&id, session_id, cx);
                     }
@@ -665,6 +737,10 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
                     cx.stop_propagation();
                     approve("approved", false, window, cx);
                 });
+            if blocked.is_none() {
+                let approve = decide.clone();
+                primary = Some(Rc::new(move |window: &mut Window, cx: &mut App| approve("approved", false, window, cx)));
+            }
             if let Some(issue) = blocked {
                 main = main.tooltip(issue.copy().to_string());
             }
@@ -708,6 +784,12 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
             );
             let blocked = card::question_issue(options, *multi, *custom, &labels).is_some();
             let row = row.clone();
+            if !blocked {
+                let row = row.clone();
+                primary = Some(Rc::new(move |window: &mut Window, cx: &mut App| {
+                    send_question(&row, window, cx);
+                }));
+            }
             trailing = trailing.child(
                 Button::new(SharedString::from(format!("{}-{message_id}", ids.answer)))
                     .primary()
@@ -722,6 +804,7 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
             );
         }
     }
+    card::set_primary(&message_id, primary, cx);
     h_flex()
         .w_full()
         .min_w_0()
@@ -739,9 +822,8 @@ pub(crate) fn send_question(row: &SessionChatRow, window: &mut Window, cx: &mut 
     let SessionChatRow::Question { options, multi, custom, surface, .. } = row else {
         return false;
     };
+    let _ = window;
     let id = row.id().to_string();
-    // #EXP-2382: the composer answering it hands the text and the strip back.
-    crate::answer_mode::release(&id, window, cx);
     let labels = card::question_answer(&card::picks(&id, card::QUESTION_KEY, cx), &card::custom_text(&id, card::QUESTION_KEY, cx), *multi);
     if card::question_issue(options, *multi, *custom, &labels).is_some() {
         return false;
@@ -755,46 +837,6 @@ pub(crate) fn send_question(row: &SessionChatRow, window: &mut Window, cx: &mut 
     };
     crate::answer_attachments::answer(input, cx);
     true
-}
-
-/// #EXP-2382: the answering chip's label for the field `key` of `row`: the
-/// question prompt, else the plan title.
-pub(crate) fn answer_label(row: &SessionChatRow, key: &str, cx: &App) -> String {
-    let DecisionModel { questions, title, .. } = model_of(row, cx);
-    let prompt = match row {
-        SessionChatRow::Question { .. } => None,
-        _ => questions.iter().find(|question| question.id == key).map(|question| question.prompt.clone()),
-    };
-    let label = prompt.filter(|prompt| !prompt.trim().is_empty()).unwrap_or(title);
-    label.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// What THE composer's send does in answer mode (`$comment` SEND).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AnswerSend {
-    /// A question card: Send answer (picks + text + the strip).
-    Answer,
-    /// A plan question: keep the text, go Next.
-    Next,
-    /// Review's notes: keep the text, leave.
-    Keep,
-}
-
-pub(crate) fn answer_send(row: &SessionChatRow, key: &str) -> AnswerSend {
-    match row {
-        SessionChatRow::Question { .. } => AnswerSend::Answer,
-        _ if key == crate::answer_attachments::NOTES_KEY => AnswerSend::Keep,
-        _ => AnswerSend::Next,
-    }
-}
-
-/// A plan question's send: the next step (never past Review).
-pub(crate) fn step_next(row: &SessionChatRow, cx: &mut App) {
-    let id = row.id().to_string();
-    let DecisionModel { kind, pages, .. } = model_of(row, cx);
-    let steps = decision_steps(kind, &pages).len();
-    let step = card::current_step(&id, cx);
-    card::set_step(&id, (step + 1).min(steps.saturating_sub(1)), cx);
 }
 
 /// Builds what the card's form needs (the free-text fields, the notes, the
@@ -958,7 +1000,7 @@ pub(crate) fn decision_card(
     match current.map(|step| step.kind) {
         Some(DecisionStepKind::Review) => {
             let answers = plan_answers(row, &questions, cx);
-            body = body.child(review_block(&message_id, &pages, &answers, interactive, None, window, cx));
+            body = body.child(review_block(&message_id, &pages, &answers, interactive, window, cx));
         }
         Some(DecisionStepKind::Page) => {
             let page = &pages[step];
@@ -997,7 +1039,6 @@ pub(crate) fn decision_card(
                             question.custom,
                             interactive,
                             None,
-                            None,
                             images,
                             window,
                             cx,
@@ -1019,7 +1060,7 @@ pub(crate) fn decision_card(
                     if let Some(surface) = surface {
                         body = body.child(card::surface_block(&message_id, surface, cx));
                     }
-                    body = body.child(question_block(&message_id, card::QUESTION_KEY, None, options, *multi, *custom, interactive, None, None, images, window, cx));
+                    body = body.child(question_block(&message_id, card::QUESTION_KEY, None, options, *multi, *custom, interactive, None, images, window, cx));
                 }
                 _ => {}
             }
@@ -1050,25 +1091,8 @@ pub(crate) fn decision_card(
             crate::answer_attachments::step_field(&message_id, question.as_deref(), current == Some(DecisionStepKind::Review), cx)
         });
     let fill = crate::dock::card_fill();
-    // #EXP-2382: a key typed while the card has focus starts answering the
-    // current step's field in THE composer.
-    let typing = drop_field.clone().flatten().map(|field| {
-        let focus = crate::answer_mode::card_focus(&message_id, cx);
-        (focus, field)
-    });
     let card = v_flex()
         .id(SharedString::from(format!("{}-{message_id}", ids.card)))
-        .when_some(typing, |card, (focus, field)| {
-            let (id, on_down) = (message_id.clone(), focus.clone());
-            card.track_focus(&focus)
-                .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| window.focus(&on_down, cx))
-                .on_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
-                    if let Some(text) = crate::answer_mode::typed_text(&event.keystroke) {
-                        cx.stop_propagation();
-                        crate::answer_mode::request(&id, &field, Some(text), cx);
-                    }
-                })
-        })
         .occlude()
         .w_full()
         .min_w_0()
@@ -1296,32 +1320,6 @@ mod tests {
         }
         // The headless app's leak check would fail the views still alive.
         std::mem::forget(cx);
-    }
-
-    /// #EXP-2382 SEND in answer mode: a question card answers, a plan
-    /// question goes Next, Review's notes stay and leave.
-    #[test]
-    fn the_composers_send_is_the_fields_step_action() {
-        let question = SessionChatRow::Question {
-            id: "q".into(),
-            session_id: "s".into(),
-            question: "Which?".into(),
-            options: Vec::new(),
-            multi: false,
-            custom: true,
-            answered: false,
-            answer: None,
-            answers: None,
-            surface: None,
-            surface_data: None,
-            dismissed: None,
-            withdrawn: None,
-            withdrawn_reason: None,
-            elicitation: None,
-        };
-        assert_eq!(answer_send(&question, card::QUESTION_KEY), AnswerSend::Answer);
-        assert_eq!(answer_send(&plan("p", None), "q1"), AnswerSend::Next);
-        assert_eq!(answer_send(&plan("p", None), crate::answer_attachments::NOTES_KEY), AnswerSend::Keep);
     }
 
     #[gpui::test]

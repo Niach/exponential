@@ -1268,14 +1268,14 @@ fn chat_tab_picture() {
     std::mem::forget(cx);
 }
 
-/// #EXP-2382 (decision-card.json ANSWER MODE) pictures: the session
-/// screen with a waiting question card in its band; its "Other…" row
-/// pressed, THE composer answers it (the chip, the field holding the
-/// answer), then its "+" open in answer mode (Photo or file only). Run
-/// with `EXP_ANSWER_SHOTS=/tmp/answer cargo test -p ui -- --ignored answer_mode_pictures --nocapture`.
+/// #EXP-2550 (decision-card.json INLINE ANSWER FIELD) pictures: the
+/// session screen with a waiting question card in its band; its "Other…"
+/// field at rest, then expanded IN the card holding the typed answer (THE
+/// composer below untouched). Run with `EXP_ANSWER_SHOTS=/tmp/answer cargo
+/// test -p ui -- --ignored answer_field_pictures --nocapture`.
 #[test]
 #[ignore]
-fn answer_mode_pictures() {
+fn answer_field_pictures() {
     use std::sync::Arc;
     use sync::ShapeRow as _;
     let dir = std::env::var("EXP_ANSWER_SHOTS").expect("EXP_ANSWER_SHOTS = the output folder");
@@ -1339,42 +1339,29 @@ fn answer_mode_pictures() {
     };
     frames(&mut cx);
     let shot = cx.capture_screenshot(window.into()).expect("a capture");
-    shot.save(format!("{dir}/desktop-answer-row.png")).expect("saved");
-    // The card's "Other…" row pressed.
-    cx.update(|cx| crate::answer_mode::request("q1", crate::plan_card::QUESTION_KEY, None, cx));
-    frames(&mut cx);
+    shot.save(format!("{dir}/desktop-answer-field-rest.png")).expect("saved");
+    // The card's "Other…" field focused (a click) and typed into.
     cx.update_window(window.into(), |_, window, cx| {
-        assert_eq!(crate::answer_mode::active_key("q1", cx).as_deref(), Some(crate::plan_card::QUESTION_KEY), "answering");
-        let document = inner.read(cx).composer_document().expect("the composer document");
-        document.update(cx, |document, cx| {
-            assert!(document.focus_field("chat_composer", window, cx), "the field focuses");
-            document.type_into("chat_composer", "Use the launcher's token, but fall back to the authenticator when the token is older than a day.", window, cx);
-        });
+        let state = crate::plan_card::field_state("q1", crate::plan_card::QUESTION_KEY, cx).expect("the card's field");
+        crate::plan_card::expand_field("q1", crate::plan_card::QUESTION_KEY, &state, window, cx);
     })
-    .expect("typed");
+    .expect("focused");
     cx.run_until_parked();
     cx.update_window(window.into(), |_, window, cx| {
-        let document = inner.read(cx).composer_document().expect("the composer document");
-        document.update(cx, |document, cx| document.flush_field("chat_composer", None, window, cx));
+        assert!(crate::plan_card::field_open("q1", crate::plan_card::QUESTION_KEY, cx).expanded, "expanded in place");
+        let state = crate::plan_card::field_state("q1", crate::plan_card::QUESTION_KEY, cx).expect("the card's field");
+        state.update(cx, |state, cx| state.insert("Use the launcher's token, but fall back to the authenticator when the token is older than a day.\nKeep the password path for the CI account.", window, cx));
     })
-    .expect("flushed");
+    .expect("typed");
+    std::thread::sleep(std::time::Duration::from_millis(domain::decision_card::DECISION_CARD.layout.field_expand_ms + 50));
     frames(&mut cx);
     let shot = cx.capture_screenshot(window.into()).expect("a capture");
-    shot.save(format!("{dir}/desktop-answering.png")).expect("saved");
-    cx.update(|cx| assert!(crate::plan_card::field_text("q1", crate::plan_card::QUESTION_KEY, cx).starts_with("Use the launcher"), "the card's draft holds it"));
-    cx.update_window(window.into(), |_, window, cx| {
-        assert!(inner.update(cx, |inner, cx| inner.open_composer_plus(None, window, cx)), "the + opens");
-    })
-    .expect("the menu opens");
-    frames(&mut cx);
-    cx.update_window(window.into(), |_, _, cx| {
-        let document = inner.read(cx).composer_document().expect("the composer document");
-        document.update(cx, |document, cx| document.advance_clock(std::time::Duration::from_secs(10), cx));
-    })
-    .expect("at rest");
-    frames(&mut cx);
-    let shot = cx.capture_screenshot(window.into()).expect("a capture");
-    shot.save(format!("{dir}/desktop-answer-plus.png")).expect("saved");
+    shot.save(format!("{dir}/desktop-answer-field.png")).expect("saved");
+    cx.update(|cx| {
+        assert!(crate::plan_card::field_text("q1", crate::plan_card::QUESTION_KEY, cx).starts_with("Use the launcher"), "the card's draft holds it");
+        let composer = inner.read(cx).composer_document().and_then(|document| document.read(cx).field_text("chat_composer", cx)).unwrap_or_default();
+        assert_eq!(composer, "", "THE composer's draft is untouched");
+    });
     std::mem::forget(cx);
 }
 

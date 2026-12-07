@@ -18,14 +18,16 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, AnyElement, App, Entity, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
+    div, px, AnyElement, App, Entity, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Stateful, Styled as _, Window,
 };
-use gpui_component::input::{InputState, TextareaState};
+use gpui_component::input::TextareaState;
+use gpui_component::{Icon, Sizable as _};
 
 use domain::decision_card::DECISION_CARD;
 
 use crate::composer_images::{self, PendingImages, StagedFile};
+use crate::icons::registry;
 use crate::markdown::ImageCache;
 use crate::plan_card as card;
 use crate::session_chat::ChatText;
@@ -34,68 +36,31 @@ use crate::session_chat::ChatText;
 /// with a NUL).
 pub(crate) const NOTES_KEY: &str = "\u{0}notes";
 
-/// One answer text field of a card.
-#[derive(Clone)]
-pub(crate) enum AnswerField {
-    /// A free-text row (single line).
-    Input(Entity<InputState>),
-    /// THE notes (multi-line).
-    Textarea(Entity<TextareaState>),
+/// One answer text field of a card (#EXP-2550: every one multi-line).
+type AnswerField = Entity<TextareaState>;
+
+/// The field's text and caret (bytes).
+fn field_draft(field: &AnswerField, cx: &App) -> (String, usize) {
+    let state = field.read(cx);
+    (state.value().to_string(), state.cursor())
 }
 
-impl AnswerField {
-    /// The field's text and caret (bytes).
-    fn draft(&self, cx: &App) -> (String, usize) {
-        match self {
-            Self::Input(state) => {
-                let state = state.read(cx);
-                (state.value().to_string(), state.cursor())
-            }
-            Self::Textarea(state) => {
-                let state = state.read(cx);
-                (state.value().to_string(), state.cursor())
-            }
+/// Replace the text; a FOCUSED field keeps its caret at `caret` (bytes),
+/// moved left by what the X took out before it. An unfocused one is never
+/// focused by it.
+fn assign(field: &AnswerField, text: String, caret: usize, window: &mut Window, cx: &mut App) {
+    let position = crate::markdown::byte_offset_to_position(&text, caret);
+    let focused = field.focus_handle(cx).is_focused(window);
+    field.update(cx, |state, cx| {
+        state.set_value(text, window, cx);
+        if focused {
+            state.set_cursor_position(position, window, cx);
         }
-    }
-
-    /// Insert `text` at the caret (the field owns the caret and the undo).
-    fn insert(&self, text: String, window: &mut Window, cx: &mut App) {
-        match self {
-            Self::Input(state) => state.update(cx, |state, cx| state.insert(text, window, cx)),
-            Self::Textarea(state) => state.update(cx, |state, cx| state.insert(text, window, cx)),
-        }
-    }
-
-    /// Replace the text; a FOCUSED field keeps its caret at `caret` (bytes),
-    /// moved left by what the X took out before it. An unfocused one is
-    /// never focused by it.
-    fn assign(&self, text: String, caret: usize, window: &mut Window, cx: &mut App) {
-        let position = crate::markdown::byte_offset_to_position(&text, caret);
-        match self {
-            Self::Input(state) => {
-                let focused = state.focus_handle(cx).is_focused(window);
-                state.update(cx, |state, cx| {
-                    state.set_value(text, window, cx);
-                    if focused {
-                        state.set_cursor_position(position, window, cx);
-                    }
-                });
-            }
-            Self::Textarea(state) => {
-                let focused = state.focus_handle(cx).is_focused(window);
-                state.update(cx, |state, cx| {
-                    state.set_value(text, window, cx);
-                    if focused {
-                        state.set_cursor_position(position, window, cx);
-                    }
-                });
-            }
-        }
-    }
+    });
 }
 
 fn field_of(message_id: &str, key: &str, cx: &App) -> Option<AnswerField> {
-    card::draft(message_id, cx)?.fields().into_iter().find(|(at, _)| at == key).map(|(_, field)| field)
+    card::field_state(message_id, key, cx)
 }
 
 /// Stage picked, pasted or dropped files into the card's strip
@@ -106,17 +71,11 @@ pub(crate) fn stage(message_id: &str, key: Option<&str>, files: Vec<StagedFile>,
     if files.is_empty() {
         return;
     }
-    // #EXP-2382: while the composer answers this card the card's strip IS
-    // the composer's (a drop on the card stages there, at its caret).
-    if let Some(view) = crate::answer_mode::active_view(message_id, cx) {
-        view.update(cx, |this, cx| this.stage_images(files, window, cx));
-        return;
-    }
     let field = key.and_then(|key| field_of(message_id, key, cx));
-    let (text, caret) = field.as_ref().map(|field| field.draft(cx)).unwrap_or_default();
+    let (text, caret) = field.as_ref().map(|field| field_draft(field, cx)).unwrap_or_default();
     let outcome = card::draft_mut(message_id, cx).attachments.stage_text(files, &text, caret);
     if let (Some(field), Some((_, inserted))) = (field, outcome.inserted) {
-        field.insert(inserted, window, cx);
+        field.update(cx, |state, cx| state.insert(inserted, window, cx));
     }
     if let Some(notice) = outcome.notice {
         crate::toast::show(crate::toast::Toast::error(notice), window, cx);
@@ -128,14 +87,65 @@ pub(crate) fn stage(message_id: &str, key: Option<&str>, files: Vec<StagedFile>,
 /// of the card (its markers leave, higher ones renumber).
 pub(crate) fn remove(message_id: &str, key: u64, window: &mut Window, cx: &mut App) {
     let fields = card::draft(message_id, cx).map(card::CardDraft::fields).unwrap_or_default();
-    let texts: Vec<(String, usize)> = fields.iter().map(|(_, field)| field.draft(cx)).collect();
+    let texts: Vec<(String, usize)> = fields.iter().map(|(_, field)| field_draft(field, cx)).collect();
     let results = card::draft_mut(message_id, cx).attachments.drop_texts(key, &texts);
     for ((_, field), result) in fields.into_iter().zip(results) {
         if let Some((next, caret)) = result {
-            field.assign(next, caret, window, cx);
+            assign(&field, next, caret, window, cx);
         }
     }
     cx.refresh_windows();
+}
+
+/// THE attach button of a field (`icons.attach`, ghost icon-xs, `copy.attach`):
+/// the platform's picker, any file, several at once.
+pub(crate) fn attach_button(message_id: &str, key: &str, cx: &App) -> AnyElement {
+    let copy = &DECISION_CARD.copy;
+    let (id, field) = (message_id.to_string(), key.to_string());
+    let selector = format!("{}-{message_id}-{key}", DECISION_CARD.test_ids.attach);
+    crate::controls::ghost_icon_button(SharedString::from(selector.clone()), Icon::new(registry::UI_ATTACH).xsmall(), cx)
+        .debug_selector(move || selector)
+        .size(px(24.))
+        .tooltip(copy.attach.clone())
+        .accessibility_label(copy.attach.clone())
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            pick(id.clone(), field.clone(), window, cx);
+        })
+        .into_any_element()
+}
+
+/// The picker (no type filter), staged into the field `key`.
+fn pick(message_id: String, key: String, window: &mut Window, cx: &mut App) {
+    let receiver = crate::file_picker::prompt_for_paths(cx, gpui::PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: Some(DECISION_CARD.copy.attach.clone().into()),
+    });
+    window
+        .spawn(cx, async move |cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let read: Vec<StagedFile> = paths.iter().filter_map(|path| composer_images::read_pick(path)).collect();
+            let _ = cx.update(|window, cx| stage(&message_id, Some(&key), read, window, cx));
+        })
+        .detach();
+}
+
+/// A field's wrapper: a paste carrying files (a screenshot, a Finder copy)
+/// stages them at its caret; text pastes fall through to the field.
+pub(crate) fn pastes_files(el: Stateful<gpui::Div>, message_id: &str, key: &str) -> Stateful<gpui::Div> {
+    let (id, field) = (message_id.to_string(), key.to_string());
+    el.capture_action(move |_: &gpui_component::input::Paste, window, cx| {
+        let files = composer_images::clipboard_images(cx);
+        if files.is_empty() {
+            return;
+        }
+        cx.stop_propagation();
+        stage(&id, Some(&field), files, window, cx);
+    })
 }
 
 /// THE card as a drop target: THE composer card's drop look while files
