@@ -142,13 +142,7 @@ struct DecisionCardSpecimens: View {
                             ))
                         }
                     ) {
-                        // #EXP-2382: an answer row's tap = THE composer in
-                        // answer mode (the real one).
-                        if let answering = DecisionDrafts.shared.answering, answering.cardId == model.id {
-                            DecisionAnswerComposer(model: model, answering: answering, busy: false, onSubmit: { _ in })
-                        } else {
-                            composer
-                        }
+                        composer
                     }
                     .layoutPriority(1)
                 }

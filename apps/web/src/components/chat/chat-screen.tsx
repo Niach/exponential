@@ -30,7 +30,6 @@ import {
   type MenuEntry,
   type MenuSessionProps,
   PlanPage,
-  startAnswer,
 } from "@exp/ui"
 import type { Issue, User } from "@/db/schema"
 import { IssueChip as IssueRefChip } from "@/components/issue-chip"
@@ -837,15 +836,6 @@ function ChatPlanBody({
       mobile={mobile}
       renderText={renderChatText}
       busy={pending.has(row.id)}
-      // #EXP-2382: an answer row returns to the chat, the composer answering it.
-      onAnswerField={
-        canDecide
-          ? (field) => {
-              startAnswer(row.id, field)
-              onDecided()
-            }
-          : undefined
-      }
       onDecide={
         canDecide
           ? (input) =>

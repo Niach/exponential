@@ -170,6 +170,60 @@ mod tests {
         std::mem::forget(cx);
     }
 
+    /// #EXP-2550 INLINE ANSWER FIELD pictures: THE plan page on its question
+    /// step with the free text typed IN the page (the field expanded,
+    /// focused, its ring). Run with `EXP_PLAN_SHOTS=/tmp/plan cargo test -p
+    /// ui -- --ignored plan_page_answer_field_pictures --nocapture`.
+    #[test]
+    #[ignore]
+    fn plan_page_answer_field_pictures() {
+        use gpui::{AppContext as _, IntoElement, Render};
+
+        let dir = std::env::var("EXP_PLAN_SHOTS").expect("EXP_PLAN_SHOTS = the output folder");
+        struct Host;
+        impl Render for Host {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                render(window, cx)
+            }
+        }
+        let mut cx = gpui::HeadlessAppContext::with_platform(crate::test_text_system(), std::sync::Arc::new(crate::shell_bench::Assets), gpui_platform::current_headless_renderer);
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+            // The question step (page 6: "How should clients address…").
+            crate::plan_card::seed_draft(MESSAGE_ID, 5, &[], cx);
+        });
+        let window = cx.open_window(gpui::size(px(WIDE.0), px(WIDE.1)), |_, cx| cx.new(|_| Host)).expect("a headless window");
+        let frames = |cx: &mut gpui::HeadlessAppContext| {
+            for _ in 0..4 {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .expect("a frame draws");
+                cx.run_until_parked();
+            }
+        };
+        frames(&mut cx);
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-plan-page-field-rest.png")).expect("saved");
+        cx.update_window(window.into(), |_, window, cx| {
+            let state = crate::plan_card::field_state(MESSAGE_ID, "endpoint", cx).expect("the question's free text");
+            crate::plan_card::expand_field(MESSAGE_ID, "endpoint", &state, window, cx);
+        })
+        .expect("focused");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| {
+            assert!(crate::plan_card::field_open(MESSAGE_ID, "endpoint", cx).expanded, "expanded in place");
+            let state = crate::plan_card::field_state(MESSAGE_ID, "endpoint", cx).expect("the question's free text");
+            state.update(cx, |state, cx| state.insert("One endpoint per team, but keep the per-app path as an alias\nfor the clients we already shipped.", window, cx));
+        })
+        .expect("typed");
+        std::thread::sleep(std::time::Duration::from_millis(domain::decision_card::DECISION_CARD.layout.field_expand_ms + 50));
+        frames(&mut cx);
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-plan-page-field.png")).expect("saved");
+        std::mem::forget(cx);
+    }
+
     /// The entry paints twice in a window (the panel's fields are built
     /// between the frames) and settles.
     #[gpui::test]

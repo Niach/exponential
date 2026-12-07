@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { cn } from "./cn"
-import { useAnswerTarget } from "./decision-card"
 import { MobileWorkBar, MobileWorkCapsule } from "./mobile-work-bar"
 
 // EXP-1316: THE phone reply box ×3 (iOS `FloatingComposer`, Android
@@ -59,13 +58,6 @@ export function FloatingComposer({
       root.style.removeProperty(`--phone-composer-above`)
     }
   }, [above])
-
-  // #EXP-2382 (decision-card.json ANSWER MODE): a card's answer row opens
-  // the card at once, its field focused (the keyboard comes up with it).
-  const answerTarget = useAnswerTarget()
-  useEffect(() => {
-    if (answerTarget) setExpanded(true)
-  }, [answerTarget])
 
   // #EXP-2382: the OPEN card is taller than the capsule; its extra height is
   // published as `--phone-composer-open`, so the Dock band (the waiting

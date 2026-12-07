@@ -1,11 +1,14 @@
 package com.exponential.app.ui.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -124,6 +127,10 @@ class DecisionDraft {
 
     /** #EXP-2324 ATTACH: THE card's ONE strip (pictures and files). */
     val attachments = mutableStateListOf<com.exponential.app.domain.PendingAttachment>()
+
+    /** #EXP-2550: answer fields that open already expanded (a specimen's
+     *  seeded field holding text); a field otherwise opens on a tap. */
+    val expanded = mutableSetOf<String>()
 
     /** The field a pick or drop lands its marker in (null = none). */
     var target: String? = null
@@ -259,22 +266,14 @@ fun DecisionCardView(
     val attach = rememberDecisionAttach(draft, enabled = !model.answered) { DecisionCard.stepField(model.steps, model.pages, step) }
     val over = attach.drop?.over == true
     val decider = rememberDecisionDecider(model, draft, actions, surfaceHandle)
-    // #EXP-2390: a question card's free-text row sits PINNED under the body
-    // (with the footer): never scrolled out of the bounded card; the prompt
-    // and options scroll above it.
-    val pinnedOther = model.question?.takeIf { !model.answered && model.steps.size == 1 }
-        ?.let { model.pages.firstOrNull()?.question }?.takeIf { it.custom }
-    // #EXP-2382 ANSWER MODE: THE composer types one of this card's fields.
-    val answering = DecisionAnswerMode.target?.takeIf { it.rowId == ask.id && !model.answered }
-    DecisionAnswerPublisher(ask.id, model, draft, attach, decider, answering, onStep = { step = it }, step = step)
-    // Measured in the full layout: what the body may still take while answering.
-    var chromeHeight by remember(ask.id) { mutableIntStateOf(0) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val room = if (constraints.hasBoundedHeight) with(density) { (constraints.maxHeight - chromeHeight).toDp().value.toDouble() } else Double.MAX_VALUE
-        val compact = answering != null && chromeHeight > 0 && DecisionCard.answerCompact(room)
+    // #EXP-2550 KEYBOARD-SAFE: while one of its answer fields has focus, the
+    // card pins its header (the headline down to its first line) and its
+    // footer; the body gives way and scrolls the field into view.
+    val answerFocus = remember(ask.id) { mutableStateOf<String?>(null) }
+    val typing = answerFocus.value != null && !model.answered
+    CompositionLocalProvider(LocalAnswerFocus provides answerFocus) {
         Column(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .composerDropTarget(attach.drop)
                 .clip(shape)
@@ -284,13 +283,6 @@ fun DecisionCardView(
                 .testTag(DecisionCard.TestIds.CARD),
             verticalArrangement = Arrangement.spacedBy(DecisionCard.Layout.GAP.dp),
         ) {
-            if (compact) {
-                // Under `answerMinBody`: the header + the picked line; a tap leaves.
-                DecisionHeaderRow(model, ask.sessionName, step, onOpenFull = null, onFold = onFold)
-                DecisionPickedLine(model, draft, answering!!.field) { DecisionAnswerMode.leave(ask.id) }
-                return@Column
-            }
-            var parts by remember(ask.id) { mutableIntStateOf(0) }
             DecisionHeader(
                 model = model,
                 sessionName = ask.sessionName,
@@ -301,7 +293,7 @@ fun DecisionCardView(
                     null
                 },
                 onFold = onFold,
-                modifier = Modifier.naturalHeight { parts = it },
+                firstLineOnly = typing,
             )
             DecisionPager(
                 model = model,
@@ -314,116 +306,20 @@ fun DecisionCardView(
                 modifier = Modifier.weight(1f, fill = false),
                 surfaceHandle = surfaceHandle,
                 attach = attach,
-                answeringField = answering?.field,
-                pinnedOther = pinnedOther != null,
+                decider = decider,
             )
-            pinnedOther?.let { question ->
-                val field = DecisionCard.customField(question.id)
-                AnswerFieldRow(
-                    text = draft.text(field),
-                    placeholder = PlanCard.Copy.CUSTOM,
-                    label = "${question.prompt}: ${PlanCard.Copy.CUSTOM}",
-                    active = answering?.field == field,
-                    enabled = true,
-                    testTag = DecisionCard.TestIds.ANSWER_FIELD,
-                    onOpen = { DecisionAnswerMode.start(ask.id, field, 0) },
-                )
-            }
-            // #EXP-2382: while the composer answers, the strip is the composer's.
-            if (answering == null) DecisionAttachments(model, draft)
-            var footer by remember(ask.id) { mutableIntStateOf(0) }
-            Box(Modifier.naturalHeight { footer = it }) {
-                DecisionFooterRow(
-                    model = model,
-                    draft = draft,
-                    actions = actions,
-                    step = step,
-                    onStep = { step = it },
-                    surfaceHandle = surfaceHandle,
-                    decider = decider,
-                )
-            }
-            val pad = with(density) { (DecisionCard.Layout.PADDING * 2 + DecisionCard.Layout.GAP * 2).dp.roundToPx() }
-            LaunchedEffect(parts, footer, pad) { if (parts > 0 && footer > 0) chromeHeight = parts + footer + pad }
+            DecisionAttachments(model, draft)
+            DecisionFooterRow(
+                model = model,
+                draft = draft,
+                actions = actions,
+                step = step,
+                onStep = { step = it },
+                surfaceHandle = surfaceHandle,
+                decider = decider,
+            )
         }
     }
-}
-
-/** Reports a block's NATURAL height (a squeezed card still knows what its
- *  header and footer need); placed within the constraints. */
-private fun Modifier.naturalHeight(onHeight: (Int) -> Unit): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints.copy(maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
-    onHeight(placeable.height)
-    layout(placeable.width, placeable.height.coerceAtMost(constraints.maxHeight)) { placeable.place(0, 0) }
-}
-
-/** #EXP-2382: publishes what THE composer drives while it answers one of
- *  this card's fields; leaves answer mode when the card goes or is answered. */
-@Composable
-private fun DecisionAnswerPublisher(
-    id: String,
-    model: DecisionModel,
-    draft: DecisionDraft,
-    attach: DecisionAttach,
-    decider: DecisionDecider,
-    answering: AnswerTarget?,
-    step: Int,
-    onStep: (Int) -> Unit,
-) {
-    androidx.compose.runtime.DisposableEffect(id) { onDispose { DecisionAnswerMode.leave(id) } }
-    LaunchedEffect(model.answered) { if (model.answered) DecisionAnswerMode.leave(id) }
-    // The plan page's way back: the card on the field's step.
-    LaunchedEffect(answering) {
-        val target = answering ?: return@LaunchedEffect
-        (target.step ?: DecisionCard.fieldStep(model.steps, target.field))?.let(onStep)
-        draft.target = target.field
-        draft.caretAtEnd(target.field)
-    }
-    if (answering == null) return
-    val field = answering.field
-    val send: () -> Unit = {
-        when (DecisionCard.answerSend(model.kind, field)) {
-            DecisionCard.AnswerSend.Answer -> decider.answerQuestion()
-            DecisionCard.AnswerSend.Next -> {
-                DecisionAnswerMode.leave(id)
-                onStep((step + 1).coerceAtMost(model.steps.size - 1))
-            }
-            DecisionCard.AnswerSend.Leave -> DecisionAnswerMode.leave(id)
-        }
-    }
-    val sendKind = DecisionCard.answerSend(model.kind, field)
-    val binding = AnswerBinding(
-        rowId = id,
-        field = field,
-        label = DecisionCard.answeringLabel(model.pages, model.title, field),
-        draft = draft,
-        picker = attach.picker,
-        send = send,
-        sendEnabled = if (sendKind == DecisionCard.AnswerSend.Answer) decider.canAnswer else decider.live,
-        sending = decider.locked,
-    )
-    androidx.compose.runtime.SideEffect { DecisionAnswerMode.publish(binding) }
-}
-
-/** The compact card's line: the field's question's picks (Review: every
- *  question's), `copy.picked` or `copy.notAnswered`; a tap leaves. */
-@Composable
-private fun DecisionPickedLine(model: DecisionModel, draft: DecisionDraft, field: String, onLeave: () -> Unit) {
-    val questions = model.pages.mapNotNull { it.question }
-    val shown = if (field == DecisionCard.NOTES_FIELD) questions else questions.filter { DecisionCard.customField(it.id) == field }
-    val labels = shown.flatMap { q -> q.options.map { it.label }.filter { it in draft.picks[q.id].orEmpty() } }
-    Text(
-        DecisionCard.pickedLine(labels),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(DecisionCard.Layout.OPTION_ROW_RADIUS.dp))
-            .clickable(role = Role.Button, onClick = onLeave)
-            .padding(vertical = 4.dp),
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal),
-        color = Muted,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
 }
 
 /** The header: row 1 = the dot, the muted caption, the counter and glyphs;
@@ -438,10 +334,13 @@ private fun DecisionHeader(
     onOpenFull: (() -> Unit)?,
     onFold: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    /** #EXP-2550: an answer field has focus: the headline keeps its first
+     *  line (scrolling inside), so the body has the room. */
+    firstLineOnly: Boolean = false,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         DecisionHeaderRow(model, sessionName, step, onOpenFull, onFold)
-        DecisionHeadline(model.headline(folded = false))
+        DecisionHeadline(model.headline(folded = false), firstLineOnly)
     }
 }
 
@@ -478,18 +377,29 @@ private fun DecisionHeaderRow(
         }
 }
 
+/** One headline line (the transcript body's line height): the header's
+ *  floor while an answer field has focus. */
+private val HEADLINE_LINE = DesignTokens.Transcript.BodyLineHeight
+
 /** The open headline's test tag (Android-only; not a contract id). */
 internal const val DECISION_HEADLINE_TAG = "decision-card-headline"
 
 /** THE open headline: wrapped, foreground (a plan's title semibold, a
  *  question's markdown regular); scrolls inside past its `maxHeight`. */
 @Composable
-private fun DecisionHeadline(headline: DecisionCard.Headline) {
+private fun DecisionHeadline(headline: DecisionCard.Headline, firstLineOnly: Boolean = false) {
     val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    val reduce = com.exponential.app.ui.theme.LocalReduceMotion.current
     Box(
         Modifier
             .fillMaxWidth()
-            .then(headline.maxHeight?.let { Modifier.heightIn(max = it.dp) } ?: Modifier)
+            .animateContentSize(if (reduce) snap() else tween(DecisionCard.Layout.FIELD_EXPAND_MS, easing = LinearOutSlowInEasing))
+            .then(
+                when {
+                    firstLineOnly -> Modifier.heightIn(max = HEADLINE_LINE.dp)
+                    else -> headline.maxHeight?.let { Modifier.heightIn(max = it.dp) } ?: Modifier
+                },
+            )
             .verticalScroll(rememberScrollState())
             .testTag(DECISION_HEADLINE_TAG),
     ) {
@@ -525,18 +435,14 @@ internal fun DecisionPager(
     /** The plan page's measure (h2 page titles). */
     large: Boolean = false,
     surfaceHandle: CardSurfaceHandle = remember(model.row.id) { CardSurfaceHandle() },
-    /** #EXP-2324: the card's attach host (its drop target). */
+    /** #EXP-2324: the card's attach host (its drop target, the fields'
+     *  paperclips). */
     attach: DecisionAttach? = null,
-    /** #EXP-2382: the field THE composer answers (its row reads active). */
-    answeringField: String? = null,
-    /** #EXP-2382: a tap on an answer row (the plan page returns to the
-     *  chat); null = THE band's composer answers it here. */
-    onAnswerField: ((field: String, step: Int) -> Unit)? = null,
-    /** #EXP-2390: the host draws the free-text row pinned under the body. */
-    pinnedOther: Boolean = false,
+    /** #EXP-2550: the card's decision (an answer field's Mod+Enter). */
+    decider: DecisionDecider? = null,
 ) {
     val count = model.steps.size.coerceAtLeast(1)
-    val open: (String, Int) -> Unit = onAnswerField ?: { field, at -> DecisionAnswerMode.start(model.row.id, field, at) }
+    val primary: (Int) -> (() -> Unit)? = { index -> decider?.let { d -> { d.primary(index, onStep) } } }
     val pager = rememberPagerState(initialPage = step.coerceIn(0, count - 1)) { count }
     LaunchedEffect(step) {
         val target = step.coerceIn(0, count - 1)
@@ -554,7 +460,7 @@ internal fun DecisionPager(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             val at = model.steps.getOrNull(index)
             if (at == null || at.kind == DecisionCard.StepKind.Review) {
-                DecisionReview(model, draft, onJump = onStep, large = large, answeringField = answeringField) { open(DecisionCard.NOTES_FIELD, index) }
+                DecisionReview(model, draft, onJump = onStep, large = large, attach = attach, onPrimary = primary(index))
             } else {
                 DecisionPageBody(
                     model = model,
@@ -563,9 +469,8 @@ internal fun DecisionPager(
                     draft = draft,
                     large = large,
                     surfaceHandle = surfaceHandle,
-                    answeringField = answeringField,
-                    onAnswerField = { field -> open(field, index) },
-                    pinnedOther = pinnedOther,
+                    attach = attach,
+                    onPrimary = primary(index),
                 )
             }
         }
@@ -582,9 +487,8 @@ private fun DecisionPageBody(
     draft: DecisionDraft,
     large: Boolean,
     surfaceHandle: CardSurfaceHandle,
-    answeringField: String?,
-    onAnswerField: (String) -> Unit,
-    pinnedOther: Boolean = false,
+    attach: DecisionAttach?,
+    onPrimary: (() -> Unit)?,
 ) {
     val live = !model.answered
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -627,9 +531,8 @@ private fun DecisionPageBody(
                 draft = draft,
                 recorded = if (model.answered) model.recorded[question.id].orEmpty() else null,
                 enabled = live,
-                answeringField = answeringField,
-                onAnswerField = onAnswerField,
-                otherRow = !pinnedOther,
+                attach = attach,
+                onPrimary = onPrimary,
             )
         }
     }
@@ -645,10 +548,8 @@ private fun DecisionQuestion(
     draft: DecisionDraft,
     recorded: List<String>?,
     enabled: Boolean,
-    answeringField: String? = null,
-    onAnswerField: (String) -> Unit = {},
-    /** False = the card pins the free-text row under the body (#EXP-2390). */
-    otherRow: Boolean = true,
+    attach: DecisionAttach? = null,
+    onPrimary: (() -> Unit)? = null,
 ) {
     val picked = recorded?.toSet() ?: draft.picks[question.id].orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(DecisionCard.Layout.OPTION_GAP.dp)) {
@@ -694,18 +595,18 @@ private fun DecisionQuestion(
                     ?.let { typed ->
                         DecisionOptionRow(PlanCard.joinAnswers(typed), null, question.multi, picked = true, enabled = false, onClick = {})
                     }
-            } else if (otherRow) {
-                // #EXP-2382: ONE tap row; THE composer types the answer.
-                val field = DecisionCard.customField(question.id)
-                AnswerFieldRow(
-                    text = draft.text(field),
+            } else {
+                // #EXP-2550: THE inline answer field (grows in place).
+                AnswerField(
+                    draft = draft,
+                    field = DecisionCard.customField(question.id),
                     placeholder = PlanCard.Copy.CUSTOM,
                     label = "${question.prompt}: ${PlanCard.Copy.CUSTOM}",
-                    active = answeringField == field,
                     enabled = enabled,
                     testTag = DecisionCard.TestIds.ANSWER_FIELD,
-                    onOpen = { onAnswerField(field) },
                     modifier = Modifier.padding(top = 4.dp),
+                    attach = attach,
+                    onPrimary = onPrimary,
                 )
             }
         }
@@ -785,8 +686,8 @@ private fun DecisionReview(
     draft: DecisionDraft,
     onJump: (Int) -> Unit,
     large: Boolean,
-    answeringField: String? = null,
-    onNotes: () -> Unit,
+    attach: DecisionAttach? = null,
+    onPrimary: (() -> Unit)? = null,
 ) {
     val answers = if (model.answered) model.recorded else draft.answers(model)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -851,15 +752,16 @@ private fun DecisionReview(
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            // #EXP-2382: ONE tap row; THE composer types the notes.
-            AnswerFieldRow(
-                text = draft.notes,
+            // #EXP-2550: THE inline answer field (grows in place).
+            AnswerField(
+                draft = draft,
+                field = DecisionCard.NOTES_FIELD,
                 placeholder = DecisionCard.Copy.NOTES_PLACEHOLDER,
                 label = DecisionCard.Copy.NOTES,
-                active = answeringField == DecisionCard.NOTES_FIELD,
                 enabled = true,
                 testTag = DecisionCard.TestIds.NOTES,
-                onOpen = onNotes,
+                attach = attach,
+                onPrimary = onPrimary,
             )
         }
     }
@@ -907,8 +809,7 @@ internal fun DecisionDots(steps: Int, step: Int, onStep: (Int) -> Unit, modifier
 }
 
 /**
- * THE decision of one card (its footer's and, #EXP-2382, THE answering
- * composer's Send): the answer state, the strip's upload first (the
+ * THE decision of one card (its footer's and its answer fields' Mod+Enter): the answer state, the strip's upload first (the
  * composer's session route), then THE answer path with its ids; a failed
  * upload = the answer's failure toast, the card as it was.
  */
@@ -936,7 +837,6 @@ internal class DecisionDecider(
         state = if (ok) AnswerState.Acked else null
         if (ok) {
             this.draft.attachments.clear()
-            DecisionAnswerMode.leave(this.model.row.id)
             onDecided()
         }
     }
@@ -969,6 +869,24 @@ internal class DecisionDecider(
             PlanCard.Input(answers = questionLabels),
         )
         return live && issue == null
+    }
+
+    /** Approve's blocker (a required question unanswered), null = none. */
+    val approveIssue: PlanCard.AnswerIssue? get() = PlanCard.answerIssue(
+        PlanCard.Card.Plan(model.questions),
+        PlanCard.Input(decision = "approved", planAnswers = draft.answers(model)),
+    )
+
+    /** #EXP-2550: an answer field's Mod+Enter = [step]'s primary: Next, Approve
+     *  when enabled, Send answer when it can. */
+    fun primary(step: Int, onStep: (Int) -> Unit) {
+        val steps = model.steps.size
+        val at = step.coerceIn(0, (steps - 1).coerceAtLeast(0))
+        when (DecisionCard.footer(model.kind, at, steps).primary) {
+            DecisionCard.Primary.Next -> onStep(at + 1)
+            DecisionCard.Primary.Approve -> if (live && model.plan != null && approveIssue == null) approve(false)
+            DecisionCard.Primary.Answer -> answerQuestion()
+        }
     }
 
     fun answerQuestion() {
@@ -1114,10 +1032,7 @@ internal fun DecisionFooterRow(
                 model.answered -> Unit
                 footer.primary == DecisionCard.Primary.Approve -> {
                     if (model.plan == null) return@Row
-                    val issue = PlanCard.answerIssue(
-                        PlanCard.Card.Plan(model.questions),
-                        PlanCard.Input(decision = "approved", planAnswers = draft.answers(model)),
-                    )
+                    val issue = decider.approveIssue
                     ApproveSplitButton(
                         approve = AskDock.PLAN_OPTIONS.first { it.key == "approve" },
                         fresh = AskDock.PLAN_OPTIONS.firstOrNull { it.key == "approve-fresh" },
@@ -1182,10 +1097,8 @@ fun DecisionDock(
         }
         state.seen += ids
     }
-    // #EXP-2382: the card THE composer answers is the open front card.
-    val answeringId = DecisionAnswerMode.target?.rowId?.takeIf { id -> asks.any { it.id == id } }
-    val front = asks.firstOrNull { it.id == answeringId } ?: asks.firstOrNull { it.id == state.front } ?: asks.lastOrNull()
-    val open = front?.takeIf { it.id !in state.folded || it.id == answeringId }
+    val front = asks.firstOrNull { it.id == state.front } ?: asks.lastOrNull()
+    val open = front?.takeIf { it.id !in state.folded }
     // The other asks fold into the pile (the front one, folded, last).
     val pileAsks = asks.filter { it !== open && it !== front } + listOfNotNull(front?.takeIf { it !== open })
     val rows = Dock.dockRows(sources) + pileAsks.map(::foldedRow)
@@ -1207,10 +1120,7 @@ fun DecisionDock(
                     ask = open,
                     actions = actions,
                     modifier = Modifier.weight(1f, fill = false),
-                    onFold = {
-                        DecisionAnswerMode.leave(open.id)
-                        if (open.id !in state.folded) state.folded += open.id
-                    },
+                    onFold = { if (open.id !in state.folded) state.folded += open.id },
                 )
             }
         }
