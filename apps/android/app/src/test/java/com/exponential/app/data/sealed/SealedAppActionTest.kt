@@ -61,7 +61,7 @@ class SealedAppActionTest {
     }
 
     @Test
-    fun `no key: the refusal, the call never made`() = runBlocking {
+    fun `no key = the refusal, the call never made`() = runBlocking {
         var calls = 0
         try {
             sealedActionCall(
@@ -194,7 +194,7 @@ class SealedAppActionTest {
     }
 
     @Test
-    fun `no card in a keyed tree fails, nothing sent; in a clear tree the answer goes as given`() = runBlocking {
+    fun `no card in a keyed tree fails, nothing sent, in a clear tree the answer goes as given`() = runBlocking {
         val keyedIds = mutableListOf<String>()
         var calls = 0
         val given = args("sessionId" to JsonValue.Str("s1"), "answer" to JsonValue.parse("""{"answers":["Yes"]}"""))
@@ -219,7 +219,7 @@ class SealedAppActionTest {
     }
 
     @Test
-    fun `the card: messageId, else the session's newest unanswered question or plan`() {
+    fun `the card = messageId, else the session's newest unanswered question or plan`() {
         val result = tree(
             message("m1", """{"kind":"question"}"""),
             message("m2", sealedPlan),
@@ -254,7 +254,7 @@ class SealedAppActionTest {
     }
 
     @Test
-    fun `a name the sealer left in clear fails, nothing sent; a clear tree takes it`() = runBlocking {
+    fun `a name the sealer left in clear fails, nothing sent, a clear tree takes it`() = runBlocking {
         var calls = 0
         try {
             sealedActionCall("exponential_sessions_send", newRoot, noCards, plainPrepare) { calls++; ok("r9") }

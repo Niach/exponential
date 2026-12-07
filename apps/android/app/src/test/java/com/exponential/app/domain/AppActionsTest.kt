@@ -172,7 +172,7 @@ class AppActionsTest {
     }
 
     @Test
-    fun `sealedWrites: sealsCases, mergeCases and answerCases`() {
+    fun `sealedWrites replays sealsCases, mergeCases and answerCases`() {
         // #VAPP-342: which calls a host seals, and what its tools/call carries.
         val sealed = fixture["sealedWrites"]!!
         assertEquals(strings(sealed["functions"]), AppActions.SEALED_FUNCTIONS)
