@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test"
-import { closeSettings, openSettingsFromRoute, settingsDialogState, showSettingsPage } from "./settings-dialog-state"
+import { closeSettings, isSettingsHref, openSettingsFromRoute, settingsDialogState, showSettingsPage } from "./settings-dialog-state"
 
 // A wide browser (the dialog opens only in the client), for this file only.
 const host = globalThis as { window?: unknown }
@@ -28,5 +28,9 @@ describe(`settings dialog opening (#EXP-2549 settings-nav.json dialog OPENING)`,
     expect(open(`/settings`).page).toBe(`security`)
     closeSettings()
     expect(open(`/t/exponential/settings/members`).page).toBe(`members`)
+  })
+  it(`a settings URL is never remembered as the route to return to`, () => {
+    for (const href of [`/settings`, `/settings/notifications?x=1`, `/t/acme/settings/boards/b-1`, `/devices/d-1/settings`]) expect(isSettingsHref(href)).toBe(true)
+    for (const href of [`/home`, `/t/acme/boards/web`, `/t/acme/settingsx`, `/devices/d-1`]) expect(isSettingsHref(href)).toBe(false)
   })
 })

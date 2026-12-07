@@ -124,6 +124,8 @@ const PANE_EXTENSION = defineReactExtension({
         props: {
           page: { type: `string`, required: true, description: `The page id.` },
           filter: { type: `string`, description: `The search query (filter mode).` },
+          sub: { type: `string`, description: `The page's open sub-page ('' = none).` },
+          route: { type: `string`, description: `The page's search params (JSON), so a change repaints.` },
         },
       },
     },
@@ -244,8 +246,11 @@ function head(title: string, description: string): NestedNode {
   } as NestedNode
 }
 
-function pane(page: string, filter?: string): NestedNode {
-  return { id: `settings-pane-${page.replace(/[^a-zA-Z0-9]/g, `_`)}${filter ? `-f` : ``}`, component: `SettingsPane`, props: filter ? { page, filter } : { page } } as NestedNode
+function pane(page: string, filter?: string, state?: { sub: string | null; search: Record<string, unknown> }): NestedNode {
+  // `sub` + `route` ride the node so the surface repaints the pane when only
+  // the sub-page or the page's search changes (a board row inside All boards).
+  const props = filter ? { page, filter } : { page, sub: state?.sub ?? ``, route: JSON.stringify(state?.search ?? {}) }
+  return { id: `settings-pane-${page.replace(/[^a-zA-Z0-9]/g, `_`)}${filter ? `-f` : ``}`, component: `SettingsPane`, props } as NestedNode
 }
 
 function resultBody(input: TreeInput): NestedNode[] {
@@ -275,7 +280,7 @@ function wideTree(input: TreeInput): NestedNode {
   const right: NestedNode[] = input.results
     ? [head(input.resultHead!.title, input.noMatch ? `` : input.resultHead!.caption), ...resultBody(input)]
     : input.page
-      ? [head(title, description), pane(input.page)]
+      ? [head(title, description), pane(input.page, undefined, input.state)]
       : []
   return dialogFrame({
     id: `settings-shell`,
@@ -311,7 +316,7 @@ function phoneTree(input: TreeInput): NestedNode {
       on: { back: { event: { name: EVENTS.back } } },
       children: [
         ...(description ? [{ id: `settings-head-description`, component: `Text`, props: { text: description, variant: `muted` }, style: { paddingHorizontal: 4 } }] : []),
-        pane(input.page),
+        pane(input.page, undefined, input.state),
       ],
     } as NestedNode)
   }

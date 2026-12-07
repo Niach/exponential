@@ -90,7 +90,18 @@ export function closeSettings() {
 
 /** The app shell reports every route it shows (never a settings URL). */
 export function rememberAppHref(href: string) {
+  // The router's location is the PENDING one while a settings URL redirects
+  // back: never remember a settings URL (it would redirect to itself, "Too
+  // many redirects", e.g. a board row's link inside the dialog).
+  if (isSettingsHref(href)) return
   lastHref = href
+}
+
+const SETTINGS_PATH = /^(?:\/t\/[^/?#]+)?\/settings(?:[/?#]|$)|^\/devices\/[^/?#]+\/settings(?:[/?#]|$)/
+
+/** Whether [href] is a settings URL (`/settings…`, `/t/<team>/settings…`, `/devices/<id>/settings`). */
+export function isSettingsHref(href: string): boolean {
+  return SETTINGS_PATH.test(href)
 }
 
 /**
