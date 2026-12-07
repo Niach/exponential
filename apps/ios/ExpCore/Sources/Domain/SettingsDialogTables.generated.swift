@@ -91,6 +91,7 @@ public enum SettingsDialogTables {
         public static let pagesOther = "pages"
         public static let empty = "No settings match “{query}”"
         public static let open = "Open"
+        public static let render = "page"
     }
 
     public enum TestIds {

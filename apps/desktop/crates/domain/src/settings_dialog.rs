@@ -284,6 +284,64 @@ pub fn search_head(query: &str, rows: usize, pages: usize) -> (String, String) {
     (TITLE.replace("{query}", query.trim()), caption)
 }
 
+/// One band of the results pane (`searchCases[].view.sections`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchSection {
+    pub page: String,
+    /// The band's caption: the page's label.
+    pub title: String,
+    /// The band's action (`search.open`): opens the page, clears the search.
+    pub action: &'static str,
+    /// The band's node id (`testIds.resultGroup`-<page>).
+    pub id: String,
+    /// `page` = the PAGE ITSELF in filter mode (its matching rows, live
+    /// controls and all), never index rows.
+    pub render: &'static str,
+}
+
+/// THE results pane (`searchCases[].view`); `None` = no search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchView {
+    pub title: String,
+    /// The muted count line (empty when nothing matches).
+    pub caption: String,
+    pub sections: Vec<SearchSection>,
+    /// The EmptyState title when nothing matches.
+    pub empty: Option<String>,
+}
+
+/// THE results pane: head, then one band per page with matches (nav order)
+/// holding the page in filter mode. Counts are the index's; the renderer
+/// re-counts what its filtered pages really show.
+pub fn search_view(query: &str, viewer: &Viewer<'_>) -> Option<SearchView> {
+    if search_words(query).is_empty() {
+        return None;
+    }
+    let groups = search(query, viewer);
+    let rows: usize = groups.iter().map(|(_, rows)| rows.len()).sum();
+    let (title, caption) = search_head(query, rows, groups.len());
+    let none = groups.is_empty();
+    Some(SearchView {
+        title,
+        caption: if none { String::new() } else { caption },
+        sections: groups
+            .into_iter()
+            .map(|(page_id, _)| SearchSection {
+                title: page(&page_id).map(|p| p.label.to_string()).unwrap_or_else(|| page_id.clone()),
+                action: tables::search::OPEN,
+                id: format!(
+                    "{}-{}",
+                    tables::test_ids::RESULT_GROUP,
+                    page_id.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect::<String>()
+                ),
+                render: tables::search::RENDER,
+                page: page_id,
+            })
+            .collect(),
+        empty: none.then(|| tables::search::EMPTY.replace("{query}", query.trim())),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,6 +410,17 @@ mod tests {
                 .map(|(page, rows)| serde_json::json!({ "page": page, "rows": rows.iter().map(|r| r.label).collect::<Vec<_>>() }))
                 .collect();
             assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
+            let view = search_view(case["query"].as_str().unwrap(), &viewer(case)).map(|view| {
+                serde_json::json!({
+                    "title": view.title,
+                    "caption": view.caption,
+                    "sections": view.sections.iter().map(|s| serde_json::json!({
+                        "page": s.page, "title": s.title, "action": s.action, "id": s.id, "render": s.render,
+                    })).collect::<Vec<_>>(),
+                    "empty": view.empty,
+                })
+            });
+            assert_eq!(view.unwrap_or(Value::Null), case["view"], "view: {}", case["name"]);
         }
     }
 

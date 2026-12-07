@@ -753,7 +753,8 @@
         "other": "pages"
       },
       "empty": "No settings match “{query}”",
-      "open": "Open"
+      "open": "Open",
+      "render": "page"
     },
     "testIds": {
       "dialog": "settings-dialog",

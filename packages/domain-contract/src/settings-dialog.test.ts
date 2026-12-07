@@ -10,6 +10,7 @@ import {
   settingsPageHead,
   settingsSearch,
   settingsSearchHead,
+  settingsSearchView,
   type SettingsDialogPlatform,
 } from "./settings-dialog"
 
@@ -65,6 +66,15 @@ describe(`settings-nav.json dialog (#EXP-2549)`, () => {
         teams: c.teams,
       })
       expect(results.map((g) => ({ page: g.page, rows: g.rows.map((r) => r.label) }))).toEqual(c.expected)
+      const view = settingsSearchView(c.query, {
+        platform: c.platform as SettingsDialogPlatform,
+        isOwner: c.role === `owner`,
+        isCloud: c.cloud,
+        device: c.device,
+        devices: c.devices,
+        teams: c.teams,
+      })
+      expect(view).toEqual(c.view as never)
     })
   }
   for (const c of dialog.headCases) {

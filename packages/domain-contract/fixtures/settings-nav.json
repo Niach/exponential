@@ -784,7 +784,7 @@
     }
   },
   "dialog": {
-    "$comment": "#EXP-2549 (Danny 2026-12-07, draft v2 approved): SETTINGS IS ONE DIALOG ×4. Web md+ and the desktop IDE: a genUI Dialog `size: panel` (the 860×600 frame, exponential-ui overlay-geometry.json) holding a Sidebar (width `frame.sidebar`): on the left the search Input (`search.placeholder`, variant box, size sm) over the nav = `groups` in order, each a Section (caption = the group's `label`, none when null) of nav Rows (icon + label, the open page's row `selected`); on the right the PAGE: its head (Heading h3 = `pages.<id>.label`, under it the muted `pages.<id>.description`), then the page's own content (the existing settings page's bands as Sections of SettingsRows; nothing new drawn); a ghost close button top right; Escape and the scrim close it. Phones (iOS, Android, web below sm = the panel's full-screen sheet): the SAME structure as a full-screen layer: the LIST (`phone`: the search Input, then `phone.groups` as Sections of Rows with a right chevron, no row lit) → a PAGE pushed over it: the title ONCE, in the top bar (with back), the muted description as the page's first line, then the content; natives may realise the layer as their stack navigation (list page → page) as long as it reads the same. GROUPS: `personal` (no caption), `this-device` (desktop only, caption `This device · {device}` = the viewer's THIS device's name; its pages are that device's: General = the device settings' identity, sharing, defaults, sandbox, computer use, genUI model, update and Danger zone; CI runner; Models & voice = ONE page: the device's models then the Voice section; Coding CLIs; Tools; Worktrees; Sessions), `devices` (caption `Devices`: `@devices` = one Row per device of the viewer's OWN (devices-list.json `mine`, its order) minus this device; label = the device's name, icon = the device's own icon (contract `deviceIcon`: the owner's pick, else its kind default), exactly as the sidebar's device rows; a press opens page `device:<deviceId>` INSIDE the dialog: that device's whole settings page (devices-list.json settings: identity … CI runner, Models, Danger zone with the small Remove device button), head = the device's name over `devices.description`; no own devices = the group is dropped), `team` (caption `Team` with the TEAM SWITCHER as the caption's trailing control: an inline Select of the viewer's teams (personal team excluded), value = the dialog's team; switching re-scopes every team page to that team and keeps the open team page when that team shows it, else opens the team's first visible page; the dialog's team starts as the deep link's / the current route's team, else the first team; no team = the group is dropped), `about` (no caption; About where `pages.about.platforms` says). Visibility = `visible` (all | owner | ownerCloud) and `platforms` exactly like `nav` above; `dialogCases` lock the visible ids per group. OPENING: the gear / menu Settings entry opens the dialog on the page last open in this app run, else `account`; a team's menu › Settings opens it on that team's first visible team page (phones: the list with that team in the switcher); a device's gear opens `device:<id>` (desktop: its own = `device`). DEEP LINKS (`links`, `linkCases` replayed ×4): every existing settings URL keeps working and opens the dialog on its page OVER THE LAST ROUTE (web: the settings route opens the dialog and puts the URL back to the route it came from, else the team's home / `/`; natives: their settings routes and `~/settings/<id>` open the layer): `/settings[/<id>]`, `/t/<team>/settings[/<id>[/<sub>]]`, `/devices/<id>/settings` and `~/settings/<id>` (the current team). A path resolves to {page, team, sub}: `links.aliases` rename old ids (boards → all-boards, voice → assistant, billing → storage, mcp-servers → mcp, this-device → device); a `<sub>` (a board, prompt, skill, design system, agent, `new`, mcp `activity`) opens that page's own sub-page inside the pane (its back returns to the page); `agents` (no row on wide: the agents list) opens with no row lit; an id the viewer may not see, or another platform's, opens the first visible page of its group. SEARCH (`search`): typing in the search Input searches EVERY row of every page the viewer sees in the dialog's groups (the remote devices excluded) and replaces the pane (phones: the list) with the RESULTS: the head `search.title` over the muted `search.caption`, then one Section per page with matches, in nav order, caption = the page's label (team pages: the switcher's team), its action `search.open` opening the page (and clearing the search); inside, the MATCHING ROWS THEMSELVES, drawn by the page exactly as on the page, live controls and all (the page renders in filter mode: each SettingsRow / Row of it shows only when it matches; bands without a match hide); no match = the EmptyState (size list) `search.empty`; clearing the field returns to the page that was open. A row matches when EVERY word of the query (split on whitespace, case- and diacritic-folded) occurs in its label, its description or its page's label. `index` = every page's rows (label + description, what the search also knows before a page renders); `searchCases` lock the results over the index. The nav stays as is while searching, no row lit. testIds = `testIds` (node ids / data-testid / accessibility ids ×4).",
+    "$comment": "#EXP-2549 (Danny 2026-12-07, draft v2 approved): SETTINGS IS ONE DIALOG ×4. Web md+ and the desktop IDE: a genUI Dialog `size: panel` (the 860×600 frame, exponential-ui overlay-geometry.json) holding a Sidebar (width `frame.sidebar`): on the left the search Input (`search.placeholder`, variant box, size sm) over the nav = `groups` in order, each a Section (caption = the group's `label`, none when null) of nav Rows (icon + label, the open page's row `selected`); on the right the PAGE: its head (Heading h3 = `pages.<id>.label`, under it the muted `pages.<id>.description`), then the page's own content (the existing settings page's bands as Sections of SettingsRows; nothing new drawn); a ghost close button top right; Escape and the scrim close it. Phones (iOS, Android, web below sm = the panel's full-screen sheet): the SAME structure as a full-screen layer: the LIST (`phone`: the search Input, then `phone.groups` as Sections of Rows with a right chevron, no row lit) → a PAGE pushed over it: the title ONCE, in the top bar (with back), the muted description as the page's first line, then the content; natives may realise the layer as their stack navigation (list page → page) as long as it reads the same. GROUPS: `personal` (no caption), `this-device` (desktop only, caption `This device · {device}` = the viewer's THIS device's name; its pages are that device's: General = the device settings' identity, sharing, defaults, sandbox, computer use, genUI model, update and Danger zone; CI runner; Models & voice = ONE page: the device's models then the Voice section; Coding CLIs; Tools; Worktrees; Sessions), `devices` (caption `Devices`: `@devices` = one Row per device of the viewer's OWN (devices-list.json `mine`, its order) minus this device; label = the device's name, icon = the device's own icon (contract `deviceIcon`: the owner's pick, else its kind default), exactly as the sidebar's device rows; a press opens page `device:<deviceId>` INSIDE the dialog: that device's whole settings page (devices-list.json settings: identity … CI runner, Models, Danger zone with the small Remove device button), head = the device's name over `devices.description`; no own devices = the group is dropped), `team` (caption `Team` with the TEAM SWITCHER as the caption's trailing control: an inline Select of the viewer's teams (personal team excluded), value = the dialog's team; switching re-scopes every team page to that team and keeps the open team page when that team shows it, else opens the team's first visible page; the dialog's team starts as the deep link's / the current route's team, else the first team; no team = the group is dropped), `about` (no caption; About where `pages.about.platforms` says). Visibility = `visible` (all | owner | ownerCloud) and `platforms` exactly like `nav` above; `dialogCases` lock the visible ids per group. OPENING: the gear / menu Settings entry opens the dialog on the page last open in this app run, else `account` (phones the same: the list with that page pushed over it, back = the list; the first open in a run = the list alone); a team's menu › Settings opens it on that team's first visible team page (phones: the list with that team in the switcher); a device's gear opens `device:<id>` (desktop: its own = `device`). DEEP LINKS (`links`, `linkCases` replayed ×4): every existing settings URL keeps working and opens the dialog on its page OVER THE LAST ROUTE (web: the settings route opens the dialog and puts the URL back to the route it came from, else the team's home / `/`; natives: their settings routes and `~/settings/<id>` open the layer): `/settings[/<id>]`, `/t/<team>/settings[/<id>[/<sub>]]`, `/devices/<id>/settings` and `~/settings/<id>` (the current team). A path resolves to {page, team, sub}: `links.aliases` rename old ids (boards → all-boards, voice → assistant, billing → storage, mcp-servers → mcp, this-device → device); a `<sub>` (a board, prompt, skill, design system, agent, `new`, mcp `activity`) opens that page's own sub-page inside the pane (its back returns to the page); `agents` (no row on wide: the agents list) opens with no row lit; an id the viewer may not see, or another platform's, opens the first visible page of its group. SEARCH (`search`): typing in the search Input searches EVERY row of every page the viewer sees in the dialog's groups (the remote devices excluded) and replaces the pane (phones: the list) with the RESULTS: the head `search.title` over the muted `search.caption`, then one Section per page with matches, in nav order, caption = the page's label (team pages: the switcher's team), its action `search.open` opening the page (and clearing the search); inside, the MATCHING ROWS THEMSELVES, drawn by the page exactly as on the page, live controls and all (the page renders in filter mode: each SettingsRow / Row of it shows only when it matches; bands without a match hide); EVERY page does this on EVERY platform (`search.render: page`; never index rows in the results: the index only picks the pages and the first counts; a band whose page shows no matching row after all hides, and the head counts what the pages really show); `searchCases[].view` locks the pane (head, caption, bands with caption, action, node id, render, the empty title); no match = the EmptyState (size list) `search.empty`; clearing the field returns to the page that was open. A row matches when EVERY word of the query (split on whitespace, case- and diacritic-folded) occurs in its label, its description or its page's label. `index` = every page's rows (label + description, what the search also knows before a page renders); `searchCases` lock the results over the index. The nav stays as is while searching, no row lit. testIds = `testIds` (node ids / data-testid / accessibility ids ×4).",
     "frame": {
       "width": 860,
       "height": 600,
@@ -1152,7 +1152,8 @@
         "other": "pages"
       },
       "empty": "No settings match “{query}”",
-      "open": "Open"
+      "open": "Open",
+      "render": "page"
     },
     "testIds": {
       "dialog": "settings-dialog",
@@ -2722,7 +2723,21 @@
               "Delivery"
             ]
           }
-        ]
+        ],
+        "view": {
+          "title": "Results for “digest”",
+          "caption": "2 settings on 1 page",
+          "sections": [
+            {
+              "page": "notifications",
+              "title": "Notifications",
+              "action": "Open",
+              "id": "settings-search-group-notifications",
+              "render": "page"
+            }
+          ],
+          "empty": null
+        }
       },
       {
         "name": "every word must occur (AND), case and diacritics folded",
@@ -2756,7 +2771,21 @@
               "Email notifications"
             ]
           }
-        ]
+        ],
+        "view": {
+          "title": "Results for “EMAIL Digést”",
+          "caption": "1 setting on 1 page",
+          "sections": [
+            {
+              "page": "notifications",
+              "title": "Notifications",
+              "action": "Open",
+              "id": "settings-search-group-notifications",
+              "render": "page"
+            }
+          ],
+          "empty": null
+        }
       },
       {
         "name": "a page's label matches all its rows",
@@ -2792,7 +2821,21 @@
               "Create key"
             ]
           }
-        ]
+        ],
+        "view": {
+          "title": "Results for “security”",
+          "caption": "3 settings on 1 page",
+          "sections": [
+            {
+              "page": "security",
+              "title": "Security",
+              "action": "Open",
+              "id": "settings-search-group-security",
+              "render": "page"
+            }
+          ],
+          "empty": null
+        }
       },
       {
         "name": "an owner-only page's rows never show for a member",
@@ -2826,7 +2869,21 @@
               "Delete account"
             ]
           }
-        ]
+        ],
+        "view": {
+          "title": "Results for “delete team”",
+          "caption": "1 setting on 1 page",
+          "sections": [
+            {
+              "page": "account",
+              "title": "Account",
+              "action": "Open",
+              "id": "settings-search-group-account",
+              "render": "page"
+            }
+          ],
+          "empty": null
+        }
       },
       {
         "name": "This device's pages are searched on desktop",
@@ -2868,7 +2925,82 @@
               "Pause for games"
             ]
           }
-        ]
+        ],
+        "view": {
+          "title": "Results for “runner”",
+          "caption": "6 settings on 1 page",
+          "sections": [
+            {
+              "page": "ci-runner",
+              "title": "CI runner",
+              "action": "Open",
+              "id": "settings-search-group-ci_runner",
+              "render": "page"
+            }
+          ],
+          "empty": null
+        }
+      },
+      {
+        "name": "a word on several pages: one band per page, in nav order (team pages included)",
+        "platform": "android",
+        "role": "owner",
+        "cloud": false,
+        "device": null,
+        "devices": [
+          {
+            "id": "d-mint",
+            "name": "mint"
+          },
+          {
+            "id": "d-mac",
+            "name": "macbook"
+          },
+          {
+            "id": "d-home",
+            "name": "homelab"
+          }
+        ],
+        "teams": [
+          "exponential",
+          "acme"
+        ],
+        "query": "delete",
+        "expected": [
+          {
+            "page": "account",
+            "rows": [
+              "Delete account"
+            ]
+          },
+          {
+            "page": "general",
+            "rows": [
+              "Delete team"
+            ]
+          }
+        ],
+        "view": {
+          "title": "Results for “delete”",
+          "caption": "2 settings on 2 pages",
+          "sections": [
+            {
+              "page": "account",
+              "title": "Account",
+              "action": "Open",
+              "id": "settings-search-group-account",
+              "render": "page"
+            },
+            {
+              "page": "general",
+              "title": "General",
+              "action": "Open",
+              "id": "settings-search-group-general",
+              "render": "page"
+            }
+          ],
+          "empty": null
+        }
       },
       {
         "name": "…and not on web",
@@ -2895,7 +3027,13 @@
           "acme"
         ],
         "query": "runner",
-        "expected": []
+        "expected": [],
+        "view": {
+          "title": "Results for “runner”",
+          "caption": "",
+          "sections": [],
+          "empty": "No settings match “runner”"
+        }
       },
       {
         "name": "no match",
@@ -2922,7 +3060,13 @@
           "acme"
         ],
         "query": "zzzz",
-        "expected": []
+        "expected": [],
+        "view": {
+          "title": "Results for “zzzz”",
+          "caption": "",
+          "sections": [],
+          "empty": "No settings match “zzzz”"
+        }
       },
       {
         "name": "an empty query is no search",
@@ -2949,7 +3093,8 @@
           "acme"
         ],
         "query": "   ",
-        "expected": []
+        "expected": [],
+        "view": null
       }
     ],
     "headCases": [

@@ -89,6 +89,7 @@ pub mod search {
     pub const PAGES_OTHER: &str = "pages";
     pub const EMPTY: &str = "No settings match “{query}”";
     pub const OPEN: &str = "Open";
+    pub const RENDER: &str = "page";
 }
 
 pub mod test_ids {

@@ -85,6 +85,17 @@ class SettingsDialogTest {
                 group.page to group.rows.map { it.label }
             }
             assertEquals(case.str("name"), expected, actual)
+            val view = case["view"]?.takeUnless { it is JsonNull }?.jsonObject?.let { v ->
+                SettingsDialog.SearchView(
+                    title = v.str("title")!!,
+                    caption = v.str("caption")!!,
+                    sections = v.getValue("sections").jsonArray.map { it.jsonObject }.map {
+                        SettingsDialog.SearchSection(it.str("page")!!, it.str("title")!!, it.str("action")!!, it.str("id")!!, it.str("render")!!)
+                    },
+                    empty = v.str("empty"),
+                )
+            }
+            assertEquals("view: ${case.str("name")}", view, SettingsDialog.searchView(case.str("query")!!, viewer(case)))
         }
     }
 

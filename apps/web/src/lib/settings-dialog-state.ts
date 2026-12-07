@@ -118,6 +118,10 @@ export function openSettingsFromRoute(
     thisDevice: null,
   })
   const search = (location.search ?? {}) as Record<string, unknown>
+  // The gear / More's bare `/settings` reopens the page last open in this
+  // app run (phones: that page pushed over the list), else Account / the list.
+  const bare = location.pathname.replace(/\/+$/, ``) === `/settings`
+  if (target && bare && lastPage) target.page = lastPage
   if (target && typeof window !== `undefined`) openSettings({ ...target, search })
   throw redirect({ href: lastHref ?? homePath(), replace: true })
 }

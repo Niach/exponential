@@ -49,6 +49,14 @@ object SettingsDialog {
 
     data class SearchGroup(val page: String, val rows: List<SettingsDialogTables.IndexRow>)
 
+    /** One band of the results pane (`searchCases[].view.sections`): caption
+     *  = the page's label, action `search.open`, node id `resultGroup-<page>`,
+     *  [render] `page` = the PAGE ITSELF in filter mode, never index rows. */
+    data class SearchSection(val page: String, val title: String, val action: String, val id: String, val render: String)
+
+    /** THE results pane (`searchCases[].view`). */
+    data class SearchView(val title: String, val caption: String, val sections: List<SearchSection>, val empty: String?)
+
     private val PAGES: Map<String, SettingsDialogTables.Page> = SettingsDialogTables.PAGES.associateBy { it.id }
 
     val PERSONAL_PAGES = listOf("account", "assistant", "notifications", "security", "about")
@@ -228,4 +236,28 @@ object SettingsDialog {
 
     /** The EmptyState line when nothing matches. */
     fun searchEmpty(query: String): String = SettingsDialogTables.Search.EMPTY.replace("{query}", query.trim())
+
+    /** THE results pane: head, then one band per page with matches (nav
+     *  order) holding the page in filter mode; null = no search. Counts are
+     *  the index's; the renderer re-counts what its filtered pages show. */
+    fun searchView(query: String, viewer: Viewer): SearchView? {
+        if (searchWords(query).isEmpty()) return null
+        val groups = search(query, viewer)
+        val head = searchHead(query, groups)
+        val none = groups.isEmpty()
+        return SearchView(
+            title = head.title,
+            caption = if (none) "" else head.description,
+            sections = groups.map { group ->
+                SearchSection(
+                    page = group.page,
+                    title = PAGES[group.page]?.label ?: group.page,
+                    action = SettingsDialogTables.Search.OPEN,
+                    id = "${SettingsDialogTables.TestIds.RESULT_GROUP}-${group.page.replace(Regex("[^a-zA-Z0-9]"), "_")}",
+                    render = SettingsDialogTables.Search.RENDER,
+                )
+            },
+            empty = if (none) searchEmpty(query) else null,
+        )
+    }
 }

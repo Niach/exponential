@@ -67,6 +67,7 @@ const DIALOG = fixture.dialog as unknown as {
     pagesWord: { one: string; other: string }
     empty: string
     open: string
+    render: `page`
   }
   testIds: Record<
     `dialog` | `nav` | `navRow` | `search` | `page` | `results` | `resultGroup` | `switcher` | `close`,
@@ -283,5 +284,49 @@ export function settingsSearchHead(query: string, groups: readonly SettingsSearc
       .replace(`{rowsWord}`, rows === 1 ? copy.rowsWord.one : copy.rowsWord.other)
       .replace(`{pages}`, String(groups.length))
       .replace(`{pagesWord}`, groups.length === 1 ? copy.pagesWord.one : copy.pagesWord.other),
+  }
+}
+
+export interface SettingsSearchSection {
+  page: string
+  /** The band's caption: the page's label. */
+  title: string
+  /** The band's action (`search.open`): opens the page, clears the search. */
+  action: string
+  /** The band's node id (`testIds.resultGroup`-<page>). */
+  id: string
+  /** What the band holds: `page` = the PAGE ITSELF in filter mode (its
+   *  matching rows, live controls and all), never index rows. */
+  render: `page`
+}
+
+export interface SettingsSearchView {
+  title: string
+  /** The muted count line ('' when nothing matches). */
+  caption: string
+  sections: SettingsSearchSection[]
+  /** The EmptyState title when nothing matches, else null. */
+  empty: string | null
+}
+
+/** THE results pane (`searchCases[].view`): head, then one band per page
+ *  with matches (nav order) holding the page in filter mode; null = no
+ *  search (an empty query). Counts are the index's; a renderer re-counts
+ *  what its filtered pages really show. */
+export function settingsSearchView(query: string, viewer: SettingsDialogViewer): SettingsSearchView | null {
+  if (settingsSearchWords(query).length === 0) return null
+  const groups = settingsSearch(query, viewer)
+  const head = settingsSearchHead(query, groups)
+  return {
+    title: head.title,
+    caption: groups.length === 0 ? `` : head.caption,
+    sections: groups.map((group) => ({
+      page: group.page,
+      title: SETTINGS_DIALOG_PAGES[group.page]?.label ?? group.page,
+      action: SETTINGS_SEARCH_COPY.open,
+      id: `${SETTINGS_DIALOG_TEST_IDS.resultGroup}-${group.page.replace(/[^a-zA-Z0-9]/g, `_`)}`,
+      render: SETTINGS_SEARCH_COPY.render,
+    })),
+    empty: groups.length === 0 ? SETTINGS_SEARCH_COPY.empty.replace(`{query}`, query.trim()) : null,
   }
 }

@@ -1254,7 +1254,7 @@ const dialogSpec = (settingsNav as unknown as { dialog: {
   phone: { title: string; groups: DialogGroup[]; webOnly: string[] }
   devices: { description: string }
   links: { aliases: Record<string, string>; phoneAliases: Record<string, string> }
-  search: { placeholder: string; title: string; caption: string; rowsWord: { one: string; other: string }; pagesWord: { one: string; other: string }; empty: string; open: string }
+  search: { placeholder: string; title: string; caption: string; rowsWord: { one: string; other: string }; pagesWord: { one: string; other: string }; empty: string; open: string; render: string }
   testIds: Record<string, string>
   index: Record<string, { rows: Array<{ label: string; description?: string }> }>
 } }).dialog
@@ -1322,6 +1322,7 @@ ${dialogSpec.phone.groups.map((g) => `        Group(id: ${q(g.id)}, label: ${q(g
         public static let pagesOther = ${q(dialogSpec.search.pagesWord.other)}
         public static let empty = ${q(dialogSpec.search.empty)}
         public static let open = ${q(dialogSpec.search.open)}
+        public static let render = ${q(dialogSpec.search.render)}
     }
 
     public enum TestIds {
@@ -1391,6 +1392,7 @@ ${dialogSpec.phone.groups.map((g) => `        Group(${qk(g.id)}, ${qk(g.label)},
         const val PAGES_OTHER = ${qk(dialogSpec.search.pagesWord.other)}
         const val EMPTY = ${qk(dialogSpec.search.empty)}
         const val OPEN = ${qk(dialogSpec.search.open)}
+        const val RENDER = ${qk(dialogSpec.search.render)}
     }
 
     object TestIds {
@@ -1460,6 +1462,7 @@ pub mod search {
     pub const PAGES_OTHER: &str = ${JSON.stringify(dialogSpec.search.pagesWord.other)};
     pub const EMPTY: &str = ${JSON.stringify(dialogSpec.search.empty)};
     pub const OPEN: &str = ${JSON.stringify(dialogSpec.search.open)};
+    pub const RENDER: &str = ${JSON.stringify(dialogSpec.search.render)};
 }
 
 pub mod test_ids {

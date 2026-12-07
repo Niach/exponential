@@ -89,6 +89,7 @@ object SettingsDialogTables {
         const val PAGES_OTHER = "pages"
         const val EMPTY = "No settings match “{query}”"
         const val OPEN = "Open"
+        const val RENDER = "page"
     }
 
     object TestIds {
