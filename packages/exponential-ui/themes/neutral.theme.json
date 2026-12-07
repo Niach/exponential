@@ -3603,6 +3603,13 @@
       ]
     },
     "Slider": {
+      "root": [
+        {
+          "style": {
+            "minWidth": 160
+          }
+        }
+      ],
       "track": [
         {
           "style": {

@@ -60,7 +60,8 @@
             "destructiveFillHover": "#e7000be6",
             "destructiveBorder": "#e7000b80",
             "destructiveSubtle": "#e7000b1a",
-            "strokeSection": "#e5e5e5"
+            "strokeSection": "#e5e5e5",
+            "dialog": "#ffffff"
           },
           "shadow": {
             "none": [],
@@ -207,7 +208,8 @@
             "destructiveFillHover": "#ff6467e6",
             "destructiveBorder": "#ff646780",
             "destructiveSubtle": "#ff64671a",
-            "strokeSection": "#ffffff1a"
+            "strokeSection": "#ffffff1a",
+            "dialog": "#171717"
           },
           "shadow": {
             "none": [],
@@ -3688,6 +3690,13 @@
           ]
         },
         "Slider": {
+          "root": [
+            {
+              "style": {
+                "minWidth": 160
+              }
+            }
+          ],
           "track": [
             {
               "style": {
@@ -9770,6 +9779,7 @@
             "bubbleOwn": "#e7f0fe",
             "destructiveFill": "#e7000b",
             "strokeSection": "#e5e5e5",
+            "dialog": "#ffffffd9",
             "destructiveHover": "#e7000b1a",
             "primaryHover": "#171717e6",
             "secondaryFillHover": "#f5f5f5cc",
@@ -9903,6 +9913,7 @@
             "bubbleOwn": "#132034",
             "destructiveFill": "#ff646799",
             "strokeSection": "#ffffff14",
+            "dialog": "#171717d9",
             "destructiveHover": "#ff646733",
             "primaryHover": "#e5e5e5e6",
             "secondaryFillHover": "#262626cc",
@@ -12465,6 +12476,12 @@
               "style": {
                 "backgroundColor": "#00000080"
               }
+            },
+            {
+              "style": {
+                "backgroundColor": "#00000099",
+                "backdropBlur": "$blur.md"
+              }
             }
           ],
           "content": [
@@ -12482,8 +12499,10 @@
             },
             {
               "style": {
-                "backgroundColor": "$color.popover",
-                "borderRadius": "$radius.xl2"
+                "backgroundColor": "$color.dialog",
+                "backdropBlur": "$blur.xl",
+                "borderRadius": "$radius.xl2",
+                "boxShadow": "$shadow.xl"
               }
             }
           ],
@@ -14305,6 +14324,13 @@
           ]
         },
         "Slider": {
+          "root": [
+            {
+              "style": {
+                "minWidth": 160
+              }
+            }
+          ],
           "track": [
             {
               "style": {
@@ -16673,6 +16699,14 @@
             {
               "style": {
                 "gap": "$spacing.xs"
+              }
+            }
+          ],
+          "body": [
+            {
+              "style": {
+                "backgroundColor": "$color.card",
+                "borderRadius": "$radius.lg"
               }
             }
           ]
@@ -21839,7 +21873,8 @@
             "destructiveFillHover": "#e11d48e6",
             "destructiveBorder": "#e11d4880",
             "destructiveSubtle": "#e11d481a",
-            "strokeSection": "#e9d5ff"
+            "strokeSection": "#e9d5ff",
+            "dialog": "#ffffff"
           },
           "shadow": {
             "none": [],
@@ -21965,7 +22000,8 @@
             "destructiveFillHover": "#fb7185e6",
             "destructiveBorder": "#fb718580",
             "destructiveSubtle": "#fb71851a",
-            "strokeSection": "#4c3a7a"
+            "strokeSection": "#4c3a7a",
+            "dialog": "#2a1b4d"
           },
           "shadow": {
             "none": [],
@@ -25843,6 +25879,13 @@
           ]
         },
         "Slider": {
+          "root": [
+            {
+              "style": {
+                "minWidth": 160
+              }
+            }
+          ],
           "track": [
             {
               "style": {
@@ -32277,6 +32320,7 @@
             "bubbleOwn": "#e7f0fe",
             "destructiveFill": "#e7000b",
             "strokeSection": "#e5e5e5",
+            "dialog": "#ffffffd9",
             "destructiveHover": "#e7000b1a",
             "primaryHover": "#c2410ce6",
             "secondaryFillHover": "#f5f5f5cc",
@@ -32410,6 +32454,7 @@
             "bubbleOwn": "#132034",
             "destructiveFill": "#ff646799",
             "strokeSection": "#ffffff14",
+            "dialog": "#171717d9",
             "destructiveHover": "#ff646733",
             "primaryHover": "#fb923ce6",
             "secondaryFillHover": "#262626cc",
@@ -34972,6 +35017,12 @@
               "style": {
                 "backgroundColor": "#00000080"
               }
+            },
+            {
+              "style": {
+                "backgroundColor": "#00000099",
+                "backdropBlur": "$blur.md"
+              }
             }
           ],
           "content": [
@@ -34989,8 +35040,10 @@
             },
             {
               "style": {
-                "backgroundColor": "$color.popover",
-                "borderRadius": "$radius.xl2"
+                "backgroundColor": "$color.dialog",
+                "backdropBlur": "$blur.xl",
+                "borderRadius": "$radius.xl2",
+                "boxShadow": "$shadow.xl"
               }
             }
           ],
@@ -36812,6 +36865,13 @@
           ]
         },
         "Slider": {
+          "root": [
+            {
+              "style": {
+                "minWidth": 160
+              }
+            }
+          ],
           "track": [
             {
               "style": {
@@ -39180,6 +39240,14 @@
             {
               "style": {
                 "gap": "$spacing.xs"
+              }
+            }
+          ],
+          "body": [
+            {
+              "style": {
+                "backgroundColor": "$color.card",
+                "borderRadius": "$radius.lg"
               }
             }
           ]
