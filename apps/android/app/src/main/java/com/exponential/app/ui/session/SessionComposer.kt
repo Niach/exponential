@@ -500,21 +500,10 @@ internal fun SessionComposer(
     // value is DEFENCE, not arbitration: it makes it impossible for
     // two menus to stack, or for the key guards below to drive a menu
     // that is not on screen.
-    // #EXP-2382 (decision-card.json ANSWER MODE): while a waiting card's
-    // answer field is typed here, the field, the "+" (surface `answer`), the
-    // strip and Send are the card's; the chat's draft and files wait aside,
-    // untouched. Nothing else: no menus, replies, model, ring, teams.
-    val answer = com.exponential.app.ui.components.DecisionAnswerMode.binding
-    val answerStarts = com.exponential.app.ui.components.DecisionAnswerMode.starts
-    LaunchedEffect(answerStarts) {
-        if (answerStarts > 0 && com.exponential.app.ui.components.DecisionAnswerMode.target != null) onExpandedChange(true)
-    }
-    BackHandler(enabled = answer != null) { com.exponential.app.ui.components.DecisionAnswerMode.leave() }
     val composerMenu = when {
         // EXP-1291: an ended session's composer still sends (the server
         // continues it), so only a card waiting on the viewer retires it.
         composerHidden -> ComposerMenu.None
-        answer != null -> ComposerMenu.None
         slashMenuOpen -> ComposerMenu.Slash
         composerArmed &&
             (composerMentions.isNotEmpty() || composerRefs.isNotEmpty() ||
@@ -606,7 +595,7 @@ internal fun SessionComposer(
             // hide whenever the composer does (the ask dock). Web's `/` menu
             // floats over them: here they yield while it is up.
             val replies = composerReplies
-            if (!composerHidden && answer == null && replies != null && composerMenu != ComposerMenu.Slash) {
+            if (!composerHidden && replies != null && composerMenu != ComposerMenu.Slash) {
                 ComposerRepliesRow(
                     replies = replies,
                     pending = replyPending,
@@ -640,12 +629,6 @@ internal fun SessionComposer(
             // recomposition of this composer never re-runs the field itself.
             val onFieldKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = onFieldKey@{ event ->
                 if (event.type != KeyEventType.KeyDown) return@onFieldKey false
-                // #EXP-2382: Escape leaves answer mode (the text stays in the card).
-                if (answer != null) {
-                    if (event.key != Key.Escape) return@onFieldKey false
-                    com.exponential.app.ui.components.DecisionAnswerMode.leave()
-                    return@onFieldKey true
-                }
                 // EXP-892: the autocomplete owns the same four keys while
                 // IT is the menu that is up.
                 if (composerMenu == ComposerMenu.Autocomplete && composerCandidateCount > 0) {
@@ -719,80 +702,67 @@ internal fun SessionComposer(
             }
             val currentOnFieldKey by rememberUpdatedState(onFieldKey)
             val fieldKeyModifier = remember { Modifier.onPreviewKeyEvent { currentOnFieldKey(it) } }
-            if (answer != null) {
-                AnswerComposer(
-                    answer = answer,
-                    focusKey = answerStarts,
-                    expanded = expanded,
-                    onExpandedChange = onExpandedChange,
-                    fieldModifier = fieldKeyModifier,
-                    capsuleTestTag = capsuleTestTag,
-                    trailing = trailing,
-                    merge = merge,
-                )
-            } else {
-                SteerComposer(
-                    value = composerField,
-                    // A user edit is the ONLY write that may arm the `@`/`#`/`:`
-                    // menu (web parity: the autocomplete opens on a document
-                    // change, never on a caret move).
-                    onValueChange = { next ->
-                        if (next.text != composerField.text) composerArmed = true
-                        composerField = next
-                        viewModel.setDraft(next.text)
-                    },
-                    // The composer's own rewrites — the `[Image #k]` markers and
-                    // their renumbering — write the same state and never arm.
-                    onValueRewrite = { next ->
-                        composerField = next
-                        viewModel.setDraft(next.text)
-                    },
-                    fieldModifier = fieldKeyModifier,
-                    pendingImages = pendingImages,
-                    sending = steerSending,
-                    // EXP-1291: a message is `sessions.send({sessionId})` — the
-                    // server holds it until the device takes it (an idle session
-                    // resumes, an ended one continues), so the relay socket no
-                    // longer gates sending.
-                    live = true,
-                    // EXP-790: mid-turn, the empty field's send glyph is a
-                    // Stop that interrupts the agent.
-                    working = agentWorking,
-                    onInterrupt = viewModel::interrupt,
-                    // #EXP-2370: walled on the Exponential AI account = no Send
-                    // (Stop still stops a running turn).
-                    // #EXP-2369: or the cloud device's hours used up (`sessionAlert`).
-                    sendDisabled = weekly?.sendDisabled == true || sessionAlert.sendDisabled,
-                    expanded = expanded,
-                    onExpandedChange = onExpandedChange,
-                    attach = attach,
-                    menu = plusMenu,
-                    onRemoveImage = viewModel::removePendingImage,
-                    // EXP-724: a command that discards the conversation is
-                    // confirmed first; everything else sends straight out. A
-                    // command with attachments never reaches the confirm: the
-                    // send refuses it (`Remove the attachments to send a command`).
-                    onSend = {
-                        val command = viewModel.pendingSlashCommand()
-                        if (command?.confirm == true && pendingImages.isEmpty()) slashConfirm = command else viewModel.sendDraft()
-                    },
-                    model = modelMenu?.value ?: composerModel(
-                        config = sessionConfig,
-                        rowModel = session?.model,
-                        cli = session?.cli,
-                        launchDefaults = hostLaunchDefaults,
-                    ),
-                    modelPickable = modelMenu != null || catalogAgent == DEFAULT_AGENT,
-                    onPickModel = modelMenu?.onPick ?: { alias -> viewModel.sendCommand("/model $alias"); Unit },
-                    contextPercent = contextPercent,
-                    hasUsage = hasUsage,
-                    onOpenUsage = { onOpenUsage?.invoke() },
-                    placeholder = placeholder,
-                    capsuleTestTag = capsuleTestTag,
-                    trailing = trailing,
-                    merge = merge,
-                )
-            }
+            SteerComposer(
+                value = composerField,
+                // A user edit is the ONLY write that may arm the `@`/`#`/`:`
+                // menu (web parity: the autocomplete opens on a document
+                // change, never on a caret move).
+                onValueChange = { next ->
+                    if (next.text != composerField.text) composerArmed = true
+                    composerField = next
+                    viewModel.setDraft(next.text)
+                },
+                // The composer's own rewrites — the `[Image #k]` markers and
+                // their renumbering — write the same state and never arm.
+                onValueRewrite = { next ->
+                    composerField = next
+                    viewModel.setDraft(next.text)
+                },
+                fieldModifier = fieldKeyModifier,
+                pendingImages = pendingImages,
+                sending = steerSending,
+                // EXP-1291: a message is `sessions.send({sessionId})` — the
+                // server holds it until the device takes it (an idle session
+                // resumes, an ended one continues), so the relay socket no
+                // longer gates sending.
+                live = true,
+                // EXP-790: mid-turn, the empty field's send glyph is a
+                // Stop that interrupts the agent.
+                working = agentWorking,
+                onInterrupt = viewModel::interrupt,
+                // #EXP-2370: walled on the Exponential AI account = no Send
+                // (Stop still stops a running turn).
+                // #EXP-2369: or the cloud device's hours used up (`sessionAlert`).
+                sendDisabled = weekly?.sendDisabled == true || sessionAlert.sendDisabled,
+                expanded = expanded,
+                onExpandedChange = onExpandedChange,
+                attach = attach,
+                menu = plusMenu,
+                onRemoveImage = viewModel::removePendingImage,
+                // EXP-724: a command that discards the conversation is
+                // confirmed first; everything else sends straight out. A
+                // command with attachments never reaches the confirm: the
+                // send refuses it (`Remove the attachments to send a command`).
+                onSend = {
+                    val command = viewModel.pendingSlashCommand()
+                    if (command?.confirm == true && pendingImages.isEmpty()) slashConfirm = command else viewModel.sendDraft()
+                },
+                model = modelMenu?.value ?: composerModel(
+                    config = sessionConfig,
+                    rowModel = session?.model,
+                    cli = session?.cli,
+                    launchDefaults = hostLaunchDefaults,
+                ),
+                modelPickable = modelMenu != null || catalogAgent == DEFAULT_AGENT,
+                onPickModel = modelMenu?.onPick ?: { alias -> viewModel.sendCommand("/model $alias"); Unit },
+                contextPercent = contextPercent,
+                hasUsage = hasUsage,
+                onOpenUsage = { onOpenUsage?.invoke() },
+                placeholder = placeholder,
+                capsuleTestTag = capsuleTestTag,
+                trailing = trailing,
+                merge = merge,
+            )
         } else {
             if (trailing != null || merge != null) {
                 FloatingBottomBar(right = trailing, afterCentre = merge) {

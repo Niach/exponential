@@ -93,30 +93,13 @@ class DigestAgentTimesTest {
         assertEquals(listOf("p"), Chats.digestMessages("s", kept, Chats.AgentTimes.Newest).map { it.id })
     }
 
+    /** Needs you (the widget, the app icon) reads no agent time at all.
+     *  (#EXP-2547: the Chats list, its badges and the row badges are the
+     *  core's, which reads every digest whole.) */
     @Test
-    fun foldedChildrenReadTheSameListBadgesAndNeedsYou() {
+    fun needsYouReadsNoAgentTime() {
         val account = account(roots = 40, perRoot = 4, agentTimes = 30)
         val full = account.messages(Chats.DigestMessagesCache().read(account.digests))
-        val folded = account.messages(Chats.DigestMessagesCache().read(account.digests, children = account.children))
-        assertTrue("${folded.size} of ${full.size}", folded.size * 2 < full.size)
-        fun groups(messages: List<SessionTree.Message>) =
-            SessionTree.partitionChats(account.sessions, emptyList(), emptyList(), messages, teamId = null, reads = account.reads, now = now)
-        assertEquals(groups(full), groups(folded))
-        for (view in Chats.ChatListView.entries) {
-            fun list(messages: List<SessionTree.Message>) = Chats.chatList(
-                groups = groups(messages), messages = messages, reads = account.reads, view = view, now = now,
-                utcOffsetMinutes = 60, visible = account.sessions.mapTo(HashSet()) { it.id }, me = "me",
-            )
-            val expected = list(full)
-            if (view == Chats.ChatListView.List) assertTrue(expected.rows.any { it.unreadCount > 1 })
-            assertEquals(expected, list(folded))
-        }
-        assertEquals(
-            SessionTree.chatsNavBadge(account.sessions, full, teamId = null, reads = account.reads, now = now),
-            SessionTree.chatsNavBadge(account.sessions, folded, teamId = null, reads = account.reads, now = now),
-        )
-        assertEquals(Chats.rowBadges(account.sessions, full, account.reads), Chats.rowBadges(account.sessions, folded, account.reads))
-        // Needs you (the widget, the app icon) reads no agent time at all.
         val none = account.messages(Chats.DigestMessagesCache(Chats.AgentTimes.None).read(account.digests))
         fun needs(messages: List<SessionTree.Message>) = com.exponential.app.ui.chats.needsYouRead(
             sessions = account.sessions, links = emptyList(), issues = emptyList(), messages = messages,

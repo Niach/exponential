@@ -17,7 +17,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -27,7 +26,7 @@ use crate::session_tree::{
     ChatsListKey,
 };
 
-const CHATS_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/chats.json");
+runtime_fixture! { const CHATS_JSON = "chats.json"; }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -605,28 +604,10 @@ pub fn surface_reply(name: Option<&str>, context: Option<&Value>) -> Option<Stri
     (!text.is_empty()).then(|| text.to_string())
 }
 
-static IMAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[[^\]]*\]\([^)]*\)").unwrap());
-static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\([^)]*\)").unwrap());
-static LINE_PREFIX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)").unwrap());
-static MARKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*\*|__|~~|`").unwrap());
-static EM_OPEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|\s)[*_](\S)").unwrap());
-static EM_CLOSE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\S)[*_](\s|$)").unwrap());
-static SPACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
-
 /// Markdown → one plain line (`plainCases`).
 pub fn plain_line(markdown: &str) -> String {
-    let text = IMAGE.replace_all(markdown, " ");
-    let text = LINK.replace_all(&text, "$1");
-    let text = text
-        .split('\n')
-        .map(|line| LINE_PREFIX.replace(line, "").into_owned())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let text = MARKS.replace_all(&text, "");
-    let text = EM_OPEN.replace_all(&text, "$1$2");
-    let text = EM_CLOSE.replace_all(&text, "$1$2");
-    SPACE.replace_all(&text, " ").trim().to_string()
+    // #EXP-2547: hand-scanned (no regex on the phones), the same rules.
+    crate::plain_text::plain_line(markdown)
 }
 
 // ---------------------------------------------------------------------------
@@ -720,7 +701,9 @@ pub enum ChatListView {
     Archived,
 }
 
-const PREVIEW_CARDS: [&str; 5] = ["question", "plan", "ask", "picture", "surface"];
+/// #EXP-2067 (chat-express.json `previewCases`): an `action` card's row
+/// previews too.
+const PREVIEW_CARDS: [&str; 6] = ["question", "plan", "ask", "picture", "surface", "action"];
 
 fn ms(iso: Option<&str>) -> Option<i64> {
     iso.filter(|value| !value.is_empty()).and_then(iso_ms)
@@ -744,8 +727,6 @@ fn card_text(message: &MessageRow, key: &str) -> String {
 fn is_author(message: &MessageRow, kind: &str) -> bool {
     message.author_kind.as_deref() == Some(kind)
 }
-
-static BLANK_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n\s*\n").unwrap());
 
 /// A plan / question card's preview line. #EXP-1399: an `ask` mirror reads
 /// its body, the bus's `askText` (`Asks: <question>` on its first line with
@@ -784,7 +765,7 @@ pub fn ask_preview(message: &MessageRow, visible: Option<&HashSet<&str>>) -> Cha
         };
     }
     if let Some(rest) = body.strip_prefix(copy.ask_plan_lead.as_str()) {
-        let block = BLANK_LINE.split(rest.trim()).next().unwrap_or_default();
+        let block = crate::plain_text::before_blank_line(rest.trim());
         return fill(ChatPreviewKind::Plan, &plain_line(block));
     }
     let first = body.split('\n').find(|line| !plain_line(line).is_empty()).unwrap_or_default();
@@ -852,6 +833,19 @@ pub fn chat_preview(
     }
     let body = newest.body.as_deref().unwrap_or_default();
     if is_author(newest, "user") {
+        // #EXP-2067 (chat-express.json `previewCases`): an action row reads
+        // as its body, else as its marker.
+        if card_kind(newest) == Some("action") {
+            if let Some(name) = newest.card.as_ref().and_then(|card| card.get("name")).and_then(Value::as_str) {
+                if command_divider(body).is_none() {
+                    let line = plain_line(body);
+                    return ChatPreview {
+                        kind: ChatPreviewKind::You,
+                        text: if line.is_empty() { crate::chat_express::action_marker(name, None) } else { copy.you.replace("{text}", &line) },
+                    };
+                }
+            }
+        }
         return match command_divider(body) {
             Some(divider) => ChatPreview {
                 kind: match divider {
@@ -894,7 +888,16 @@ pub fn chat_preview(
         _ if body.starts_with(copy.private_reply_lead.as_str()) => {
             ChatPreview { kind: ChatPreviewKind::Agent, text: copy.private_reply_lead.clone() }
         }
-        _ => ChatPreview { kind: ChatPreviewKind::Agent, text: plain_line(body) },
+        // #EXP-2067: an agent text reads its PURE prose (Express blocks out).
+        _ => {
+            let text = plain_line(&crate::chat_express::plain_prose(body));
+            let text = if text.is_empty() && crate::chat_express::has_express_block(body) {
+                crate::chat_express::CHAT_EXPRESS.copy.block_only.clone()
+            } else {
+                text
+            };
+            ChatPreview { kind: ChatPreviewKind::Agent, text }
+        }
     }
 }
 
@@ -1652,6 +1655,11 @@ pub struct DigestMessage {
     /// open) this message's sealed body/card; never on the wire.
     #[serde(default, rename = "_seal")]
     pub seal: Option<crate::sealed::SealState>,
+    /// #EXP-2547: the phones' DAO stamps a slot it could not open with its
+    /// reason (`noKey` | `unreadable`, Android `SealedContent.digest`); any
+    /// value = locked ([`SealState::from_status`](crate::sealed::SealState::from_status)).
+    #[serde(default)]
+    pub locked: Option<String>,
 }
 
 /// `conversations.digest` (TS `ConversationDigest`).
@@ -1721,7 +1729,7 @@ pub fn digest_messages(session_id: &str, digest: Option<&ConversationDigest>) ->
             card: message.card.clone(),
             answered_at: message.answered_at.clone(),
             created_at: Some(message.created_at.clone()),
-            seal: message.seal,
+            seal: message.seal.or_else(|| message.locked.as_deref().and_then(crate::sealed::SealState::from_status)),
             ..MessageRow::default()
         });
         let event = message.card.as_ref().and_then(|card| card.get("kind")).and_then(Value::as_str) == Some("event");
@@ -2013,6 +2021,28 @@ mod tests {
                 input["me"].as_str(),
                 members.as_ref(),
             );
+            assert_eq!(serde_json::to_value(got).unwrap(), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    /// #EXP-2067 / #EXP-2547: chat-express.json `previewCases` (an agent
+    /// text's pure prose, an action row's body or marker).
+    #[test]
+    fn express_preview_cases_match_the_fixture() {
+        let fixture = crate::chat_express::fixture();
+        let cases = fixture["previewCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let message = MessageRow {
+                id: "m1".into(),
+                session_id: "s1".into(),
+                author_kind: case["authorKind"].as_str().map(str::to_string),
+                body: case["body"].as_str().map(str::to_string),
+                card: case.get("card").cloned(),
+                created_at: Some("2026-11-23T10:00:00Z".into()),
+                ..MessageRow::default()
+            };
+            let got = chat_preview("s1", &[&message], false, false, None, None, None);
             assert_eq!(serde_json::to_value(got).unwrap(), case["expected"], "{}", case["name"]);
         }
     }

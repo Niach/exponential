@@ -931,6 +931,32 @@ RustBuffer uniffi_domain_ffi_fn_func_prompts_specs(RustCallStatus *_Nonnull out_
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_SESSION_INDEX_APPLY
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_SESSION_INDEX_APPLY
+int64_t uniffi_domain_ffi_fn_func_session_index_apply(int64_t handle, RustBuffer patch, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_SESSION_INDEX_BADGES
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_SESSION_INDEX_BADGES
+RustBuffer uniffi_domain_ffi_fn_func_session_index_badges(int64_t handle, int64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_SESSION_INDEX_CHATS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_SESSION_INDEX_CHATS
+RustBuffer uniffi_domain_ffi_fn_func_session_index_chats(int64_t handle, RustBuffer query, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_SESSION_INDEX_DROP
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_SESSION_INDEX_DROP
+int8_t uniffi_domain_ffi_fn_func_session_index_drop(int64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_SESSION_INDEX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_SESSION_INDEX_NEW
+int64_t uniffi_domain_ffi_fn_func_session_index_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_DOMAIN_FFI_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_DOMAIN_FFI_RUSTBUFFER_ALLOC
 RustBuffer ffi_domain_ffi_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -1974,6 +2000,36 @@ uint16_t uniffi_domain_ffi_checksum_func_prompts_render(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_PROMPTS_SPECS
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_PROMPTS_SPECS
 uint16_t uniffi_domain_ffi_checksum_func_prompts_specs(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_SESSION_INDEX_APPLY
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_SESSION_INDEX_APPLY
+uint16_t uniffi_domain_ffi_checksum_func_session_index_apply(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_SESSION_INDEX_BADGES
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_SESSION_INDEX_BADGES
+uint16_t uniffi_domain_ffi_checksum_func_session_index_badges(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_SESSION_INDEX_CHATS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_SESSION_INDEX_CHATS
+uint16_t uniffi_domain_ffi_checksum_func_session_index_chats(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_SESSION_INDEX_DROP
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_SESSION_INDEX_DROP
+uint16_t uniffi_domain_ffi_checksum_func_session_index_drop(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_SESSION_INDEX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_SESSION_INDEX_NEW
+uint16_t uniffi_domain_ffi_checksum_func_session_index_new(void
     
 );
 #endif

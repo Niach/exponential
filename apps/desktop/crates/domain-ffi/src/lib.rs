@@ -31,6 +31,10 @@
 //! words). Their row lists cross as small typed records and orders come
 //! back as indices into the caller's list; no JSON crosses.
 //!
+//! #EXP-2547 (P6a) adds the session tree's Chats list: [`session_index`]
+//! holds the synced rows the list reads and answers a recompute in one call
+//! with only the rows that changed crossing (both ways).
+//!
 //! `exports.json` lists every export; the platforms' smoke suites fail when
 //! one is not exercised (`tests.rs` keeps the list in step with this crate).
 
@@ -45,9 +49,12 @@ pub mod dock;
 pub mod fast;
 mod fast_gen;
 pub mod prompts;
+pub mod session_index;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_session;
 #[cfg(test)]
 mod tests_settings;
 

@@ -54,40 +54,6 @@ class NavBadgesTest {
     }
 
     @Test
-    fun `every chats case matches the fixture`() {
-        for (case in cases("chatsCases")) {
-            val input = case.getValue("input").jsonObject
-            val groups = input.list("groups").map { group ->
-                SessionTree.ChatsListGroup(
-                    // The key never matters to the count (the fixture says `working`).
-                    key = SessionTree.ChatsGroupKey.entries.firstOrNull { it.wire == group.str("key") }
-                        ?: SessionTree.ChatsGroupKey.Running,
-                    title = group.str("title")!!,
-                    rows = group.list("rows").map {
-                        SessionTree.ChatsListRow(
-                            sessionId = it.str("sessionId")!!,
-                            teamId = it.str("teamId")!!,
-                            title = it.str("title")!!,
-                            busy = it.bool("busy"),
-                            needsYou = it.bool("needsYou"),
-                            activityAt = it.str("activityAt")!!,
-                            deviceId = it.str("deviceId"),
-                            depth = it.int("depth"),
-                            parentId = it.str("parentId"),
-                            rootId = it.str("rootId")!!,
-                            unread = it.bool("unread"),
-                        )
-                    },
-                )
-            }
-            val reads = input.list("reads").map {
-                SessionTree.SessionRead(it.str("sessionId")!!, it.str("readAt")!!, it.str("archivedAt"))
-            }
-            assertEquals(case.str("name"), expected(case), NavBadges.chatsBadge(groups, reads))
-        }
-    }
-
-    @Test
     fun `every row case matches the fixture`() {
         for (case in cases("rowCases")) {
             val input = case.getValue("input").jsonObject

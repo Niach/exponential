@@ -100,12 +100,6 @@ public enum DecisionCard {
         public static let openFull = "Open full plan"
         /// #EXP-2324 ATTACH: the answer field's paperclip.
         public static let attach = "Attach file or image"
-        /// #EXP-2382 ANSWER MODE: the composer's answering chip ({label}),
-        /// its X, the field's placeholder, the squeezed card's picked line.
-        public static let answering = "Answering: {label}"
-        public static let leaveAnswer = "Stop answering"
-        public static let answerPlaceholder = "Type your answer"
-        public static let picked = "Picked: {labels}"
         public static let pages = ["page", "pages"]
         public static let questions = ["question", "questions"]
 
@@ -124,6 +118,8 @@ public enum DecisionCard {
         public static let unanswered = "ui-minus"
         public static let approveMenu = "ui-chevron-down"
         public static let attach = "ui-attach"
+        /// #EXP-2550: the answer field's leading glyph.
+        public static let edit = "ui-edit"
     }
 
     public enum Layout {
@@ -144,9 +140,11 @@ public enum DecisionCard {
         public static let maxBodyFraction: Double = 0.5
         /// The open headline's scroll cap (#EXP-2326).
         public static let maxTitleHeight: Double = 160
-        /// #EXP-2382: under this much body the answering card shows its
-        /// header + the picked line only.
-        public static let answerMinBody: Double = 96
+        /// #EXP-2550 INLINE ANSWER FIELD: the expanded field's lines (then
+        /// it scrolls) and its expand/collapse animation.
+        public static let fieldMinLines = 3
+        public static let fieldMaxLines = 8
+        public static let fieldExpandMs: Double = 180
     }
 
     public enum TestIds {
@@ -168,9 +166,8 @@ public enum DecisionCard {
         /// #EXP-2324 ATTACH: the paperclip, the card's strip.
         public static let attach = "decision-card-attach"
         public static let attachments = "decision-card-attachments"
-        /// #EXP-2382: the card's answer tap row, the composer's answering chip.
+        /// #EXP-2550: the card's inline answer field.
         public static let answerField = "decision-card-answer-field"
-        public static let answering = "decision-card-answering"
     }
 
     // MARK: - Pages

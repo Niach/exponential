@@ -161,17 +161,25 @@ class DecisionBandBoundsTest {
             root.measure(View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY))
             root.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
         }
+        val frame = Bitmap.createBitmap(metrics.widthPixels, metrics.heightPixels, Bitmap.Config.ARGB_8888)
         fun settle() = repeat(20) {
             ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS)
+            // A focused field's caret blinks every frame: keep the trace log bounded.
+            org.robolectric.shadows.ShadowTrace.reset()
             root.measure(View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY))
             root.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+            root.draw(Canvas(frame))
         }
         val owner = (findCompose(root) ?: error("no compose root")).semanticsOwner
         fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap { all(it) }
         fun node(tag: String): SemanticsNode? = all(owner.unmergedRootSemanticsNode)
             .firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
         settle()
-        // #EXP-2382: the Other row is a tap row now (THE composer types it).
+        // #EXP-2550: a tap on the Other row expands it in place and focuses it.
+        if (typeOther != null) {
+            node(DecisionCard.TestIds.ANSWER_FIELD)?.config?.getOrNull(SemanticsActions.OnClick)?.action?.invoke()
+            settle()
+        }
         for (tag in listOf(DecisionCard.TestIds.ANSWER_FIELD, DecisionCard.TestIds.ANSWER, DECISION_HEADLINE_TAG, DecisionCard.TestIds.CARD)) {
             node(tag)?.let {
                 if (tag == DecisionCard.TestIds.ANSWER && it.config.contains(SemanticsActions.OnClick)) bounds["answer-enabled"] = it.boundsInRoot
@@ -182,6 +190,13 @@ class DecisionBandBoundsTest {
             root.draw(Canvas(bitmap))
             File(dir).mkdirs()
             File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        // End with Compose's main dispatcher drained: a focused field's caret
+        // keeps a dispatch pending that the looper reset between tests drops.
+        controller.pause().stop().destroy()
+        repeat(10) {
+            ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
+            org.robolectric.shadows.ShadowTrace.reset()
         }
         val density = metrics.density
         println("EXP-2376 $name px=${metrics.heightPixels} density=$density bounds=$bounds")
@@ -205,8 +220,9 @@ class DecisionBandBoundsTest {
 
     /** #EXP-2382 (Danny's case): a question with a long prompt, two options
      *  and a long typed Other answer with the keyboard up, under a tall header
-     *  (status bar + title + the "Waiting on" card): the pinned Other row
-     *  (THE composer types it, AnswerModeTest) and Send answer stay in view. */
+     *  (status bar + title + the "Waiting on" card): #EXP-2550 the Other
+     *  field, expanded and focused IN the card (InlineAnswerFieldTest), is
+     *  scrolled into view and Send answer stays pinned. */
     private fun assertAnswerable(name: String, keyboard: Int) {
         val head = 140
         val answer = "Pull two packs but stop at the third boss and reset there; the healer gets a drink break between the pulls so the run never wipes."
@@ -221,10 +237,12 @@ class DecisionBandBoundsTest {
         val send = b[DecisionCard.TestIds.ANSWER]
         assertTrue("$name: the answer button is visible ($send, card $card)", inView(send))
         val other = b[DecisionCard.TestIds.ANSWER_FIELD]
-        assertTrue("$name: the Other row is visible ($other, card $card)", inView(other))
+        assertTrue("$name: the Other field is visible ($other, card $card)", inView(other))
+        assertTrue("$name: the Other field took the focus (${b["focused"]})", b["focused"] != null)
         assertTrue("$name: the typed answer arms Send answer", b["answer-enabled"] != null)
+        // #EXP-2550: while the field has focus the headline keeps its first line.
         val headline = b[DECISION_HEADLINE_TAG]
-        assertTrue("$name: the question stays readable ($headline)", inView(headline))
+        assertTrue("$name: the question stays readable ($headline)", headline != null && headline.height >= 20 && headline.top >= top)
     }
 
     @Test

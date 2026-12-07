@@ -51,8 +51,8 @@ extension View {
 // decision rows stay THE card): the inline surface, then one block per
 // question = the prompt (strong), `chooseOne` / `chooseAny`, the options as
 // THE option rows (text only) or as picture TILES (`GlassChoiceTiles`, the
-// eUI `ChoiceTiles` primitive), and the `custom` answer's tap row (#EXP-2404:
-// THE composer types it, `DecisionAnswerRow`). Answered =
+// eUI `ChoiceTiles` primitive), and the `custom` answer field (#EXP-2550:
+// typed in the card, `DecisionAnswerField`). Answered =
 // closed: the picks highlighted, the rest inert. Every number comes from
 // `PlanCard.Card` / `PlanCard.Tiles` (the ONE look ×4).
 
@@ -106,8 +106,8 @@ final class PlanCardDraft {
 /// `editable` = the card still waits on this reader; `picked` = the labels
 /// shown picked (the draft's, or the stamped answers once closed). The
 /// prompt `xs` semibold, the choose caption `2xs` muted `blockInnerGap`
-/// under it, the options `optionsGap` under that, then THE `custom` answer's
-/// tap row (#EXP-2404: the card's draft text; a tap = answer mode).
+/// under it, the options `optionsGap` under that, then THE `custom` answer
+/// field (#EXP-2550: the card's draft text, typed in place).
 struct PlanCardQuestionBlock: View {
     let questionId: String
     /// nil = no prompt line (a question card's prompt is the card body).
@@ -122,11 +122,10 @@ struct PlanCardQuestionBlock: View {
     let editable: Bool
     /// The draft's typed answer (the card's ONE draft, shared with the band).
     let customText: String
-    /// THE composer is answering this field right now.
-    var answering = false
+    /// The card's strip (the field's paperclip and paste stage there).
+    let attachments: DecisionAttachments
     let onToggle: (String) -> Void
-    /// A tap on the answer row: THE session composer answers it.
-    let onAnswerField: () -> Void
+    let onType: (String) -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -190,17 +189,18 @@ struct PlanCardQuestionBlock: View {
         .accessibilityIdentifier(PlanCard.TestIds.question)
     }
 
-    /// `copy.custom` = THE answer tap row (#EXP-2404, decision-card.json
-    /// ANSWER MODE): the typed text or the placeholder; closed, a typed
+    /// `copy.custom` = THE answer field (#EXP-2550, decision-card.json
+    /// INLINE ANSWER FIELD): a row that expands in place; closed, a typed
     /// answer (a pick that is no option) reads as a picked row.
     @ViewBuilder
     private var customRow: some View {
         if editable {
-            DecisionAnswerRow(
+            DecisionAnswerField(
+                attachments: attachments,
+                key: DecisionAttachments.customKey(questionId),
                 text: customText,
                 placeholder: PlanCard.Copy.custom,
-                answering: answering,
-                onTap: onAnswerField
+                write: onType
             )
         } else if let typed = picked.first(where: { label in !options.contains { $0.label == label } }) {
             PlanCardOptionRow(

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { DecisionCard, resetDecisionDrafts, type DecisionRow } from "./decision-card"
+import { resetDecisionDrafts } from "./decision-card"
 import fixture from "@exp/domain-contract/fixtures/session-chat.json"
 import { buildSessionChat, type SessionChatRow } from "@exp/domain-contract/session-tree"
 import {
@@ -15,7 +15,6 @@ import {
   chatTreeRows,
 } from "./session-chat-view"
 import { TooltipProvider } from "./tooltip"
-import { TestAnswerComposer } from "./answer-composer.testing"
 
 // EXP-1293: the chat screen's parts render the contract's rows as given.
 const CARD = {
@@ -366,20 +365,11 @@ describe(`ChatConversation`, () => {
 
   it(`answers a question with free text (the custom row wins over a single pick)`, () => {
     const { onAnswer } = renderRows()
-    // #EXP-2404: the inline card's free text is THE answer tap row; the band
-    // card (its one draft) publishes, THE composer types it.
-    const q1 = ROWS.find((row) => row.id === `q1`) as DecisionRow
-    render(
-      <TooltipProvider>
-        <DecisionCard row={q1} renderText={(text) => text} attachmentSrc={(id) => id} onAnswer={() => {}} />
-        <TestAnswerComposer />
-      </TooltipProvider>
-    )
+    // #EXP-2550: the inline card's free text is typed IN the card.
     const question = document.querySelector(`[data-slot="chat-question"]`) as HTMLElement
     fireEvent.click(question.querySelectorAll(`[data-testid="plan-card-option"]`)[0]!)
     fireEvent.click(within(question).getByTestId(`decision-card-answer-field`))
-    fireEvent.change(screen.getByLabelText(`answer`), { target: { value: `Neither, use C` } })
-    expect(within(question).getByTestId(`decision-card-answer-field`).textContent).toContain(`Neither, use C`)
+    fireEvent.change(within(question).getByRole(`textbox`), { target: { value: `Neither, use C` } })
     fireEvent.click(within(question).getByTestId(`chat-question-answer`))
     expect(onAnswer).toHaveBeenCalledWith(`q1`, { answer: `Neither, use C`, answers: [`Neither, use C`] })
   })
@@ -397,10 +387,9 @@ describe(`ChatConversation`, () => {
   it(`Request changes sends the notes as the feedback`, () => {
     const { onDecide, sheet } = renderSheet(ROWS, `p1`)
     toReview(sheet)
-    // #EXP-2382: the notes are typed in THE composer (answer mode).
-    render(<TestAnswerComposer />)
+    // #EXP-2550: the notes are typed in the card.
     fireEvent.click(within(sheet).getByTestId(`decision-card-notes`))
-    fireEvent.change(screen.getByLabelText(`answer`), { target: { value: `Smaller steps` } })
+    fireEvent.change(within(sheet).getByRole(`textbox`), { target: { value: `Smaller steps` } })
     fireEvent.click(rejectButton(sheet))
     expect(onDecide).toHaveBeenCalledWith(`p1`, { decision: `rejected`, feedback: `Smaller steps` })
   })

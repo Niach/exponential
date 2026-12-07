@@ -85,7 +85,7 @@ import com.exponential.app.ui.theme.flatRow
  * #FEED-191 the Needs you entry (needs-you.json, none = no row), the Agents
  * section, #EXP-1733 the Apps section (a tap opens the app's editor) and the
  * chats of every member team grouped ([Chats.chatSections] over
- * [Chats.chatList]: Needs you · Working · Unread · Chats, no bands, no nesting,
+ * the core's list ([ChatsIndex.chats]): Needs you · Working · Unread · Chats, no bands, no nesting,
  * each newest activity first). A row opens its chat. #EXP-1388: a long-press
  * ENTERS THE SELECTION with that row (taps toggle, nothing opens; the bar = the
  * issue list's bulk bar in the tab bar's slot: Mark read / unread, Archive /

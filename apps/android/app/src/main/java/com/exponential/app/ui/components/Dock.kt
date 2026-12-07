@@ -402,8 +402,7 @@ fun DockCard(
 class DockSheetScope {
     var meta: String? by mutableStateOf(null)
 
-    /** #EXP-2404: closes the sheet (an answer row's tap closes it before
-     *  THE composer answers); null = not in a sheet. */
+    /** Closes the sheet; null = not in a sheet. */
     var close: (() -> Unit)? = null
 }
 

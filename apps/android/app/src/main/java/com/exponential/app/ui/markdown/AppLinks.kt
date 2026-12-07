@@ -163,6 +163,8 @@ internal object TeamSlugMemo {
  */
 @Composable
 fun rememberAppLinkHandler(teamId: String? = null, chatTeamIds: List<String>? = null): AppLinkHandler? {
+    // A preview or a Robolectric still has no Hilt graph: links stay plain.
+    if (androidx.compose.ui.platform.LocalInspectionMode.current) return null
     val context = LocalContext.current
     val entryPoint = remember(context) { appLinksEntryPoint(context) }
     val instanceUrl by entryPoint.authRepository().instanceUrl.collectAsStateWithLifecycle()
@@ -287,6 +289,7 @@ fun rememberIssueTextLinks(teamId: String?, teamSlug: String?): (String) -> List
  */
 @Composable
 fun rememberChatIssueTextLinks(teamIds: List<String>): (String) -> List<TextLinkSegment>? {
+    if (androidx.compose.ui.platform.LocalInspectionMode.current) return { null }
     val context = LocalContext.current
     val entryPoint = remember(context) { appLinksEntryPoint(context) }
     val accountId by entryPoint.authRepository().activeAccountId.collectAsStateWithLifecycle()

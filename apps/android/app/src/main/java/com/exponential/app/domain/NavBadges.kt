@@ -24,23 +24,6 @@ object NavBadges {
         else -> count.toString()
     }
 
-    /** The Chats destination (`chatsCases`): distinct depth-0 chats that need
-     *  the viewer or hold an unread reply; an archived root counts only while
-     *  it needs the viewer. Attention when one of them needs the viewer. */
-    fun chatsBadge(groups: List<SessionTree.ChatsListGroup>, reads: List<SessionTree.SessionRead> = emptyList()): Badge {
-        val archived = reads.filter { !it.archivedAt.isNullOrEmpty() }.mapTo(HashSet()) { it.sessionId }
-        val counted = HashSet<String>()
-        var attention = false
-        for (group in groups) {
-            for (row in group.rows) {
-                if (row.depth != 0) continue
-                if (!(row.needsYou || (row.unread && row.sessionId !in archived))) continue
-                counted += row.sessionId
-                if (row.needsYou) attention = true
-            }
-        }
-        return badge(counted.size, attention)
-    }
 
     /** An agent row, a placed session row, an app row or a chat-list row
      *  (`rowCases`; the Assistant's disc too): its unread
