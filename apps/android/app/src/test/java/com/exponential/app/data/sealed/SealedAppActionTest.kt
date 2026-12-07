@@ -25,7 +25,7 @@ class SealedAppActionTest {
     private fun args(vararg pairs: Pair<String, JsonValue>) = linkedMapOf(*pairs)
 
     /** No answer in the call: nothing is read. */
-    private val noCards = ActionAnswers(read = { fail("read") }, keyed = { fail("keyed") }, seal = { _, _, _ -> fail("seal") })
+    private val noCards = ActionAnswers(read = { error("read") }, keyed = { error("keyed") }, seal = { _, _, _ -> error("seal") })
 
     private fun ok(sessionId: String): JsonValue =
         JsonValue.parse("""{"content":[{"type":"text","text":"{\"sessionId\":\"$sessionId\",\"messageId\":\"m1\"}"}]}""")
@@ -174,7 +174,7 @@ class SealedAppActionTest {
     @Test
     fun `a plaintext card takes the answer as given`() = runBlocking {
         val calls = mutableListOf<Map<String, JsonValue>>()
-        val answers = ActionAnswers(read = { tree(message("m1", """{"kind":"question","questions":[]}""")) }, keyed = { false }, seal = { _, _, _ -> fail("sealed") })
+        val answers = ActionAnswers(read = { tree(message("m1", """{"kind":"question","questions":[]}""")) }, keyed = { false }, seal = { _, _, _ -> error("sealed") })
         val given = args("sessionId" to JsonValue.Str("s1"), "answer" to JsonValue.parse("""{"answers":["Yes"]}"""))
         sealedActionCall("exponential_sessions_send", given, answers, plainPrepare) { calls.add(it); ok("s1") }
         assertEquals(given, calls.single())
@@ -198,7 +198,7 @@ class SealedAppActionTest {
         val keyedIds = mutableListOf<String>()
         var calls = 0
         val given = args("sessionId" to JsonValue.Str("s1"), "answer" to JsonValue.parse("""{"answers":["Yes"]}"""))
-        val keyed = ActionAnswers(read = { tree() }, keyed = { keyedIds.add(it); true }, seal = { _, _, _ -> fail("sealed") })
+        val keyed = ActionAnswers(read = { tree() }, keyed = { keyedIds.add(it); true }, seal = { _, _, _ -> error("sealed") })
         try {
             sealedActionCall("exponential_sessions_send", given, keyed, plainPrepare) { calls++; ok("s1") }
             fail("sent")
@@ -207,7 +207,7 @@ class SealedAppActionTest {
         }
         assertEquals(0, calls)
         assertEquals(listOf("r1"), keyedIds)
-        val clear = ActionAnswers(read = { tree() }, keyed = { false }, seal = { _, _, _ -> fail("sealed") })
+        val clear = ActionAnswers(read = { tree() }, keyed = { false }, seal = { _, _, _ -> error("sealed") })
         sealedActionCall("exponential_sessions_send", given, clear, plainPrepare) { calls++; ok("s1") }
         assertEquals(1, calls)
     }

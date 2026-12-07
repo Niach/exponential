@@ -122,3 +122,15 @@ internal fun treeRootId(result: JsonValue?): String? = resultJson(result)?.get("
 
 /** A tools/call result's `sessionId` (its JSON text), else ``. */
 internal fun resultSessionId(result: JsonValue?): String = resultJson(result)?.get("sessionId")?.string ?: ""
+
+/** A tools/call result's JSON: its `structuredContent`, else its first text content that parses as an object; else null. */
+internal fun resultJson(result: JsonValue?): JsonValue? {
+    val obj = result?.obj ?: return null
+    obj["structuredContent"]?.takeIf { it.obj != null }?.let { return it }
+    for (item in obj["content"]?.array.orEmpty()) {
+        val text = item["type"]?.string?.takeIf { it == "text" }?.let { item["text"]?.string } ?: continue
+        if (!text.trimStart().startsWith("{")) continue
+        runCatching { JsonValue.parse(text) }.getOrNull()?.takeIf { it.obj != null }?.let { return it }
+    }
+    return null
+}
