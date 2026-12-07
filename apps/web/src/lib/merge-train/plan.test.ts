@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/merge-train.json"
 import type { TrainVerdict } from "@exp/domain-contract/merge-train"
-import { buildUnits, decideRun, queuePositions, subtreeIdle, type PlanRun, type RunDecision } from "@/lib/merge-train/plan"
+import { buildUnits, decideRun, queuePositions, subtreeIdle, subtreeWorking, type PlanRun, type RunDecision } from "@/lib/merge-train/plan"
 
 // EXP-1709: the worker's run sequence replays merge-train.json `bisect`
 // (the contract's `trainRun` oracle) case by case.
@@ -85,6 +85,24 @@ describe(`subtreeIdle`, () => {
     expect(subtreeIdle(`opener`, [s(`opener`, null, `ended`, true)])).toBe(true)
     expect(subtreeIdle(null, tree)).toBe(true)
     expect(subtreeIdle(`gone`, tree)).toBe(true)
+  })
+})
+
+describe(`subtreeWorking`, () => {
+  const s = (id: string, parentId: string | null, status = `idle`, busy = false) => ({ id, parentId, status, busy })
+  it(`#FEED-348: names what a session wait waits on, opener first, never the rest of the chat`, () => {
+    const tree = [
+      s(`root`, null, `running`, true),
+      s(`opener`, `root`),
+      s(`kid`, `opener`, `running`, true),
+      s(`grandkid`, `kid`, `queued`),
+      s(`done`, `opener`, `ended`, true),
+      s(`sibling`, `root`, `running`, true),
+    ]
+    expect(subtreeWorking(`opener`, tree).map((x) => x.id)).toEqual([`kid`, `grandkid`])
+    expect(subtreeWorking(`root`, tree).map((x) => x.id)).toEqual([`root`, `sibling`, `kid`, `grandkid`])
+    expect(subtreeWorking(null, tree)).toEqual([])
+    expect(subtreeWorking(`gone`, tree)).toEqual([])
   })
 })
 

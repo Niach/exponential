@@ -59,21 +59,31 @@ export interface PlanSession {
  *  idle (not queued, not busy). No opener (a PR opened outside a session)
  *  or an opener that is gone = idle. */
 export function subtreeIdle(openerId: string | null, sessions: readonly PlanSession[]): boolean {
-  if (!openerId) return true
-  const kids = new Map<string, PlanSession[]>()
+  return subtreeWorking(openerId, sessions).length === 0
+}
+
+/** #FEED-348: the sessions of the opener's subtree that hold its PR (queued,
+ *  or live and busy), opener first, then by depth: what `session` waits on. */
+export function subtreeWorking<T extends PlanSession>(openerId: string | null, sessions: readonly T[]): T[] {
+  if (!openerId) return []
+  const kids = new Map<string, T[]>()
   for (const s of sessions) if (s.parentId) kids.set(s.parentId, [...(kids.get(s.parentId) ?? []), s])
   const opener = sessions.find((s) => s.id === openerId)
-  if (!opener) return true
-  const stack = [opener]
+  if (!opener) return []
+  const working: T[] = []
+  let frontier = [opener]
   const seen = new Set<string>()
-  while (stack.length > 0) {
-    const s = stack.pop()!
-    if (seen.has(s.id)) continue
-    seen.add(s.id)
-    if (s.status === `queued` || (s.status !== `ended` && s.busy)) return false
-    stack.push(...(kids.get(s.id) ?? []))
+  while (frontier.length > 0) {
+    const next: T[] = []
+    for (const s of frontier) {
+      if (seen.has(s.id)) continue
+      seen.add(s.id)
+      if (s.status === `queued` || (s.status !== `ended` && s.busy)) working.push(s)
+      next.push(...(kids.get(s.id) ?? []))
+    }
+    frontier = next
   }
-  return true
+  return working
 }
 
 /** One run as the worker keeps it: units of PR keys (ids in the worker,

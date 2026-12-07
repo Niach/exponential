@@ -62,7 +62,7 @@ import {
   postAssistantStuck,
   postPrMerge,
 } from "@/lib/merge-train/messages"
-import { buildUnits, decideRun, queuePositions, subtreeIdle, type PlanRun } from "@/lib/merge-train/plan"
+import { buildUnits, decideRun, queuePositions, subtreeIdle, subtreeWorking, type PlanRun } from "@/lib/merge-train/plan"
 import { isRepoDefaultBranch, LIVE_PR_STATES, loadRepoDefaultBranches } from "@/lib/pr-merge-guard"
 import type { Tx } from "@/lib/sessions/tx"
 import { generateTxId } from "@/lib/trpc"
@@ -1592,6 +1592,9 @@ export interface QueueReport {
   /** #FEED-314: why its last run did not land it (the forge's refusal, a
    *  pipeline error), while it waits again; null = none. */
   error: string | null
+  /** #FEED-348: while it waits `session`, the sessions of its opener's
+   *  subtree it waits on (queued or busy), opener first; else empty. */
+  waitingOn: Array<{ sessionId: string; title: string | null; branch: string | null; status: string }>
 }
 
 /** Where a PR stands (MCP `pr merge`). */
@@ -1626,9 +1629,25 @@ export async function queueReport(pullRequestId: string): Promise<QueueReport | 
           .orderBy(desc(mergeTrains.createdAt))
           .limit(1)
       : []
+  const tree =
+    pr.mergeWait === `session` && pr.sessionId && pr.rootSessionId
+      ? await db
+          .select({
+            id: sessions.id,
+            parentId: sessions.parentId,
+            status: sessions.status,
+            busy: sessions.busy,
+            title: sessions.title,
+            branch: sessions.branch,
+          })
+          .from(sessions)
+          .where(eq(sessions.rootId, pr.rootSessionId))
+      : []
+  const waitingOn = subtreeWorking(pr.sessionId, tree).map((s) => ({ sessionId: s.id, title: s.title, branch: s.branch, status: s.status }))
   return {
     state: pr.mergeState as PrMergeState,
     wait: pr.mergeWait,
+    waitingOn,
     error: last?.state === `error` ? (last.error ?? null) : null,
     position: pr.mergePosition,
     testingWith,
