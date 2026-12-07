@@ -177,14 +177,35 @@ export function actionFailure(name: string, args: Record<string, unknown> | null
 const SEALED_WRITES = fixture.sealedWrites as { functions: readonly string[]; unsealed: readonly string[]; keys: readonly string[] }
 
 /** #VAPP-342 (`sealedWrites`): a call the host seals like the composer's
- *  send before its tools/call: `exponential_sessions_send` with a
- *  non-empty `text` or `name`, no `stop` or `answer`. */
+ *  send and card answer before its tools/call: `exponential_sessions_send`
+ *  with a non-empty `text` or `name`, or an `answer` that is no dismiss;
+ *  never a `stop`. */
 export function callSeals(name: string, args: Record<string, unknown> | null | undefined): boolean {
   if (!SEALED_WRITES.functions.includes(canonicalAction(name))) return false
-  const set = (key: string) => args?.[key] !== undefined && args?.[key] !== null && args?.[key] !== false
-  if (set(`stop`) || set(`answer`)) return false
+  const stop = args?.stop
+  if (stop !== undefined && stop !== null && stop !== false) return false
+  return textSeals(args) || answerSeals(args)
+}
+
+/** #VAPP-342: the call's `text` or `name` is sealed (the composer's sealer). */
+export function textSeals(args: Record<string, unknown> | null | undefined): boolean {
   const filled = (key: string) => typeof args?.[key] === `string` && (args[key] as string).length > 0
   return filled(`text`) || filled(`name`)
+}
+
+/** #VAPP-342: the call's `answer` is sealed (a card answer, not a dismiss). */
+export function answerSeals(args: Record<string, unknown> | null | undefined): boolean {
+  const answer = args?.answer
+  return !!answer && typeof answer === `object` && !Array.isArray(answer) && (answer as { dismissed?: unknown }).dismissed !== true
+}
+
+/** #VAPP-342 (`answerCases`): a sealed card's answer as the call's `answer`:
+ *  the card's id, the clear `decision`/`fresh`/`attachmentIds`, `sealedCard`. */
+export function sealedAnswerArg(answer: Record<string, unknown>, messageId: string, sealedCard: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { messageId }
+  for (const key of [`decision`, `fresh`, `attachmentIds`]) if (answer[key] !== undefined && answer[key] !== null) out[key] = answer[key]
+  out.sealedCard = sealedCard
+  return out
 }
 
 /** #VAPP-342: the tools/call's args of a sealed call: the call's own, with
@@ -200,7 +221,7 @@ export function sealedCallArgs(args: Record<string, unknown>, sealed: Record<str
 
 /** #VAPP-342: the sealed-target writes among an app's screen calls and its
  *  `exponential` port's ops (`noun.op`), sorted: `sealed` = a host seals
- *  it, false = no host does (`sealedWrites.unsealed`, the gate flags it). */
+ *  it, false = no host does (`sealedWrites.unsealed`: the gate holds the app). */
 export function sealedWrites(calls: readonly string[], ops: readonly string[]): { name: string; sealed: boolean }[] {
   const names = new Set([...calls, ...ops.map((op) => `${APP_ACTION_PREFIX}${op.replace(`.`, `_`)}`)].map(canonicalAction))
   return [...names]

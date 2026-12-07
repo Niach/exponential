@@ -133,7 +133,7 @@ async function exportApps(args: string[]): Promise<number> {
       }
     }
     console.log(`exported ${n} app(s) to ${out} (packages only, no records)`)
-    console.log(`sealed writes: ${unsealed.length ? `${unsealed.length} app(s) write into a session unsealed (refused in an encrypted chat): ${unsealed.join(`, `)}` : `every write into a session is sealed`}`)
+    console.log(`sealed writes: ${unsealed.length ? `${unsealed.length} app(s) write into a session unsealed (held): ${unsealed.join(`, `)}` : `every write into a session is sealed`}`)
     console.log(`screen calls: ${unservedCalls.length ? `${unservedCalls.length} app(s) call a host function no format 7 view runs: ${unservedCalls.join(`, `)}` : `every screen call is served`}`)
     console.log(`port kinds: ${unserved.length ? `${unserved.length} app(s) declare a port no format 7 host serves: ${unserved.join(`, `)}` : `every port is served`}`)
     return 0

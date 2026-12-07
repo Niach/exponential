@@ -49,7 +49,7 @@ import {
   type AttachmentUpload,
 } from "@exp/domain-contract/sealed-content"
 import { isKeyMakerRefusal, keyMakerStep } from "@exp/domain-contract/install-trust"
-import { actionFailure, sealedCallArgs } from "@exp/domain-contract/app-actions"
+import { actionFailure, answerSeals, sealedAnswerArg, sealedCallArgs } from "@exp/domain-contract/app-actions"
 import { extractIssueRefs } from "@/lib/issue-refs"
 import { extractMentionEmails } from "@/lib/mention-refs"
 import { answeredCard, type CardAnswerInput } from "@/lib/sessions/card-answer"
@@ -466,20 +466,25 @@ export async function sendSealed<R extends { sessionId: string }>(
   }
 }
 
+/** #VAPP-342: the card an app's `answer` answers (`id`, its tree's root). */
+export type ActionCard = { id: string; card: Card | null; rootId: string }
+
 /** #VAPP-342 (app-actions.json `sealedWrites`): an app's typed
- *  `exponential_sessions_send` sealed like the composer's send, then run as
- *  its tools/call (`call`: the via-app claim and all) with the call's args
- *  and the sealer's `keys` (`sealedCallArgs`). A refused result (`isError`)
- *  throws its sentence, so a tree that moved on is re-sealed once; the
- *  result's `sessionId` keeps a key the send created. */
+ *  `exponential_sessions_send` sealed like the composer's send and card
+ *  answer, then run as its tools/call (`call`: the via-app claim and all).
+ *  The `answer` first (`sealActionAnswer`), then the text with the
+ *  sealer's `keys` (`sealedCallArgs`). A refused result (`isError`) throws
+ *  its sentence, so a tree that moved on is re-sealed once; the result's
+ *  `sessionId` keeps a key the send created. */
 export async function sendSealedAction(
   name: string,
   args: Record<string, unknown>,
-  deps: SealDeps,
+  deps: SealDeps & { findCard: (sessionId: string, messageId: string | undefined) => Promise<ActionCard | undefined> },
   call: (args: Record<string, unknown>) => Promise<unknown>
 ): Promise<unknown> {
-  const sent = await sendSealed(args as SessionsSendInput, deps, async (sealed) => {
-    const result = await call(sealedCallArgs(args, sealed as Record<string, unknown>))
+  const answered = await sealActionAnswer(args, deps)
+  const sent = await sendSealed(answered as SessionsSendInput, deps, async (sealed) => {
+    const result = await call(sealedCallArgs(answered, sealed as Record<string, unknown>))
     const failure = actionFailure(name, args, result)
     if (failure) throw new Error(failure.description)
     return { sessionId: resultSessionId(result), result }
@@ -487,19 +492,70 @@ export async function sendSealedAction(
   return sent.result
 }
 
-/** A tools/call result's `sessionId` (its JSON text), else ``. */
-function resultSessionId(result: unknown): string {
+const LOCKED_ANSWER = `This card is end-to-end encrypted and this browser holds no key for it yet`
+
+/** #VAPP-342: the call with its `answer` to a SEALED card re-sealed inside
+ *  the card (`sealedAnswerArg`); a plaintext card's answer as given. A card
+ *  this install cannot open, or none found in a keyed tree, throws:
+ *  nothing leaves in clear. */
+export async function sealActionAnswer(
+  args: Record<string, unknown>,
+  deps: Pick<SealDeps, `holder` | `session` | `awaitHolder` | `waits`> & { findCard: (sessionId: string, messageId: string | undefined) => Promise<ActionCard | undefined> }
+): Promise<Record<string, unknown>> {
+  if (!answerSeals(args)) return args
+  const answer = args.answer as Record<string, unknown>
+  const sessionId = typeof args.sessionId === `string` ? args.sessionId : undefined
+  const row = sessionId ? deps.session(sessionId) : undefined
+  const root = row ? deps.session(row.rootId ?? row.id) : undefined
+  const found = sessionId ? await deps.findCard(sessionId, typeof answer.messageId === `string` ? answer.messageId : undefined) : undefined
+  if (!found) {
+    if (root?.sealEpoch != null) throw new Error(LOCKED_ANSWER)
+    return args
+  }
+  if (!found.card || typeof found.card.sealed !== `string`) return args
+  const holder = deps.holder ?? (await deps.awaitHolder?.(deps.waits?.holderMs ?? SEAL_HOLDER_WAIT_MS).catch(() => undefined))
+  const sealed = sealAnswerInput(found, deps.session(found.rootId), answer as CardAnswerInput, holder)
+  const sealedCard = `sealedCard` in sealed ? (sealed.sealedCard as Record<string, unknown> | undefined) : undefined
+  if (!sealedCard) throw new Error(LOCKED_ANSWER)
+  return { ...args, answer: sealedAnswerArg(answer, found.id, sealedCard) }
+}
+
+/** #VAPP-342: the card a call answers out of an `exponential_sessions get`
+ *  result: `messageId`, else `sessionId`'s newest unanswered question or
+ *  plan card (the gateway's `find_card`). */
+export function cardInTree(result: unknown, sessionId: string, messageId: string | undefined): ActionCard | undefined {
+  const tree = resultJson(result) as { root?: { id?: unknown }; messages?: unknown } | undefined
+  const rootId = typeof tree?.root?.id === `string` ? tree.root.id : undefined
+  const messages = Array.isArray(tree?.messages) ? (tree.messages as Record<string, unknown>[]) : []
+  if (!rootId) return undefined
+  for (const m of [...messages].reverse()) {
+    if (!m || typeof m !== `object` || typeof m.id !== `string`) continue
+    const card = m.card && typeof m.card === `object` ? (m.card as Card) : null
+    const pick = messageId
+      ? m.id === messageId
+      : m.sessionId === sessionId && (m.answeredAt === null || m.answeredAt === undefined) && (card?.kind === `question` || card?.kind === `plan`)
+    if (pick) return { id: m.id, card, rootId }
+  }
+  return undefined
+}
+
+function resultJson(result: unknown): unknown {
   const content = (result as { content?: unknown } | null)?.content
   for (const item of Array.isArray(content) ? content : []) {
     if (!item || typeof item !== `object` || typeof (item as { text?: unknown }).text !== `string`) continue
     try {
-      const id = (JSON.parse((item as { text: string }).text) as { sessionId?: unknown } | null)?.sessionId
-      if (typeof id === `string`) return id
+      return JSON.parse((item as { text: string }).text)
     } catch {
       // A sentence, not JSON.
     }
   }
-  return ``
+  return undefined
+}
+
+/** A tools/call result's `sessionId` (its JSON text), else ``. */
+function resultSessionId(result: unknown): string {
+  const id = (resultJson(result) as { sessionId?: unknown } | undefined)?.sessionId
+  return typeof id === `string` ? id : ``
 }
 
 /** `sessions.answer`'s input: a SEALED card's answer re-sealed inside the

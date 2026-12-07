@@ -336,9 +336,9 @@ export function formatExpress7Report(report: Express7Report): string {
   // #VAPP-340: the port-kind gate's own line: every app with a port no synced host serves (held).
   const unserved = report.apps.filter((a) => a.ports?.includes(`UNSERVED`))
   const calls = report.apps.filter((a) => a.screenCalls?.includes(`UNSERVED`))
-  // #VAPP-342: the writes into a session no host seals (refused in an end-to-end encrypted chat).
+  // #VAPP-342: the writes into a session no host seals (refused in an end-to-end encrypted chat): held.
   const unsealed = report.apps.filter((a) => a.sealedWrites?.includes(`UNSEALED`))
-  lines.push(`sealed writes: ${unsealed.length ? `${unsealed.length} app(s) write into a session unsealed (refused in an encrypted chat): ${unsealed.map((a) => `${a.slug} (${a.sealedWrites})`).join(`; `)}` : `every write into a session is sealed`}`)
+  lines.push(`sealed writes: ${unsealed.length ? `${unsealed.length} app(s) write into a session unsealed (held): ${unsealed.map((a) => `${a.slug} (${a.sealedWrites})`).join(`; `)}` : `every write into a session is sealed`}`)
   lines.push(`screen calls: ${calls.length ? `${calls.length} app(s) call a host function no format 7 view runs (held): ${calls.map((a) => `${a.slug} (${a.screenCalls})`).join(`; `)}` : `every screen call is served`}`)
   lines.push(`port kinds: ${unserved.length ? `${unserved.length} app(s) declare a port no format 7 host serves (held): ${unserved.map((a) => `${a.slug} (${a.ports})`).join(`; `)}` : `every port is served`}`)
   lines.push(`apps ${t.apps}: migrate ${t.migrate}, current ${t.current}, held ${t.held}, skip ${t.skip}, failed ${t.failed}; format 7 versions written ${t.versionsWritten}; format 6 versions kept as superseded ${t.versionsSuperseded}; records (unchanged) ${t.records}`)

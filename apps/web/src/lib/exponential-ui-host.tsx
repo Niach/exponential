@@ -799,7 +799,7 @@ export function createAppHost(options: AppHostOptions): AppHost {
       const target = parseActionName(name)!
       const run = (args: Record<string, unknown>) => callMcp(target.tool, target.op ? { ...args, op: target.op } : args, claim())
       // #VAPP-342: a write into a session leaves sealed, like the composer's.
-      return [name, mcpFunction(name, (args) => (callSeals(name, args) ? sealedActionCall(name, args, run) : run(args)))]
+      return [name, mcpFunction(name, (args) => (callSeals(name, args) ? sealedActionCall(name, args, run, (tool, read) => callMcp(tool, read)) : run(args)))]
     })
   )
   const upstreamAnswers = new UpstreamAnswers()
