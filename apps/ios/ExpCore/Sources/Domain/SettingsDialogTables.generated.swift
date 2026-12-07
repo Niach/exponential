@@ -77,7 +77,6 @@ public enum SettingsDialogTables {
     public static let phoneWebOnly: [String] = ["issues", "statuses", "widget", "storage", "import"]
 
     public static let deviceDescription = "Settings of {device}."
-    public static let deviceIcons: [String: String] = ["mac": "os-apple", "linux": "os-linux", "windows": "os-windows", "server": "server", "cloud": "cloud", "default": "ui-device"]
 
     public static let aliases: [String: String] = ["boards": "all-boards", "voice": "assistant", "billing": "storage", "mcp-servers": "mcp", "this-device": "device"]
     public static let phoneAliases: [String: String] = ["all-boards": "boards"]

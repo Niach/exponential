@@ -1252,7 +1252,7 @@ const dialogSpec = (settingsNav as unknown as { dialog: {
   pages: Record<string, DialogPage>
   groups: DialogGroup[]
   phone: { title: string; groups: DialogGroup[]; webOnly: string[] }
-  devices: { description: string; icons: Record<string, string> }
+  devices: { description: string }
   links: { aliases: Record<string, string>; phoneAliases: Record<string, string> }
   search: { placeholder: string; title: string; caption: string; rowsWord: { one: string; other: string }; pagesWord: { one: string; other: string }; empty: string; open: string }
   testIds: Record<string, string>
@@ -1308,7 +1308,6 @@ ${dialogSpec.phone.groups.map((g) => `        Group(id: ${q(g.id)}, label: ${q(g
     public static let phoneWebOnly: [String] = [${dialogSpec.phone.webOnly.map(q).join(`, `)}]
 
     public static let deviceDescription = ${q(dialogSpec.devices.description)}
-    public static let deviceIcons: [String: String] = [${Object.entries(dialogSpec.devices.icons).map(([k, v]) => `${q(k)}: ${q(v)}`).join(`, `)}]
 
     public static let aliases: [String: String] = [${Object.entries(dialogSpec.links.aliases).map(([k, v]) => `${q(k)}: ${q(v)}`).join(`, `)}]
     public static let phoneAliases: [String: String] = [${Object.entries(dialogSpec.links.phoneAliases).map(([k, v]) => `${q(k)}: ${q(v)}`).join(`, `)}]
@@ -1378,7 +1377,6 @@ ${dialogSpec.phone.groups.map((g) => `        Group(${qk(g.id)}, ${qk(g.label)},
     val PHONE_WEB_ONLY: List<String> = listOf(${dialogSpec.phone.webOnly.map(qk).join(`, `)})
 
     const val DEVICE_DESCRIPTION = ${qk(dialogSpec.devices.description)}
-    val DEVICE_ICONS: Map<String, String> = mapOf(${Object.entries(dialogSpec.devices.icons).map(([k, v]) => `${qk(k)} to ${qk(v)}`).join(`, `)})
 
     val ALIASES: Map<String, String> = mapOf(${Object.entries(dialogSpec.links.aliases).map(([k, v]) => `${qk(k)} to ${qk(v)}`).join(`, `)})
     val PHONE_ALIASES: Map<String, String> = mapOf(${Object.entries(dialogSpec.links.phoneAliases).map(([k, v]) => `${qk(k)} to ${qk(v)}`).join(`, `)})
@@ -1448,7 +1446,6 @@ ${dialogSpec.phone.groups.map((g) => `    Group { id: ${JSON.stringify(g.id)}, l
 pub const PHONE_WEB_ONLY: &[&str] = &[${dialogSpec.phone.webOnly.map((x) => JSON.stringify(x)).join(`, `)}];
 
 pub const DEVICE_DESCRIPTION: &str = ${JSON.stringify(dialogSpec.devices.description)};
-pub const DEVICE_ICONS: &[(&str, &str)] = &[${Object.entries(dialogSpec.devices.icons).map(([k, v]) => `(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(`, `)}];
 
 pub const ALIASES: &[(&str, &str)] = &[${Object.entries(dialogSpec.links.aliases).map(([k, v]) => `(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(`, `)}];
 pub const PHONE_ALIASES: &[(&str, &str)] = &[${Object.entries(dialogSpec.links.phoneAliases).map(([k, v]) => `(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(`, `)}];

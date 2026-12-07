@@ -118,12 +118,6 @@ pub fn page_head(id: &str, team: Option<&str>, device: Option<&str>, device_name
     (page.label.to_string(), description)
 }
 
-/// A remote device's row icon by kind / OS.
-pub fn device_icon(kind: Option<&str>) -> &'static str {
-    let find = |key: &str| tables::DEVICE_ICONS.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
-    kind.and_then(find).or_else(|| find("default")).unwrap_or("ui-device")
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     /// None = the phones' list.

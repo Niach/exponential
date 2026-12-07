@@ -57,7 +57,7 @@ const DIALOG = fixture.dialog as unknown as {
   pages: Record<string, SettingsDialogPage>
   groups: SettingsDialogGroupSpec[]
   phone: { title: string; groups: SettingsDialogGroupSpec[]; webOnly: string[] }
-  devices: { description: string; icons: Record<string, string> }
+  devices: { description: string }
   links: { aliases: Record<string, string>; phoneAliases: Record<string, string>; subs: Record<string, string> }
   search: {
     placeholder: string
@@ -155,11 +155,6 @@ export function settingsPageHead(
   const fill = (text: string) =>
     text.replaceAll(`{team}`, context.team ?? ``).replaceAll(`{device}`, context.device ?? ``)
   return { title: page.label, description: fill(page.description) }
-}
-
-/** The icon of a remote device's row, by its kind / OS. */
-export function settingsDeviceIcon(kind: string | null | undefined): string {
-  return SETTINGS_DIALOG_DEVICES.icons[kind ?? ``] ?? SETTINGS_DIALOG_DEVICES.icons.default
 }
 
 export interface SettingsTarget {

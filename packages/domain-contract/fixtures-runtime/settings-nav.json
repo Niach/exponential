@@ -718,15 +718,7 @@
       ]
     },
     "devices": {
-      "description": "Settings of {device}.",
-      "icons": {
-        "mac": "os-apple",
-        "linux": "os-linux",
-        "windows": "os-windows",
-        "server": "server",
-        "cloud": "cloud",
-        "default": "ui-device"
-      }
+      "description": "Settings of {device}."
     },
     "links": {
       "aliases": {

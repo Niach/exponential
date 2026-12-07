@@ -75,7 +75,6 @@ pub const PHONE_GROUPS: &[Group] = &[
 pub const PHONE_WEB_ONLY: &[&str] = &["issues", "statuses", "widget", "storage", "import"];
 
 pub const DEVICE_DESCRIPTION: &str = "Settings of {device}.";
-pub const DEVICE_ICONS: &[(&str, &str)] = &[("mac", "os-apple"), ("linux", "os-linux"), ("windows", "os-windows"), ("server", "server"), ("cloud", "cloud"), ("default", "ui-device")];
 
 pub const ALIASES: &[(&str, &str)] = &[("boards", "all-boards"), ("voice", "assistant"), ("billing", "storage"), ("mcp-servers", "mcp"), ("this-device", "device")];
 pub const PHONE_ALIASES: &[(&str, &str)] = &[("all-boards", "boards")];

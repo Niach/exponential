@@ -75,7 +75,6 @@ object SettingsDialogTables {
     val PHONE_WEB_ONLY: List<String> = listOf("issues", "statuses", "widget", "storage", "import")
 
     const val DEVICE_DESCRIPTION = "Settings of {device}."
-    val DEVICE_ICONS: Map<String, String> = mapOf("mac" to "os-apple", "linux" to "os-linux", "windows" to "os-windows", "server" to "server", "cloud" to "cloud", "default" to "ui-device")
 
     val ALIASES: Map<String, String> = mapOf("boards" to "all-boards", "voice" to "assistant", "billing" to "storage", "mcp-servers" to "mcp", "this-device" to "device")
     val PHONE_ALIASES: Map<String, String> = mapOf("all-boards" to "boards")
