@@ -39,18 +39,12 @@ final class SessionListsModel {
     /// #EDE-98: each root's chat marks (`Chats.chatMarks`: shared, no key),
     /// by root id: the glyphs after a Chats row's title.
     private(set) var marks: [String: [Chats.ChatMark]] = [:]
-    /// EXP-1309: a Chats row's quiet word off its pull requests, by root id
-    /// (`SessionTree.chatRowWord`).
+    /// EXP-1309: a chat row's quiet word off its pull requests, by root id
+    /// (`SessionTree.chatRowWord`): the iPad rail's Recent rows.
     private(set) var words: [String: ChatRowWord] = [:]
-    /// #NEW-49: what an IDLE root waits on (`SessionTree.sessionWaiting`:
-    /// its live children's titles, then its watches), by root id; the
-    /// `waiting` word's labels (`SessionTree.chatRowWordText`).
-    private(set) var waiting: [String: String] = [:]
-    /// #FEED-263: each listed row's wall (kind, its device's name) by root
-    /// id (the `wall` word, `SessionTree.chatRowWordText`).
-    private(set) var walls: [String: ChatRowWall] = [:]
-    /// NEW-41: each root's pull-request states (the Chats tab's lead glyph).
-    private(set) var prStates: [String: [String]] = [:]
+    /// #EXP-2553: the Chats list and the badges, the shared core's
+    /// (`ChatsIndex`), computed off the main thread.
+    private(set) var chats = ChatsAnswer()
     /// EXP-1316: a chat row's device glyph (the ROOT's `device_id` against
     /// the synced devices rows), by root id; absent = no glyph.
     private(set) var devices: [String: ChatRowDevice] = [:]
@@ -83,7 +77,8 @@ final class SessionListsModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Bumped by every `apply`/`stop`: what `chatList`'s memo is valid for.
     @ObservationIgnored private var revision = 0
-    @ObservationIgnored private var chatListMemo: [Chats.ChatListView: (key: String, list: Chats.ChatList)] = [:]
+    /// The (view, minute, offset) a list is being computed for off the main thread.
+    @ObservationIgnored private var chatListPending: Set<String> = []
     @ObservationIgnored private var needsYouMemo: (key: String, rows: [NeedsYou.Row])?
     @ObservationIgnored private var boundAccountId: String?
 
@@ -91,7 +86,11 @@ final class SessionListsModel {
 
     /// #FEED-232 (nav-badges.json `chatsCases`): the Chats destination's
     /// count badge (the phone tab, the iPad sidebar row), over every team.
-    var chatsBadge: NavBadges.Value { NavBadges.chatsBadge(groups, reads: reads) }
+    var chatsBadge: NavBadges.Value { chats.badges.chats }
+
+    /// nav-badges.json `rowCases`: a conversation's badge (a chat, an
+    /// agent's or an app's), by its root id.
+    func rowBadge(_ rootId: String) -> NavBadges.Value { chats.badges.rows[rootId] ?? .none }
 
     /// nav-badges.json `assistant`: the dock's disc and the iPad sidebar row.
     var assistantBadge: NavBadges.Value { assistant.map(agentBadge) ?? .none }
@@ -130,41 +129,38 @@ final class SessionListsModel {
     /// #FEED-232 (`rowCases`): an agent row's badge: my conversation's unread
     /// agent messages, at least 1 while it waits on me.
     func agentBadge(_ agent: AgentRow) -> NavBadges.Value {
-        let unread = agentConversations[agent.agentId].map {
-            Chats.unreadCount(rootId: $0, messages: chatMessages, reads: reads)
-        } ?? 0
-        return NavBadges.rowBadge(unreadCount: unread, needsYou: agent.needsYou)
+        agentConversations[agent.agentId].map(rowBadge) ?? .none
     }
 
-    /// The Chats tab's list (`Chats.chatList`) over every team, computed once
-    /// per sync emission, view and clock tick (a push over the list
-    /// re-renders it without rebuilding the rows).
-    func chatList(view: Chats.ChatListView, now: String, utcOffsetMinutes: Int) -> Chats.ChatList {
-        // The inputs are read either way, so the caller observes them.
-        let groups = groups, messages = chatMessages, reads = reads, prStates = prStates, words = words, sessions = sessions
-        let viewerId = viewerId, memberNames = memberNames
-        // #EXP-2243: `now` only names the DAY the time labels read
-        // (`chatTimeLabel`), so the memo holds for its whole minute
-        // (`yyyy-MM-ddTHH:mm`): a list built again inside it (a tab switch
-        // back) hits.
-        let key = "\(revision)|\(view)|\(now.prefix(16))|\(utcOffsetMinutes)"
-        if let memo = chatListMemo[view], memo.key == key { return memo.list }
-        let list = Chats.chatList(
-            groups: groups,
-            messages: messages,
-            reads: reads,
-            prStates: prStates,
-            words: words,
-            view: view,
-            now: now,
-            utcOffsetMinutes: utcOffsetMinutes,
-            // #EXP-1399 review: an ask mirror of a session I cannot see shows no text.
-            visible: Set(sessions.map(\.id)),
-            me: viewerId,
-            members: memberNames
-        )
-        chatListMemo[view] = (key, list)
-        return list
+    /// The Chats tab's list over every team (#EXP-2553: the core's, off the
+    /// main thread). The sync emission brings the list at its minute; a
+    /// view, minute or offset it does not hold is computed in the
+    /// background and lands as a new `chats` (the held list draws until).
+    func chatList(view: Chats.ChatListView, now: Date, utcOffsetMinutes: Int) -> Chats.ChatList {
+        // Read either way, so the caller observes it.
+        let chats = chats
+        let minute = Int64((now.timeIntervalSince1970 / 60).rounded(.down))
+        let key = ChatsAnswer.key(view, minute: minute, utcOffsetMinutes: utcOffsetMinutes)
+        let held = chats.lists[view]
+        if held?.key == key || chats.index == nil { return held?.list ?? Chats.ChatList(rows: []) }
+        let pending = "\(revision)|\(key)"
+        if chatListPending.insert(pending).inserted {
+            let index = chats.index, revision = revision
+            Task.detached(priority: .userInitiated) { [weak self] in
+                let list = index.flatMap { index in
+                    try? index.chats(view: view, nowMs: minute * 60_000, utcOffsetMinutes: utcOffsetMinutes)
+                }
+                await self?.landChatList(list, view: view, key: key, revision: revision, pending: pending)
+            }
+        }
+        return held?.list ?? Chats.ChatList(rows: [])
+    }
+
+    private func landChatList(_ list: Chats.ChatList?, view: Chats.ChatListView, key: String, revision: Int, pending: String) {
+        chatListPending.remove(pending)
+        // A newer sync emission brought its own lists.
+        guard let list, revision == self.revision else { return }
+        chats.lists[view] = ChatsAnswer.Keyed(key: key, list: list)
     }
 
     /// A root's row in the chat groups.
@@ -257,6 +253,9 @@ final class SessionListsModel {
         stop()
         boundAccountId = accountId
         guard let reads = try? db.sharedReads(forAccountId: accountId) else { return }
+        // #EXP-2553: the Chats list's core index lives with the read (made
+        // and called only in `derive`, off the main actor).
+        let index = ChatsIndex()
         // EXP-1358: `derive` runs off the main actor (this model is
         // `@MainActor`, so the loop below is), and an emission equal to the
         // last one is dropped (by the shared read) before it can re-render
@@ -265,7 +264,7 @@ final class SessionListsModel {
         // once a second while the sync writes; the raw rows (every session's
         // digest) live only for the derive.
         let read = reads.shared("sessionLists:\(userId ?? "")", tables: Self.tables) { writer in
-            Self.derive(try await writer.read { try Self.read($0) }, userId: userId)
+            Self.derive(try await writer.read { try Self.read($0) }, userId: userId, index: index)
         }
         task = Task { [weak self] in
             for await derived in read.values() {
@@ -289,9 +288,7 @@ final class SessionListsModel {
         clis = [:]
         marks = [:]
         words = [:]
-        waiting = [:]
-        walls = [:]
-        prStates = [:]
+        chats = ChatsAnswer()
         devices = [:]
         chatMessages = []
         reads = []
@@ -325,6 +322,8 @@ final class SessionListsModel {
         var mergeModes: [String: String] = [:]
         var owners: [String: Set<String>] = [:]
         var memberNames: [String: String] = [:]
+        /// Every session's digest cell, sealed entries opened (`ChatsIndex.digestText`).
+        var digests: [ChatsIndex.Digest] = []
     }
 
     private struct Derived: Sendable, Equatable {
@@ -338,9 +337,7 @@ final class SessionListsModel {
         var clis: [String: String]
         var marks: [String: [Chats.ChatMark]]
         var words: [String: ChatRowWord]
-        var waiting: [String: String]
-        var walls: [String: ChatRowWall]
-        var prStates: [String: [String]]
+        var chats: ChatsAnswer
         var devices: [String: ChatRowDevice]
         var chatMessages: [TreeMessage]
         var reads: [TreeSessionRead]
@@ -366,9 +363,15 @@ final class SessionListsModel {
         clis = derived.clis
         marks = derived.marks
         words = derived.words
-        waiting = derived.waiting
-        walls = derived.walls
-        prStates = derived.prStates
+        // Another view's list (the Archived page) keeps drawing until its
+        // recompute over the new rows lands (an empty key never matches).
+        var next = derived.chats
+        if next.index === chats.index {
+            for (view, held) in chats.lists where next.lists[view] == nil {
+                next.lists[view] = ChatsAnswer.Keyed(key: "", list: held.list)
+            }
+        }
+        chats = next
         devices = derived.devices
         chatMessages = derived.chatMessages
         reads = derived.reads
@@ -440,11 +443,12 @@ final class SessionListsModel {
                     user.name.flatMap { $0.isEmpty ? nil : (user.id, $0) }
                 },
                 uniquingKeysWith: { a, _ in a }
-            )
+            ),
+            digests: sessions.map { ChatsIndex.Digest(sessionId: $0.id, text: ChatsIndex.digestText($0.digest, rootId: $0.rootId)) }
         )
     }
 
-    nonisolated private static func derive(_ rows: Rows, userId: String?) -> Derived {
+    nonisolated private static func derive(_ rows: Rows, userId: String?, index: ChatsIndex) -> Derived {
         let groups = SessionTree.partitionChats(
             sessions: rows.sessions,
             sessionIssues: rows.sessionIssues,
@@ -479,46 +483,18 @@ final class SessionListsModel {
         let prsByRoot = Dictionary(grouping: rows.pullRequests.filter { $0.rootSessionId != nil }) {
             $0.rootSessionId ?? ""
         }
+        // The rail's word (its Recent rows keep a stack, ready to merge or a
+        // wall; `waiting` never outranks those, so it is not computed here:
+        // the Chats list's rows carry their own, `ChatsIndex`).
         var words: [String: ChatRowWord] = [:]
-        var waiting: [String: String] = [:]
-        var walls: [String: ChatRowWall] = [:]
-        var prStates: [String: [String]] = [:]
-        let deviceNames = Dictionary(
-            rows.deviceRows.filter { !$0.label.isEmpty }.map { ($0.deviceId, $0.label) }, uniquingKeysWith: { a, _ in a }
-        )
-        let sessionsById = Dictionary(rows.sessions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let liveChildren = Dictionary(
-            grouping: rows.sessions.filter { $0.parentId != nil && $0.status != DomainContract.sessionStatusEnded },
-            by: { $0.parentId ?? "" }
-        )
         for row in groups.flatMap(\.rows) {
-            let prs = prsByRoot[row.sessionId] ?? []
-            // #NEW-49 (chat-list.json `wordCases`): an IDLE root names what
-            // it waits on (its live children by their titles, then its
-            // watches); a PR word or a question still wins.
-            var rootWaiting: String?
-            if row.depth == 0, let root = sessionsById[row.sessionId], SessionTree.sessionState(root) == .idle {
-                rootWaiting = SessionTree.sessionWaiting(root, sessions: liveChildren[root.id] ?? []) { child in
-                    SessionTree.sessionTitle(
-                        child, sessionIssues: rows.sessionIssues, issues: rows.issues, messages: rows.messages
-                    )
-                }
-            }
-            if let rootWaiting { waiting[row.sessionId] = rootWaiting }
             words[row.sessionId] = SessionTree.chatRowWord(
                 busy: row.busy,
                 needsYou: row.needsYou,
-                prs: prs,
+                prs: prsByRoot[row.sessionId] ?? [],
                 teamPrs: prsByTeam[row.teamId] ?? [],
-                // #FEED-263: the row names its wall.
-                wall: row.wall != nil,
-                waiting: rootWaiting
+                wall: row.wall != nil
             )
-            if let wall = row.wall {
-                walls[row.sessionId] = ChatRowWall(kind: wall.kind, device: wall.deviceId.flatMap { deviceNames[$0] })
-            }
-            // NEW-41: the lead's PR glyph follows the root's PRs, not the word.
-            prStates[row.sessionId] = prs.map(\.state)
         }
         // The root's device row (the starter's own first, like the session
         // view's host row); an unknown or invisible device draws nothing.
@@ -536,6 +512,30 @@ final class SessionListsModel {
                 name: device.label
             )
         }
+        // #EXP-2553: the Chats list and the badges, the core's.
+        let now = Date()
+        let nowMs = Int64((now.timeIntervalSince1970 * 1000).rounded(.down))
+        let utcOffsetMinutes = Chats.currentUtcOffsetMinutes(at: now)
+        // A core failure (a bug: a panic caught at the boundary) keeps an
+        // empty list rather than the app.
+        let chats = (try? { () throws -> ChatsAnswer in
+            try index.sync(ChatsIndex.Rows(
+                sessions: rows.sessions, links: rows.sessionIssues, issues: rows.issues, reads: rows.reads,
+                pullRequests: rows.pullRequests, digests: rows.digests, members: rows.memberNames,
+                devices: Dictionary(
+                    rows.deviceRows.filter { !$0.label.isEmpty }.map { ($0.deviceId, $0.label) }, uniquingKeysWith: { a, _ in a }
+                ),
+                viewer: userId
+            ))
+            let list = try index.chats(view: .list, nowMs: nowMs, utcOffsetMinutes: utcOffsetMinutes)
+            return ChatsAnswer(
+                index: index,
+                lists: [.list: ChatsAnswer.Keyed(
+                    key: ChatsAnswer.key(.list, minute: nowMs / 60_000, utcOffsetMinutes: utcOffsetMinutes), list: list
+                )],
+                badges: try index.badges(nowMs: nowMs)
+            )
+        }()) ?? ChatsAnswer(index: index)
         return Derived(
             groups: groups,
             agents: SessionTree.listAgents(
@@ -553,9 +553,7 @@ final class SessionListsModel {
             clis: rows.clis,
             marks: rows.marks,
             words: words,
-            waiting: waiting,
-            walls: walls,
-            prStates: prStates,
+            chats: chats,
             devices: devices,
             chatMessages: rows.messages,
             reads: rows.reads,
@@ -697,11 +695,26 @@ struct ChatRowDevice: Equatable, Sendable {
     let name: String
 }
 
-/// #FEED-263: a chat row's wall: its kind and its device's name (the
-/// `wall` word's `{device}`; nil = none).
-struct ChatRowWall: Equatable, Sendable {
-    let kind: String
-    let device: String?
+/// #EXP-2553: the Chats list (per view, with the minute and offset it was
+/// computed for) and the badges, off the core's index.
+struct ChatsAnswer: Equatable, Sendable {
+    struct Keyed: Equatable, Sendable {
+        let key: String
+        let list: Chats.ChatList
+    }
+
+    /// The read's index (nil = not bound).
+    var index: ChatsIndex?
+    var lists: [Chats.ChatListView: Keyed] = [:]
+    var badges = ChatsIndex.Badges()
+
+    static func key(_ view: Chats.ChatListView, minute: Int64, utcOffsetMinutes: Int) -> String {
+        "\(view.rawValue)|\(minute)|\(utcOffsetMinutes)"
+    }
+
+    static func == (a: ChatsAnswer, b: ChatsAnswer) -> Bool {
+        a.index === b.index && a.lists == b.lists && a.badges == b.badges
+    }
 }
 
 /// #EDE-99: one synced root as the global search's Chats rows read it.

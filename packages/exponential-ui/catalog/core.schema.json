@@ -25422,7 +25422,8 @@
               "destructiveSubtle",
               "primaryHover",
               "secondaryFillHover",
-              "destructiveFillHover"
+              "destructiveFillHover",
+              "dialog"
             ]
           }
         },

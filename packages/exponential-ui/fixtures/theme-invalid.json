@@ -794,6 +794,14 @@
           "message": "missing value for $color.destructiveFillHover"
         },
         {
+          "path": "modes.light.color.dialog",
+          "message": "missing value for $color.dialog"
+        },
+        {
+          "path": "modes.dark.color.dialog",
+          "message": "missing value for $color.dialog"
+        },
+        {
           "path": "tokens.spacing.none",
           "message": "missing value for $spacing.none"
         },

@@ -643,7 +643,10 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.row",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {
+                "minHeight": 44
+              }
             },
             "recipe": {
               "macro": "Row",
@@ -3341,7 +3344,10 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.row",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {
+                "minHeight": 44
+              }
             },
             "recipe": {
               "macro": "Row",
@@ -4917,7 +4923,10 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.row",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.lg"
+              "borderRadius": "$radius.lg",
+              "@media (max-width: $breakpoint.sm)": {
+                "minHeight": 44
+              }
             },
             "recipe": {
               "macro": "Row",
@@ -6010,7 +6019,8 @@
               "gap": "$spacing.sm",
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
-              "borderRadius": "$radius.md"
+              "borderRadius": "$radius.md",
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -6143,7 +6153,10 @@
                 "gap": "$spacing.sm",
                 "minHeight": "$control.row",
                 "paddingHorizontal": "$spacing.md",
-                "borderRadius": "$radius.md"
+                "borderRadius": "$radius.md",
+                "@media (max-width: $breakpoint.sm)": {
+                  "minHeight": 44
+                }
               },
               "recipe": {
                 "macro": "Row",
@@ -6293,7 +6306,10 @@
                 "gap": "$spacing.sm",
                 "minHeight": "$control.row",
                 "paddingHorizontal": "$spacing.md",
-                "borderRadius": "$radius.md"
+                "borderRadius": "$radius.md",
+                "@media (max-width: $breakpoint.sm)": {
+                  "minHeight": 44
+                }
               },
               "recipe": {
                 "macro": "Row",

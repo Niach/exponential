@@ -1163,7 +1163,7 @@ fn derive_colors(theme: &mut ResolvedTheme) {
                 }
             }
         }
-        for (name, from) in [("link", "primary"), ("borderStrong", "border"), ("ghostHover", "accent"), ("strokeActive", "ring"), ("bubbleOwn", "popover"), ("sheenFrom", "foreground"), ("sheenTo", "foreground"), ("secondaryFill", "secondary"), ("destructiveFill", "destructive"), ("strokeSection", "border")] {
+        for (name, from) in [("link", "primary"), ("borderStrong", "border"), ("ghostHover", "accent"), ("strokeActive", "ring"), ("bubbleOwn", "popover"), ("sheenFrom", "foreground"), ("sheenTo", "foreground"), ("secondaryFill", "secondary"), ("destructiveFill", "destructive"), ("strokeSection", "border"), ("dialog", "popover")] {
             if !m.color.contains_key(name) {
                 if let Some(value) = m.color.get(from).cloned() {
                     m.color.insert(name.to_string(), value);

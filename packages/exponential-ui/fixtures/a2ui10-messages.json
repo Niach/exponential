@@ -5162,7 +5162,10 @@
                 "gap": "$spacing.sm",
                 "minHeight": "$control.row",
                 "paddingHorizontal": "$spacing.md",
-                "borderRadius": "$radius.md"
+                "borderRadius": "$radius.md",
+                "@media (max-width: $breakpoint.sm)": {
+                  "minHeight": 44
+                }
               },
               "recipe": {
                 "macro": "Row",
