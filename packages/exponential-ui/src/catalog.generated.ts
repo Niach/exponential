@@ -35,6 +35,7 @@ export const ENUMS = {
   imageFit: ["contain","cover","fill","none","scaleDown"],
   orientation: ["horizontal","vertical"],
   side: ["top","right","bottom","left"],
+  dialogSize: ["default","panel"],
   overlayAlign: ["start","center","end"],
   inputType: ["text","email","password","number","search","url","tel"],
   validateOn: ["change","blur","submit"],
@@ -107,6 +108,7 @@ export type HeadingLevelValue = (typeof ENUMS)["headingLevel"][number]
 export type ImageFitValue = (typeof ENUMS)["imageFit"][number]
 export type OrientationValue = (typeof ENUMS)["orientation"][number]
 export type SideValue = (typeof ENUMS)["side"][number]
+export type DialogSizeValue = (typeof ENUMS)["dialogSize"][number]
 export type OverlayAlignValue = (typeof ENUMS)["overlayAlign"][number]
 export type InputTypeValue = (typeof ENUMS)["inputType"][number]
 export type ValidateOnValue = (typeof ENUMS)["validateOn"][number]
@@ -282,7 +284,7 @@ export interface ComponentProps {
   Breadcrumb: { items: Shapes["option"][] }
   Outline: { items: Shapes["outlineItem"][]; value?: string | Dynamic; caption?: string }
   Stepper: { steps: Shapes["step"][]; current?: number | Dynamic; orientation?: OrientationValue; collapse?: StepperCollapseValue }
-  Dialog: { title?: string; description?: string | Dynamic; open?: boolean | Dynamic; dismissible?: boolean }
+  Dialog: { title?: string; description?: string | Dynamic; open?: boolean | Dynamic; dismissible?: boolean; size?: DialogSizeValue }
   Drawer: { title?: string; description?: string; open?: boolean | Dynamic; side?: SideValue | Responsive<SideValue>; dismissible?: boolean; dragToDismiss?: boolean }
   DockCard: { label: string | Dynamic; title: string | Dynamic; caption?: string | Dynamic; meta?: string | Dynamic; icon?: IconName; tone?: ToneValue; open?: boolean | Dynamic }
   AlertDialog: { title: string; description?: string; confirmLabel?: string; cancelLabel?: string; destructive?: boolean; open?: boolean | Dynamic }

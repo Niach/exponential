@@ -1122,6 +1122,52 @@ const foldRow = (open: unknown, extra: Partial<NestedNode> = {}): NestedNode => 
  *  centred under their icons), a label-less search field (the placeholder
  *  centred in the box). */
 const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
+  // #EXP-2549: the settings panel: a Sidebar (search + nav) beside a Page of
+  // SettingsRows fills the frame edge to edge (no padding, no header), the
+  // close × top-right; a phone shows it full screen.
+  Dialog: [{
+    label: `size · panel`,
+    node: {
+      id: `settings`,
+      component: `Dialog`,
+      props: { title: `Settings`, size: `panel`, open: true },
+      slots: { trigger: button(`settings_trigger`, `Settings`, `outline`) },
+      children: [{
+        id: `settings_shell`,
+        component: `Sidebar`,
+        props: { width: 220, collapseBelow: `sm` },
+        slots: {
+          sidebar: {
+            id: `settings_nav`,
+            component: `Stack`,
+            props: { gap: `xs` },
+            style: { padding: `$spacing.sm` },
+            children: [
+              { id: `settings_search`, component: `Input`, props: { label: `Search`, name: `settings_q`, type: `search`, placeholder: `Search`, variant: `box` } },
+              { id: `nav_general`, component: `Row`, props: { title: `General`, icon: `settings-general`, selected: true, pressable: true } },
+              { id: `nav_account`, component: `Row`, props: { title: `Account`, icon: `settings-account`, pressable: true } },
+              { id: `nav_notifications`, component: `Row`, props: { title: `Notifications`, icon: `settings-notifications`, pressable: true } },
+              { id: `nav_voice`, component: `Row`, props: { title: `Voice`, icon: `settings-voice`, pressable: true } },
+            ],
+          },
+        },
+        children: [{
+          id: `settings_page`,
+          component: `Page`,
+          props: { title: `General` },
+          children: [{
+            id: `settings_rows`,
+            component: `Section`,
+            children: [
+              { id: `set_theme`, component: `SettingsRow`, props: { label: `Theme`, description: `Dark, light or the system's.` }, children: [{ id: `set_theme_select`, component: `Select`, props: { name: `theme`, value: `dark`, options: [{ label: `Dark`, value: `dark` }, { label: `Light`, value: `light` }, { label: `System`, value: `system` }] } }] },
+              { id: `set_sounds`, component: `SettingsRow`, props: { label: `Sounds`, description: `Play a sound when a session needs you.`, stackBelow: `never` }, children: [{ id: `set_sounds_switch`, component: `Switch`, props: { label: ``, name: `sounds`, checked: true } }] },
+              settingsSelectRow(),
+            ],
+          }],
+        }],
+      }],
+    },
+  }],
   // #FEED-232: past the cap (`99+`) on the muted tone.
   CountBadge: [{ label: `count 120 · muted`, node: { id: `count_badge_capped`, component: `CountBadge`, props: { count: 120, tone: `muted` } } }],
   // #EXP-1813: the placeholder shows only while no chip is in (Compose kept it beside the chips).
