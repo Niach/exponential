@@ -879,8 +879,8 @@ final class StyleguideScreenshots: XCTestCase {
             settle(2)
             let adhoc = "adhoc-settings-search"
             Snapshot.snapshot(adhoc, timeWaitingForIdle: 0)
-            search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
-            if app.keyboards.count > 0 { app.swipeDown() }
+            // Cleared, then submitted: the keyboard goes with the focus.
+            search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "\n")
             expect(app.buttons["settings-account-row"], within: Wait.nav, "Clearing the search did not return the list")
         }
 
