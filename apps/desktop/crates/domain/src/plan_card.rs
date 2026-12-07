@@ -25,7 +25,7 @@ use std::sync::LazyLock;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-const PLAN_CARD_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/plan-card.json");
+runtime_fixture! { const PLAN_CARD_JSON = "plan-card.json"; }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AnswerIssueCopy {

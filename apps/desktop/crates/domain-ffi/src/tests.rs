@@ -46,6 +46,7 @@ fn exported_functions() -> Vec<String> {
         include_str!("diff.rs"),
         include_str!("dock.rs"),
         include_str!("prompts.rs"),
+        include_str!("session_index.rs"),
     ];
     let mut names = Vec::new();
     for source in sources {

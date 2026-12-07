@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { PLAN_OPTIONS } from "@exp/domain-contract/ask-dock"
 import {
   DECISION_CARD_COPY,
@@ -18,6 +18,7 @@ import type { ChatPlanQuestion, ChatQuestionOption, SessionChatRow } from "@exp/
 import { Button } from "./button"
 import { useComposerFileDrop } from "./composer"
 import {
+  DecisionAttachButton,
   DecisionAttachmentStrip,
   dropDecisionFile,
   stageDecisionFiles,
@@ -27,6 +28,7 @@ import {
 import { CheckboxMark } from "./checkbox"
 import { ChoiceTiles } from "./choice-tiles"
 import { cn } from "./cn"
+import { Textarea } from "./textarea"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu"
 import { conceptIcon } from "./icons.generated"
 import { PlanCardSurface, questionAnswer, stripPendingUploads, togglePick, useSurfaceDataRef } from "./plan-card"
@@ -138,7 +140,6 @@ const subscribe = (listener: () => void) => {
 /** Tests: forget every draft. */
 export function resetDecisionDrafts() {
   drafts.clear()
-  leaveAnswer()
   for (const listener of listeners) listener()
 }
 export function useDecisionDraft(id: string) {
@@ -146,74 +147,6 @@ export function useDecisionDraft(id: string) {
   const draft = useSyncExternalStore(subscribe, read, read)
   const update = useCallback((fn: (draft: DecisionDraft) => DecisionDraft) => setDraft(id, fn), [id])
   return [draft, update] as const
-}
-
-// ── #EXP-2382 (decision-card.json ANSWER MODE): a card's answer text is
-// typed in THE session composer. The target (which card's which field) is
-// set by the card's tap row; the band's mounted card publishes the binding
-// the composer drives (text, attach, strip, send). Host state, never synced.
-
-export interface AnswerTarget {
-  rowId: string
-  field: DecisionField
-}
-
-export interface AnswerBinding extends AnswerTarget {
-  /** `copy.answering`'s label: the question prompt, else the plan title. */
-  label: string
-  text: string
-  setText: (text: string) => void
-  /** Stage files into the card's strip (markers at `caret`), null = cannot. */
-  attach: ((files: File[], caret?: number) => number | null) | null
-  /** The card's strip (THE composer strip's look), null while empty. */
-  strip: ReactNode
-  /** The field's step action (question: answer; plan question: Next; notes: leave). */
-  send: () => void
-  sendDisabled: boolean
-}
-
-let answerTarget: AnswerTarget | null = null
-let answerBinding: AnswerBinding | null = null
-const answerListeners = new Set<() => void>()
-const emitAnswer = () => {
-  for (const listener of answerListeners) listener()
-}
-const subscribeAnswer = (listener: () => void) => {
-  answerListeners.add(listener)
-  return () => void answerListeners.delete(listener)
-}
-const sameField = (a: DecisionField, b: DecisionField) =>
-  a.kind === b.kind && (a.kind === `notes` || a.questionId === (b as { questionId: string }).questionId)
-
-/** A tap on an answer row: the composer types this field now. */
-export function startAnswer(rowId: string, field: DecisionField) {
-  if (answerTarget && answerTarget.rowId === rowId && sameField(answerTarget.field, field)) return
-  answerTarget = { rowId, field }
-  answerBinding = null
-  emitAnswer()
-}
-
-/** Leave answer mode (only `rowId`'s, when given); the text stays in the draft. */
-export function leaveAnswer(rowId?: string) {
-  if (!answerTarget || (rowId !== undefined && answerTarget.rowId !== rowId)) return
-  answerTarget = null
-  answerBinding = null
-  emitAnswer()
-}
-
-export function useAnswerTarget(): AnswerTarget | null {
-  return useSyncExternalStore(subscribeAnswer, () => answerTarget, () => null)
-}
-
-/** THE composer's side: the binding while a card field is being answered. */
-export function useAnswerBinding(): AnswerBinding | null {
-  return useSyncExternalStore(subscribeAnswer, () => answerBinding, () => null)
-}
-
-function publishAnswerBinding(binding: AnswerBinding) {
-  if (!answerTarget || answerTarget.rowId !== binding.rowId || !sameField(answerTarget.field, binding.field)) return
-  answerBinding = binding
-  emitAnswer()
 }
 
 /** The pager's state + the decision, for the card and the plan page. */
@@ -480,7 +413,6 @@ export function DecisionStepBody({
   attachmentSrc,
   hideTitle,
   size = `card`,
-  onAnswerField,
 }: {
   decision: ReturnType<typeof useDecision>
   row: DecisionRow
@@ -489,14 +421,22 @@ export function DecisionStepBody({
   /** The card's own title (a page with the same title omits it). */
   hideTitle?: string
   size?: `card` | `page`
-  /** #EXP-2382: a tap on an answer row (the plan page returns to the chat). */
-  onAnswerField?: (field: DecisionField) => void
 }) {
-  const { steps, step, pages, draft, update, interactive, answers, decided, setStep, surfaceData } = decision
-  // #EXP-2382: an answer row opens THE composer on its field.
-  const target = useAnswerTarget()
-  const openField = (field: DecisionField) => (onAnswerField ? onAnswerField(field) : startAnswer(row.id, field))
-  const answering = (field: DecisionField) => target !== null && target.rowId === row.id && sameField(target.field, field)
+  const { steps, step, pages, draft, update, interactive, answers, decided, setStep, surfaceData, canAttach, attach, decide, answer } = decision
+  // #EXP-2550 (decision-card.json INLINE ANSWER FIELD): the card's answer
+  // fields are typed in the card; Mod+Enter = the step's primary.
+  const primary = () => {
+    const footer = decisionFooter(row.type, step, steps.length)
+    if (footer.primary === `next`) setStep(step + 1)
+    else if (footer.primary === `approve`) decide(`approved`)
+    else answer()
+  }
+  const fieldProps = (field: DecisionField) => ({
+    text: fieldText(draft, field),
+    onChange: (text: string) => update((d) => withFieldText(d, field, text)),
+    onAttach: canAttach ? (files: File[], caret: number) => attach(files, field, caret) : undefined,
+    onSubmit: primary,
+  })
   const current = steps[step]
   if (!current) return null
   if (current.kind === `review`) {
@@ -537,14 +477,13 @@ export function DecisionStepBody({
         ) : (
           <div className="flex flex-col gap-1.5">
             <span className="text-xs text-muted-foreground">{DECISION_CARD_COPY.notes}</span>
-            <AnswerFieldRow
-              text={draft.notes}
+            <AnswerField
+              key={`${row.id}:notes`}
+              {...fieldProps({ kind: `notes` })}
               placeholder={DECISION_CARD_COPY.notesPlaceholder}
               label={DECISION_CARD_COPY.notes}
-              active={answering({ kind: `notes` })}
               disabled={!interactive}
               testId={DECISION_CARD_TEST_IDS.notes}
-              onOpen={() => openField({ kind: `notes` })}
             />
           </div>
         )}
@@ -591,12 +530,11 @@ export function DecisionStepBody({
             label={question.prompt}
           />
           {interactive && question.custom && (
-            <AnswerFieldRow
-              text={draft.custom[question.id] ?? ``}
+            <AnswerField
+              key={`${row.id}:${question.id}`}
+              {...fieldProps({ kind: `custom`, questionId: question.id })}
               placeholder={PLAN_CARD_COPY.custom}
               label={`${question.prompt}: ${PLAN_CARD_COPY.custom}`}
-              active={answering({ kind: `custom`, questionId: question.id })}
-              onOpen={() => openField({ kind: `custom`, questionId: question.id })}
             />
           )}
           {decided && row.type === `question` && <AnsweredAttachments row={row} attachmentSrc={attachmentSrc} />}
@@ -607,45 +545,164 @@ export function DecisionStepBody({
 }
 
 const AnswerFieldIcon = conceptIcon(`ui-edit`)
+const { fieldMinLines, fieldMaxLines, fieldExpandMs } = DECISION_CARD_LAYOUT
+/** The field's one line (`text-sm`'s 20px line height). */
+const FIELD_LINE = 20
 
-/** #EXP-2382: an answer text field in the card = ONE tap row (the option
- *  row's look): the typed text on one line, else the placeholder; a tap
- *  types it in THE composer (answer mode). */
-export function AnswerFieldRow({
+/** The field's height for its text: `fieldMinLines`..`fieldMaxLines` lines, then it scrolls. */
+function fieldHeight(content: number): number {
+  return Math.min(Math.max(content, fieldMinLines * FIELD_LINE), fieldMaxLines * FIELD_LINE)
+}
+
+/** #EXP-2550 (decision-card.json INLINE ANSWER FIELD): an answer text field
+ *  INSIDE the card. At rest = ONE row in the option row's look (the edit
+ *  glyph, the text on one line, else the placeholder); a tap or keyboard
+ *  focus expands it in place to THE Textarea (`fieldMinLines`..`fieldMaxLines`,
+ *  its height animated over `fieldExpandMs`), muted fill, the ring while
+ *  focused, the attach button bottom-right. An empty field collapses on
+ *  blur. Enter = newline, Mod+Enter = the step's primary, Escape = blur. */
+export function AnswerField({
   text,
+  onChange,
   placeholder,
   label,
-  active,
   disabled = false,
   testId = DECISION_CARD_TEST_IDS.answerField,
-  onOpen,
+  onAttach,
+  onSubmit,
 }: {
   text: string
+  onChange: (text: string) => void
   placeholder: string
   label: string
-  active: boolean
   disabled?: boolean
   testId?: string
-  onOpen: () => void
+  /** Stage files with their markers at `caret`; returns the caret behind them (null = refused). Absent = no attach. */
+  onAttach?: (files: File[], caret: number) => number | null
+  /** Mod+Enter: the step's primary. */
+  onSubmit?: () => void
 }) {
+  const [expanded, setExpanded] = useState(false)
+  const fieldRef = useRef<HTMLTextAreaElement | null>(null)
+  const boxRef = useRef<HTMLDivElement | null>(null)
   const [py, px] = DECISION_CARD_LAYOUT.optionRowPadding as [number, number]
+  // Expanding: from one line to the text's height (animated), the caret at
+  // the end, the field kept in view (the keyboard comes up with it).
+  useLayoutEffect(() => {
+    const node = fieldRef.current
+    if (!expanded || !node) return
+    node.style.height = `${FIELD_LINE}px`
+    node.focus()
+    node.setSelectionRange(node.value.length, node.value.length)
+    const frame = requestAnimationFrame(() => {
+      node.style.height = `${fieldHeight(node.scrollHeight)}px`
+    })
+    const scroll = setTimeout(() => boxRef.current?.scrollIntoView?.({ block: `nearest` }), fieldExpandMs)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(scroll)
+    }
+  }, [expanded])
+  // Typing: the height follows the text (no animation needed).
+  const fit = () => {
+    const node = fieldRef.current
+    if (!node) return
+    node.style.transition = `none`
+    node.style.height = `auto`
+    node.style.height = `${fieldHeight(node.scrollHeight)}px`
+    node.style.transition = ``
+  }
+  useLayoutEffect(() => {
+    if (expanded && fieldRef.current && fieldRef.current.style.height !== `${FIELD_LINE}px`) fit()
+  }, [text, expanded])
+  const stage = (files: File[]) => {
+    const node = fieldRef.current
+    const at = onAttach?.(files, node?.selectionStart ?? text.length)
+    if (at === null || at === undefined || !node) return
+    requestAnimationFrame(() => {
+      node.focus()
+      node.setSelectionRange(at, at)
+    })
+  }
+  const box = {
+    borderRadius: DECISION_CARD_LAYOUT.optionRowRadius,
+    padding: `${py}px ${px}px`,
+  }
+  if (!expanded) {
+    return (
+      <button
+        type="button"
+        data-testid={testId}
+        aria-label={label}
+        disabled={disabled}
+        onClick={() => setExpanded(true)}
+        onFocus={(event) => {
+          // Keyboard focus expands too (a click expands through onClick).
+          let keyboard = false
+          try {
+            keyboard = event.currentTarget.matches(`:focus-visible`)
+          } catch {
+            keyboard = false
+          }
+          if (keyboard) setExpanded(true)
+        }}
+        className="flex w-full min-w-0 items-center gap-2.5 border border-transparent text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
+        style={box}
+      >
+        <AnswerFieldIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span className={cn(`min-w-0 flex-1 truncate`, !text && `text-muted-foreground`)}>{text || placeholder}</span>
+      </button>
+    )
+  }
   return (
-    <button
-      type="button"
+    <div
+      ref={boxRef}
       data-testid={testId}
-      data-active={active || undefined}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onOpen}
-      className={cn(
-        `flex w-full min-w-0 items-center gap-2.5 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50`,
-        active && `bg-muted`
-      )}
-      style={{ borderRadius: DECISION_CARD_LAYOUT.optionRowRadius, padding: `${py}px ${px}px` }}
+      data-expanded=""
+      className="flex w-full min-w-0 items-start gap-2.5 border border-glass-stroke-card bg-muted text-sm transition-colors duration-fast focus-within:border-ring"
+      style={box}
     >
-      <AnswerFieldIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <span className={cn(`min-w-0 flex-1 truncate`, !text && `text-muted-foreground`)}>{text || placeholder}</span>
-    </button>
+      <span className="flex h-5 shrink-0 items-center">
+        <AnswerFieldIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+      </span>
+      <Textarea
+        ref={fieldRef}
+        value={text}
+        rows={1}
+        aria-label={label}
+        placeholder={placeholder}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return
+          if (event.key === `Escape`) {
+            event.preventDefault()
+            event.stopPropagation()
+            event.currentTarget.blur()
+          } else if (event.key === `Enter` && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault()
+            onSubmit?.()
+          }
+        }}
+        onBlur={(event) => {
+          // A blur because the window went away (the file picker) keeps it open.
+          if (event.currentTarget.value === `` && document.hasFocus()) setExpanded(false)
+        }}
+        onPaste={(event) => {
+          const files = Array.from(event.clipboardData?.files ?? [])
+          if (!onAttach || files.length === 0) return
+          event.preventDefault()
+          stage(files)
+        }}
+        className="min-h-0 flex-1 resize-none overflow-y-auto rounded-none border-0 bg-transparent p-0 text-sm leading-5 shadow-none [field-sizing:fixed] placeholder:text-muted-foreground focus-visible:border-0 md:text-sm transition-[height] ease-out motion-reduce:transition-none [@supports(field-sizing:content)]:resize-none"
+        style={{ transitionDuration: `${fieldExpandMs}ms` }}
+      />
+      {onAttach && (
+        <span className="flex shrink-0 self-end">
+          <DecisionAttachButton onFiles={stage} disabled={disabled} />
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -821,7 +878,6 @@ export function DecisionCard({
     .join(DECISION_CARD_COPY.separator)
   const { radius, padding, gap, headerGap, maxBodyFraction } = DECISION_CARD_LAYOUT
   const drop = useDecisionDrop(decision)
-  const answeringHere = useAnswerPublisher(row, decision, busy, title)
   return (
     <section
       data-testid={DECISION_CARD_TEST_IDS.card}
@@ -873,49 +929,10 @@ export function DecisionCard({
       <div className="min-h-0 overflow-y-auto overscroll-contain" style={{ maxHeight: `${maxBodyFraction * 100}vh` }} {...swipe}>
         <DecisionStepBody decision={decision} row={row} renderText={renderText} attachmentSrc={attachmentSrc} hideTitle={title} />
       </div>
-      {/* #EXP-2382: while the composer answers this card, the strip is the composer's. */}
-      {!answeringHere && <DecisionStrip decision={decision} busy={busy} />}
+      <DecisionStrip decision={decision} busy={busy} />
       <DecisionFooterBar decision={decision} row={row} busy={busy} onDismiss={onDismiss} />
     </section>
   )
-}
-
-/** #EXP-2382: the band's card publishes what THE composer drives while it
- *  answers one of its fields; it leaves answer mode when the card goes. */
-function useAnswerPublisher(row: DecisionRow, decision: ReturnType<typeof useDecision>, busy: boolean, title: string): boolean {
-  const target = useAnswerTarget()
-  const field = target && target.rowId === row.id ? target.field : null
-  const { draft, update, steps, step, setStep, interactive, attach, answer, approveIssue, pages } = decision
-  useEffect(() => () => leaveAnswer(row.id), [row.id])
-  useEffect(() => {
-    if (field && !interactive) leaveAnswer(row.id)
-  }, [field, interactive, row.id])
-  const text = field ? fieldText(draft, field) : ``
-  const label =
-    field?.kind === `custom` ? (pages.find((page) => page.question?.id === field.questionId)?.question?.prompt ?? title) : title
-  useLayoutEffect(() => {
-    if (!field || !interactive) return
-    const send = () => {
-      if (row.type === `question`) {
-        answer()
-        return
-      }
-      if (field.kind === `custom` && step < steps.length - 1) setStep(step + 1)
-      leaveAnswer(row.id)
-    }
-    publishAnswerBinding({
-      rowId: row.id,
-      field,
-      label,
-      text,
-      setText: (next) => update((d) => withFieldText(d, field, next)),
-      attach: decision.canAttach ? (files, caret) => attach(files, field, caret) : null,
-      strip: <DecisionStrip decision={decision} busy={busy} />,
-      send,
-      sendDisabled: busy || (row.type === `question` && approveIssue !== null),
-    })
-  })
-  return field !== null
 }
 
 /** #EXP-2324: a drag carrying files over the card paints THE composer

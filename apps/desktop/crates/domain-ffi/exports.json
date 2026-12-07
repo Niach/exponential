@@ -133,6 +133,11 @@
     "runner_settings",
     "runner_test_id",
     "runner_timeout_options",
-    "runner_unsupported"
+    "runner_unsupported",
+    "session_index_apply",
+    "session_index_badges",
+    "session_index_chats",
+    "session_index_drop",
+    "session_index_new"
   ]
 }

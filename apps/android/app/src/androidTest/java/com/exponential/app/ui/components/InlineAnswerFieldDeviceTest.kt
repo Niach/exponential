@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -22,38 +21,37 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.exponential.app.domain.ComposerMenu
 import com.exponential.app.domain.DecisionCard
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.ui.chat.ChatHeader
-import com.exponential.app.ui.session.AnswerComposer
 import com.exponential.app.ui.theme.AppBackground
 import com.exponential.app.ui.theme.ExponentialTheme
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * #EXP-2382 (decision-card.json ANSWER MODE) on a device: the chat's band
- * with a long question card over THE session composer answering it, the
- * real keyboard up; then the composer's "+" (surface `answer`: Photo or file
- * only) and its Camera | Photos | File choices. Screens (keyboard included)
- * land in the app's files as `answer-mode-*.png` for the PR pictures.
+ * #EXP-2550 (decision-card.json INLINE ANSWER FIELD) on a device: the chat's
+ * band with a long question card over THE composer; a tap on the card's
+ * Other row grows it in place, the real keyboard comes up and the typed
+ * answer lands in the card's draft while the field stays over the keyboard.
+ * Screens (keyboard included) land in the app's files as
+ * `inline-answer-*.png` for the PR pictures.
  */
 @RunWith(AndroidJUnit4::class)
-class AnswerModeDeviceTest {
+class InlineAnswerFieldDeviceTest {
     @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private fun shoot(name: String) {
@@ -74,8 +72,7 @@ class AnswerModeDeviceTest {
     }
 
     @Test
-    fun aQuestionIsAnsweredInTheComposerWithTheKeyboardUp() {
-        DecisionAnswerMode.reset()
+    fun aQuestionIsAnsweredInTheCardWithTheKeyboardUp() {
         val question = SessionTree.SessionChatRow.Question(
             id = "answer-mode-device",
             sessionId = "s",
@@ -132,11 +129,7 @@ class AnswerModeDeviceTest {
                                     DecisionDock(asks = listOf(DecisionAsk(question)), sources = emptyList(), actions = actions) { _, _, _ -> }
                                 }
                             }
-                            val answer = DecisionAnswerMode.binding
-                            var expanded by remember { mutableStateOf(true) }
-                            if (answer != null) {
-                                AnswerComposer(answer, DecisionAnswerMode.starts, expanded = expanded, onExpandedChange = { expanded = it })
-                            }
+                            androidx.compose.material3.Text("Reply…", Modifier.fillMaxWidth().padding(16.dp))
                         }
                     }
                 }
@@ -144,25 +137,22 @@ class AnswerModeDeviceTest {
             }
         }
         composeRule.waitForIdle()
-        // A tap on the card's answer row: THE composer answers it.
+        // A tap on the card's Other row: it grows in place and takes the keyboard.
         composeRule.onNodeWithTag(DecisionCard.TestIds.ANSWER_FIELD).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag(DecisionCard.TestIds.ANSWERING).assertExists()
-        composeRule.runOnUiThread {
-            DecisionAnswerMode.binding?.setValue(TextFieldValue("Herbs until the AH recovers,\nthen two dungeon runs before bed", TextRange(60)))
-        }
+        composeRule.onNodeWithTag(DecisionCard.TestIds.ANSWER_FIELD).performTextInput("Herbs until the AH recovers,\nthen two dungeon runs before bed")
         val deadline = SystemClock.uptimeMillis() + 8_000
         while (!imeVisible() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(200)
         assertTrue("the keyboard is up", imeVisible())
-        shoot("answer-mode-keyboard")
-        // The composer's "+" in answer mode: Photo or file only.
-        composeRule.onNodeWithTag(ComposerMenu.PLUS_TEST_ID).performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Photo or file").assertExists()
-        shoot("answer-mode-plus")
-        composeRule.onNodeWithText("Photo or file").performClick()
-        composeRule.waitForIdle()
-        shoot("answer-mode-attach")
+        assertEquals(
+            "Herbs until the AH recovers,\nthen two dungeon runs before bed",
+            DecisionDrafts.of(question.id).text(DecisionCard.customField(DecisionCard.QUESTION_ID)),
+        )
+        shoot("inline-answer-keyboard")
+        val field = composeRule.onNodeWithTag(DecisionCard.TestIds.ANSWER_FIELD).getBoundsInRoot()
+        val send = composeRule.onNodeWithTag(DecisionCard.TestIds.ANSWER).getBoundsInRoot()
+        assertTrue("the field is drawn ($field)", field.bottom > field.top)
+        assertTrue("Send answer is under the field ($send, $field)", send.top >= field.bottom)
     }
 }
 

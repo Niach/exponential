@@ -215,21 +215,12 @@ internal fun ColumnScope.PlanAskCard(
             labels?.let { mapOf(QUESTION_CARD_ID to it) }
         } ?: emptyMap()
     }
-    // #EXP-2404 ONE ANSWER PATH: the card's ONE draft (picks + typed text),
-    // shared with its band card and plan page; the free text is typed in
-    // THE composer (answer mode), never in a field of this card.
+    // #EXP-2404 ONE DRAFT: the card's picks and typed text, shared with its
+    // band card and plan page; #EXP-2550: the free text is typed IN this
+    // card (THE inline answer field), never in THE composer.
     val draft = remember(row.id) { com.exponential.app.ui.components.DecisionDrafts.of(row.id) }
     val picks = draft.picks
-    val decisionModel = remember(row) { com.exponential.app.ui.components.DecisionModel(row) }
     fun customText(block: ChoiceBlock): String = draft.text(com.exponential.app.domain.DecisionCard.customField(block.id))
-
-    /** A tap on [block]'s answer row: THE composer answers it (the band
-     *  brings this card open to its front); a sheet closes first. */
-    fun openAnswer(block: ChoiceBlock, close: (() -> Unit)?) {
-        close?.invoke()
-        val step = decisionModel.steps.indexOfFirst { it.questionId == block.id }.coerceAtLeast(0)
-        com.exponential.app.ui.components.DecisionAnswerMode.start(row.id, com.exponential.app.domain.DecisionCard.customField(block.id), step)
-    }
     var feedback by remember(row.id) { mutableStateOf("") }
     val surfaceHandle = remember(row.id) { CardSurfaceHandle() }
     // The sheet's 0-based page.
@@ -291,10 +282,8 @@ internal fun ColumnScope.PlanAskCard(
                                 typed = null,
                                 answered = false,
                                 enabled = live,
-                                rowId = row.id,
-                                customText = customText(pageBlock),
+                                draft = draft,
                                 onToggle = { toggle(pageBlock, it) },
-                                onOpenCustom = { openAnswer(pageBlock, sheet.close) },
                                 topPadding = 0.dp,
                             )
                         } else {
@@ -324,10 +313,8 @@ internal fun ColumnScope.PlanAskCard(
                                     typed = null,
                                     answered = false,
                                     enabled = live,
-                                    rowId = row.id,
-                                    customText = customText(block),
+                                    draft = draft,
                                     onToggle = { toggle(block, it) },
-                                    onOpenCustom = { openAnswer(block, sheet.close) },
                                 )
                             }
                         }
@@ -464,10 +451,8 @@ internal fun ColumnScope.PlanAskCard(
                             },
                             answered = answered,
                             enabled = live,
-                            rowId = row.id,
-                            customText = customText(block),
+                            draft = draft,
                             onToggle = { toggle(block, it) },
-                            onOpenCustom = { openAnswer(block, null) },
                         )
                     }
                 }
@@ -787,10 +772,9 @@ private fun ChoiceBlockView(
     typed: String?,
     answered: Boolean,
     enabled: Boolean,
-    rowId: String,
-    customText: String,
+    /** The card's ONE draft (its typed text). */
+    draft: com.exponential.app.ui.components.DecisionDraft,
     onToggle: (String) -> Unit,
-    onOpenCustom: () -> Unit,
     /** NEW-6: a stepped question sits right under its step line. */
     topPadding: Dp? = null,
 ) {
@@ -857,17 +841,15 @@ private fun ChoiceBlockView(
         if (answered) {
             if (typed != null) Box(Modifier.padding(top = 4.dp)) { AnsweredRow(typed) }
         } else if (block.custom) {
-            // #EXP-2404 ONE ANSWER PATH: THE answer tap row (the band
-            // card's); THE composer types the text into the card's draft.
-            val field = com.exponential.app.domain.DecisionCard.customField(block.id)
-            com.exponential.app.ui.components.AnswerFieldRow(
-                text = customText,
+            // #EXP-2550: THE inline answer field (the band card's), typed in
+            // place into the card's ONE draft.
+            com.exponential.app.ui.components.AnswerField(
+                draft = draft,
+                field = com.exponential.app.domain.DecisionCard.customField(block.id),
                 placeholder = PlanCard.Copy.CUSTOM,
                 label = block.prompt?.let { "$it: ${PlanCard.Copy.CUSTOM}" } ?: PlanCard.Copy.CUSTOM,
-                active = com.exponential.app.ui.components.DecisionAnswerMode.answering(rowId, field),
                 enabled = enabled,
                 testTag = com.exponential.app.domain.DecisionCard.TestIds.ANSWER_FIELD,
-                onOpen = onOpenCustom,
                 modifier = Modifier.padding(top = 4.dp),
             )
         }

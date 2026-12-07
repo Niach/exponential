@@ -44,20 +44,6 @@ pub struct DecisionCopy {
     pub counts: DecisionCounts,
     /// #EXP-2324 ATTACH: the answer fields' attach button.
     pub attach: String,
-    /// #EXP-2382 ANSWER MODE: the composer's answering chip
-    /// ('Answering: {label}'), its X, the field's placeholder.
-    pub answering: String,
-    pub leave_answer: String,
-    pub answer_placeholder: String,
-    /// #EXP-2382: the picked options' line of a squeezed card ('{labels}').
-    pub picked: String,
-}
-
-impl DecisionCopy {
-    /// `copy.answering` over the chip's label.
-    pub fn answering_line(&self, label: &str) -> String {
-        self.answering.replace("{label}", label)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -70,6 +56,8 @@ pub struct DecisionIcons {
     pub approve_menu: String,
     /// #EXP-2324 ATTACH (`ui-attach`).
     pub attach: String,
+    /// #EXP-2550 INLINE ANSWER FIELD: the field's leading glyph at rest.
+    pub edit: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -92,9 +80,11 @@ pub struct DecisionLayout {
     pub max_body_fraction: f32,
     /// #EXP-2326: the open headline's scroll cap (px).
     pub max_title_height: f32,
-    /// #EXP-2382: under this much body (px) an answering card squeezes to
-    /// its header + the picked line (phones).
-    pub answer_min_body: f32,
+    /// #EXP-2550 INLINE ANSWER FIELD: an expanded field's lines (min, max;
+    /// then it scrolls) and its expand/collapse animation (ms, ease-out).
+    pub field_min_lines: u32,
+    pub field_max_lines: u32,
+    pub field_expand_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -118,9 +108,8 @@ pub struct DecisionTestIds {
     /// #EXP-2324 ATTACH: the attach button, the card's strip.
     pub attach: String,
     pub attachments: String,
-    /// #EXP-2382: an answer field's tap row, the composer's answering chip.
+    /// #EXP-2550: an answer field (the row at rest, the field expanded).
     pub answer_field: String,
-    pub answering: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -484,13 +473,10 @@ mod tests {
         assert_eq!(spec.layout.option_row_padding, [6., 10.]);
         assert_eq!(spec.layout.max_title_height, 160.);
         assert_eq!(spec.test_ids.card, "decision-card");
-        // #EXP-2382 ANSWER MODE.
-        assert_eq!(spec.copy.answering_line("Which colour?"), "Answering: Which colour?");
-        assert_eq!(spec.copy.leave_answer, "Stop answering");
-        assert_eq!(spec.copy.answer_placeholder, "Type your answer");
-        assert_eq!(spec.layout.answer_min_body, 96.);
+        // #EXP-2550 INLINE ANSWER FIELD.
+        assert_eq!(spec.icons.edit, "ui-edit");
+        assert_eq!((spec.layout.field_min_lines, spec.layout.field_max_lines, spec.layout.field_expand_ms), (3, 8, 180));
         assert_eq!(spec.test_ids.answer_field, "decision-card-answer-field");
-        assert_eq!(spec.test_ids.answering, "decision-card-answering");
     }
 
     #[test]

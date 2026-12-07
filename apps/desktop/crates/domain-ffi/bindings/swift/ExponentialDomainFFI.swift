@@ -1887,6 +1887,199 @@ public func FfiConverterTypeDcAssistantSpec_lower(_ value: DcAssistantSpec) -> R
 }
 
 
+/**
+ * The fields of `sessions.blocked` the list reads.
+ */
+public struct DcBlocked: Equatable, Hashable {
+    public var kind: String?
+    public var resumeSince: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: String?, resumeSince: String?) {
+        self.kind = kind
+        self.resumeSince = resumeSince
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcBlocked: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcBlocked: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcBlocked {
+        return
+            try DcBlocked(
+                kind: FfiConverterOptionString.read(from: &buf), 
+                resumeSince: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcBlocked, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.kind, into: &buf)
+        FfiConverterOptionString.write(value.resumeSince, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcBlocked_lift(_ buf: RustBuffer) throws -> DcBlocked {
+    return try FfiConverterTypeDcBlocked.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcBlocked_lower(_ value: DcBlocked) -> RustBuffer {
+    return FfiConverterTypeDcBlocked.lower(value)
+}
+
+
+/**
+ * A session's `sessions.digest` cell (the list's messages), verbatim.
+ */
+public struct DcChatDigest: Equatable, Hashable {
+    public var sessionId: String
+    public var digest: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sessionId: String, digest: String?) {
+        self.sessionId = sessionId
+        self.digest = digest
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcChatDigest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatDigest: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatDigest {
+        return
+            try DcChatDigest(
+                sessionId: FfiConverterString.read(from: &buf), 
+                digest: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcChatDigest, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterOptionString.write(value.digest, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatDigest_lift(_ buf: RustBuffer) throws -> DcChatDigest {
+    return try FfiConverterTypeDcChatDigest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatDigest_lower(_ value: DcChatDigest) -> RustBuffer {
+    return FfiConverterTypeDcChatDigest.lower(value)
+}
+
+
+/**
+ * The digests, by session id.
+ */
+public struct DcChatDigestsPatch: Equatable, Hashable {
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    public var reset: Bool
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcChatDigest]
+    /**
+     * The keys that left the table.
+     */
+    public var removed: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The table is exactly `rows` (everything held before goes).
+         */reset: Bool, 
+        /**
+         * The new and the changed rows.
+         */rows: [DcChatDigest], 
+        /**
+         * The keys that left the table.
+         */removed: [String]) {
+        self.reset = reset
+        self.rows = rows
+        self.removed = removed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcChatDigestsPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatDigestsPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatDigestsPatch {
+        return
+            try DcChatDigestsPatch(
+                reset: FfiConverterBool.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcChatDigest.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcChatDigestsPatch, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.reset, into: &buf)
+        FfiConverterSequenceTypeDcChatDigest.write(value.rows, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatDigestsPatch_lift(_ buf: RustBuffer) throws -> DcChatDigestsPatch {
+    return try FfiConverterTypeDcChatDigestsPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatDigestsPatch_lower(_ value: DcChatDigestsPatch) -> RustBuffer {
+    return FfiConverterTypeDcChatDigestsPatch.lower(value)
+}
+
+
 public struct DcChatDockQueue: Equatable, Hashable {
     public var sessionId: String
     public var sessionName: String?
@@ -1938,6 +2131,154 @@ public func FfiConverterTypeDcChatDockQueue_lift(_ buf: RustBuffer) throws -> Dc
 #endif
 public func FfiConverterTypeDcChatDockQueue_lower(_ value: DcChatDockQueue) -> RustBuffer {
     return FfiConverterTypeDcChatDockQueue.lower(value)
+}
+
+
+/**
+ * A `pull_requests` row as a chat row reads it (its lead, dim and word).
+ */
+public struct DcChatPr: Equatable, Hashable {
+    public var id: String
+    public var teamId: String?
+    public var rootSessionId: String?
+    public var state: String
+    public var basePullRequestId: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, teamId: String?, rootSessionId: String?, state: String, basePullRequestId: String?) {
+        self.id = id
+        self.teamId = teamId
+        self.rootSessionId = rootSessionId
+        self.state = state
+        self.basePullRequestId = basePullRequestId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcChatPr: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatPr: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatPr {
+        return
+            try DcChatPr(
+                id: FfiConverterString.read(from: &buf), 
+                teamId: FfiConverterOptionString.read(from: &buf), 
+                rootSessionId: FfiConverterOptionString.read(from: &buf), 
+                state: FfiConverterString.read(from: &buf), 
+                basePullRequestId: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcChatPr, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterOptionString.write(value.teamId, into: &buf)
+        FfiConverterOptionString.write(value.rootSessionId, into: &buf)
+        FfiConverterString.write(value.state, into: &buf)
+        FfiConverterOptionString.write(value.basePullRequestId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatPr_lift(_ buf: RustBuffer) throws -> DcChatPr {
+    return try FfiConverterTypeDcChatPr.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatPr_lower(_ value: DcChatPr) -> RustBuffer {
+    return FfiConverterTypeDcChatPr.lower(value)
+}
+
+
+/**
+ * `pull_requests`, by id.
+ */
+public struct DcChatPrsPatch: Equatable, Hashable {
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    public var reset: Bool
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcChatPr]
+    /**
+     * The keys that left the table.
+     */
+    public var removed: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The table is exactly `rows` (everything held before goes).
+         */reset: Bool, 
+        /**
+         * The new and the changed rows.
+         */rows: [DcChatPr], 
+        /**
+         * The keys that left the table.
+         */removed: [String]) {
+        self.reset = reset
+        self.rows = rows
+        self.removed = removed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcChatPrsPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatPrsPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatPrsPatch {
+        return
+            try DcChatPrsPatch(
+                reset: FfiConverterBool.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcChatPr.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcChatPrsPatch, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.reset, into: &buf)
+        FfiConverterSequenceTypeDcChatPr.write(value.rows, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatPrsPatch_lift(_ buf: RustBuffer) throws -> DcChatPrsPatch {
+    return try FfiConverterTypeDcChatPrsPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatPrsPatch_lower(_ value: DcChatPrsPatch) -> RustBuffer {
+    return FfiConverterTypeDcChatPrsPatch.lower(value)
 }
 
 
@@ -2066,6 +2407,559 @@ public func FfiConverterTypeDcChatQueueProbe_lift(_ buf: RustBuffer) throws -> D
 #endif
 public func FfiConverterTypeDcChatQueueProbe_lower(_ value: DcChatQueueProbe) -> RustBuffer {
     return FfiConverterTypeDcChatQueueProbe.lower(value)
+}
+
+
+/**
+ * One row of the Chats list (chats.json `listCases`).
+ */
+public struct DcChatRow: Equatable, Hashable {
+    public var sessionId: String
+    public var teamId: String
+    public var title: String
+    public var deviceId: String?
+    public var group: DcChatsGroupKey
+    public var lead: DcChatLead
+    public var previewKind: DcChatPreviewKind
+    public var previewText: String
+    public var activityAt: String
+    public var time: String
+    public var unreadCount: Int64
+    public var needsYou: Bool
+    public var busy: Bool
+    public var word: DcChatRowWord?
+    /**
+     * #NEW-49: what the idle row waits on.
+     */
+    public var waiting: String?
+    /**
+     * #FEED-263: the row's wall and its device's name.
+     */
+    public var wallKind: String?
+    public var wallDevice: String?
+    public var dim: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sessionId: String, teamId: String, title: String, deviceId: String?, group: DcChatsGroupKey, lead: DcChatLead, previewKind: DcChatPreviewKind, previewText: String, activityAt: String, time: String, unreadCount: Int64, needsYou: Bool, busy: Bool, word: DcChatRowWord?, 
+        /**
+         * #NEW-49: what the idle row waits on.
+         */waiting: String?, 
+        /**
+         * #FEED-263: the row's wall and its device's name.
+         */wallKind: String?, wallDevice: String?, dim: Bool) {
+        self.sessionId = sessionId
+        self.teamId = teamId
+        self.title = title
+        self.deviceId = deviceId
+        self.group = group
+        self.lead = lead
+        self.previewKind = previewKind
+        self.previewText = previewText
+        self.activityAt = activityAt
+        self.time = time
+        self.unreadCount = unreadCount
+        self.needsYou = needsYou
+        self.busy = busy
+        self.word = word
+        self.waiting = waiting
+        self.wallKind = wallKind
+        self.wallDevice = wallDevice
+        self.dim = dim
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcChatRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatRow {
+        return
+            try DcChatRow(
+                sessionId: FfiConverterString.read(from: &buf), 
+                teamId: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                deviceId: FfiConverterOptionString.read(from: &buf), 
+                group: FfiConverterTypeDcChatsGroupKey.read(from: &buf), 
+                lead: FfiConverterTypeDcChatLead.read(from: &buf), 
+                previewKind: FfiConverterTypeDcChatPreviewKind.read(from: &buf), 
+                previewText: FfiConverterString.read(from: &buf), 
+                activityAt: FfiConverterString.read(from: &buf), 
+                time: FfiConverterString.read(from: &buf), 
+                unreadCount: FfiConverterInt64.read(from: &buf), 
+                needsYou: FfiConverterBool.read(from: &buf), 
+                busy: FfiConverterBool.read(from: &buf), 
+                word: FfiConverterOptionTypeDcChatRowWord.read(from: &buf), 
+                waiting: FfiConverterOptionString.read(from: &buf), 
+                wallKind: FfiConverterOptionString.read(from: &buf), 
+                wallDevice: FfiConverterOptionString.read(from: &buf), 
+                dim: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcChatRow, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterString.write(value.teamId, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.deviceId, into: &buf)
+        FfiConverterTypeDcChatsGroupKey.write(value.group, into: &buf)
+        FfiConverterTypeDcChatLead.write(value.lead, into: &buf)
+        FfiConverterTypeDcChatPreviewKind.write(value.previewKind, into: &buf)
+        FfiConverterString.write(value.previewText, into: &buf)
+        FfiConverterString.write(value.activityAt, into: &buf)
+        FfiConverterString.write(value.time, into: &buf)
+        FfiConverterInt64.write(value.unreadCount, into: &buf)
+        FfiConverterBool.write(value.needsYou, into: &buf)
+        FfiConverterBool.write(value.busy, into: &buf)
+        FfiConverterOptionTypeDcChatRowWord.write(value.word, into: &buf)
+        FfiConverterOptionString.write(value.waiting, into: &buf)
+        FfiConverterOptionString.write(value.wallKind, into: &buf)
+        FfiConverterOptionString.write(value.wallDevice, into: &buf)
+        FfiConverterBool.write(value.dim, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatRow_lift(_ buf: RustBuffer) throws -> DcChatRow {
+    return try FfiConverterTypeDcChatRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatRow_lower(_ value: DcChatRow) -> RustBuffer {
+    return FfiConverterTypeDcChatRow.lower(value)
+}
+
+
+/**
+ * A `sessions` row as the list reads it.
+ */
+public struct DcChatSession: Equatable, Hashable {
+    public var id: String
+    public var teamId: String
+    public var parentId: String?
+    /**
+     * The tree's root (the row's own id for a root).
+     */
+    public var rootId: String
+    public var userId: String
+    public var status: String
+    public var busy: Bool
+    public var needsInput: Bool
+    /**
+     * `sessions.blocked` (`None` = not blocked).
+     */
+    public var blocked: DcBlocked?
+    public var title: String?
+    public var deviceId: String?
+    public var agentId: String?
+    public var appId: String?
+    public var createdAt: String
+    public var updatedAt: String
+    /**
+     * `sessions.watching` (#NEW-49).
+     */
+    public var watching: [DcWatch]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, teamId: String, parentId: String?, 
+        /**
+         * The tree's root (the row's own id for a root).
+         */rootId: String, userId: String, status: String, busy: Bool, needsInput: Bool, 
+        /**
+         * `sessions.blocked` (`None` = not blocked).
+         */blocked: DcBlocked?, title: String?, deviceId: String?, agentId: String?, appId: String?, createdAt: String, updatedAt: String, 
+        /**
+         * `sessions.watching` (#NEW-49).
+         */watching: [DcWatch]) {
+        self.id = id
+        self.teamId = teamId
+        self.parentId = parentId
+        self.rootId = rootId
+        self.userId = userId
+        self.status = status
+        self.busy = busy
+        self.needsInput = needsInput
+        self.blocked = blocked
+        self.title = title
+        self.deviceId = deviceId
+        self.agentId = agentId
+        self.appId = appId
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.watching = watching
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcChatSession: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatSession: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatSession {
+        return
+            try DcChatSession(
+                id: FfiConverterString.read(from: &buf), 
+                teamId: FfiConverterString.read(from: &buf), 
+                parentId: FfiConverterOptionString.read(from: &buf), 
+                rootId: FfiConverterString.read(from: &buf), 
+                userId: FfiConverterString.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                busy: FfiConverterBool.read(from: &buf), 
+                needsInput: FfiConverterBool.read(from: &buf), 
+                blocked: FfiConverterOptionTypeDcBlocked.read(from: &buf), 
+                title: FfiConverterOptionString.read(from: &buf), 
+                deviceId: FfiConverterOptionString.read(from: &buf), 
+                agentId: FfiConverterOptionString.read(from: &buf), 
+                appId: FfiConverterOptionString.read(from: &buf), 
+                createdAt: FfiConverterString.read(from: &buf), 
+                updatedAt: FfiConverterString.read(from: &buf), 
+                watching: FfiConverterSequenceTypeDcWatch.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcChatSession, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.teamId, into: &buf)
+        FfiConverterOptionString.write(value.parentId, into: &buf)
+        FfiConverterString.write(value.rootId, into: &buf)
+        FfiConverterString.write(value.userId, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterBool.write(value.busy, into: &buf)
+        FfiConverterBool.write(value.needsInput, into: &buf)
+        FfiConverterOptionTypeDcBlocked.write(value.blocked, into: &buf)
+        FfiConverterOptionString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.deviceId, into: &buf)
+        FfiConverterOptionString.write(value.agentId, into: &buf)
+        FfiConverterOptionString.write(value.appId, into: &buf)
+        FfiConverterString.write(value.createdAt, into: &buf)
+        FfiConverterString.write(value.updatedAt, into: &buf)
+        FfiConverterSequenceTypeDcWatch.write(value.watching, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatSession_lift(_ buf: RustBuffer) throws -> DcChatSession {
+    return try FfiConverterTypeDcChatSession.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatSession_lower(_ value: DcChatSession) -> RustBuffer {
+    return FfiConverterTypeDcChatSession.lower(value)
+}
+
+
+/**
+ * One table's patch ([`DcSessionIndexPatch`]): `sessions`, by id.
+ */
+public struct DcChatSessionsPatch: Equatable, Hashable {
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    public var reset: Bool
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcChatSession]
+    /**
+     * The keys that left the table.
+     */
+    public var removed: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The table is exactly `rows` (everything held before goes).
+         */reset: Bool, 
+        /**
+         * The new and the changed rows.
+         */rows: [DcChatSession], 
+        /**
+         * The keys that left the table.
+         */removed: [String]) {
+        self.reset = reset
+        self.rows = rows
+        self.removed = removed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcChatSessionsPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatSessionsPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatSessionsPatch {
+        return
+            try DcChatSessionsPatch(
+                reset: FfiConverterBool.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcChatSession.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcChatSessionsPatch, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.reset, into: &buf)
+        FfiConverterSequenceTypeDcChatSession.write(value.rows, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatSessionsPatch_lift(_ buf: RustBuffer) throws -> DcChatSessionsPatch {
+    return try FfiConverterTypeDcChatSessionsPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatSessionsPatch_lower(_ value: DcChatSessionsPatch) -> RustBuffer {
+    return FfiConverterTypeDcChatSessionsPatch.lower(value)
+}
+
+
+/**
+ * The Chats tab's badge (`chatsBadge`) and every conversation's row badge
+ * (`rowBadge` of each root that shows one: chats, agents' and apps'
+ * conversations).
+ */
+public struct DcChatsBadges: Equatable, Hashable {
+    public var chats: DcRowBadge
+    public var rows: [DcRowBadge]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(chats: DcRowBadge, rows: [DcRowBadge]) {
+        self.chats = chats
+        self.rows = rows
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcChatsBadges: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatsBadges: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatsBadges {
+        return
+            try DcChatsBadges(
+                chats: FfiConverterTypeDcRowBadge.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcRowBadge.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcChatsBadges, into buf: inout [UInt8]) {
+        FfiConverterTypeDcRowBadge.write(value.chats, into: &buf)
+        FfiConverterSequenceTypeDcRowBadge.write(value.rows, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatsBadges_lift(_ buf: RustBuffer) throws -> DcChatsBadges {
+    return try FfiConverterTypeDcChatsBadges.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatsBadges_lower(_ value: DcChatsBadges) -> RustBuffer {
+    return FfiConverterTypeDcChatsBadges.lower(value)
+}
+
+
+/**
+ * The list: row `i` is the caller's previous row `keep[i]` when that is
+ * `>= 0`, else the next of `fresh`.
+ */
+public struct DcChatsList: Equatable, Hashable {
+    /**
+     * Name this list in the next query's `base`.
+     */
+    public var generation: Int64
+    public var keep: [Int32]
+    public var fresh: [DcChatRow]
+    /**
+     * #EXP-1388: the archived chats (the Archived entry).
+     */
+    public var archived: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Name this list in the next query's `base`.
+         */generation: Int64, keep: [Int32], fresh: [DcChatRow], 
+        /**
+         * #EXP-1388: the archived chats (the Archived entry).
+         */archived: Int64) {
+        self.generation = generation
+        self.keep = keep
+        self.fresh = fresh
+        self.archived = archived
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcChatsList: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatsList: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatsList {
+        return
+            try DcChatsList(
+                generation: FfiConverterInt64.read(from: &buf), 
+                keep: FfiConverterSequenceInt32.read(from: &buf), 
+                fresh: FfiConverterSequenceTypeDcChatRow.read(from: &buf), 
+                archived: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcChatsList, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.generation, into: &buf)
+        FfiConverterSequenceInt32.write(value.keep, into: &buf)
+        FfiConverterSequenceTypeDcChatRow.write(value.fresh, into: &buf)
+        FfiConverterInt64.write(value.archived, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatsList_lift(_ buf: RustBuffer) throws -> DcChatsList {
+    return try FfiConverterTypeDcChatsList.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatsList_lower(_ value: DcChatsList) -> RustBuffer {
+    return FfiConverterTypeDcChatsList.lower(value)
+}
+
+
+/**
+ * What a list recompute asks: the page, the clock and the viewer.
+ */
+public struct DcChatsQuery: Equatable, Hashable {
+    public var view: DcChatListView
+    public var nowMs: Int64
+    public var utcOffsetMinutes: Int32
+    /**
+     * The `generation` of the list the caller holds (0 = none): its rows
+     * may be kept by index.
+     */
+    public var base: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(view: DcChatListView, nowMs: Int64, utcOffsetMinutes: Int32, 
+        /**
+         * The `generation` of the list the caller holds (0 = none): its rows
+         * may be kept by index.
+         */base: Int64) {
+        self.view = view
+        self.nowMs = nowMs
+        self.utcOffsetMinutes = utcOffsetMinutes
+        self.base = base
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcChatsQuery: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatsQuery: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcChatsQuery {
+        return
+            try DcChatsQuery(
+                view: FfiConverterTypeDcChatListView.read(from: &buf), 
+                nowMs: FfiConverterInt64.read(from: &buf), 
+                utcOffsetMinutes: FfiConverterInt32.read(from: &buf), 
+                base: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcChatsQuery, into buf: inout [UInt8]) {
+        FfiConverterTypeDcChatListView.write(value.view, into: &buf)
+        FfiConverterInt64.write(value.nowMs, into: &buf)
+        FfiConverterInt32.write(value.utcOffsetMinutes, into: &buf)
+        FfiConverterInt64.write(value.base, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatsQuery_lift(_ buf: RustBuffer) throws -> DcChatsQuery {
+    return try FfiConverterTypeDcChatsQuery.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatsQuery_lower(_ value: DcChatsQuery) -> RustBuffer {
+    return FfiConverterTypeDcChatsQuery.lower(value)
 }
 
 
@@ -8222,6 +9116,146 @@ public func FfiConverterTypeDcDockSuggestionsRow_lower(_ value: DcDockSuggestion
 
 
 /**
+ * An issue a link names (only its title's parts).
+ */
+public struct DcLinkIssue: Equatable, Hashable {
+    public var id: String
+    public var identifier: String
+    public var title: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, identifier: String, title: String) {
+        self.id = id
+        self.identifier = identifier
+        self.title = title
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcLinkIssue: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcLinkIssue: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcLinkIssue {
+        return
+            try DcLinkIssue(
+                id: FfiConverterString.read(from: &buf), 
+                identifier: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcLinkIssue, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.identifier, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcLinkIssue_lift(_ buf: RustBuffer) throws -> DcLinkIssue {
+    return try FfiConverterTypeDcLinkIssue.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcLinkIssue_lower(_ value: DcLinkIssue) -> RustBuffer {
+    return FfiConverterTypeDcLinkIssue.lower(value)
+}
+
+
+/**
+ * The issues, by id.
+ */
+public struct DcLinkIssuesPatch: Equatable, Hashable {
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    public var reset: Bool
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcLinkIssue]
+    /**
+     * The keys that left the table.
+     */
+    public var removed: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The table is exactly `rows` (everything held before goes).
+         */reset: Bool, 
+        /**
+         * The new and the changed rows.
+         */rows: [DcLinkIssue], 
+        /**
+         * The keys that left the table.
+         */removed: [String]) {
+        self.reset = reset
+        self.rows = rows
+        self.removed = removed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcLinkIssuesPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcLinkIssuesPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcLinkIssuesPatch {
+        return
+            try DcLinkIssuesPatch(
+                reset: FfiConverterBool.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcLinkIssue.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcLinkIssuesPatch, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.reset, into: &buf)
+        FfiConverterSequenceTypeDcLinkIssue.write(value.rows, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcLinkIssuesPatch_lift(_ buf: RustBuffer) throws -> DcLinkIssuesPatch {
+    return try FfiConverterTypeDcLinkIssuesPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcLinkIssuesPatch_lower(_ value: DcLinkIssuesPatch) -> RustBuffer {
+    return FfiConverterTypeDcLinkIssuesPatch.lower(value)
+}
+
+
+/**
  * A member as the Lead Assistant and `@` lists read them.
  */
 public struct DcMemberRef: Equatable, Hashable {
@@ -8344,6 +9378,143 @@ public func FfiConverterTypeDcMemberVoice_lift(_ buf: RustBuffer) throws -> DcMe
 #endif
 public func FfiConverterTypeDcMemberVoice_lower(_ value: DcMemberVoice) -> RustBuffer {
     return FfiConverterTypeDcMemberVoice.lower(value)
+}
+
+
+/**
+ * A name by id: a member (a teammate's preview line) or a device (a
+ * wall's `{device}`; only a non-blank label).
+ */
+public struct DcNamed: Equatable, Hashable {
+    public var id: String
+    public var name: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcNamed: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcNamed: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcNamed {
+        return
+            try DcNamed(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcNamed, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcNamed_lift(_ buf: RustBuffer) throws -> DcNamed {
+    return try FfiConverterTypeDcNamed.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcNamed_lower(_ value: DcNamed) -> RustBuffer {
+    return FfiConverterTypeDcNamed.lower(value)
+}
+
+
+/**
+ * The members' names by user id, or the devices' by device id.
+ */
+public struct DcNamedPatch: Equatable, Hashable {
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    public var reset: Bool
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcNamed]
+    /**
+     * The keys that left the table.
+     */
+    public var removed: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The table is exactly `rows` (everything held before goes).
+         */reset: Bool, 
+        /**
+         * The new and the changed rows.
+         */rows: [DcNamed], 
+        /**
+         * The keys that left the table.
+         */removed: [String]) {
+        self.reset = reset
+        self.rows = rows
+        self.removed = removed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcNamedPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcNamedPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcNamedPatch {
+        return
+            try DcNamedPatch(
+                reset: FfiConverterBool.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcNamed.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcNamedPatch, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.reset, into: &buf)
+        FfiConverterSequenceTypeDcNamed.write(value.rows, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcNamedPatch_lift(_ buf: RustBuffer) throws -> DcNamedPatch {
+    return try FfiConverterTypeDcNamedPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcNamedPatch_lower(_ value: DcNamedPatch) -> RustBuffer {
+    return FfiConverterTypeDcNamedPatch.lower(value)
 }
 
 
@@ -8668,6 +9839,73 @@ public func FfiConverterTypeDcResolvedVoice_lift(_ buf: RustBuffer) throws -> Dc
 #endif
 public func FfiConverterTypeDcResolvedVoice_lower(_ value: DcResolvedVoice) -> RustBuffer {
     return FfiConverterTypeDcResolvedVoice.lower(value)
+}
+
+
+/**
+ * A count badge (nav-badges.json).
+ */
+public struct DcRowBadge: Equatable, Hashable {
+    /**
+     * The root session (an empty id for the Chats tab's own badge).
+     */
+    public var sessionId: String
+    public var count: Int64
+    public var attention: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The root session (an empty id for the Chats tab's own badge).
+         */sessionId: String, count: Int64, attention: Bool) {
+        self.sessionId = sessionId
+        self.count = count
+        self.attention = attention
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcRowBadge: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcRowBadge: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcRowBadge {
+        return
+            try DcRowBadge(
+                sessionId: FfiConverterString.read(from: &buf), 
+                count: FfiConverterInt64.read(from: &buf), 
+                attention: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcRowBadge, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterInt64.write(value.count, into: &buf)
+        FfiConverterBool.write(value.attention, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcRowBadge_lift(_ buf: RustBuffer) throws -> DcRowBadge {
+    return try FfiConverterTypeDcRowBadge.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcRowBadge_lower(_ value: DcRowBadge) -> RustBuffer {
+    return FfiConverterTypeDcRowBadge.lower(value)
 }
 
 
@@ -9067,6 +10305,379 @@ public func FfiConverterTypeDcRunsOnRow_lower(_ value: DcRunsOnRow) -> RustBuffe
 
 
 /**
+ * What changed since the index's last call; `None` = unchanged. A patch
+ * that removes a key the index does not hold fails WHOLE with
+ * [`DcError::Stale`] (nothing applied): the caller resends every table.
+ */
+public struct DcSessionIndexPatch: Equatable, Hashable {
+    /**
+     * The viewer (a teammate's preview line names its author).
+     */
+    public var viewer: DcViewer?
+    public var sessions: DcChatSessionsPatch?
+    public var links: DcSessionLinksPatch?
+    public var issues: DcLinkIssuesPatch?
+    public var reads: DcSessionReadsPatch?
+    public var pullRequests: DcChatPrsPatch?
+    public var digests: DcChatDigestsPatch?
+    public var members: DcNamedPatch?
+    public var devices: DcNamedPatch?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The viewer (a teammate's preview line names its author).
+         */viewer: DcViewer?, sessions: DcChatSessionsPatch?, links: DcSessionLinksPatch?, issues: DcLinkIssuesPatch?, reads: DcSessionReadsPatch?, pullRequests: DcChatPrsPatch?, digests: DcChatDigestsPatch?, members: DcNamedPatch?, devices: DcNamedPatch?) {
+        self.viewer = viewer
+        self.sessions = sessions
+        self.links = links
+        self.issues = issues
+        self.reads = reads
+        self.pullRequests = pullRequests
+        self.digests = digests
+        self.members = members
+        self.devices = devices
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcSessionIndexPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcSessionIndexPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcSessionIndexPatch {
+        return
+            try DcSessionIndexPatch(
+                viewer: FfiConverterOptionTypeDcViewer.read(from: &buf), 
+                sessions: FfiConverterOptionTypeDcChatSessionsPatch.read(from: &buf), 
+                links: FfiConverterOptionTypeDcSessionLinksPatch.read(from: &buf), 
+                issues: FfiConverterOptionTypeDcLinkIssuesPatch.read(from: &buf), 
+                reads: FfiConverterOptionTypeDcSessionReadsPatch.read(from: &buf), 
+                pullRequests: FfiConverterOptionTypeDcChatPrsPatch.read(from: &buf), 
+                digests: FfiConverterOptionTypeDcChatDigestsPatch.read(from: &buf), 
+                members: FfiConverterOptionTypeDcNamedPatch.read(from: &buf), 
+                devices: FfiConverterOptionTypeDcNamedPatch.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcSessionIndexPatch, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeDcViewer.write(value.viewer, into: &buf)
+        FfiConverterOptionTypeDcChatSessionsPatch.write(value.sessions, into: &buf)
+        FfiConverterOptionTypeDcSessionLinksPatch.write(value.links, into: &buf)
+        FfiConverterOptionTypeDcLinkIssuesPatch.write(value.issues, into: &buf)
+        FfiConverterOptionTypeDcSessionReadsPatch.write(value.reads, into: &buf)
+        FfiConverterOptionTypeDcChatPrsPatch.write(value.pullRequests, into: &buf)
+        FfiConverterOptionTypeDcChatDigestsPatch.write(value.digests, into: &buf)
+        FfiConverterOptionTypeDcNamedPatch.write(value.members, into: &buf)
+        FfiConverterOptionTypeDcNamedPatch.write(value.devices, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSessionIndexPatch_lift(_ buf: RustBuffer) throws -> DcSessionIndexPatch {
+    return try FfiConverterTypeDcSessionIndexPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSessionIndexPatch_lower(_ value: DcSessionIndexPatch) -> RustBuffer {
+    return FfiConverterTypeDcSessionIndexPatch.lower(value)
+}
+
+
+/**
+ * A `session_issues` row (key: `session_id` + `issue_id`).
+ */
+public struct DcSessionLink: Equatable, Hashable {
+    public var sessionId: String
+    public var issueId: String
+    public var sortOrder: Double
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sessionId: String, issueId: String, sortOrder: Double) {
+        self.sessionId = sessionId
+        self.issueId = issueId
+        self.sortOrder = sortOrder
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcSessionLink: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcSessionLink: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcSessionLink {
+        return
+            try DcSessionLink(
+                sessionId: FfiConverterString.read(from: &buf), 
+                issueId: FfiConverterString.read(from: &buf), 
+                sortOrder: FfiConverterDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcSessionLink, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterString.write(value.issueId, into: &buf)
+        FfiConverterDouble.write(value.sortOrder, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSessionLink_lift(_ buf: RustBuffer) throws -> DcSessionLink {
+    return try FfiConverterTypeDcSessionLink.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSessionLink_lower(_ value: DcSessionLink) -> RustBuffer {
+    return FfiConverterTypeDcSessionLink.lower(value)
+}
+
+
+/**
+ * `session_issues`, by `session_id` + U+001F + `issue_id`.
+ */
+public struct DcSessionLinksPatch: Equatable, Hashable {
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    public var reset: Bool
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcSessionLink]
+    /**
+     * The keys that left the table.
+     */
+    public var removed: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The table is exactly `rows` (everything held before goes).
+         */reset: Bool, 
+        /**
+         * The new and the changed rows.
+         */rows: [DcSessionLink], 
+        /**
+         * The keys that left the table.
+         */removed: [String]) {
+        self.reset = reset
+        self.rows = rows
+        self.removed = removed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcSessionLinksPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcSessionLinksPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcSessionLinksPatch {
+        return
+            try DcSessionLinksPatch(
+                reset: FfiConverterBool.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcSessionLink.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcSessionLinksPatch, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.reset, into: &buf)
+        FfiConverterSequenceTypeDcSessionLink.write(value.rows, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSessionLinksPatch_lift(_ buf: RustBuffer) throws -> DcSessionLinksPatch {
+    return try FfiConverterTypeDcSessionLinksPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSessionLinksPatch_lower(_ value: DcSessionLinksPatch) -> RustBuffer {
+    return FfiConverterTypeDcSessionLinksPatch.lower(value)
+}
+
+
+/**
+ * The viewer's `session_reads` row (key: `session_id`).
+ */
+public struct DcSessionRead: Equatable, Hashable {
+    public var sessionId: String
+    public var readAt: String
+    public var archivedAt: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sessionId: String, readAt: String, archivedAt: String?) {
+        self.sessionId = sessionId
+        self.readAt = readAt
+        self.archivedAt = archivedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcSessionRead: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcSessionRead: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcSessionRead {
+        return
+            try DcSessionRead(
+                sessionId: FfiConverterString.read(from: &buf), 
+                readAt: FfiConverterString.read(from: &buf), 
+                archivedAt: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcSessionRead, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterString.write(value.readAt, into: &buf)
+        FfiConverterOptionString.write(value.archivedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSessionRead_lift(_ buf: RustBuffer) throws -> DcSessionRead {
+    return try FfiConverterTypeDcSessionRead.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSessionRead_lower(_ value: DcSessionRead) -> RustBuffer {
+    return FfiConverterTypeDcSessionRead.lower(value)
+}
+
+
+/**
+ * `session_reads`, by session id.
+ */
+public struct DcSessionReadsPatch: Equatable, Hashable {
+    /**
+     * The table is exactly `rows` (everything held before goes).
+     */
+    public var reset: Bool
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcSessionRead]
+    /**
+     * The keys that left the table.
+     */
+    public var removed: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The table is exactly `rows` (everything held before goes).
+         */reset: Bool, 
+        /**
+         * The new and the changed rows.
+         */rows: [DcSessionRead], 
+        /**
+         * The keys that left the table.
+         */removed: [String]) {
+        self.reset = reset
+        self.rows = rows
+        self.removed = removed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcSessionReadsPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcSessionReadsPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcSessionReadsPatch {
+        return
+            try DcSessionReadsPatch(
+                reset: FfiConverterBool.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcSessionRead.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcSessionReadsPatch, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.reset, into: &buf)
+        FfiConverterSequenceTypeDcSessionRead.write(value.rows, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSessionReadsPatch_lift(_ buf: RustBuffer) throws -> DcSessionReadsPatch {
+    return try FfiConverterTypeDcSessionReadsPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSessionReadsPatch_lower(_ value: DcSessionReadsPatch) -> RustBuffer {
+    return FfiConverterTypeDcSessionReadsPatch.lower(value)
+}
+
+
+/**
  * A `run` binding's facts the Triggers row reads (`records.op/kind`, the
  * action, `upstream/tool`, a hand-off's agent).
  */
@@ -9204,6 +10815,59 @@ public func FfiConverterTypeDcTriggerText_lift(_ buf: RustBuffer) throws -> DcTr
 #endif
 public func FfiConverterTypeDcTriggerText_lower(_ value: DcTriggerText) -> RustBuffer {
     return FfiConverterTypeDcTriggerText.lower(value)
+}
+
+
+/**
+ * The viewer, when it changes (`id` `None` = signed out).
+ */
+public struct DcViewer: Equatable, Hashable {
+    public var id: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String?) {
+        self.id = id
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcViewer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcViewer: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcViewer {
+        return
+            try DcViewer(
+                id: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcViewer, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.id, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcViewer_lift(_ buf: RustBuffer) throws -> DcViewer {
+    return try FfiConverterTypeDcViewer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcViewer_lower(_ value: DcViewer) -> RustBuffer {
+    return FfiConverterTypeDcViewer.lower(value)
 }
 
 
@@ -9525,6 +11189,530 @@ public func FfiConverterTypeDcWakeToggle_lift(_ buf: RustBuffer) throws -> DcWak
 public func FfiConverterTypeDcWakeToggle_lower(_ value: DcWakeToggle) -> RustBuffer {
     return FfiConverterTypeDcWakeToggle.lower(value)
 }
+
+
+/**
+ * One `sessions.watching` entry.
+ */
+public struct DcWatch: Equatable, Hashable {
+    public var id: String
+    public var kind: String
+    public var subjectId: String?
+    public var label: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, kind: String, subjectId: String?, label: String) {
+        self.id = id
+        self.kind = kind
+        self.subjectId = subjectId
+        self.label = label
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcWatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcWatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcWatch {
+        return
+            try DcWatch(
+                id: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                subjectId: FfiConverterOptionString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcWatch, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterOptionString.write(value.subjectId, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcWatch_lift(_ buf: RustBuffer) throws -> DcWatch {
+    return try FfiConverterTypeDcWatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcWatch_lower(_ value: DcWatch) -> RustBuffer {
+    return FfiConverterTypeDcWatch.lower(value)
+}
+
+
+
+public enum DcChatLead: Equatable, Hashable {
+    
+    case needsYou
+    case working
+    case `open`
+    case merged
+    case waiting
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension DcChatLead: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatLead: FfiConverterRustBuffer {
+    typealias SwiftType = DcChatLead
+
+    public static func read(from buf: inout UniffiReader) throws -> DcChatLead {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .needsYou
+        
+        case 2: return .working
+        
+        case 3: return .`open`
+        
+        case 4: return .merged
+        
+        case 5: return .waiting
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: DcChatLead, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .needsYou:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .working:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .`open`:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .merged:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .waiting:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatLead_lift(_ buf: RustBuffer) throws -> DcChatLead {
+    return try FfiConverterTypeDcChatLead.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatLead_lower(_ value: DcChatLead) -> RustBuffer {
+    return FfiConverterTypeDcChatLead.lower(value)
+}
+
+
+
+/**
+ * #EXP-1388: the chats, or the Archived page.
+ */
+
+public enum DcChatListView: Equatable, Hashable {
+    
+    case list
+    case archived
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension DcChatListView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatListView: FfiConverterRustBuffer {
+    typealias SwiftType = DcChatListView
+
+    public static func read(from buf: inout UniffiReader) throws -> DcChatListView {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .list
+        
+        case 2: return .archived
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: DcChatListView, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .list:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .archived:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatListView_lift(_ buf: RustBuffer) throws -> DcChatListView {
+    return try FfiConverterTypeDcChatListView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatListView_lower(_ value: DcChatListView) -> RustBuffer {
+    return FfiConverterTypeDcChatListView.lower(value)
+}
+
+
+
+
+public enum DcChatPreviewKind: Equatable, Hashable {
+    
+    case working
+    case question
+    case plan
+    case you
+    case member
+    case agent
+    case picture
+    case surface
+    case new
+    case compact
+    case empty
+    case locked
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension DcChatPreviewKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatPreviewKind: FfiConverterRustBuffer {
+    typealias SwiftType = DcChatPreviewKind
+
+    public static func read(from buf: inout UniffiReader) throws -> DcChatPreviewKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .working
+        
+        case 2: return .question
+        
+        case 3: return .plan
+        
+        case 4: return .you
+        
+        case 5: return .member
+        
+        case 6: return .agent
+        
+        case 7: return .picture
+        
+        case 8: return .surface
+        
+        case 9: return .new
+        
+        case 10: return .compact
+        
+        case 11: return .empty
+        
+        case 12: return .locked
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: DcChatPreviewKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .working:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .question:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .plan:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .you:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .member:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .agent:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .picture:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .surface:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .new:
+            writeInt(&buf, Int32(9))
+        
+        
+        case .compact:
+            writeInt(&buf, Int32(10))
+        
+        
+        case .empty:
+            writeInt(&buf, Int32(11))
+        
+        
+        case .locked:
+            writeInt(&buf, Int32(12))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatPreviewKind_lift(_ buf: RustBuffer) throws -> DcChatPreviewKind {
+    return try FfiConverterTypeDcChatPreviewKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatPreviewKind_lower(_ value: DcChatPreviewKind) -> RustBuffer {
+    return FfiConverterTypeDcChatPreviewKind.lower(value)
+}
+
+
+
+
+public enum DcChatRowWord: Equatable, Hashable {
+    
+    case stack
+    case readyToMerge
+    case merged
+    case question
+    case wall
+    case waiting
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension DcChatRowWord: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatRowWord: FfiConverterRustBuffer {
+    typealias SwiftType = DcChatRowWord
+
+    public static func read(from buf: inout UniffiReader) throws -> DcChatRowWord {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .stack
+        
+        case 2: return .readyToMerge
+        
+        case 3: return .merged
+        
+        case 4: return .question
+        
+        case 5: return .wall
+        
+        case 6: return .waiting
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: DcChatRowWord, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .stack:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .readyToMerge:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .merged:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .question:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .wall:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .waiting:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatRowWord_lift(_ buf: RustBuffer) throws -> DcChatRowWord {
+    return try FfiConverterTypeDcChatRowWord.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatRowWord_lower(_ value: DcChatRowWord) -> RustBuffer {
+    return FfiConverterTypeDcChatRowWord.lower(value)
+}
+
+
+
+
+public enum DcChatsGroupKey: Equatable, Hashable {
+    
+    case needsYou
+    case running
+    case recent
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension DcChatsGroupKey: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcChatsGroupKey: FfiConverterRustBuffer {
+    typealias SwiftType = DcChatsGroupKey
+
+    public static func read(from buf: inout UniffiReader) throws -> DcChatsGroupKey {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .needsYou
+        
+        case 2: return .running
+        
+        case 3: return .recent
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: DcChatsGroupKey, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .needsYou:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .running:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .recent:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatsGroupKey_lift(_ buf: RustBuffer) throws -> DcChatsGroupKey {
+    return try FfiConverterTypeDcChatsGroupKey.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcChatsGroupKey_lower(_ value: DcChatsGroupKey) -> RustBuffer {
+    return FfiConverterTypeDcChatsGroupKey.lower(value)
+}
+
 
 
 /**
@@ -12110,6 +14298,54 @@ fileprivate struct FfiConverterOptionTypeDcAgentTrigger: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeDcBlocked: FfiConverterRustBuffer {
+    typealias SwiftType = DcBlocked?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcBlocked.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcBlocked.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcChatDigestsPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcChatDigestsPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcChatDigestsPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcChatDigestsPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeDcChatDockQueue: FfiConverterRustBuffer {
     typealias SwiftType = DcChatDockQueue?
 
@@ -12126,6 +14362,54 @@ fileprivate struct FfiConverterOptionTypeDcChatDockQueue: FfiConverterRustBuffer
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcChatDockQueue.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcChatPrsPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcChatPrsPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcChatPrsPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcChatPrsPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcChatSessionsPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcChatSessionsPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcChatSessionsPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcChatSessionsPatch.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -12566,6 +14850,102 @@ fileprivate struct FfiConverterOptionTypeDcDockStrip: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeDcLinkIssuesPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcLinkIssuesPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcLinkIssuesPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcLinkIssuesPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcNamedPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcNamedPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcNamedPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcNamedPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcSessionLinksPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcSessionLinksPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcSessionLinksPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcSessionLinksPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcSessionReadsPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcSessionReadsPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcSessionReadsPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcSessionReadsPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeDcTriggerRun: FfiConverterRustBuffer {
     typealias SwiftType = DcTriggerRun?
 
@@ -12582,6 +14962,54 @@ fileprivate struct FfiConverterOptionTypeDcTriggerRun: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcTriggerRun.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcViewer: FfiConverterRustBuffer {
+    typealias SwiftType = DcViewer?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcViewer.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcViewer.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcChatRowWord: FfiConverterRustBuffer {
+    typealias SwiftType = DcChatRowWord?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcChatRowWord.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcChatRowWord.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -12807,6 +15235,31 @@ fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceInt32: FfiConverterRustBuffer {
+    typealias SwiftType = [Int32]
+
+    public static func write(_ value: [Int32], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterInt32.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> [Int32] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Int32]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterInt32.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceInt64: FfiConverterRustBuffer {
     typealias SwiftType = [Int64]
 
@@ -13007,6 +15460,56 @@ fileprivate struct FfiConverterSequenceTypeDcAssistantSchedule: FfiConverterRust
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeDcChatDigest: FfiConverterRustBuffer {
+    typealias SwiftType = [DcChatDigest]
+
+    public static func write(_ value: [DcChatDigest], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcChatDigest.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> [DcChatDigest] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcChatDigest]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcChatDigest.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDcChatPr: FfiConverterRustBuffer {
+    typealias SwiftType = [DcChatPr]
+
+    public static func write(_ value: [DcChatPr], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcChatPr.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> [DcChatPr] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcChatPr]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcChatPr.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeDcChatQueueCandidate: FfiConverterRustBuffer {
     typealias SwiftType = [DcChatQueueCandidate]
 
@@ -13049,6 +15552,56 @@ fileprivate struct FfiConverterSequenceTypeDcChatQueueProbe: FfiConverterRustBuf
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeDcChatQueueProbe.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDcChatRow: FfiConverterRustBuffer {
+    typealias SwiftType = [DcChatRow]
+
+    public static func write(_ value: [DcChatRow], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcChatRow.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> [DcChatRow] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcChatRow]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcChatRow.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDcChatSession: FfiConverterRustBuffer {
+    typealias SwiftType = [DcChatSession]
+
+    public static func write(_ value: [DcChatSession], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcChatSession.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> [DcChatSession] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcChatSession]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcChatSession.read(from: &buf))
         }
         return seq
     }
@@ -13932,6 +16485,31 @@ fileprivate struct FfiConverterSequenceTypeDcDockSuggestionsRow: FfiConverterRus
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeDcLinkIssue: FfiConverterRustBuffer {
+    typealias SwiftType = [DcLinkIssue]
+
+    public static func write(_ value: [DcLinkIssue], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcLinkIssue.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> [DcLinkIssue] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcLinkIssue]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcLinkIssue.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeDcMemberRef: FfiConverterRustBuffer {
     typealias SwiftType = [DcMemberRef]
 
@@ -13949,6 +16527,31 @@ fileprivate struct FfiConverterSequenceTypeDcMemberRef: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeDcMemberRef.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDcNamed: FfiConverterRustBuffer {
+    typealias SwiftType = [DcNamed]
+
+    public static func write(_ value: [DcNamed], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcNamed.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> [DcNamed] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcNamed]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcNamed.read(from: &buf))
         }
         return seq
     }
@@ -14024,6 +16627,31 @@ fileprivate struct FfiConverterSequenceTypeDcPromptSpec: FfiConverterRustBuffer 
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeDcPromptSpec.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDcRowBadge: FfiConverterRustBuffer {
+    typealias SwiftType = [DcRowBadge]
+
+    public static func write(_ value: [DcRowBadge], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcRowBadge.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> [DcRowBadge] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcRowBadge]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcRowBadge.read(from: &buf))
         }
         return seq
     }
@@ -14132,6 +16760,56 @@ fileprivate struct FfiConverterSequenceTypeDcRunsOnRow: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeDcSessionLink: FfiConverterRustBuffer {
+    typealias SwiftType = [DcSessionLink]
+
+    public static func write(_ value: [DcSessionLink], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcSessionLink.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> [DcSessionLink] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcSessionLink]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcSessionLink.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDcSessionRead: FfiConverterRustBuffer {
+    typealias SwiftType = [DcSessionRead]
+
+    public static func write(_ value: [DcSessionRead], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcSessionRead.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> [DcSessionRead] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcSessionRead]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcSessionRead.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeDcTriggerText: FfiConverterRustBuffer {
     typealias SwiftType = [DcTriggerText]
 
@@ -14199,6 +16877,31 @@ fileprivate struct FfiConverterSequenceTypeDcWakeListener: FfiConverterRustBuffe
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeDcWakeListener.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDcWatch: FfiConverterRustBuffer {
+    typealias SwiftType = [DcWatch]
+
+    public static func write(_ value: [DcWatch], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcWatch.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> [DcWatch] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcWatch]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcWatch.read(from: &buf))
         }
         return seq
     }
@@ -15871,6 +18574,66 @@ public func promptsSpecs()throws  -> [DcPromptSpec]  {
     )
 })
 }
+/**
+ * Applies the rows that changed since the last call: the index's data
+ * version (unchanged when the patch changes nothing).
+ */
+public func sessionIndexApply(handle: Int64, patch: DcSessionIndexPatch)throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_session_index_apply(
+        FfiConverterInt64.lower(handle),
+        FfiConverterTypeDcSessionIndexPatch_lower(patch),uniffiCallStatus
+    )
+})
+}
+/**
+ * The Chats tab's badge (`chatsBadge`) and every root's row badge.
+ */
+public func sessionIndexBadges(handle: Int64, nowMs: Int64)throws  -> DcChatsBadges  {
+    return try  FfiConverterTypeDcChatsBadges_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_session_index_badges(
+        FfiConverterInt64.lower(handle),
+        FfiConverterInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+/**
+ * The Chats list (Android `Chats.chatList` over `SessionTree.partitionChats`,
+ * every team): roots by activity, each with its lead, preview, time,
+ * unread count, word, wait and wall; the archived count.
+ */
+public func sessionIndexChats(handle: Int64, query: DcChatsQuery)throws  -> DcChatsList  {
+    return try  FfiConverterTypeDcChatsList_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_session_index_chats(
+        FfiConverterInt64.lower(handle),
+        FfiConverterTypeDcChatsQuery_lower(query),uniffiCallStatus
+    )
+})
+}
+/**
+ * Frees the index: whether it held one.
+ */
+public func sessionIndexDrop(handle: Int64)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_session_index_drop(
+        FfiConverterInt64.lower(handle),uniffiCallStatus
+    )
+})
+}
+/**
+ * A new, empty index: its handle (never 0).
+ */
+public func sessionIndexNew()throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_session_index_new(uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -16278,6 +19041,21 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_prompts_specs() != 37824) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_session_index_apply() != 51276) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_session_index_badges() != 6813) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_session_index_chats() != 7979) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_session_index_drop() != 10636) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_session_index_new() != 50100) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_method_dccipageindex_snapshot() != 6196) {

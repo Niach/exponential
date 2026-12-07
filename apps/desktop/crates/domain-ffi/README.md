@@ -42,6 +42,22 @@ MCP, voices, chat teams, the Dock's layout and probes, every prompt) stays a
 Kotlin port: a crossing plus Rust's allocations cost more than the rule. The
 exports stay (fixture-replayed, smoke-tested) for iOS and a later move.
 
+#EXP-2547 (P6a) adds the session tree's Chats list, Android first (iOS in P6b):
+
+| module | exports | replaces |
+|---|---|---|
+| `session_index` | `session_index_new` / `_drop` (a handle), `session_index_apply` (the synced rows that changed), `session_index_chats` (the list), `session_index_badges` (the Chats tab's badge, every root's row badge) | Android: `SessionTree.partitionChats` + the Chats model's wait / word / wall per row, `Chats.chatList`, `SessionTree.chatsNavBadge`, `Chats.rowBadges` (now `ChatsIndex`) |
+
+The index holds the rows the list reads (sessions, their issue links and the
+issues they name, every session's digest, the viewer's read marks, the pull
+requests, the members' and devices' names) and is fed only what changed. A
+digest crosses as the synced `sessions.digest` cell verbatim (the text Room
+holds; parsed once per change on the core's side); nothing else is JSON. A
+list answer names, per row, the caller's previous row it equals (`keep`) or a
+fresh row, so a minute tick or a one-row change crosses that row alone. The
+index is a HANDLE (`i64`), not a UniFFI object: an object's methods ride
+UniFFI's JNA path on Android, the top-level exports ride `DcFast`.
+
 **The Android transport (#EXP-2500).** UniFFI's Kotlin calls cost ~4 µs
 empty and ~1 µs per string argument: a `RustBuffer` struct crosses JNA per
 argument and its string writer builds a `CharsetEncoder` per string (a

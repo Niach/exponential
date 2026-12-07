@@ -74,6 +74,10 @@ internal fun seedSpecimenDrafts() {
     DecisionDrafts.of(PLAN.id).picks["q-lazy"] = setOf("Yes, in this PR")
     DecisionDrafts.of(REVIEW.id).picks["q-lazy"] = setOf("Yes, in this PR")
     DecisionDrafts.of(REVIEW.id).picks["q-devices"] = setOf("Pixel 6a", "Galaxy A54")
+    // #EXP-2550: Review's notes expanded in place, holding text (×4 specimen).
+    DecisionDrafts.of(REVIEW.id).fields[com.exponential.app.domain.DecisionCard.NOTES_FIELD] =
+        androidx.compose.ui.text.input.TextFieldValue("Keep the A54 numbers in the PR description.\nMeasure cold start twice.")
+    DecisionDrafts.of(REVIEW.id).expanded += com.exponential.app.domain.DecisionCard.NOTES_FIELD
     DecisionDrafts.of(QUESTION.id).picks["question"] = setOf("Open the PR with what we have")
 }
 

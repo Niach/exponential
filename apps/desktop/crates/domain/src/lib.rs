@@ -124,6 +124,8 @@ macro_rules! runtime_fixture {
 
 pub mod action_error;
 pub mod emoji;
+// #EXP-2547: the list's text rules hand-scanned (no regex on the phones).
+pub mod plain_text;
 pub mod slash_menu;
 pub mod typeahead;
 pub mod contract {

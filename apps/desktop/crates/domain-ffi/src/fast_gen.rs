@@ -138,6 +138,11 @@ pub(crate) const EXPORTS: &[&str] = &[
     "runner_test_id",
     "runner_timeout_options",
     "runner_unsupported",
+    "session_index_apply",
+    "session_index_badges",
+    "session_index_chats",
+    "session_index_drop",
+    "session_index_new",
 ];
 
 pub(crate) fn dispatch(id: i32, r: &mut Reader, w: &mut Writer) -> Result<(), String> {
@@ -796,6 +801,31 @@ pub(crate) fn dispatch(id: i32, r: &mut Reader, w: &mut Writer) -> Result<(), St
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_unsupported(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> i8; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_unsupported(a0, a1, &mut s); w.i8(s, v) } }
+        }
+        131 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_session_index_apply(a0: i64, a1: RustBuffer, s: &mut RustCallStatus) -> i64; }
+            let a0 = r.i64()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_session_index_apply(a0, a1, &mut s); w.i64(s, v) } }
+        }
+        132 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_session_index_badges(a0: i64, a1: i64, s: &mut RustCallStatus) -> RustBuffer; }
+            let a0 = r.i64()?; let a1 = r.i64()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_session_index_badges(a0, a1, &mut s); w.buffer(s, v) } }
+        }
+        133 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_session_index_chats(a0: i64, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
+            let a0 = r.i64()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_session_index_chats(a0, a1, &mut s); w.buffer(s, v) } }
+        }
+        134 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_session_index_drop(a0: i64, s: &mut RustCallStatus) -> i8; }
+            let a0 = r.i64()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_session_index_drop(a0, &mut s); w.i8(s, v) } }
+        }
+        135 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_session_index_new(s: &mut RustCallStatus) -> i64; }
+            let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_session_index_new(&mut s); w.i64(s, v) } }
         }
         _ => Err(format!("domain-ffi fast: no export {id}")),
     }

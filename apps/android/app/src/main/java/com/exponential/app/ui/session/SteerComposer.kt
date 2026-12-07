@@ -138,9 +138,6 @@ internal fun SteerComposer(
     /** The host's copy (the chat's `Reply…`, an agent channel's). */
     placeholder: String = STEER_COMPOSER_PLACEHOLDER,
     capsuleTestTag: String = "steer-composer-capsule",
-    /** #EXP-2382 ANSWER MODE: what the composer is while it types a waiting
-     *  card's answer (the chip over the field, the card's strip and Send). */
-    answering: SteerAnswering? = null,
 ) {
     // EXP-893: ONE placeholder ×4 (`STEER_COMPOSER_PLACEHOLDER`); typing is
     // always allowed while the stream is down, the message just waits for it
@@ -153,8 +150,7 @@ internal fun SteerComposer(
     // #EXP-2109: a composer coming back (another tab, a popped page) takes the
     // keyboard only if it had it: the Assistant tab must not open over its own
     // bar. An empty one folds.
-    // #EXP-2382: answering keeps the card open (its chip says what it types).
-    val hasDraft = value.text.isNotBlank() || pendingImages.isNotEmpty() || answering != null
+    val hasDraft = value.text.isNotBlank() || pendingImages.isNotEmpty()
     var keyboard by rememberSaveable { mutableStateOf(false) }
     var takeFocus by remember { mutableStateOf(keyboard) }
     val imeVisible = WindowInsets.isImeVisible
@@ -200,94 +196,9 @@ internal fun SteerComposer(
             hasUsage = hasUsage,
             onOpenUsage = onOpenUsage,
             onMenuOpenChange = onMenuOpenChange,
-            answering = answering,
         )
     }
 }
-
-/**
- * #EXP-2382: THE session composer ([SteerComposer], no second composer) in
- * ANSWER MODE over [answer]: the card draft's field, its strip and picker,
- * the "+" = composer-menu surface `answer` (Photo or file only), Send = the
- * field's step action; no model, ring, Stop, teams, prompts or menus.
- */
-@Composable
-internal fun AnswerComposer(
-    answer: com.exponential.app.ui.components.AnswerBinding,
-    focusKey: Int,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    fieldModifier: Modifier = Modifier,
-    capsuleTestTag: String = "steer-composer-capsule",
-    trailing: (@Composable () -> Unit)? = null,
-    merge: (@Composable () -> Unit)? = null,
-) {
-    SteerComposer(
-        value = answer.value,
-        onValueChange = answer::setValue,
-        onValueRewrite = answer::setValue,
-        fieldModifier = fieldModifier,
-        pendingImages = answer.attachments.toList(),
-        sending = answer.sending,
-        live = true,
-        working = false,
-        onInterrupt = {},
-        expanded = expanded,
-        onExpandedChange = onExpandedChange,
-        attach = answer.picker,
-        menu = ANSWER_COMPOSER_MENU,
-        onRemoveImage = answer::removeAttachment,
-        onSend = answer.send,
-        model = null,
-        modelPickable = false,
-        onPickModel = {},
-        contextPercent = null,
-        hasUsage = false,
-        onOpenUsage = {},
-        placeholder = com.exponential.app.domain.DecisionCard.Copy.ANSWER_PLACEHOLDER,
-        capsuleTestTag = capsuleTestTag,
-        trailing = trailing,
-        merge = merge,
-        answering = SteerAnswering(
-            label = answer.label,
-            onLeave = { com.exponential.app.ui.components.DecisionAnswerMode.leave() },
-            onRemoveAttachment = answer::removeAttachment,
-            sendEnabled = answer.sendEnabled,
-            focusKey = focusKey,
-        ),
-    )
-}
-
-/** composer-menu.json surface `answer`: its layout is Photo or file alone. */
-private val ANSWER_COMPOSER_MENU = SessionComposerMenu(
-    agent = DEFAULT_AGENT,
-    effort = "",
-    computerUse = false,
-    canComputerUse = false,
-    mcpServers = emptyList(),
-    mcpServerIds = emptyList(),
-    issues = emptyList(),
-    readOnly = false,
-    onConfigure = {},
-    surface = com.exponential.app.domain.ComposerMenuSurface.Answer,
-)
-
-/**
- * #EXP-2382 (decision-card.json ANSWER MODE): THE composer typing a waiting
- * card's answer field: the answering chip above its field ([label], X =
- * [onLeave]), the card's strip (an X drops over EVERY card field:
- * [onRemoveAttachment]), Send = the field's step action ([sendEnabled]); the
- * markers are the card's own (no composer re-marking); [focusKey] = a new
- * start takes the field's focus.
- */
-@Immutable
-internal data class SteerAnswering(
-    val label: String,
-    val onLeave: () -> Unit,
-    val onRemoveAttachment: (Int) -> Unit,
-    val sendEnabled: Boolean,
-    val focusKey: Int,
-)
 
 /** EXP-931: the expanded composer's own menus, as the keys of its open set. */
 private const val COMPOSER_MENU_PLUS = "plus"
@@ -402,13 +313,8 @@ private fun ExpandedSteerComposer(
     /** EXP-931: this composer's own menus, so the host never collapses under
      *  one — keyed per menu, so two menus never clear each other's guard. */
     onMenuOpenChange: (id: String, open: Boolean) -> Unit = { _, _ -> },
-    answering: SteerAnswering? = null,
 ) {
-    val canSend = if (answering != null) {
-        answering.sendEnabled && !sending
-    } else {
-        (value.text.isNotBlank() || pendingImages.isNotEmpty()) && !sending && live && !sendDisabled
-    }
+    val canSend = (value.text.isNotBlank() || pendingImages.isNotEmpty()) && !sending && live && !sendDisabled
     // EXP-790: nothing to send and the agent mid-turn — the glyph is a Stop.
     val stop = working && live && value.text.isBlank() && pendingImages.isEmpty()
     // EXP-698: the value carries its SELECTION, because picking an image drops
@@ -421,15 +327,11 @@ private fun ExpandedSteerComposer(
     // draft (below), so the markers always name images the composer still has.
     // Wave D: only IMAGES are numbered — a file tile carries no marker.
     // #EXP-1841: THE placeholders of every composer (composer-attachments.json).
-    // #EXP-2382: a card's staging places its own markers.
-    if (answering == null) com.exponential.app.ui.agent.ComposerImageMarkers(pendingImages, value, onValueRewrite)
+    com.exponential.app.ui.agent.ComposerImageMarkers(pendingImages, value, onValueRewrite)
     // Opening the card is what a tap on the folded capsule means: the field
     // takes focus (and the keyboard) at once.
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (takeFocus) focusRequester.requestFocus() }
-    // #EXP-2382: an answer row's tap: the composer's field takes the focus.
-    val answerFocus = answering?.focusKey ?: 0
-    LaunchedEffect(answerFocus) { if (answerFocus != 0) focusRequester.requestFocus() }
     // EXP-893: the model menu = THE model list (all four claude models, no
     // Default: every model is explicit); a pick sends `/model <alias>` as a
     // plain message and the re-emitted `config_state` is the confirmation,
@@ -453,18 +355,11 @@ private fun ExpandedSteerComposer(
         // #EXP-2253: dropped files stage like a pick.
         onDrop = attach::drop,
         strip = {
-            if (answering != null) {
-                com.exponential.app.ui.components.AnsweringChip(answering.label, onLeave = answering.onLeave)
-            }
             PendingAttachmentStrip(
                 items = pendingImages,
                 enabled = !sending,
                 onRemove = { index ->
-                    if (answering != null) {
-                        answering.onRemoveAttachment(index)
-                    } else {
-                        com.exponential.app.ui.agent.removeComposerAttachment(pendingImages, index, value, onValueRewrite, onRemoveImage)
-                    }
+                    com.exponential.app.ui.agent.removeComposerAttachment(pendingImages, index, value, onValueRewrite, onRemoveImage)
                 },
             )
         },

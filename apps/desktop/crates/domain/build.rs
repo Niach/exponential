@@ -33,6 +33,17 @@ const RUNTIME_KEYS: &[(&str, &[&str])] = &[
     ("dock.json", &["copy", "icons", "testIds", "stack", "sheet", "motion", "order", "autoOpenGraceMs"]),
     ("ask-dock.json", &["copy", "icons", "planOptions"]),
     ("schedule-picker.json", &["repeatValues", "dayOfMonthMax", "everyValues", "defaults", "copy", "testIds"]),
+    // #EXP-2547 (P6a): the session tree and the Chats list (`SessionIndex`)
+    // and what their rows read (previews, titles, badges, sealed rows).
+    ("chats.json", &["copy", "testIds", "agentMenu", "surfaceCard", "shell", "transcript", "agentHint", "agentChat"]),
+    ("chat-list.json", &["copy", "agentDefaults", "testIds", "recent", "recentChildMinutes"]),
+    ("session-card.json", &["copy", "icons", "tones", "testIds", "banner", "bannerIcons", "bannerLabels", "bannerActions", "bannerDevice", "waitingMax", "call"]),
+    ("session-chat.json", &["copy", "testIds"]),
+    ("chat-express.json", &["gate", "replyEvent", "limits", "copy", "prompt", "layout"]),
+    ("sealed-content.json", &["placeholder"]),
+    ("transcript-grouping.json", &["layout", "copy", "notices", "checkInSpecimen", "checkInSpecimenAgent", "blank"]),
+    ("plan-card.json", &["copy", "testIds", "tiles", "card", "uploadScheme", "answerText", "stepper", "pages"]),
+    ("nav-badges.json", &["max", "tones", "geometry", "destinations", "teamMark"]),
 ];
 
 /// Drops the test vectors (`*Cases`, `cases`) and the spec prose
