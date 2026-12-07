@@ -86,6 +86,7 @@ import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.data.images.resolveAccountForUrl
 import com.exponential.app.data.api.AppsApi
 import com.exponential.app.data.sealed.SealedWriter
+import com.exponential.app.data.sealed.ActionAnswers
 import com.exponential.app.data.sealed.sealedActionCall
 import com.exponential.app.data.api.buildImageUploadBody
 import com.exponential.app.data.db.AppEntity
@@ -1011,7 +1012,14 @@ fun rememberAppHost(
                         callTool(args)
                     } else {
                         val account = mcpAccount?.id ?: error("Not signed in")
-                        sealedActionCall(name, args, { input, fresh -> deps.sealedWriter().prepareSend(account, input, fresh) }) { callTool(it) }
+                        val writer = deps.sealedWriter()
+                        // The card an `answer` answers is read over the same MCP (the web's `cardInTree`).
+                        val answers = ActionAnswers(
+                            read = { id -> callMcp(deps.httpClient(), origin, token, "exponential_sessions", JsonValue.Obj(mapOf("op" to JsonValue.Str("get"), "id" to JsonValue.Str(id), "messages" to JsonValue.Num(100.0)))) as? JsonValue },
+                            keyed = { id -> writer.treeKeyed(account, id) },
+                            seal = { rootId, card, input -> writer.prepareCardAnswer(account, rootId, card, input) },
+                        )
+                        sealedActionCall(name, args, answers, { input, fresh -> writer.prepareSend(account, input, fresh) }) { callTool(it) }
                     }
                 }
             }

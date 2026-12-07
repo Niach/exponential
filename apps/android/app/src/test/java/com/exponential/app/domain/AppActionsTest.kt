@@ -172,7 +172,7 @@ class AppActionsTest {
     }
 
     @Test
-    fun `sealedWrites: sealsCases and mergeCases`() {
+    fun `sealedWrites: sealsCases, mergeCases and answerCases`() {
         // #VAPP-342: which calls a host seals, and what its tools/call carries.
         val sealed = fixture["sealedWrites"]!!
         assertEquals(strings(sealed["functions"]), AppActions.SEALED_FUNCTIONS)
@@ -183,6 +183,10 @@ class AppActionsTest {
         }
         for (case in sealed["mergeCases"]!!.array!!) {
             val got = AppActions.sealedCallArgs(case["args"]!!.obj!!, case["sealed"]!!.obj!!)
+            assertEquals(case["id"]!!.string, case["expected"]!!.json, JsonValue.Obj(got).json)
+        }
+        for (case in sealed["answerCases"]!!.array!!) {
+            val got = AppActions.sealedAnswerArg(case["answer"]!!.obj!!, case["messageId"]!!.string!!, case["sealedCard"]!!)
             assertEquals(case["id"]!!.string, case["expected"]!!.json, JsonValue.Obj(got).json)
         }
     }
