@@ -3022,6 +3022,7 @@ name = "ede-observability"
 version = "0.2.32"
 dependencies = [
  "crash-monitor",
+ "libc",
  "reqwest",
  "rustls",
  "sentry",
