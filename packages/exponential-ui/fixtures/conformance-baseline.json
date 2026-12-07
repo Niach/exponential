@@ -327,7 +327,7 @@
       ["bubble_out.bubble.footer.status","Icon","MessageBubble/status","bubble_out.bubble.footer",null],
       ["bubble_in","Box","MessageBubble/root","feedback_demo.body",null],
       ["bubble_in.bubble","Box","MessageBubble/bubble","bubble_in",null],
-      ["bubble_in.bubble.author","Text","MessageBubble/author","bubble_in.bubble","spezl"],
+      ["bubble_in.bubble.author","Text","MessageBubble/author","bubble_in.bubble","Lisa"],
       ["bubble_in.bubble.text","Markdown","MessageBubble/text","bubble_in.bubble","Yes, try again."],
       ["bubble_in.bubble.footer","Box","MessageBubble/footer","bubble_in.bubble",null],
       ["bubble_in.bubble.footer.time","Text","MessageBubble/time","bubble_in.bubble.footer","18:02"],

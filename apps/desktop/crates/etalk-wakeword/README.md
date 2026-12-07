@@ -1,8 +1,7 @@
 # etalk-wakeword
 
 Voice's wake word with a model of its own (EXP-1424): an openWakeWord-compatible
-detector in pure Rust (tract), gpui-free, shared by Exponential's speech worker
-and spezl.
+detector in pure Rust (tract), gpui-free, used by Exponential's speech worker.
 
 ```
 16 kHz PCM ─▶ melspectrogram.onnx ─▶ embedding_model.onnx ─▶ <phrase>.onnx ─▶ Trigger
@@ -29,7 +28,7 @@ rests while the room is quiet (`etalk-engine`'s `wake.rs`: no Silero frame
 at 0.1 or over for 1.28 s) and Silero alone listens.
 
 Speech worker CPU (user + system, every thread) over 120 s of a quiet room,
-`Hey spezl`, 3 runs each (the issue's own figure on the M4 Pro, the app on the
+a phrase model, 3 runs each (the issue's own figure on the M4 Pro, the app on the
 real microphone, was 5.0 s = 4.2 %):
 
 | machine, microphone | before | after |
@@ -70,7 +69,6 @@ between frames, they cost several times that).
 
 | phrase | file | threshold | validation (19.2 h, synthetic positives) |
 |---|---|---|---|
-| Hey spezl (spezl, #YO-1) | `hey_spezl.onnx` (172 KB) | 0.18 | 0.10 false accepts/h, 83 % recall (`hey_spezl_eval.json`) |
 | Hey Claude (#NEW-129, opt-in only), a **gate** | `hey_claude_gate.onnx` (960 KB) | 0.02 | 97 % recall (en 98, de 93) at 64 false accepts/h: every detection is checked by Parakeet (below) |
 
 ### Gates (#NEW-129)
@@ -81,7 +79,7 @@ fires early, at "Hey Cla…") the last 2 s go once through the resident
 Parakeet, and it wakes only when that transcript holds the phrase
 (`etalk_engine::wake::verify_match`). The model alone never reaches a usable
 false-wake rate on real speech: the trainer's eval understates real-speech
-false wakes by about 50× (hey_spezl: 0.10/h there, 4.9–6.3/h on LibriSpeech).
+false wakes by about 50× (a single-stage phrase model: 0.10/h there, 4.9–6.3/h on LibriSpeech).
 And negatives that END in "Claude" ("okay Claude", "hey clod" for
 cot/caught-merged voices) contradict the positives, which is why the
 single-stage models stayed at 21–46 % recall.
@@ -104,11 +102,9 @@ voices × 8 texts:
 segment. In a quiet room nothing changes: the model rests and Silero alone
 listens. Real recorded voices are still to come.
 
-v1 was trained on a Mac (MPS, ~3 h) with `train/hey_spezl.yaml`. Spot-checked with macOS `say`
-voices: 7/7 "Hey spezl" fire (peaks 0.34–0.57), ordinary sentences peak at ≤ 0.13, but
-"Hey special" fires too (0.48–0.59; an English voice says both alike). For a v2, train on a
-GPU with livekit-wakeword's prod settings (25k samples, 100k steps, medium model) and
-"hey special" weighted as a negative.
+A phrase model trains with `train/train.sh` (a Mac with MPS takes ~3 h). For production
+quality, train on a GPU with livekit-wakeword's prod settings (25k samples, 100k steps,
+medium model) and weight sound-alike phrases as negatives.
 
 ## In Exponential
 

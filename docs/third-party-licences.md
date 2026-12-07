@@ -418,7 +418,7 @@ widening it needs a size note here.
 ### Code: yaml-rust2 in the `ecode` crate (EXP-1617, 2026-11-13)
 
 `ecode`'s feature `workflows` reads GitHub workflow YAML text on a device
-(a host without a server, e.g. Rerusted) with `yaml-rust2` 0.13 (Ethiraric,
+(a host without a server) with `yaml-rust2` 0.13 (Ethiraric,
 MIT OR Apache-2.0; MIT elected, like the rest of the inventory). Its own
 dependencies were already in the tree, so the lockfile gains this one crate.
 The inventory (`collect:rust`) and the NOTICES carry it; no app crate turns the
@@ -583,7 +583,7 @@ prebuilt library.
 ### What we download
 
 A wake phrase with a model of its own (`apps/desktop/crates/etalk-wakeword`,
-`models.rs`; the first is spezl's `Hey spezl`, never `Hey Claude`) is heard by
+`models.rs`; never `Hey Claude`) is heard by
 openWakeWord's pipeline instead of Parakeet. The speech worker fetches its
 files the first time the phrase is asked for, sha256-pinned like the voice
 models, into `{data_dir}/talk/models/wakeword/`; nothing is in the binary.
@@ -594,7 +594,7 @@ with the other Rust crates): no ONNX Runtime is linked or downloaded.
 |---|---|---|---|
 | openWakeWord `melspectrogram.onnx` (a fixed torch melspectrogram) | v0.5.1 release asset (byte-identical to livekit-wakeword 0.1.3's copy) | Apache-2.0 (openWakeWord's code licence; livekit-wakeword redistributes the same file under Apache-2.0) | github.com/dscripka/openWakeWord releases |
 | openWakeWord `embedding_model.onnx` (Google's speech_embedding, re-implemented) | v0.5.1 release asset | Apache-2.0 (Google's TF Hub module) | same |
-| `hey_spezl.onnx`, the phrase's classifier | ours, trained by `crates/etalk-wakeword/train/train.sh` | Apache-2.0 (ours) | pinned in `models.rs` |
+| `<phrase>.onnx`, the phrase's classifier | ours, trained by `crates/etalk-wakeword/train/train.sh` | Apache-2.0 (ours) | pinned in `models.rs` |
 
 The tests and the CPU example also fetch livekit-wakeword 0.1.3's crate
 tarball (Apache-2.0) by sha256 for its `hey_livekit.onnx` and two WAVs; they
@@ -619,7 +619,7 @@ pre-trained models are non-commercial ("datasets with unknown or restrictive
 licensing"); livekit-wakeword trains on the same features and publishes its
 `hey_livekit` model under Apache-2.0, and we follow it, but whether a
 classifier is a derived work of its training data is untested. Re-check
-before selling a model (spezl's marketplace), and retrain without the
+before selling a model, and retrain without the
 ACAV100M features if the answer changes.
 
 ## Exponential Desktop's bundled Xwayland (NEW-120)

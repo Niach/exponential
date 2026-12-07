@@ -1,6 +1,6 @@
 # emcp
 
-MCP for Exponential's devices and spezl, on [rmcp](https://github.com/modelcontextprotocol/rust-sdk),
+MCP for Exponential's devices, on [rmcp](https://github.com/modelcontextprotocol/rust-sdk),
 the official Rust MCP SDK: a loopback Streamable HTTP server behind a
 tool-provider trait, a blocking client, an OAuth client whose credentials live
 in a vault the host provides, the **local hub** that puts several MCP servers
@@ -15,7 +15,7 @@ of its own and reads no settings file or env var.
 Exponential links it from the `codemode` crate (a re-export of
 `emcp::codemode` plus the contract's tool rows), the `api`/`ui` crates (their
 calls into the instance's `/api/mcp`), epilot and epilot-screen (their tools);
-spezl links it as a git dependency.
+other apps link it as a git dependency.
 
 ## Core
 

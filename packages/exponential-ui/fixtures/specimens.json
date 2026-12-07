@@ -4982,7 +4982,7 @@
                 "id": "c0_qr",
                 "component": "QrCode",
                 "props": {
-                  "value": "spezl://pair?host=macbook.local&key=Zm9vYmFy",
+                  "value": "exponential://pair?host=macbook.local&key=Zm9vYmFy",
                   "label": "Scan to pair"
                 }
               }
@@ -19045,7 +19045,7 @@
                 "component": "MessageBubble",
                 "props": {
                   "text": "There you go.",
-                  "author": "spezl",
+                  "author": "Lisa",
                   "time": "20:21"
                 },
                 "style": {
@@ -19129,7 +19129,7 @@
                 "component": "MessageBubble",
                 "props": {
                   "text": "Rebased and pushed; tests pass locally.",
-                  "author": "Reruster",
+                  "author": "Ana",
                   "time": "22:41",
                   "tail": "start"
                 },
@@ -19141,8 +19141,8 @@
                     "id": "c3_avatar",
                     "component": "Avatar",
                     "props": {
-                      "name": "Reruster",
-                      "seed": "agent-reruster"
+                      "name": "Ana",
+                      "seed": "agent-ana"
                     }
                   }
                 }
