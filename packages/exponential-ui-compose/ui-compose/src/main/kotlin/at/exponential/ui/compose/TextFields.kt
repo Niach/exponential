@@ -340,7 +340,18 @@ internal fun TextFieldLeaf(cx: LeafContext, multiline: Boolean) {
     val placeholder = cx.part(cx.node.recipeComponent, "placeholder")
     val type = owner.str("type")
     if (!multiline && inputRowVariant(cx.props, owner)) return InputRowFieldLeaf(cx, placeholder.color)
+    // #EXP-2549: a `search` Input leads with the core's `icon` glyph: its `icon`
+    // part's size and ink, the field's recipe `gap` (else 8) before the text.
+    val icon = if (multiline) "" else cx.props.str("icon")
+    val iconPart = cx.part("Input", "icon")
+    val glyphSize = iconPart.width ?: 16f
+    val glyphGap = if (cx.style.gap > 0f) cx.style.gap else 8f
     InnerBox(cx) {
+        if (icon.isNotEmpty()) {
+            Box(Modifier.align(Alignment.CenterStart)) {
+                IconOrGlyph(icon, Glyph.Search, glyphSize, cx, iconPart.color ?: cx.themeColor("mutedForeground") ?: cx.ink.copy(alpha = cx.ink.alpha * 0.6f))
+            }
+        }
         OwnedTextField(
             index = cx.index,
             model = cx.model,
@@ -351,7 +362,7 @@ internal fun TextFieldLeaf(cx: LeafContext, multiline: Boolean) {
             disabled = cx.model.isDisabled(cx.index),
             submitsOnReturn = false,
             accessibilityLabel = owner.str("label").ifEmpty { owner.str("placeholder") },
-            modifier = Modifier.fillMaxSize(),
+            modifier = if (icon.isNotEmpty()) Modifier.fillMaxSize().padding(start = (glyphSize + glyphGap).dp) else Modifier.fillMaxSize(),
             inputType = type,
             cursorColor = fieldCaretInk(cx.part(cx.node.recipeComponent, "field").color, cx.ink),
         )

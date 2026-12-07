@@ -63150,15 +63150,18 @@
               },
               {
                 "id": "section.header.action",
-                "component": "Link",
+                "component": "Button",
                 "props": {
                   "label": {
                     "@path": "/actionLabel"
-                  }
+                  },
+                  "variant": "link",
+                  "size": "sm"
                 },
                 "children": [],
                 "style": {
-                  "flexShrink": 0
+                  "flexShrink": 0,
+                  "paddingHorizontal": 0
                 },
                 "visible": {
                   "@call": "cond",

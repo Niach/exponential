@@ -353,10 +353,17 @@ impl Builder<'_, '_> {
         let variant = node.props.get("variant").and_then(Value::as_str).unwrap_or("field");
         let row = node.component == "Input" && variant == "row";
         let unlabelled = variant != "field" && !row;
+        let code = variant == "code";
         let owner = self.field_open_with(index, !row && !unlabelled);
         let mut props = Self::control_props(&owner);
         if let Some(label) = str_prop(&owner.props, "label").filter(|_| row) {
             props["label"] = json!(label);
+        }
+        // #EXP-2549: a `search` Input leads with the `Input.search` glyph (its
+        // `icon` part's size and ink, the field's recipe `gap` to the text),
+        // as a Select's and a SearchList's search field do.
+        if owner.component == "Input" && !row && !code && str_prop(&owner.props, "type") == Some("search") {
+            props["icon"] = json!(super::builtin_icon("Input.search").unwrap_or("search"));
         }
         let f = self.part(&owner, "field", &owner.component, NodeKind::Leaf, json!({"alignSelf": "stretch"}), props);
         self.nodes[f as usize].pressable = !bool_prop(&owner.props, "disabled");

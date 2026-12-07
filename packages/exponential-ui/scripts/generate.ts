@@ -1895,7 +1895,8 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
     node: { id: `swipe`, component: `Tabs`, props: { swipeable: true, fill: true, value: `activity`, tabs: [`Dashboard`, `Activity`, `Income`, `Expenses`].map((label) => ({ label, value: label.toLowerCase() })) }, style: { maxWidth: 360 }, children: [`Dashboard`, `Activity`, `Income`, `Expenses`].map((label) => ({ id: `swipe_${label.toLowerCase()}`, component: `Text`, props: { text: `The ${label.toLowerCase()} panel.`, variant: `body` } })) },
   }],
   Input: [{
-    label: `label · none`,
+    // #EXP-2549: a search field leads with its magnifier (no label).
+    label: `type · search · label · none`,
     node: { id: `search`, component: `Input`, props: { name: `q`, label: ``, type: `search`, placeholder: `Search` } },
   }, {
     // #EXP-1629: the settings pane's text rows (the IDE's glass input row):

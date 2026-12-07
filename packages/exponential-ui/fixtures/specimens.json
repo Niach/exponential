@@ -14107,7 +14107,7 @@
                 "id": "specimen_input_case_8_label",
                 "component": "Text",
                 "props": {
-                  "text": "label · none",
+                  "text": "type · search · label · none",
                   "variant": "caption"
                 }
               },
