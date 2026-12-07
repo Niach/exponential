@@ -300,6 +300,7 @@ pub const SESSIONS: &[&str] = &[
     "branch",
     "status",
     "busy",
+    "background",
     "needs_input",
     "blocked",
     "started_at",
