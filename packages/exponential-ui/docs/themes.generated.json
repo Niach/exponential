@@ -4641,6 +4641,7 @@
         "subtitle",
         "meta",
         "value",
+        "trailing",
         "chevron",
         "tip",
         "tile",
