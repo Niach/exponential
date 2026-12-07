@@ -600,13 +600,13 @@ extension SurfaceModel {
     /// Menu inside the Row whose root is `index` (its trailing slot's ⋯;
     /// never a nested Row's), else nil.
     public func rowMenu(_ index: Int) -> String? {
-        guard let row = node(index), row.macroName == "Row", row.owner == nil else { return nil }
+        guard let row = node(index), isRowRoot(row) else { return nil }
         var found: String?
         var stack = Array((children[safe: index] ?? []).reversed())
         var guardCount = 0
         while let i = stack.popLast(), guardCount < 10_000 {
             guardCount += 1
-            guard let c = node(i), !c.removed, c.layer == row.layer, !(c.macroName == "Row" && c.owner == nil) else { continue }
+            guard let c = node(i), !c.removed, c.layer == row.layer, !isRowRoot(c) else { continue }
             if c.component == "Menu", c.part == nil, c.props.str("openOn") != "contextmenu" {
                 found = c.id
                 continue
@@ -616,11 +616,21 @@ extension SurfaceModel {
         return found
     }
 
+    /// #EXP-2460: a Row's ROOT, not one of its parts: the parts carry the
+    /// macro's name too, but their ids extend their parent's
+    /// (`<row>.trailing`, `<row>.body.title`); a Row nested in a slot has
+    /// an id of its own (#EXP-2533: the trailing slot sits in a part).
+    public func isRowRoot(_ n: NodeInfo) -> Bool {
+        guard n.macroName == "Row", n.owner == nil else { return false }
+        guard let p = n.parent.flatMap({ node($0) }), p.macroName == "Row", p.owner == nil else { return true }
+        return !n.id.hasPrefix("\(p.id).")
+    }
+
     /// #EXP-2460: a long press on a Row opens the Menu in its trailing slot
     /// (the core's `contextmenu` on the row; a phone: the bottom sheet); a
     /// row without one does nothing (its release presses nothing either).
     public func rowLongPress(_ index: Int) {
-        guard let row = node(index), row.macroName == "Row", row.owner == nil else { return }
+        guard let row = node(index), isRowRoot(row) else { return }
         let menu = rowMenu(index)
         rowLongPressed = (row.id, menu)
         if menu != nil { fire(index, "contextmenu", payload: nil) }
