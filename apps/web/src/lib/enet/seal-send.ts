@@ -49,6 +49,7 @@ import {
   type AttachmentUpload,
 } from "@exp/domain-contract/sealed-content"
 import { isKeyMakerRefusal, keyMakerStep } from "@exp/domain-contract/install-trust"
+import { actionFailure, sealedCallArgs } from "@exp/domain-contract/app-actions"
 import { extractIssueRefs } from "@/lib/issue-refs"
 import { extractMentionEmails } from "@/lib/mention-refs"
 import { answeredCard, type CardAnswerInput } from "@/lib/sessions/card-answer"
@@ -463,6 +464,42 @@ export async function sendSealed<R extends { sessionId: string }>(
     if (!isStaleTreeRefusal(message)) throw error
     return attempt(true)
   }
+}
+
+/** #VAPP-342 (app-actions.json `sealedWrites`): an app's typed
+ *  `exponential_sessions_send` sealed like the composer's send, then run as
+ *  its tools/call (`call`: the via-app claim and all) with the call's args
+ *  and the sealer's `keys` (`sealedCallArgs`). A refused result (`isError`)
+ *  throws its sentence, so a tree that moved on is re-sealed once; the
+ *  result's `sessionId` keeps a key the send created. */
+export async function sendSealedAction(
+  name: string,
+  args: Record<string, unknown>,
+  deps: SealDeps,
+  call: (args: Record<string, unknown>) => Promise<unknown>
+): Promise<unknown> {
+  const sent = await sendSealed(args as SessionsSendInput, deps, async (sealed) => {
+    const result = await call(sealedCallArgs(args, sealed as Record<string, unknown>))
+    const failure = actionFailure(name, args, result)
+    if (failure) throw new Error(failure.description)
+    return { sessionId: resultSessionId(result), result }
+  })
+  return sent.result
+}
+
+/** A tools/call result's `sessionId` (its JSON text), else ``. */
+function resultSessionId(result: unknown): string {
+  const content = (result as { content?: unknown } | null)?.content
+  for (const item of Array.isArray(content) ? content : []) {
+    if (!item || typeof item !== `object` || typeof (item as { text?: unknown }).text !== `string`) continue
+    try {
+      const id = (JSON.parse((item as { text: string }).text) as { sessionId?: unknown } | null)?.sessionId
+      if (typeof id === `string`) return id
+    } catch {
+      // A sentence, not JSON.
+    }
+  }
+  return ``
 }
 
 /** `sessions.answer`'s input: a SEALED card's answer re-sealed inside the

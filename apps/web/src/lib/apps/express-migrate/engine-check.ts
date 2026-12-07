@@ -14,6 +14,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { HOST_PORT_KINDS, HOST_SERVED_KINDS, hostView, screenCalls } from "@exp/eengine/express-host"
 import { expressEngine, type ExpressEngine, type ExpressWasm } from "@exp/eengine/express"
+import { sealedWrites } from "@exp/domain-contract/app-actions"
 import ports from "@exp/eengine/fixtures/ports.json" with { type: "json" }
 import checkFixture from "@exp/eengine/fixtures/express-check.json" with { type: "json" }
 
@@ -119,6 +120,17 @@ export function unservedPorts(body: Json): string[] {
 export function screenCallsLine(body: Json): string | null {
   const calls = screenCalls(body)
   return calls.length ? calls.map((c) => `${c.name} ${c.served ? `served` : `UNSERVED`}`).join(`, `) : null
+}
+
+/** #VAPP-342 (app-actions.json `sealedWrites`): the writes into a session
+ *  an app makes (its screens' calls and its `exponential` ports' ops) as a
+ *  status line (`name sealed`: every host seals it like the composer's send;
+ *  `name UNSEALED`: refused in an end-to-end encrypted chat), null when none. */
+export function sealedWritesLine(body: Json): string | null {
+  const ports = isObject(body.ports) ? Object.values(body.ports) : []
+  const ops = ports.flatMap((p) => (isObject(p) && p.kind === `exponential` && Array.isArray(p.ops) ? p.ops.filter((o): o is string => typeof o === `string`) : []))
+  const writes = sealedWrites(screenCalls(body).map((c) => c.name), ops)
+  return writes.length ? writes.map((w) => `${w.name} ${w.sealed ? `sealed` : `UNSEALED`}`).join(`, `) : null
 }
 
 /** #VAPP-340: the screens' host calls no format 7 view runs (a press would

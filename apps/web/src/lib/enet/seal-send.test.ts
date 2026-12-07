@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/sealed-content.json"
 import { b64urlEncode, openBody, openCard, pushPublicKey, unwrapTreeKey } from "@exp/domain-contract/sealed-content"
 import { KeyHolder, type SessionKeysApi } from "./key-holder"
-import { sealAnswerInput, sealSendInput, sendSealed, type InstallRow, type SealDeps, type SealSessionRow } from "./seal-send"
+import { NoKeyError, sealAnswerInput, sealSendInput, sendSealed, sendSealedAction, type InstallRow, type SealDeps, type SealSessionRow } from "./seal-send"
 import { memoryTreeKeyStore } from "./tree-key-store"
 import { answeredCard } from "@/lib/sessions/card-answer"
 
@@ -537,5 +537,51 @@ describe(`#EXP-1960 keyless trees (fixture clearTree.keylessCases), real shapes`
     })
     const sent = await sealSendInput({ sessionId: ROOT, text: `hi` }, realDeps(holder))
     expect(sent.input.text).toBe(`hi`)
+  })
+})
+
+describe(`sendSealedAction (#VAPP-342, app-actions.json sealedWrites)`, () => {
+  const answer = (sessionId: string) => ({ content: [{ type: `text`, text: JSON.stringify({ sessionId }) }] })
+
+  it(`an app's Stop into the viewer's sealed chat leaves sealed, its other args untouched`, async () => {
+    const sent: Record<string, unknown>[] = []
+    const result = await sendSealedAction(
+      `exponential_sessions_send`,
+      { sessionId: `r1`, text: `[Wohnung Watch] stop`, wakeOn: [`pr:1`] },
+      deps(holderWith().holder, [keyedRoot]),
+      async (args) => (sent.push(args), answer(`r1`))
+    )
+    expect(result).toEqual(answer(`r1`))
+    expect(sent).toHaveLength(1)
+    const { text, ...rest } = sent[0]!
+    expect(rest).toEqual({ sessionId: `r1`, wakeOn: [`pr:1`] })
+    expect(openBody(text as string, new Map([[1, hex(fixture.tree.secret)]]))).toMatchObject({ status: `opened`, text: `[Wohnung Watch] stop` })
+  })
+
+  it(`a new root's name leaves as sealedName with its key inline, kept for the result's session`, async () => {
+    const { holder } = holderWith()
+    const sent: Record<string, unknown>[] = []
+    await sendSealedAction(
+      `exponential_sessions_send`,
+      { teamId: `t1`, deviceId: `machine-1`, name: `Watch`, text: `go` },
+      deps(holder),
+      async (args) => (sent.push(args), answer(`new-root`))
+    )
+    expect(sent[0]!.name).toBeUndefined()
+    expect(typeof sent[0]!.sealedName).toBe(`string`)
+    expect(holder.current(`new-root`)?.publicKey).toBe((sent[0]!.seal as { publicKey: string }).publicKey)
+  })
+
+  it(`no key holder: nothing leaves (EDE-97), the call is never made`, async () => {
+    const call = vi.fn(async () => answer(`r1`))
+    await expect(sendSealedAction(`exponential_sessions_send`, { sessionId: `r1`, text: `stop` }, deps(undefined, [keyedRoot]), call)).rejects.toBeInstanceOf(NoKeyError)
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it(`a refused tools/call rejects with the server's sentence`, async () => {
+    const refused = { content: [{ type: `text`, text: `The session is in another team` }], isError: true }
+    await expect(
+      sendSealedAction(`exponential_sessions_send`, { sessionId: `r1`, text: `stop` }, deps(holderWith().holder, [keyedRoot]), async () => refused)
+    ).rejects.toThrow(`The session is in another team`)
   })
 })

@@ -52,7 +52,8 @@ import {
 } from "@/lib/collections"
 import { RECORDS_SCHEME, kindComputed, kindRefs, parseRecordsQuery, recordAuthor, recordsValue, type RecordRow } from "@exponential_app/eui/host/query"
 import { APP_SOURCE_KINDS, sourceValue, type SourceStore } from "@exp/domain-contract/app-sources"
-import { APP_ACTIONS, APP_ACTION_ALIASES, actionConsent, actionFailedWords, actionFailure, grantAllows, parseActionName } from "@exp/domain-contract/app-actions"
+import { APP_ACTIONS, APP_ACTION_ALIASES, actionConsent, callSeals, actionFailedWords, actionFailure, grantAllows, parseActionName } from "@exp/domain-contract/app-actions"
+import { sealedActionCall } from "@/lib/enet/send-sealed"
 import { APP_FILES, APPS_COPY, appMediaAllowed, appUploadPath, appUploadTarget, withUploadedUrl } from "@exp/domain-contract/apps"
 import { hostZone, zoneDay } from "@exp/domain-contract/team-zone"
 import { VIA_APP_HEADER, viaAppClaim, viaAppHeaderValue, type ViaAppClaim } from "@exp/domain-contract/via-app"
@@ -796,7 +797,9 @@ export function createAppHost(options: AppHostOptions): AppHost {
   const typedActions: Record<string, HostFunction> = Object.fromEntries(
     [...APP_ACTIONS, ...Object.keys(APP_ACTION_ALIASES)].map((name) => {
       const target = parseActionName(name)!
-      return [name, mcpFunction(name, (args) => callMcp(target.tool, target.op ? { ...args, op: target.op } : args, claim()))]
+      const run = (args: Record<string, unknown>) => callMcp(target.tool, target.op ? { ...args, op: target.op } : args, claim())
+      // #VAPP-342: a write into a session leaves sealed, like the composer's.
+      return [name, mcpFunction(name, (args) => (callSeals(name, args) ? sealedActionCall(name, args, run) : run(args)))]
     })
   )
   const upstreamAnswers = new UpstreamAnswers()

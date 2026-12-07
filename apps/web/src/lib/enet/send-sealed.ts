@@ -16,7 +16,7 @@ import { chatTeamIds, issueIdsInTeams } from "@/lib/chat-teams"
 import { trpc } from "@/lib/trpc-client"
 import { awaitKeyHolder, currentKeyHolder } from "./current-key-holder"
 import { SEALED_BODY_PREFIX } from "@exp/domain-contract/sealed-content"
-import { NoKeyError, sealAnswerInput, sendSealed, type SealDeps, type SealSessionRow } from "./seal-send"
+import { NoKeyError, sealAnswerInput, sendSealed, sendSealedAction, type SealDeps, type SealSessionRow } from "./seal-send"
 import { openCardCached } from "./sealed-open"
 import { ownAssistantAgent } from "./own-assistant"
 
@@ -114,4 +114,10 @@ async function standInFor(origin: MessageLike, root: SealSessionRow | undefined)
     return key ? { card: opened.card, key: { epoch: key.epoch, publicKey: key.publicKey } } : undefined
   }
   return undefined
+}
+
+/** #VAPP-342: an app's typed session write, sealed like the composer's send
+ *  (`sendSealedAction`) over this tab's key holder. */
+export function sealedActionCall(name: string, args: Record<string, unknown>, call: (args: Record<string, unknown>) => Promise<unknown>): Promise<unknown> {
+  return sendSealedAction(name, args, sealDeps(), call)
 }

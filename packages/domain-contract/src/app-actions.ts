@@ -173,3 +173,38 @@ export function actionFailure(name: string, args: Record<string, unknown> | null
     .trim()
   return { ...actionFailedWords(name, args), description: text || APP_ACTION_FAILURE.fallback }
 }
+
+const SEALED_WRITES = fixture.sealedWrites as { functions: readonly string[]; unsealed: readonly string[]; keys: readonly string[] }
+
+/** #VAPP-342 (`sealedWrites`): a call the host seals like the composer's
+ *  send before its tools/call: `exponential_sessions_send` with a
+ *  non-empty `text` or `name`, no `stop` or `answer`. */
+export function callSeals(name: string, args: Record<string, unknown> | null | undefined): boolean {
+  if (!SEALED_WRITES.functions.includes(canonicalAction(name))) return false
+  const set = (key: string) => args?.[key] !== undefined && args?.[key] !== null && args?.[key] !== false
+  if (set(`stop`) || set(`answer`)) return false
+  const filled = (key: string) => typeof args?.[key] === `string` && (args[key] as string).length > 0
+  return filled(`text`) || filled(`name`)
+}
+
+/** #VAPP-342: the tools/call's args of a sealed call: the call's own, with
+ *  `sealedWrites.keys` taken from the sealer's output (a key it lacks dropped). */
+export function sealedCallArgs(args: Record<string, unknown>, sealed: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...args }
+  for (const key of SEALED_WRITES.keys) {
+    if (sealed[key] === undefined || sealed[key] === null) delete out[key]
+    else out[key] = sealed[key]
+  }
+  return out
+}
+
+/** #VAPP-342: the sealed-target writes among an app's screen calls and its
+ *  `exponential` port's ops (`noun.op`), sorted: `sealed` = a host seals
+ *  it, false = no host does (`sealedWrites.unsealed`, the gate flags it). */
+export function sealedWrites(calls: readonly string[], ops: readonly string[]): { name: string; sealed: boolean }[] {
+  const names = new Set([...calls, ...ops.map((op) => `${APP_ACTION_PREFIX}${op.replace(`.`, `_`)}`)].map(canonicalAction))
+  return [...names]
+    .filter((n) => SEALED_WRITES.functions.includes(n) || SEALED_WRITES.unsealed.includes(n))
+    .sort()
+    .map((name) => ({ name, sealed: SEALED_WRITES.functions.includes(name) }))
+}

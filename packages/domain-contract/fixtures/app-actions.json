@@ -1311,5 +1311,260 @@
       "result": null,
       "expected": null
     }
-  ]
+  ],
+  "sealedWrites": {
+    "$comment": "#VAPP-342 ×4: an app's call that WRITES INTO A SESSION is sealed on the client exactly like the composer's send (sealed-content.json: the viewer's install holds the chat's key), then runs as the same tools/call as every typed action (the via-app claim, the gate, FEED-301's failure). A keyed (end-to-end encrypted) tree refuses plaintext (`This chat is end-to-end encrypted …`), so a host that sent the press's text in clear made an app's Start/Stop into the viewer's own sealed session fail. `functions` = the calls a host seals: `exponential_sessions_send` with a non-empty `text` or `name` (a `stop` or an `answer` call carries no text to seal, `answer` is the card's own rule); `callSeals(name, args)` (`sealsCases`). The host hands the call's args to its composer sealer (web `sealSendInput`, iOS `SessionSealer.prepare`, Android the sealing `SessionsApi.send`, desktop `sealing::plan_send`; no key = the sealer's NO_KEY_REFUSAL, the failed-action toast, nothing leaves in clear; a clear tree = plaintext as given) and the tools/call carries the call's args with `keys` taken from the sealer's output, a key the output lacks dropped (`sealedCallArgs`, `mergeCases`: `name` turns into `sealedName`, `text` into the body envelope, the clear `mentionUserIds`/`refIssueIds` and a new root's `seal` added; every other arg untouched); a send that created the tree's key keeps it with the call's `sessionId` (the result's JSON text), like the composer. `unsealed` = writes into a session no host seals (`exponential_sessions_end`'s `summary`: refused in a keyed tree): the flag-day gate's `sealed writes` line names every sealed-target write an app makes (its screens' calls and its `exponential` port's ops) and flags these (`sealedWriteCases`).",
+    "functions": [
+      "exponential_sessions_send"
+    ],
+    "unsealed": [
+      "exponential_sessions_end"
+    ],
+    "keys": [
+      "text",
+      "name",
+      "sealedName",
+      "seal",
+      "mentionUserIds",
+      "refIssueIds"
+    ],
+    "sealsCases": [
+      {
+        "name": "exponential_sessions_send",
+        "args": {
+          "sessionId": "31ff55da-0000-4000-8000-000000000001",
+          "text": "[Wohnung Watch] stop"
+        },
+        "expected": true,
+        "$why": "#VAPP-342: Wohnung Watch's Stop listening"
+      },
+      {
+        "name": "exponential_sessions_send",
+        "args": {
+          "teamId": "t1",
+          "deviceId": "d1",
+          "name": "Watch"
+        },
+        "expected": true,
+        "$why": "a new root's name is sealed too"
+      },
+      {
+        "name": "exponential_sessions_send",
+        "args": {
+          "sessionId": "s1",
+          "stop": true
+        },
+        "expected": false,
+        "$why": "a stop carries no text"
+      },
+      {
+        "name": "exponential_sessions_send",
+        "args": {
+          "sessionId": "s1",
+          "text": "yes",
+          "answer": {
+            "decision": "approved"
+          }
+        },
+        "expected": false,
+        "$why": "an answer is the card's rule"
+      },
+      {
+        "name": "exponential_sessions_send",
+        "args": {
+          "sessionId": "s1",
+          "text": ""
+        },
+        "expected": false
+      },
+      {
+        "name": "exponential_sessions_send",
+        "args": {
+          "sessionId": "s1",
+          "wakeOn": [
+            "pr:12"
+          ]
+        },
+        "expected": false
+      },
+      {
+        "name": "exponential_issues_create",
+        "args": {
+          "boardId": "b1",
+          "title": "x",
+          "text": "y"
+        },
+        "expected": false
+      }
+    ],
+    "mergeCases": [
+      {
+        "id": "message",
+        "args": {
+          "sessionId": "s1",
+          "text": "[Wohnung Watch] stop",
+          "wakeOn": [
+            "pr:1"
+          ]
+        },
+        "sealed": {
+          "sessionId": "s1",
+          "text": "exp-sealed:v1:3:AAAA",
+          "mentionUserIds": [
+            "u2"
+          ],
+          "wakeOn": [
+            "pr:1"
+          ]
+        },
+        "expected": {
+          "sessionId": "s1",
+          "text": "exp-sealed:v1:3:AAAA",
+          "wakeOn": [
+            "pr:1"
+          ],
+          "mentionUserIds": [
+            "u2"
+          ]
+        }
+      },
+      {
+        "id": "new-root",
+        "args": {
+          "teamId": "t1",
+          "deviceId": "d1",
+          "name": "Watch",
+          "text": "go",
+          "issueIds": [
+            "EXP-1"
+          ]
+        },
+        "sealed": {
+          "teamId": "t1",
+          "deviceId": "d1",
+          "text": "exp-sealed:v1:1:BBBB",
+          "sealedName": "exp-sealed:v1:1:CCCC",
+          "seal": {
+            "installId": "i1",
+            "publicKey": "pk",
+            "epoch": 1,
+            "wraps": []
+          },
+          "refIssueIds": [
+            "i-1"
+          ],
+          "issueIds": [
+            "EXP-1"
+          ]
+        },
+        "expected": {
+          "teamId": "t1",
+          "deviceId": "d1",
+          "text": "exp-sealed:v1:1:BBBB",
+          "issueIds": [
+            "EXP-1"
+          ],
+          "sealedName": "exp-sealed:v1:1:CCCC",
+          "seal": {
+            "installId": "i1",
+            "publicKey": "pk",
+            "epoch": 1,
+            "wraps": []
+          },
+          "refIssueIds": [
+            "i-1"
+          ]
+        },
+        "$why": "the name leaves as sealedName only"
+      },
+      {
+        "id": "clear-tree",
+        "args": {
+          "sessionId": "s1",
+          "text": "hi @a@b.c",
+          "mentionUserIds": [
+            "stale"
+          ]
+        },
+        "sealed": {
+          "sessionId": "s1",
+          "text": "hi @a@b.c",
+          "mentionUserIds": [
+            "u9"
+          ]
+        },
+        "expected": {
+          "sessionId": "s1",
+          "text": "hi @a@b.c",
+          "mentionUserIds": [
+            "u9"
+          ]
+        },
+        "$why": "a clear tree: the sealer's plaintext; the mentions are the sealer's"
+      },
+      {
+        "id": "dropped",
+        "args": {
+          "sessionId": "s1",
+          "text": "x",
+          "refIssueIds": [
+            "i-7"
+          ]
+        },
+        "sealed": {
+          "sessionId": "s1",
+          "text": "exp-sealed:v1:2:DDDD"
+        },
+        "expected": {
+          "sessionId": "s1",
+          "text": "exp-sealed:v1:2:DDDD"
+        }
+      }
+    ],
+    "sealedWriteCases": [
+      {
+        "id": "wohnung-watch",
+        "calls": [
+          "actions_start",
+          "app_toast",
+          "exponential_attachments_delete",
+          "exponential_sessions_send"
+        ],
+        "ops": [
+          "sessions.send",
+          "attachments.delete"
+        ],
+        "expected": [
+          {
+            "name": "exponential_sessions_send",
+            "sealed": true
+          }
+        ]
+      },
+      {
+        "id": "end-summary",
+        "calls": [],
+        "ops": [
+          "sessions.end",
+          "issues.create"
+        ],
+        "expected": [
+          {
+            "name": "exponential_sessions_end",
+            "sealed": false
+          }
+        ]
+      },
+      {
+        "id": "none",
+        "calls": [
+          "records_upsert"
+        ],
+        "ops": [
+          "issues.list"
+        ],
+        "expected": []
+      }
+    ]
+  }
 }
