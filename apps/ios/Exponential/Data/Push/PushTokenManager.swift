@@ -104,7 +104,10 @@ final class PushTokenManager: @unchecked Sendable {
 
     func start() {
         liveActivities.start()
-        reconcileTask = Task { [weak self] in
+        // #PERF-35: detached, so the loop (its keychain reads, key derivation
+        // and the bounded waits) never runs on the caller's actor: start() is
+        // called from the main actor at launch.
+        reconcileTask = Task.detached(priority: .utility) { [weak self] in
             // Failed registrations back off exponentially instead of hammering
             // an unreachable (or credential-rejecting) server every tick; the
             // cadence resets as soon as a pass completes without failures.
@@ -310,21 +313,14 @@ final class PushTokenManager: @unchecked Sendable {
         }
     }
 
-    /// Races an operation against a deadline; the loser is cancelled. URLSession
-    /// requests honor task cancellation, so the abandoned call stops promptly.
+    /// #PERF-35: a race (`Deadline.race`), not a task group: a group awaits
+    /// every child, so a register that ignored cancellation held the caller
+    /// past `registerTimeout`. The operation runs detached, the loser is
+    /// cancelled and never awaited.
     private static func withTimeout<T: Sendable>(
         _ timeout: Duration,
         _ operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
-            group.addTask { try await operation() }
-            group.addTask {
-                try await Task.sleep(for: timeout)
-                throw CancellationError()
-            }
-            let result = try await group.next()!
-            group.cancelAll()
-            return result
-        }
+        try await Deadline.race(timeout, operation)
     }
 }

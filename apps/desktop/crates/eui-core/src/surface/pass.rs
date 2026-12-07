@@ -20,6 +20,11 @@ use crate::style::{self, BoxKind};
 /// The widest a centred Dialog gets, and a side Drawer.
 pub const DIALOG_MAX_WIDTH: f32 = 512.0;
 pub const DRAWER_MAX_WIDTH: f32 = 360.0;
+/// #EXP-2549: a `panel` Dialog's frame and its least margin to the view's
+/// edges (web: `min(860px, 100% - 32px)` × `min(600px, 100% - 32px)`).
+pub const PANEL_WIDTH: f32 = 860.0;
+pub const PANEL_HEIGHT: f32 = 600.0;
+pub const PANEL_MARGIN: f32 = 16.0;
 /// A top/bottom Drawer takes at most this share of the viewport height.
 pub const SHEET_MAX_HEIGHT: f32 = 0.9;
 /// The widest a toast gets, and the gap between stacked toasts.
@@ -496,6 +501,23 @@ impl Surface {
         self.engine.set_style(root, s);
     }
 
+    /// #EXP-2549: the full-screen panel's close × keeps its `$spacing.sm`
+    /// from the top and inline-end edges PLUS the safe-area insets there.
+    fn inset_panel_close(&mut self, root: u32, top: f32, end: f32) {
+        let Some(close) = self.nodes[root as usize].children.iter().copied().find(|c| self.nodes[*c as usize].id.ends_with(".close")) else {
+            return;
+        };
+        let mut flat = self.node_state[close as usize].flat.clone();
+        for (key, by) in [("top", top), ("insetInlineEnd", end)] {
+            let at = flat.get(key).and_then(style::px).unwrap_or(0.0);
+            flat.insert(key.to_string(), serde_json::json!(at + by));
+        }
+        let Ok(s) = style::to_taffy(&flat, self.direction, BoxKind::Leaf) else {
+            return;
+        };
+        self.engine.set_style(close, s);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn place_layer(&mut self, k: usize, view: View, vw: f32, vh: f32, frames: &mut [Frame], guesses: &RefCell<Vec<HeightRequest>>, toast_stack: &mut f32) -> Placed {
         let spec = self.layers[k].clone();
@@ -510,6 +532,31 @@ impl Surface {
         let hosted = self.settings.hosted_popups && matches!(spec.kind.as_str(), "Popover" | "Menu") && matches!(spec.placement, LayerPlacement::Anchored { .. } | LayerPlacement::AtPoint { .. });
         let mut aligned = None;
         let (placement, position, anchor_frame, x, y) = match spec.placement {
+            LayerPlacement::Centered if spec.panel == Some(true) => {
+                // #EXP-2549: below `sm` the panel is the whole screen, its
+                // content (and the close ×) clear of the safe area.
+                let (sw, sh) = self.sheet_viewport(vw, vh);
+                let h = if sh.is_finite() && sh > 0.0 { sh } else { PANEL_HEIGHT };
+                self.layer_root_style(root, [ins.top, ins.right, ins.bottom, ins.left], |s| {
+                    s.size = Size { width: length(sw), height: length(h) };
+                });
+                self.inset_panel_close(root, ins.top, if rtl { ins.left } else { ins.right });
+                self.compute(root, Size { width: AvailableSpace::Definite(sw), height: AvailableSpace::Definite(h) }, guesses);
+                (None, "centered".to_string(), None, 0.0, 0.0)
+            }
+            LayerPlacement::Centered if spec.panel == Some(false) => {
+                // #EXP-2549: the fixed settings frame, centred, capped by the
+                // view less PANEL_MARGIN on each side.
+                let w = (view.w - 2.0 * PANEL_MARGIN).clamp(0.0, PANEL_WIDTH);
+                let h = if finite { (view.h - 2.0 * PANEL_MARGIN).clamp(0.0, PANEL_HEIGHT) } else { PANEL_HEIGHT };
+                self.layer_root_style(root, [0.0; 4], |s| {
+                    s.size = Size { width: length(w), height: length(h) };
+                });
+                self.compute(root, Size { width: AvailableSpace::Definite(w), height: AvailableSpace::Definite(h) }, guesses);
+                let x = view.x + ((view.w - w) / 2.0).max(0.0);
+                let y = if finite { view.y + ((view.h - h) / 2.0).max(0.0) } else { view.y + PANEL_MARGIN };
+                (None, "centered".to_string(), None, x, y)
+            }
             LayerPlacement::Centered => {
                 // EXP-1676: centred when it opens; from its first finished
                 // pass on it HOLDS its bottom edge (`centre + h0/2`, web's
