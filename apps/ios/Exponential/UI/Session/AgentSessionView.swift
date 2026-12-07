@@ -399,55 +399,30 @@ struct AgentSessionView: View {
             renderSheet: { row, close in dockSheet(row, model: model, close: close) },
             renderAction: { row in dockAction(row, model: model) },
             renderDecision: { row, fold in decisionCard(row, model: model, fold: fold) },
-            // #EXP-2382: entering answer mode (the plan page's way back too)
-            // brings that card to the band's front, open.
-            focus: answerTarget(model).map { WaitingFocusRequest(id: $0.answering.cardId, at: $0.answering.at) }
-                ?? waitingFocus.flatMap { focus in
-                    Date().timeIntervalSince(focus.at) < WaitingFocus.freshness
-                        ? WaitingFocusRequest(id: focus.id, at: focus.at) : nil
-                }
-        ) {
-            if let target = answerTarget(model) {
-                // #EXP-2382 ANSWER MODE: THE composer types the card's answer;
-                // nothing else rides with it (no alert, replies, menus).
-                DecisionAnswerComposer(
-                    model: target.model,
-                    answering: target.answering,
-                    busy: toolAnsweringId == target.model.id,
-                    onSubmit: submitToolAnswer
-                )
-            } else {
-                // #EXP-2370 (weekly-usage.json ALERT): the week used up on the
-                // Exponential AI account, at the composer's top edge.
-                // #EXP-2369 (cloud-device.json AT A SESSION): ONE Alert in
-                // that slot, the cloud device's limit winning over the week.
-                if !bandRetired(model) {
-                    composerAlert(model)
-                }
-                // EXP-1211: the agent's quick replies, directly above the
-                // composer; gone whenever the composer is.
-                // Web's `/` menu floats over them: they yield while it is up.
-                if AgentSessionGates.showsReplies(bandRetired: bandRetired(model), menu: composerMenu(model)) {
-                    SessionComposerReplies(sessionId: session.id)
-                        .environment(\.accountId, accountId)
-                }
-                bottomBar(model)
+            focus: waitingFocus.flatMap { focus in
+                Date().timeIntervalSince(focus.at) < WaitingFocus.freshness
+                    ? WaitingFocusRequest(id: focus.id, at: focus.at) : nil
             }
+        ) {
+            // #EXP-2370 (weekly-usage.json ALERT): the week used up on the
+            // Exponential AI account, at the composer's top edge.
+            // #EXP-2369 (cloud-device.json AT A SESSION): ONE Alert in
+            // that slot, the cloud device's limit winning over the week.
+            if !bandRetired(model) {
+                composerAlert(model)
+            }
+            // EXP-1211: the agent's quick replies, directly above the
+            // composer; gone whenever the composer is.
+            // Web's `/` menu floats over them: they yield while it is up.
+            if AgentSessionGates.showsReplies(bandRetired: bandRetired(model), menu: composerMenu(model)) {
+                SessionComposerReplies(sessionId: session.id)
+                    .environment(\.accountId, accountId)
+            }
+            bottomBar(model)
         }
         .task(id: session.id) {
             await waits.observe(deps: deps, accountId: accountId, sessionId: session.id)
         }
-    }
-
-    /// #EXP-2382: the card field THE composer answers, while that card waits
-    /// in this band and the viewer may answer it (else the chat's composer).
-    private func answerTarget(_ model: AgentSessionModel) -> (answering: DecisionAnswering, model: DecisionModel)? {
-        guard let answering = DecisionDrafts.shared.answering, !bandRetired(model),
-              model.mayPost, !model.sessionEnded,
-              let ask = bandAsks.first(where: { $0.id == answering.cardId }),
-              let decision = DecisionModel(ask)
-        else { return nil }
-        return (answering, decision)
     }
 
     // MARK: - Header

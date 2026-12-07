@@ -167,7 +167,6 @@ impl SteerSessionView {
             slash: None,
             slash_dismissed_for: None,
             pending_images: PendingImages::default(),
-            answer_mode: None,
             tree_scope: false,
             hide_empty_replay: false,
             replayed: false,

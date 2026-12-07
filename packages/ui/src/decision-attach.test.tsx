@@ -5,7 +5,6 @@ import type { SessionChatRow } from "@exp/domain-contract/session-tree"
 import { DecisionAttachProvider, dropDecisionFile, stageDecisionFiles, type DecisionAttachHost } from "./decision-attach"
 import { DecisionCard, resetDecisionDrafts, type DecisionRow } from "./decision-card"
 import { TooltipProvider } from "./tooltip"
-import { TestAnswerComposer } from "./answer-composer.testing"
 
 // #EXP-2324 (decision-card.json ATTACH): an answer takes pictures and files
 // like THE composer: one strip per card, markers at the field's caret.
@@ -55,30 +54,31 @@ describe(`decision attachments`, () => {
     expect(stageDecisionFiles(host, [], [new File([], `empty.png`, { type: `image/png` })], ``, 0)).toBeNull()
   })
 
-  // #EXP-2382: the free text is typed in THE composer (answer mode); its
-  // files stage into the card's strip, which the composer shows.
-  it(`the composer's files stage into the card; the composer's send answers with them`, () => {
+  // #EXP-2550: the free text is typed IN the card; a paste stages there.
+  it(`a paste into the free text stages the picture and the answer carries the file`, () => {
     const onAnswer = renderCard(question)
-    render(<TestAnswerComposer />)
     fireEvent.click(screen.getByLabelText(`Which crop?: Other…`))
-    expect(screen.getByTestId(`test-answer-composer`).textContent).toContain(`Which crop?`)
-    fireEvent.change(screen.getByLabelText(`answer`), { target: { value: `Like ` } })
+    const field = screen.getByRole(`textbox`, { name: `Which crop?: Other…` }) as HTMLTextAreaElement
+    fireEvent.change(field, { target: { value: `Like ` } })
+    field.setSelectionRange(5, 5)
     const file = png()
-    fireEvent.change(screen.getByLabelText(`answer files`), { target: { files: [file] } })
-    expect((screen.getByLabelText(`answer`) as HTMLTextAreaElement).value).toBe(`Like [Image #1]`)
+    fireEvent.paste(field, { clipboardData: { files: [file] } })
+    expect(field.value).toBe(`Like [Image #1]`)
     expect(screen.getByTestId(DECISION_CARD_TEST_IDS.attachments)).toBeTruthy()
-    fireEvent.click(screen.getByText(`answer send`))
+    fireEvent.click(screen.getByTestId(DECISION_CARD_TEST_IDS.answer))
     expect(onAnswer).toHaveBeenCalledWith(expect.objectContaining({ answer: `Like [Image #1]`, files: [file] }))
   })
 
-  it(`the strip's X takes the picture and its marker back out`, () => {
+  it(`the paperclip picks into the card strip; the X takes the picture and its marker back out`, () => {
     renderCard(question)
-    render(<TestAnswerComposer />)
     fireEvent.click(screen.getByLabelText(`Which crop?: Other…`))
-    fireEvent.change(screen.getByLabelText(`answer files`), { target: { files: [png()] } })
-    expect((screen.getByLabelText(`answer`) as HTMLTextAreaElement).value).toBe(`[Image #1]`)
+    const picker = screen.getByTestId(DECISION_CARD_TEST_IDS.attach).parentElement!.querySelector(`input[type=file]`) as HTMLInputElement
+    fireEvent.change(picker, { target: { files: [png()] } })
+    const field = screen.getByRole(`textbox`, { name: `Which crop?: Other…` }) as HTMLTextAreaElement
+    expect(field.value).toBe(`[Image #1]`)
+    expect(screen.getByTestId(DECISION_CARD_TEST_IDS.attachments)).toBeTruthy()
     fireEvent.click(screen.getByLabelText(`Remove image`))
-    expect((screen.getByLabelText(`answer`) as HTMLTextAreaElement).value).toBe(``)
+    expect(field.value).toBe(``)
     expect(screen.queryByTestId(DECISION_CARD_TEST_IDS.attachments)).toBeNull()
   })
 

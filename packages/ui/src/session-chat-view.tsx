@@ -61,13 +61,10 @@ import {
 } from "./plan-card"
 import { Dock, DockSheetBody, DockSheetFooter, useDockSheetMeta } from "./dock"
 import {
-  AnswerFieldRow,
+  AnswerField,
   AnsweredAttachments,
   DecisionCard,
   foldedDecisionRow,
-  leaveAnswer,
-  startAnswer,
-  useAnswerTarget,
   useDecisionDraft,
   type DecisionRow,
 } from "./decision-card"
@@ -1316,8 +1313,7 @@ function useQuestionForm(
   busy: boolean,
   onAnswer: ((input: ChatQuestionAnswer) => void) | undefined
 ) {
-  // #EXP-2404 (decision-card.json ONE ANSWER PATH): the card's ONE draft,
-  // shared with the band card and THE composer's answer mode.
+  // #EXP-2404: the card's ONE draft, shared with the band card.
   const [draft, update] = useDecisionDraft(row.id)
   const picked = draft.picks[QUESTION_KEY] ?? NO_PICKS
   const customText = draft.custom[QUESTION_KEY] ?? ``
@@ -1351,19 +1347,28 @@ function useQuestionForm(
 const QUESTION_KEY = `question`
 const NO_PICKS: string[] = []
 
-/** #EXP-2404: an inline card's free-text row = THE answer tap row; a tap
- *  brings the card to the band's front, THE composer answering it. */
-function InlineAnswerRow({ rowId, questionId, text, label }: { rowId: string; questionId: string; text: string; label: string }) {
-  const target = useAnswerTarget()
-  const active = target !== null && target.rowId === rowId && target.field.kind === `custom` && target.field.questionId === questionId
+/** #EXP-2550 (decision-card.json INLINE ANSWER FIELD): an inline card's
+ *  free-text row = THE in-card answer field, typing the card's ONE draft. */
+function InlineAnswerField({
+  rowId,
+  questionId,
+  label,
+  onSubmit,
+}: {
+  rowId: string
+  questionId: string
+  label: string
+  onSubmit?: () => void
+}) {
+  const [draft, update] = useDecisionDraft(rowId)
   return (
     <div className="mt-1.5">
-      <AnswerFieldRow
-        text={text}
+      <AnswerField
+        text={draft.custom[questionId] ?? ``}
+        onChange={(text) => update((d) => ({ ...d, custom: { ...d.custom, [questionId]: text } }))}
         placeholder={PLAN_CARD_COPY.custom}
         label={`${label}: ${PLAN_CARD_COPY.custom}`}
-        active={active}
-        onOpen={() => startAnswer(rowId, { kind: `custom`, questionId })}
+        onSubmit={onSubmit}
       />
     </div>
   )
@@ -1465,7 +1470,7 @@ function QuestionOptions({
         label={row.question}
       />
       {form.interactive && row.custom && (
-        <InlineAnswerRow rowId={row.id} questionId={QUESTION_KEY} text={form.customText} label={row.question} />
+        <InlineAnswerField rowId={row.id} questionId={QUESTION_KEY} label={row.question} onSubmit={form.send} />
       )}
     </>
   )
@@ -1521,7 +1526,7 @@ function usePlanForm(
         picked={picked}
         customText={custom[question.id] ?? ``}
         onPick={interactive ? (next) => setPicks((prev) => ({ ...prev, [question.id]: next })) : undefined}
-        customRow={<InlineAnswerRow rowId={row.id} questionId={question.id} text={custom[question.id] ?? ``} label={question.prompt} />}
+        customRow={<InlineAnswerField rowId={row.id} questionId={question.id} label={question.prompt} />}
         attachmentSrc={attachmentSrc}
         closedFree={free.length > 0 ? <AskAnsweredLine answer={joinAnswers(free)} /> : undefined}
         className={className}
@@ -1889,11 +1894,8 @@ export function ChatDock({
       return next
     })
   }, [frontRequest?.id, frontRequest?.nonce])
-  // #EXP-2382: the card the composer answers is the open front card.
-  const answerTarget = useAnswerTarget()
-  const answeringId = answerTarget && askIds.includes(answerTarget.rowId) ? answerTarget.rowId : null
-  const front = answeringId ?? (frontId !== null && askIds.includes(frontId) ? frontId : (askIds.at(-1) ?? null))
-  const frontOpen = front !== null && (front === answeringId || !folded.has(front))
+  const front = frontId !== null && askIds.includes(frontId) ? frontId : (askIds.at(-1) ?? null)
+  const frontOpen = front !== null && !folded.has(front)
   const frontRow = frontOpen ? (rows.find((row) => row.id === front) as DecisionRow | undefined) : undefined
   const asks = useMemo<DockSource[]>(
     () =>
@@ -1917,10 +1919,6 @@ export function ChatDock({
     [asks, suggested, sources, rows]
   )
   const [openId, setOpenId] = useState<string | null>(initialOpenId)
-  // #EXP-2404: an answer row in a sheet closes it; the card is the front one now.
-  useEffect(() => {
-    if (answeringId !== null) setOpenId(null)
-  }, [answeringId])
   const unfold = (id: string) => {
     setFrontId(id)
     setFolded((prev) => {
@@ -1952,10 +1950,7 @@ export function ChatDock({
             onAnswer={(input) => onAnswer(frontRow.id, input)}
             onDismiss={onDismiss ? () => onDismiss(frontRow.id) : undefined}
             onOpenFull={onOpenPlan ? () => onOpenPlan({ id: frontRow.id, sessionId: frontRow.sessionId }) : undefined}
-            onFold={() => {
-              leaveAnswer(frontRow.id)
-              setFolded((prev) => new Set(prev).add(frontRow.id))
-            }}
+            onFold={() => setFolded((prev) => new Set(prev).add(frontRow.id))}
           />
         ) : undefined
       }
