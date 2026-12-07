@@ -4253,8 +4253,8 @@
         "file": "shots/exponential-ui-message-bubble/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 51106,
-        "sha256": "1b41b81a8cada895eb5f417f466ca797ea5ea635ca37f3f1eb192cd3f2e65b1c"
+        "bytes": 47976,
+        "sha256": "7db04eb46f97089134793a83054cf7a0565f92b5a9df3ca7ef4fe9278af478d0"
       },
       "ios": {
         "file": "shots/exponential-ui-message-bubble/ios.webp",
