@@ -1933,7 +1933,8 @@ export function chatInStack(
 /** Word order: an open PR in a stack → `stack`; an open PR while nothing
  *  works → `readyToMerge` (working = no word); no open PR but a merged one
  *  → `merged`; else waiting on a person → `question`; else (#FEED-263) a
- *  wall → `wall`; else (#NEW-49) waiting on something → `waiting`; else none. */
+ *  wall → `wall`; else (#NEW-49) waiting on something while the row
+ *  is not busy → `waiting`; else none. */
 export function chatRowWord(input: {
   pullRequests: readonly { state: string }[]
   busy: boolean
@@ -1951,7 +1952,8 @@ export function chatRowWord(input: {
   if (input.pullRequests.some((pr) => pr.state === `merged`)) return `merged`
   if (input.needsYou) return `question`
   if (input.wall) return `wall`
-  if (input.waiting) return `waiting`
+  // #EXP-2556: a working row (any session of its tree) never waits.
+  if (input.waiting && !input.busy) return `waiting`
   return null
 }
 
