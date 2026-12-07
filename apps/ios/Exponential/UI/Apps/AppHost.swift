@@ -223,7 +223,12 @@ final class ExpAppHost {
     /// instance's MCP as the viewer: `{op, …args}` for a noun's op (the
     /// name's op wins over an `op` arg: the card and the grant name THIS
     /// operation), the args alone for the verb tool.
-    static func actionFunctions(accountId: String, base: URL?, httpClient: HTTPClient, appId: String?, pool: DatabasePool?) -> [String: HostFunction] {
+    /// #VAPP-342 (app-actions.json `sealedWrites`): a write into a session
+    /// (`AppActions.callSeals`) leaves sealed like the composer's send
+    /// (`AppSealedAction`, the install's sealer), then the same tools/call.
+    static func actionFunctions(
+        accountId: String, base: URL?, httpClient: HTTPClient, appId: String?, pool: DatabasePool?, sealing: SessionSealerSlot
+    ) -> [String: HostFunction] {
         var functions: [String: HostFunction] = [:]
         // EXP-1657: the aliases too, so a package published before the
         // `team_config` split keeps working.
@@ -231,12 +236,20 @@ final class ExpAppHost {
             guard let target = AppActions.parseActionName(name) else { continue }
             functions[name] = { args, _ in
                 try await AppHostMcp.outcome(name: name, args: args) {
-                    try await AppHostMcp.call(
-                        tool: target.tool,
-                        arguments: AppActions.arguments(args, op: target.op) { .string($0) },
-                        accountId: accountId, base: base, httpClient: httpClient,
-                        viaApp: await AppHostMcp.hostClaim(appId: appId, pool: pool)
-                    )
+                    let run = { (args: [String: JSONValue]) async throws -> Any? in
+                        try await AppHostMcp.call(
+                            tool: target.tool,
+                            arguments: AppActions.arguments(args, op: target.op) { .string($0) },
+                            accountId: accountId, base: base, httpClient: httpClient,
+                            viaApp: await AppHostMcp.hostClaim(appId: appId, pool: pool)
+                        )
+                    }
+                    guard case let .object(given)? = CardJSON(any: JSONValue.object(args).any),
+                          AppActions.callSeals(name, args: given) else { return try await run(args) }
+                    let result = try await AppSealedAction.run(name: name, args: given, accountId: accountId, sealer: sealing.sealer) { sealed in
+                        CardJSON(any: try await run(sealed.mapValues { JSONValue(any: $0.any) })) ?? .null
+                    }
+                    return result.any
                 }
             }
         }
@@ -292,7 +305,10 @@ final class ExpAppHost {
         let uploads: AppHostUploads? = (appId != nil && !readOnly)
             ? AppHostUploads(appId: appId ?? "", accountId: accountId, attachmentsApi: deps.attachmentsApi)
             : nil
-        let actions = Self.actionFunctions(accountId: accountId, base: base, httpClient: deps.httpClient, appId: appId, pool: pool)
+        let actions = Self.actionFunctions(
+            accountId: accountId, base: base, httpClient: deps.httpClient, appId: appId, pool: pool,
+            sealing: deps.sessionsApi.sealing
+        )
         // VAPP-122: the app's own rows (no consent card); a refusal (the
         // kind's schema, the caps, the plan quota) = the failed-action toast,
         // and the call fails (`records_upsert` / `.delete`).

@@ -202,8 +202,9 @@ public final class SessionSealer: @unchecked Sendable {
     /// `fresh` = the server refused this send's key write once: the tree is
     /// resolved from the server, never this store (#FEED-250 `staleTree`).
     /// #EXP-2067: `actionCard` = a press's card, sealed with the text.
+    /// #VAPP-342: `name` = a new root's name (an app's call), as `sealedName`.
     public func prepare(
-        accountId: String, _ input: SessionsSendInput, fresh: Bool = false, actionCard: String? = nil
+        accountId: String, _ input: SessionsSendInput, fresh: Bool = false, actionCard: String? = nil, name: String? = nil
     ) async throws -> PreparedSend {
         let root = root(accountId: accountId, for: input)
         var prepared = try await sending.prepare(
@@ -213,7 +214,8 @@ public final class SessionSealer: @unchecked Sendable {
             mentions: mentionUserIds(accountId: accountId, text: input.text),
             deviceIds: { deviceIds(accountId: accountId, steerDeviceId: $0) },
             fresh: fresh,
-            actionCard: actionCard
+            actionCard: actionCard,
+            name: name
         )
         if prepared.input.input.text != nil {
             prepared.input.refIssueIds = refIssueIds(accountId: accountId, input, root: root)
