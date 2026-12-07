@@ -9116,6 +9116,89 @@ public func FfiConverterTypeDcDockSuggestionsRow_lower(_ value: DcDockSuggestion
 
 
 /**
+ * A keystroke's question.
+ */
+public struct DcIssueRankQuery: Equatable, Hashable {
+    public var query: String
+    /**
+     * The cap (`<= 0` = uncapped).
+     */
+    public var limit: Int32
+    /**
+     * Ids that never appear.
+     */
+    public var exclude: [String]
+    /**
+     * The clock relative `created:` / `updated:` ranges count back from.
+     */
+    public var nowMs: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(query: String, 
+        /**
+         * The cap (`<= 0` = uncapped).
+         */limit: Int32, 
+        /**
+         * Ids that never appear.
+         */exclude: [String], 
+        /**
+         * The clock relative `created:` / `updated:` ranges count back from.
+         */nowMs: Int64) {
+        self.query = query
+        self.limit = limit
+        self.exclude = exclude
+        self.nowMs = nowMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcIssueRankQuery: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcIssueRankQuery: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcIssueRankQuery {
+        return
+            try DcIssueRankQuery(
+                query: FfiConverterString.read(from: &buf), 
+                limit: FfiConverterInt32.read(from: &buf), 
+                exclude: FfiConverterSequenceString.read(from: &buf), 
+                nowMs: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcIssueRankQuery, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.query, into: &buf)
+        FfiConverterInt32.write(value.limit, into: &buf)
+        FfiConverterSequenceString.write(value.exclude, into: &buf)
+        FfiConverterInt64.write(value.nowMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcIssueRankQuery_lift(_ buf: RustBuffer) throws -> DcIssueRankQuery {
+    return try FfiConverterTypeDcIssueRankQuery.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcIssueRankQuery_lower(_ value: DcIssueRankQuery) -> RustBuffer {
+    return FfiConverterTypeDcIssueRankQuery.lower(value)
+}
+
+
+/**
  * An issue a link names (only its title's parts).
  */
 public struct DcLinkIssue: Equatable, Hashable {
@@ -10301,6 +10384,208 @@ public func FfiConverterTypeDcRunsOnRow_lift(_ buf: RustBuffer) throws -> DcRuns
 #endif
 public func FfiConverterTypeDcRunsOnRow_lower(_ value: DcRunsOnRow) -> RustBuffer {
     return FfiConverterTypeDcRunsOnRow.lower(value)
+}
+
+
+/**
+ * One issue as the search ranks it.
+ */
+public struct DcSearchIssue: Equatable, Hashable {
+    /**
+     * The caller's number for this row (answers name rows by it).
+     */
+    public var tag: Int32
+    public var id: String
+    public var identifier: String
+    public var title: String
+    public var description: String?
+    public var createdAt: String?
+    public var updatedAt: String?
+    /**
+     * The builtin status anchor (`issues.status`).
+     */
+    public var status: String?
+    /**
+     * The team status row's name (`status:`).
+     */
+    public var statusName: String?
+    /**
+     * Who filed it: the member's name and email, the agent's name (`by:`).
+     */
+    public var creatorName: String?
+    public var creatorEmail: String?
+    public var creatorAgentName: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The caller's number for this row (answers name rows by it).
+         */tag: Int32, id: String, identifier: String, title: String, description: String?, createdAt: String?, updatedAt: String?, 
+        /**
+         * The builtin status anchor (`issues.status`).
+         */status: String?, 
+        /**
+         * The team status row's name (`status:`).
+         */statusName: String?, 
+        /**
+         * Who filed it: the member's name and email, the agent's name (`by:`).
+         */creatorName: String?, creatorEmail: String?, creatorAgentName: String?) {
+        self.tag = tag
+        self.id = id
+        self.identifier = identifier
+        self.title = title
+        self.description = description
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.status = status
+        self.statusName = statusName
+        self.creatorName = creatorName
+        self.creatorEmail = creatorEmail
+        self.creatorAgentName = creatorAgentName
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcSearchIssue: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcSearchIssue: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcSearchIssue {
+        return
+            try DcSearchIssue(
+                tag: FfiConverterInt32.read(from: &buf), 
+                id: FfiConverterString.read(from: &buf), 
+                identifier: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                description: FfiConverterOptionString.read(from: &buf), 
+                createdAt: FfiConverterOptionString.read(from: &buf), 
+                updatedAt: FfiConverterOptionString.read(from: &buf), 
+                status: FfiConverterOptionString.read(from: &buf), 
+                statusName: FfiConverterOptionString.read(from: &buf), 
+                creatorName: FfiConverterOptionString.read(from: &buf), 
+                creatorEmail: FfiConverterOptionString.read(from: &buf), 
+                creatorAgentName: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcSearchIssue, into buf: inout [UInt8]) {
+        FfiConverterInt32.write(value.tag, into: &buf)
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.identifier, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.description, into: &buf)
+        FfiConverterOptionString.write(value.createdAt, into: &buf)
+        FfiConverterOptionString.write(value.updatedAt, into: &buf)
+        FfiConverterOptionString.write(value.status, into: &buf)
+        FfiConverterOptionString.write(value.statusName, into: &buf)
+        FfiConverterOptionString.write(value.creatorName, into: &buf)
+        FfiConverterOptionString.write(value.creatorEmail, into: &buf)
+        FfiConverterOptionString.write(value.creatorAgentName, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSearchIssue_lift(_ buf: RustBuffer) throws -> DcSearchIssue {
+    return try FfiConverterTypeDcSearchIssue.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSearchIssue_lower(_ value: DcSearchIssue) -> RustBuffer {
+    return FfiConverterTypeDcSearchIssue.lower(value)
+}
+
+
+/**
+ * What changed since the index's last call. A removal of an id the index
+ * does not hold fails WHOLE with [`DcError::Stale`] (nothing applied): the
+ * caller resends every row with `reset`.
+ */
+public struct DcSearchIssuesPatch: Equatable, Hashable {
+    /**
+     * The pool is exactly `rows` (everything held before goes).
+     */
+    public var reset: Bool
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcSearchIssue]
+    /**
+     * The ids that left the pool.
+     */
+    public var removed: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The pool is exactly `rows` (everything held before goes).
+         */reset: Bool, 
+        /**
+         * The new and the changed rows.
+         */rows: [DcSearchIssue], 
+        /**
+         * The ids that left the pool.
+         */removed: [String]) {
+        self.reset = reset
+        self.rows = rows
+        self.removed = removed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcSearchIssuesPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcSearchIssuesPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout UniffiReader) throws -> DcSearchIssuesPatch {
+        return
+            try DcSearchIssuesPatch(
+                reset: FfiConverterBool.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcSearchIssue.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcSearchIssuesPatch, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.reset, into: &buf)
+        FfiConverterSequenceTypeDcSearchIssue.write(value.rows, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSearchIssuesPatch_lift(_ buf: RustBuffer) throws -> DcSearchIssuesPatch {
+    return try FfiConverterTypeDcSearchIssuesPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcSearchIssuesPatch_lower(_ value: DcSearchIssuesPatch) -> RustBuffer {
+    return FfiConverterTypeDcSearchIssuesPatch.lower(value)
 }
 
 
@@ -16760,6 +17045,31 @@ fileprivate struct FfiConverterSequenceTypeDcRunsOnRow: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeDcSearchIssue: FfiConverterRustBuffer {
+    typealias SwiftType = [DcSearchIssue]
+
+    public static func write(_ value: [DcSearchIssue], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcSearchIssue.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout UniffiReader) throws -> [DcSearchIssue] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcSearchIssue]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcSearchIssue.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeDcSessionLink: FfiConverterRustBuffer {
     typealias SwiftType = [DcSessionLink]
 
@@ -18541,6 +18851,52 @@ public func dockSuggestionSources(rows: [DcDockSuggestionsRow])throws  -> [DcDoc
 })
 }
 /**
+ * Applies the rows that changed since the last call: how many rows the
+ * index holds now.
+ */
+public func issueIndexApply(handle: Int64, patch: DcSearchIssuesPatch)throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_issue_index_apply(
+        FfiConverterInt64.lower(handle),
+        FfiConverterTypeDcSearchIssuesPatch_lower(patch),uniffiCallStatus
+    )
+})
+}
+/**
+ * Frees the index: whether it held one.
+ */
+public func issueIndexDrop(handle: Int64)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_issue_index_drop(
+        FfiConverterInt64.lower(handle),uniffiCallStatus
+    )
+})
+}
+/**
+ * A new, empty index: its handle (never 0).
+ */
+public func issueIndexNew()throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_issue_index_new(uniffiCallStatus
+    )
+})
+}
+/**
+ * The ranked rows for a query (Android `IssueSearch.rank`), as tags.
+ */
+public func issueIndexRank(handle: Int64, query: DcIssueRankQuery)throws  -> [Int32]  {
+    return try  FfiConverterSequenceInt32.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_issue_index_rank(
+        FfiConverterInt64.lower(handle),
+        FfiConverterTypeDcIssueRankQuery_lower(query),uniffiCallStatus
+    )
+})
+}
+/**
  * VAPP-107: a call that sounds destructive (a word of the tool name or of
  * its `op` is one of the entry's `variants`).
  */
@@ -19032,6 +19388,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_dock_suggestion_sources() != 16828) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_issue_index_apply() != 1699) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_issue_index_drop() != 46271) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_issue_index_new() != 64272) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_issue_index_rank() != 60267) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_prompts_destructive_tool() != 62036) {

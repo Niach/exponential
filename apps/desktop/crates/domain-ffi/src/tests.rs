@@ -29,6 +29,10 @@ fn strings(value: &Value) -> Vec<String> {
     value.as_array().map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
 }
 
+pub(crate) fn iso_ms_pub(iso: &str) -> i64 {
+    iso_ms(iso)
+}
+
 fn iso_ms(iso: &str) -> i64 {
     domain::instant::parse_instant(iso).expect("an instant")
 }
@@ -45,6 +49,7 @@ fn exported_functions() -> Vec<String> {
         include_str!("code_view.rs"),
         include_str!("diff.rs"),
         include_str!("dock.rs"),
+        include_str!("issue_index.rs"),
         include_str!("prompts.rs"),
         include_str!("session_index.rs"),
     ];
