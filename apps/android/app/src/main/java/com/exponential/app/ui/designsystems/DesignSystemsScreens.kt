@@ -136,6 +136,7 @@ fun DesignSystemsSettingsScreen(
                 .padding(16.dp)
                 .pageEnd(),
         ) {
+            com.exponential.app.ui.components.SettingsPageLead()
             DesignSystemsList(rows = rows, busy = busy, onNew = { menuOpen = true }, onOpen = onOpen)
         }
     }

@@ -707,6 +707,7 @@ fun ServerDetailScreen(
                 .pageEnd(),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            com.exponential.app.ui.components.SettingsPageLead()
             // Signed in: the ACCOUNT identity (avatar + "Firstname Lastname" +
             // email, EXP-311), web's account header: on the page, on no card
             // (EXP-1676). Signed out the server block stays, so the row remains

@@ -153,6 +153,8 @@ internal fun TextFieldRow(
     visualTransformation: androidx.compose.ui.text.input.VisualTransformation =
         androidx.compose.ui.text.input.VisualTransformation.None,
 ) {
+    // #EXP-2549: a settings search draws only the matching rows.
+    if (!settingsRowShown(label)) return
     var focused by remember { mutableStateOf(false) }
     Row(
         modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
@@ -281,6 +283,8 @@ internal fun PickerValueRow(
      *  row); the label column then takes the rest and the value its width. */
     subtitle: String? = null,
 ) {
+    // #EXP-2549: a settings search draws only the matching rows.
+    if (!settingsRowShown(label, subtitle)) return
     val contentAlpha = if (enabled) TextEmphasis.Primary else TextEmphasis.Quaternary
     Row(
         modifier = modifier
@@ -396,6 +400,8 @@ internal fun SwitchRow(
      *  `Sandbox unavailable`). */
     titleTrailing: (@Composable () -> Unit)? = null,
 ) {
+    // #EXP-2549: a settings search draws only the matching rows.
+    if (!settingsRowShown(title, description)) return
     Row(
         modifier = modifier
             .fillMaxWidth()

@@ -1,5 +1,9 @@
 package com.exponential.app.ui.session
 
+import androidx.compose.foundation.layout.fillMaxSize
+
+import androidx.compose.foundation.layout.statusBarsPadding
+
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -117,6 +121,10 @@ fun DeviceSettingsSheet(
      * flight disables both surfaces at once.
      */
     agentsViewModel: AgentsViewModel = hiltViewModel(),
+    /** #EXP-2549: the device's settings as a PAGE of the settings list (the
+     *  device's name in the top bar, its description first, [onDismiss] =
+     *  back) instead of the sheet. */
+    asPage: Boolean = false,
 ) {
 
     LaunchedEffect(device.rowId) { viewModel.bind(device.rowId) }
@@ -312,12 +320,7 @@ fun DeviceSettingsSheet(
     // EXP-686: the static sheet title — the machine's own name is the editable
     // field right below it. EXP-694: no bottom button at all — edits save
     // themselves, so a "Done" that only dismissed duplicated the drag handle.
-    GlassSheet(
-        title = "Device settings",
-        onDismiss = onDismiss,
-        modifier = Modifier.testTag("device-settings-sheet"),
-        height = SheetHeight.Full,
-    ) {
+    DeviceSettingsChrome(asPage = asPage, name = device.deviceLabel.ifBlank { device.deviceId }, onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -842,6 +845,48 @@ fun DeviceSettingsSheet(
  * Inline command feedback (EXP-323 idiom — captions the triggering row). A
  * Failed command is the ViewModel's error toast instead (FEED-79).
  */
+/** #EXP-2549: the sheet, or the settings list's device PAGE. */
+@Composable
+private fun DeviceSettingsChrome(
+    asPage: Boolean,
+    name: String,
+    onDismiss: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    if (!asPage) {
+        GlassSheet(
+            title = "Device settings",
+            onDismiss = onDismiss,
+            modifier = Modifier.testTag("device-settings-sheet"),
+            height = SheetHeight.Full,
+            content = content,
+        )
+        return
+    }
+    com.exponential.app.ui.components.PinnedScaffold(
+        topBar = {
+            com.exponential.app.ui.components.PageHeader(
+                title = name,
+                onBack = onDismiss,
+                modifier = Modifier.statusBarsPadding(),
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .testTag("device-settings-page"),
+        ) {
+            com.exponential.app.ui.components.SettingsPageLead(
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                head = com.exponential.app.domain.SettingsDialog.pageHead("device:", deviceName = name),
+            )
+            content()
+        }
+    }
+}
+
 @Composable
 internal fun CommandCaption(state: DeviceCommandUiState?) {
     val text = when (state) {
@@ -968,3 +1013,29 @@ internal fun buildDefaults(
         )
     },
 )
+
+/**
+ * #EXP-2549 (settings-nav.json `dialog.devices`): one of the viewer's OWN
+ * devices' whole settings as a PAGE of the settings list (its row under
+ * Devices, `/devices/<id>/settings`). A device that is gone (removed here or
+ * elsewhere) leaves the page.
+ */
+@Composable
+fun DeviceSettingsPage(
+    deviceId: String,
+    onBack: () -> Unit,
+    agentsViewModel: AgentsViewModel = hiltViewModel(),
+) {
+    val devices by agentsViewModel.devices.collectAsStateWithLifecycle()
+    val device = devices?.firstOrNull { it.deviceId == deviceId && it.isMine }
+    var left by remember { mutableStateOf(false) }
+    LaunchedEffect(devices == null, device == null) {
+        if (devices != null && device == null && !left) {
+            left = true
+            onBack()
+        }
+    }
+    if (device != null) {
+        DeviceSettingsSheet(device = device, onDismiss = onBack, agentsViewModel = agentsViewModel, asPage = true)
+    }
+}

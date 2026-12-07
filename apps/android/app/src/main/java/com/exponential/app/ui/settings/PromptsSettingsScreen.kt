@@ -185,16 +185,19 @@ fun PromptsSettingsScreen(
             )
         },
     ) { padding ->
+        // #EXP-2549: the page's description, its first line.
+        androidx.compose.foundation.layout.Column(Modifier.padding(padding).fillMaxSize()) {
+        com.exponential.app.ui.components.SettingsPageLead(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp))
         PromptsSettingsList(
             onOpenPrompt = onOpenPrompt,
             onNewPrompt = onNewPrompt,
             modifier = Modifier
-                .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
                 .pageEnd(),
         )
+        }
     }
 }
 

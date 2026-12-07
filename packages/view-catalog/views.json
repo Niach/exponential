@@ -2363,7 +2363,7 @@
       "webMobile": {
         "route": "/settings",
         "anchor": {
-          "testId": "phone-settings",
+          "text": "Security",
           "timeoutMs": 30000
         },
         "settleMs": 1200

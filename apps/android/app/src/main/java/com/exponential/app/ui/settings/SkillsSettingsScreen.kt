@@ -89,7 +89,10 @@ private fun SkillsPageScaffold(title: String, onBack: () -> Unit, testTag: Strin
                 .padding(16.dp)
                 .pageEnd()
                 .testTag(testTag),
-        ) { content() }
+        ) {
+            com.exponential.app.ui.components.SettingsPageLead()
+            content()
+        }
     }
 }
 

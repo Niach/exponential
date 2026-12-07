@@ -288,6 +288,7 @@ fun TeamSettingsScreen(
                 .pageEnd(),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
+            com.exponential.app.ui.components.SettingsPageLead()
             val all = section == null
             if (all || section == SettingsNav.GENERAL) TeamGeneral(state, viewModel)
             if (all || section == SettingsNav.BOARDS) {

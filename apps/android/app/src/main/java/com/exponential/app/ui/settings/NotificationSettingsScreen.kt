@@ -31,6 +31,8 @@ import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.NotificationDelivery
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.SectionHeader
+import com.exponential.app.ui.components.LocalSettingsFilter
+import com.exponential.app.ui.components.SettingsPageLead
 import com.exponential.app.ui.components.SwitchRow
 import com.exponential.app.ui.components.pageEnd
 import com.exponential.app.ui.theme.AppBackground
@@ -162,23 +164,58 @@ fun NotificationSettingsContent(
                     .pageEnd(),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                groups.forEach { group ->
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SectionHeader(group.band, loading = prefs == null)
-                        Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
-                            group.rows.forEach { row ->
-                                SwitchRow(
-                                    title = row.label,
-                                    description = row.detail,
-                                    checked = NotificationDelivery.switchOn(prefs, row.key),
-                                    enabled = prefs != null,
-                                    onCheckedChange = { on -> onToggle(row.key, on) },
-                                )
-                            }
-                        }
-                    }
+                SettingsPageLead()
+                NotificationSettingsBands(groups, prefs, onToggle)
+            }
+        }
+    }
+}
+
+/**
+ * The page's bands — also what the settings search draws in filter mode
+ * (#EXP-2549): only the matching switches, a band without one hides.
+ */
+@Composable
+fun NotificationSettingsBands(
+    groups: List<NotificationDelivery.SettingsGroup>,
+    prefs: NotificationDelivery.SourcePrefs?,
+    onToggle: (key: String, on: Boolean) -> Unit,
+) {
+    val filter = LocalSettingsFilter.current
+    groups.forEach { group ->
+        val rows = group.rows.filter { row -> filter?.matches(row.label, row.detail) ?: true }
+        if (rows.isEmpty()) return@forEach
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader(group.band, loading = prefs == null)
+            Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
+                rows.forEach { row ->
+                    SwitchRow(
+                        title = row.label,
+                        description = row.detail,
+                        checked = NotificationDelivery.switchOn(prefs, row.key),
+                        enabled = prefs != null,
+                        onCheckedChange = { on -> onToggle(row.key, on) },
+                    )
                 }
             }
         }
+    }
+}
+
+/** #EXP-2549: the bands over the page's own ViewModel (the search results'
+ *  section), then [rest] given the labels the page drew (the index's rows
+ *  it has none of read as rows that open the page). */
+@Composable
+fun NotificationSettingsSearchBands(
+    viewModel: NotificationSettingsViewModel = hiltViewModel(),
+    rest: @Composable (drawn: Set<String>) -> Unit,
+) {
+    val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val prefs by viewModel.prefs.collectAsStateWithLifecycle()
+    val toaster = LocalToaster.current
+    LaunchedEffect(viewModel) { viewModel.failures.collect { toaster.error(it) } }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        NotificationSettingsBands(groups, prefs, viewModel::toggle)
+        rest(groups.flatMap { group -> group.rows.map { it.label } }.toSet())
     }
 }

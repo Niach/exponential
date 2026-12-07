@@ -343,16 +343,19 @@ fun AgentsSettingsScreen(
             )
         },
     ) { padding ->
+        // #EXP-2549: the page's description, its first line.
+        androidx.compose.foundation.layout.Column(Modifier.padding(padding).fillMaxSize()) {
+        com.exponential.app.ui.components.SettingsPageLead(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp))
         AgentsSettingsList(
             onOpenAgent = onOpenAgent,
             onNewAgent = onNewAgent,
             modifier = Modifier
-                .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
                 .pageEnd(),
         )
+        }
     }
 }
 
@@ -764,6 +767,7 @@ internal fun AgentSettingsContent(
             .padding(vertical = 8.dp)
             .pageEnd(),
     ) {
+        com.exponential.app.ui.components.SettingsPageLead(Modifier.padding(horizontal = 16.dp))
         // ── identity ─────────────────────────────────────────────────────
         OptionGroup {
             // The board form's ONE identity field: icon picker, colour

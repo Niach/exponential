@@ -113,8 +113,10 @@ private fun McpPageScaffold(title: String, onBack: () -> Unit, testTag: String, 
                 .pageEnd()
                 .testTag(testTag),
             verticalArrangement = Arrangement.spacedBy(24.dp),
-            content = content,
-        )
+        ) {
+            com.exponential.app.ui.components.SettingsPageLead()
+            content()
+        }
     }
 }
 

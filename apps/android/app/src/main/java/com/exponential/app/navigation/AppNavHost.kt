@@ -148,7 +148,7 @@ import com.exponential.app.ui.settings.ServerDetailScreen
 import com.exponential.app.ui.settings.VoiceSettingsScreen
 import com.exponential.app.ui.settings.SecuritySettingsScreen
 import com.exponential.app.ui.settings.SettingsScreen
-import com.exponential.app.ui.settings.TeamSettingsRootScreen
+import com.exponential.app.ui.settings.SettingsPageHost
 import com.exponential.app.ui.teams.TeamsScreen
 import com.exponential.app.ui.teams.TeamsViewModel
 import com.exponential.app.ui.teams.leafBadges
@@ -682,6 +682,10 @@ private fun AuthenticatedNav(
     val openAgent: (AgentComposerSeed) -> Unit = { seed -> navController.navigateDeepLink(agentRoute(seed)) }
     // EXP-1121: the "Ready to code?" fixes: the issue's team's settings page
     // and Devices, PUSHED over the issue, so Back returns to Start coding.
+    // #EXP-2549: a page of the settings list (a personal / team page, an own device's).
+    val openSettingsPage: (String, String?) -> Unit = { page, teamId ->
+        Routes.settingsPage(page, teamId, activeAccountId)?.let { navController.navigate(it) }
+    }
     val openReadinessTeamSettings: (String, String) -> Unit = { teamId, section ->
         navController.navigate(Routes.teamSettings(teamId, section)) { launchSingleTop = true }
     }
@@ -839,11 +843,26 @@ private fun AuthenticatedNav(
                 viewModel = teamsVm,
             )
         }
-        composable(Routes.TEAM_SETTINGS_ROOT_PATTERN) {
+        // #EXP-2549 (settings-nav.json `dialog`): a team's `…` › Settings =
+        // THE settings list with that team in the switcher.
+        composable(Routes.TEAM_SETTINGS_ROOT_PATTERN) { entry ->
             Docked {
-                TeamSettingsRootScreen(
+                SettingsScreen(
+                    onOpenPage = openSettingsPage,
+                    onOpenAccount = { accountId -> navController.navigate("server/$accountId") },
+                    onOpenSyncDiagnostics = { navController.navigate(Routes.SYNC_DIAGNOSTICS) },
+                    onAddServer = { navController.navigate("add-server") },
+                    onOpenComposer = { navController.navigateDeepLink(AGENT_ROUTE) },
                     onBack = { navController.popBackStack() },
-                    onOpenSection = { teamId, section -> navController.navigate(Routes.teamSettings(teamId, section)) },
+                    initialTeamId = entry.arguments?.getString("teamId"),
+                )
+            }
+        }
+        composable(Routes.DEVICE_SETTINGS_PAGE_PATTERN) { entry ->
+            Docked {
+                com.exponential.app.ui.session.DeviceSettingsPage(
+                    deviceId = entry.arguments?.getString("deviceId").orEmpty(),
+                    onBack = { navController.popBackStack() },
                 )
             }
         }
@@ -985,12 +1004,8 @@ private fun AuthenticatedNav(
         }
         composable(MainTabs.SETTINGS) {
             SettingsScreen(
+                onOpenPage = openSettingsPage,
                 onOpenAccount = { accountId -> navController.navigate("server/$accountId") },
-                onOpenAssistant = { navController.navigate(Routes.ASSISTANT_SETTINGS) },
-                onOpenNotifications = { navController.navigate(Routes.NOTIFICATION_SETTINGS) },
-                onOpenSecurity = { navController.navigate(Routes.SECURITY) },
-                onOpenDevices = { navController.navigate(Routes.DEVICES) },
-                onOpenAbout = { navController.navigate(Routes.ABOUT) },
                 onOpenSyncDiagnostics = { navController.navigate(Routes.SYNC_DIAGNOSTICS) },
                 onAddServer = { navController.navigate("add-server") },
                 onOpenComposer = { navController.navigateDeepLink(AGENT_ROUTE) },
@@ -1035,20 +1050,22 @@ private fun AuthenticatedNav(
             )
         }
         composable(Routes.SECURITY) {
-            Docked { SecuritySettingsScreen(onBack = { navController.popBackStack() }) }
+            Docked { SettingsPageHost("security") { SecuritySettingsScreen(onBack = { navController.popBackStack() }) } }
         }
         composable(Routes.NOTIFICATION_SETTINGS) {
-            Docked { com.exponential.app.ui.settings.NotificationSettingsScreen(onBack = { navController.popBackStack() }) }
+            Docked { SettingsPageHost("notifications") { com.exponential.app.ui.settings.NotificationSettingsScreen(onBack = { navController.popBackStack() }) } }
         }
         composable(Routes.SYNC_DIAGNOSTICS) {
             Docked { SyncDiagnosticsScreen(onBack = { navController.popBackStack() }) }
         }
         composable(Routes.ABOUT) {
             Docked {
-                AboutScreen(
-                    onOpenThirdPartyLicenses = { navController.navigate(Routes.LICENSES) },
-                    onBack = { navController.popBackStack() },
-                )
+                SettingsPageHost("about") {
+                    AboutScreen(
+                        onOpenThirdPartyLicenses = { navController.navigate(Routes.LICENSES) },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
             }
         }
         composable(Routes.LICENSES) {
@@ -1079,11 +1096,13 @@ private fun AuthenticatedNav(
         composable(Routes.SERVER_PATTERN) { entry ->
             val accountId = entry.arguments?.getString("accountId").orEmpty()
             Docked {
-                ServerDetailScreen(
-                    accountId = accountId,
-                    onBack = { navController.popBackStack() },
-                    onOpenVoice = { navController.navigate("server/$accountId/voice") },
-                )
+                SettingsPageHost("account") {
+                    ServerDetailScreen(
+                        accountId = accountId,
+                        onBack = { navController.popBackStack() },
+                        onOpenVoice = { navController.navigate("server/$accountId/voice") },
+                    )
+                }
             }
         }
         // NEW-67: the account's Settings → Voice page (`voice.json`); the
@@ -1099,8 +1118,9 @@ private fun AuthenticatedNav(
         ) { entry ->
             val back: () -> Unit = { navController.popBackStack() }
             val teamId = entry.arguments?.getString("teamId").orEmpty()
-            Docked { Box(Modifier.fillMaxSize().testTag(SettingsNav.PAGE_TEST_ID)) {
-            when (entry.arguments?.getString("section")) {
+            val section = entry.arguments?.getString("section").orEmpty()
+            Docked { SettingsPageHost(section, teamId) { Box(Modifier.fillMaxSize().testTag(SettingsNav.PAGE_TEST_ID)) {
+            when (section) {
                 SettingsNav.AGENTS -> AgentsSettingsScreen(
                     onBack = back,
                     onOpenAgent = { id -> navController.navigate(Routes.agentSettings(id)) },
@@ -1133,7 +1153,7 @@ private fun AuthenticatedNav(
                     onLeftTeam = { navController.landAfterTeamLeave() },
                 )
             }
-            } }
+            } } }
         }
         composable(Routes.SHARE_TO) {
             // EXP-1635 (share-targets.json STEP 1): where the share goes.
@@ -1341,7 +1361,7 @@ private fun AuthenticatedNav(
         }
         // #EXP-1987: Settings › Assistant (the account page).
         composable(Routes.ASSISTANT_SETTINGS) {
-            Docked { AssistantSettingsRoute(onBack = { navController.popBackStack() }) }
+            Docked { SettingsPageHost("assistant") { AssistantSettingsRoute(onBack = { navController.popBackStack() }) } }
         }
         composable(Routes.AGENT_SETTINGS_PATTERN) {
             AgentSettingsScreen(
