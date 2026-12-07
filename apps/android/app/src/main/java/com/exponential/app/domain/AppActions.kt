@@ -5,7 +5,8 @@ import at.exponential.ui.json.JsonValue
 // VAPP-120: typed host ACTIONS, the Android mirror of the pure reference
 // `packages/domain-contract/src/app-actions.ts` (fixtures/app-actions.json is
 // the spec; `AppActionsTest` replays its `parseCases`, `grantCases`,
-// `declaredCases`, `consentCases`, `ownerOnlyCases` and FEED-301 `failureCases` and locks [ALL], [TOOLS] and [Copy] to
+// `declaredCases`, `consentCases`, `ownerOnlyCases`, FEED-301 `failureCases` and
+// #VAPP-342 `sealsCases` + `mergeCases`, and locks [ALL], [TOOLS] and [Copy] to
 // the fixture): which `exponential_<noun>_<op>` functions exist, what a name
 // resolves to, what a package declares, what an app's grants allow, and the
 // consent card's words. The display titles come from the generated contract
@@ -319,5 +320,31 @@ object AppActions {
             .trim()
         val (verb, thing) = actionFailedWords(name, args)
         return ActionFailure(verb, thing, text.ifEmpty { FailureCopy.FALLBACK })
+    }
+
+    /** #VAPP-342: the fixture's `sealedWrites` (`AppActionsTest` locks the copy). */
+    internal val SEALED_FUNCTIONS = listOf("exponential_sessions_send")
+    internal val SEALED_KEYS = listOf("text", "name", "sealedName", "seal", "mentionUserIds", "refIssueIds")
+
+    /** #VAPP-342 (`sealedWrites`): a call the host seals like the composer's
+     *  send before its tools/call: `exponential_sessions_send` with a
+     *  non-empty `text` or `name`, no `stop` or `answer`. */
+    fun callSeals(name: String, args: Map<String, JsonValue>): Boolean {
+        if (canonicalAction(name) !in SEALED_FUNCTIONS) return false
+        fun set(key: String) = args[key].let { it != null && it != JsonValue.Null && it != JsonValue.Bool(false) }
+        if (set("stop") || set("answer")) return false
+        fun filled(key: String) = !args[key]?.string.isNullOrEmpty()
+        return filled("text") || filled("name")
+    }
+
+    /** #VAPP-342: the tools/call's args of a sealed call: the call's own, with
+     *  [SEALED_KEYS] taken from the sealer's output (a key it lacks dropped). */
+    fun sealedCallArgs(args: Map<String, JsonValue>, sealed: Map<String, JsonValue>): Map<String, JsonValue> {
+        val out = LinkedHashMap(args)
+        for (key in SEALED_KEYS) {
+            val value = sealed[key]
+            if (value == null || value == JsonValue.Null) out.remove(key) else out[key] = value
+        }
+        return out
     }
 }

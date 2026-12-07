@@ -170,4 +170,20 @@ class AppActionsTest {
         assertEquals("Set issue status", AppActions.actionTitle("exponential_issues_update_status"))
         assertEquals("harness_toast", AppActions.actionTitle("harness_toast"))
     }
+
+    @Test
+    fun `sealedWrites: sealsCases and mergeCases`() {
+        // #VAPP-342: which calls a host seals, and what its tools/call carries.
+        val sealed = fixture["sealedWrites"]!!
+        assertEquals(strings(sealed["functions"]), AppActions.SEALED_FUNCTIONS)
+        assertEquals(strings(sealed["keys"]), AppActions.SEALED_KEYS)
+        for (case in sealed["sealsCases"]!!.array!!) {
+            val name = case["name"]!!.string!!
+            assertEquals(case.json, case["expected"] == JsonValue.Bool(true), AppActions.callSeals(name, case["args"]!!.obj!!))
+        }
+        for (case in sealed["mergeCases"]!!.array!!) {
+            val got = AppActions.sealedCallArgs(case["args"]!!.obj!!, case["sealed"]!!.obj!!)
+            assertEquals(case["id"]!!.string, case["expected"]!!.json, JsonValue.Obj(got).json)
+        }
+    }
 }
