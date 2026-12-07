@@ -535,6 +535,7 @@ struct SecuritySettingsPage: View {
                     AppBackground()
                     ScrollView {
                         VStack(alignment: .leading, spacing: 20) {
+                            SettingsPageLead(description: SettingsDialog.pageHead("security").description)
                             SignInMethodsSection(accountId: accountId)
                         }
                         .padding(.horizontal, 16)
@@ -542,7 +543,6 @@ struct SecuritySettingsPage: View {
                         .padding(.bottom, 24)
                     }
                 }
-                .settingsPageHead(page: "security")
                 .pageHeader(SettingsNav.page("security")?.label ?? "", pushed: true)
             }
         }

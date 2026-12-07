@@ -33,6 +33,7 @@ struct AboutView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
+                        SettingsPageLead(description: SettingsDialog.pageHead("about").description)
                         appSection
                         linksSection
                     }
@@ -41,7 +42,6 @@ struct AboutView: View {
                     .padding(.bottom, 24)
                 }
             }
-            .settingsPageHead(page: "about")
             .pageHeader("About", pushed: true)
         }
     }

@@ -107,6 +107,7 @@ struct ServerDetailView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
+                        SettingsPageLead(description: SettingsDialog.pageHead("account").description)
                         sections
                     }
                     .padding(.horizontal, 16)
@@ -114,7 +115,6 @@ struct ServerDetailView: View {
                     .padding(.bottom, 96)
                 }
             }
-            .settingsPageHead(page: "account")
             .pageHeader("Account", pushed: true)
         }
     }

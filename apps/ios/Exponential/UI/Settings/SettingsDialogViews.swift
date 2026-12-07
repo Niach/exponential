@@ -12,9 +12,27 @@ extension EnvironmentValues {
     @Entry var settingsTeamName: String?
 }
 
+/// A settings page's head line: its muted description, the page's FIRST
+/// LINE (it scrolls with the content, Android `SettingsPageLead`).
+struct SettingsPageLead: View {
+    let description: String
+
+    var body: some View {
+        if !description.isEmpty {
+            Text(description)
+                .font(.expSubheadline)
+                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
+                .accessibilityIdentifier("settings-page-description")
+        }
+    }
+}
+
 extension View {
-    /// A settings page's head line: its muted description, pinned under the
-    /// top bar's title.
+    /// A Form page's head line (a Form has no first line of its own): the
+    /// muted description pinned under the top bar's title, on the page's
+    /// ground so rows scrolling up pass under it.
     func settingsPageHead(_ description: String) -> some View {
         safeAreaInset(edge: .top, spacing: 0) {
             if !description.isEmpty {
@@ -25,6 +43,7 @@ extension View {
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
                     .padding(.bottom, 8)
+                    .background(GlassTokens.backgroundTop)
                     .accessibilityIdentifier("settings-page-description")
             }
         }
@@ -59,6 +78,7 @@ struct SettingsPageScaffold<Content: View>: View {
                 AppBackground()
                 ScrollView {
                     VStack(alignment: .leading, spacing: spacing) {
+                        SettingsPageLead(description: description)
                         content
                     }
                     .padding(16)
@@ -66,7 +86,6 @@ struct SettingsPageScaffold<Content: View>: View {
             }
             // #EXP-2549 (settings-nav.json `dialog`): the title once, in the
             // top bar; the muted description as the first line.
-            .settingsPageHead(description)
             .pageHeader(title, pushed: true)
         }
     }
