@@ -283,6 +283,9 @@ pub mod session_title;
 // #EXP-1732: THE session screen ×4 (tabs per kind, the gear, the beside rule), fixture-locked ×4.
 pub mod session_screen;
 // #EXP-1832: sidebar folders + drag reorder (sidebar-folders.json), fixture-locked ×4.
+// #EXP-2549: THE settings dialog ×4 (settings-nav.json `dialog`).
+pub mod settings_dialog;
+pub mod settings_dialog_tables;
 pub mod sidebar_folders;
 // #EXP-2027: the sidebar tree (sidebar-tree.json), fixture-locked ×4.
 pub mod sidebar_tree;
