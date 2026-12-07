@@ -7042,15 +7042,15 @@
         "file": "shots/repo-ci/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 55978,
-        "sha256": "a744924f173ffd315fd89b6e9bc1e280f059a8a2192f4f783d072ce666f01ec4"
+        "bytes": 64310,
+        "sha256": "3683cf94279e496a01335db21e6cdd68c3b5103e8f92e3d8d1df51dc921eafd3"
       },
       "web-mobile": {
         "file": "shots/repo-ci/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 53354,
-        "sha256": "2863aefa54e65d28eb0e15acb72ee3891bdbf6ca28d5879cd6622af36145f085"
+        "bytes": 52250,
+        "sha256": "b4e2812d4eecb1a30e6e21d8c03bbb52762a6b7e8aba183dd2b58bd31bc80265"
       }
     },
     "repo-code": {
