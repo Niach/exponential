@@ -183,7 +183,11 @@ impl Pass<'_> {
     /// The text `id` shows now (its shown nodes' text props), `None` when it
     /// is not shown.
     fn shown_text(&self, id: &str) -> Option<String> {
-        let at = *self.by_id.get(id)?;
+        self.shown_text_at(*self.by_id.get(id)?)
+    }
+
+    /// [`Self::shown_text`] of the placed node at `at`.
+    fn shown_text_at(&self, at: usize) -> Option<String> {
         let node = &self.placed[at];
         if node.hidden || node.removed {
             return None;
@@ -215,8 +219,54 @@ impl Pass<'_> {
         keep
     }
 
+    /// A templated list: ITEM by item, like web's per-row pass. Counts the
+    /// placed instances that match, and gives the item template a
+    /// `visible` that keeps only the matching items (every query word, case-
+    /// folded, in the item's bound text or the page's label).
+    fn template(&mut self, node: &mut NestedNode) -> bool {
+        let Some(&at) = self.by_id.get(node.id.as_str()) else { return false };
+        if self.placed[at].hidden || self.placed[at].removed {
+            return false;
+        }
+        let count = self.placed[at]
+            .children
+            .iter()
+            .filter(|child| self.shown_text_at(**child as usize).is_some_and(|text| self.filter.matches(&text)))
+            .count();
+        if count == 0 {
+            return false;
+        }
+        self.shown += count;
+        let item_id = node.template.as_ref().map(|t| t.component.clone()).unwrap_or_default();
+        if let Some(item) = node.children.as_mut().and_then(|children| children.iter_mut().find(|child| child.id == item_id)) {
+            let mut bound = Vec::new();
+            item_text_bindings(item, &mut bound);
+            let mut text: Vec<Value> = Vec::new();
+            for binding in bound {
+                text.push(binding);
+                text.push(Value::String(" ".into()));
+            }
+            text.push(Value::String(self.filter.page_label.clone()));
+            let concat = serde_json::json!({"@call": "concat", "args": {"values": text}});
+            let mut all: Vec<Value> = self
+                .filter
+                .words
+                .iter()
+                .map(|word| serde_json::json!({"@call": "len", "args": {"value": {"@call": "filter", "args": {"items": [concat.clone()], "query": word}}}}))
+                .collect();
+            if let Some(visible) = item.visible.take() {
+                all.push(visible);
+            }
+            item.visible = Some(serde_json::json!({"@call": "and", "args": {"values": all}}));
+        }
+        true
+    }
+
     /// Whether `node` keeps anything; hides the children that keep nothing.
     fn visit(&mut self, node: &mut NestedNode, in_group: bool) -> bool {
+        if node.template.is_some() {
+            return self.template(node);
+        }
         if self.is_row(node, in_group) {
             return self.row(node);
         }
@@ -259,6 +309,24 @@ impl Pass<'_> {
             }
         }
         any
+    }
+}
+
+/// The item-relative bindings (`{"@path": "label"}`, no leading `/`) of the
+/// text props in `node`'s subtree: what an item of a templated list says.
+fn item_text_bindings(node: &NestedNode, out: &mut Vec<Value>) {
+    if let Some(props) = node.props.as_ref() {
+        for key in TEXT_PROPS {
+            if let Some(binding) = props.get(*key) {
+                let relative = binding.get("@path").and_then(Value::as_str).is_some_and(|path| !path.starts_with('/'));
+                if relative && !out.contains(binding) {
+                    out.push(binding.clone());
+                }
+            }
+        }
+    }
+    for child in node.children.iter().flatten() {
+        item_text_bindings(child, out);
     }
 }
 
@@ -467,5 +535,40 @@ mod tests {
         });
         assert_eq!(page.shown(), 1);
         assert!(!active());
+    }
+
+    /// A templated list filters ITEM by item: only the matching items show
+    /// (and count), the rest of the list hides.
+    #[test]
+    fn a_templated_list_keeps_only_its_matching_items() {
+        let tree = json!({"id": "root", "component": "Box", "children": [
+            {"id": "list", "component": "List", "template": {"component": "item", "path": "/rows", "key": "key"},
+                "children": [{"id": "item", "component": "Box", "children": [
+                    {"id": "item_label", "component": "Text", "props": {"text": {"@path": "label"}}},
+                    {"id": "item_hint", "component": "Text", "props": {"text": {"@path": "hint"}}},
+                ]}]},
+        ]});
+        let rows = json!([
+            {"key": "os", "label": "Desktop notifications", "hint": "This computer only."},
+            {"key": "email", "label": "Email notifications", "hint": "Bundled into one digest email."},
+            {"key": "mentions", "label": "Mentions", "hint": "Someone mentions you."},
+        ]);
+        let nested: NestedNode = serde_json::from_value(tree).expect("parses");
+        let mut surface = eui_core::surface::Surface::new("filter-template", Default::default());
+        surface.set_nested(nested.clone());
+        surface.set_data("/rows", Some(rows.clone())).unwrap();
+        let (out, shown) = filter_tree(&filter("DIGEST", "Notifications"), &nested, &surface.nodes());
+        assert_eq!(shown, 1);
+        let mut filtered = eui_core::surface::Surface::new("filter-template-out", Default::default());
+        filtered.set_nested(out);
+        filtered.set_data("/rows", Some(rows)).unwrap();
+        let texts: Vec<String> = filtered
+            .nodes()
+            .iter()
+            .filter(|node| !node.hidden && !node.removed)
+            .filter_map(|node| node.props.get("text").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        assert!(texts.iter().any(|t| t == "Email notifications"), "{texts:?}");
+        assert!(!texts.iter().any(|t| t == "Desktop notifications" || t == "Mentions"), "{texts:?}");
     }
 }

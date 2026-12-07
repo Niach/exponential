@@ -8450,8 +8450,8 @@
         "file": "shots/settings-tools/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 33376,
-        "sha256": "20cadac22dab5c94b7365d99f832cbcbc33ef72b3bd81144eb07a8e8dffb346c"
+        "bytes": 43264,
+        "sha256": "829747187a603e775e008e195a54f4a2ee9f9722a6e89088b9025f2f683504fb"
       }
     },
     "settings-widget": {
@@ -8491,8 +8491,8 @@
         "file": "shots/settings-worktrees/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 34748,
-        "sha256": "be5e32fbd330f27756b02d12e1349b00fb94b6e6ed889371b824c15129028f70"
+        "bytes": 51218,
+        "sha256": "79c7f8d97051171f0706a252a1a3caf7a6fcd4ce45fdd929a3d2ceb1189ff6f8"
       }
     },
     "share-composer": {
