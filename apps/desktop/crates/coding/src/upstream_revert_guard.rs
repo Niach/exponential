@@ -135,7 +135,8 @@ pub fn ensure_installed(clone: &Path, default_branch: &str) -> io::Result<bool> 
     Ok(true)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
