@@ -13,15 +13,8 @@ import { ASSISTANT_COPY } from "@exp/domain-contract/agent-settings"
 // definition consumed by the layout route (sidebar) and the index route
 // (redirect to the first visible section), plus the per-section access guard
 // and the data hook every section page needs.
-import { useEffect, useState } from "react"
 import { type LucideIcon } from "lucide-react"
-import { useSession } from "@/hooks/use-session"
-import { useTeamBySlug, useTeamUsers } from "@/hooks/use-team-data"
-import {
-  useTeamPermissions,
-  type TeamPermissions,
-} from "@/hooks/use-team-permissions"
-import { getRuntimeConfig, type RuntimeConfig } from "@/lib/runtime-config"
+import { type TeamPermissions } from "@/hooks/use-team-permissions"
 import { conceptIcon } from "@exp/ui"
 import { AGENT_SETTINGS_COPY } from "@/lib/session-tree"
 import { PERSONAL_SETTINGS_PAGES, type PersonalSettingsPage } from "@/lib/app-paths"
@@ -365,57 +358,5 @@ function flatSettingsNavItems(): SettingsNavItem[] {
   return SETTINGS_NAV.flatMap((group) => flattenSettingsNav(group.items))
 }
 
-// Everything a settings section page needs. `resolved` flips true only once
-// the current user's own member row has synced — permissions are transiently
-// all-false while shapes load, so guards must treat !resolved as loading,
-// never as denied.
-export function useSettingsPage(teamSlug: string) {
-  const { data: session } = useSession()
-  const team = useTeamBySlug(teamSlug)
-  const { members, userMap } = useTeamUsers(team?.id)
-  const permissions = useTeamPermissions(team)
-  const [config, setConfig] = useState<RuntimeConfig | null>(null)
-
-  useEffect(() => {
-    void getRuntimeConfig().then(setConfig)
-  }, [])
-
-  const currentUserId = session?.user?.id
-  const resolved = Boolean(
-    team &&
-    currentUserId &&
-    members.some((member) => member.userId === currentUserId)
-  )
-
-  return {
-    session,
-    team,
-    members,
-    userMap,
-    permissions,
-    config,
-    resolved,
-  }
-}
-
-// Access guard for owner-gated section pages reached by direct URL. A notice
-// beats a redirect: no bounce loops, and transient loading renders nothing.
-export function SettingsSectionGuard({
-  resolved,
-  allowed,
-  children,
-}: {
-  resolved: boolean
-  allowed: boolean
-  children: React.ReactNode
-}) {
-  if (!resolved) return null
-  if (!allowed) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Only the team owner can manage this section.
-      </p>
-    )
-  }
-  return <>{children}</>
-}
+// #EXP-2549: the page kit moved with the pages into the settings dialog.
+export { SettingsSectionGuard, useSettingsPage } from "@/components/settings-dialog/page-kit"

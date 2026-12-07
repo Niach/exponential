@@ -1,10 +1,5 @@
-import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 
-// S-3 (settings-nav.json `nav`): Personal → Voice is gone; the voice block
-// is the Assistant page's Voice section (agent-settings.json `assistant`).
-// Old links land there.
-export const Route = createFileRoute(`/t/$teamSlug/settings/voice`)({
-  beforeLoad: () => {
-    throw redirect({ to: `/settings/assistant`, replace: true })
-  },
-})
+// #EXP-2549: the page lives in the settings dialog (components/settings-dialog);
+// the URL stays so every link opens the dialog on it (the layout's beforeLoad).
+export const Route = createFileRoute(`/t/$teamSlug/settings/voice`)({})
