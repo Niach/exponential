@@ -25,7 +25,16 @@ struct TeamSettingsPage: View {
     let teamId: String
     let section: TeamSettingsSection
 
+    @Environment(TeamState.self) private var teamState
+
     var body: some View {
+        page
+            // #EXP-2549: the head line names the team (`{team}`).
+            .environment(\.settingsTeamName, teamState.team(teamId)?.name)
+    }
+
+    @ViewBuilder
+    private var page: some View {
         switch section {
         case .general: TeamGeneralPage(teamId: teamId)
         case .members: TeamMembersPage(teamId: teamId)
@@ -51,6 +60,7 @@ struct TeamSettingsPage: View {
 struct TeamSettingsPageChrome<Content: View>: View {
     let section: TeamSettingsSection
     @ViewBuilder let content: Content
+    @Environment(\.settingsTeamName) private var teamName
 
     var body: some View {
         ZStack {
@@ -62,6 +72,9 @@ struct TeamSettingsPageChrome<Content: View>: View {
                 .padding(16)
             }
         }
+        // #EXP-2549 (settings-nav.json `dialog`): the title once, in the
+        // top bar; the muted description as the first line.
+        .settingsPageHead(page: section.rawValue, team: teamName)
         .pageHeader(section.row.label, pushed: true)
         .accessibilityIdentifier(SettingsNav.pageTestId)
     }

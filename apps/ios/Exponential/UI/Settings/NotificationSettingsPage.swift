@@ -153,6 +153,7 @@ struct NotificationSettingsPage: View {
             .listSectionSpacing(8)
             .tint(DesignTokens.Palette.primary)
         }
+        .settingsPageHead(page: "notifications")
         .pageHeader(SettingsNav.page("notifications")?.label ?? "Notifications", pushed: true)
         .task(id: accountId) { await model.load(deps: deps) }
         .task(id: accountId) { await model.observe(deps: deps) }

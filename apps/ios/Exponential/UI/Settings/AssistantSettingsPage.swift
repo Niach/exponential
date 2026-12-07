@@ -222,6 +222,7 @@ private struct AssistantSettingsContent: View {
                 )
             }
         }
+        .settingsPageHead(page: "assistant")
         .pageHeader(AgentSettings.AssistantCopy.title, pushed: true)
         .voiceSettingsHost(voice)
         .task(id: agentId) { await start() }

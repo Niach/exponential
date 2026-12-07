@@ -857,15 +857,42 @@ final class StyleguideScreenshots: XCTestCase {
             settle(1)
         }
 
-        // ── sg_settings-root: the SETTINGS page (#EXP-2109; #EXP-2171: More ›
-        // Settings): the viewer's card, the account rows, About.
+        // ── sg_settings-root: THE SETTINGS LIST (#EXP-2549, settings-nav.json
+        // `dialog.phone`; More › Settings): the search field, Personal,
+        // Devices, Team with its switcher, About.
         showMore(app, "settings", root: "settings-tab")
         expect(
-            app.buttons["settings-viewer"],
+            app.buttons["settings-account-row"],
             within: Wait.nav,
-            "The Settings page has no viewer card"
+            "The Settings list has no Account row"
         )
         snapshot("sg_settings-root", settle: 2)
+
+        // The list searching "digest" (`dialog.search`) and the Notifications
+        // page, captured on demand only (EXP_ADHOC_SETTINGS; no view).
+        if ProcessInfo.processInfo.environment["EXP_ADHOC_SETTINGS"] != nil {
+            let search = app.textFields["settings-search"].firstMatch
+            expect(search, within: Wait.nav, "The Settings list has no search field")
+            search.tap()
+            search.typeText("digest")
+            expect(anyElement(app, identified: "settings-search-results"), within: Wait.nav, "Searching drew no results")
+            settle(2)
+            let adhoc = "adhoc-settings-search"
+            Snapshot.snapshot(adhoc, timeWaitingForIdle: 0)
+            search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
+            if app.keyboards.count > 0 { app.swipeDown() }
+            expect(app.buttons["settings-account-row"], within: Wait.nav, "Clearing the search did not return the list")
+        }
+
+        if ProcessInfo.processInfo.environment["EXP_ADHOC_SETTINGS"] != nil {
+            app.buttons["settings-notifications-row"].tap()
+            expect(anyElement(app, identified: "settings-notifications-page"), within: Wait.nav, "Notifications did not open")
+            settle(3)
+            let adhoc = "adhoc-settings-notifications"
+            Snapshot.snapshot(adhoc, timeWaitingForIdle: 0)
+            goBack(app)
+            expect(app.buttons["settings-account-row"], within: Wait.nav, "Did not return to the Settings list")
+        }
 
         // ── sg_getting-started: the block behind Settings' entry (EXP-1270) ─
         // The row shows while the demo team has open steps (the seed never
@@ -888,18 +915,21 @@ final class StyleguideScreenshots: XCTestCase {
         _ = gettingStartedSheet.waitForNonExistence(timeout: Wait.nav)
 
         // ── sg_settings-team: team settings ─────────────────────────────────
-        // Teams › Acme › … › Settings. #EXP-1381: every row opens its OWN
-        // page; the Boards page, anchored on the seeded board it lists.
+        // Teams › Acme › … › Settings = THE SETTINGS LIST with Acme in the
+        // Team band's switcher (#EXP-2549), scrolled to the team rows; each
+        // opens its OWN page: the Boards page lists the seeded board.
         showTeamSettings(app)
         let teamRow = teamSettingsRow(app, "Boards")
         expect(teamRow, within: Wait.nav, "The team's settings have no Boards row")
+        scrollUntilVisible(app, teamRow, attempts: 6)
+        expect(anyElement(app, identified: "settings-team-switcher"), within: Wait.nav, "The Team band has no switcher")
+        snapshot("sg_settings-team", settle: 2)
         teamRow.tap()
         expect(
             app.staticTexts[Self.seededBoardName],
             within: Wait.sync,
             "Team settings never listed the seeded boards"
         )
-        snapshot("sg_settings-team", settle: 2)
         goBack(app)
 
         // ── sg_settings-general · -members · -labels · -repositories: the
@@ -1124,9 +1154,9 @@ final class StyleguideScreenshots: XCTestCase {
         // identity, sign out and delete account live on the server row's
         // detail view. The row is titled by the SERVER, with the email below,
         // so match on the email.
-        // #EXP-2109: the Settings tab's viewer card opens it.
+        // #EXP-2549: the Settings list's Account row opens it.
         showMore(app, "settings", root: "settings-tab")
-        app.buttons["settings-viewer"].tap()
+        app.buttons["settings-account-row"].tap()
         scrollUntilVisible(app, app.buttons["Sign out"], attempts: 4)
         expect(
             app.buttons["Sign out"],
