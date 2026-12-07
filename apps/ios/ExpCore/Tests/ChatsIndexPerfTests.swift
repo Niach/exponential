@@ -170,7 +170,7 @@ final class ChatsIndexPerfTests: XCTestCase {
         }
 
         static func list(_ a: Account, _ d: Derived, messages: [TreeMessage], now: String) -> Chats.ChatList {
-            Chats.chatList(
+            chatList(
                 groups: d.groups, messages: messages, reads: a.reads, prStates: d.prStates, words: d.words, view: .list, now: now,
                 utcOffsetMinutes: 60, visible: Set(a.sessions.map(\.id)), me: a.viewer, members: a.members
             )
@@ -187,7 +187,74 @@ final class ChatsIndexPerfTests: XCTestCase {
                 )
                 if badge.count > 0 { rows[root.id] = badge }
             }
-            return ChatsIndex.Badges(chats: NavBadges.chatsBadge(d.groups, reads: a.reads), rows: rows)
+            return ChatsIndex.Badges(chats: chatsBadge(d.groups, reads: a.reads), rows: rows)
+        }
+
+        // The deleted ports, verbatim (Chats.chatList, NavBadges.chatsBadge
+        // at origin/master before #EXP-2553).
+        static func chatList(
+            groups: [ChatsListGroup], messages: [TreeMessage], reads: [TreeSessionRead], prStates: [String: [String]],
+            words: [String: ChatRowWord], view: Chats.ChatListView, now: String, utcOffsetMinutes: Int, visible: Set<String>?,
+            me: String?, members: [String: String]?
+        ) -> Chats.ChatList {
+            let archivedIds = Set(reads.filter { ($0.archivedAt ?? "").isEmpty == false }.map(\.sessionId))
+            let isArchived = { (row: Chats.ChatRow) -> Bool in !row.needsYou && archivedIds.contains(row.sessionId) }
+            let wantArchived = view == .archived
+            let messagesBySession = Dictionary(grouping: messages, by: \.sessionId)
+            var readBySession: [String: [TreeSessionRead]] = [:]
+            for read in reads where readBySession[read.sessionId] == nil { readBySession[read.sessionId] = [read] }
+            let rows: [Chats.ChatRow] = groups.flatMap { group in
+                group.rows.filter { $0.depth == 0 }.map { row -> Chats.ChatRow in
+                    let mark = SessionTree.chatRowMarkState(needsYou: row.needsYou, busy: row.busy)
+                    let rowPrStates = prStates[row.sessionId] ?? []
+                    let lead: Chats.ChatLead
+                    switch mark {
+                    case .needsYou: lead = .needsYou
+                    case .working: lead = .working
+                    case .waiting:
+                        switch SessionTree.chatRowLeadPr(prStates: rowPrStates) {
+                        case .open: lead = .open
+                        case .merged: lead = .merged
+                        case nil: lead = .waiting
+                        }
+                    }
+                    return Chats.ChatRow(
+                        sessionId: row.sessionId, teamId: row.teamId, title: row.title, deviceId: row.deviceId,
+                        group: group.key.rawValue, lead: lead,
+                        preview: Chats.chatPreview(
+                            rootId: row.sessionId, messages: messagesBySession[row.sessionId] ?? [], needsYou: row.needsYou,
+                            busy: row.busy, visible: visible, me: me, members: members
+                        ),
+                        activityAt: row.activityAt,
+                        time: Chats.chatTimeLabel(at: row.activityAt, now: now, utcOffsetMinutes: utcOffsetMinutes),
+                        unreadCount: Chats.unreadCount(
+                            rootId: row.sessionId, messages: messagesBySession[row.sessionId] ?? [], reads: readBySession[row.sessionId] ?? []
+                        ),
+                        needsYou: row.needsYou, busy: row.busy, word: words[row.sessionId],
+                        dim: mark == .waiting && !rowPrStates.isEmpty && rowPrStates.allSatisfy { $0 == DomainContract.prStateMerged }
+                    )
+                }
+            }
+            .sorted { a, b in
+                let ta = SessionTree.ms(a.activityAt) ?? 0, tb = SessionTree.ms(b.activityAt) ?? 0
+                if ta != tb { return ta > tb }
+                return a.sessionId < b.sessionId
+            }
+            return Chats.ChatList(rows: rows.filter { isArchived($0) == wantArchived }, archived: rows.filter(isArchived).count)
+        }
+
+        static func chatsBadge(_ groups: [ChatsListGroup], reads: [TreeSessionRead]) -> NavBadges.Value {
+            let archived = Set(reads.filter { $0.archivedAt != nil }.map(\.sessionId))
+            var counted = Set<String>()
+            var attention = false
+            for group in groups {
+                for row in group.rows where row.depth == 0 {
+                    guard row.needsYou || (row.unread && !archived.contains(row.sessionId)) else { continue }
+                    counted.insert(row.sessionId)
+                    if row.needsYou { attention = true }
+                }
+            }
+            return counted.isEmpty ? .none : NavBadges.Value(count: counted.count, tone: attention ? .attention : .muted)
         }
     }
 
@@ -312,7 +379,7 @@ final class ChatsIndexPerfTests: XCTestCase {
             pair("\(tag)/tick", prepare: { k in self.now(k + 1) }, port: [
                 ("marginal", { t in
                     _ = PortBaseline.list(base, held, messages: baseMessages, now: t.iso)
-                    _ = NavBadges.chatsBadge(held.groups, reads: base.reads)
+                    _ = PortBaseline.chatsBadge(held.groups, reads: base.reads)
                 }),
             ], core: { t in self.core(tickIndex, base, nowMs: t.ms, sync: false) })
 
