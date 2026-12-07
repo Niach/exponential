@@ -35,6 +35,7 @@
 //! all below an error ([`Trail::Places`], #ERR-29).
 
 pub mod config;
+mod group;
 mod limit;
 mod log_thread;
 pub mod scrub;
@@ -314,7 +315,8 @@ fn options(plan: &config::Plan) -> sentry::ClientOptions {
         .traces_sample_rate(plan.traces_sample_rate)
         .send_default_pii(false)
         .enable_logs(true)
-        .before_send(|event| {
+        .before_send(|mut event| {
+            group::fingerprint(&mut event);
             if !limit::allow_event(&event) {
                 return None;
             }
