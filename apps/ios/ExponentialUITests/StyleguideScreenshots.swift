@@ -890,6 +890,12 @@ final class StyleguideScreenshots: XCTestCase {
             settle(3)
             let adhoc = "adhoc-settings-notifications"
             Snapshot.snapshot(adhoc, timeWaitingForIdle: 0)
+            // #EXP-2549: the email card under the source switches.
+            let delivery = anyElement(app, identified: "email-digest")
+            scrollUntilVisible(app, delivery, attempts: 4)
+            settle(1)
+            let email = "adhoc-settings-notifications-email"
+            Snapshot.snapshot(email, timeWaitingForIdle: 0)
             goBack(app)
             expect(app.buttons["settings-account-row"], within: Wait.nav, "Did not return to the Settings list")
         }

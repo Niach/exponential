@@ -791,6 +791,9 @@ extension XCTestCase {
         cell.tap()
         let row = moreRow(app, item)
         if row.waitForExistence(timeout: 2) { row.tap() }
+        // #EXP-2549: Settings reopens on the page last open in this run,
+        // pushed over the list; back = the list.
+        if item == "settings", !page.waitForExistence(timeout: 2) || !page.isHittable { goBack(app) }
         expect(page, within: Wait.nav, "More › \(item) never showed its root")
     }
 
