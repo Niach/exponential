@@ -1759,3 +1759,58 @@ Build deps: `libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config`
 package does not pull in libEGL, and Xwayland aborts without it);
 the `udev` feature adds `libudev-dev libinput-dev libgbm-dev libseat-dev
 libdrm-dev`.
+
+## Latency + frame pacing bench (#EXP-2560, epic #EXP-2555)
+
+`crates/ede-bench` (`ede-latency-bench`) + `scripts/latency-bench.sh`: input → client → present latency and frame pacing on a PRIVATE headless compositor (its own runtime dir, `wayland-N` with N ≥ 1, never a person's session), idle vs CPU stress. Input goes through ede-protocol's person path (`Request::Input { bindings: true }`, what a keyboard or mouse reaches inside the compositor).
+
+- `pace | motion | scroll | key`: the bench is a wl_shm client (800x600). Per sample: a random 0..1 refresh pause, one injected event, wait for it on wl_pointer / wl_keyboard (`to_client_ms`), a full redraw + commit, wait for the frame callback after the compositor's next frame (`to_present_ms`; eDE has no wp_presentation, the callback goes out right after the frame that showed the commit). `pace` redraws on every callback for `--seconds`: callback intervals, missed = over 1.5 refreshes.
+- `probe-motion | probe-key | probe-scroll`: someone else draws (the shell, Chromium). Inject, then poll `Capture { since }` until a new frame was presented. `to_paint_ms` includes the detecting capture (a full output render + transfer), an upper bound. `net_paint_ms` subtracts a second capture timed right after it, a lower bound. Compare probe numbers only with probe numbers.
+- `scripts/latency-xprobe.py`: the reference without eDE: Chromium on a private Xvfb, XTest input, a one-pixel XGetImage poll (`scripts/latency-page.html` flips the page's colour on every mousemove, keydown and wheel).
+
+```bash
+# build (heavy lane, own target)
+CARGO_TARGET_DIR=~/.cache/exp-<session>/target scripts/lanes/lane.sh heavy <owner> -- sh -c 'cd apps/ede && cargo build --release -p ede-bench'
+export EDE_BENCH_BIN=~/.cache/exp-<session>/target/release/ede-latency-bench   # compositor/shell: the installed ones unless EDE_BENCH_COMPOSITOR/_SHELL/_UI
+S=apps/ede/scripts/latency-bench.sh
+# compositor + own client; --backend gles = the iGPU (EDE_HEADLESS_GLES=/dev/dri/renderD128), pixman = software
+$S --out runs/m --backend gles --stress none|nice19|same --samples 300 --seconds 10
+# the shell: taskbar hover, launcher hover, launcher typing (one invocation each: EDE_BENCH_PRE toggles the launcher)
+OPEN="pointer 900 900 --bindings;key 125 --pressed --bindings;key 125 --released --bindings"
+EDE_BENCH_HOVER="218,1055 262,1055" $S --out runs/s --backend gles --shell --modes probe-motion
+EDE_BENCH_PRE="$OPEN" EDE_BENCH_HOVER="146,560 146,632" $S --out runs/s --backend gles --shell --modes probe-motion
+EDE_BENCH_PRE="$OPEN" EDE_BENCH_KEYS="30 14" $S --out runs/s --backend gles --shell --modes probe-key
+# Chromium: native Wayland, Xwayland, and a plain Xvfb
+CH='chromium --user-data-dir=$SCRATCH/chrome --no-first-run --password-store=basic --disable-gpu --window-size=800,600 --window-position=0,0 --app=file://'"$PWD"'/apps/ede/scripts/latency-page.html'
+EDE_BENCH_HOVER=window $S --out runs/c --backend gles --modes "probe-motion probe-key probe-scroll" --app "$CH --ozone-platform=wayland"
+EDE_BENCH_HOVER=window $S --out runs/c --backend gles --xwayland --modes "probe-motion probe-key probe-scroll" --app "$CH --ozone-platform=x11"
+$S --out runs/c --xvfb --app "$CH --ozone-platform=x11"
+```
+
+Stress = `--hogs` (16) busy loops pinned with the rig to `--cpus` (8-15, four P-cores), so those cores are 2x oversubscribed and the rest of the machine stays free. `same` = the hogs at the rig's weight (a build in the person's own session), `nice19` = niced (an agent's build). The script refuses to start beside a game. It runs everything as plain processes, each group killed by its recorded id. The CPU weight it runs at is the caller's: on mint, one foreground capped scope per invocation (`systemd-run --user --scope --slice=app.slice --unit=<unique> -p MemoryMax=6G -p MemorySwapMax=0 -p CPUQuota=800% -- taskset -c 8-15 $S …`, then check the unit is gone). An agent's own run (`expbg.slice`, cpu.idle=1) measures eDE at idle priority: a separate arm, never mixed with weight-100 numbers. `--json` lines land in `<out>/results.jsonl`, the compositor's log (EXP_FRAME_STATS=1: render times, hangs) in `<out>/<tag>.log`. Chromium's GPU path fails on the headless GLES rig's dmabuf (`eglCreateImage` 0x300C, the GPU process restarts), hence `--disable-gpu` in every Chromium arm.
+
+Baseline, 2026-12-07, mint (i9-13900K, iGPU for GLES), eDE 0.2.44 installed, 1920x1080 headless, weight 100 (app.slice), p50 / p95 / p99 / max in ms:
+
+| arm | motion → present | scroll → present | key → present | pacing interval p50/p99/max, missed (10 s) |
+|---|---|---|---|---|
+| pixman idle | 8.9 / 16.0 / 16.5 / 16.7 | 9.2 / 15.9 / 17.0 / 20.4 | 9.9 / 16.1 / 16.8 / 24.5 | 16.1 / 16.4 / 20.0, 0 |
+| pixman + stress nice19 | 9.6 / 14.8 / 15.8 / 16.4 | 8.0 / 15.3 / 16.0 / 16.9 | 8.0 / 15.2 / 15.9 / 16.1 | 16.4 / 17.2 / 17.8, 0 |
+| pixman + stress same | 8.4 / 15.2 / 15.8 / 15.9 | 9.3 / 15.6 / 15.9 / 17.4 | 8.3 / 15.4 / 16.0 / 16.4 | 16.4 / 17.5 / 19.5, 0 |
+| GLES idle | 9.7 / 17.1 / 17.8 / 18.5 | 10.0 / 17.3 / 17.8 / 18.1 | 10.9 / 17.6 / 18.3 / 20.8 | 17.4 / 18.9 / 22.2, 0 |
+| GLES + stress nice19 | 9.6 / 16.3 / 17.2 / 17.5 | 10.2 / 16.9 / 17.5 / 18.5 | 9.7 / 16.8 / 17.4 / 18.5 | 17.6 / 21.3 / 25.1, 1 |
+| GLES + stress same | 9.9 / 16.3 / 17.0 / 19.2 | 10.0 / 16.8 / 17.3 / 18.3 | 9.7 / 16.8 / 17.4 / 19.1 | 17.7 / 20.9 / 23.0, 0 |
+
+Input → client delivery: 0.05-0.2 ms p50, max 2.6 ms, in every arm. GLES render: avg 1.3-1.4 ms, p99 ≤ 5.5, max 8.7 ms, no hangs. The headless clocks are a fixed 16 ms timer re-armed after their work (the GLES rig ticks at ~57 Hz), so `to_present` is mostly the clock's phase.
+
+Probes (raw `to_paint_ms`, the detecting capture included: 13-18 ms idle, 25-80 ms stressed), GLES, p50 / p95 / p99:
+
+| probe | idle | stress same |
+|---|---|---|
+| shell: launcher typing (a / Backspace) | 22.8 / 30.1 / 32.3 | 47.6 / 73.5 / 120.7 |
+| shell: launcher row hover | 13.7 / 28.6 / 31.4 | 47.1 / 76.3 / 100.6 |
+| shell: taskbar button hover | 20.9 / 321.3 / 327.8, 15/150 never repainted | 63.6 / 358.2 / 365.9, 27/150 never |
+| Chromium, native Wayland (motion / key / scroll) | 14.8 / 14.6 / 14.7 p50 | 32.0 / 30.3 / 29.8 p50 |
+| Chromium, Xwayland (motion / key / scroll) | 14.2 / 14.4 / 14.0 p50 | 30.1 / 32.6 / 30.1 p50 |
+| Chromium, plain Xvfb, no eDE (pixel poll, no capture cost) | 9.4 / 10.0 / 11.0 p50 | 11.5 / 11.9 / 9.4 p50 |
+
+Xwayland and native Wayland are the same within noise. With the capture probe and stress, the compositor logged main-loop hangs of 101-135 ms (EXP_FRAME_STATS); the own-client arms never did. In-run at idle CPU weight (separate arm): shell typing p50 79 / p99 383 / max 972 ms stressed, hangs up to 662 ms.
