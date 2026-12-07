@@ -7028,8 +7028,8 @@
         "file": "shots/repo-ci/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 35080,
-        "sha256": "ca0e02eb97b3079977ae2e81f43104205af9169677845395754692163a8cf3a3"
+        "bytes": 42036,
+        "sha256": "728f87ee1466e03cdc6637a310e87af86e0f030eb1d75d9377aa46c81b6f7fcf"
       },
       "ios": {
         "file": "shots/repo-ci/ios.webp",
