@@ -49,10 +49,13 @@ describe(`repoCiSectionTree (repo-ci.json SETTINGS TAB)`, () => {
   it(`a Section titled CI (pipelines with their Chip{dot}, required checks, switches), then a Section Secrets`, () => {
     const tree = repoCiSectionTree(base())
     expect(tree.component).toBe(`Stack`)
-    expect(tree.children?.map((c) => [c.id, c.component, c.props?.title])).toEqual([
-      [ids.ci, `Section`, copy.ci.section],
-      [ids.secrets, `Section`, copy.ci.secrets.title],
+    expect(tree.children?.map((c) => [c.id, c.component])).toEqual([
+      [ids.ci, `Section`],
+      [ids.secrets, `Section`],
+      [`repo-ci-secret-dialog`, `Dialog`],
+      [`repo-ci-delete-secret`, `AlertDialog`],
     ])
+    expect(tree.children?.map((c) => c.props?.title).slice(0, 2)).toEqual([copy.ci.section, copy.ci.secrets.title])
     const ci = find(tree, ids.ci)!
     const pipes = find(ci, ids.pipelines)!
     expect(pipes.children?.map((r) => r.props?.title)).toEqual([`ci`, `nightly`])
@@ -80,10 +83,13 @@ describe(`repoCiSectionTree (repo-ci.json SETTINGS TAB)`, () => {
     expect(row.props).toMatchObject({ title: `NPM_TOKEN`, meta: { "@call": `formatRelativeTime`, args: { value: `2026-11-12T10:00:00.000Z` } } })
     expect(row.slots?.trailing).toMatchObject({ component: `Button`, props: { label: copy.ci.secrets.delete, variant: `ghost`, size: `sm` } })
     expect(row.slots?.trailing?.on?.press?.event).toEqual({ name: REPO_CI_EVENTS.deleteSecret, context: { name: `NPM_TOKEN` } })
-    expect(find(secrets, `repo-ci-secret-dialog`)?.component).toBe(`Dialog`)
-    expect(find(secrets, `repo-ci-secret-value`)?.props?.type).toBe(`password`)
-    expect(find(secrets, `repo-ci-delete-secret`)?.props).toMatchObject({ title: copy.ci.secrets.deleteTitle, confirmLabel: copy.ci.secrets.deleteConfirm, destructive: true })
+    const tree = repoCiSectionTree(base())
+    expect(find(tree, `repo-ci-secret-dialog`)?.component).toBe(`Dialog`)
+    expect(find(tree, `repo-ci-secret-value`)?.props?.type).toBe(`password`)
+    expect(find(tree, `repo-ci-delete-secret`)?.props).toMatchObject({ title: copy.ci.secrets.deleteTitle, confirmLabel: copy.ci.secrets.deleteConfirm, destructive: true })
     expect(all(secrets, `Button`).map((b) => b.id)).toEqual([`${ids.secrets}.NPM_TOKEN.delete`])
+    // The overlays sit beside the Section (a closed one would rule a hairline in it).
+    expect(secrets.children?.map((c) => c.component)).toEqual([`Row`])
   })
 
   it(`no runs, no secrets: the muted texts`, () => {
@@ -118,6 +124,7 @@ describe(`repoCiSectionTree (repo-ci.json SETTINGS TAB)`, () => {
     const tree = repoCiSectionTree(base({ secrets: null }))
     expect(tree.children?.map((c) => c.id)).toEqual([ids.ci])
     expect(find(tree, ids.secrets)).toBeUndefined()
+    expect(find(tree, `repo-ci-secret-dialog`)).toBeUndefined()
     expect(find(tree, ids.required)).toBeDefined()
   })
 

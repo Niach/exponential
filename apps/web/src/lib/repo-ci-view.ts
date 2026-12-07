@@ -138,10 +138,10 @@ function deleteButton(id: string, name: unknown, disabled: boolean): NestedNode 
 /** #EXP-2532: Secrets as its own `Section` (count = the secrets), a `Row`
  *  per secret (meta = updated, relative; managers: a ghost sm Delete
  *  trailing) on every form factor, Add secret = the Section's action. */
-function secretsSection(input: RepoCiSectionInput): NestedNode | null {
+function secretsSection(input: RepoCiSectionInput): NestedNode[] {
   const { phone, manager, busy } = input
   // Still loading: the Section waits (no empty list flashing).
-  if (input.secrets === null) return null
+  if (input.secrets === null) return []
   const secrets = input.secrets
   const children: NestedNode[] =
     secrets.length === 0
@@ -163,7 +163,7 @@ function secretsSection(input: RepoCiSectionInput): NestedNode | null {
     ...(manager ? { on: { action: { event: { name: REPO_CI_EVENTS.addSecret } } } } : {}),
     children,
   }
-  if (!manager) return section
+  if (!manager) return [section]
   const form: NestedNode = {
     id: `repo-ci-secret-form`,
     component: `Form`,
@@ -205,8 +205,10 @@ function secretsSection(input: RepoCiSectionInput): NestedNode | null {
       },
     ],
   }
-  section.children = [
-    ...children,
+  // The overlays sit beside the Section, not in it: a Section rules a
+  // hairline between its children, so a closed overlay would draw one.
+  return [
+    section,
     {
       id: `repo-ci-secret-dialog`,
       component: phone ? `Drawer` : `Dialog`,
@@ -229,7 +231,6 @@ function secretsSection(input: RepoCiSectionInput): NestedNode | null {
       },
     },
   ]
-  return section
 }
 
 /** The CI and Secrets sections of the Settings tab (repo-ci.json SETTINGS TAB). */
@@ -273,12 +274,11 @@ export function repoCiSectionTree(input: RepoCiSectionInput): NestedNode {
     ),
   ]
   const ci: NestedNode = { id: IDS.ci, component: `Section`, props: { title: C.section }, children }
-  const secrets = secretsSection(input)
   return {
     id: `repo-ci-settings`,
     component: `Stack`,
     props: { direction: `vertical`, gap: `md`, align: `stretch` },
-    children: secrets ? [ci, secrets] : [ci],
+    children: [ci, ...secretsSection(input)],
   }
 }
 
