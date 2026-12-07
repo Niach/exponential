@@ -48,7 +48,8 @@
         "successForeground": "#ffffff",
         "destructiveForeground": "#ffffff",
         "destructiveFill": "#e7000b",
-        "strokeSection": "#e5e5e5"
+        "strokeSection": "#e5e5e5",
+        "dialog": "#ffffffd9"
       },
       "shadow": {
         "none": [],
@@ -172,7 +173,8 @@
         "successForeground": "#052e16",
         "destructiveForeground": "#ffffff",
         "destructiveFill": "#ff646799",
-        "strokeSection": "#ffffff14"
+        "strokeSection": "#ffffff14",
+        "dialog": "#171717d9"
       },
       "shadow": {
         "none": [],
@@ -825,6 +827,14 @@
         {
           "style": {
             "opacity": 0.85
+          }
+        }
+      ],
+      "body": [
+        {
+          "style": {
+            "backgroundColor": "$color.card",
+            "borderRadius": "$radius.lg"
           }
         }
       ]
@@ -2472,6 +2482,14 @@
       ]
     },
     "Dialog": {
+      "overlay": [
+        {
+          "style": {
+            "backgroundColor": "#00000099",
+            "backdropBlur": "$blur.md"
+          }
+        }
+      ],
       "close": [
         {
           "style": {
@@ -2483,8 +2501,10 @@
       "content": [
         {
           "style": {
-            "backgroundColor": "$color.popover",
-            "borderRadius": "$radius.xl2"
+            "backgroundColor": "$color.dialog",
+            "backdropBlur": "$blur.xl",
+            "borderRadius": "$radius.xl2",
+            "boxShadow": "$shadow.xl"
           }
         }
       ]

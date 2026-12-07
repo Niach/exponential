@@ -1,5 +1,5 @@
 {
-  "$comment": "VAPP-105: the benchmark RATCHET per machine × renderer × scenario × metric (src/ratchet.ts). CI fails when a metric comes out WORSE than its budget, and when a deterministic one (count, bytes) comes out better without its budget lowered here; a timing far under its budget (below `floor` × budget) prints a warning asking to lower it. Rewrite after a fix or a new machine: `bun run --filter @exponential_app/eui-bench ratchet .bench/*.json --write` (timings land at measured × `headroom`, counts exact; several runs of one renderer on one machine write one budget from the WORST timing of them and the last run's counts). CI budgets come from two green runs (each timing from the worse one). Counts and bytes gate on every machine. `machineTimings` sets a machine's timings to `warn`: `mint` (the four self-hosted Linux runners share one 32-core box, 16 cores each, and run jobs concurrently; gpui swings up to 2× between runs) reports a worse timing as a warning, never a failure, until the runners get CPU isolation. `rendererTimings` does the same per renderer on every machine: `compose-android` runs on an emulator with swiftshader software rendering on a shared VM, so its timings swing over 2× between runs (real Android timings come from a real-device run); its timing budgets stay as warning thresholds, its counts and bytes gate. Every other timing on the GitHub-hosted labels and `macbook` (one job at a time) gates. `machineHeadroom` (optional) overrides `headroom` per machine. A machine with no entry is reported, never gated. VAPP-202: `records-25k`'s core timings on `mint` are the eApps §15 line, not a measurement: p95 ≤ 16 ms on a mid phone ≈ 5 ms on a desktop CPU 3× faster (each p50 and p95 at 5 ms, warnings on `mint` like every timing there); its `matched` count gates everywhere. The web runner's timings are recorded from its first CI run (`ratchet --write`). VAPP-289: cold-start nodes and theme-switch restyled +10 where the regenerated scenarios add EXP-1740's Window specimen (suite 42507452622); the same +10 on macbook swift-ios-simulator (suite 42566418462). mint core cold-start allocations 269895 = the CI measure after the 2026-11-09 catalog additions (eUI 0.21.0 rust leg), at ±2 % and gated on every eUI PR (exponential-ui.yml rust job, `cold-start` only), so it can no longer creep unseen between releases. #EXP-1837: 275301 = the CI measure (run 43615733521) after #EXP-1832's List reorderable and the Button `buttonVariant` enum + `fab` recipes. 281223 = the CI measure (run 45765960491) after genUI round 4 (the six round-4 macros, group A's Box styles, Board + MapPlaceholder). #EXP-2216: 286566 = the mint measure (bun runners/core.ts --scenario cold-start) with the foldable Row's slot-keeping head (the `trail` part under `$wrap`, one head per pressable case; four full heads measured 286951 on CI), so the gate keeps its ±2 % for the next change. VAPP-289 D (#3537): streaming ffiBytesTotal +3200 B on compose (5340191, release-suite run 46258500363, compose-jvm + compose-android) and swift (9194083, swift-macos on github-macos-26 in the same run; macbook + apple-m4-pro-darwin rows) = the A2UI 1.0 wire format: each of the 200 streamed messages now carries `\"version\":\"1.0\",` (16 B), counted as JSON handed to the core.",
+  "$comment": "VAPP-105: the benchmark RATCHET per machine × renderer × scenario × metric (src/ratchet.ts). CI fails when a metric comes out WORSE than its budget, and when a deterministic one (count, bytes) comes out better without its budget lowered here; a timing far under its budget (below `floor` × budget) prints a warning asking to lower it. Rewrite after a fix or a new machine: `bun run --filter @exponential_app/eui-bench ratchet .bench/*.json --write` (timings land at measured × `headroom`, counts exact; several runs of one renderer on one machine write one budget from the WORST timing of them and the last run's counts). CI budgets come from two green runs (each timing from the worse one). Counts and bytes gate on every machine. `machineTimings` sets a machine's timings to `warn`: `mint` (the four self-hosted Linux runners share one 32-core box, 16 cores each, and run jobs concurrently; gpui swings up to 2× between runs) reports a worse timing as a warning, never a failure, until the runners get CPU isolation. `rendererTimings` does the same per renderer on every machine: `compose-android` runs on an emulator with swiftshader software rendering on a shared VM, so its timings swing over 2× between runs (real Android timings come from a real-device run); its timing budgets stay as warning thresholds, its counts and bytes gate. Every other timing on the GitHub-hosted labels and `macbook` (one job at a time) gates. `machineHeadroom` (optional) overrides `headroom` per machine. A machine with no entry is reported, never gated. VAPP-202: `records-25k`'s core timings on `mint` are the eApps §15 line, not a measurement: p95 ≤ 16 ms on a mid phone ≈ 5 ms on a desktop CPU 3× faster (each p50 and p95 at 5 ms, warnings on `mint` like every timing there); its `matched` count gates everywhere. The web runner's timings are recorded from its first CI run (`ratchet --write`). VAPP-289: cold-start nodes and theme-switch restyled +10 where the regenerated scenarios add EXP-1740's Window specimen (suite 42507452622); the same +10 on macbook swift-ios-simulator (suite 42566418462). mint core cold-start allocations 269895 = the CI measure after the 2026-11-09 catalog additions (eUI 0.21.0 rust leg), at ±2 % and gated on every eUI PR (exponential-ui.yml rust job, `cold-start` only), so it can no longer creep unseen between releases. #EXP-1837: 275301 = the CI measure (run 43615733521) after #EXP-1832's List reorderable and the Button `buttonVariant` enum + `fab` recipes. 281223 = the CI measure (run 45765960491) after genUI round 4 (the six round-4 macros, group A's Box styles, Board + MapPlaceholder). #EXP-2216: 286566 = the mint measure (bun runners/core.ts --scenario cold-start) with the foldable Row's slot-keeping head (the `trail` part under `$wrap`, one head per pressable case; four full heads measured 286951 on CI), so the gate keeps its ±2 % for the next change. #EXP-2549: 292891 = the CI measure (run 47717337393) with the settings-dialog v2 theme (the Sidebar nav passes, Section `nav` header/body, the Row phone minimum, the Dialog recipe), 2.2 % over 286566 after master's own creep since #EXP-2216. VAPP-289 D (#3537): streaming ffiBytesTotal +3200 B on compose (5340191, release-suite run 46258500363, compose-jvm + compose-android) and swift (9194083, swift-macos on github-macos-26 in the same run; macbook + apple-m4-pro-darwin rows) = the A2UI 1.0 wire format: each of the 200 streamed messages now carries `\"version\":\"1.0\",` (16 B), counted as JSON handed to the core. #EXP-2549: list-100k counts on every web, Compose and Swift row = the release-suite measure (run 47719263617): Rows are 44 tall below `sm` (the phone row minimum), so the 390-wide list shows 28 rows instead of 30 (Compose 71.04 measure / 75.04 FFI calls / 43,811.37 B per step, Swift 37 / 40 / 22,731).",
   "floor": 0.5,
   "$countTolerance": "allocations gate within ±2 % (was ±1 %; the count also moves a few hundred between runs and runner images): the Rust core's cold-start allocation count moves with every eui-core change, so an exact budget was always stale one release behind master and every genUI tag needed its own budget PR (rounds 129-136). Other counts stay exact.",
   "countTolerance": {
@@ -106,10 +106,10 @@
           "firstPaintMs": 2093.5,
           "scrollStepMs": 18,
           "scrollToIndexMs": 17.4,
-          "renderedItems": 30,
-          "measureCallsPerStep": 78.04,
-          "ffiCallsPerStep": 82.04,
-          "ffiBytesPerStep": 47674.64,
+          "renderedItems": 28,
+          "measureCallsPerStep": 71.04,
+          "ffiCallsPerStep": 75.04,
+          "ffiBytesPerStep": 43811.37,
           "memoryMb": 169.3
         },
         "streaming": {
@@ -165,10 +165,10 @@
           "firstPaintMs": 128.1,
           "scrollStepMs": 5.6,
           "scrollToIndexMs": 6.1,
-          "renderedItems": 30,
-          "measureCallsPerStep": 78.04,
-          "ffiCallsPerStep": 82.04,
-          "ffiBytesPerStep": 47674.64,
+          "renderedItems": 28,
+          "measureCallsPerStep": 71.04,
+          "ffiCallsPerStep": 75.04,
+          "ffiBytesPerStep": 43811.37,
           "memoryMb": 148.5
         },
         "streaming": {
@@ -277,7 +277,7 @@
           "firstPaintMs": 233.3,
           "scrollToIndexMs": 83.9,
           "scrollStepMs": 5.5,
-          "renderedItems": 30,
+          "renderedItems": 28,
           "memoryMb": 45.9
         },
         "streaming": {
@@ -328,7 +328,7 @@
           "firstPaintMs": 108,
           "scrollToIndexMs": 5.7,
           "scrollStepMs": 3,
-          "renderedItems": 30,
+          "renderedItems": 28,
           "memoryMb": 40.7
         },
         "streaming": {
@@ -379,7 +379,7 @@
           "firstPaintMs": 232.7,
           "scrollToIndexMs": 87.8,
           "scrollStepMs": 5.4,
-          "renderedItems": 30,
+          "renderedItems": 28,
           "memoryMb": 46.1
         },
         "streaming": {
@@ -434,12 +434,12 @@
           "warmPassMs": 0.3
         },
         "list-100k": {
-          "ffiBytesPerStep": 24816,
-          "ffiCallsPerStep": 43,
+          "ffiBytesPerStep": 22731,
+          "ffiCallsPerStep": 40,
           "firstPaintMs": 165.6,
-          "measureCallsPerStep": 40,
+          "measureCallsPerStep": 37,
           "memoryMb": 126,
-          "renderedItems": 30,
+          "renderedItems": 28,
           "scrollStepMs": 7.4,
           "scrollToIndexMs": 10.7
         },
@@ -493,12 +493,12 @@
           "warmPassMs": 0.3
         },
         "list-100k": {
-          "ffiBytesPerStep": 24816,
-          "ffiCallsPerStep": 43,
+          "ffiBytesPerStep": 22731,
+          "ffiCallsPerStep": 40,
           "firstPaintMs": 144.4,
-          "measureCallsPerStep": 40,
+          "measureCallsPerStep": 37,
           "memoryMb": 152.9,
-          "renderedItems": 30,
+          "renderedItems": 28,
           "scrollStepMs": 7.6,
           "scrollToIndexMs": 11.2
         },
@@ -552,10 +552,10 @@
           "firstPaintMs": 1142.1,
           "scrollStepMs": 44.3,
           "scrollToIndexMs": 52.7,
-          "renderedItems": 30,
-          "measureCallsPerStep": 78.04,
-          "ffiCallsPerStep": 82.04,
-          "ffiBytesPerStep": 47674.64,
+          "renderedItems": 28,
+          "measureCallsPerStep": 71.04,
+          "ffiCallsPerStep": 75.04,
+          "ffiBytesPerStep": 43811.37,
           "memoryMb": 174.4
         },
         "streaming": {
@@ -611,10 +611,10 @@
           "firstPaintMs": 332.5,
           "scrollStepMs": 8.9,
           "scrollToIndexMs": 9.7,
-          "renderedItems": 30,
-          "measureCallsPerStep": 78.04,
-          "ffiCallsPerStep": 82.04,
-          "ffiBytesPerStep": 47674.64,
+          "renderedItems": 28,
+          "measureCallsPerStep": 71.04,
+          "ffiCallsPerStep": 75.04,
+          "ffiBytesPerStep": 43811.37,
           "memoryMb": 121.7
         },
         "streaming": {
@@ -668,7 +668,7 @@
           "firstPaintMs": 269.6,
           "scrollToIndexMs": 23.3,
           "scrollStepMs": 16.6,
-          "renderedItems": 30,
+          "renderedItems": 28,
           "memoryMb": 45.9
         },
         "streaming": {
@@ -719,7 +719,7 @@
           "firstPaintMs": 239.1,
           "scrollToIndexMs": 14.6,
           "scrollStepMs": 8,
-          "renderedItems": 30,
+          "renderedItems": 28,
           "memoryMb": 40.5
         },
         "streaming": {
@@ -773,7 +773,7 @@
           "firstPaintMs": 270.9,
           "scrollToIndexMs": 23.3,
           "scrollStepMs": 16.3,
-          "renderedItems": 30,
+          "renderedItems": 28,
           "memoryMb": 46.1
         },
         "streaming": {
@@ -830,12 +830,12 @@
           "warmPassMs": 0.2
         },
         "list-100k": {
-          "ffiBytesPerStep": 24816,
-          "ffiCallsPerStep": 43,
+          "ffiBytesPerStep": 22731,
+          "ffiCallsPerStep": 40,
           "firstPaintMs": 105.8,
-          "measureCallsPerStep": 40,
+          "measureCallsPerStep": 37,
           "memoryMb": 128.7,
-          "renderedItems": 30,
+          "renderedItems": 28,
           "scrollStepMs": 3.3,
           "scrollToIndexMs": 3.9
         },
@@ -889,12 +889,12 @@
           "warmPassMs": 0.2
         },
         "list-100k": {
-          "ffiBytesPerStep": 24816,
-          "ffiCallsPerStep": 43,
+          "ffiBytesPerStep": 22731,
+          "ffiCallsPerStep": 40,
           "firstPaintMs": 95.4,
-          "measureCallsPerStep": 40,
+          "measureCallsPerStep": 37,
           "memoryMb": 156,
-          "renderedItems": 30,
+          "renderedItems": 28,
           "scrollStepMs": 3,
           "scrollToIndexMs": 3.7
         },
@@ -934,7 +934,7 @@
     "mint": {
       "core": {
         "cold-start": {
-          "allocations": 286566,
+          "allocations": 292891,
           "coldStartMs": 21.3,
           "firstPaintMs": 15.1,
           "memoryMb": 30.4,

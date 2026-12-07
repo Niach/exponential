@@ -314,6 +314,54 @@
         },
         "children": [
           {
+            "part": "navHeader",
+            "component": "Box",
+            "$if": [
+              "props.title",
+              "props.nav"
+            ],
+            "$a11y": {
+              "role": "heading",
+              "level": 3
+            },
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center",
+              "gap": "$spacing.sm",
+              "minHeight": "$control.row",
+              "paddingHorizontal": "$spacing.md",
+              "paddingTop": "$spacing.lg"
+            },
+            "children": [
+              {
+                "part": "navTitle",
+                "component": "Text",
+                "props": {
+                  "text": "{props.title}",
+                  "variant": "label",
+                  "tone": "neutral",
+                  "lines": 1
+                },
+                "style": {
+                  "fontSize": "$type.size.xs",
+                  "lineHeight": "$type.lineHeight.xs",
+                  "flexShrink": 1,
+                  "minWidth": 0
+                }
+              },
+              {
+                "part": "spacer",
+                "component": "Box",
+                "style": {
+                  "flexGrow": 1,
+                  "minWidth": 0
+                }
+              },
+              "$slot:trailing"
+            ]
+          },
+          {
             "part": "header",
             "component": "Box",
             "$if": [
@@ -321,7 +369,8 @@
               {
                 "$not": "props.collapsible"
               },
-              "!props.rail"
+              "!props.rail",
+              "!props.nav"
             ],
             "$a11y": {
               "role": "heading",
@@ -435,7 +484,8 @@
             "$if": [
               "props.title",
               "props.collapsible",
-              "!props.rail"
+              "!props.rail",
+              "!props.nav"
             ],
             "$a11y": {
               "role": "button",
@@ -596,6 +646,22 @@
               },
               "gap": "none",
               "style": "{props.style}"
+            },
+            "children": [
+              "$children"
+            ],
+            "$if": "!props.nav"
+          },
+          {
+            "part": "navBody",
+            "component": "List",
+            "$if": "props.nav",
+            "$a11y": {
+              "role": "list"
+            },
+            "props": {
+              "divided": false,
+              "gap": "xs"
             },
             "children": [
               "$children"
@@ -2141,6 +2207,26 @@
               "props.rail",
               "center"
             ]
+          },
+          "@media (max-width: $breakpoint.sm)": {
+            "$cond": [
+              "props.rail",
+              {},
+              {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "{props.density|default}",
+                      "compact"
+                    ]
+                  },
+                  {},
+                  {
+                    "minHeight": 44
+                  }
+                ]
+              }
+            ]
           }
         },
         "children": [
@@ -2748,6 +2834,25 @@
           "$if": "props.rail",
           "props": {
             "rail": "{props.collapsed|false}"
+          }
+        },
+        {
+          "slot": "sidebar",
+          "component": "Section",
+          "$if": "!props.collapsed",
+          "props": {
+            "nav": true
+          }
+        },
+        {
+          "slot": "sidebar",
+          "component": "Row",
+          "$if": "!props.collapsed",
+          "props": {},
+          "style": {
+            "minHeight": "$control.buttonMd",
+            "paddingHorizontal": "$spacing.md",
+            "borderRadius": "$radius.full"
           }
         }
       ],
@@ -5896,16 +6001,16 @@
           "display": "flex",
           "flexDirection": "row",
           "alignItems": "center",
-          "gap": "$spacing.md",
-          "minHeight": 44,
+          "gap": "$spacing.lg",
+          "minHeight": 56,
           "paddingHorizontal": "$spacing.lg",
-          "paddingVertical": "$spacing.md",
-          "@media (max-width: $breakpoint.{props.stackBelow|sm})": {
+          "paddingVertical": "$spacing.lg",
+          "@media (max-width: $breakpoint.{props.stackBelow|never})": {
             "$cond": [
               {
                 "$not": {
                   "$eq": [
-                    "{props.stackBelow|sm}",
+                    "{props.stackBelow|never}",
                     "never"
                   ]
                 }
@@ -5925,7 +6030,7 @@
             "style": {
               "display": "flex",
               "flexDirection": "column",
-              "gap": "$spacing.xxs",
+              "gap": "$spacing.xs",
               "flexGrow": 1,
               "flexShrink": 1,
               "minWidth": 0
@@ -5936,7 +6041,7 @@
                 "component": "Text",
                 "props": {
                   "text": "{props.label}",
-                  "variant": "body"
+                  "variant": "label"
                 }
               },
               {
@@ -5947,6 +6052,10 @@
                   "text": "{props.description}",
                   "variant": "caption",
                   "tone": "neutral"
+                },
+                "style": {
+                  "fontSize": 13,
+                  "lineHeight": 18
                 }
               }
             ]
@@ -5957,25 +6066,25 @@
             "style": {
               "display": "flex",
               "flexDirection": "column",
-              "alignItems": "stretch",
+              "alignItems": "flex-end",
               "justifyContent": "center",
               "flexShrink": 0,
-              "width": "40%",
-              "maxWidth": 320,
+              "maxWidth": "60%",
               "minWidth": 0,
-              "@media (max-width: $breakpoint.{props.stackBelow|sm})": {
+              "@media (max-width: $breakpoint.{props.stackBelow|never})": {
                 "$cond": [
                   {
                     "$not": {
                       "$eq": [
-                        "{props.stackBelow|sm}",
+                        "{props.stackBelow|never}",
                         "never"
                       ]
                     }
                   },
                   {
                     "width": "100%",
-                    "maxWidth": "100%"
+                    "maxWidth": "100%",
+                    "alignItems": "stretch"
                   }
                 ]
               }

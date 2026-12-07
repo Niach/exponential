@@ -581,6 +581,9 @@ function deriveColors(theme: ResolvedTheme): void {
     if (color.destructiveSubtle === undefined && color.destructive !== undefined) color.destructiveSubtle = withAlpha(color.destructive, 0.1)
     // #EXP-2420: a segmented capsule's hairline = `border` when the chain sets none.
     if (color.strokeSection === undefined && color.border !== undefined) color.strokeSection = color.border
+    // #EXP-2549: a Dialog's panel fill = `popover` when the chain sets none
+    // (the exponential theme sets the app's `bg-card/85`).
+    if (color.dialog === undefined && color.popover !== undefined) color.dialog = color.popover
     // #EXP-1760: `shadow.popoverRing` = `popover` when the chain sets none.
     const shadow = theme.modes[mode].shadow as Record<string, unknown> | undefined
     if (shadow && shadow.popoverRing === undefined && shadow.popover !== undefined) shadow.popoverRing = shadow.popover
