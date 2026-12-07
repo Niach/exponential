@@ -270,23 +270,25 @@ public final class ChatsIndex: @unchecked Sendable {
     }
 
     private static func row(_ r: DcChatRow) -> Chats.ChatRow {
-        Chats.ChatRow(
+        let group: ChatsListGroup.Key = switch r.group {
+        case .needsYou: .needsYou
+        case .running: .running
+        case .recent: .recent
+        }
+        let lead: Chats.ChatLead = switch r.lead {
+        case .needsYou: .needsYou
+        case .working: .working
+        case .open: .open
+        case .merged: .merged
+        case .waiting: .waiting
+        }
+        return Chats.ChatRow(
             sessionId: r.sessionId,
             teamId: r.teamId,
             title: r.title,
             deviceId: r.deviceId,
-            group: switch r.group {
-            case .needsYou: ChatsListGroup.Key.needsYou.rawValue
-            case .running: ChatsListGroup.Key.running.rawValue
-            case .recent: ChatsListGroup.Key.recent.rawValue
-            },
-            lead: switch r.lead {
-            case .needsYou: .needsYou
-            case .working: .working
-            case .open: .open
-            case .merged: .merged
-            case .waiting: .waiting
-            },
+            group: group.rawValue,
+            lead: lead,
             preview: Chats.ChatPreview(kind: previewKind(r.previewKind), text: r.previewText),
             activityAt: r.activityAt,
             time: r.time,

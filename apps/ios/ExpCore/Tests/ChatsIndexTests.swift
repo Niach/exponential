@@ -125,15 +125,20 @@ final class ChatsIndexTests: XCTestCase {
             let groups = try XCTUnwrap(expected as? [[String: Any]])
             for group in groups {
                 let key = group["key"] as? String ?? ""
+                func text(_ v: Any?) -> String { v.map { "\($0)" } ?? "nil" }
                 let want = list(group, "rows").map { r -> [String] in
                     [
-                        r["sessionId"], r["teamId"], r["title"], r["deviceId"], r["busy"], r["needsYou"], r["unread"], r["activityAt"],
-                        (r["wall"] as? [String: Any])?["kind"],
-                    ].map { "\($0 ?? "nil")" }
+                        text(r["sessionId"] as? String), text(r["teamId"] as? String), text(r["title"] as? String),
+                        text(r["deviceId"] as? String), text(r["busy"] as? Bool ?? false), text(r["needsYou"] as? Bool ?? false),
+                        text(r["unread"] as? Bool ?? false), text(r["activityAt"] as? String),
+                        text((r["wall"] as? [String: Any])?["kind"] as? String),
+                    ]
                 }
                 let got = rows.filter { $0.group == key }.map { r -> [String] in
-                    [r.sessionId, r.teamId, r.title, r.deviceId, r.busy, r.needsYou, r.unreadCount > 0, r.activityAt, r.wallKind]
-                        .map { "\($0 ?? "nil")" }
+                    [
+                        text(r.sessionId), text(r.teamId), text(r.title), text(r.deviceId), text(r.busy), text(r.needsYou),
+                        text(r.unreadCount > 0), text(r.activityAt), text(r.wallKind),
+                    ]
                 }
                 XCTAssertEqual(got, want, "\(name): \(key)")
             }

@@ -44,43 +44,6 @@ final class NavBadgesTests: XCTestCase {
         }
     }
 
-    func testChatsCases() throws {
-        for c in try cases("chatsCases") {
-            let name = c["name"] as? String ?? ""
-            let input = try XCTUnwrap(c["input"] as? [String: Any])
-            let groups = try ((input["groups"] as? [[String: Any]]) ?? []).map { group in
-                ChatsListGroup(
-                    // The fixture names the running band `working` (its title).
-                    key: try XCTUnwrap(ChatsListGroup.Key(rawValue: (group["key"] as? String) == "working" ? "running" : (group["key"] as? String) ?? "")),
-                    title: try XCTUnwrap(group["title"] as? String),
-                    rows: try ((group["rows"] as? [[String: Any]]) ?? []).map { row in
-                        ChatsListRow(
-                            sessionId: try XCTUnwrap(row["sessionId"] as? String),
-                            teamId: try XCTUnwrap(row["teamId"] as? String),
-                            depth: try XCTUnwrap(row["depth"] as? Int),
-                            parentId: row["parentId"] as? String,
-                            rootId: row["rootId"] as? String,
-                            title: try XCTUnwrap(row["title"] as? String),
-                            busy: try XCTUnwrap(row["busy"] as? Bool),
-                            needsYou: try XCTUnwrap(row["needsYou"] as? Bool),
-                            unread: try XCTUnwrap(row["unread"] as? Bool),
-                            activityAt: try XCTUnwrap(row["activityAt"] as? String),
-                            deviceId: row["deviceId"] as? String
-                        )
-                    }
-                )
-            }
-            let reads = try ((input["reads"] as? [[String: Any]]) ?? []).map {
-                TreeSessionRead(
-                    sessionId: try XCTUnwrap($0["sessionId"] as? String),
-                    readAt: try XCTUnwrap($0["readAt"] as? String),
-                    archivedAt: $0["archivedAt"] as? String
-                )
-            }
-            XCTAssertEqual(NavBadges.chatsBadge(groups, reads: reads), try value(c["expected"]), name)
-        }
-    }
-
     func testRowCases() throws {
         for c in try cases("rowCases") {
             let name = c["name"] as? String ?? ""

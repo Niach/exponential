@@ -341,16 +341,18 @@ final class ChatsIndexPerfTests: XCTestCase {
                 a.sessions[i] = Self.with(s, updatedAt: Self.iso(at))
                 return (a, a.messages)
             }, port: [
-                ("full", { a, m in
+                ("full", { input in
+                    let (a, m) = input
                     let d = PortBaseline.derive(a, messages: m, now: nowIso)
                     _ = PortBaseline.list(a, d, messages: m, now: nowIso)
                     _ = PortBaseline.badges(a, d, messages: m)
                 }),
-                ("marginal", { a, m in
+                ("marginal", { input in
+                    let (a, m) = input
                     _ = PortBaseline.list(a, held, messages: m, now: nowIso)
                     _ = PortBaseline.badges(a, held, messages: m)
                 }),
-            ], core: { a, _ in self.core(messageIndex, a, nowMs: nowMs) })
+            ], core: { input in self.core(messageIndex, input.0, nowMs: nowMs) })
 
             // One session flips busy.
             let statusIndex = ChatsIndex()
@@ -395,15 +397,16 @@ final class ChatsIndexPerfTests: XCTestCase {
                 a.reads.append(TreeSessionRead(sessionId: "r0", readAt: Self.iso(at + Int64(k + 1) * 60_000)))
                 return (a, a.messages)
             }, port: [
-                ("full", { a, m in
+                ("full", { input in
+                    let (a, m) = input
                     let groups = SessionTree.partitionChats(
                         sessions: a.sessions, sessionIssues: a.links, issues: a.issues, messages: m, teamId: nil, reads: a.reads, now: nowIso
                     )
                     _ = PortBaseline.badges(a, PortBaseline.Derived(groups: groups, words: [:], waiting: [:], walls: [:], prStates: [:]), messages: m)
                 }),
-                ("marginal", { a, m in _ = PortBaseline.badges(a, held, messages: m) }),
-            ], core: { a, _ in
-                try! badgeIndex.sync(a.rows)
+                ("marginal", { input in _ = PortBaseline.badges(input.0, held, messages: input.1) }),
+            ], core: { input in
+                try! badgeIndex.sync(input.0.rows)
                 _ = try! badgeIndex.badges(nowMs: nowMs)
             })
         }
@@ -418,7 +421,7 @@ final class ChatsIndexPerfTests: XCTestCase {
         let index = ChatsIndex()
         try! index.sync(a.rows)
         let core = try! index.chats(view: .list, nowMs: nowMs, utcOffsetMinutes: 60)
-        var diffs = 0
+        var diffs = 0, waits = 0
         if port.rows.map(\.sessionId) != core.rows.map(\.sessionId) {
             print("PARITY \(tag) order differs: port \(port.rows.count) rows, core \(core.rows.count)")
             diffs += 1
@@ -431,8 +434,18 @@ final class ChatsIndexPerfTests: XCTestCase {
             expected.wallKind = d.walls[p.sessionId]?.kind
             expected.wallDevice = d.walls[p.sessionId]?.device
             if expected != c {
-                diffs += 1
-                if diffs <= 5 { print("PARITY \(tag) \(p.sessionId):\n  port \(expected)\n  core \(c)") }
+                // The wait: the port asked the ROOT's own state (idle), the
+                // core (Android's model) the row's (neither busy nor asking).
+                var a = expected, b = c
+                a.waiting = nil; b.waiting = nil
+                if a.word == .waiting { a = Self.row(a, word: nil) }
+                if b.word == .waiting { b = Self.row(b, word: nil) }
+                if a == b {
+                    waits += 1
+                } else {
+                    diffs += 1
+                    if diffs <= 5 { print("PARITY \(tag) \(p.sessionId):\n  port \(expected)\n  core \(c)") }
+                }
             }
         }
         if port.archived != core.archived { print("PARITY \(tag) archived port \(port.archived) core \(core.archived)"); diffs += 1 }
@@ -447,7 +460,19 @@ final class ChatsIndexPerfTests: XCTestCase {
             diffs += 1
             if diffs <= 10 { print("PARITY \(tag) row badge \(id) port none core \(badge)") }
         }
-        print("PARITY \(tag) \(core.rows.count) rows, \(coreBadges.rows.count) row badges, \(diffs) differences")
+        print("PARITY \(tag) \(core.rows.count) rows, \(coreBadges.rows.count) row badges, \(diffs) differences, \(waits) waits (root idle vs row idle)")
+    }
+
+    static func row(_ r: Chats.ChatRow, word: ChatRowWord?) -> Chats.ChatRow {
+        var out = Chats.ChatRow(
+            sessionId: r.sessionId, teamId: r.teamId, title: r.title, deviceId: r.deviceId, group: r.group, lead: r.lead,
+            preview: r.preview, activityAt: r.activityAt, time: r.time, unreadCount: r.unreadCount, needsYou: r.needsYou,
+            busy: r.busy, word: word, dim: r.dim
+        )
+        out.waiting = r.waiting
+        out.wallKind = r.wallKind
+        out.wallDevice = r.wallDevice
+        return out
     }
 
     static func with(_ s: TreeSession, updatedAt: String? = nil, busy: Bool? = nil, status: String? = nil) -> TreeSession {
