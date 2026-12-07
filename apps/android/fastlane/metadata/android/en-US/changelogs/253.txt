@@ -1,0 +1,4 @@
+- Answer a question or plan right in its card
+- Approving a plan works again
+- Chats keep your place when new messages arrive, with a hint for new ones
+- Calls open in your voice language
