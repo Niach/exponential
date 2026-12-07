@@ -291,6 +291,70 @@ public enum SettingsDialog {
         searchHead(query, rows: groups.reduce(0) { $0 + $1.rows.count }, pages: groups.count)
     }
 
+    public struct SearchSection: Equatable, Sendable {
+        public let page: String
+        /// The band's caption: the page's label.
+        public let title: String
+        /// The band's action (`search.open`): opens the page, clears the search.
+        public let action: String
+        /// The band's node id (`settings-search-group-<page>`).
+        public let id: String
+        /// `page` = the PAGE ITSELF in filter mode, never index rows.
+        public let render: String
+        public init(page: String, title: String, action: String, id: String, render: String) {
+            self.page = page
+            self.title = title
+            self.action = action
+            self.id = id
+            self.render = render
+        }
+    }
+
+    public struct SearchView: Equatable, Sendable {
+        public let title: String
+        /// The muted count line ("" when nothing matches).
+        public let caption: String
+        public let sections: [SearchSection]
+        /// The EmptyState title when nothing matches, else nil.
+        public let empty: String?
+        public init(title: String, caption: String, sections: [SearchSection], empty: String?) {
+            self.title = title
+            self.caption = caption
+            self.sections = sections
+            self.empty = empty
+        }
+    }
+
+    /// The band's node id for a page.
+    public static func searchGroupId(_ page: String) -> String {
+        let safe = String(page.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "_" })
+        return "\(SettingsDialogTables.TestIds.resultGroup)-\(safe)"
+    }
+
+    /// THE results pane (`searchCases[].view`): head, then one band per page
+    /// with matches (nav order) holding the page in filter mode; nil = no
+    /// search (an empty query). Counts are the index's; a renderer re-counts
+    /// what its filtered pages really show.
+    public static func searchView(query: String, viewer: Viewer) -> SearchView? {
+        if searchWords(query).isEmpty { return nil }
+        let groups = search(query, viewer: viewer)
+        let head = searchHead(query, groups: groups)
+        return SearchView(
+            title: head.title,
+            caption: groups.isEmpty ? "" : head.caption,
+            sections: groups.map { group in
+                SearchSection(
+                    page: group.page,
+                    title: pagesById[group.page]?.label ?? group.page,
+                    action: SettingsDialogTables.Search.open,
+                    id: searchGroupId(group.page),
+                    render: SettingsDialogTables.Search.render
+                )
+            },
+            empty: groups.isEmpty ? searchEmpty(query) : nil
+        )
+    }
+
     /// The no-match line.
     public static func searchEmpty(_ query: String) -> String {
         SettingsDialogTables.Search.empty.replacingOccurrences(

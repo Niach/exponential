@@ -27,6 +27,8 @@ struct ServerDetailView: View {
     @State private var timezoneLoaded = false
     /// #LOGS-2: per device, default on.
     @AppStorage(Monitoring.sendDiagnosticsKey) private var sendDiagnostics = true
+    /// #EXP-2549: the settings search (nil = the page as is).
+    @Environment(\.settingsFilter) private var filter
 
     private var account: ServerAccount? {
         deps.auth.accounts.first { $0.id == accountId }
@@ -58,39 +60,8 @@ struct ServerDetailView: View {
     }
 
     var body: some View {
-        ZStack {
-            AppBackground()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    identitySection
-                    // ×4: Timezone right under the identity card, a picker
-                    // row (the daily digest's clock, EXP-369).
-                    if account?.token != nil, timezoneLoaded {
-                        timezoneSection
-                    }
-                    // S-3: Voice left Personal: its block is the Assistant
-                    // page's Voice section (Team → Agents → Assistant).
-                    // EXP-1126: how another server's account signs in (the
-                    // active one's is Settings › Security) — only while it
-                    // holds a session (every call is bearer-authenticated).
-                    if account?.token != nil, accountId != deps.auth.activeAccountId {
-                        SignInMethodsSection(accountId: accountId)
-                    }
-                    privacySection
-                    actionsSection
-                    if account?.token != nil {
-                        dangerZone
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 96)
-            }
-        }
-        .settingsPageHead(page: "account")
-        .pageHeader("Account", pushed: true)
-        .onAppear { startObservingUser() }
+        page
+            .onAppear { startObservingUser() }
         .task(id: accountId) { await loadTimezone() }
         .onDisappear { userObservationTask?.cancel() }
         // EXP-1215: the app's own alert card (`GlassAlert`), ×4. Each on a
@@ -117,6 +88,63 @@ struct ServerDetailView: View {
                         handlers: ["delete": { Task { await deleteAccount() } }]
                     )
                 }
+        }
+    }
+
+    /// #EXP-2549: in a search the page is only its content (the results own
+    /// the scroll and the head), stacked with no gap (each band carries its
+    /// own `.settingsBand`).
+    @ViewBuilder
+    private var page: some View {
+        if filter != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                sections
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ZStack {
+                AppBackground()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        sections
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 96)
+                }
+            }
+            .settingsPageHead(page: "account")
+            .pageHeader("Account", pushed: true)
+        }
+    }
+
+    @ViewBuilder
+    private var sections: some View {
+        identitySection
+            .settingsRow(filter.rowLabel(["Name", "Email"]))
+            .settingsBand(spacing: 20)
+        // ×4: Timezone right under the identity card, a picker
+        // row (the daily digest's clock, EXP-369).
+        if account?.token != nil, timezoneLoaded {
+            timezoneSection
+                .settingsBand(spacing: 20)
+        }
+        // S-3: Voice left Personal: its block is the Assistant
+        // page's Voice section (Team → Agents → Assistant).
+        // EXP-1126: how another server's account signs in (the
+        // active one's is Settings › Security) — only while it
+        // holds a session (every call is bearer-authenticated).
+        if account?.token != nil, accountId != deps.auth.activeAccountId {
+            SignInMethodsSection(accountId: accountId)
+        }
+        privacySection
+            .settingsBand(spacing: 20)
+        actionsSection
+            .settingsBand(spacing: 20)
+        if account?.token != nil {
+            dangerZone
+                .settingsBand(spacing: 20)
         }
     }
 
@@ -356,6 +384,7 @@ struct ServerDetailView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .settingsRow("Sign out")
                 } else if let url = account?.instanceUrl {
                     Button {
                         deps.auth.setInstanceUrl(url)
@@ -368,6 +397,7 @@ struct ServerDetailView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .settingsRow("Reauthenticate")
                 }
 
                 if !isBuiltInCloud {
@@ -382,6 +412,7 @@ struct ServerDetailView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .settingsRow("Remove server")
                 }
             }
             .glassSection()
@@ -423,6 +454,10 @@ struct ServerDetailView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .glassSection()
+            .settingsRow(
+                "Delete account",
+                description: "Permanently delete your account and every team where you are the only member."
+            )
         }
     }
 
@@ -454,5 +489,16 @@ struct ServerDetailView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .contentShape(Rectangle())
+    }
+}
+
+extension Optional where Wrapped == SettingsFilter {
+    /// #EXP-2549: ONE row standing for several index rows (the identity
+    /// header = Name + Email, the email-code row = Email code + Change
+    /// email): the first label the search matches, else the first. No
+    /// search = the first.
+    func rowLabel(_ labels: [String], description: String? = nil) -> String {
+        guard let filter = self else { return labels[0] }
+        return labels.first { filter.matches($0, description: description) } ?? labels[0]
     }
 }

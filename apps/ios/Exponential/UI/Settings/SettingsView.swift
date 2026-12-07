@@ -313,72 +313,89 @@ struct SettingsListView: View {
 
     // MARK: - Search
 
+    /// The rows each result page really shows (its filter mode's count).
+    @State private var shownRows: [String: Int] = [:]
+
+    /// #EXP-2549 (settings-nav.json `dialog.search`, `searchCases[].view`):
+    /// THE results: the head over its muted count, then one band per page
+    /// with matches, caption = the page's label, its `Open` action; inside,
+    /// THE PAGE ITSELF in filter mode (its matching rows, live controls and
+    /// all). A page that shows no row after all hides its band; the head
+    /// counts what the pages show; nothing = the list EmptyState.
     @ViewBuilder
     private var results: some View {
-        let groups = SettingsDialog.search(query, viewer: viewer)
-        let head = SettingsDialog.searchHead(query, groups: groups)
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(head.title)
-                    .font(.expHeadline)
-                    .foregroundStyle(.white)
-                Text(head.caption)
-                    .font(.expSubheadline)
-                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
-            }
-            .padding(.horizontal, 4)
-            if groups.isEmpty {
-                EmptyState(title: SettingsDialog.searchEmpty(query), icon: AppIcons.navSearch, size: .list)
-                    .frame(maxWidth: .infinity)
-            }
-            ForEach(groups, id: \.page) { group in
-                VStack(alignment: .leading, spacing: 0) {
-                    GlassSectionBand(label(group.page)) {
-                        if let route = route(group.page) {
-                            GlassPill(SettingsDialogTables.Search.open, mode: .action { open(route) })
-                        }
+        if let view = SettingsDialog.searchView(query: query, viewer: viewer) {
+            let words = SettingsDialog.searchWords(query)
+            let sections = view.sections.filter { route($0.page) != nil }
+            let shown = sections.filter { (shownRows[$0.page] ?? 0) > 0 }
+            let rows = shown.reduce(0) { $0 + (shownRows[$1.page] ?? 0) }
+            VStack(alignment: .leading, spacing: 0) {
+                if rows > 0 {
+                    let head = SettingsDialog.searchHead(query, rows: rows, pages: shown.count)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(head.title)
+                            .font(.expHeadline)
+                            .foregroundStyle(.white)
+                        Text(head.caption)
+                            .font(.expSubheadline)
+                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
                     }
-                    VStack(spacing: 0) {
-                        ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
-                            resultRow(row, page: group.page)
-                        }
-                    }
-                    .glassSection()
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 18)
+                } else {
+                    EmptyState(title: view.empty ?? SettingsDialog.searchEmpty(query), icon: AppIcons.navSearch, size: .list)
+                        .frame(maxWidth: .infinity)
                 }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier(SettingsDialogTables.TestIds.resultGroup)
+                ForEach(sections, id: \.page) { section in
+                    resultSection(section, words: words)
+                }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(SettingsDialogTables.TestIds.results)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(SettingsDialogTables.TestIds.results)
     }
 
-    /// A matching row: its label over its muted description; a tap opens
-    /// its page.
-    private func resultRow(_ row: SettingsDialogTables.IndexRow, page: String) -> some View {
-        Button {
-            if let route = route(page) { open(route) }
-        } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.label)
-                        .font(.expBody)
-                        .foregroundStyle(.white)
-                    if let description = row.description, !description.isEmpty {
-                        Text(description)
-                            .font(.expCaption)
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                    }
+    private func resultSection(_ section: SettingsDialog.SearchSection, words: [String]) -> some View {
+        let count = shownRows[section.page] ?? 0
+        return VStack(alignment: .leading, spacing: 0) {
+            GlassSectionBand(label(section.page)) {
+                if let route = route(section.page) {
+                    GlassPill(section.action, mode: .action { open(route) })
+                        .accessibilityIdentifier("\(section.id)-open")
                 }
-                Spacer(minLength: 0)
-                AppIcon(AppIcons.uiChevronRight, size: AppIcon.Size.small)
-                    .foregroundStyle(.white.opacity(TextOpacity.quaternary))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
+            resultPage(section.page)
+                .environment(\.settingsFilter, SettingsFilter(words: words, pageLabel: section.title))
         }
-        .buttonStyle(.plain)
+        .onPreferenceChange(SettingsRowCountKey.self) { next in
+            if shownRows[section.page] != next { shownRows[section.page] = next }
+        }
+        // Collapsed, not removed: the page keeps counting, so data arriving
+        // later brings its band back.
+        .padding(.bottom, count > 0 ? 18 : 0)
+        .frame(height: count > 0 ? nil : 0, alignment: .top)
+        .clipped()
+        .opacity(count > 0 ? 1 : 0)
+        .accessibilityHidden(count == 0)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(section.id)
+    }
+
+    /// The page a result band draws (the same views the rows push).
+    @ViewBuilder
+    private func resultPage(_ id: String) -> some View {
+        switch id {
+        case "account": ServerDetailView(accountId: accountId)
+        case "assistant": AssistantSettingsPage().environment(\.accountId, accountId)
+        case "notifications": NotificationSettingsPage(accountId: accountId).environment(\.accountId, accountId)
+        case "security": SecuritySettingsPage(accountId: accountId).environment(\.accountId, accountId)
+        case "about": AboutView()
+        default:
+            if let team, let section = TeamSettingsSection(rawValue: id) {
+                TeamSettingsPage(teamId: team.id, section: section)
+                    .environment(\.accountId, accountId)
+            }
+        }
     }
 
     @Environment(\.pushRoute) private var pushRoute
@@ -506,21 +523,29 @@ struct SettingsListView: View {
 /// account signs in (methods, passkeys; EXP-1126).
 struct SecuritySettingsPage: View {
     let accountId: String
+    @Environment(\.settingsFilter) private var filter
 
     var body: some View {
-        ZStack {
-            AppBackground()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    SignInMethodsSection(accountId: accountId)
+        Group {
+            if filter != nil {
+                // #EXP-2549: inside the settings search, the rows alone.
+                SignInMethodsSection(accountId: accountId)
+            } else {
+                ZStack {
+                    AppBackground()
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            SignInMethodsSection(accountId: accountId)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 24)
+                    }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .settingsPageHead(page: "security")
+                .pageHeader(SettingsNav.page("security")?.label ?? "", pushed: true)
             }
         }
-        .settingsPageHead(page: "security")
-        .pageHeader(SettingsNav.page("security")?.label ?? "", pushed: true)
         .accessibilityIdentifier("security-settings")
     }
 }

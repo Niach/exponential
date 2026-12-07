@@ -135,6 +135,18 @@ enum AppRoute: Hashable {
 
     /// #EXP-2109 (chats.json `shell.pages`): the page this route is, if it
     /// is one of the bar's; nil = a detail: no bar.
+    /// #EXP-2549: a page of the settings layer (the Settings entry reopens
+    /// the last one).
+    var isSettingsPage: Bool {
+        switch self {
+        case .serverDetail, .notificationSettings, .securitySettings, .assistantSettings, .deviceSettings,
+             .teamSettingsSection, .about:
+            true
+        default:
+            false
+        }
+    }
+
     var phonePage: Chats.Shell.Page? {
         switch self {
         case .board: .board
@@ -600,6 +612,10 @@ struct MainNavigator: View {
     /// Each OTHER tab's pushes, parked while it is not selected and handed
     /// back when it is (Android `restoreState` parity).
     @State private var savedPaths: [MainTab: [AppRoute]] = [:]
+    /// #EXP-2549 (settings-nav.json `dialog` OPENING): the settings page open
+    /// last in this app run; the Settings entry opens the list with it pushed
+    /// over it (back = the list). nil = the first open: the list alone.
+    @State private var lastSettingsPage: AppRoute?
     @State private var teamState = TeamState()
     /// EXP-698 r5: the bulk-selection bar takes the tab bar's slot, so the
     /// list tells the bar to stand down while a selection is live.
@@ -695,9 +711,10 @@ struct MainNavigator: View {
             moreMenuOpen = false
             if phoneTab(sidebar) != target { sidebar = SidebarItem(target, assistantId: sessionLists.assistant?.agentId) }
         }
-        .onChange(of: path) { _, _ in
+        .onChange(of: path) { _, next in
             newMenuOpen = false
             moreMenuOpen = false
+            if tab == .settings, let page = next.last, page.isSettingsPage { lastSettingsPage = page }
         }
         // #EXP-1815: the screen's thread (`willPresent` stays quiet on it).
         .onChange(of: viewingRoute, initial: true) { _, route in
@@ -1030,6 +1047,8 @@ struct MainNavigator: View {
                 park()
                 tab = target
                 path = savedPaths.removeValue(forKey: target) ?? []
+                // #EXP-2549: Settings opens on the page last open in this run.
+                if target == .settings, path.isEmpty, let lastSettingsPage { path = [lastSettingsPage] }
             }
         }
     }
@@ -1434,6 +1453,11 @@ extension MainNavigator {
                 sidebar = item
                 tab = phoneTab(item)
                 path = []
+                // #EXP-2549: wide, Settings opens on the page last open in
+                // this run, else Account (the list stays its column).
+                if case .settings = item, let accountId = deps.auth.activeAccountId {
+                    path = [lastSettingsPage ?? .serverDetail(accountId: accountId)]
+                }
             }
             sidebarPicks += 1
         }

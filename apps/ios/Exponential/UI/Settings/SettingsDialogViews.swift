@@ -36,6 +36,42 @@ extension View {
     }
 }
 
+/// ONE settings page's chrome (#EXP-2549): the app background, the
+/// scrolling column, the title once in the top bar, the muted description
+/// as the first line. In a search (`settingsFilter`) the page draws only its
+/// content, stacked with no gap (each band's `.settingsBand()` carries its
+/// own), inside the results' band.
+struct SettingsPageScaffold<Content: View>: View {
+    let title: String
+    let description: String
+    var spacing: CGFloat = 24
+    @ViewBuilder let content: Content
+    @Environment(\.settingsFilter) private var filter
+
+    var body: some View {
+        if filter != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ZStack {
+                AppBackground()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: spacing) {
+                        content
+                    }
+                    .padding(16)
+                }
+            }
+            // #EXP-2549 (settings-nav.json `dialog`): the title once, in the
+            // top bar; the muted description as the first line.
+            .settingsPageHead(description)
+            .pageHeader(title, pushed: true)
+        }
+    }
+}
+
 /// A device's whole settings as a PAGE of the layer (Settings › Devices ›
 /// a device): today's device settings, the device's name as the title.
 struct DeviceSettingsPage: View {

@@ -11,22 +11,39 @@ struct AboutView: View {
     private static let licenseUrl =
         URL(string: "https://github.com/Niach/exponential/blob/master/LICENSE")!
 
-    var body: some View {
-        ZStack {
-            AppBackground()
+    /// #EXP-2549: the settings search (nil = the page as is).
+    @Environment(\.settingsFilter) private var filter
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    appSection
-                    linksSection
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+    var body: some View {
+        // #EXP-2549: in a search the page is only its rows (the results own
+        // the scroll and the head); its own paddings stay as they were
+        // otherwise (SettingsPageScaffold's differ).
+        if filter != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                appSection
+                    .settingsRow("Exponential", description: "Version \(AppConstants.appVersion)")
+                    .settingsBand(spacing: 20)
+                linksSection
+                    .settingsBand(spacing: 20)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ZStack {
+                AppBackground()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        appSection
+                        linksSection
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 24)
+                }
+            }
+            .settingsPageHead(page: "about")
+            .pageHeader("About", pushed: true)
         }
-        .settingsPageHead(page: "about")
-        .pageHeader("About", pushed: true)
     }
 
     private var appSection: some View {
@@ -58,6 +75,7 @@ struct AboutView: View {
                 }
             }
             .buttonStyle(.plain)
+            .settingsRow("Third-party licenses")
 
             Link(destination: Self.sourceUrl) {
                 row(icon: AppIcons.uiGithub, title: "Source code") {
@@ -66,6 +84,7 @@ struct AboutView: View {
                 }
             }
             .buttonStyle(.plain)
+            .settingsRow("Source code")
 
             Link(destination: Self.licenseUrl) {
                 row(icon: AppIcons.uiInfo, title: "License (Apache-2.0)") {
@@ -74,6 +93,7 @@ struct AboutView: View {
                 }
             }
             .buttonStyle(.plain)
+            .settingsRow("License (Apache-2.0)")
         }
     }
 

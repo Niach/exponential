@@ -81,6 +81,26 @@ final class SettingsDialogTests: XCTestCase {
             let expected = try XCTUnwrap(c["expected"] as? [[String: Any]], name)
             XCTAssertEqual(got.map(\.page), expected.map { $0["page"] as? String ?? "" }, name)
             XCTAssertEqual(got.map { $0.rows.map(\.label) }, expected.map { $0["rows"] as? [String] ?? [] }, name)
+            let view = SettingsDialog.searchView(query: c["query"] as? String ?? "", viewer: try viewer(c))
+            if let v = c["view"] as? [String: Any] {
+                let sections = (v["sections"] as? [[String: Any]] ?? []).map {
+                    SettingsDialog.SearchSection(
+                        page: $0["page"] as? String ?? "",
+                        title: $0["title"] as? String ?? "",
+                        action: $0["action"] as? String ?? "",
+                        id: $0["id"] as? String ?? "",
+                        render: $0["render"] as? String ?? ""
+                    )
+                }
+                XCTAssertEqual(view, SettingsDialog.SearchView(
+                    title: v["title"] as? String ?? "",
+                    caption: v["caption"] as? String ?? "",
+                    sections: sections,
+                    empty: v["empty"] as? String
+                ), name)
+            } else {
+                XCTAssertNil(view, name)
+            }
         }
     }
 
