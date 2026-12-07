@@ -1195,9 +1195,9 @@ fn action_fn(name: String, target: domain::app_actions::ActionTarget, app_id: Op
 }
 
 /// #VAPP-342 (app-actions.json `sealedWrites`): [`action_fn`]'s tools/call
-/// with the args sealed by the composer's sealer
-/// (`sealing::sealed_action_blocking`); can't seal = the no-key refusal,
-/// nothing leaves in clear.
+/// with the args sealed by the composer's sealer and card-answer sealer
+/// (`sealing::sealed_action_blocking`); can't seal = the refusal, nothing
+/// leaves in clear.
 fn sealed_action_call(
     name: String,
     target: domain::app_actions::ActionTarget,
@@ -1210,10 +1210,21 @@ fn sealed_action_call(
     };
     let plan = crate::sealing::plan_send(&crate::sealing::action_input(&args), cx);
     cx.background_spawn(async move {
-        crate::sealing::sealed_action_blocking(&trpc, &name, &args, &plan, &mut |wire| {
-            let arguments = action_arguments(target.op.as_deref(), &Value::Object(wire.clone()));
-            api::mcp_tools::call_tool_result_via(&trpc, &target.tool, &arguments, via_app.as_ref()).map_err(|e| format!("MCP {e}"))
-        })
+        crate::sealing::sealed_action_blocking(
+            &trpc,
+            &name,
+            &args,
+            &plan,
+            &mut |wire| {
+                let arguments = action_arguments(target.op.as_deref(), &Value::Object(wire.clone()));
+                api::mcp_tools::call_tool_result_via(&trpc, &target.tool, &arguments, via_app.as_ref()).map_err(|e| format!("MCP {e}"))
+            },
+            // The answered card, read like the gateway reads it.
+            &mut |session_id| {
+                let read = json!({ "op": "get", "id": session_id, "messages": 100 });
+                api::mcp_tools::call_tool_result_via(&trpc, "exponential_sessions", &read, via_app.as_ref()).map_err(|e| format!("MCP {e}"))
+            },
+        )
     })
 }
 

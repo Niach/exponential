@@ -308,18 +308,42 @@ pub fn action_failure(name: &str, args: &Map<String, Value>, result: &Value) -> 
 }
 
 /// #VAPP-342 (`sealedWrites`): a call the host seals like the composer's
-/// send before its tools/call: `exponential_sessions_send` with a
-/// non-empty `text` or `name`, no `stop` or `answer`.
+/// send and card answer before its tools/call: `exponential_sessions_send`
+/// with a non-empty `text` or `name`, or an `answer` that is no dismiss;
+/// never a `stop`.
 pub fn call_seals(name: &str, args: &Map<String, Value>) -> bool {
     if !SPEC.sealed_writes.functions.contains(&canonical_action(name)) {
         return false;
     }
-    let set = |key: &str| !matches!(args.get(key), None | Some(Value::Null) | Some(Value::Bool(false)));
-    if set("stop") || set("answer") {
+    if !matches!(args.get("stop"), None | Some(Value::Null) | Some(Value::Bool(false))) {
         return false;
     }
+    text_seals(args) || answer_seals(args)
+}
+
+/// #VAPP-342: the call's `text` or `name` is sealed (the composer's sealer).
+pub fn text_seals(args: &Map<String, Value>) -> bool {
     let filled = |key: &str| args.get(key).and_then(Value::as_str).is_some_and(|s| !s.is_empty());
     filled("text") || filled("name")
+}
+
+/// #VAPP-342: the call's `answer` is sealed (a card answer, not a dismiss).
+pub fn answer_seals(args: &Map<String, Value>) -> bool {
+    args.get("answer").and_then(Value::as_object).is_some_and(|answer| answer.get("dismissed") != Some(&Value::Bool(true)))
+}
+
+/// #VAPP-342 (`answerCases`): a sealed card's answer as the call's `answer`:
+/// the card's id, the clear `decision`/`fresh`/`attachmentIds`, `sealedCard`.
+pub fn sealed_answer_arg(answer: &Map<String, Value>, message_id: &str, sealed_card: &Value) -> Map<String, Value> {
+    let mut out = Map::new();
+    out.insert("messageId".into(), Value::String(message_id.to_string()));
+    for key in ["decision", "fresh", "attachmentIds"] {
+        if let Some(value) = answer.get(key).filter(|v| !v.is_null()) {
+            out.insert(key.into(), value.clone());
+        }
+    }
+    out.insert("sealedCard".into(), sealed_card.clone());
+    out
 }
 
 /// #VAPP-342: the tools/call's args of a sealed call: the call's own, with
@@ -486,6 +510,15 @@ mod tests {
         let fixture: Value = serde_json::from_str(ACTIONS_JSON).unwrap();
         for case in fixture["sealedWrites"]["mergeCases"].as_array().unwrap() {
             let got = sealed_call_args(case["args"].as_object().unwrap(), case["sealed"].as_object().unwrap());
+            assert_eq!(Value::Object(got), case["expected"], "{}", case["id"]);
+        }
+    }
+
+    #[test]
+    fn answer_cases() {
+        let fixture: Value = serde_json::from_str(ACTIONS_JSON).unwrap();
+        for case in fixture["sealedWrites"]["answerCases"].as_array().unwrap() {
+            let got = sealed_answer_arg(case["answer"].as_object().unwrap(), case["messageId"].as_str().unwrap(), &case["sealedCard"]);
             assert_eq!(Value::Object(got), case["expected"], "{}", case["id"]);
         }
     }

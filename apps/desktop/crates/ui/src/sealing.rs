@@ -113,6 +113,10 @@ trait Writer {
     /// at the next periodic pull, so the answer can be read.
     /// `epoch` None = the tree's current one.
     fn want_secret(&self, _root_id: &str, _epoch: Option<u32>) {}
+    /// #VAPP-342: a sealed card opened with `root_id`'s key (the keyring's).
+    fn open_sealed_card(&self, root_id: &str, card: &Value) -> OpenedCard {
+        enet_core::sealed::open_card(card, &cached(root_id))
+    }
 }
 
 /// EXP-1859: when [`Writer::want_secret`] asks (seconds after the last ask):
@@ -547,19 +551,24 @@ pub fn action_input(args: &Map<String, Value>) -> SendInput {
     }
 }
 
-/// #VAPP-342: an app's session write sealed like the composer's send, then
-/// run as its tools/call (`call`: the via-app claim and all) with the call's
-/// args and the sealer's keys (`sealed_call_args`). A refused result
-/// (`isError`) fails like a refused send, so a tree that moved on is
-/// re-sealed once; the result's `sessionId` keeps a key the send created.
-/// Can't seal = the no-key refusal, `call` never runs. BLOCKING.
+/// #VAPP-342: an app's session write sealed like the composer's send and
+/// card answer, then run as its tools/call (`call`: the via-app claim and
+/// all). The `answer` first ([`seal_action_answer`], its card read with
+/// `read_tree`: `exponential_sessions get` of a session), then the text with
+/// the sealer's keys (`sealed_call_args`). A refused result (`isError`)
+/// fails like a refused send, so a tree that moved on is re-sealed once; the
+/// result's `sessionId` keeps a key the send created. Can't seal = the
+/// no-key refusal, `call` never runs. BLOCKING.
 pub fn sealed_action_blocking(
     trpc: &api::TrpcClient,
     name: &str,
     args: &Map<String, Value>,
     plan: &SendPlan,
     call: &mut dyn FnMut(&Map<String, Value>) -> Result<Value, String>,
+    read_tree: &mut dyn FnMut(&str) -> Result<Value, String>,
 ) -> Result<Value, String> {
+    let writer = Live { node: plan.node.clone(), trpc: Some(trpc) };
+    let args = &seal_action_answer(&writer, args, plan.clear, &|| sealing::sealer().is_ok(), read_tree)?;
     let mut result = None;
     send_blocking_via(trpc, &action_input(args), plan, &mut action_send(name, args, call, &mut result)).map_err(|err| match err {
         api::ApiError::Http { message, .. } => message,
@@ -593,17 +602,106 @@ fn action_send<'a>(
     }
 }
 
-/// A tools/call result's `sessionId` (its JSON text), else empty.
-fn result_session_id(result: &Value) -> String {
+/// A tools/call result's JSON text.
+fn result_json(result: &Value) -> Option<Value> {
     result
         .get("content")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|item| item.get("text").and_then(Value::as_str))
-        .filter_map(|text| serde_json::from_str::<Value>(text).ok())
-        .find_map(|json| json.get("sessionId").and_then(Value::as_str).map(str::to_string))
-        .unwrap_or_default()
+        .find_map(|text| serde_json::from_str::<Value>(text).ok())
+}
+
+/// A tools/call result's `sessionId` (its JSON text), else empty.
+fn result_session_id(result: &Value) -> String {
+    result_json(result).and_then(|json| json.get("sessionId").and_then(Value::as_str).map(str::to_string)).unwrap_or_default()
+}
+
+/// #VAPP-342: the card an app's `answer` answers (its tree's root).
+#[derive(Clone, Debug, PartialEq)]
+struct ActionCard {
+    id: String,
+    card: Option<Value>,
+    root_id: String,
+}
+
+/// #VAPP-342: the card a call answers out of an `exponential_sessions get`
+/// tree: `message_id`, else `session_id`'s newest unanswered question or
+/// plan card (the gateway's `find_card`, the web's `cardInTree`).
+fn card_in_tree(tree: &Value, session_id: &str, message_id: Option<&str>) -> Option<ActionCard> {
+    let root_id = tree.pointer("/root/id").and_then(Value::as_str)?;
+    let messages = tree.get("messages").and_then(Value::as_array)?;
+    messages.iter().rev().find_map(|m| {
+        let id = m.get("id").and_then(Value::as_str)?;
+        let card = m.get("card").filter(|card| card.is_object());
+        let pick = match message_id {
+            Some(wanted) => id == wanted,
+            None => {
+                m.get("sessionId").and_then(Value::as_str) == Some(session_id)
+                    && m.get("answeredAt").is_none_or(Value::is_null)
+                    && matches!(card.and_then(|c| c.get("kind")).and_then(Value::as_str), Some("question" | "plan"))
+            }
+        };
+        pick.then(|| ActionCard { id: id.to_string(), card: card.cloned(), root_id: root_id.to_string() })
+    })
+}
+
+/// #VAPP-342 (app-actions.json `sealedWrites` ANSWER): the call with its
+/// `answer` to a SEALED card opened, answered and re-sealed whole inside the
+/// card (`sealed_answer_arg`); a plaintext card's answer as given. A sealed
+/// card this install cannot open, or none found in a keyed tree, FAILS:
+/// nothing leaves in clear. `clear` = plaintext is the tree's legal wire;
+/// `holder` = a running key holder (waited for).
+fn seal_action_answer(
+    writer: &dyn Writer,
+    args: &Map<String, Value>,
+    clear: bool,
+    holder: &dyn Fn() -> bool,
+    read_tree: &mut dyn FnMut(&str) -> Result<Value, String>,
+) -> Result<Map<String, Value>, String> {
+    if !domain::app_actions::answer_seals(args) {
+        return Ok(args.clone());
+    }
+    let answer = args.get("answer").and_then(Value::as_object).cloned().unwrap_or_default();
+    let Some(session_id) = args.get("sessionId").and_then(Value::as_str) else { return Ok(args.clone()) };
+    let tree = read_tree(session_id).map_err(|err| log::warn!("[sealing] {session_id}: the answered card not read: {err}")).ok().and_then(|r| result_json(&r));
+    let found = tree.as_ref().and_then(|tree| card_in_tree(tree, session_id, answer.get("messageId").and_then(Value::as_str)));
+    let Some(found) = found else {
+        // No card to seal: plaintext only into a clear (or keyless) tree.
+        let tree_clear = tree.as_ref().and_then(|tree| tree.pointer("/root/clearTree")).and_then(Value::as_bool) == Some(true);
+        if clear || tree_clear || matches!(writer.tree_of(session_id), Ok(TreeFacts { clear: true, .. } | TreeFacts { key: None, .. })) {
+            return Ok(args.clone());
+        }
+        log::warn!("[sealing] {session_id}: an app's answer not sent: no card found in a keyed tree");
+        return Err(LOCKED_ANSWER.into());
+    };
+    let Some(card) = found.card.as_ref().filter(|card| card.get("sealed").and_then(Value::as_str).is_some()) else {
+        return Ok(args.clone());
+    };
+    if !holder() {
+        log::warn!("[sealing] an app's answer not sent: no key holder runs");
+        return Err(sealing::NO_KEY_REFUSAL.into());
+    }
+    let opened = writer.open_sealed_card(&found.root_id, card);
+    if opened.status != sync::sealed::OpenStatus::Opened {
+        return Err(LOCKED_ANSWER.into());
+    }
+    let input = AnswerInput {
+        message_id: found.id.clone(),
+        answer: answer.get("answer").and_then(Value::as_str).map(str::to_string),
+        decision: answer.get("decision").and_then(Value::as_str).map(str::to_string),
+        fresh: answer.get("fresh").and_then(Value::as_bool),
+        feedback: answer.get("feedback").and_then(Value::as_str).map(str::to_string),
+        answers: answer.get("answers").filter(|v| !v.is_null()).cloned(),
+        surface_data: answer.get("surfaceData").filter(|v| !v.is_null()).cloned(),
+        ..AnswerInput::default()
+    };
+    let plan = AnswerPlan { root_id: Some(found.root_id.clone()), card: Some(opened.card), locked: false };
+    let sealed = seal_answer(writer, &input, &plan).and_then(|sealed| sealed.sealed_card).ok_or_else(|| LOCKED_ANSWER.to_string())?;
+    let mut out = args.clone();
+    out.insert("answer".into(), Value::Object(domain::app_actions::sealed_answer_arg(&answer, &found.id, &sealed)));
+    Ok(out)
 }
 
 /// #EXP-1958 (`cardStamps` NEVER IN CLEAR): a sealed card's tap hands OPENED
@@ -891,6 +989,9 @@ mod tests {
             Ok(api::sessions::SendTarget::default())
         }
         fn note_key(&self, _root_id: &str, _epoch: u32, _public: [u8; 32]) {}
+        fn open_sealed_card(&self, _root_id: &str, card: &Value) -> OpenedCard {
+            self.open_card(card)
+        }
     }
 
     fn tree() -> OneTree {
@@ -948,7 +1049,8 @@ mod tests {
                 calls.push(wire.clone());
                 Ok(serde_json::json!({"content": [{"type": "text", "text": "{\"sessionId\":\"s1\"}"}]}))
             };
-            deliver(&writer, &input, &target, true, &mut action_send(name, args, &mut call, &mut kept)).unwrap()
+            let out = deliver(&writer, &input, &target, true, &mut action_send(name, args, &mut call, &mut kept)).unwrap();
+            out
         };
         assert_eq!(out.session_id, "s1");
         assert!(kept.is_some());
@@ -969,10 +1071,93 @@ mod tests {
                 Ok(Value::Null)
             };
             let mut kept = None;
-            deliver(&writer, &input, &target, false, &mut action_send(name, args, &mut call, &mut kept))
+            let refused = deliver(&writer, &input, &target, false, &mut action_send(name, args, &mut call, &mut kept));
+            refused
         };
         assert!(matches!(refused, Err(api::ApiError::Http { message, .. }) if message == sealing::NO_KEY_REFUSAL));
         assert!(!called);
+    }
+
+    /// #VAPP-342: a name-only new root leaves as `sealedName` with its key
+    /// inline, never the plaintext name.
+    #[test]
+    fn an_apps_name_only_new_root_leaves_sealed() {
+        let writer = tree();
+        let name = "exponential_sessions_send";
+        let args = serde_json::json!({"teamId": "t1", "deviceId": "d1", "name": "Watch"});
+        let args = args.as_object().unwrap();
+        assert!(domain::app_actions::call_seals(name, args));
+        let input = action_input(args);
+        let target = target_for(&input, &|_| None, || None);
+        assert_eq!(target, SealTarget::NewRoot { device_id: Some("d1".into()) });
+        let mut calls: Vec<Map<String, Value>> = Vec::new();
+        {
+            let mut call = |wire: &Map<String, Value>| {
+                calls.push(wire.clone());
+                Ok(serde_json::json!({"content": [{"type": "text", "text": "{\"sessionId\":\"new\"}"}]}))
+            };
+            let mut kept = None;
+            deliver(&writer, &input, &target, true, &mut action_send(name, args, &mut call, &mut kept)).unwrap();
+        }
+        let wire = &calls[0];
+        assert!(!wire.contains_key("name"));
+        assert_eq!(writer.open_body(wire["sealedName"].as_str().unwrap()).text.as_deref(), Some("Watch"));
+        assert_eq!(wire["seal"]["installId"], "me");
+        assert_eq!((wire["teamId"].as_str(), wire["deviceId"].as_str()), (Some("t1"), Some("d1")));
+    }
+
+    /// #VAPP-342: an app's answer to a SEALED card leaves re-sealed inside
+    /// the card (the answer opens in it); a plaintext card's as given; a card
+    /// this install can't open, or none in a keyed tree, fails.
+    #[test]
+    fn an_apps_answer_to_a_sealed_card_leaves_inside_the_card() {
+        let writer = tree();
+        let card = serde_json::json!({"kind": "question", "question": "Which?", "options": ["A", "B"]});
+        let sealed_card = contract::seal_card(&writer.key.public, 1, &card).unwrap();
+        let tree_of = |card: Value| {
+            let tree = serde_json::json!({"root": {"id": "r1"}, "messages": [
+                {"id": "m0", "sessionId": "s1", "answeredAt": "2026-01-01", "card": {"kind": "question"}},
+                {"id": "m1", "sessionId": "s1", "answeredAt": null, "card": card},
+            ]});
+            serde_json::json!({"content": [{"type": "text", "text": tree.to_string()}]})
+        };
+        let args = serde_json::json!({"sessionId": "s1", "answer": {"answers": ["A"], "fresh": true}, "wakeOn": ["pr:1"]});
+        let args = args.as_object().unwrap();
+        assert!(domain::app_actions::call_seals("exponential_sessions_send", args));
+        let yes = || true;
+
+        let out = seal_action_answer(&writer, args, false, &yes, &mut |id| {
+            assert_eq!(id, "s1");
+            Ok(tree_of(sealed_card.clone()))
+        })
+        .unwrap();
+        let answer = out["answer"].as_object().unwrap();
+        let mut keys: Vec<_> = answer.keys().collect();
+        keys.sort();
+        assert_eq!(keys, vec!["fresh", "messageId", "sealedCard"]);
+        assert_eq!(answer["messageId"], "m1");
+        let opened = writer.open_card(&answer["sealedCard"]).card;
+        assert_eq!((opened["answers"].clone(), opened["question"].clone()), (serde_json::json!(["A"]), serde_json::json!("Which?")));
+        assert_eq!(out["wakeOn"], serde_json::json!(["pr:1"]));
+
+        // A plaintext card: as given.
+        assert_eq!(&seal_action_answer(&writer, args, false, &yes, &mut |_| Ok(tree_of(card.clone()))).unwrap(), args);
+        // A card this install can't open: refused.
+        let other = contract::seal_card(&contract::generate_tree_key().public, 1, &card).unwrap();
+        assert_eq!(seal_action_answer(&writer, args, false, &yes, &mut |_| Ok(tree_of(other.clone()))), Err(LOCKED_ANSWER.to_string()));
+        // No card found in a tree not known clear: refused; in a clear one: as given.
+        let empty = serde_json::json!({"content": [{"type": "text", "text": "{\"root\":{\"id\":\"r1\"},\"messages\":[]}"}]});
+        assert_eq!(seal_action_answer(&writer, args, false, &yes, &mut |_| Ok(empty.clone())), Err(LOCKED_ANSWER.to_string()));
+        assert_eq!(&seal_action_answer(&writer, args, true, &yes, &mut |_| Ok(empty.clone())).unwrap(), args);
+        // No key holder: refused.
+        assert_eq!(
+            seal_action_answer(&writer, args, false, &|| false, &mut |_| Ok(tree_of(sealed_card.clone()))),
+            Err(sealing::NO_KEY_REFUSAL.to_string())
+        );
+        // A dismiss is no answer to seal.
+        let dismiss = serde_json::json!({"sessionId": "s1", "answer": {"dismissed": true}});
+        let dismiss = dismiss.as_object().unwrap();
+        assert_eq!(&seal_action_answer(&writer, dismiss, false, &yes, &mut |_| panic!("no read")).unwrap(), dismiss);
     }
 
     /// #VAPP-342: a refused tools/call fails the send with the server's sentence.
