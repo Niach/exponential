@@ -10,7 +10,7 @@ import {
 
 // #EXP-1617 E4 part 4 (fixtures/repo-ci.json): the repo page's Runs tab and
 // the CI section of its Settings tab as genUI trees (the core catalog's
-// Table, Row, Section, SettingsRow, ChipInput, Switch, Chip, Dialog/Drawer,
+// Row, Section, SettingsRow, ChipInput, Switch, Chip, Dialog/Drawer,
 // Form, Input, FormActions, AlertDialog), painted by `<CiSurface>` like the
 // run page and the runner section. Every rule comes from
 // `@exp/domain-contract/repo-ci`; this file only lays the fixture's LAYOUT
@@ -33,6 +33,7 @@ export const REPO_CI_EVENTS = {
   githubStatuses: `repo-ci-github-statuses`,
   actionsRunners: `repo-ci-actions-runners`,
   pullRequestSecrets: `repo-ci-pull-request-secrets`,
+  addSecret: `repo-ci-add-secret`,
   saveSecret: `repo-ci-save-secret`,
   cancelSecret: `repo-ci-cancel-secret`,
   deleteSecret: `repo-ci-delete-secret`,
@@ -92,7 +93,7 @@ export interface RepoCiSectionInput {
   manager: boolean
   pipelines: Array<{ name: string; runId: string; state: string }>
   suggestions: readonly string[]
-  /** null = still loading (the Secrets block waits, the rest shows). */
+  /** null = still loading (the Secrets section waits, the rest shows). */
   secrets: readonly RepoCiSecret[] | null
   config: { githubStatuses?: boolean; actionsRunners?: boolean; pullRequestSecrets?: boolean }
   busy: boolean
@@ -134,44 +135,35 @@ function deleteButton(id: string, name: unknown, disabled: boolean): NestedNode 
   }
 }
 
-function secretsNodes(input: RepoCiSectionInput): NestedNode[] {
+/** #EXP-2532: Secrets as its own `Section` (count = the secrets), a `Row`
+ *  per secret (meta = updated, relative; managers: a ghost sm Delete
+ *  trailing) on every form factor, Add secret = the Section's action. */
+function secretsSection(input: RepoCiSectionInput): NestedNode | null {
   const { phone, manager, busy } = input
-  // Still loading: the block waits (no empty Table flashing "No results").
-  if (input.secrets === null) return []
+  // Still loading: the Section waits (no empty list flashing).
+  if (input.secrets === null) return null
   const secrets = input.secrets
-  const nodes: NestedNode[] = [{ id: `repo-ci-secrets-heading`, component: `Heading`, props: { text: C.secrets.title, level: `h4` } }]
-  if (secrets.length === 0) {
-    nodes.push({ id: IDS.secrets, component: `Text`, props: { text: C.secrets.empty, variant: `muted` } })
-  } else if (phone) {
-    nodes.push({
-      id: IDS.secrets,
-      component: `Stack`,
-      props: { direction: `vertical`, gap: `none`, align: `stretch` },
-      children: secrets.map((s) => ({
-        id: `${IDS.secrets}.${s.name}`,
-        component: `Row`,
-        props: { title: s.name, meta: { "@call": `formatRelativeTime`, args: { value: s.updatedAt } } },
-        ...(manager ? { slots: { trailing: deleteButton(`${IDS.secrets}.${s.name}.delete`, s.name, busy) } } : {}),
-      })),
-    })
-  } else {
-    const cols = C.secrets.columns
-    nodes.push({
-      id: IDS.secrets,
-      component: `Table`,
-      props: {
-        columns: [
-          { key: `name`, label: cols.name, truncate: true },
-          { key: `updatedAt`, label: cols.updated, type: `relativeTime`, width: 160 },
-          ...(manager ? [{ key: `actions`, label: ``, type: `slot`, slot: `actions`, width: 104, align: `end` }] : []),
-        ],
-        rows: secrets.map((s) => ({ id: s.name, name: s.name, updatedAt: s.updatedAt })),
-        rowKey: `id`,
-      },
-      ...(manager ? { slots: { actions: deleteButton(`${IDS.secrets}-delete`, { "@path": `name` }, busy) } } : {}),
-    })
+  const children: NestedNode[] =
+    secrets.length === 0
+      ? [{ id: `${IDS.secrets}-empty`, component: `Text`, props: { text: C.secrets.empty, variant: `muted` } }]
+      : secrets.map((s) => ({
+          id: `${IDS.secrets}.${s.name}`,
+          component: `Row`,
+          props: { title: s.name, meta: { "@call": `formatRelativeTime`, args: { value: s.updatedAt } } },
+          ...(manager ? { slots: { trailing: deleteButton(`${IDS.secrets}.${s.name}.delete`, s.name, busy) } } : {}),
+        }))
+  const section: NestedNode = {
+    id: IDS.secrets,
+    component: `Section`,
+    props: {
+      title: C.secrets.title,
+      ...(secrets.length > 0 ? { count: secrets.length } : {}),
+      ...(manager ? { actionLabel: C.secrets.add } : {}),
+    },
+    ...(manager ? { on: { action: { event: { name: REPO_CI_EVENTS.addSecret } } } } : {}),
+    children,
   }
-  if (!manager) return nodes
+  if (!manager) return section
   const form: NestedNode = {
     id: `repo-ci-secret-form`,
     component: `Form`,
@@ -213,38 +205,34 @@ function secretsNodes(input: RepoCiSectionInput): NestedNode[] {
       },
     ],
   }
-  nodes.push({
-    id: `repo-ci-secret-dialog`,
-    component: phone ? `Drawer` : `Dialog`,
-    props: { title: C.secrets.add, open: { "@path": REPO_CI_PATHS.secretOpen } },
-    slots: {
-      trigger: {
-        id: IDS.addSecret,
-        component: `Button`,
-        props: { label: C.secrets.add, variant: `outline`, size: `sm`, disabled: busy },
+  section.children = [
+    ...children,
+    {
+      id: `repo-ci-secret-dialog`,
+      component: phone ? `Drawer` : `Dialog`,
+      props: { title: C.secrets.add, open: { "@path": REPO_CI_PATHS.secretOpen } },
+      children: [form],
+    },
+    {
+      id: `repo-ci-delete-secret`,
+      component: `AlertDialog`,
+      props: {
+        title: C.secrets.deleteTitle,
+        confirmLabel: C.secrets.deleteConfirm,
+        cancelLabel: C.secrets.cancel,
+        destructive: true,
+        open: { "@path": REPO_CI_PATHS.deleteOpen },
+      },
+      on: {
+        confirm: { event: { name: REPO_CI_EVENTS.confirmDelete } },
+        cancel: { event: { name: REPO_CI_EVENTS.cancelDelete } },
       },
     },
-    children: [form],
-  })
-  nodes.push({
-    id: `repo-ci-delete-secret`,
-    component: `AlertDialog`,
-    props: {
-      title: C.secrets.deleteTitle,
-      confirmLabel: C.secrets.deleteConfirm,
-      cancelLabel: C.secrets.cancel,
-      destructive: true,
-      open: { "@path": REPO_CI_PATHS.deleteOpen },
-    },
-    on: {
-      confirm: { event: { name: REPO_CI_EVENTS.confirmDelete } },
-      cancel: { event: { name: REPO_CI_EVENTS.cancelDelete } },
-    },
-  })
-  return nodes
+  ]
+  return section
 }
 
-/** The CI section of the Settings tab (repo-ci.json SETTINGS TAB). */
+/** The CI and Secrets sections of the Settings tab (repo-ci.json SETTINGS TAB). */
 export function repoCiSectionTree(input: RepoCiSectionInput): NestedNode {
   const disabled = !input.manager || input.busy
   const children: NestedNode[] = [
@@ -268,7 +256,6 @@ export function repoCiSectionTree(input: RepoCiSectionInput): NestedNode {
         },
       ],
     },
-    ...secretsNodes(input),
     ...repoCiSwitches(input.provider).map(
       (key): NestedNode => ({
         id: `${IDS[key]}-row`,
@@ -285,7 +272,14 @@ export function repoCiSectionTree(input: RepoCiSectionInput): NestedNode {
       })
     ),
   ]
-  return { id: IDS.ci, component: `Section`, props: { title: C.section }, children }
+  const ci: NestedNode = { id: IDS.ci, component: `Section`, props: { title: C.section }, children }
+  const secrets = secretsSection(input)
+  return {
+    id: `repo-ci-settings`,
+    component: `Stack`,
+    props: { direction: `vertical`, gap: `md`, align: `stretch` },
+    children: secrets ? [ci, secrets] : [ci],
+  }
 }
 
 /** The config patch a section event writes (null = nothing to write). */

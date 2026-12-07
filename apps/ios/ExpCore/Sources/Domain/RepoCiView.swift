@@ -6,8 +6,8 @@ import Foundation
 /// `repoCiSectionTree`; Android `RepoCiSection.kt`): the same node ids, props
 /// and order, painted by `ExponentialSurface` like the run page. The two
 /// overlays stay E3's: Delete's AlertDialog = `GlassAlert`, Add secret's
-/// phone Drawer = THE sheet, so Add secret is a plain Button firing
-/// `Events.addSecret`.
+/// phone Drawer = THE sheet, so Add secret (the Secrets Section's action)
+/// fires `Events.addSecret`.
 public enum RepoCiView {
     /// Events the trees fire (web `REPO_CI_EVENTS`).
     public enum Events {
@@ -68,14 +68,13 @@ public enum RepoCiView {
         node(id, "Stack", props: ["direction": .string("vertical"), "gap": .string("none"), "align": .string("stretch")], children: children)
     }
 
-    /// The CI section, PHONE layout (web `repoCiSectionTree`): a `Section` CI
-    /// → the pipelines (`Row` + trailing `Chip{dot}`; none = muted Text) →
-    /// `SettingsRow` Required checks holding the `ChipInput` → `Heading` h4
-    /// Secrets, the secret `Row`s (meta = relative time, trailing a ghost sm
-    /// `Button` Delete for managers; none = muted Text), the outline sm
-    /// `Button` Add secret (managers) → per `switches(provider)` a
-    /// `SettingsRow` + `Switch`. `secrets` nil = still loading (that block
-    /// waits). `manager` false = every control disabled, no secret actions.
+    /// The CI and Secrets sections, PHONE layout (web `repoCiSectionTree`): a
+    /// `Section` CI → the pipelines (`Row` + trailing `Chip{dot}`; none =
+    /// muted Text) → `SettingsRow` Required checks holding the `ChipInput` →
+    /// per `switches(provider)` a `SettingsRow` + `Switch`; then the Secrets
+    /// `Section` (`secretsSection`). `secrets` nil = still loading (that
+    /// Section waits). `manager` false = every control disabled, no secret
+    /// actions.
     public static func sectionTree(
         provider: String?,
         pipelines: [RepoCi.PipelineRow],
@@ -118,42 +117,6 @@ public enum RepoCiView {
                 ], extra: on("change", Events.required)),
             ]
         ))
-        if let secrets {
-            children.append(node("repo-ci-secrets-heading", "Heading", props: [
-                "text": .string(RepoCi.Copy.Secrets.title), "level": .string("h4"),
-            ]))
-            if secrets.isEmpty {
-                children.append(node(ids.secrets, "Text", props: ["text": .string(RepoCi.Copy.Secrets.empty), "variant": .string("muted")]))
-            } else {
-                children.append(stack(ids.secrets, secrets.map { s in
-                    var extra: [String: CardJSON] = [:]
-                    if manager {
-                        extra["slots"] = .object(["trailing": node(
-                            "\(ids.secrets).\(s.name).delete", "Button",
-                            props: ["label": .string(RepoCi.Copy.Secrets.delete), "variant": .string("ghost"), "size": .string("sm")],
-                            extra: on("press", Events.deleteSecret, context: ["name": .string(s.name)])
-                        )])
-                    }
-                    return node("\(ids.secrets).\(s.name)", "Row", props: [
-                        "title": .string(s.name),
-                        "meta": .object(["@call": .string("formatRelativeTime"), "args": .object(["value": .string(s.updatedAt)])]),
-                    ], extra: extra)
-                }))
-            }
-            if manager {
-                // #EXP-1813: a Button in a stretch column fills it; in a row
-                // it keeps its own width, like web's Dialog trigger.
-                children.append(node(
-                    "\(ids.addSecret)-row", "Stack",
-                    props: ["direction": .string("horizontal")],
-                    children: [node(
-                        ids.addSecret, "Button",
-                        props: ["label": .string(RepoCi.Copy.Secrets.add), "variant": .string("outline"), "size": .string("sm")],
-                        extra: on("press", Events.addSecret)
-                    )]
-                ))
-            }
-        }
         for key in RepoCi.switches(provider: provider) {
             let copy = RepoCi.Copy.switch(key)
             let checked = switch key {
@@ -171,7 +134,40 @@ public enum RepoCiView {
                 ]
             ))
         }
-        return node(ids.ci, "Section", props: ["title": .string(RepoCi.Copy.Ci.section)], children: children)
+        let ci = node(ids.ci, "Section", props: ["title": .string(RepoCi.Copy.Ci.section)], children: children)
+        var sections = [ci]
+        if let secrets { sections.append(secretsSection(secrets, manager: manager)) }
+        return node("repo-ci-settings", "Stack", props: [
+            "direction": .string("vertical"), "gap": .string("md"), "align": .string("stretch"),
+        ], children: sections)
+    }
+
+    /// #EXP-2532 (web `secretsSection`): Secrets as its own `Section` (count
+    /// = the secrets), a `Row` per secret (meta = relative time, trailing a
+    /// ghost sm `Button` Delete for managers; none = muted Text), Add secret
+    /// = the Section's action (managers).
+    private static func secretsSection(_ secrets: [RepoCi.Secret], manager: Bool) -> CardJSON {
+        let ids = RepoCi.TestIds.self
+        let rows: [CardJSON] = secrets.isEmpty
+            ? [node("\(ids.secrets)-empty", "Text", props: ["text": .string(RepoCi.Copy.Secrets.empty), "variant": .string("muted")])]
+            : secrets.map { s in
+                var extra: [String: CardJSON] = [:]
+                if manager {
+                    extra["slots"] = .object(["trailing": node(
+                        "\(ids.secrets).\(s.name).delete", "Button",
+                        props: ["label": .string(RepoCi.Copy.Secrets.delete), "variant": .string("ghost"), "size": .string("sm")],
+                        extra: on("press", Events.deleteSecret, context: ["name": .string(s.name)])
+                    )])
+                }
+                return node("\(ids.secrets).\(s.name)", "Row", props: [
+                    "title": .string(s.name),
+                    "meta": .object(["@call": .string("formatRelativeTime"), "args": .object(["value": .string(s.updatedAt)])]),
+                ], extra: extra)
+            }
+        var props: [String: CardJSON] = ["title": .string(RepoCi.Copy.Secrets.title)]
+        if !secrets.isEmpty { props["count"] = .number(Double(secrets.count)) }
+        if manager { props["actionLabel"] = .string(RepoCi.Copy.Secrets.add) }
+        return node(ids.secrets, "Section", props: props, children: rows, extra: manager ? on("action", Events.addSecret) : [:])
     }
 
     /// A ChipInput's entries as stored: trimmed, empty / over-255 dropped,
