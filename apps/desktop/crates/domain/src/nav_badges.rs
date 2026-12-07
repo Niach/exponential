@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::rows::SessionReadRow;
 use crate::session_tree::ChatsListGroup;
 
-const NAV_BADGES_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/nav-badges.json");
+runtime_fixture! { const NAV_BADGES_JSON = "nav-badges.json"; }
 
 /// Past this the badge reads `99+` (the fixture's `max`).
 pub const COUNT_BADGE_MAX: i64 = 99;

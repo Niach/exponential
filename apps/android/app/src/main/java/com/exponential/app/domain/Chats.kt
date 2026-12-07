@@ -652,8 +652,9 @@ object Chats {
     // ── the list's per-conversation DIGEST (`digestCases`, TS `digestMessages`) ──
     // The Chats list never reads a transcript: the server keeps, on each
     // session row (`sessions.digest`, #EXP-1730), exactly the messages the
-    // list's rules read; [digestMessages] turns it back into tree messages so
-    // `partitionChats` and `chatList` run UNCHANGED over it.
+    // list's rules read; [digestMessages] turns it back into tree messages
+    // for the agent and app rows and Needs you (#EXP-2547: the chat list
+    // itself is the core's, [ChatsIndex], which reads the digest cell).
 
     /** `sessions.digest` (JSON text) → its object; null / bad = none. */
     fun parseDigest(text: String?): JsonObject? {
@@ -665,8 +666,7 @@ object Chats {
      * What [digestMessages] keeps of a digest's `agentTimes` (one bodiless
      * agent message per kept time, up to `DIGEST_AGENT_TAIL` = 100 a session).
      * Those messages feed only [unreadCount] (a ROOT's count) and the newest
-     * agent time per session ([SessionTree.partitionChats], [rowBadges],
-     * [agentChatRows]); nothing else reads a bodiless agent message.
+     * agent time per session ([agentChatRows], [appChatRows]); nothing else reads a bodiless agent message.
      */
     enum class AgentTimes {
         /** Every kept time (the fixture's `digestCases`; a root's unread count). */
@@ -1008,129 +1008,6 @@ object Chats {
     fun countsUnread(message: SessionTree.Message): Boolean =
         message.authorKind == DomainContract.messageAuthorKindAgent &&
             message.card?.kind() != DomainContract.messageCardKindEvent
-
-    /** `rowBadge` of every conversation that shows one, by root session id (the
-     *  agent rows, the Assistant's disc, the placed session rows): archived and
-     *  outside Recent alike. A chat also needs the viewer while a child asks,
-     *  like its list row. */
-    fun rowBadges(
-        sessions: List<SessionTree.Session>,
-        messages: List<SessionTree.Message>,
-        reads: List<SessionTree.SessionRead>,
-    ): Map<String, NavBadges.Badge> {
-        val roots = sessions.filter { it.parentId == null }.associateBy { it.id }
-        val asking = HashSet<String>()
-        for (session in sessions) {
-            if (!SessionTree.sessionAsks(session)) continue
-            val root = roots[session.rootId] ?: continue
-            // An agent's and an app's row reads its conversation alone.
-            val own = !root.agentId.isNullOrEmpty() || !root.appId.isNullOrEmpty()
-            if (!own || session.id == root.id) asking += root.id
-        }
-        val readAt = reads.associate { it.sessionId to (ms(it.readAt) ?: -1L) }
-        val unread = HashMap<String, Int>()
-        for (message in messages) {
-            val id = message.sessionId
-            if (id !in roots || !countsUnread(message) || (ms(message.createdAt) ?: 0L) <= (readAt[id] ?: -1L)) continue
-            unread[id] = (unread[id] ?: 0) + 1
-        }
-        return (asking + unread.keys).associateWith { NavBadges.rowBadge(unread[it] ?: 0, it in asking) }
-    }
-
-    /**
-     * The phone Chats list (`listCases`): the ROOT rows of
-     * [SessionTree.partitionChats] flattened and sorted by
-     * activity desc (ties by id), each with its lead, preview, time and unread
-     * count.
-     */
-    fun chatList(
-        groups: List<SessionTree.ChatsListGroup>,
-        messages: List<SessionTree.Message>,
-        reads: List<SessionTree.SessionRead> = emptyList(),
-        /** The ROOT's PR states by session id (absent = none). */
-        prStates: Map<String, List<String>> = emptyMap(),
-        /** chatRowWord by session id (absent = none). */
-        words: Map<String, SessionTree.ChatRowWord?> = emptyMap(),
-        /** #NEW-49: the root's sessionWaiting by session id (absent = none). */
-        waiting: Map<String, String> = emptyMap(),
-        /** #FEED-263: the row's wall (kind, device name) by session id (absent = none). */
-        walls: Map<String, Pair<String, String?>> = emptyMap(),
-        /** #EXP-1388: the chats, or the Archived page. */
-        view: ChatListView = ChatListView.List,
-        now: String,
-        utcOffsetMinutes: Int,
-        /** #EXP-1399 review: the viewer's synced session ids ([chatPreview]). */
-        visible: Set<String>? = null,
-        /** #EXP-1990: the viewer and the members' names ([chatPreview]). */
-        me: String? = null,
-        members: Map<String, String>? = null,
-    ): ChatList {
-        val archivedIds = reads.filter { !it.archivedAt.isNullOrEmpty() }.map { it.sessionId }.toSet()
-        fun isArchived(row: ChatRow) = !row.needsYou && row.sessionId in archivedIds
-        val wantArchived = view == ChatListView.Archived
-        // #PERF-29 (iOS #PERF-25): each row reads only its own root's
-        // messages and read, grouped once (input order kept; a root's FIRST
-        // read counts, like [unreadCount]'s firstOrNull). Scanning every
-        // digest message per row was rows × messages on every sync emission.
-        val messagesBySession = messages.groupBy { it.sessionId }
-        val readBySession = HashMap<String, List<SessionTree.SessionRead>>(reads.size * 2)
-        for (read in reads) readBySession.putIfAbsent(read.sessionId, listOf(read))
-        val rows = groups
-            .flatMap { group -> group.rows.filter { it.depth == 0 }.map { it to group.key } }
-            .map { (row, group) ->
-                val mark = SessionTree.chatRowMarkState(row.needsYou, row.busy)
-                val states = prStates[row.sessionId].orEmpty()
-                val lead = when (mark) {
-                    SessionTree.SessionState.NeedsYou -> ChatLead.NeedsYou
-                    SessionTree.SessionState.Working -> ChatLead.Working
-                    else -> {
-                        when {
-                            states.any { it == DomainContract.prStateOpen } -> ChatLead.Open
-                            states.any { it == DomainContract.prStateMerged } -> ChatLead.Merged
-                            else -> ChatLead.Waiting
-                        }
-                    }
-                }
-                ChatRow(
-                    sessionId = row.sessionId,
-                    teamId = row.teamId,
-                    title = row.title,
-                    deviceId = row.deviceId,
-                    group = group,
-                    lead = lead,
-                    preview = chatPreview(row.sessionId, messagesBySession[row.sessionId].orEmpty(), row.needsYou, row.busy, visible, me, members),
-                    activityAt = row.activityAt,
-                    time = chatTimeLabel(row.activityAt, now, utcOffsetMinutes),
-                    unreadCount = unreadCount(
-                        row.sessionId,
-                        messagesBySession[row.sessionId].orEmpty(),
-                        readBySession[row.sessionId].orEmpty(),
-                    ),
-                    needsYou = row.needsYou,
-                    busy = row.busy,
-                    word = words[row.sessionId],
-                    waiting = waiting[row.sessionId],
-                    wallKind = walls[row.sessionId]?.first,
-                    wallDevice = walls[row.sessionId]?.second,
-                    dim = mark == SessionTree.SessionState.Idle &&
-                        states.isNotEmpty() && states.all { it == DomainContract.prStateMerged },
-                )
-            }
-            .sortedByEpoch(descending = true, tie = compareBy { it.sessionId }) { ms(it.activityAt) ?: 0L }
-        return ChatList(
-            rows = rows.filter { isArchived(it) == wantArchived },
-            archived = rows.count(::isArchived),
-        )
-    }
-
-    /** #EXP-1388 (`dotCases`): the Chats nav dot = an unread depth-0 chat
-     *  outside the archive (a chat that needs you counts anyway). */
-    fun chatsUnread(groups: List<SessionTree.ChatsListGroup>, reads: List<SessionTree.SessionRead> = emptyList()): Boolean {
-        val archived = reads.filter { !it.archivedAt.isNullOrEmpty() }.map { it.sessionId }.toSet()
-        return groups.any { group ->
-            group.rows.any { it.depth == 0 && it.unread && (it.needsYou || it.sessionId !in archived) }
-        }
-    }
 
     enum class ChatSelectionAction(val wire: String) {
         MarkRead("markRead"),

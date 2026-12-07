@@ -366,12 +366,9 @@ pub struct RecentRules {
     pub max: usize,
 }
 
-const SESSION_CARD_JSON: &str =
-    include_str!("../../../../../packages/domain-contract/fixtures/session-card.json");
-const SESSION_CHAT_JSON: &str =
-    include_str!("../../../../../packages/domain-contract/fixtures/session-chat.json");
-const CHATS_LIST_JSON: &str =
-    include_str!("../../../../../packages/domain-contract/fixtures/chat-list.json");
+runtime_fixture! { const SESSION_CARD_JSON = "session-card.json"; }
+runtime_fixture! { const SESSION_CHAT_JSON = "session-chat.json"; }
+runtime_fixture! { const CHATS_LIST_JSON = "chat-list.json"; }
 
 /// THE session card's copy, icons, tones and test id.
 pub static SESSION_CARD: LazyLock<SessionCardSpec> = LazyLock::new(|| {
