@@ -1313,7 +1313,7 @@
     }
   ],
   "sealedWrites": {
-    "$comment": "#VAPP-342 ×4: an app's call that WRITES INTO A SESSION is sealed on the client exactly like the composer's send (sealed-content.json: the viewer's install holds the chat's key), then runs as the same tools/call as every typed action (the via-app claim, the gate, FEED-301's failure). A keyed (end-to-end encrypted) tree refuses plaintext (`This chat is end-to-end encrypted …`), so a host that sent the press's text in clear made an app's Start/Stop into the viewer's own sealed session fail. `functions` = the calls a host seals: `exponential_sessions_send` with a non-empty `text` or `name` (a `stop` or an `answer` call carries no text to seal, `answer` is the card's own rule); `callSeals(name, args)` (`sealsCases`). The host hands the call's args to its composer sealer (web `sealSendInput`, iOS `SessionSealer.prepare`, Android the sealing `SessionsApi.send`, desktop `sealing::plan_send`; no key = the sealer's NO_KEY_REFUSAL, the failed-action toast, nothing leaves in clear; a clear tree = plaintext as given) and the tools/call carries the call's args with `keys` taken from the sealer's output, a key the output lacks dropped (`sealedCallArgs`, `mergeCases`: `name` turns into `sealedName`, `text` into the body envelope, the clear `mentionUserIds`/`refIssueIds` and a new root's `seal` added; every other arg untouched); a send that created the tree's key keeps it with the call's `sessionId` (the result's JSON text), like the composer. `unsealed` = writes into a session no host seals (`exponential_sessions_end`'s `summary`: refused in a keyed tree): the flag-day gate's `sealed writes` line names every sealed-target write an app makes (its screens' calls and its `exponential` port's ops) and flags these (`sealedWriteCases`).",
+    "$comment": "#VAPP-342 ×4: an app's call that WRITES INTO A SESSION is sealed on the client exactly like the composer's send and card answer (sealed-content.json: the viewer's install holds the chat's key), then runs as the same tools/call as every typed action (the via-app claim, the gate, FEED-301's failure). A keyed (end-to-end encrypted) tree refuses plaintext (`This chat is end-to-end encrypted …`), so a host that sent the press's text in clear made an app's Start/Stop into the viewer's own sealed session fail. NO APP WRITE INTO A SEALED SESSION LEAVES IN CLEAR. `functions` = the calls a host seals: `exponential_sessions_send` with a non-empty `text` or `name`, or an `answer` that is not a dismiss (`stop` carries nothing); `callSeals(name, args)` (`sealsCases`). TEXT: the host hands the call's args to its composer sealer (web `sealSendInput`, iOS `SessionSealer.prepare`, Android the sealing `SessionsApi.send`, desktop `sealing::plan_send`; no key = the sealer's NO_KEY_REFUSAL, the failed-action toast, nothing leaves; a clear tree = plaintext as given) and the tools/call carries the call's args with `keys` taken from the sealer's output, a key the output lacks dropped (`sealedCallArgs`, `mergeCases`: `name` turns into `sealedName`, `text` into the body envelope, the clear `mentionUserIds`/`refIssueIds` and a new root's `seal` added; every other arg untouched); a send that created the tree's key keeps it with the call's `sessionId` (the result's JSON text). ANSWER (first, before the text): the card it answers = `answer.messageId`, else the target session's newest unanswered `question`/`plan` card (read like the gateway reads it, `exponential_sessions {op: \"get\"}` or the synced rows); a plaintext card takes the answer as given; a SEALED card is opened with the tree's key, answered (`answeredCard`) and re-sealed whole, and `answer` becomes `sealedAnswerArg(answer, messageId, sealedCard)` (`answerCases`: the card's id, the clear `decision`/`fresh`/`attachmentIds`, `sealedCard`; nothing else beside it); a sealed card this install cannot open, or no card found in a keyed tree, FAILS (the failed-action toast), nothing leaves. `unsealed` = writes into a session no host seals (`exponential_sessions_end`'s `summary`): the flag-day gate's `sealed writes` line names every sealed-target write an app makes (its screens' calls and its `exponential` port's ops) and HOLDS an app with an `UNSEALED` one (`sealedWriteUnsealed <name>`, `sealedWriteCases`).",
     "functions": [
       "exponential_sessions_send"
     ],
@@ -1366,8 +1366,41 @@
             "decision": "approved"
           }
         },
+        "expected": true,
+        "$why": "an answer is sealed too (the card's envelope)"
+      },
+      {
+        "name": "exponential_sessions_send",
+        "args": {
+          "sessionId": "s1",
+          "stop": true,
+          "text": "x"
+        },
         "expected": false,
-        "$why": "an answer is the card's rule"
+        "$why": "a stop carries nothing else"
+      },
+      {
+        "name": "exponential_sessions_send",
+        "args": {
+          "sessionId": "s1",
+          "answer": {
+            "answers": [
+              "Yes"
+            ]
+          }
+        },
+        "expected": true
+      },
+      {
+        "name": "exponential_sessions_send",
+        "args": {
+          "sessionId": "s1",
+          "answer": {
+            "dismissed": true
+          }
+        },
+        "expected": false,
+        "$why": "a dismiss carries no answer"
       },
       {
         "name": "exponential_sessions_send",
@@ -1564,6 +1597,59 @@
           "issues.list"
         ],
         "expected": []
+      }
+    ],
+    "answerCases": [
+      {
+        "id": "approve",
+        "answer": {
+          "decision": "approved",
+          "fresh": true,
+          "feedback": "ok"
+        },
+        "messageId": "m1",
+        "sealedCard": {
+          "kind": "plan",
+          "sealed": "exp-sealed:v1:2:EEEE"
+        },
+        "expected": {
+          "messageId": "m1",
+          "decision": "approved",
+          "fresh": true,
+          "sealedCard": {
+            "kind": "plan",
+            "sealed": "exp-sealed:v1:2:EEEE"
+          }
+        },
+        "$why": "the feedback lives inside the sealed card"
+      },
+      {
+        "id": "question",
+        "answer": {
+          "messageId": "m0",
+          "answers": [
+            "Yes"
+          ],
+          "attachmentIds": [
+            "a1"
+          ]
+        },
+        "messageId": "m2",
+        "sealedCard": {
+          "kind": "question",
+          "sealed": "exp-sealed:v1:2:FFFF"
+        },
+        "expected": {
+          "messageId": "m2",
+          "attachmentIds": [
+            "a1"
+          ],
+          "sealedCard": {
+            "kind": "question",
+            "sealed": "exp-sealed:v1:2:FFFF"
+          }
+        },
+        "$why": "the card found is the one answered"
       }
     ]
   }
