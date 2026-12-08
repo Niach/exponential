@@ -13,6 +13,7 @@ import {
   failingText,
   heldText,
   landingConfirmed,
+  landRefusal,
   mergedText,
   mergedNowText,
   mergedSideText,
@@ -81,6 +82,9 @@ describe(`merge-train fixture`, () => {
   })
   it.each(fixture.pipeline.checksModes)(`pipeline checks: $name`, ({ input, expected }) => {
     expect(trainChecksMode(input as never)).toBe(expected as never)
+  })
+  it.each(fixture.pipeline.landGuard.cases)(`land guard: $name`, ({ input, expected }) => {
+    expect(landRefusal(input as never)).toBe(expected)
   })
   it(`pipeline: the ref and the example outcome replay`, () => {
     expect(trainRef(`t42`)).toBe(`exp-train/t42`)

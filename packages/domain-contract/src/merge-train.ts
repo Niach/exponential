@@ -590,6 +590,25 @@ export function trainVerdict(input: {
   return { state: pending ? `pending` : `green`, ...base }
 }
 
+/** #EXP-2595 (`pipeline.landGuard`): the landing invariant, the last read
+ *  before a fast-forward: never land without a green run on the composed
+ *  head. Null = it may land, else why not. */
+export function landRefusal(input: {
+  verdict: TrainVerdict[`state`]
+  verdictHead: string | null
+  head: string
+  checks: TrainChecksMode
+  mode: `test` | `untested`
+  /** The worker proved the lone unit's head (its required checks green). */
+  proven: boolean
+}): string | null {
+  if (input.verdict !== `green`) return `the run is ${input.verdict}, not green`
+  if (input.verdictHead !== input.head) return `the verdict is for ${input.verdictHead ?? `no head`}, not ${input.head}`
+  if (input.checks === `proven` && !input.proven) return `the pipeline said proven, nothing proves ${input.head}`
+  if (input.checks === `skipped` && input.mode !== `untested`) return `a test run skipped CI`
+  return null
+}
+
 // ── the GitHub mirror bridge (#EXP-2534, `pipeline.mirrorBridge`) ─────────
 
 const GITHUB_REPO_URL = /^https:\/\/github\.com\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/i

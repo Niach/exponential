@@ -108,6 +108,8 @@ class FakeForge {
   released: string[] = []
   /** #EXP-2534: the GitHub mirror the pipeline also ran on (readPipeline's `bridge`). */
   bridge: string | null = null
+  /** #EXP-2595: the checks mode the pipeline claims (default: what the mode says). */
+  claim: TrainPipelineOutcome[`checks`] | null = null
 
   forge(): Forge {
     return partialForgeForTests({
@@ -154,7 +156,7 @@ class FakeForge {
           train: inputs.train_id,
           base_sha: inputs.base_sha,
           head,
-          checks: inputs.mode === `untested` ? `skipped` : `dispatched`,
+          checks: this.claim ?? (inputs.mode === `untested` ? `skipped` : `dispatched`),
           units: units.map((u) => {
             const prs = u.prs.map((p) => p.number)
             const conflict = prs.some((n) => conflicts.has(n))
@@ -509,6 +511,45 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     const d = fake.dispatches.at(-1)!
     expect(fake.branch.get(`main`)).toBe(`train-${d.inputs.train_id.slice(0, 8)}`)
     expect((await prRow(b)).state).toBe(`merged`)
+  })
+
+  // #EXP-2595 (merge-train.json `pipeline.landGuard`): whatever the
+  // pipeline claims, a base moves only onto a head with a green run.
+  it(`#EXP-2595: a test run whose pipeline skipped CI, or a batch it calls proven, never lands`, async () => {
+    const w = await world()
+    fake.claim = `skipped`
+    const a = await w.pr(2595)
+    await w.idle()
+    await pass(w.repoId, 2)
+    expect(fake.branch.get(`main`)).toBe(`base0`)
+    expect((await prRow(a)).state).toBe(`open`)
+    const [skipped] = await db.select().from(mergeTrains).where(eq(mergeTrains.id, fake.dispatches[0]!.inputs.train_id))
+    expect(skipped!.state).toBe(`error`)
+    expect(skipped!.error).toBe(`not landed: a test run skipped CI`)
+
+    worker.resetMergeTrainForTests()
+    const w2 = await world()
+    fake.claim = `proven`
+    const b = await w2.pr(2596)
+    const c = await w2.pr(2597)
+    await w2.idle()
+    await pass(w2.repoId, 2)
+    expect(fake.branch.get(`main`)).toBe(`base0`)
+    expect((await prRow(b)).state).toBe(`open`)
+    expect((await prRow(c)).state).toBe(`open`)
+    const [batch] = await db.select().from(mergeTrains).where(eq(mergeTrains.id, fake.dispatches.at(-1)!.inputs.train_id))
+    expect(batch!.error).toMatch(/^not landed: the pipeline said proven, nothing proves train-/)
+  })
+
+  it(`#EXP-2595: a lone unit whose head the worker proves lands proven`, async () => {
+    const w = await world()
+    fake.claim = `proven`
+    const a = await w.pr(2598)
+    await w.idle()
+    await pass(w.repoId, 2)
+    expect(fake.dispatches[0]!.units[0]!.tested_sha).toBe(`head-2598`)
+    expect(fake.branch.get(`main`)).toBe(`train-${fake.dispatches[0]!.inputs.train_id.slice(0, 8)}`)
+    expect((await prRow(a)).state).toBe(`merged`)
   })
 
   it(`a pipeline error keeps its message and backs off: no re-run every pass (#EXP-1711)`, async () => {

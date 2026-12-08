@@ -40,6 +40,7 @@ import {
   trainQueue,
   trainVerdict,
   bridgeRequired,
+  landRefusal,
   type HoldReason,
   type MergeEvent,
   type MergeOutcome,
@@ -48,6 +49,8 @@ import {
   type PrMergeState,
   type TeamMergeMode,
   type TrainCheck,
+  type TrainChecksMode,
+  type TrainVerdict,
   type TrainPipelineUnit,
   type TrainUnit,
 } from "@exp/domain-contract/merge-train"
@@ -701,7 +704,7 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   }
   await requeue(decision.requeue.flat(), run.base, now)
   if (decision.land.length > 0) {
-    const landed = await land(repo, run, decision.land, outcome.head!, forge, now)
+    const landed = await land(repo, run, decision.land, outcome.head!, forge, now, { verdict, checks: outcome.checks })
     if (!landed) return false
   }
   const state = verdict.state === `green` ? `landed` : verdict.state
@@ -756,7 +759,8 @@ async function land(
   units: string[][],
   head: string,
   forge: Forge,
-  now: Date
+  now: Date,
+  tested: { verdict: Pick<TrainVerdict, `state` | `head`>; checks: TrainChecksMode }
 ): Promise<boolean> {
   const fr = forgeRepo(repo)
   const ids = units.flat()
@@ -800,6 +804,25 @@ async function land(
     console.error(`[merge-train] ${repo.fullName}: run ${run.id} composed nothing onto ${run.base}`)
     const left = (list: string[]) => list.filter((id) => !done.has(id))
     await unland(run, left(ids), left(rest), now, `the train head is ${run.base} itself: nothing to land`)
+    return false
+  }
+  // #EXP-2595 (merge-train.json `pipeline.landGuard`): the invariant, read
+  // last: never land without a green run on the composed head.
+  const lone = run.units.length === 1 && run.units[0]!.length === 1 ? (await loadPrs(ids)).get(ids[0]!) : undefined
+  const proven = tested.checks === `proven` && !!lone && ids.length === 1 && !(await bridgedRepo(repo)) && (await provenHead(lone, run.heads[lone.id] ?? ``))
+  const refusal = landRefusal({
+    verdict: tested.verdict.state,
+    verdictHead: tested.verdict.head,
+    head,
+    checks: tested.checks,
+    mode: run.untested ? `untested` : `test`,
+    proven,
+  })
+  if (refusal) {
+    console.error(`[merge-train] ${repo.fullName}: run ${run.id} never lands: ${refusal}`)
+    backoff.set(repo.id, now.getTime() + PIPELINE_ERROR_BACKOFF_MS)
+    await requeue(rest, run.base, now)
+    await finishRun(run, `error`, { error: `not landed: ${refusal}` })
     return false
   }
   const ff = await forge.fastForward(fr, { branch: run.base, from: run.baseSha, to: head })
