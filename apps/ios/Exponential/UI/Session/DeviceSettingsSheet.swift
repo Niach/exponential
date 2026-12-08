@@ -51,6 +51,8 @@ import SwiftUI
 //              is always ANOTHER device: Update queues `agent_update {agent}`,
 //              Sign in opens the remote `AgentLoginSheet`; local-only
 //              actions render no pill.
+//   Lanes    — #EXP-2582 (devices-list.json `lanes`): `DeviceLanesSection`,
+//              the device's job queue, right after the readiness block.
 //   CI runner — #EXP-1804 (runner-settings.json): `RunnerSettingsSection`,
 //              a genUI surface; one `ci.setRunner` per change.
 //   Models   — #EXP-2248 (device-models.json): `DeviceModelsSection`, a
@@ -210,6 +212,15 @@ struct DeviceSettingsSheet: View {
                     }
                     if let doctor = device.doctor {
                         readinessSection(device, doctor: doctor)
+                        // #EXP-2582 (devices-list.json `lanes`): the job
+                        // queue, right after the readiness block.
+                        if doctor.lanes != nil {
+                            Section {
+                                DeviceLanesSection(lanes: doctor.lanes)
+                                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                                    .listRowBackground(Color.clear)
+                            }
+                        }
                     } else {
                         computerUseSection
                     }
