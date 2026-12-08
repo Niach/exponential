@@ -27,4 +27,7 @@ ExecStart=/usr/bin/exponential-ui supervise -- /usr/bin/exponential-shell
 Restart=always
 RestartSec=2
 Slice=session.slice
+# #EXP-2555: the panel outweighs its siblings in session.slice tenfold (the
+# compositor's own scope for it does the same, helpers.rs).
+CPUWeight=1000
 Environment=RUST_LOG=info,wgpu_core=warn,wgpu_hal=warn

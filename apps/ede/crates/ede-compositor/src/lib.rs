@@ -40,6 +40,7 @@ pub mod minimize;
 pub mod outputs;
 pub mod peer;
 pub mod popup_namespace;
+pub mod priority;
 pub mod protected;
 pub mod recovery;
 pub mod scaling;
