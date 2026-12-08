@@ -3713,6 +3713,13 @@
       ]
     },
     "Select": {
+      "root": [
+        {
+          "style": {
+            "maxWidth": "100%"
+          }
+        }
+      ],
       "trigger": [
         {
           "style": {
