@@ -11,7 +11,8 @@ import { rules } from "@exp/eagent/copy"
 // that continuation (two quick sends from outside the tree, even at once,
 // never make two live siblings on one branch and worktree); its parent
 // hears the continuation once; a sender still holding the child's unread
-// end report is refused. Against the REAL migrated Postgres.
+// end report is refused. #EXP-2581: a session continues it only with
+// `resume: true` (else a note). Against the REAL migrated Postgres.
 
 process.env.BETTER_AUTH_SECRET ||= `continuation-test-secret-0123456789abcdef`
 
@@ -82,14 +83,14 @@ describe.skipIf(!ready.ok)(`#EXP-2437 a send to an ended child`, () => {
       userId: w.owner,
       callerSessionId: w.outside.sessionId,
       viaMcp: true,
-      input: { sessionId: w.child.sessionId, text: `One more finding.` },
+      input: { sessionId: w.child.sessionId, text: `One more finding.`, resume: true },
     })
     expect(first.sessionId).not.toBe(w.child.sessionId)
     const second = await sendSession({
       userId: w.owner,
       callerSessionId: w.outside.sessionId,
       viaMcp: true,
-      input: { sessionId: w.child.sessionId, text: `And another.` },
+      input: { sessionId: w.child.sessionId, text: `And another.`, resume: true },
     })
     expect(second.sessionId).toBe(first.sessionId)
     expect(second.warning).toContain(`its live continuation`)
@@ -114,7 +115,7 @@ describe.skipIf(!ready.ok)(`#EXP-2437 a send to an ended child`, () => {
         userId: w.owner,
         callerSessionId: w.outside.sessionId,
         viaMcp: true,
-        input: { sessionId: w.child.sessionId, text },
+        input: { sessionId: w.child.sessionId, text, resume: true },
       })
     const [a, b] = await Promise.all([send(`First.`), send(`Second.`)])
     expect(a.sessionId).toBe(b.sessionId)
@@ -129,7 +130,7 @@ describe.skipIf(!ready.ok)(`#EXP-2437 a send to an ended child`, () => {
         userId: w.owner,
         callerSessionId: w.root.sessionId,
         viaMcp: true,
-        input: { sessionId: w.child.sessionId, text: `You are a duplicate: stop.` },
+        input: { sessionId: w.child.sessionId, text: `You are a duplicate: stop.`, resume: true },
       })
     await expect(send()).rejects.toThrow(rules.copy.endedReportUnread)
     expect(await w.continuations()).toHaveLength(0)

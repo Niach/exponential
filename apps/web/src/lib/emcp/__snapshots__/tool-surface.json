@@ -1380,7 +1380,7 @@
     {
       "name": "exponential_sessions_send",
       "title": null,
-      "description": "sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
+      "description": "sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
       "annotations": null,
       "_meta": {
         "anthropic/alwaysLoad": true
@@ -1470,6 +1470,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "resume": {
+            "type": "boolean"
           },
           "mentionUserIds": {
             "type": "array",
@@ -1657,7 +1660,7 @@
     {
       "name": "exponential_sessions_end",
       "title": null,
-      "description": "End a session for good (by UUID; omitted = your own). summary (one paragraph: finished, stopped for a human, or changed nothing) becomes its final message. Agents never end.",
+      "description": "End a session for good (by UUID; omitted = your own). summary (one paragraph: finished, stopped for a human, or changed nothing) becomes its final message. Agents never end. Your own End with your PR open parks you: CI and its merge wake you here.",
       "annotations": null,
       "_meta": {
         "anthropic/alwaysLoad": true
@@ -7390,7 +7393,7 @@
     {
       "name": "exponential_sessions_send",
       "title": "Message or start a session",
-      "description": "sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
+      "description": "sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
       "annotations": {
         "title": "Message or start a session",
         "readOnlyHint": false,
@@ -7484,6 +7487,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "resume": {
+            "type": "boolean"
           },
           "mentionUserIds": {
             "type": "array",
