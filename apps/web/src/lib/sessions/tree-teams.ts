@@ -85,6 +85,16 @@ export async function treeReach(rootId: string, exec: Exec = db): Promise<{ kind
   return root ? treeReachOfRoot(root, exec) : null
 }
 
+/** #EXP-2586: the member's personal team (their Assistant's), else null. */
+export async function personalTeamOf(userId: string, exec: Exec = db): Promise<string | null> {
+  const [row] = await exec
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.ownerId, userId), eq(teams.kind, `personal`)))
+    .limit(1)
+  return row?.id ?? null
+}
+
 /** #EXP-2107 (emcp access.json `treeScope`, `ownAssistant`): a plain chat's
  *  session may still ADDRESS its member's own Assistant conversation (message
  *  or answer it, stop it, read its tree, watch it) though that sits in the
@@ -99,10 +109,5 @@ export async function ownAssistantTeam(
 ): Promise<string | null> {
   if (caller.userId !== requesterId) return null
   if ((await treeReach(caller.rootId, exec))?.kind !== `chat`) return null
-  const [row] = await exec
-    .select({ id: teams.id })
-    .from(teams)
-    .where(and(eq(teams.ownerId, caller.userId), eq(teams.kind, `personal`)))
-    .limit(1)
-  return row?.id ?? null
+  return personalTeamOf(caller.userId, exec)
 }

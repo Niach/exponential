@@ -2102,7 +2102,9 @@ fn schedule(ctx: &mut Ctx, data: ScheduleData) -> Step<StepResult> {
     let schedules: Vec<&Trigger> = agent.triggers.iter().filter(|t| t.kind == TriggerKind::Schedule && t.enabled != Some(false)).collect();
     let due: Vec<Due> = data.due.unwrap_or_default().into_iter().filter(|d| schedules.iter().any(|t| t.id == d.trigger_id)).collect();
     let last_fired = schedules.iter().filter_map(|t| agent.fired_at.get(&t.id)).max().copied();
-    if due.is_empty() || last_fired.is_some_and(|since| !trees_moved(ctx, &agent, since)) {
+    // #EXP-2585: a due schedule carrying a prompt is its own work: never skipped as quiet.
+    let prompted = due.iter().any(|d| schedules.iter().any(|t| t.id == d.trigger_id && t.prompt.as_deref().is_some_and(|p| !p.is_empty())));
+    if due.is_empty() || (!prompted && last_fired.is_some_and(|since| !trees_moved(ctx, &agent, since))) {
         return Ok(StepResult::default());
     }
     let caught_up = rules().trigger.caught_up_after_minutes * MIN;

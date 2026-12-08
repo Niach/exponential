@@ -29,7 +29,8 @@ import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 // back (#FEED-124: caught up, never lost) and a tick never fires twice. A
 // schedule never stacks: while its last firing is still unread the tick is
 // skipped (S-3: the due schedules of a tick fold into ONE edited tick card;
-// a tick with nothing moved in the agent's trees is skipped). Event
+// a tick with nothing moved in the agent's trees is skipped, unless a due
+// schedule carries a prompt: #EXP-2585). Event
 // triggers fire as the `events` row lands (`lib/events.ts`),
 // never for the agent whose own session emitted it. #EXP-1409: an event
 // about a private session (`EventPrivateDetail`) posts its full payload
@@ -246,7 +247,11 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
       // #EXP-1439: an Assistant watches ALL its member's chats in the team.
       const moved = (since: Date) =>
         agent.role === `assistant` ? memberChatsChanged(tx, agent, since) : treesChanged(tx, agent, since)
-      if (due.length > 0 && (!lastFired || (await moved(lastFired)))) {
+      // #EXP-2585: a prompted schedule is its own work (a daily triage of an
+      // outside system): never skipped as quiet, or it stops for good once
+      // the agent's old trees went still.
+      const prompted = due.some((d) => !!d.trigger.prompt?.trim())
+      if (due.length > 0 && (prompted || !lastFired || (await moved(lastFired)))) {
         const body = due
           .map((d) => {
             const line = TRIGGER_COPY.schedule(d.cron, d.tz, d.caughtUp)

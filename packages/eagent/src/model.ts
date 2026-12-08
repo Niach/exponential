@@ -151,6 +151,8 @@ export interface Trigger {
   kind: `schedule` | `event`
   name?: string
   enabled?: boolean
+  /** #EXP-2585: a prompted schedule is its own work, never skipped as quiet. */
+  prompt?: string
 }
 
 export interface HubAgent {

@@ -34,7 +34,7 @@ const ready = await probeRealDb(
 )
 if (!ready.ok) console.info(`[own-assistant.real-db] skipped: ${ready.reason}`)
 
-const { sendSession, TEAM_OUT_OF_SCOPE_MESSAGE } = await import(`@/lib/sessions/send`)
+const { sendSession, TEAM_OUT_OF_SCOPE_MESSAGE, AGENT_TO_ASSISTANT_MESSAGE } = await import(`@/lib/sessions/send`)
 const { confineMcpAccessToActingSession } = await import(`@/lib/sessions/acting`)
 const { FULL_ACCESS } = await import(`./scope`)
 const { registerNounTools } = await import(`./nouns`)
@@ -163,6 +163,11 @@ describe.skipIf(!ready.ok)(`#EXP-2107 a chat reaches its member's own Assistant`
     const call = await tools(w.me, agentConv)
     const sent = await call(`sessions_send`, { sessionId: w.conv, text: `From the agent.` })
     expect(sent.isError).toBe(true)
+    // #EXP-2586: the refusal says where the answer goes instead.
+    expect(text(sent)).toContain(AGENT_TO_ASSISTANT_MESSAGE)
+    await expect(
+      sendSession({ userId: w.me.id, callerSessionId: agentConv, viaMcp: true, input: { sessionId: w.conv, text: `Core.` } })
+    ).rejects.toThrow(AGENT_TO_ASSISTANT_MESSAGE)
     expect(await db.transaction((tx) => watchSessions(tx, agentConv, [w.conv]))).toEqual([])
   })
 

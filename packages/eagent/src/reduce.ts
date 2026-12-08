@@ -1381,7 +1381,9 @@ function schedule(ctx: Ctx, data: ScheduleData): StepResult {
   const due = (data.due ?? []).filter((d) => schedules.some((t) => t.id === d.triggerId))
   const fired = schedules.map((t) => agent!.firedAt[t.id]).filter((at): at is number => typeof at === `number`)
   const lastFired = fired.length ? Math.max(...fired) : null
-  if (due.length === 0 || (lastFired !== null && !treesMoved(ctx, agent!.id, lastFired))) return {}
+  // #EXP-2585: a due schedule carrying a prompt is its own work: never skipped as quiet.
+  const prompted = due.some((d) => schedules.some((t) => t.id === d.triggerId && !!t.prompt))
+  if (due.length === 0 || (lastFired !== null && !prompted && !treesMoved(ctx, agent!.id, lastFired))) return {}
   const body = due
     .map((d) => scheduleText(d.cron, d.tz ?? null, ctx.now - d.at > rules.trigger.caughtUpAfterMinutes * MIN))
     .join(`\n`)
