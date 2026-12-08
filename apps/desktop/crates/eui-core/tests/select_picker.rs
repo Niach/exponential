@@ -15,6 +15,7 @@ fn options(v: &Value) -> Vec<PickerOption> {
         .map(|o| PickerOption {
             value: o["value"].as_str().expect("value").to_string(),
             label: o["label"].as_str().map(str::to_string),
+            selected_label: o["selectedLabel"].as_str().map(str::to_string),
             disabled: o["disabled"].as_bool().unwrap_or(false),
             image: o.get("image").and_then(Value::as_str).map(str::to_string),
         })

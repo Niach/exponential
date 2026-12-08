@@ -2478,6 +2478,9 @@
         "countLabel": {
           "description": "`multiple`: the trigger past one pick (`{count} teams`), unless a preset reads checked."
         },
+        "open": {
+          "description": "Whether the popup shows; bind it to open it from the host."
+        },
         "searchable": {
           "description": "Filter field; typing fires `search`. Shown anyway past 8 options."
         },
@@ -4033,6 +4036,9 @@
       "properties": {
         "label": {
           "description": "Text shown for the option."
+        },
+        "selectedLabel": {
+          "description": "Select: the trigger's text once chosen (`Acme › Web`)."
         },
         "value": {
           "description": "Stable value the selection reports."
