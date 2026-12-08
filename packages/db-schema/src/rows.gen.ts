@@ -909,6 +909,7 @@ export const teamsColumns = {
   kind: z.string().max(16),
   ownerId: z.string().nullable(),
   leadAssistantId: z.string().uuid().nullable(),
+  rotationAccounts: z.array(z.coerce.string()),
   createdAt: z.date(),
   updatedAt: z.date(),
 }
