@@ -144,6 +144,8 @@ fun TeamsScreen(
     onOpenComposer: () -> Unit,
     /** #EXP-2171: a repository's page ([tab] null = its default). */
     onOpenRepository: (teamId: String, repositoryId: String, tab: String?) -> Unit = { _, _, _ -> },
+    /** #EXP-2583: a board's Flow page. */
+    onOpenBoardFlow: (boardId: String) -> Unit = {},
     /** New chat in this repository: the composer with team + repository picked. */
     onNewRepoChat: (teamId: String, repositoryId: String) -> Unit = { _, _ -> },
     /** New › Repository: its creation page. */
@@ -208,6 +210,7 @@ fun TeamsScreen(
         onOpenRepository = onOpenRepository,
         onNewRepoChat = onNewRepoChat,
         onCopyCloneUrl = rememberCopyCloneUrl(viewModel),
+        onOpenFlow = onOpenBoardFlow,
     )
 
     // A link to a team: it unfolds and the list scrolls to it.

@@ -5,7 +5,8 @@
 //!
 //! [`SettingsDialog`] = the window's modal dialog over whatever it shows
 //! (`Navigation::settings_open`): the genUI Dialog `size: panel` frame
-//! (860 × 600, capped inside a small window; the dialog fill, hairline, xl2
+//! (`eui_core::surface::panel_frame`: 860 × 600 growing with the window up
+//! to 1200 × 860, capped inside a small window; the dialog fill, hairline, xl2
 //! radius and shadow of the in-window dialogs over the dimmed scrim) holding
 //! a Sidebar (256 wide): on the left the search Input over the nav (one
 //! genUI Section per group, nav Rows, the open page's row selected; the
@@ -880,9 +881,9 @@ impl Render for SettingsDialog {
         let (sidebar_border, sidebar_bg, muted) = (gpui::rgba(0xffffff1a).into(), gpui::rgba(0xffffff0f).into(), cx.theme().muted_foreground);
         let (sidebar_border, sidebar_bg): (gpui::Hsla, gpui::Hsla) = (sidebar_border, sidebar_bg);
         let viewport = window.viewport_size();
-        let gutter = 16.;
-        let width = sd::tables::FRAME_WIDTH.min(f32::from(viewport.width) - 2. * gutter).max(320.);
-        let height = sd::tables::FRAME_HEIGHT.min(f32::from(viewport.height) - 2. * gutter).max(240.);
+        // #EXP-2624: the genUI panel's frame, growing with the window.
+        let (width, height) = eui_core::surface::panel_frame(f32::from(viewport.width), f32::from(viewport.height));
+        let (width, height) = (width.max(320.), height.max(240.));
 
         let sidebar = gpui_component::v_flex()
             .id(sd::tables::test_ids::NAV)

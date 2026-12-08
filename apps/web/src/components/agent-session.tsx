@@ -1,5 +1,6 @@
 import { InstallWaitingGate } from "@/components/devices/install-approval"
 import { ASK_DOCK_COPY } from "@exp/domain-contract/ask-dock"
+import { workCardHold } from "@exp/domain-contract/work-card"
 import {
   actionMarker,
   feedRowKey as expressFeedRowKey,
@@ -160,7 +161,7 @@ import { SessionDeviceMoveButton } from "@/components/session-device-move"
 import { useTeamsUsers } from "@/hooks/use-team-data"
 import { useSessionChatTeams } from "@/hooks/use-chat-teams"
 import { useNow } from "@/hooks/use-now"
-import { blockedBadgeLabel } from "@/lib/agent-usage"
+import { blockedBadgeLabel, blockedBannerHead } from "@/lib/agent-usage"
 import {
   activeQuestionIds,
   answerKey,
@@ -3546,12 +3547,14 @@ export function useSessionDock(
         action: `Reconnect`,
       })
     }
-    if (blockedLabel) {
+    if (blockedLabel && session.blocked) {
+      // #FEED-350: a watchdog flag is no usage limit.
+      const head = blockedBannerHead(session.blocked)
       out.push({
         kind: `banner`,
         id: `blocked`,
-        icon: `ui-usage`,
-        label: `Usage limit`,
+        icon: head.icon,
+        label: head.label,
         text: blockedLabel,
         tone: `warning`,
         action: !sessionEnded && (session.blocked?.kind ?? `rate_limit`) === `rate_limit` ? `Switch account` : null,
@@ -4025,6 +4028,12 @@ function DuplicateWarnings({ details }: { details: readonly string[] }) {
  *  phases as a segment bar, the finished ones folded into one row, the
  *  running phase's lanes one line each. A lane opens that agent's own tab
  *  (EXP-1225: a workflow agent is a conversation tab like any subagent). */
+/** #EXP-2630 HOLD: the tallest rows height each running workflow's card drew
+ *  (`workCardHold`), by workflow id, so its card never shrinks mid-run (two
+ *  phases running side by side, one folding) — not even across a remount;
+ *  dropped once the workflow settles. */
+const workflowCardHolds = new Map<string, number>()
+
 function WorkflowCardRow({
   workflow,
   duplicates = [],
@@ -4036,6 +4045,12 @@ function WorkflowCardRow({
   onOpenAgent: (subagentId: string) => void
 }) {
   const card = useMemo(() => workflowWorkCard(workflow), [workflow])
+  const hold = useMemo(() => {
+    const held = workCardHold(workflowCardHolds.get(workflow.id) ?? 0, card)
+    if (held > 0) workflowCardHolds.set(workflow.id, held)
+    else workflowCardHolds.delete(workflow.id)
+    return held
+  }, [workflow.id, card])
   const folded = useMemo(
     () => workflowFoldedPhases(workflow, card),
     [workflow, card]
@@ -4049,6 +4064,7 @@ function WorkflowCardRow({
       card={card}
       foldedPhases={folded.length > 0 ? folded : undefined}
       onOpenLane={openLane}
+      hold={hold}
       className={TRANSCRIPT_TOOL_TEXT}
     >
       <DuplicateWarnings details={duplicates} />

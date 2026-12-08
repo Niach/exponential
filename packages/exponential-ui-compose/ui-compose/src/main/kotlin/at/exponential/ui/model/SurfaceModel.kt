@@ -131,7 +131,18 @@ data class SurfaceSettings(
      * [at.exponential.ui.compose.LocalPopupHost].
      */
     val hostedPopups: Boolean = false,
-)
+) {
+    companion object {
+        /**
+         * #EXP-2427: the APP's form factor for every surface whose settings name none (the
+         * Android app sets `phone` on a phone at startup, so the phone density never depends on a
+         * surface's own width); null = derived from the surface width. Set once, before any surface.
+         */
+        @Volatile
+        @JvmStatic
+        var defaultFormFactor: String? = null
+    }
+}
 
 /** Safe-area insets in dp. */
 data class Insets(val top: Float = 0f, val right: Float = 0f, val bottom: Float = 0f, val left: Float = 0f)
@@ -535,7 +546,7 @@ class SurfaceModel(
             hoverCloseMs = st.hoverCloseMs.coerceAtLeast(0).toUInt(),
             timeZone = zone,
             readOnly = st.readOnly,
-            formFactor = st.formFactor?.takeIf { it == "phone" || it == "wide" },
+            formFactor = (st.formFactor ?: SurfaceSettings.defaultFormFactor)?.takeIf { it == "phone" || it == "wide" },
             hostedPopups = st.hostedPopups,
         )
         val key = "$locale|$zone|${System.identityHashCode(st.formatter)}"

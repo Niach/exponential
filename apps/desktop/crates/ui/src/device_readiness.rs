@@ -158,6 +158,10 @@ pub(crate) fn parse(value: Option<&serde_json::Value>) -> Option<DeviceDoctor> {
             .unwrap_or_default(),
         // NEW-57: lenient too: an unreadable object reads as absent.
         desktop_audio: value.get("desktopAudio").and_then(|audio| serde_json::from_value(audio.clone()).ok()),
+        // #EXP-2582: lenient too: an unreadable entry is dropped.
+        lanes: value.get("lanes").and_then(|lanes| lanes.as_array()).map(|lanes| {
+            lanes.iter().filter_map(|lane| serde_json::from_value(lane.clone()).ok()).collect()
+        }),
     })
 }
 
@@ -996,7 +1000,7 @@ mod tests {
         assert_eq!(wake_row(WakeRow { agent: true, state: Some(WakeState::Muted) }), (false, "Microphone muted".into()));
         assert_eq!(wake_row(WakeRow { agent: true, state: None }), (false, "Starting…".into()));
         assert_eq!(wake_row(WakeRow { agent: false, state: None }), (false, "Pick an agent".into()));
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         let rows = VoiceRows { wake: Some(WakeRow { agent: true, state: Some(WakeState::MicBusy) }), ..Default::default() };
         add_voice_rows(&mut doctor, rows);
         let wake = doctor.items.iter().find(|item| item.key == "wake").unwrap();

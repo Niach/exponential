@@ -2643,6 +2643,13 @@
         "command": "bun run --filter @exponential_app/eui generate && bun run --filter @exponential_app/eui generate:skills"
       },
       {
+        "name": "eUI size budget file",
+        "paths": [
+          "packages/exponential-ui/release/size-budget.json"
+        ],
+        "strategy": "json-sum"
+      },
+      {
         "name": "lockfiles",
         "paths": [
           "bun.lock",
@@ -2651,6 +2658,18 @@
         ],
         "strategy": "regenerate",
         "command": "bun install --lockfile-only --ignore-scripts && cargo update --workspace --manifest-path apps/desktop/Cargo.toml && cargo update --workspace --manifest-path apps/ede/Cargo.toml"
+      },
+      {
+        "name": "eUI size budget",
+        "paths": [],
+        "strategy": "regenerate",
+        "command": "bun packages/exponential-ui/release/size.ts npm --absorb",
+        "inputs": [
+          "packages/exponential-ui/**",
+          "packages/exponential-ui-react/**",
+          "packages/exponential-ui-solid/**",
+          "packages/exponential-ui-element/**"
+        ]
       },
       {
         "name": "shots index",
@@ -2979,6 +2998,25 @@
           }
         ]
       }
+    },
+    {
+      "name": "#EXP-2580: two raised size budgets sum (json-sum)",
+      "paths": [
+        "packages/exponential-ui/release/size-budget.json"
+      ],
+      "expected": {
+        "ok": true,
+        "steps": [
+          {
+            "name": "eUI size budget file",
+            "strategy": "json-sum",
+            "paths": [
+              "packages/exponential-ui/release/size-budget.json"
+            ],
+            "command": null
+          }
+        ]
+      }
     }
   ],
   "staleRules": [
@@ -3058,8 +3096,32 @@
       "expected": [
         "licence notices"
       ]
+    },
+    {
+      "name": "#EXP-2580: two eUI changes re-measure the composed SDK against its size budget (a rule with no path, inputs only)",
+      "ours": [
+        "packages/exponential-ui-react/src/natives/row.tsx"
+      ],
+      "theirs": [
+        "packages/exponential-ui/src/web/primitives/dialog.ts",
+        "packages/exponential-ui/release/size-budget.json"
+      ],
+      "expected": [
+        "eUI size budget"
+      ]
+    },
+    {
+      "name": "#EXP-2580: one side's eUI change alone measures nothing",
+      "ours": [
+        "packages/exponential-ui-react/src/natives/row.tsx"
+      ],
+      "theirs": [
+        "apps/web/src/lib/sessions/send.ts"
+      ],
+      "expected": []
     }
   ],
+  "jsonSum": {},
   "pipeline": {
     "ref": "exp-train/<train_id>",
     "check": "exp-train",

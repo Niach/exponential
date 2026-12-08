@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { afterAll, describe, expect, it, vi } from "vitest"
-import { sql } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { agents, devices, teamMembers, teams } from "@/db/schema"
+import { agents, devices, messages, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 import type { McpUser } from "./server"
 
@@ -157,18 +157,60 @@ describe.skipIf(!ready.ok)(`#EXP-2107 a chat reaches its member's own Assistant`
     ).rejects.toThrow(TEAM_OUT_OF_SCOPE_MESSAGE)
   })
 
-  it(`a team agent's tree still cannot reach the Assistant`, async () => {
+  it(`#EXP-2586 an owned team agent in the Assistant's scope messages it, as its own input`, async () => {
     const w = await world()
     const agentConv = (await sendSession({ userId: w.me.id, input: { agentId: w.teamAgent.id, text: `Hi.` } })).sessionId
     const call = await tools(w.me, agentConv)
-    const sent = await call(`sessions_send`, { sessionId: w.conv, text: `From the agent.` })
-    expect(sent.isError).toBe(true)
-    // #EXP-2586: the refusal says where the answer goes instead.
-    expect(text(sent)).toContain(AGENT_TO_ASSISTANT_MESSAGE)
+    const sent = await call(`sessions_send`, { sessionId: w.conv, text: `Triage done.` })
+    expect(sent.isError, text(sent)).toBeFalsy()
+    const [row] = await db
+      .select({ authorKind: messages.authorKind, authorSessionId: messages.authorSessionId })
+      .from(messages)
+      .where(and(eq(messages.sessionId, w.conv), eq(messages.body, `Triage done.`)))
+    // The agent session's own input (like a child's report), never the member's turn.
+    expect(row).toMatchObject({ authorKind: `agent`, authorSessionId: agentConv })
+    const core = await sendSession({ userId: w.me.id, callerSessionId: agentConv, viaMcp: true, input: { sessionId: w.conv, text: `Core.` } })
+    expect(core.sessionId).toBe(w.conv)
+  })
+
+  it(`#EXP-2586 it never reads, watches, answers, stops or starts there`, async () => {
+    const w = await world()
+    const agentConv = (await sendSession({ userId: w.me.id, input: { agentId: w.teamAgent.id, text: `Hi.` } })).sessionId
+    const call = await tools(w.me, agentConv)
+    for (const [name, args] of [
+      [`sessions`, { op: `get`, id: w.conv }],
+      [`sessions_send`, { sessionId: w.conv, stop: true }],
+      [`sessions_send`, { sessionId: w.conv, text: `Switch.`, model: `opus` }],
+    ] as const) {
+      const out = await call(name, args)
+      expect(out.isError, `${name} ${JSON.stringify(args)}`).toBe(true)
+      expect(text(out)).toContain(AGENT_TO_ASSISTANT_MESSAGE)
+    }
+    expect((await call(`sessions_send`, { parentId: w.conv, text: `A child there.` })).isError).toBe(true)
     await expect(
-      sendSession({ userId: w.me.id, callerSessionId: agentConv, viaMcp: true, input: { sessionId: w.conv, text: `Core.` } })
+      sendSession({ userId: w.me.id, callerSessionId: agentConv, viaMcp: true, input: { sessionId: w.conv, text: `Pick.`, effort: `high` } })
     ).rejects.toThrow(AGENT_TO_ASSISTANT_MESSAGE)
     expect(await db.transaction((tx) => watchSessions(tx, agentConv, [w.conv]))).toEqual([])
+  })
+
+  it(`#EXP-2586 an agent outside the Assistant's scope, or another member's agent, hears where to answer`, async () => {
+    const w = await world()
+    // The Assistant's Teams pick leaves team A out.
+    await db.update(sessions).set({ scopeTeamIds: [] }).where(eq(sessions.id, w.conv))
+    const agentConv = (await sendSession({ userId: w.me.id, input: { agentId: w.teamAgent.id, text: `Hi.` } })).sessionId
+    const out = await (await tools(w.me, agentConv))(`sessions_send`, { sessionId: w.conv, text: `Out of scope.` })
+    expect(out.isError).toBe(true)
+    expect(text(out)).toContain(AGENT_TO_ASSISTANT_MESSAGE)
+    await db.update(sessions).set({ scopeTeamIds: null }).where(eq(sessions.id, w.conv))
+    // My conversation with an agent my teammate owns.
+    const [mates] = await db
+      .insert(agents)
+      .values({ teamId: w.a, name: `Mates`, instructions: ``, triggers: [], deviceId: w.deviceId, ownerId: w.mate.id, role: `agent` })
+      .returning()
+    const matesConv = (await sendSession({ userId: w.me.id, input: { agentId: mates!.id, text: `Hi.` } })).sessionId
+    const theirs = await (await tools(w.me, matesConv))(`sessions_send`, { sessionId: w.conv, text: `Not mine.` })
+    expect(theirs.isError).toBe(true)
+    expect(text(theirs)).toContain(AGENT_TO_ASSISTANT_MESSAGE)
   })
 
   it(`a teammate's chat never reaches my Assistant, nor does my chat reach theirs`, async () => {

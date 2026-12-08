@@ -47,6 +47,7 @@ object DomainContract {
     val messageAuthorKindValues: List<String> = listOf("user", "agent", "system")
     val conversationKindValues: List<String> = listOf("dm", "channel", "session")
     val agentRoleValues: List<String> = listOf("assistant", "agent", "coordinator")
+    val agentMemoryTypeValues: List<String> = listOf("user", "feedback", "project", "reference")
     val messageCardKindValues: List<String> = listOf("question", "plan", "subagent", "session", "picture", "event", "thread_started", "report", "suggestions", "replies", "ask", "surface", "action")
     val messageEventKindValues: List<String> = listOf("issue_linked", "issue_filed", "issue_unlinked", "pr_opened", "pr_merged", "pr_closed", "session_ended", "session_claimed", "session_blocked", "session_unclaimed", "session_stuck", "device_offline", "trigger_fired", "session_interrupted", "pr_merge_refused", "pr_checks", "pr_merge", "watch_fired")
     val codingAgentValues: List<String> = listOf("claude", "codex")
@@ -289,6 +290,10 @@ object DomainContract {
     const val agentRoleAssistant: String = "assistant"
     const val agentRoleAgent: String = "agent"
     const val agentRoleCoordinator: String = "coordinator"
+    const val agentMemoryTypeUser: String = "user"
+    const val agentMemoryTypeFeedback: String = "feedback"
+    const val agentMemoryTypeProject: String = "project"
+    const val agentMemoryTypeReference: String = "reference"
     const val messageCardKindQuestion: String = "question"
     const val messageCardKindPlan: String = "plan"
     const val messageCardKindSubagent: String = "subagent"

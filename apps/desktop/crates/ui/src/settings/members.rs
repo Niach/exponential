@@ -1345,11 +1345,13 @@ pub(super) fn link_row(ink: &Ink, tints: &Tints, id: &str, base: &str, link: &st
         ]})
 }
 
-/// The invite form (web `InviteMemberForm`, `layout="row"`): the 176 px
-/// Name and the address (genUI `box` Inputs at `sm`, the IDE's
-/// `glass_input(..).web_input_sm()`) beside "Send invite" and "Add without
-/// inviting" (`gap_2`), the refused address under them, then the form's
-/// own fallback link.
+/// The invite form (web `InviteMemberForm`, `layout="row"`): the Name and
+/// the address (genUI `box` Inputs at `sm`, the IDE's
+/// `glass_input(..).web_input_sm()`; #EXP-2624: they TAKE the row, at least
+/// 22 rem together, Name 2 : address 3) with "Send invite" and "Add without
+/// inviting" at the row's end (`gap_2`), wrapping below the fields when the
+/// pane is too narrow for both; the refused address under them, then the
+/// form's own fallback link.
 fn form(ink: &Ink, tints: &Tints) -> Value {
     let input = |id: &str, label: &str, placeholder: &str, style: Value, submit: bool| {
         let mut node = json!({"id": id, "component": "Input", "props": {"label": label, "name": id, "variant": "box", "size": "sm", "placeholder": placeholder, "value": path(&format!("/pane/form/{id}"))},
@@ -1365,11 +1367,14 @@ fn form(ink: &Ink, tints: &Tints) -> Value {
         "style": {"fontSize": crate::action_error::FIELD_ERROR_PX, "lineHeight": 20, "color": tints.danger}});
     json!({"id": "form", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(0.5), "width": "100%", "minWidth": 0},
         "children": [
-            {"id": "form_row", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": ink.r(0.5), "width": "100%", "minWidth": 0},
+            {"id": "form_row", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "flexWrap": "wrap", "alignItems": "center", "gap": ink.r(0.5), "width": "100%", "minWidth": 0},
                 "children": [
-                    input("name", "Name", "Name", json!({"width": 176, "flexShrink": 0}), false),
-                    input("email", "Email", "teammate@example.com", json!({"flexGrow": 1, "flexShrink": 1, "minWidth": 0}), true),
-                    {"id": "form_buttons", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": ink.r(0.5), "flexShrink": 0}, "children": [send, add]},
+                    {"id": "form_fields", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": ink.r(0.5), "flexGrow": 1, "flexShrink": 1, "flexBasis": ink.r(22.0), "minWidth": 0},
+                        "children": [
+                            input("name", "Name", "Name", json!({"flexGrow": 2, "flexShrink": 1, "flexBasis": 0, "minWidth": 0}), false),
+                            input("email", "Email", "teammate@example.com", json!({"flexGrow": 3, "flexShrink": 1, "flexBasis": 0, "minWidth": 0}), true),
+                        ]},
+                    {"id": "form_buttons", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": ink.r(0.5), "flexShrink": 0, "marginLeft": "auto"}, "children": [send, add]},
                 ]},
             error,
             link_row(ink, tints, "form_link", "/pane/form", "form", path("/pane/form/hasLink")),

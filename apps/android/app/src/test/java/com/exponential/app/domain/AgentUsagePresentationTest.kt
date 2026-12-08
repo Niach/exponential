@@ -549,6 +549,18 @@ class AgentUsagePresentationTest {
         assertEquals(null, AgentUsagePresentation.blockedBadgeLabel(null, now))
     }
 
+    // #FEED-350: the Dock banner over a watchdog flag never reads Usage limit.
+    @Test
+    fun theBannerOverAWatchdogFlagIsNoUsageLimit() {
+        fun head(kind: String?) = AgentUsagePresentation.blockedBannerHead(CodingSessionBlocked(kind = kind))
+        for (kind in listOf("unclaimed", "stuck", "start_failed")) {
+            assertEquals("Needs you" to "ui-warning", head(kind))
+        }
+        assertEquals("Usage limit" to "ui-usage", head("rate_limit"))
+        assertEquals("Usage limit" to "ui-usage", head(null))
+        assertEquals("Usage limit" to "ui-usage", head("quota"))
+    }
+
     @Test
     fun onlyAUsageWallOffersTheAccountSwitch() {
         assertEquals(true, AgentUsagePresentation.isUsageWall(CodingSessionBlocked(kind = "rate_limit")))
