@@ -814,6 +814,46 @@ final class AgentSettingsTests: XCTestCase {
         }
     }
 
+    /// #EXP-2593: the `rotationAccounts` block (copy, test id, value + option cases).
+    private func rotationAccountsBlock() throws -> [String: Any] {
+        try XCTUnwrap(try fixture()["rotationAccounts"] as? [String: Any])
+    }
+
+    func testRotationAccountsCopyAndTestId() throws {
+        let block = try rotationAccountsBlock()
+        let copy = try XCTUnwrap(block["copy"] as? [String: String])
+        XCTAssertEqual(AgentSettings.RotationAccountsCopy.label, copy["label"])
+        XCTAssertEqual(AgentSettings.RotationAccountsCopy.any, copy["any"])
+        XCTAssertEqual(AgentSettings.RotationAccountsCopy.refusedOwner, copy["refusedOwner"])
+        XCTAssertEqual(AgentSettings.rotationAccountsRowTestId, (block["testIds"] as? [String: String])?["row"])
+        XCTAssertEqual(AgentSettings.rotationAccountsMax, (block["max"] as? NSNumber)?.intValue)
+    }
+
+    func testRotationAccountsValueReplaysEveryCase() throws {
+        let cases = try XCTUnwrap(try rotationAccountsBlock()["valueCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let names = try XCTUnwrap(testCase["names"] as? [String])
+            XCTAssertEqual(AgentSettings.rotationAccountsValue(names), testCase["expected"] as? String, name)
+        }
+    }
+
+    func testRotationAccountOptionsReplaysEveryCase() throws {
+        let cases = try XCTUnwrap(try rotationAccountsBlock()["optionCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let reported = try XCTUnwrap(testCase["reported"] as? [String])
+            let picked = try XCTUnwrap(testCase["picked"] as? [String])
+            XCTAssertEqual(
+                AgentSettings.rotationAccountOptions(reported: reported, picked: picked),
+                testCase["expected"] as? [String],
+                name
+            )
+        }
+    }
+
     func testOrderedAgentsReplaysEveryCase() throws {
         let cases = try XCTUnwrap(try assistantBlock()["orderCases"] as? [[String: Any]])
         XCTAssertFalse(cases.isEmpty)

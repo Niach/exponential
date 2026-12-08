@@ -874,6 +874,9 @@ private struct TeamAgentsPage: View {
         /// bumps it, so the lead is re-read whenever it moves (iOS does not
         /// store `lead_assistant_id`).
         var teamUpdatedAt: String?
+        /// #EXP-2593: the login names the synced devices report (own
+        /// devices + devices shared with the team).
+        var reportedLogins: [String] = []
         /// #EXP-1788: false until the first local read lands (the bands
         /// draw skeleton rows, feedback-states.json `placeholder`).
         var loaded = false
@@ -890,6 +893,10 @@ private struct TeamAgentsPage: View {
     @State private var leadUserId: String?
     /// #EXP-1735: the Lead Assistant pick while its write is in flight.
     @State private var leadPending: String?
+    /// #EXP-2593: the team's rotation accounts from
+    /// `teams.getRotationAccounts`; nil = not read yet (the row stays
+    /// disabled, never a false Any login).
+    @State private var rotationAccounts: [String]?
 
     var body: some View {
         TeamSettingsPageChrome(section: .agents) {
@@ -900,6 +907,14 @@ private struct TeamAgentsPage: View {
                 .padding(.vertical, 12)
                 .glassSection()
                 .accessibilityIdentifier(AgentSettings.leadRowTestId)
+                .settingsBand()
+            // #EXP-2593 (agent-settings.json `rotationAccounts`): right
+            // under the Lead row, its look, multi-select.
+            rotationAccountsRow
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .glassSection()
+                .accessibilityIdentifier(AgentSettings.rotationAccountsRowTestId)
                 .settingsBand()
             TeamAgentsSection(
                 agents: data.agents,
@@ -923,6 +938,9 @@ private struct TeamAgentsPage: View {
         // whenever the synced team row changes (a lead pick bumps it).
         .task(id: "lead/\(accountId)/\(teamId)/\(data.teamUpdatedAt ?? "")") {
             await loadLead()
+        }
+        .task(id: "rotation/\(accountId)/\(teamId)") {
+            await loadRotationAccounts()
         }
         .task(id: "\(accountId)/\(teamId)") {
             let teamId = teamId
@@ -959,6 +977,7 @@ private struct TeamAgentsPage: View {
                     users: try UserEntity.fetchAll(db),
                     members: try Self.leadMembers(db, teamId: teamId),
                     teamUpdatedAt: try TeamEntity.fetchOne(db, key: teamId)?.updatedAt,
+                    reportedLogins: try Self.reportedLogins(db, teamId: teamId, userId: userId),
                     loaded: true
                 )
             }, apply: { data = $0 })
@@ -971,6 +990,76 @@ private struct TeamAgentsPage: View {
         let users = try UserEntity.filter(userIds.contains(Column("id"))).fetchAll(db)
         let byId = Dictionary(users.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return userIds.map { AgentSettings.LeadMember(userId: $0, name: memberDisplayName(byId[$0], id: $0)) }
+    }
+
+    /// #EXP-2593: every login name the viewer's synced devices report for
+    /// this team (its own, and those shared with the team): each profile's
+    /// email and the account's.
+    private nonisolated static func reportedLogins(_ db: Database, teamId: String, userId: String?) throws -> [String] {
+        let devices = DeviceQueries.compose(
+            rows: try DeviceEntity.fetchAll(db), users: [], teamId: teamId, userId: userId
+        )
+        return devices.flatMap { device in
+            (device.agentAccounts ?? [:]).values.flatMap { account in
+                (account.profiles ?? []).compactMap(\.email) + [account.email].compactMap { $0 }
+            }
+        }
+    }
+
+    private func loadRotationAccounts() async {
+        do {
+            rotationAccounts = try await deps.agentsApi.rotationAccounts(accountId: accountId, teamId: teamId)
+        } catch {
+            // A failed read keeps the row unknown (disabled).
+        }
+    }
+
+    /// #EXP-2593: THE Lead row's look, multi-select over the reported
+    /// login names; empty = `Any login`. Every toggle saves the whole set.
+    private var rotationAccountsRow: some View {
+        let picked = rotationAccounts ?? []
+        let options = AgentSettings.rotationAccountOptions(reported: data.reportedLogins, picked: picked)
+        let enabled = data.isOwner && rotationAccounts != nil
+        return GlassPicker(
+            items: options.map { PickerItem(value: $0, label: $0) },
+            mode: .multi,
+            value: Set(picked),
+            onChange: { next in
+                // The options' order; a name past `max` is not taken.
+                let names = options.filter { next.contains($0) }
+                guard names.count <= AgentSettings.rotationAccountsMax else { return }
+                saveRotationAccounts(names)
+            },
+            title: AgentSettings.RotationAccountsCopy.label,
+            disabled: !enabled
+        ) {
+            GlassPickerRowLabel(
+                AgentSettings.RotationAccountsCopy.label,
+                value: AgentSettings.rotationAccountsValue(picked),
+                enabled: enabled
+            )
+        }
+    }
+
+    /// #EXP-2593: `teams.update {teamId, rotationAccounts}`, owner-only; a
+    /// failure restores the old set and toasts with Retry.
+    private func saveRotationAccounts(_ next: [String]) {
+        guard data.isOwner, let previous = rotationAccounts, next != previous else { return }
+        rotationAccounts = next
+        Task {
+            do {
+                try await deps.agentsApi.setRotationAccounts(accountId: accountId, teamId: teamId, names: next)
+            } catch {
+                if rotationAccounts == next { rotationAccounts = previous }
+                toaster.error(
+                    FeedbackStates.Errors.title(verb: "save", thing: "the rotation accounts"),
+                    description: error.trpcUserMessage,
+                    action: ToastAction(label: FeedbackStates.Errors.retry) {
+                        Task { @MainActor in saveRotationAccounts(next) }
+                    }
+                )
+            }
+        }
     }
 
     private func loadLead() async {
