@@ -420,7 +420,14 @@ impl Ede {
                 _ => {
                     tracing::warn!("the lock client shows nothing; starting it again");
                     let _ = child.kill();
-                    let _ = child.wait();
+                    // #PERF-24: reaped off the loop: a client stuck in the
+                    // kernel (a GPU call, a dead FUSE mount) dies only when
+                    // that returns.
+                    if let Some(mut child) = s.child.take() {
+                        std::thread::spawn(move || {
+                            let _ = child.wait();
+                        });
+                    }
                 }
             }
             s.child = None;

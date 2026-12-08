@@ -76,6 +76,11 @@ pub struct Ede {
     /// GLES, which reads the GPU clients' dmabufs pixman cannot, #EDE-100);
     /// `None` = pixman (headless).
     pub capture_renderer: Option<crate::backend::CaptureRenderer>,
+    /// #PERF-24: the same renderer lent for the person's `ede-protocol`
+    /// captures, drawn and read back asynchronously ([`crate::backend::readback`]);
+    /// `None` = they use `capture_renderer` or pixman.
+    pub capture_gles: Option<crate::backend::readback::GlesAccess>,
+    pub(crate) readbacks: crate::backend::readback::Readbacks,
     /// Explicit sync (drm-syncobj), when the primary GPU (udev) or the
     /// spaces' GPU (#EDE-162) supports it.
     #[cfg(feature = "gpu")]
@@ -301,6 +306,8 @@ impl Ede {
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_importer: None,
             capture_renderer: None,
+            capture_gles: None,
+            readbacks: Default::default(),
             #[cfg(feature = "gpu")]
             syncobj_state: None,
             #[cfg(feature = "xwayland")]

@@ -946,7 +946,12 @@ impl Drop for X11Window {
         // connection once no window is left in the client's window map, so both go now.
         state.renderer.take();
 
+        // Exponential patch (#ERR-38): with the X server gone the window went with it, and the
+        // request could only fail.
         maybe!({
+            if self.0.xcb.has_error().is_some() {
+                return anyhow::Ok(());
+            }
             check_reply(
                 || "X11 DestroyWindow failure.",
                 self.0.xcb.destroy_window(self.0.x_window),

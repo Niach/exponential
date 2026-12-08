@@ -141,7 +141,7 @@
         "sandboxed": "bool"
       },
       "extra": {"plan_mode": "bool"},
-      "store": {"drop": ["background", "subagent_key"], "add": ["plan_mode"]}
+      "store": {"drop": ["subagent_key"], "add": ["plan_mode"]}
     },
     "session_issues": {
       "struct": "SessionIssueRow",

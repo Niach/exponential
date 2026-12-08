@@ -136,7 +136,16 @@ impl Builder<'_, '_> {
             "Menu" => LayerPlacement::Anchored { anchor: anchor.unwrap_or(index), side: side.unwrap_or(OverlaySide::Bottom), align: align.unwrap_or(OverlayAlign::Start) },
             _ => LayerPlacement::Anchored { anchor: anchor.unwrap_or(index), side: side.unwrap_or(OverlaySide::Bottom), align: align.unwrap_or(OverlayAlign::Center) },
         };
+        // #EXP-2549: a `panel` Dialog = the settings frame its children fill
+        // (no padding, gap or head: the theme's `size: panel` recipe and the
+        // pass's PANEL_* size); below `sm` a full-screen sheet.
+        let panel = kind == "Dialog" && str_prop(&owner.props, "size") == Some("panel");
+        let panel_sheet = panel && {
+            self.responsive = true;
+            self.ctx.breakpoint.is_none()
+        };
         let content_style = match kind.as_str() {
+            "Dialog" if panel => json!({"display": "flex", "flexDirection": "column", "width": "100%", "height": "100%", "overflow": "hidden"}),
             "Dialog" => json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.md", "padding": "$spacing.lg", "borderRadius": "$radius.xl", "width": "100%"}),
             "Drawer" => match placement {
                 LayerPlacement::Edge(OverlaySide::Top | OverlaySide::Bottom) => json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.md", "padding": "$spacing.lg", "width": "100%"}),
@@ -148,6 +157,14 @@ impl Builder<'_, '_> {
             _ => json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.md", "padding": "$spacing.md", "borderRadius": "$radius.md"}),
         };
         let (layer, root) = self.layer_root(&owner, "content", content_style);
+        if panel_sheet {
+            // Full screen: square and borderless whatever the theme's
+            // content recipe (the author-key path wins over the recipe).
+            let n = &mut self.nodes[root as usize];
+            n.base_style.insert("borderRadius".into(), json!(0));
+            n.base_style.insert("borderWidth".into(), json!(0));
+            n.authored_keys.extend(["borderRadius".to_string(), "borderWidth".to_string()]);
+        }
         if sheet {
             // The sheet's chrome is the Drawer's (its content recipe at the
             // bottom edge); the rows stay the Menu's.
@@ -168,21 +185,32 @@ impl Builder<'_, '_> {
                 if kind == "Drawer" && matches!(placement, LayerPlacement::Edge(OverlaySide::Bottom)) && owner.props.get("dragToDismiss").and_then(Value::as_bool).unwrap_or(true) {
                     self.part_in(root, &owner_now, "handle", "Box", NodeKind::Container, json!({"width": 40, "height": 4, "borderRadius": "$radius.full", "alignSelf": "center", "flexShrink": 0}), json!({}), "");
                 }
-                if let Some(t) = str_prop(&owner.props, "title") {
+                if let Some(t) = str_prop(&owner.props, "title").filter(|_| !panel) {
                     let t = t.to_string();
                     let n = self.text_part(root, &owner_now, "title", &t, "title", "");
                     self.nodes[n as usize].base_style.insert("flexShrink".into(), json!(0));
                 }
-                if let Some(d) = str_prop(&owner.props, "description") {
+                if let Some(d) = str_prop(&owner.props, "description").filter(|_| !panel) {
                     let d = d.to_string();
                     let n = self.text_part(root, &owner_now, "description", &d, "muted", "");
                     self.nodes[n as usize].base_style.insert("flexShrink".into(), json!(0));
                 }
                 // The body scrolls when the content is taller than the viewport.
-                let body = self.part_in(root, &owner_now, "body", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.md", "flexShrink": 1, "minHeight": 0, "overflowY": "auto"}), json!({}), "");
+                let body_style = if panel {
+                    json!({"display": "flex", "flexDirection": "column", "flexGrow": 1, "flexShrink": 1, "flexBasis": 0, "minHeight": 0})
+                } else {
+                    json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.md", "flexShrink": 1, "minHeight": 0, "overflowY": "auto"})
+                };
+                let body = self.part_in(root, &owner_now, "body", "Box", NodeKind::Container, body_style, json!({}), "");
                 self.nodes[body as usize].part_query = None;
-                scroll_body = Some(body);
+                scroll_body = (!panel).then_some(body);
                 self.children_of(body, node, scope, false);
+                if panel {
+                    // The children share the panel's height, each full width.
+                    for c in self.nodes[body as usize].children.clone() {
+                        self.style_default(c, &[("flexGrow", json!(1)), ("flexShrink", json!(1)), ("flexBasis", json!(0)), ("minHeight", json!(0))]);
+                    }
+                }
                 if let Some(footer) = node.slots.as_ref().and_then(|s| s.get("footer")) {
                     let f = self.part_in(root, &owner_now, "footer", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "justifyContent": "flex-end", "gap": "$spacing.sm", "flexShrink": 0}), json!({}), "");
                     self.add(footer, Some(f), layer, scope, false);
@@ -221,6 +249,11 @@ impl Builder<'_, '_> {
         }
         let modal = kind == "Dialog" || kind == "Drawer" || sheet;
         self.push_layer(layer, root, &owner_now, placement, modal, dismissible, false, scroll_body);
+        if panel {
+            if let Some(spec) = self.layers.last_mut() {
+                spec.panel = Some(panel_sheet);
+            }
+        }
         if sheet {
             // Every painter presents it through its Drawer sheet (scrim,
             // slide, drag down, back), the layer's owner still the Menu.

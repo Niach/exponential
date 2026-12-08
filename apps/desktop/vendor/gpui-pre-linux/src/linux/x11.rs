@@ -13,3 +13,5 @@ pub(crate) use display::*;
 pub(crate) use event::*;
 pub(crate) use window::*;
 pub(crate) use xim_handler::*;
+#[cfg(test)]
+pub(crate) use input_shape::tests::Server as TestXServer;

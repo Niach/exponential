@@ -1002,7 +1002,17 @@ fn serve_requests(context: Arc<Inner>) -> Result<(), Box<dyn std::error::Error>>
     let mut notified = false;
 
     loop {
-        match context.server.conn.wait_for_event().map_err(into_unknown)? {
+        // Exponential patch (#ERR-38): the X server closing the connection (Xwayland restarted,
+        // the session ended) leaves nothing to serve, so the worker ends without an error report.
+        let event = match context.server.conn.wait_for_event() {
+            Ok(event) => event,
+            Err(x11rb::errors::ConnectionError::IoError(error)) => {
+                log::warn!("Clipboard worker: the X server closed the connection: {error}");
+                return Ok(());
+            }
+            Err(error) => return Err(into_unknown(error).into()),
+        };
+        match event {
             Event::DestroyNotify(_) => {
                 // This window is being destroyed.
                 log::trace!("Clipboard server window is being destroyed x_x");
@@ -1295,6 +1305,21 @@ pub(crate) fn wait_for_clipboard_handovers() {
 
 /// Hands the clipboard's data to the clipboard manager, then stops serving it.
 fn shut_down(inner: Arc<Inner>, global_cb: GlobalClipboard) {
+    // Exponential patch (#ERR-38): with the X server gone there is no manager to hand over to and
+    // no window to destroy; the worker ends on the closed connection.
+    let server_gone = inner.serve_stopped.load(Ordering::Relaxed)
+        || inner
+            .server
+            .conn
+            .get_input_focus()
+            .map_err(drop)
+            .and_then(|cookie| cookie.reply().map_err(drop))
+            .is_err();
+    if server_gone {
+        log::warn!("The X server is gone; the clipboard data was not handed over.");
+        let _ = global_cb.server_handle.join();
+        return;
+    }
     if let Err(e) = inner.ask_clipboard_manager_to_request_our_data() {
         log::error!(
             "Could not hand the clipboard data over to the clipboard manager: {}",

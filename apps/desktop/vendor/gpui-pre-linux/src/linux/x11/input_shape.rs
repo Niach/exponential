@@ -52,7 +52,7 @@ pub(crate) fn set(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::process::{Child, Command, Stdio};
 
     use gpui::{Bounds, point, px, size};
@@ -83,16 +83,17 @@ mod tests {
     }
 
     /// A private X server (never the person's display); `None` = no Xvfb here.
-    struct Server {
-        child: Child,
-        display: String,
+    /// Exponential patch (#ERR-38): shared with the platform's display tests.
+    pub(crate) struct Server {
+        pub(crate) child: Child,
+        pub(crate) display: String,
     }
 
     impl Server {
         /// Exponential patch (#EXP-1970): Xvfb picks a free display number itself
         /// (`-displayfd`) and writes it once it accepts connections, so the server
         /// reached is always this child (a guessed number could be another's).
-        fn start() -> Option<Self> {
+        pub(crate) fn start() -> Option<Self> {
             use std::io::BufRead as _;
             let Ok(mut child) = Command::new("Xvfb")
                 .args(["-displayfd", "1", "-screen", "0", "640x480x24", "-nolisten", "tcp"])

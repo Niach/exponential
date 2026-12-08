@@ -3,7 +3,7 @@
 // ordinary prop or refused; inside, the check prop is `checks`.
 // apps/desktop/crates/eui-core/tests/checks_wire.rs twins it.
 import { describe, expect, it } from "bun:test"
-import { A2UI_BASIC_CATALOG_ID, CORE_CATALOG_ID, checkEntry, flattenSurface, reduceNested, reduceSurface } from "./index"
+import { A2UI_BASIC_CATALOG_ID, CORE_CATALOG_ID, checkEntry, defineSurface, flattenSurface, reduceNested, reduceSurface, ui } from "./index"
 import type { FlatComponent } from "./types"
 
 const required = (path: string, message: string) => [{ condition: { "@call": `required`, args: { value: { "@path": path } } }, message }]
@@ -55,5 +55,16 @@ describe(`@checks on the wire`, () => {
     const [bare] = flattenSurface({ component: `Input`, props: { label: `Title`, name: `title`, checks: required(`/t`, `Old`) } } as never)
     expect(bare.checks).toEqual(required(`/t`, `Old`))
     expect(bare[`@checks`]).toBeUndefined()
+  })
+  it(`the typed factories take checks only as the third argument's @checks (#VAPP-309)`, () => {
+    const checks = required(`/t`, `Needed`)
+    const good = defineSurface(ui.Input({ label: `Title`, name: `title`, value: { "@path": `/t` } }, undefined, { "@checks": checks }))
+    expect(good.issues).toEqual([])
+    expect(good.components[0][`@checks`]).toEqual(checks)
+    // @ts-expect-error a bare `checks` is not a typed prop: the reducer refuses it
+    const bare = defineSurface(ui.Input({ label: `Title`, name: `title`, value: { "@path": `/t` }, checks }))
+    expect(bare.issues).toEqual([refusal])
+    // @ts-expect-error a check needs a condition
+    ui.Checkbox({ label: `Terms`, name: `terms` }, undefined, { "@checks": [{ message: `Accept` }] })
   })
 })

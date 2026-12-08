@@ -1,6 +1,7 @@
 // #EXP-2407: Agents and events. Moved verbatim out of tools.ts's
 // registerExponentialTools, which composes the groups in registration order.
-import { AGENT_MCP_ROW } from "@exp/domain-contract/agent-settings"
+import { AGENT_MCP_ROW, ASSISTANT_COPY } from "@exp/domain-contract/agent-settings"
+import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { AGENT_INSTRUCTIONS_MAX_BYTES, agentFacetsSchema, agentTriggerKindValues, agentTriggersSchema, boardIconSchema, eventNameSchema, eventPayloadSchema, hexColorSchema, SKILLS_PER_SESSION_MAX } from "@exp/db-schema/domain"
 import { and, desc, eq, isNull } from "drizzle-orm"
@@ -13,6 +14,23 @@ import { err, ok } from "../helpers"
 import { assertTeamFullyGranted, assertTeamVisible } from "../scope"
 import { caller, page, pageInput, READ_ONLY, strictInput, uuidString } from "./shared"
 import type { ToolScope } from "./scope"
+
+// #EXP-2583 (agent-settings.json `assistant`): what an agent may change on
+// the built-in Assistant over MCP, said where it is read and where an edit
+// is refused, so a session never guesses.
+export const ASSISTANT_EDITABLE = [`name`, `deviceId`, `cli`, `account`, `model`, `skillIds`, `mcpServerIds`, `triggers`] as const
+const ASSISTANT_EDIT_NOTE = `The Assistant's prompt is built in: its instructions can't change. Editable: ${ASSISTANT_EDITABLE.join(`, `)} (one check-in schedule, no events), by its own member only. Rules for every session of a team are the team instructions: exponential_teams_write {op: "update", id, instructions} (team owners).`
+const ASSISTANT_SCOPE_NOTE = `Your Assistant lives in your personal team, outside this session's teams: read or edit it from your own Assistant conversation (or Settings › Assistant). ${ASSISTANT_EDIT_NOTE}`
+
+/** An Assistant read or written from a session confined to other teams. */
+async function assertAgentGranted(access: ToolScope[`access`], agent: { role: string; teamId: string }) {
+  if (access.full) return
+  try {
+    assertTeamFullyGranted(access, agent.teamId)
+  } catch (e) {
+    throw agent.role === `assistant` ? new Error(ASSISTANT_SCOPE_NOTE) : e
+  }
+}
 
 export function registerAgentTools(scope: ToolScope) {
   const { server, user, request, access, loadCallerSession, ownerOnly } = scope
@@ -50,7 +68,7 @@ export function registerAgentTools(scope: ToolScope) {
     async ({ id }) => {
       try {
         const agent = await loadAgentForUser(user.id, id)
-        if (!access.full) assertTeamFullyGranted(access, agent.teamId)
+        await assertAgentGranted(access, agent)
         const { triggerState: _state, ...rest } = agent
         // #EXP-1730: its root session (phase A: your conversation with it)
         // and the app it builds, if any.
@@ -59,7 +77,10 @@ export function registerAgentTools(scope: ToolScope) {
           findConversation(db, agent, user.id).then((row) => (row ? [{ id: row.id }] : [])),
           db.select({ slug: apps.slug }).from(apps).where(and(eq(apps.agentId, id), isNull(apps.deletedAt))).limit(1),
         ])
-        return ok({ ...rest, rootSessionId: root?.id ?? null, appSlug: app?.slug ?? null })
+        // #EXP-2583: an Assistant's stored instructions are never read (its
+        // prompt is built in); say what is editable instead.
+        const assistant = agent.role === `assistant` ? { instructions: null, editable: [...ASSISTANT_EDITABLE], note: ASSISTANT_EDIT_NOTE } : {}
+        return ok({ ...rest, ...assistant, rootSessionId: root?.id ?? null, appSlug: app?.slug ?? null })
       } catch (e) {
         return err(e)
       }
@@ -110,7 +131,7 @@ export function registerAgentTools(scope: ToolScope) {
   server.registerTool(
     `exponential_agents_update`,
     {
-      description: `Update an agent by UUID (owners only; your own Assistant is yours, its prompt fixed). Pass only what changes. triggers REPLACES the whole list: keep each kept trigger's id from get, or its firing history resets (a kept one keeps prompt/run unless named); enabled: false switches one off. An app's automations are its agent's triggers (apps catalog, section automations). A new deviceId moves its conversations there. New instructions apply from its next conversation: exponential_sessions_send {agentId, text: "/new"} starts it. Returns the agent.`,
+      description: `Update an agent by UUID (owners only; your own Assistant is yours: its prompt is built in, get lists what is editable). Pass only what changes. triggers REPLACES the whole list: keep each kept trigger's id from get, or its firing history resets (a kept one keeps prompt/run unless named); enabled: false switches one off. An app's automations are its agent's triggers (apps catalog, section automations). A new deviceId moves its conversations there. New instructions apply from its next conversation: exponential_sessions_send {agentId, text: "/new"} starts it. Returns the agent.`,
       inputSchema: strictInput({
         id: uuidString,
         name: agentFacetsSchema.shape.name.optional(),
@@ -120,11 +141,13 @@ export function registerAgentTools(scope: ToolScope) {
     },
     async (input) => {
       try {
-        if (!access.full) assertTeamFullyGranted(access, (await loadAgentForUser(user.id, input.id)).teamId)
+        if (!access.full) await assertAgentGranted(access, await loadAgentForUser(user.id, input.id))
         // #EXP-1829: an MCP writer sees every kind (agents get), so its list is whole.
         const result = await caller(user, request).agents.update({ ...input, ...(input.triggers ? { triggerKinds: [...agentTriggerKindValues] } : {}) })
         return ok(result.agent)
       } catch (e) {
+        // #EXP-2583: the settings page's short refusal, spelled out for an agent.
+        if (e instanceof TRPCError && e.message === ASSISTANT_COPY.promptFixed) return err(new Error(ASSISTANT_EDIT_NOTE))
         return err(ownerOnly(e, `agents`))
       }
     }

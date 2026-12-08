@@ -6,7 +6,7 @@ import XCTest
 // packages/domain-contract/fixtures/app-actions.json (TS `app-actions.test.ts`,
 // desktop `domain::app_actions`, Android `AppActionsTest`): `parseCases`,
 // `grantCases`, `grantableCases`, `declaredCases`, `consentCases`, VAPP-158
-// `ownerOnlyCases`, FEED-301 `failureCases`, plus the list, the owner-only list, the tool map
+// `ownerOnlyCases`, FEED-301 `failureCases`, #VAPP-342 `sealedWrites`, plus the list, the owner-only list, the tool map
 // and the copy.
 final class AppActionsTests: XCTestCase {
     private func fixture() throws -> [String: Any] {
@@ -202,5 +202,56 @@ final class AppActionsTests: XCTestCase {
         XCTAssertEqual(prompt.focus, generic.focus)
         XCTAssertEqual(prompt.body, generic.body)
         XCTAssertEqual(Prompts.exponentialUiConsent(tool: "harness_mcp", destructive: false, title: nil), Prompts.exponentialUiConsent(tool: "harness_mcp", destructive: false))
+    }
+
+    private func json(_ value: Any?) -> [String: CardJSON] {
+        guard case let .object(object)? = CardJSON(any: value) else {
+            XCTFail("not an object: \(value ?? "nil")")
+            return [:]
+        }
+        return object
+    }
+
+    /// #VAPP-342 `sealedWrites`: the lists, `sealsCases`, `mergeCases`, `answerCases`, `sealedWriteCases`.
+    func testSealedWrites() throws {
+        let fixture = try XCTUnwrap(try fixture()["sealedWrites"] as? [String: Any])
+        XCTAssertEqual(fixture["functions"] as? [String], AppActions.SealedWrites.functions)
+        XCTAssertEqual(fixture["unsealed"] as? [String], AppActions.SealedWrites.unsealed)
+        XCTAssertEqual(fixture["keys"] as? [String], AppActions.SealedWrites.keys)
+        let seals = try XCTUnwrap(fixture["sealsCases"] as? [[String: Any]])
+        XCTAssertFalse(seals.isEmpty)
+        for c in seals {
+            let name = try XCTUnwrap(c["name"] as? String)
+            XCTAssertEqual(AppActions.callSeals(name, args: json(c["args"])), c["expected"] as? Bool, "\(name) \(c["args"] ?? "")")
+        }
+        let merges = try XCTUnwrap(fixture["mergeCases"] as? [[String: Any]])
+        XCTAssertFalse(merges.isEmpty)
+        for c in merges {
+            XCTAssertEqual(
+                AppActions.sealedCallArgs(json(c["args"]), sealed: json(c["sealed"])),
+                json(c["expected"]),
+                c["id"] as? String ?? ""
+            )
+        }
+        let answers = try XCTUnwrap(fixture["answerCases"] as? [[String: Any]])
+        XCTAssertFalse(answers.isEmpty)
+        for c in answers {
+            XCTAssertEqual(
+                AppActions.sealedAnswerArg(
+                    json(c["answer"]), messageId: try XCTUnwrap(c["messageId"] as? String),
+                    sealedCard: try XCTUnwrap(CardJSON(any: c["sealedCard"]))
+                ),
+                json(c["expected"]),
+                c["id"] as? String ?? ""
+            )
+        }
+        let writes = try XCTUnwrap(fixture["sealedWriteCases"] as? [[String: Any]])
+        XCTAssertFalse(writes.isEmpty)
+        for c in writes {
+            let got = AppActions.sealedWrites(calls: c["calls"] as? [String] ?? [], ops: c["ops"] as? [String] ?? [])
+            let expected = try XCTUnwrap(c["expected"] as? [[String: Any]])
+            XCTAssertEqual(got.map(\.name), expected.map { $0["name"] as? String ?? "" }, c["id"] as? String ?? "")
+            XCTAssertEqual(got.map(\.sealed), expected.map { $0["sealed"] as? Bool ?? false }, c["id"] as? String ?? "")
+        }
     }
 }
