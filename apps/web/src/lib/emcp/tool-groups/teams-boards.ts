@@ -3,9 +3,10 @@
 // registration order.
 import { z } from "zod"
 import { hexColorSchema } from "@exp/db-schema/domain"
-import { and, asc, eq, inArray } from "drizzle-orm"
+import { and, asc, eq, gte, inArray, isNull, or } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { boards, teamMembers, teams } from "@/db/schema"
+import { boards, issues, teamMembers, teams } from "@/db/schema"
+import { BOARD_FLOW, boardFlow, weekStartOf } from "@exp/domain-contract/board-flow"
 import { teamColumns } from "@/lib/team-columns"
 import { getBoardTeamId, getUserTeamIds, resolveTeamAccess } from "@/lib/team-membership"
 import { boardVisible } from "@/lib/board-visibility"
@@ -157,6 +158,80 @@ export function registerTeamBoardTools(scope: ToolScope) {
           .where(eq(boards.id, id))
           .limit(1)
         return ok(row)
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  // #EXP-2583 (domain-contract fixtures/board-flow.json): weekly inflow,
+  // closure and open count, one board or every board of a team in ONE call.
+  server.registerTool(
+    `exponential_boards_flow`,
+    {
+      annotations: READ_ONLY,
+      description: `Weekly issue flow (created, closed, open) of a board (id) or of every board in a team (teamId); weeks 1-52, default 12.`,
+      inputSchema: strictInput({
+        id: uuidString.optional(),
+        teamId: uuidString.optional(),
+        weeks: z.number().int().min(1).max(BOARD_FLOW.maxWeeks).optional(),
+      }),
+    },
+    async ({ id, teamId, weeks }) => {
+      try {
+        if (!id === !teamId) throw new Error(`Pass id (a board) or teamId (every board of a team).`)
+        let picked: Array<{ id: string; teamId: string; name: string; prefix: string }>
+        if (id) {
+          const board = await getBoardTeamId(id)
+          assertBoardGranted(access, board.id, board.teamId)
+          await resolveTeamAccess(user.id, board.teamId)
+          picked = await db
+            .select({ id: boards.id, teamId: boards.teamId, name: boards.name, prefix: boards.prefix })
+            .from(boards)
+            .where(eq(boards.id, id))
+        } else {
+          assertTeamVisible(access, teamId!)
+          await resolveTeamAccess(user.id, teamId!)
+          picked = (
+            await db
+              .select({ id: boards.id, teamId: boards.teamId, name: boards.name, prefix: boards.prefix })
+              .from(boards)
+              .where(and(eq(boards.teamId, teamId!), boardVisible()))
+              .orderBy(asc(boards.sortOrder), asc(boards.name))
+          ).filter((row) => isBoardGranted(access, row.id, row.teamId))
+        }
+        const now = new Date()
+        const span = Math.max(1, Math.min(BOARD_FLOW.maxWeeks, weeks ?? BOARD_FLOW.defaultWeeks))
+        const since = new Date(weekStartOf(now.getTime()) - (span - 1) * 7 * 24 * 60 * 60 * 1000)
+        // Only what can count: not trashed, and open at the window's start or later.
+        const rows = picked.length
+          ? await db
+              .select({ boardId: issues.boardId, createdAt: issues.createdAt, completedAt: issues.completedAt })
+              .from(issues)
+              .where(
+                and(
+                  inArray(issues.boardId, picked.map((board) => board.id)),
+                  isNull(issues.deletedAt),
+                  or(isNull(issues.completedAt), gte(issues.completedAt, since))
+                )
+              )
+          : []
+        const iso = now.toISOString()
+        return ok({
+          weeks: span,
+          boards: picked.map((board) => ({
+            boardId: board.id,
+            name: board.name,
+            prefix: board.prefix,
+            flow: boardFlow(
+              rows
+                .filter((row) => row.boardId === board.id)
+                .map((row) => ({ createdAt: row.createdAt.toISOString(), completedAt: row.completedAt?.toISOString() ?? null })),
+              iso,
+              span
+            ),
+          })),
+        })
       } catch (e) {
         return err(e)
       }

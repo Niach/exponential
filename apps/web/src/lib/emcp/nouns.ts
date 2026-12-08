@@ -178,10 +178,11 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `boards`,
     label: `boards`,
     group: `tracker`,
-    blurb: `Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository.`,
+    blurb: `Boards of a team: list, get, flow (weekly created/closed/open), create, update, delete (trash), archive/unarchive (owners), set_repository.`,
     ops: {
       list: `boards_list`,
       get: `boards_get`,
+      flow: `boards_flow`,
       create: `boards_create`,
       update: `boards_update`,
       delete: `boards_delete`,

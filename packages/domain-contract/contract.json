@@ -999,6 +999,17 @@
         "result": "board"
       },
       {
+        "name": "boards_flow",
+        "title": "Read board flow",
+        "blurb": "Reads issues created, closed and open per week, for one board or every board of a team.",
+        "progressive": "Reading board flow",
+        "done": "Read board flow",
+        "progressiveMany": "Reading board flow {n} times",
+        "doneMany": "Read board flow {n} times",
+        "subjectKey": "id",
+        "result": "none"
+      },
+      {
         "name": "boards_create",
         "title": "Create board",
         "blurb": "Adds a board to a team, optionally linked to a repository.",
@@ -2532,6 +2543,7 @@
       { "name": "show", "refs": "" },
       { "name": "boards_list", "refs": "list:board@" },
       { "name": "boards_get", "refs": "board@" },
+      { "name": "boards_flow", "refs": "" },
       { "name": "boards_create", "refs": "board@" },
       { "name": "boards_update", "refs": "board@" },
       { "name": "boards_delete", "refs": "" },
