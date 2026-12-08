@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2625 (Danny 2026-12-08: ONE shared searchable single/multi picker): the genUI Select grows into THE picker every app picker folds into (the composer's team scope, New issue's team > board, later the rest). Additions, x5 (TS reference src/select-picker.ts; the core's twin replays this file for gpui, SwiftUI and Compose; React and Solid import the TS): (1) PRESETS (`presets`, `multiple` only; ignored on a single Select): radio rows ABOVE the options, then the `separator` part (a hairline) before the first option or section heading. A preset's set = its `values` that name an option, in option order; no `values` = every ENABLED option (an `All`). It is CHECKED when the chosen values (unknown ones ignored) equal its set as a set and the set is not empty; at most one preset reads checked (the first that matches). Its row = the option row (`item` part, the trailing `check` when checked; a11y: menuitemradio / aria-checked) with its `icon`; a `disabled` preset shows greyed and ignores presses. A press sets the value to its set (option order) and fires `change {value}` like a toggle; the popup STAYS OPEN (a multiple Select's popup stays open while ticking, as today: options toggle in place). `presetCases`: input {options, value (list), presets} -> each preset's {checked, disabled}; `pressCases`: -> the value a press on `preset` (index) sets, null = refused. (2) SEARCH: the filter field shows when `searchable` is true OR the Select has more than `searchAfter` (8) options (an `options` list; a `source` counts the rows it loaded); `searchCases`. (3) AVATARS: when ANY option carries `image` (an option's `image` key, even an empty string), every option row leads with a 20 x 20 rounded-full avatar: the picture, else (empty, missing or failed) the label's initials on its stable hue (Avatar's rule, fixtures avatar). `avatarCases`. (4) PHONES: on a touch phone the popup is a BOTTOM SHEET, exactly the Menu rule (overlay-geometry.json `sheet`, `menuPresentsAsSheet`: the host's formFactor, else below `md` with no hover; never a hosted popup): the Drawer sheet chrome, its search field pinned on top, presets, options scrolling; a `multiple` Select pins `$string.done` (a default Button, full width) at its bottom that closes it; a single Select closes on the pick; the scrim, a drag down, Escape and back dismiss it. `sheetCases`. (5) SECTIONS stay as today (option `section`: team > board = one section per team of its boards, team mode one `Teams` section).",
+  "$comment": "#EXP-2625 (Danny 2026-12-08: ONE shared searchable single/multi picker): the genUI Select grows into THE picker every app picker folds into (the composer's team scope, New issue's team > board, later the rest). Additions, x5 (TS reference src/select-picker.ts; the core's twin replays this file for gpui, SwiftUI and Compose; React and Solid import the TS): (1) PRESETS (`presets`, `multiple` only; ignored on a single Select): radio rows ABOVE the options, then the `separator` part (a hairline) before the first option or section heading. A preset's set = its `values` that name an option, in option order; no `values` = every ENABLED option (an `All`). It is CHECKED when the chosen values (unknown ones ignored) equal its set as a set and the set is not empty; at most one preset reads checked (the first that matches). The TRIGGER then reads that preset's label (`All teams`) instead of the joined option labels. Its row = the option row (`item` part, the trailing `check` when checked; a11y: menuitemradio / aria-checked) with its `icon`; a `disabled` preset shows greyed and ignores presses. A press sets the value to its set (option order) and fires `change {value}` like a toggle; the popup STAYS OPEN (a multiple Select's popup stays open while ticking, as today: options toggle in place). `presetCases`: input {options, value (list), presets} -> each preset's {checked, disabled}; `pressCases`: -> the value a press on `preset` (index) sets, null = refused. (2) SEARCH: the filter field shows when `searchable` is true OR the Select has more than `searchAfter` (8) options (an `options` list; a `source` counts the rows it loaded); `searchCases`. (3) AVATARS: when ANY option carries `image` (an option's `image` key, even an empty string), every option row leads with a 20 x 20 rounded-full avatar: the picture, else (empty, missing or failed) the label's initials on its stable hue (Avatar's rule, fixtures avatar). `avatarCases`. (4) PHONES: on a touch phone the popup is a BOTTOM SHEET, exactly the Menu rule (overlay-geometry.json `sheet`, `menuPresentsAsSheet`: the host's formFactor, else below `md` with no hover; never a hosted popup): the Drawer sheet chrome, its search field pinned on top, presets, options scrolling; a `multiple` Select pins `$string.done` (a default Button, full width) at its bottom that closes it; a single Select closes on the pick; the scrim, a drag down, Escape and back dismiss it. `sheetCases`. (6) COUNT LABEL (`countLabel`, `multiple` only): with more than one option chosen and no preset checked, the trigger reads the template with `{count}` = the number of chosen values that name an option (`2 teams`); one pick reads its label, none the placeholder; no `countLabel` = the joined labels as before. `triggerCases`. (5) SECTIONS stay as today (option `section`: team > board = one section per team of its boards, team mode one `Teams` section).",
   "searchAfter": 8,
   "presetCases": [
     {
@@ -643,6 +643,173 @@
       "formFactor": null,
       "hosted": true,
       "expected": false
+    }
+  ],
+  "triggerCases": [
+    {
+      "name": "a preset names it",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1"
+        },
+        {
+          "label": "Acme",
+          "value": "t2"
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        }
+      ],
+      "presets": [
+        {
+          "label": "All teams"
+        },
+        {
+          "label": "Only Exponential",
+          "values": [
+            "t1"
+          ]
+        }
+      ],
+      "countLabel": "{count} teams",
+      "value": [
+        "t1",
+        "t2",
+        "t3"
+      ],
+      "expected": "All teams"
+    },
+    {
+      "name": "two picks: the count",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1"
+        },
+        {
+          "label": "Acme",
+          "value": "t2"
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        }
+      ],
+      "presets": [
+        {
+          "label": "All teams"
+        },
+        {
+          "label": "Only Exponential",
+          "values": [
+            "t1"
+          ]
+        }
+      ],
+      "countLabel": "{count} teams",
+      "value": [
+        "t1",
+        "t3"
+      ],
+      "expected": "2 teams"
+    },
+    {
+      "name": "one pick that is not a preset: its label",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1"
+        },
+        {
+          "label": "Acme",
+          "value": "t2"
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        }
+      ],
+      "presets": [
+        {
+          "label": "All teams"
+        }
+      ],
+      "countLabel": "{count} teams",
+      "value": [
+        "t2"
+      ],
+      "expected": "Acme"
+    },
+    {
+      "name": "unknown values do not count",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1"
+        },
+        {
+          "label": "Acme",
+          "value": "t2"
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        }
+      ],
+      "presets": [],
+      "countLabel": "{count} teams",
+      "value": [
+        "t2",
+        "gone"
+      ],
+      "expected": "Acme"
+    },
+    {
+      "name": "no countLabel: the joined labels",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1"
+        },
+        {
+          "label": "Acme",
+          "value": "t2"
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        }
+      ],
+      "presets": [],
+      "countLabel": null,
+      "value": [
+        "t1",
+        "t2"
+      ],
+      "expected": "Exponential, Acme"
+    },
+    {
+      "name": "nothing: the placeholder",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1"
+        },
+        {
+          "label": "Acme",
+          "value": "t2"
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        }
+      ],
+      "presets": [],
+      "countLabel": "{count} teams",
+      "value": [],
+      "expected": null
     }
   ]
 }

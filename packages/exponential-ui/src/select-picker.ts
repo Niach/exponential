@@ -66,3 +66,23 @@ export function selectAvatars(options: readonly SelectPickerOption[]): { avatar:
 export function selectPresentsAsSheet(input: { width: number; hover: boolean; md?: number; formFactor?: `phone` | `wide` | null; hosted?: boolean }): boolean {
   return menuPresentsAsSheet(input)
 }
+
+/** The trigger's text when a preset reads checked: its label. */
+export function selectCheckedPresetLabel(presets: readonly SelectPreset[], options: readonly SelectPickerOption[], value: readonly string[]): string | null {
+  const states = selectPresetStates(presets, options, value)
+  const i = states.findIndex((s) => s.checked)
+  return i >= 0 ? presets[i]!.label : null
+}
+
+/** #EXP-2625 the trigger's text of a multiple Select: a checked preset's
+ *  label, else past one pick the `countLabel` template, else one pick's
+ *  label (or the joined labels without a `countLabel`); null = nothing
+ *  chosen (the placeholder). */
+export function selectTriggerText(presets: readonly SelectPreset[], options: readonly SelectPickerOption[], value: readonly string[], countLabel?: string | null): string | null {
+  const preset = presets.length ? selectCheckedPresetLabel(presets, options, value) : null
+  if (preset !== null) return preset
+  const chosen = options.filter((o) => value.includes(o.value))
+  if (chosen.length === 0) return null
+  if (chosen.length > 1 && countLabel) return countLabel.replace(`{count}`, String(chosen.length))
+  return chosen.map((o) => o.label ?? o.value).join(`, `)
+}

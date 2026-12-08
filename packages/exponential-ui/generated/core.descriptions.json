@@ -2475,6 +2475,9 @@
         "presets": {
           "description": "`multiple`: radio rows above the options; each sets its `values` (none = every option)."
         },
+        "countLabel": {
+          "description": "`multiple`: the trigger past one pick (`{count} teams`), unless a preset reads checked."
+        },
         "searchable": {
           "description": "Filter field; typing fires `search`. Shown anyway past 8 options."
         },
