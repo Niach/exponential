@@ -2582,7 +2582,7 @@ fn removing_an_account_deletes_only_this_machines_login() {
     );
     usage_cache::save(&dir, &cache);
 
-    let remove = |profile: &str, live: &[(CodingAgent, String)]| {
+    let remove = |profile: &str, live: &[(CodingAgent, String, String)]| {
         remove_profile(&dir, &settings, &report, CodingAgent::Codex, profile, live, now)
             .map(|(payload, _)| payload)
     };
@@ -2594,13 +2594,13 @@ fn removing_an_account_deletes_only_this_machines_login() {
     // The guard is per (agent, profile): the same id on the OTHER agent is
     // not this login.
     assert_eq!(
-        remove(&work.id, &[(CodingAgent::Codex, work.id.clone())]).unwrap_err(),
-        LIVE_RUN_USES_ACCOUNT
+        remove(&work.id, &[(CodingAgent::Codex, work.id.clone(), "803f235d-cce0".to_string())]).unwrap_err(),
+        "A live session on this machine still uses that account (803f235d). End it first."
     );
     // Nothing was touched by any of those refusals.
     assert!(dir_on_disk.is_dir());
 
-    assert!(remove(&work.id, &[(CodingAgent::Claude, work.id.clone())]).is_ok());
+    assert!(remove(&work.id, &[(CodingAgent::Claude, work.id.clone(), "sess-1".to_string())]).is_ok());
     assert!(
         crate::agent_profiles::get(&dir, CodingAgent::Codex, &work.id).is_none(),
         "the index row is gone"
@@ -2639,7 +2639,7 @@ fn a_sign_out_refuses_an_unknown_or_live_login_before_touching_anything() {
     let work = crate::agent_profiles::create(&dir, CodingAgent::Codex).unwrap();
     let home = crate::agent_profiles::profile_dir(&dir, CodingAgent::Codex, &work.id).unwrap();
     std::fs::write(home.join(crate::agent_login::CODEX_AUTH_FILE), "{}").unwrap();
-    let sign_out = |profile: &str, live: &[(CodingAgent, String)]| {
+    let sign_out = |profile: &str, live: &[(CodingAgent, String, String)]| {
         sign_out_profile(&dir, &settings, &report, CodingAgent::Codex, profile, live, now)
     };
     assert_eq!(
@@ -2647,8 +2647,8 @@ fn a_sign_out_refuses_an_unknown_or_live_login_before_touching_anything() {
         "No such codex account on this machine."
     );
     assert_eq!(
-        sign_out(&work.id, &[(CodingAgent::Codex, work.id.clone())]).unwrap_err(),
-        LIVE_RUN_USES_ACCOUNT
+        sign_out(&work.id, &[(CodingAgent::Codex, work.id.clone(), "sess-1".to_string())]).unwrap_err(),
+        live_run_uses_account(&["sess-1"])
     );
     assert!(
         home.join(crate::agent_login::CODEX_AUTH_FILE).exists(),
@@ -3277,4 +3277,51 @@ fn collect_now_re_reads_every_profile_of_the_agent_past_the_floors() {
         held.usage.as_ref().is_some_and(|usage| !usage.stale),
         "a login inside its 429 floor keeps its numbers"
     );
+}
+
+/// #FEED-363: a non-active claude login with a lived-in config dir (a run
+/// switched off it, its memory still in the store) goes, while a live run
+/// on the OTHER login holds nothing; a run on it is named in the refusal.
+#[cfg(unix)]
+#[test]
+fn a_lived_in_claude_login_a_switched_run_left_is_removed() {
+    use std::os::unix::fs::PermissionsExt;
+    let _lock = live_lock();
+    live::reset();
+    let dir = usage_dir("feed363");
+    let settings = Settings { claude_path: "/usr/bin/false".to_string(), ..Settings::default() };
+    let report = claude_ready_report();
+    let team = crate::agent_profiles::create(&dir, CodingAgent::Claude).unwrap();
+    crate::agent_profiles::note_last_used(&dir, CodingAgent::Claude, MAIN).unwrap();
+    let home = crate::agent_profiles::profile_dir(&dir, CodingAgent::Claude, &team.id).unwrap();
+    for sub in ["projects/-scratch/memory", "plugins/marketplaces/x/.git/objects/ab", "session-env/abc", "sessions", "shell-snapshots"] {
+        std::fs::create_dir_all(home.join(sub)).unwrap();
+    }
+    std::fs::write(home.join("projects/-scratch/memory/MEMORY.md"), "- x\n").unwrap();
+    std::fs::write(home.join(".credentials.json"), "{}").unwrap();
+    std::fs::write(home.join("sessions/999999.json"), "{}").unwrap();
+    let object = home.join("plugins/marketplaces/x/.git/objects/ab/cd");
+    std::fs::write(&object, "x").unwrap();
+    std::fs::set_permissions(&object, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let remove = |live: &[(CodingAgent, String, String)]| {
+        remove_profile(&dir, &settings, &report, CodingAgent::Claude, &team.id, live, 1_800_000_000).map(|_| ())
+    };
+
+    let assistant = "803f235d-cce0-42d5-ad82-49925c544ca9".to_string();
+    assert_eq!(
+        remove(&[(CodingAgent::Claude, team.id.clone(), assistant.clone())]).unwrap_err(),
+        "A live session on this machine still uses that account (803f235d). End it first."
+    );
+    assert!(home.join(".credentials.json").exists(), "a refusal touches nothing");
+
+    // The run moved to the active login: nothing holds this one any more.
+    assert!(remove(&[(CodingAgent::Claude, MAIN.to_string(), assistant)]).is_ok());
+    assert!(!home.exists(), "the login's dir is gone");
+    assert!(crate::agent_profiles::get(&dir, CodingAgent::Claude, &team.id).is_none());
+    assert!(
+        dir.join("agents/claude/store/projects/-scratch/memory/MEMORY.md").exists(),
+        "its memory stays in the device's store"
+    );
+    live::reset();
+    let _ = std::fs::remove_dir_all(&dir);
 }

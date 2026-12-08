@@ -181,6 +181,19 @@ export function blockedBadgeLabel(
   return countdown ? `${label} · ${countdown}` : label
 }
 
+/** #FEED-350: the Dock banner's label and icon over `blockedBadgeLabel`.
+ *  A usage wall (`rate_limit`, or a kind this build has no word for) reads
+ *  `Usage limit` with the usage icon; a watchdog flag (`unclaimed`, `stuck`,
+ *  `start_failed`) is no usage limit: it reads the card's `Needs you` with
+ *  the warning icon, its own word ('Not picked up') the banner's text. */
+export function blockedBannerHead(blocked: CodingSessionBlocked): { label: string; icon: `ui-usage` | `ui-warning` } {
+  const kind = blocked.kind ?? `rate_limit`
+  const flag = kind !== `rate_limit` && kind in SESSION_CARD_COPY.blockedKinds
+  return flag
+    ? { label: SESSION_CARD_COPY.states.needs_you, icon: `ui-warning` }
+    : { label: SESSION_CARD_COPY.blockedKinds.rate_limit, icon: `ui-usage` }
+}
+
 export type UsageGroupKey = `session` | `weekly` | `other`
 
 /** One rendered window: what it is called, how full it is and the one line

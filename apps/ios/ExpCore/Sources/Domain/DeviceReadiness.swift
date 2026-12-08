@@ -24,6 +24,32 @@ public struct DeviceDoctor: Decodable, Sendable, Equatable {
     /// nil = not reported (read as `Meeting.DoctorAudio.absent`). Lenient: an
     /// unknown capability reads `none`, a malformed app drops alone.
     public let desktopAudio: Meeting.DoctorAudio?
+    /// #EXP-2582: the device's job queue (`doctor.lanes`, fixture
+    /// `devices-list.json` `lanes`); nil = no queue or unreadable. A
+    /// malformed entry drops alone.
+    public let lanes: [Lane]?
+
+    /// One `doctor.lanes` entry: a job (running / waiting) or a free class.
+    public struct Lane: Sendable, Equatable {
+        public let laneClass: String
+        public let state: String
+        public let owner: String?
+        public let sessionId: String?
+        public let since: String?
+        public let place: Int?
+
+        public init(
+            laneClass: String, state: String, owner: String? = nil, sessionId: String? = nil,
+            since: String? = nil, place: Int? = nil
+        ) {
+            self.laneClass = laneClass
+            self.state = state
+            self.owner = owner
+            self.sessionId = sessionId
+            self.since = since
+            self.place = place
+        }
+    }
 
     public struct Item: Decodable, Sendable, Equatable {
         public let key: String
@@ -55,15 +81,16 @@ public struct DeviceDoctor: Decodable, Sendable, Equatable {
 
     public init(
         checkedAt: String? = nil, items: [Item], displays: [WorkScreen.Display]? = nil,
-        desktopAudio: Meeting.DoctorAudio? = nil
+        desktopAudio: Meeting.DoctorAudio? = nil, lanes: [Lane]? = nil
     ) {
+        self.lanes = lanes
         self.checkedAt = checkedAt
         self.items = items
         self.displays = displays
         self.desktopAudio = desktopAudio
     }
 
-    private enum CodingKeys: String, CodingKey { case checkedAt, items, displays, desktopAudio }
+    private enum CodingKeys: String, CodingKey { case checkedAt, items, displays, desktopAudio, lanes }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -73,6 +100,8 @@ public struct DeviceDoctor: Decodable, Sendable, Equatable {
         displays = ((try? c.decodeIfPresent([FailableDisplay].self, forKey: .displays)) ?? nil)?
             .compactMap(\.value)
         desktopAudio = ((try? c.decodeIfPresent(FailableDesktopAudio.self, forKey: .desktopAudio)) ?? nil)?.value
+        lanes = ((try? c.decodeIfPresent([FailableLane].self, forKey: .lanes)) ?? nil)?
+            .compactMap(\.value)
     }
 
     /// The stored column (stringified JSON) as a report; nil for NULL and
@@ -90,6 +119,33 @@ private struct FailableDisplay: Decodable {
 
     init(from decoder: Decoder) throws {
         value = try? WorkScreen.Display(from: decoder)
+    }
+}
+
+/// #EXP-2582: a `doctor.lanes` entry that never throws: no `class` or
+/// `state` = dropped.
+private struct FailableLane: Decodable {
+    let value: DeviceDoctor.Lane?
+
+    private enum CodingKeys: String, CodingKey {
+        case laneClass = "class", state, owner, sessionId, since, place
+    }
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self),
+              let laneClass = try? c.decode(String.self, forKey: .laneClass),
+              let state = try? c.decode(String.self, forKey: .state)
+        else {
+            value = nil
+            return
+        }
+        func string(_ k: CodingKeys) -> String? {
+            (try? c.decodeIfPresent(String.self, forKey: k)) ?? nil
+        }
+        value = DeviceDoctor.Lane(
+            laneClass: laneClass, state: state, owner: string(.owner), sessionId: string(.sessionId),
+            since: string(.since), place: (try? c.decodeIfPresent(Int.self, forKey: .place)) ?? nil
+        )
     }
 }
 

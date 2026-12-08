@@ -472,6 +472,7 @@ public enum AppIcons {
         "attachment-video": "file-play",
         "auth-passkey": "fingerprint",
         "automation-off": "ban",
+        "board-flow": "chart-line",
         "call-end": "phone-off",
         "call-incoming": "phone-incoming",
         "call-mute": "mic",
@@ -886,6 +887,8 @@ public enum AppIcons {
     public static let authPasskey: String = "fingerprint"
     /// Concept `automation-off`.
     public static let automationOff: String = "ban"
+    /// Concept `board-flow`.
+    public static let boardFlow: String = "chart-line"
     /// Concept `call-end`.
     public static let callEnd: String = "phone-off"
     /// Concept `call-incoming`.

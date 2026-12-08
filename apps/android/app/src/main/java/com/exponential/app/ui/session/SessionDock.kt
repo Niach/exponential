@@ -181,9 +181,11 @@ internal fun rememberSessionDock(viewModel: AgentSessionViewModel, onOpenUsage: 
         if (blockedLabel != null) {
             val canSwitch = !sessionEnded && AgentUsagePresentation.isUsageWall(persistedBlock) &&
                 accountSwitch.canSwitchAny(activity.turnState)
+            // #FEED-350: a watchdog flag is no usage limit.
+            val (headLabel, headIcon) = AgentUsagePresentation.blockedBannerHead(persistedBlock)
             add(
                 Dock.Source.Banner(
-                    "blocked", "ui-usage", "Usage limit", blockedLabel, Dock.Tint.Warning,
+                    "blocked", headIcon, headLabel, blockedLabel, Dock.Tint.Warning,
                     if (canSwitch) SessionAccountSwitch.WALL_SWITCH_LABEL else null,
                 ),
             )

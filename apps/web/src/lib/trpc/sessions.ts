@@ -46,6 +46,7 @@ import {
 import { isApiKeySession } from "@/lib/auth/api-key-kind"
 import { heldGone } from "@/lib/sessions/held-gone"
 import { composeSessionBrief, stampAgentInstructionsAt } from "@/lib/sessions/brief"
+import { launchMemoriesFor } from "@/lib/agent-memory"
 import {
   handOffOutcomeValues,
   moveStateOf,
@@ -641,7 +642,7 @@ export const sessionsRouter = router({
   /** The server-composed first prompt (fixtures/session-brief.json) and the
    *  system-append layers: runbook + team prompt + agent instructions. */
   brief: authedProcedure
-    .input(z.object({ sessionId: uuid }))
+    .input(z.object({ sessionId: uuid, withMemories: z.boolean().optional() }))
     .query(async ({ ctx, input }) => {
       const session = await loadSessionForUser(ctx.session.user.id, input.sessionId)
       await assertDeviceHost(ctx.session.user.id, session)
@@ -650,9 +651,15 @@ export const sessionsRouter = router({
       // runs on are the ones of THIS moment (stamped after the compose read
       // them, so an edit racing the fetch still reads as changed).
       await stampAgentInstructionsAt(session.id)
+      // Team-shared agent memory (part of #EXP-2584, agent-memory.json
+      // LAUNCH): only a launcher that syncs asks (null otherwise), so an
+      // older one's brief stays as small as before.
+      const memories = input.withMemories
+        ? await launchMemoriesFor(ctx.db, { run: session, callerId: ctx.session.user.id })
+        : null
       // EXP-1542: the move this session continues (null = none): its
       // device waits for the source's hand-off before it cuts a worktree.
-      return { ...brief, moved: await moveStateOf(session) }
+      return { ...brief, memories, moved: await moveStateOf(session) }
     }),
 
   /** EXP-1542 (#FEED-169): the move a continuation came from and whether

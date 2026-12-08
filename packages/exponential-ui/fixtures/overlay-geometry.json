@@ -1050,15 +1050,23 @@
     ]
   },
   "panel": {
-    "$comment": "#EXP-2549: a Dialog with `size: panel` (the settings dialog). From `sm` up (the surface width at least the theme's `breakpoint.sm`, 640 built in) it is a fixed frame CENTRED in the view: `width` = min(860, view width - 2 x 16), `height` = min(600, view height - 2 x 16) (web: `min(860px, 100% - 32px)`), never content-sized and never holding its bottom edge (EXP-1676 is the default size's). It draws NO head (`title` stays its accessible name, `description` is dropped); the theme's `size: panel` content recipe sets padding and gap to none, so its children fill the frame: the body is a column filling the content, each child full width and growing to share its height (flex 1 1 0, min-height 0); the content clips its children to its radius. The close x stays where the default size puts it: `$spacing.sm` inside the border from the top and inline-end edges, over the children. Below `sm` it is a FULL-SCREEN sheet: the whole view at 0,0, radius 0 and border width 0 whatever the theme, its content inset by the safe area (`insets`) and the close x by `$spacing.sm` + the top / inline-end insets. Each case: the surface holds the panel open with ONE Box child; `expected` = the content's frame, the child's frame (inside the content's border: the default theme's hairline) and the close x's top/end distance to the content's outer edges. The core replays it (eui-core tests/dialog_panel.rs; gpui, SwiftUI and Compose paint the core's frames), the web renderers by the base CSS (`.xui-Dialog-content[data-r-size=\"panel\"]`).",
+    "$comment": "#EXP-2549: a Dialog with `size: panel` (the settings dialog). From `sm` up (the surface width at least the theme's `breakpoint.sm`, 640 built in) it is a frame CENTRED in the view that GROWS with it (#EXP-2624): `width` = min(max(`size.width`, `share.width` x view width), `max.width`, view width - 2 x `margin`), `height` = min(max(`size.height`, `share.height` x view height), `max.height`, view height - 2 x `margin`): never under 860 x 600 unless the view is smaller, 80 % x 85 % of a bigger view, at most 1200 x 860 (web: `min(max(860px, 80%), 1200px, 100% - 32px)` x `min(max(600px, 85%), 860px, 100% - 32px)`), never content-sized and never holding its bottom edge (EXP-1676 is the default size's). It draws NO head (`title` stays its accessible name, `description` is dropped); the theme's `size: panel` content recipe sets padding and gap to none, so its children fill the frame: the body is a column filling the content, each child full width and growing to share its height (flex 1 1 0, min-height 0); the content clips its children to its radius. The close x stays where the default size puts it: `$spacing.sm` inside the border from the top and inline-end edges, over the children. Below `sm` it is a FULL-SCREEN sheet: the whole view at 0,0, radius 0 and border width 0 whatever the theme, its content inset by the safe area (`insets`) and the close x by `$spacing.sm` + the top / inline-end insets. Each case: the surface holds the panel open with ONE Box child; `expected` = the content's frame, the child's frame (inside the content's border: the default theme's hairline) and the close x's top/end distance to the content's outer edges. The core replays it (eui-core tests/dialog_panel.rs; gpui, SwiftUI and Compose paint the core's frames), the web renderers by the base CSS (`.xui-Dialog-content[data-r-size=\"panel\"]`).",
     "size": {
       "width": 860,
       "height": 600
     },
+    "max": {
+      "width": 1200,
+      "height": 860
+    },
+    "share": {
+      "width": 0.8,
+      "height": 0.85
+    },
     "margin": 16,
     "cases": [
       {
-        "name": "wide: the 860 x 600 frame centred",
+        "name": "wide: 80 % x 85 % of a 1280 x 800 view, centred",
         "viewport": {
           "width": 1280,
           "height": 800
@@ -1071,14 +1079,76 @@
         },
         "expected": {
           "content": {
-            "x": 210,
-            "y": 100,
+            "x": 128,
+            "y": 60,
+            "width": 1024,
+            "height": 680
+          },
+          "child": {
+            "x": 129,
+            "y": 61,
+            "width": 1022,
+            "height": 678
+          },
+          "close": {
+            "top": 9,
+            "end": 9
+          }
+        }
+      },
+      {
+        "name": "big screen: capped at 1200 x 860",
+        "viewport": {
+          "width": 2560,
+          "height": 1440
+        },
+        "insets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "expected": {
+          "content": {
+            "x": 680,
+            "y": 290,
+            "width": 1200,
+            "height": 860
+          },
+          "child": {
+            "x": 681,
+            "y": 291,
+            "width": 1198,
+            "height": 858
+          },
+          "close": {
+            "top": 9,
+            "end": 9
+          }
+        }
+      },
+      {
+        "name": "laptop: never under 860 x 600",
+        "viewport": {
+          "width": 1000,
+          "height": 680
+        },
+        "insets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "expected": {
+          "content": {
+            "x": 70,
+            "y": 40,
             "width": 860,
             "height": 600
           },
           "child": {
-            "x": 211,
-            "y": 101,
+            "x": 71,
+            "y": 41,
             "width": 858,
             "height": 598
           },

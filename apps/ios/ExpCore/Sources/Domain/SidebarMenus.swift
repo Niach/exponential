@@ -31,6 +31,8 @@ public enum SidebarMenus {
         case settings = "settings"
         case archive = "archive"
         case delete = "delete"
+        /// #EXP-2583: a board's Flow page.
+        case flow = "flow"
         case separator
     }
 
@@ -68,6 +70,7 @@ public enum SidebarMenus {
         .settings: "Settings",
         .archive: "Archive",
         .delete: "Delete",
+        .flow: "Flow",
     ]
     public static let topLevel = "Top level"
     public static let linkCopied = "Link copied"
@@ -100,6 +103,7 @@ public enum SidebarMenus {
         .settings: "nav-settings",
         .archive: "ui-archive",
         .delete: "ui-delete",
+        .flow: "board-flow",
     ]
     public static let newCopy: [NewKind: String] = [
         .session: "Chat",
@@ -220,7 +224,7 @@ public enum SidebarMenus {
         ],
         .board: [
             [.init(action: .open), .init(action: .openNewTab)],
-            [.init(action: .newIssue)],
+            [.init(action: .newIssue), .init(action: .flow)],
             [.init(action: .copyLink), .init(action: .move)],
             [.init(action: .settings, owner: true)],
             [.init(action: .archive, owner: true)],

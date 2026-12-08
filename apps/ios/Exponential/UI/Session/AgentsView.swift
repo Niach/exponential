@@ -577,6 +577,14 @@ struct AgentsView: View {
                     // #EXP-2231 (device-sandbox.json): THE sandbox badge of
                     // a shared device, mine or a teammate's.
                     SandboxBadgeTag(device: device)
+                    // #EXP-2582 (devices-list.json `saturated`): an online
+                    // device whose doctor holds the `saturated` row.
+                    if let badge = DevicesList.saturatedBadge(
+                        online: device.isOnline,
+                        doctorKeys: device.doctor?.items.map(\.key) ?? []
+                    ) {
+                        CatalogBadge(text: badge.text, icon: badge.icon, variant: badge.variant)
+                    }
                 }
                 }
             } trailing: {

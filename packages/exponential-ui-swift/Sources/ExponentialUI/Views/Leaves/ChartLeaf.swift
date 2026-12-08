@@ -84,7 +84,10 @@ struct ChartLeaf: View {
                 .offset(x: 0, y: g.y(t) - 7)
         }
         ForEach(Array(g.chart.categories.enumerated()), id: \.offset) { i, c in
-            Text(c).font(.system(size: size)).foregroundStyle(color).lineLimit(1)
+            // Centred on its slot and never truncated: a label wider than
+            // its slot overflows both sides like web's (#EXP-2583, phones
+            // label every third week: "26 Oct" in a one-week slot).
+            Text(c).font(.system(size: size)).foregroundStyle(color).lineLimit(1).fixedSize()
                 .frame(width: g.slot, height: 14)
                 .offset(x: g.x(i) - g.slot / 2, y: g.top + g.innerH + 4)
         }
