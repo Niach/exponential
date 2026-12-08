@@ -492,7 +492,7 @@ export interface ScopeSelectInput extends ScopeWorld {
   images?: Record<string, string | null | undefined>
 }
 
-type SelectOption = { label: string; value: string; image?: string; icon?: string; hint?: string; section: string }
+type SelectOption = { label: string; selectedLabel?: string; value: string; image?: string; icon?: string; hint?: string; section: string }
 type SelectPreset = { label: string; values?: string[]; disabled?: boolean }
 export interface ScopeSelectProps {
   triggerVariant: `button`
@@ -514,7 +514,7 @@ export function scopeSelectProps(input: ScopeSelectInput): ScopeSelectProps {
     const options: SelectOption[] = []
     for (const team of ix.teams)
       for (const board of ix.boardsByTeam.get(team.id) ?? [])
-        options.push({ label: board.name, value: board.id, ...(board.icon ? { icon: board.icon } : {}), hint: board.prefix, section: team.name })
+        options.push({ label: board.name, selectedLabel: copy.pair.replace(`{team}`, team.name).replace(`{board}`, board.name), value: board.id, ...(board.icon ? { icon: board.icon } : {}), hint: board.prefix, section: team.name })
     return { triggerVariant: `button`, name: `scope`, label: SCOPE_SELECT_COPY.board, placeholder: copy.chooseBoard, value: input.value.boardId ?? ``, options }
   }
   const options: SelectOption[] = ix.teams.map((team) => ({ label: team.name, value: team.id, image: input.images?.[team.id] ?? ``, section: copy.teams }))

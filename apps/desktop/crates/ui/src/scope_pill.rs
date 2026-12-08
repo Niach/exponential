@@ -518,8 +518,18 @@ impl ScopePill {
         if self.disabled {
             props["disabled"] = serde_json::json!(true);
         }
+        // The chord (⌘⇧E) OPENS the popup: `open` is bound to `/open`.
+        props["open"] = serde_json::json!({"@path": "/open"});
         let tree = serde_json::json!({"id": "scope-root", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "minWidth": 0},
             "children": [{"id": "scope", "component": "Select", "props": props, "on": {"change": {"event": {"name": SCOPE_CHANGE}}}}]});
+        let flash = self.flash;
+        let state = window.use_keyed_state(SharedString::from(format!("{}-scope-state", self.id)), cx, |_, _| PillState { flashed: flash, flashing: false, open: false, return_focus: None, host: None, enabled: true, _flash: None });
+        let shortcut_open = state.update(cx, |state, _| {
+            state.host = self.host.clone();
+            state.enabled = !self.disabled;
+            std::mem::take(&mut state.open)
+        });
+        register(window.window_handle().window_id(), &state, cx);
         let calls = SelectCalls {
             world: world(self.only.as_deref(), cx),
             mode: self.mode(),
@@ -556,6 +566,11 @@ impl ScopePill {
                         view.set_nested(nested, cx);
                     });
                 }
+            }
+            if shortcut_open {
+                slot.view.update(cx, |view, cx| {
+                    let _ = view.set_data("/open", Some(serde_json::json!(true)), cx);
+                });
             }
             slot.view.clone()
         });
@@ -823,7 +838,7 @@ fn select_trigger_text(props: &serde_json::Value) -> String {
     use eui_core::select_picker::{trigger_text, PickerOption, SelectPreset};
     let options: Vec<PickerOption> = props["options"]
         .as_array()
-        .map(|a| a.iter().map(|o| PickerOption { value: o["value"].as_str().unwrap_or_default().into(), label: o["label"].as_str().map(str::to_string), disabled: false, image: None }).collect())
+        .map(|a| a.iter().map(|o| PickerOption { value: o["value"].as_str().unwrap_or_default().into(), label: o["label"].as_str().map(str::to_string), selected_label: o["selectedLabel"].as_str().map(str::to_string), disabled: false, image: None }).collect())
         .unwrap_or_default();
     let value = props["value"].as_str().unwrap_or_default();
     let placeholder = props["placeholder"].as_str().unwrap_or_default().to_string();

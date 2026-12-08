@@ -791,7 +791,7 @@ pub fn scope_select_props(input: &ScopeSelectInput) -> serde_json::Value {
         let mut options = Vec::new();
         for team in ix.teams {
             for board in ix.boards_of(&team.id) {
-                let mut o = json!({"label": board.name, "value": board.id});
+                let mut o = json!({"label": board.name, "selectedLabel": copy.pair.replace("{team}", &team.name).replace("{board}", &board.name), "value": board.id});
                 if let Some(icon) = board.icon.as_deref().filter(|i| !i.is_empty()) {
                     o["icon"] = json!(icon);
                 }

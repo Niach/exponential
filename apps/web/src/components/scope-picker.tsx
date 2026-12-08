@@ -307,6 +307,9 @@ export function ScopePicker({
         current={current}
         locked={locked}
         disabled={disabled}
+        // #EXP-2273 / #EXP-2625: the chord OPENS the Select's popup.
+        requestOpen={open}
+        onOpened={() => changeOpen(false)}
         onPick={(next) => {
           if (multi) onToggle?.(next.teamIds)
           else onPick?.(scopeOptionOf(next, mode))
@@ -462,8 +465,12 @@ function ScopeSelect({
   current,
   locked,
   disabled,
+  requestOpen,
+  onOpened,
   onPick,
 }: {
+  requestOpen: boolean
+  onOpened: () => void
   mode: ScopeMode
   multi: boolean
   teams: readonly ScopeTeamRow[]
@@ -482,13 +489,18 @@ function ScopeSelect({
       id: `scope-root`,
       component: `Box`,
       style: { display: `flex`, flexDirection: `row`, minWidth: 0 },
-      children: [{ id: `scope`, component: `Select`, props: { ...props, ...(disabled ? { disabled: true } : {}) }, on: { change: { event: { name: `scope-change` } } } }],
+      children: [{ id: `scope`, component: `Select`, props: { ...props, open: { "@path": `/open` }, ...(disabled ? { disabled: true } : {}) }, on: { change: { event: { name: `scope-change` } } } }],
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [JSON.stringify(props), disabled]
   )
-  const surface = useSurface({ surfaceId: `scope-${mode}-${multi ? `multi` : `one`}`, initial: tree })
-  const { setNested } = surface
+  const surface = useSurface({ surfaceId: `scope-${mode}-${multi ? `multi` : `one`}`, initial: tree, data: { open: false } })
+  const { setNested, setData } = surface
+  useEffect(() => {
+    if (!requestOpen) return
+    setData(`/open`, true)
+    onOpened()
+  }, [requestOpen, setData, onOpened])
   const painted = useRef(tree)
   useEffect(() => {
     if (painted.current === tree) return
@@ -504,7 +516,10 @@ function ScopeSelect({
       icons: exponentialUiIcons,
       onAction: (event) => {
         if (event.name !== `scope-change`) return
-        const raw = (event.payload as { value?: unknown } | undefined)?.value
+        // The popup's open / close fires `change {open}` with no value.
+        const payload = event.payload as { value?: unknown } | undefined
+        if (!payload || !(`value` in payload)) return
+        const raw = payload.value
         const next = Array.isArray(raw) ? raw.join(`,`) : typeof raw === `string` ? raw : ``
         const { world, mode, multi, locked } = worldRef.current
         pickRef.current(scopeSelectChange({ ...world, mode, multi, value: next, locked }))

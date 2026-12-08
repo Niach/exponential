@@ -30,7 +30,9 @@ extension ScopePicker {
             for team in ix.teams {
                 for board in ix.boards(of: team.id) {
                     var option: [String: CardJSON] = [
-                        "label": .string(board.name), "value": .string(board.id),
+                        "label": .string(board.name),
+                        "selectedLabel": .string(Copy.pair.replacingOccurrences(of: "{team}", with: team.name).replacingOccurrences(of: "{board}", with: board.name)),
+                        "value": .string(board.id),
                         "hint": .string(board.prefix), "section": .string(team.name),
                     ]
                     if let icon = board.icon, !icon.isEmpty { option["icon"] = .string(icon) }

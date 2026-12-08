@@ -78,4 +78,14 @@ describe(`ScopePicker`, () => {
     fireEvent.click(screen.getByRole(`option`, { name: /^Acme/ }))
     expect(onToggle).toHaveBeenLastCalledWith(null)
   })
+
+  it(`the chord opens the popup of the focused surface`, async () => {
+    const { SCOPE_SHORTCUT } = await import(`@exp/domain-contract/scope-picker`)
+    render(<ScopePicker mode="team" multi teams={teams} value={{ teamId: null, boardId: null, teamIds: null }} current="t1" onToggle={vi.fn()} />)
+    expect(screen.queryAllByRole(`option`)).toEqual([])
+    const { key, mod, shift } = SCOPE_SHORTCUT as { key: string; mod: boolean; shift: boolean }
+    fireEvent.keyDown(window, { key, metaKey: mod, shiftKey: shift })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(screen.getAllByRole(`option`).length).toBeGreaterThan(0)
+  })
 })
