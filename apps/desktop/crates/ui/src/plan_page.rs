@@ -390,7 +390,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                     .cursor_pointer()
                     .hover(|row| row.bg(theme::tokens::glass::FILL_ACTIVE.to_hsla()))
                     .when(active, |row| row.bg(muted_fill))
-                    .child(div().flex_shrink_0().w(px(layout.outline_active_bar)).h(px(16.)).rounded_full().when(active, |bar| bar.bg(foreground)))
+                    .child(div().flex_shrink_0().w(px(layout.outline_active_bar)).self_stretch().rounded_full().when(active, |bar| bar.bg(foreground)))
                     // The step's number (web's outline; Review has none).
                     .child(div().flex_shrink_0().w(px(16.)).text_xs().text_color(muted).child(SharedString::from(match item.kind {
                         DecisionStepKind::Review => String::new(),
@@ -401,6 +401,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                             .flex_1()
                             .min_w_0()
                             .line_clamp(2)
+                            .text_ellipsis()
                             .text_sm()
                             .line_height(relative(1.35))
                             .text_color(if active { foreground } else { muted })
