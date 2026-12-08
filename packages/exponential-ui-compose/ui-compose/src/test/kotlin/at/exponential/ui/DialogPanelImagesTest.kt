@@ -37,7 +37,8 @@ import java.io.File
  * settings frame: a Sidebar with search + nav beside a Page of
  * SettingsRows) painted by Compose at the core's frames: on a phone the
  * whole screen (fixtures/overlay-geometry.json `panel`), on a wide window
- * the centred 860 × 600 frame. The PNGs lock the pixels like
+ * the centred frame growing with it (#EXP-2624: 80 % × 85 % of a 1280 × 800
+ * window = 1024 × 680). The PNGs lock the pixels like
  * [ComponentSnapshotImagesTest] (recorded when missing or under
  * `EXPONENTIAL_UI_RECORD=1`, verified otherwise).
  */
@@ -103,14 +104,14 @@ class DialogPanelImagesTest {
     fun onAWideWindowThePanelIsTheCentredFrame() {
         val m = shoot(1280f, 800f, "dialog-panel-wide.png")
         val layer = m.layers.single()
-        assertEquals(210f, layer.frame.left, 0.5f)
-        assertEquals(100f, layer.frame.top, 0.5f)
-        assertEquals(860f, layer.frame.width, 0.5f)
-        assertEquals(600f, layer.frame.height, 0.5f)
+        assertEquals(128f, layer.frame.left, 0.5f)
+        assertEquals(60f, layer.frame.top, 0.5f)
+        assertEquals(1024f, layer.frame.width, 0.5f)
+        assertEquals(680f, layer.frame.height, 0.5f)
         assertTrue("rounded", m.boxStyle(layer.root).radius > 0f)
         // The Sidebar fills the panel inside its hairline border.
         val shell = m.frame(m.indexOf("c1_settings_shell")!!)
-        assertEquals(858f, shell.width, 0.5f)
-        assertEquals(598f, shell.height, 0.5f)
+        assertEquals(1022f, shell.width, 0.5f)
+        assertEquals(678f, shell.height, 0.5f)
     }
 }

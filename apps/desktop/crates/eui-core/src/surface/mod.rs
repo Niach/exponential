@@ -28,7 +28,7 @@ mod tabs;
 mod list_drag;
 pub use list_drag::{ListDragInput, ListDragPaint};
 
-pub use pass::{LayoutStep, LeafData};
+pub use pass::{panel_frame, LayoutStep, LeafData};
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
