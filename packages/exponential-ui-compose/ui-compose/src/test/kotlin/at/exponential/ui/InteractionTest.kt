@@ -433,7 +433,7 @@ class InteractionTest {
             val m = SurfaceModel("select-trailing", SurfaceOptions(overlays = overlays), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
             m.fixedMeasure = true
             m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"Branch","name":"s","triggerVariant":"row","options":[{"label":"main","value":"main","trailing":"· default"},{"label":"develop","value":"develop"}],"value":"main"},"on":{"open":{"event":{"name":"loadBranches"}}}}]}""")
-            m.setViewport(390f, 800f)
+            m.setViewport(800f, 800f) // #EXP-2625: off a phone (390 without hover = the core's sheet, never the M3 menu)
             assertEquals(0, host.actions.count { it.name == "loadBranches" })
             m.press("s.trigger")
             assertEquals("native=$native", 1, host.actions.count { it.name == "loadBranches" })
@@ -690,7 +690,7 @@ class InteractionTest {
             val m = SurfaceModel("select-loading", SurfaceOptions(overlays = overlays), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
             m.fixedMeasure = true
             m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"Branch","name":"s","triggerVariant":"pill","loading":true,"options":[{"label":"main","value":"main"}]}}]}""")
-            m.setViewport(390f, 800f)
+            m.setViewport(800f, 800f) // #EXP-2625: off a phone (390 without hover = the core's sheet, never the M3 menu)
             assertFalse(m.isDisabled(m.idx("s.trigger")))
             m.press("s.trigger")
             if (native) assertEquals("s.trigger", m.popup)
