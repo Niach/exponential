@@ -5795,7 +5795,7 @@
             "default",
             "panel"
           ],
-          "description": "panel = an ~860×600 frame its children fill (no padding or header), full screen on phones.",
+          "description": "panel = a frame its children fill, growing with the view (860×600 up to 1200×860; no padding or header), full screen on phones.",
           "default": "default"
         },
         "children": {
