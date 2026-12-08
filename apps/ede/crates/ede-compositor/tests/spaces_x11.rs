@@ -1003,20 +1003,55 @@ fn a_persons_xwayland_that_stops_answering_never_stops_the_compositor() {
     // While the loop is held: a client makes a window (with a title) and
     // maps it, the server takes both in (the client's round trip), then
     // stops. Its CreateNotify and MapRequest wait in the window manager's
-    // socket; asking about the window gets no answer.
-    let theirs = conn.clone();
-    let second = h.with(move |_| {
-        let root = theirs.setup().roots[0].root;
-        let win = theirs.generate_id().unwrap();
-        let aux = CreateWindowAux::new().background_pixel(BLUE);
-        theirs.create_window(x11rb::COPY_DEPTH_FROM_PARENT, win, root, 0, 0, 200, 150, 0, WindowClass::INPUT_OUTPUT, 0, &aux).unwrap();
-        theirs.change_property8(PropMode::REPLACE, win, AtomEnum::WM_NAME, AtomEnum::STRING, b"waited").unwrap();
-        theirs.map_window(win).unwrap();
-        theirs.get_input_focus().unwrap().reply().unwrap();
+    // socket; asking about the window gets no answer. The client's reply
+    // and the window manager's events leave the server in the same flush,
+    // in no set order: stopped in between (a loaded machine), the window
+    // manager has nothing to ask about. So the stop counts once it asks
+    // (it reads and asks off the loop, within ms); otherwise the server
+    // runs again, that window maps, and a new one tries again.
+    let mut second = None;
+    for _ in 0..5 {
+        let theirs = conn.clone();
+        let win = h.with(move |_| {
+            let root = theirs.setup().roots[0].root;
+            let win = theirs.generate_id().unwrap();
+            let aux = CreateWindowAux::new().background_pixel(BLUE);
+            theirs.create_window(x11rb::COPY_DEPTH_FROM_PARENT, win, root, 0, 0, 200, 150, 0, WindowClass::INPUT_OUTPUT, 0, &aux).unwrap();
+            theirs.change_property8(PropMode::REPLACE, win, AtomEnum::WM_NAME, AtomEnum::STRING, b"waited").unwrap();
+            theirs.map_window(win).unwrap();
+            theirs.get_input_focus().unwrap().reply().unwrap();
+            // SAFETY: a signal to our own child.
+            assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGSTOP) }, 0);
+            win
+        });
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let asking = loop {
+            if h.with(|state| state.xwm.as_ref().and_then(|wm| wm.unanswered_since()).is_some()) {
+                break true;
+            }
+            if Instant::now() >= deadline {
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        if asking {
+            second = Some(win);
+            break;
+        }
+        eprintln!("the server stopped before the window manager had window {win:#x}'s events: again");
         // SAFETY: a signal to our own child.
-        assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGSTOP) }, 0);
-        win
-    });
+        assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGCONT) }, 0);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !mapped(&h, win) {
+            assert!(Instant::now() < deadline, "an X11 window made before a stop that came too early never mapped");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let Some(second) = second else {
+        // SAFETY: a signal to our own child.
+        unsafe { libc::kill(pid as i32, libc::SIGCONT) };
+        panic!("the window manager never asked about a window made right before its server stopped (5 tries)");
+    };
     // Whatever happens below, the server runs again: a compositor that
     // waits for it would wait for good, and the test is to fail, not hang.
     let resumed = Arc::new(AtomicBool::new(false));
