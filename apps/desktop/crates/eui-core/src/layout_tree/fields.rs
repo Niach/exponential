@@ -731,8 +731,10 @@ impl Builder<'_, '_> {
         if sheet {
             if multiple {
                 let label = self.string("done");
-                let done = self.part_in(root, owner, "done", "Button", NodeKind::Leaf, json!({"alignSelf": "stretch", "flexShrink": 0}), json!({"label": label}), "");
+                let done = self.part_in(root, owner, "done", "Button", NodeKind::Leaf, json!({"alignSelf": "stretch", "flexShrink": 0}), json!({"label": label, "variant": "default"}), "");
                 self.nodes[done as usize].pressable = true;
+                // The default Button's own recipe (its fill), as FileUpload's Browse.
+                self.nodes[done as usize].own_query = Some(RecipeQuery::new("Button", "root", self.ctx.recipes.native_recipe_props("Button", &self.nodes[done as usize].props.clone()), Vec::new()));
             }
             self.push_layer(layer, root, owner, LayerPlacement::Edge(OverlaySide::Bottom), true, true, false, Some(list));
             if let Some(spec) = self.layers.last_mut() {
