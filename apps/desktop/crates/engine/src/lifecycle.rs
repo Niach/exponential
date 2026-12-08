@@ -1423,13 +1423,30 @@ fn tick_stall(
         .ok()
         .map(|wall| wall.is_some())
         .unwrap_or(false);
+    let live = ctx.feed.phase() == Some(EnginePhase::Live);
+    let idle = ctx.turn_signal.is_idle();
+    // #EXP-2594: a turn queued for or holding a device lane is silent for a
+    // reason; the `/proc` walk runs once per quiet stretch only.
+    let lane = live
+        && !idle
+        && !blocked
+        && stall.lane_probe_due(now, last_activity)
+        && crate::stall_diag::in_lane(ctx.child_exit.pid());
+    if lane {
+        log::info!(
+            "engine: session {} silent for {}s in a device lane — stall clock restarted",
+            ctx.session_id,
+            now.saturating_duration_since(last_activity).as_secs()
+        );
+    }
     let action = stall.tick(crate::stall::StallInput {
         now,
-        live: ctx.feed.phase() == Some(EnginePhase::Live),
-        idle: ctx.turn_signal.is_idle(),
+        live,
+        idle,
         needs_input: ctx.needs_input.load(Ordering::SeqCst),
         blocked,
         last_activity,
+        lane,
     });
     if blocked && now.saturating_duration_since(last_activity) >= crate::stall::STALL_AFTER {
         log::info!(

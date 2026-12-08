@@ -74,17 +74,38 @@ pub struct StallInput {
     pub blocked: bool,
     /// When the agent last said anything (`SessionCtx::last_activity`).
     pub last_activity: Instant,
+    /// #EXP-2594: the turn waits for or holds a device lane (a `lane.sh` or
+    /// a `take_lock` below the agent, [`super::stall_diag::in_lane`]): a
+    /// cargo build queued behind another for 30 minutes is silent for a
+    /// reason. 18 of 69 interrupts on mint (2026-11-20..12-07) hit such a
+    /// turn. Probed only when [`StallWatchdog::lane_probe_due`] says so;
+    /// a lane seen counts as activity, so the clock restarts from it.
+    pub lane: bool,
 }
 
 #[derive(Debug, Default)]
 pub struct StallWatchdog {
     interrupted_at: Option<Instant>,
     ended: bool,
+    /// #EXP-2594: when the turn was last seen in a lane.
+    lane_seen: Option<Instant>,
 }
 
 impl StallWatchdog {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// #EXP-2594: whether this tick should look for a lane (the `/proc`
+    /// walk): only once the turn is silent for [`STALL_AFTER`], counted from
+    /// its last activity or the last lane seen, so a turn in a lane is
+    /// probed once per quiet stretch, not every second.
+    pub fn lane_probe_due(&self, now: Instant, last_activity: Instant) -> bool {
+        !self.ended && now.saturating_duration_since(self.quiet_since(last_activity)) >= STALL_AFTER
+    }
+
+    fn quiet_since(&self, last_activity: Instant) -> Instant {
+        self.lane_seen.map_or(last_activity, |seen| seen.max(last_activity))
     }
 
     /// The action for this tick. At most one `Interrupt` per silent stretch,
@@ -97,7 +118,12 @@ impl StallWatchdog {
             self.interrupted_at = None;
             return StallAction::None;
         }
-        let silent = input.now.saturating_duration_since(input.last_activity);
+        if input.lane {
+            self.lane_seen = Some(input.now);
+            self.interrupted_at = None;
+            return StallAction::None;
+        }
+        let silent = input.now.saturating_duration_since(self.quiet_since(input.last_activity));
         match self.interrupted_at {
             None if silent >= STALL_AFTER => {
                 self.interrupted_at = Some(input.now);
@@ -168,7 +194,43 @@ mod tests {
             needs_input: false,
             blocked: false,
             last_activity,
+            lane: false,
         }
+    }
+
+    /// #EXP-2594: a turn waiting for (or holding) a lane is never
+    /// interrupted; once out of it, it gets a full quiet stretch from the
+    /// last time it was seen there.
+    #[test]
+    fn a_turn_in_a_lane_is_not_interrupted() {
+        let start = Instant::now();
+        let mut dog = StallWatchdog::new();
+        assert!(!dog.lane_probe_due(start + STALL_AFTER / 2, start));
+        let at = start + STALL_AFTER;
+        assert!(dog.lane_probe_due(at, start));
+        assert_eq!(dog.tick(StallInput { lane: true, ..input(at, start) }), StallAction::None);
+        // Probed once per quiet stretch, not every tick.
+        assert!(!dog.lane_probe_due(at + STALL_AFTER / 2, start));
+        let later = at + STALL_AFTER;
+        assert!(dog.lane_probe_due(later, start));
+        assert_eq!(dog.tick(StallInput { lane: true, ..input(later, start) }), StallAction::None);
+        // Out of the lane and still silent: a full stretch from the last
+        // sighting, then the usual interrupt.
+        assert_eq!(dog.tick(input(later + STALL_AFTER / 2, start)), StallAction::None);
+        assert_eq!(dog.tick(input(later + STALL_AFTER, start)), StallAction::Interrupt);
+    }
+
+    /// #EXP-2594: a lane entered after the interrupt still spares the run
+    /// its kill.
+    #[test]
+    fn a_lane_after_the_interrupt_cancels_the_kill() {
+        let start = Instant::now();
+        let mut dog = StallWatchdog::new();
+        assert_eq!(dog.tick(input(start + STALL_AFTER, start)), StallAction::Interrupt);
+        let at = start + STALL_AFTER + STALL_KILL_GRACE / 2;
+        assert!(dog.lane_probe_due(at, start));
+        assert_eq!(dog.tick(StallInput { lane: true, ..input(at, start) }), StallAction::None);
+        assert_eq!(dog.tick(input(start + STALL_AFTER + STALL_KILL_GRACE, start)), StallAction::None);
     }
 
     #[test]

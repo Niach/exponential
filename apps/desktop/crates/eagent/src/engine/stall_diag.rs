@@ -94,9 +94,13 @@ fn read_proc(root: &Path, pid: u32) -> Option<Proc> {
     Some(Proc { pid, state, comm, wchan })
 }
 
-/// Every descendant of `pid` (breadth first, at most 64), via each task's
-/// `children` file.
+/// Every descendant of `pid` (at most 64), via each task's `children` file.
 fn descendants(root: &Path, pid: u32) -> Vec<Proc> {
+    descendants_max(root, pid, 64)
+}
+
+/// [`descendants`], at most `max`.
+fn descendants_max(root: &Path, pid: u32, max: usize) -> Vec<Proc> {
     let mut found = Vec::new();
     let mut queue = vec![pid];
     while let Some(parent) = queue.pop() {
@@ -104,7 +108,7 @@ fn descendants(root: &Path, pid: u32) -> Vec<Proc> {
         for task in tasks.flatten() {
             let Ok(children) = std::fs::read_to_string(task.path().join("children")) else { continue };
             for child in children.split_whitespace().filter_map(|pid| pid.parse::<u32>().ok()) {
-                if found.len() >= 64 {
+                if found.len() >= max {
                     return found;
                 }
                 if let Some(proc) = read_proc(root, child) {
@@ -115,6 +119,33 @@ fn descendants(root: &Path, pid: u32) -> Vec<Proc> {
         }
     }
     found
+}
+
+/// #EXP-2594: (pure) whether one process's command line (NUL-separated, as
+/// `/proc/<pid>/cmdline` holds it) is a device lane at work: `lane.sh`
+/// queued for or holding a slot, or a shell running `take_lock` by hand.
+pub fn is_lane_cmdline(cmdline: &str) -> bool {
+    cmdline.split('\0').any(|arg| {
+        let base = arg.rsplit('/').next().unwrap_or(arg);
+        base == "lane.sh" || arg.contains("lanes/lane.sh") || arg.contains("take_lock")
+    })
+}
+
+/// #EXP-2594: whether the agent child `pid` has a device lane below it
+/// (queued or holding), so its silence has a reason. Linux only; `false`
+/// elsewhere or when the child is gone.
+pub fn in_lane(pid: Option<u32>) -> bool {
+    pid.is_some_and(|pid| in_lane_under(Path::new("/proc"), pid))
+}
+
+/// [`in_lane`] over a proc tree at `root` (tests).
+pub fn in_lane_under(root: &Path, pid: u32) -> bool {
+    // An agent with many MCP servers has dozens of children: look further
+    // than the diagnosis does.
+    descendants_max(root, pid, 512).iter().filter(|proc| proc.state != 'Z').any(|proc| {
+        std::fs::read(root.join(proc.pid.to_string()).join("cmdline"))
+            .is_ok_and(|bytes| is_lane_cmdline(&String::from_utf8_lossy(&bytes)))
+    })
 }
 
 /// Reads the child `pid` (the agent CLI) under `/proc` and names why it is
@@ -165,6 +196,40 @@ mod tests {
         assert_eq!(classify(Some(&proc(1, 'D', "claude")), None, &[]), StallCause::Uninterruptible);
         assert_eq!(classify(Some(&cli), None, &[]), StallCause::CliSilent);
         assert!(!StallCause::CliSilent.label().contains(char::is_numeric));
+    }
+
+    #[test]
+    fn a_lane_is_read_off_the_command_line() {
+        assert!(is_lane_cmdline("/bin/sh\0scripts/lanes/lane.sh\0heavy\0abc\0--\0cargo\0"));
+        assert!(is_lane_cmdline("/home/x/repo/scripts/lanes/lane.sh\0light\0"));
+        assert!(is_lane_cmdline("lane.sh\0ios\0"));
+        assert!(is_lane_cmdline("bash\0-c\0. scripts/lanes/lock.sh && take_lock /tmp/exp-perf-heavy-1 me\0"));
+        assert!(!is_lane_cmdline("cargo\0test\0-p\0ui\0"));
+        assert!(!is_lane_cmdline("bash\0-c\0grep lanes README.md\0"));
+    }
+
+    /// The real `/proc`: a child whose command line runs `lane.sh` is a
+    /// lane; one running `sleep` is not.
+    #[test]
+    fn a_lane_below_the_child_is_found() {
+        if !cfg!(target_os = "linux") {
+            return;
+        }
+        let me = std::process::id();
+        let mut plain = std::process::Command::new("sleep").arg("30").spawn().expect("sleep");
+        let without = in_lane_under(Path::new("/proc"), me);
+        let mut lane = std::process::Command::new("sh")
+            .args(["-c", "sleep 30; : scripts/lanes/lane.sh", "lane.sh"])
+            .spawn()
+            .expect("sh");
+        let with = in_lane_under(Path::new("/proc"), me);
+        for child in [&mut plain, &mut lane] {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert!(!without, "a plain tool is no lane");
+        assert!(with, "a lane.sh below the child is a lane");
+        assert!(!in_lane(Some(u32::MAX - 1)));
     }
 
     #[test]
