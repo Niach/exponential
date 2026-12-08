@@ -5,7 +5,8 @@ import at.exponential.ui.json.JsonValue
 // VAPP-120: typed host ACTIONS, the Android mirror of the pure reference
 // `packages/domain-contract/src/app-actions.ts` (fixtures/app-actions.json is
 // the spec; `AppActionsTest` replays its `parseCases`, `grantCases`,
-// `declaredCases`, `consentCases`, `ownerOnlyCases` and FEED-301 `failureCases` and locks [ALL], [TOOLS] and [Copy] to
+// `declaredCases`, `consentCases`, `ownerOnlyCases`, FEED-301 `failureCases` and
+// #VAPP-342 `sealsCases`, `mergeCases` + `answerCases`, and locks [ALL], [TOOLS] and [Copy] to
 // the fixture): which `exponential_<noun>_<op>` functions exist, what a name
 // resolves to, what a package declares, what an app's grants allow, and the
 // consent card's words. The display titles come from the generated contract
@@ -319,5 +320,55 @@ object AppActions {
             .trim()
         val (verb, thing) = actionFailedWords(name, args)
         return ActionFailure(verb, thing, text.ifEmpty { FailureCopy.FALLBACK })
+    }
+
+    /** #VAPP-342: the fixture's `sealedWrites` (`AppActionsTest` locks the copy). */
+    internal val SEALED_FUNCTIONS = listOf("exponential_sessions_send")
+    internal val SEALED_KEYS = listOf("text", "name", "sealedName", "seal", "mentionUserIds", "refIssueIds")
+
+    /** #VAPP-342 (`sealedWrites`): a call the host seals like the composer's
+     *  send and card answer before its tools/call: `exponential_sessions_send`
+     *  with a non-empty `text` or `name`, or an `answer` that is no dismiss;
+     *  never a `stop`. */
+    fun callSeals(name: String, args: Map<String, JsonValue>): Boolean {
+        if (canonicalAction(name) !in SEALED_FUNCTIONS) return false
+        val stop = args["stop"]
+        if (stop != null && stop != JsonValue.Null && stop != JsonValue.Bool(false)) return false
+        return textSeals(args) || answerSeals(args)
+    }
+
+    /** #VAPP-342: the call's `text` or `name` is sealed (the composer's sealer). */
+    fun textSeals(args: Map<String, JsonValue>): Boolean {
+        fun filled(key: String) = !args[key]?.string.isNullOrEmpty()
+        return filled("text") || filled("name")
+    }
+
+    /** #VAPP-342: the call's `answer` is sealed (a card answer, not a dismiss). */
+    fun answerSeals(args: Map<String, JsonValue>): Boolean {
+        val answer = args["answer"]?.obj ?: return false
+        return answer["dismissed"] != JsonValue.Bool(true)
+    }
+
+    /** #VAPP-342 (`answerCases`): a sealed card's answer as the call's `answer`:
+     *  the card's id, the clear `decision`/`fresh`/`attachmentIds`, `sealedCard`. */
+    fun sealedAnswerArg(answer: Map<String, JsonValue>, messageId: String, sealedCard: JsonValue): Map<String, JsonValue> {
+        val out = linkedMapOf<String, JsonValue>("messageId" to JsonValue.Str(messageId))
+        for (key in listOf("decision", "fresh", "attachmentIds")) {
+            val value = answer[key]
+            if (value != null && value != JsonValue.Null) out[key] = value
+        }
+        out["sealedCard"] = sealedCard
+        return out
+    }
+
+    /** #VAPP-342: the tools/call's args of a sealed call: the call's own, with
+     *  [SEALED_KEYS] taken from the sealer's output (a key it lacks dropped). */
+    fun sealedCallArgs(args: Map<String, JsonValue>, sealed: Map<String, JsonValue>): Map<String, JsonValue> {
+        val out = LinkedHashMap(args)
+        for (key in SEALED_KEYS) {
+            val value = sealed[key]
+            if (value == null || value == JsonValue.Null) out.remove(key) else out[key] = value
+        }
+        return out
     }
 }

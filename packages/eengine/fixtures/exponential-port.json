@@ -2544,6 +2544,16 @@
               "name": "timeZone",
               "type": "Any?",
               "default": null
+            },
+            {
+              "name": "instructions",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "leadAssistantId",
+              "type": "Text?",
+              "default": null
             }
           ],
           "result": null

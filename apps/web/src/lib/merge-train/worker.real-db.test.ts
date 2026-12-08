@@ -340,8 +340,11 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     const b = await w.pr(102)
     await pass(w.repoId)
     expect((await prRow(a)).mergeWait).toBe(`session`)
+    // #FEED-348: the reply names the session it waits on.
+    expect((await worker.queueReport(a))?.waitingOn.map((s) => [s.sessionId, s.status])).toEqual([[w.children[101], `queued`]])
     expect(fake.dispatches).toEqual([])
     await w.idle()
+    expect((await worker.queueReport(a))?.waitingOn).toEqual([])
     await pass(w.repoId)
     expect(fake.dispatches).toHaveLength(1)
     const [d] = fake.dispatches

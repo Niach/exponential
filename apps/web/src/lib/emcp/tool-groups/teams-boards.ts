@@ -64,7 +64,7 @@ export function registerTeamBoardTools(scope: ToolScope) {
     `exponential_teams_get`,
     {
       annotations: READ_ONLY,
-      description: `Get a single team by id.`,
+      description: `Get a single team by id with its settings and its instructions (the markdown every session of the team gets; owners edit them with teams update).`,
       inputSchema: strictInput({ id: uuidString }),
     },
     async ({ id }) => {
@@ -78,7 +78,16 @@ export function registerTeamBoardTools(scope: ToolScope) {
           .from(teams)
           .where(eq(teams.id, id))
           .limit(1)
-        return ok(row)
+        if (!row) return ok(row)
+        // #EXP-2583: the team instructions (Settings › General, the column
+        // `agent_prompt`), member-read through the web's own read path.
+        const prompt = await caller(user, request).teams.getAgentPrompt({ teamId: id })
+        return ok({
+          ...row,
+          instructions: prompt.agentPrompt,
+          instructionsUpdatedAt: prompt.agentPromptUpdatedAt,
+          instructionsMaxBytes: prompt.maxBytes,
+        })
       } catch (e) {
         return err(e)
       }

@@ -545,6 +545,8 @@ struct AgentSettingsForm: View {
     var onPickedSpace: (String) -> Void = { _ in }
     /// The team's MCP servers (`mcpServers.list`).
     @State private var mcpServers: [McpServerRow] = []
+    /// #EXP-2549: the settings search (nil = the page as is).
+    @Environment(\.settingsFilter) private var filter
 
     /// #EXP-2161: on a space, the space's logins (its host's until it reports).
     private var device: SteerDevice? {
@@ -556,16 +558,45 @@ struct AgentSettingsForm: View {
     }
 
     var body: some View {
-        Form {
+        // #EXP-2549: a Form cannot draw inside the search results' scroll:
+        // filtered, the same groups stack as glass bands (each
+        // `SettingsFormSection`), the same row controls in them.
+        if filter != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                groups
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tint(DesignTokens.Palette.primary)
+            .modifier(AgentMcpServersLoader(teamId: agentId == nil || assistant ? nil : teamId, servers: $mcpServers))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(AgentSettings.TestIds.page)
+        } else {
+            Form {
+                groups
+            }
+            // EXP-603: the page's own background shows through the grouped list;
+            // rows carry the glass fill.
+            .scrollContentBackground(.hidden)
+            .listSectionSpacing(8)
+            // EXP-594: white control tint — system blue is retired.
+            .tint(DesignTokens.Palette.primary)
+            .modifier(AgentMcpServersLoader(teamId: agentId == nil || assistant ? nil : teamId, servers: $mcpServers))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(AgentSettings.TestIds.page)
+        }
+    }
+
+    @ViewBuilder
+    private var groups: some View {
             // identity
-            Section {
+            SettingsFormSection {
                 identityRow
+                    .settingsFormRow(label("identity"))
                 errorLine("identity")
             }
-            .listRowBackground(glassFormRowFill)
 
             // runs-on: device, account, model, skills, mcp-servers
-            Section {
+            SettingsFormSection {
                 if assistant, let space {
                     AssistantDeviceRow(
                         draft: draft, devices: devices, space: space, canEdit: canEdit, title: label("device"),
@@ -573,26 +604,30 @@ struct AgentSettingsForm: View {
                     )
                 } else {
                     AgentDeviceRow(draft: draft, devices: devices, canEdit: canEdit, title: label("device"))
+                        .settingsFormRow(label("device"), marks: false)
                 }
                 errorLine("device")
                 AgentAccountRow(draft: draft, device: device, canEdit: canEdit, title: label("account"))
+                    .settingsFormRow(label("account"))
                 modelRow
+                    .settingsFormRow("Model", marks: false)
                 // #EXP-1988: the Assistant's skills + MCP servers sit in its
                 // per-team sections below, never here.
                 if !assistant, let teamId, let agentId {
                     AgentSkillsRow(teamId: teamId, agentId: agentId, skillIds: skillIds, canEdit: canEdit)
+                        .settingsFormRow(Skills.agentRowLabel, marks: false)
                     // #EXP-1793 (`mcpRow`): while the team has a server or
                     // the agent names one.
                     if !mcpServers.isEmpty || !mcpServerIds.isEmpty {
                         AgentMcpServersRow(
                             agentId: agentId, servers: mcpServers, mcpServerIds: mcpServerIds, canEdit: canEdit
                         )
+                        .settingsFormRow(AgentSettings.McpRow.label, marks: false)
                     }
                 }
             } header: {
                 GlassSectionHeader(AgentSettings.Copy.runsOn)
             }
-            .listRowBackground(glassFormRowFill)
 
             // team-picks (#EXP-1988): one section per team of the member.
             if assistant, let agentId {
@@ -624,39 +659,40 @@ struct AgentSettingsForm: View {
 
             // instructions: team agents only (the Assistant's is built in).
             if !assistant {
-                Section {
+                SettingsFormSection {
                     instructionsEditor
+                        .settingsFormRow(label("instructions"))
                     errorLine("instructions")
+                } header: {
+                    EmptyView()
                 } footer: {
                     // Web's caption under the field.
                     Text(label("instructions"))
                         .font(.expCaption)
                         .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .settingsChrome()
                 }
-                .listRowBackground(glassFormRowFill)
             }
 
             if !assistant, let onDelete {
-                // EXP-1554: THE destructive button, under the form,
-                // left-aligned, on no card (web's placement).
-                Section {
+                if filter != nil {
                     DestructiveButton(label("delete"), action: onDelete)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("agent-delete")
+                        .settingsRow(label("delete"))
+                        .settingsBand(spacing: SettingsSearchLayout.bandGap)
+                } else {
+                    // EXP-1554: THE destructive button, under the form,
+                    // left-aligned, on no card (web's placement).
+                    Section {
+                        DestructiveButton(label("delete"), action: onDelete)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("agent-delete")
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                 }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             }
-        }
-        // EXP-603: the page's own background shows through the grouped list;
-        // rows carry the glass fill.
-        .scrollContentBackground(.hidden)
-        .listSectionSpacing(8)
-        // EXP-594: white control tint — system blue is retired.
-        .tint(DesignTokens.Palette.primary)
-        .modifier(AgentMcpServersLoader(teamId: agentId == nil || assistant ? nil : teamId, servers: $mcpServers))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(AgentSettings.TestIds.page)
     }
 
     @ViewBuilder
@@ -665,6 +701,7 @@ struct AgentSettingsForm: View {
             Text(message)
                 .font(.exp(size: CGFloat(FeedbackStates.Errors.inlineSize)))
                 .foregroundStyle(DesignTokens.Semantic.red)
+                .settingsChrome()
         }
     }
 
@@ -838,6 +875,8 @@ struct AgentSkillsRow: View {
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
             }
             .contentShape(Rectangle())
+            // #EXP-2549: the row GlassPickerRowLabel would mark.
+            .settingsRow(Skills.agentRowLabel)
         }
     }
 
@@ -933,6 +972,8 @@ struct AgentMcpServersRow: View {
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
             }
             .contentShape(Rectangle())
+            // #EXP-2549: the row GlassPickerRowLabel would mark.
+            .settingsRow(AgentSettings.McpRow.label)
         }
     }
 
@@ -995,24 +1036,25 @@ private struct AssistantTeamPicksSection: View {
     }
 
     var body: some View {
-        Section {
+        SettingsFormSection {
             if let picks {
                 AgentSkillsRow(
                     teamId: team.id, agentId: picks.agentId, skillIds: picks.skillIds, canEdit: true,
                     pickTeamId: team.id
                 )
+                .settingsFormRow(Skills.agentRowLabel, marks: false)
                 // `mcpRow`: while the team has a server or the agent names one.
                 if !servers.isEmpty || !mcpServerIds.isEmpty {
                     AgentMcpServersRow(
                         agentId: picks.agentId, servers: servers, mcpServerIds: mcpServerIds, canEdit: true,
                         pickTeamId: team.id
                     )
+                    .settingsFormRow(AgentSettings.McpRow.label, marks: false)
                 }
             }
         } header: {
             GlassSectionHeader(team.name)
         }
-        .listRowBackground(glassFormRowFill)
         .modifier(AgentMcpServersLoader(teamId: team.id, servers: $servers))
         .task(id: "\(accountId)/\(team.id)/\(pageAgentId)") { await observe() }
     }
@@ -1160,6 +1202,110 @@ struct AgentInstructionsEditor: View {
         } else {
             // EXP-1275 (D8): a placeholder, not "Loading…".
             SkeletonRows(rows: 3, rowHeight: 22, dot: false, dividers: false)
+        }
+    }
+}
+
+// MARK: - Settings search (#EXP-2549)
+
+enum SettingsSearchLayout {
+    /// The gap under a band of a Form page drawn in a settings search.
+    static let bandGap: CGFloat = 20
+}
+
+/// ONE Form section of a settings page: the page as is = THE `Section`
+/// (header, footer, the glass row fill); in a settings search (a Form cannot
+/// draw inside the results' scroll) = the same rows as a glass band
+/// (header, then the rows in one `.glassSection()` card), hidden without a
+/// shown row (`.settingsBand`).
+struct SettingsFormSection<Content: View, Header: View, Footer: View>: View {
+    let content: Content
+    let header: Header
+    let footer: Footer
+    @Environment(\.settingsFilter) private var filter
+
+    init(
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder header: () -> Header,
+        @ViewBuilder footer: () -> Footer
+    ) {
+        self.content = content()
+        self.header = header()
+        self.footer = footer()
+    }
+
+    var body: some View {
+        if filter != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                VStack(alignment: .leading, spacing: 0) {
+                    content
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassSection()
+                footer
+                    .padding(.top, 6)
+            }
+            .settingsBand(spacing: SettingsSearchLayout.bandGap)
+        } else {
+            Section {
+                content
+            } header: {
+                header
+            } footer: {
+                footer
+            }
+            .listRowBackground(glassFormRowFill)
+        }
+    }
+}
+
+extension SettingsFormSection where Footer == EmptyView {
+    init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Header) {
+        self.init(content: content, header: header, footer: { EmptyView() })
+    }
+}
+
+extension SettingsFormSection where Header == EmptyView, Footer == EmptyView {
+    init(@ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { EmptyView() }, footer: { EmptyView() })
+    }
+}
+
+extension View {
+    /// #EXP-2549: ONE row of a `SettingsFormSection`. In a settings search
+    /// it shows only when it matches, with the Form's row inset as padding,
+    /// and (`marks`) counts as the settings row; `marks: false` = a row whose
+    /// `GlassToggleRow` / `GlassPickerRowLabel` counts itself (never twice;
+    /// pass that primitive's own label + description).
+    /// The page as is: unchanged.
+    func settingsFormRow(_ label: String, description: String? = nil, marks: Bool = true) -> some View {
+        modifier(SettingsFormRowModifier(label: label, description: description, marks: marks))
+    }
+}
+
+private struct SettingsFormRowModifier: ViewModifier {
+    let label: String
+    let description: String?
+    let marks: Bool
+    @Environment(\.settingsFilter) private var filter
+
+    func body(content: Content) -> some View {
+        if let filter {
+            if filter.matches(label, description: description) {
+                let padded = content
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                if marks {
+                    padded.settingsRow(label, description: description)
+                } else {
+                    padded
+                }
+            }
+            // Not matched: nothing (a trailing control beside a
+            // self-marking label goes with it).
+        } else {
+            content
         }
     }
 }

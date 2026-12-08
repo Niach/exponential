@@ -6035,7 +6035,7 @@
                         "id": "bubble_in.bubble.author",
                         "component": "Text",
                         "props": {
-                          "text": "spezl",
+                          "text": "Lisa",
                           "variant": "caption",
                           "lines": 1
                         },
@@ -6141,7 +6141,7 @@
                 },
                 "accessibility": {
                   "role": "group",
-                  "label": "spezl"
+                  "label": "Lisa"
                 }
               },
               {

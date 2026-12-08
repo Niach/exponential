@@ -2084,6 +2084,15 @@
             "padding": "$spacing.xl",
             "gap": "$spacing.lg"
           }
+        },
+        {
+          "when": {
+            "size": "panel"
+          },
+          "style": {
+            "padding": "$spacing.none",
+            "gap": "$spacing.none"
+          }
         }
       ],
       "title": [

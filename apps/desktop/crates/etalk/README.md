@@ -2,7 +2,7 @@
 
 Speech in and out for agents: push to talk, a wake word, spoken replies,
 phone calls and meeting mode, on the user's own machine. One core for
-Exponential and spezl.
+every Exponential app.
 
 ## Crates
 

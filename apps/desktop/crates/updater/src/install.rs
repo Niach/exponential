@@ -8,7 +8,7 @@
 //! and, having inherited `APPIMAGE` from the session's shell, self-updated the
 //! user's AppImage. [`classify`] is the one decision; it is pure.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 /// `EXP_USER_INSTALL=1`: a developer's explicit "treat this build as my
@@ -66,6 +66,9 @@ pub enum NotTheUsers {
     ForeignAppImage,
     /// A bare binary outside the installed paths (a `target/` build, `/tmp`).
     OutsideInstallPaths,
+    /// #EXP-2148 (macOS): the running bundle's Info.plist declares no
+    /// `CFBundleURLTypes` entry for the scheme (a test or dev bundle).
+    SchemeNotDeclared,
 }
 
 impl NotTheUsers {
@@ -75,6 +78,7 @@ impl NotTheUsers {
             Self::DebugBuild => "this is a debug build",
             Self::ForeignAppImage => "$APPIMAGE was inherited: this binary isn't running from that AppImage",
             Self::OutsideInstallPaths => "this binary isn't an installed one (not an AppImage, not under /usr or /opt)",
+            Self::SchemeNotDeclared => "this bundle's Info.plist declares no exponential URL scheme",
         }
     }
 }
@@ -116,6 +120,21 @@ pub fn classify(env: &LaunchEnv) -> Install {
     } else {
         Install::NotTheUsers(NotTheUsers::OutsideInstallPaths)
     }
+}
+
+/// #EXP-2148: macOS's [`classify`] for the `exponential://` default handler.
+/// `None` = this bundle may assert itself as the handler. A test instance
+/// (`EXP_DATA_DIR`) never does, and neither does a bundle whose Info.plist
+/// declares no `CFBundleURLSchemes` entry for `scheme` (`declared` = every
+/// scheme it declares): pointing LaunchServices at it took the user's links.
+pub fn macos_handler_skip(data_dir_override: Option<&OsStr>, declared: &[String], scheme: &str) -> Option<NotTheUsers> {
+    if data_dir_override.is_some_and(|dir| !dir.is_empty()) {
+        return Some(NotTheUsers::DataDirOverride);
+    }
+    if !declared.iter().any(|declared| declared.eq_ignore_ascii_case(scheme)) {
+        return Some(NotTheUsers::SchemeNotDeclared);
+    }
+    None
 }
 
 #[cfg(test)]
@@ -179,5 +198,25 @@ mod tests {
     fn the_explicit_opt_in_makes_a_dev_build_the_install() {
         let env = LaunchEnv { debug_build: true, force: true, exe: Some("/r/target/debug/exp-desktop".into()), ..LaunchEnv::default() };
         assert_eq!(classify(&env), Install::Binary("/r/target/debug/exp-desktop".into()));
+    }
+
+    /// #EXP-2148: a macOS test instance or a bundle without the scheme never
+    /// takes the user's `exponential://` links.
+    #[test]
+    fn macos_registers_only_a_bundle_that_declares_the_scheme_on_the_real_data_dir() {
+        let ours = vec!["exponential".to_string()];
+        assert_eq!(macos_handler_skip(None, &ours, "exponential"), None);
+        // `EXP_DATA_DIR=` (empty) means "the real dir".
+        assert_eq!(macos_handler_skip(Some(OsStr::new("")), &ours, "exponential"), None);
+        assert_eq!(macos_handler_skip(None, &["Exponential".to_string()], "exponential"), None);
+        assert_eq!(
+            macos_handler_skip(Some(OsStr::new("/tmp/exp-test")), &ours, "exponential"),
+            Some(NotTheUsers::DataDirOverride)
+        );
+        assert_eq!(macos_handler_skip(None, &[], "exponential"), Some(NotTheUsers::SchemeNotDeclared));
+        assert_eq!(
+            macos_handler_skip(None, &["exp".to_string(), "other".to_string()], "exponential"),
+            Some(NotTheUsers::SchemeNotDeclared)
+        );
     }
 }

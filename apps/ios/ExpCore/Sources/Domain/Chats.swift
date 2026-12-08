@@ -165,6 +165,51 @@ public enum Chats {
         public static let window = 100
         public static let windowStep = 100
         public static let followSlack: Double = 32
+        /// #EXP-2520: the new-messages hint's cap (`CountBadge` max).
+        public static let hintMax = 99
+
+        /// #EXP-2520 FOLLOW: what moves a bottom-anchored feed (`followCases`).
+        public enum FollowEvent: String, Sendable, CaseIterable {
+            case rows, grow, above, scrollUp, scrollDown, send, jump, hold
+        }
+
+        /// What a FOLLOW event does: `follow` = scroll to the bottom (else
+        /// keep the reading position), `jump` = the jump circle shows,
+        /// `hint` = its CountBadge shows, counting `unseen` (capped).
+        public struct FollowDecision: Equatable, Sendable {
+            public let follow: Bool
+            public let jump: Bool
+            public let hint: Bool
+            public let unseen: Int
+
+            public init(follow: Bool, jump: Bool, hint: Bool, unseen: Int) {
+                self.follow = follow
+                self.jump = jump
+                self.hint = hint
+                self.unseen = unseen
+            }
+        }
+
+        /// The FOLLOW rule (`followCases`, TS `transcriptFollow`): follow only
+        /// within the jump circle's threshold of the bottom (`distance` <=
+        /// `slack`, px measured before this event's content lays out); anywhere
+        /// else the reading position never moves and new rows count into
+        /// `unseen`. The reader's send and the circle follow from anywhere,
+        /// release a hold and clear `unseen`; while `held` nothing follows.
+        public static func follow(
+            distance: Double, slack: Double = followSlack, event: FollowEvent,
+            held: Bool = false, unseen: Int = 0, added: Int = 1
+        ) -> FollowDecision {
+            func decide(_ follow: Bool, _ count: Int) -> FollowDecision {
+                let capped = follow ? 0 : min(count, hintMax)
+                return FollowDecision(follow: follow, jump: !follow, hint: !follow && capped > 0, unseen: capped)
+            }
+            if event == .send || event == .jump { return decide(true, 0) }
+            let unseen = max(0, unseen)
+            let added = event == .rows ? max(0, added) : 0
+            if event == .hold || held { return decide(false, unseen + added) }
+            return decide(distance <= slack, unseen + added)
+        }
 
         /// WINDOW (`windowCases`, TS `transcriptWindowStart`): the index of
         /// the first painted row. The newest `window` rows, the start reaching
@@ -579,6 +624,11 @@ public enum Chats {
         /// S-3: the chat is DONE (every PR of the root merged, nothing works
         /// or needs you): it stays in the list at `Shell.dimOpacity`.
         public let dim: Bool
+        /// #NEW-49: what the idle row waits on (the `waiting` word's labels).
+        public var waiting: String? = nil
+        /// #FEED-263: the row's wall and its device's name (the `wall` word).
+        public var wallKind: String? = nil
+        public var wallDevice: String? = nil
 
         public var id: String { sessionId }
     }
@@ -1022,88 +1072,8 @@ public enum Chats {
         }.count
     }
 
-    /// The phone Chats list (`listCases`): the ROOT rows of
-    /// `partitionChats` (active team) flattened and sorted by activity desc
-    /// (ties by id), each with its lead, preview, time and unread count.
-    public static func chatList(
-        groups: [ChatsListGroup],
-        messages: [TreeMessage],
-        reads: [TreeSessionRead] = [],
-        prStates: [String: [String]] = [:],
-        words: [String: ChatRowWord] = [:],
-        view: ChatListView = .list,
-        now: String,
-        utcOffsetMinutes: Int,
-        visible: Set<String>? = nil,
-        me: String? = nil,
-        members: [String: String]? = nil
-    ) -> ChatList {
-        let archivedIds = Set(reads.filter { ($0.archivedAt ?? "").isEmpty == false }.map(\.sessionId))
-        let isArchived = { (row: ChatRow) -> Bool in !row.needsYou && archivedIds.contains(row.sessionId) }
-        let wantArchived = view == .archived
-        // #PERF-25: each row reads only its own root's messages and read
-        // (grouped once, input order kept): scanning every digest message per
-        // row was rows × messages on the main thread, seconds on a large
-        // account.
-        let messagesBySession = Dictionary(grouping: messages, by: \.sessionId)
-        var readBySession: [String: [TreeSessionRead]] = [:]
-        for read in reads where readBySession[read.sessionId] == nil { readBySession[read.sessionId] = [read] }
-        let rows: [ChatRow] = groups.flatMap { group in
-            group.rows.filter { $0.depth == 0 }.map { row -> ChatRow in
-                let mark = SessionTree.chatRowMarkState(needsYou: row.needsYou, busy: row.busy)
-                let rowPrStates = prStates[row.sessionId] ?? []
-                let lead: ChatLead
-                switch mark {
-                case .needsYou: lead = .needsYou
-                case .working: lead = .working
-                case .waiting:
-                    switch SessionTree.chatRowLeadPr(prStates: rowPrStates) {
-                    case .open: lead = .open
-                    case .merged: lead = .merged
-                    case nil: lead = .waiting
-                    }
-                }
-                return ChatRow(
-                    sessionId: row.sessionId,
-                    teamId: row.teamId,
-                    title: row.title,
-                    deviceId: row.deviceId,
-                    group: group.key.rawValue,
-                    lead: lead,
-                    preview: chatPreview(
-                        rootId: row.sessionId,
-                        messages: messagesBySession[row.sessionId] ?? [],
-                        needsYou: row.needsYou,
-                        busy: row.busy,
-                        visible: visible,
-                        me: me,
-                        members: members
-                    ),
-                    activityAt: row.activityAt,
-                    time: chatTimeLabel(at: row.activityAt, now: now, utcOffsetMinutes: utcOffsetMinutes),
-                    unreadCount: unreadCount(
-                        rootId: row.sessionId,
-                        messages: messagesBySession[row.sessionId] ?? [],
-                        reads: readBySession[row.sessionId] ?? []
-                    ),
-                    needsYou: row.needsYou,
-                    busy: row.busy,
-                    word: words[row.sessionId],
-                    dim: mark == .waiting && !rowPrStates.isEmpty
-                        && rowPrStates.allSatisfy { $0 == DomainContract.prStateMerged }
-                )
-            }
-        }
-        .sorted { a, b in
-            let ta = ms(a.activityAt) ?? 0, tb = ms(b.activityAt) ?? 0
-            if ta != tb { return ta > tb }
-            return a.sessionId < b.sessionId
-        }
-        return ChatList(
-            rows: rows.filter { isArchived($0) == wantArchived },
-            archived: rows.filter(isArchived).count
-        )
-    }
+    // #EXP-2553: the phone Chats list (`listCases`) is the shared core's:
+    // `ChatsIndex` (domain-ffi `session_index`).
 
     /// #EXP-1388 (`dotCases`): the Chats nav dot = an unread root outside
     /// the archive (a chat that needs you is never archived).

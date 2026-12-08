@@ -294,6 +294,11 @@ enum LinkOpener {
             let outcome = AppLink.linkOpenOutcome(member: true, activeTeam: true, found: true, webOnly: false)
             return Resolution(outcome: outcome, landing: LinkLanding(accountId: accountId, destination: .push(.ci(accountId: accountId), over: nil)))
         }
+        // #EXP-2549 (settings-nav.json `dialog.links`): every settings URL
+        // opens the settings layer on its page.
+        if let path = settingsPath(link) {
+            return await settingsResolution(path, accountId: accountId, deps: deps)
+        }
         guard let slug = link.teamSlug else {
             // No team to be a member of (`/admin`, the root): a web page.
             let outcome = AppLink.linkOpenOutcome(member: true, activeTeam: true, found: true, webOnly: true)
@@ -423,37 +428,9 @@ enum LinkOpener {
             return Target(teamId: teamId, destination: .push(.myWork, over: .chats))
         case .devices:
             return Target(teamId: teamId, destination: .tab(.devices))
-        case let .settings(_, section):
-            if section.isEmpty {
-                return Target(teamId: teamId, destination: .push(.teamSettings(accountId: accountId, teamId: teamId), over: .teams))
-            }
-            // #EXP-1987: Settings › Assistant is the account's page (the
-            // viewer's ONE Assistant), whichever team the link names.
-            if section == "assistant" {
-                return Target(teamId: teamId, destination: .push(.assistantSettings(accountId: accountId), over: .settings))
-            }
-            if section == "devices" {
-                return Target(teamId: teamId, destination: .tab(.devices))
-            }
-            // A category with no phone page (statuses…) is web-only.
-            guard let page = TeamSettingsSection(rawValue: section) else {
-                return Target(webOnly: true, teamId: teamId)
-            }
-            // `settings-nav.json` `visible: owner`: not an owner reads as missing.
-            if section == "general" || section == "widget" {
-                let userId = deps.auth.accounts.first(where: { $0.id == accountId })?.userId
-                let owner = (try? await pool.read { db in
-                    try Int.fetchOne(
-                        db,
-                        sql: #"SELECT COUNT(*) FROM "team_members" WHERE "team_id" = ? AND "user_id" = ? AND "role" = ?"#,
-                        arguments: [teamId, userId, DomainContract.teamRoleOwner]
-                    )
-                }) ?? nil
-                if (owner ?? 0) == 0 { return Target(found: false, teamId: teamId) }
-            }
-            return Target(teamId: teamId, destination: .push(
-                .teamSettingsSection(accountId: accountId, teamId: teamId, section: page), over: .teams
-            ))
+        case .settings:
+            // Resolved before the team (`settingsResolution`).
+            return Target(teamId: teamId, destination: .push(.teamSettings(accountId: accountId, teamId: teamId), over: .settings))
         case let .appHome(_, appSlug):
             return await appTarget(appSlug, screen: nil, teamId: teamId, accountId: accountId, pool: pool)
         case let .appScreen(_, appSlug, screen, params):
@@ -475,6 +452,86 @@ enum LinkOpener {
         case .external, .ignore:
             return Target(found: false, teamId: teamId)
         }
+    }
+
+    // MARK: - Settings (#EXP-2549)
+
+    /// The settings URL a link is (`/settings[/<id>]`,
+    /// `/t/<team>/settings[/<id>[/<sub>]]`, `/devices/<id>/settings`); nil =
+    /// none. `/t/<team>/settings/devices` stays the Devices page.
+    private static func settingsPath(_ link: AppLink) -> String? {
+        switch link {
+        case let .settings(team, section):
+            return section.isEmpty ? "/t/\(team)/settings" : "/t/\(team)/settings/\(section)"
+        case let .app(path):
+            let target = SettingsDialog.linkTarget(path, platform: .ios, isOwner: true, isCloud: false, currentTeam: nil)
+            return target == nil ? nil : path
+        default:
+            return nil
+        }
+    }
+
+    /// `SettingsDialog.linkTarget` → the layer's list or page, over the
+    /// Settings root: the link's team (else the first) in the switcher.
+    private static func settingsResolution(_ path: String, accountId: String, deps: AppDependencies) async -> Resolution {
+        let open = { (destination: LinkLanding.Destination?, webOnly: Bool) -> Resolution in
+            Resolution(
+                outcome: AppLink.linkOpenOutcome(member: true, activeTeam: true, found: true, webOnly: webOnly),
+                landing: destination.map { LinkLanding(accountId: accountId, destination: $0) }
+            )
+        }
+        let segments = path.prefix(while: { $0 != "?" && $0 != "#" }).split(separator: "/")
+        if segments.last == "devices" { return open(.tab(.devices), false) }
+        guard let pool = try? deps.db.pool(forAccountId: accountId) else { return open(.tab(.settings), false) }
+        let teams = TeamGroups.ordered((try? await pool.read { db in try TeamEntity.fetchAll(db) }) ?? [])
+        let probe = SettingsDialog.linkTarget(path, platform: .ios, isOwner: false, isCloud: false, currentTeam: nil)
+        var team = teams.first
+        if let slug = probe?.team {
+            let id = AppLink.linkTeamId(
+                slug: slug,
+                teams: teams.map { AppLink.SlugTeam(id: $0.id, slug: $0.slug, previousSlugs: $0.previousSlugs) }
+            )
+            guard let id else {
+                let outcome = AppLink.linkOpenOutcome(member: false, activeTeam: false, found: false, webOnly: false)
+                return Resolution(outcome: outcome, landing: nil)
+            }
+            team = teams.first { $0.id == id }
+        }
+        let userId = deps.auth.accounts.first(where: { $0.id == accountId })?.userId
+        var isOwner = false
+        if let teamId = team?.id {
+            isOwner = (try? await pool.read { db in try TeamPageQueries.isOwner(db, teamId: teamId, userId: userId) }) ?? false
+        }
+        guard let target = SettingsDialog.linkTarget(
+            path, platform: .ios, isOwner: isOwner, isCloud: false, currentTeam: team?.slug
+        ) else { return open(.tab(.settings), false) }
+        guard let page = target.page else {
+            if let teamId = team?.id { return open(.push(.teamSettings(accountId: accountId, teamId: teamId), over: .settings), false) }
+            return open(.tab(.settings), false)
+        }
+        if let deviceId = SettingsDialog.devicePageDevice(page) {
+            return open(.push(.deviceSettings(accountId: accountId, deviceId: deviceId), over: .settings), false)
+        }
+        let personal: AppRoute? = switch page {
+        case "account": .serverDetail(accountId: accountId)
+        case "assistant": .assistantSettings(accountId: accountId)
+        case "notifications": .notificationSettings(accountId: accountId)
+        case "security": .securitySettings(accountId: accountId)
+        case "about": .about
+        default: nil
+        }
+        if let personal { return open(.push(personal, over: .settings), false) }
+        // A team page with no phone page (Issues, Statuses…) is web-only.
+        guard let teamId = team?.id, let section = TeamSettingsSection(rawValue: page) else { return open(nil, true) }
+        let route: AppRoute = switch (section, target.sub) {
+        case let (.prompts, sub?): .prompt(accountId: accountId, teamId: teamId, id: sub == "new" ? nil : sub)
+        case let (.skills, sub?) where sub != "new": .skill(accountId: accountId, teamId: teamId, id: sub)
+        case let (.designSystems, sub?) where sub != "new": .designSystem(accountId: accountId, teamId: teamId, id: sub)
+        case (.mcp, "activity"?): .mcpActivity(accountId: accountId, teamId: teamId)
+        case let (.agents, sub?) where sub != "new": .agentChannel(accountId: accountId, agentId: sub, settings: true)
+        default: .teamSettingsSection(accountId: accountId, teamId: teamId, section: section)
+        }
+        return open(.push(route, over: .settings), false)
     }
 
     /// VAPP-242 (apps.json `screens`): THE RUN VIEW over the Teams tab.

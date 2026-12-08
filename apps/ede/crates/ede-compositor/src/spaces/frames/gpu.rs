@@ -32,16 +32,15 @@ use std::{
 
 use smithay::{
     backend::{
-        allocator::Fourcc,
         drm::DrmNode,
         egl::{context::ContextPriority, fence::EGLFence, EGLContext, EGLDevice, EGLDisplay},
         renderer::{
             damage::OutputDamageTracker,
             gles::{ffi, Capability, GlesError, GlesRenderer, GlesTexture},
-            Bind, ImportDma, Offscreen, Renderer,
+            Bind, ImportDma, Renderer,
         },
     },
-    utils::{Buffer, Size, Transform},
+    utils::Transform,
 };
 
 use crate::{desk::DeskId, doctor::DrmCard};
@@ -266,25 +265,11 @@ impl SpacesGpu {
     where
         E: smithay::backend::renderer::element::RenderElement<GlesRenderer>,
     {
-        let size: Size<i32, Buffer> = (w, h).into();
         if self.targets.get(&desk).is_none_or(|t| t.size != (w, h)) {
             if let Some(old) = self.targets.remove(&desk) {
                 self.free(&[old]);
             }
-            let texture = Offscreen::<GlesTexture>::create_buffer(&mut self.renderer, Fourcc::Abgr8888, size)?;
-            let tex = texture.tex_id();
-            let (fbo, pbo) = self.renderer.with_context(|gl| unsafe {
-                let (mut fbo, mut pbo) = (0, 0);
-                gl.GenFramebuffers(1, &mut fbo);
-                gl.BindFramebuffer(ffi::FRAMEBUFFER, fbo);
-                gl.FramebufferTexture2D(ffi::FRAMEBUFFER, ffi::COLOR_ATTACHMENT0, ffi::TEXTURE_2D, tex, 0);
-                gl.BindFramebuffer(ffi::FRAMEBUFFER, 0);
-                gl.GenBuffers(1, &mut pbo);
-                gl.BindBuffer(ffi::PIXEL_PACK_BUFFER, pbo);
-                gl.BufferData(ffi::PIXEL_PACK_BUFFER, (w * h * 4) as isize, std::ptr::null(), ffi::STREAM_READ);
-                gl.BindBuffer(ffi::PIXEL_PACK_BUFFER, 0);
-                (fbo, pbo)
-            })?;
+            let (texture, fbo, pbo) = crate::backend::readback::pack_target(&mut self.renderer, (w, h))?;
             self.targets.insert(desk, Target { texture, tracker: OutputDamageTracker::new((w, h), 1.0, Transform::Normal), size: (w, h), age: 0, used: Instant::now(), fbo, pbo });
         }
         let target = self.targets.get_mut(&desk).expect("just made");
@@ -298,21 +283,8 @@ impl SpacesGpu {
         }
         target.age = 1;
         let (fbo, pbo, bgra) = (target.fbo, target.pbo, self.bgra);
-        let display = self.renderer.egl_context().display().clone();
-        // Into the target's own buffer, asynchronously; the fence must be
-        // flushed, or its fd is not exportable and a wait on it may never end.
-        let fence = self.renderer.with_context(|gl| unsafe {
-            gl.BindFramebuffer(ffi::FRAMEBUFFER, fbo);
-            gl.BindBuffer(ffi::PIXEL_PACK_BUFFER, pbo);
-            gl.PixelStorei(ffi::PACK_ALIGNMENT, 4);
-            gl.ReadPixels(0, 0, w, h, if bgra { ffi::BGRA_EXT } else { ffi::RGBA }, ffi::UNSIGNED_BYTE, std::ptr::null_mut());
-            gl.BindBuffer(ffi::PIXEL_PACK_BUFFER, 0);
-            gl.BindFramebuffer(ffi::FRAMEBUFFER, 0);
-            let fence = EGLFence::create(&display);
-            gl.Flush();
-            fence
-        })?;
-        let fence = fence.map_err(|_| GlesError::FramebufferBindingError)?;
+        // Into the target's own buffer, asynchronously.
+        let fence = crate::backend::readback::start_read(&mut self.renderer, fbo, pbo, (w, h), bgra)?;
         Ok(InFlight { desk, pbo, fence, swizzle: !bgra, size: (w, h), _elements: elements })
     }
 
@@ -320,24 +292,7 @@ impl SpacesGpu {
     /// (B, G, R, A bytes).
     pub fn read<E>(&mut self, pass: &InFlight<E>) -> Result<Vec<u8>, GlesError> {
         let len = (pass.size.0 * pass.size.1 * 4) as usize;
-        let pbo = pass.pbo;
-        let mut out = self.renderer.with_context(|gl| unsafe {
-            gl.BindBuffer(ffi::PIXEL_PACK_BUFFER, pbo);
-            let ptr = gl.MapBufferRange(ffi::PIXEL_PACK_BUFFER, 0, len as isize, ffi::MAP_READ_BIT);
-            let out = (!ptr.is_null()).then(|| std::slice::from_raw_parts(ptr as *const u8, len).to_vec());
-            if !ptr.is_null() {
-                gl.UnmapBuffer(ffi::PIXEL_PACK_BUFFER);
-            }
-            gl.BindBuffer(ffi::PIXEL_PACK_BUFFER, 0);
-            out
-        })?
-        .ok_or(GlesError::MappingError)?;
-        if pass.swizzle {
-            for px in out.chunks_exact_mut(4) {
-                px.swap(0, 2);
-            }
-        }
-        Ok(out)
+        crate::backend::readback::read(&mut self.renderer, pass.pbo, len, pass.swizzle)
     }
 
     /// Frees the targets of spaces gone or not captured for [`TARGET_IDLE`],
@@ -355,13 +310,9 @@ impl SpacesGpu {
         if targets.is_empty() {
             return;
         }
-        let names: Vec<(u32, u32)> = targets.iter().map(|t| (t.fbo, t.pbo)).collect();
-        let _ = self.renderer.with_context(|gl| unsafe {
-            for (fbo, pbo) in &names {
-                gl.DeleteFramebuffers(1, fbo);
-                gl.DeleteBuffers(1, pbo);
-            }
-        });
+        for t in targets {
+            crate::backend::readback::free(&mut self.renderer, t.fbo, t.pbo);
+        }
     }
 
     pub fn has_targets(&self) -> bool {
@@ -377,15 +328,7 @@ impl SpacesGpu {
     }
 }
 
-/// Whether glReadPixels takes BGRA here (GL_EXT_read_format_bgra).
-fn reads_bgra(renderer: &mut GlesRenderer) -> bool {
-    renderer
-        .with_context(|gl| unsafe {
-            let s = gl.GetString(ffi::EXTENSIONS);
-            !s.is_null() && std::ffi::CStr::from_ptr(s as *const std::ffi::c_char).to_string_lossy().split_whitespace().any(|e| e == "GL_EXT_read_format_bgra")
-        })
-        .unwrap_or(false)
-}
+use crate::backend::readback::reads_bgra;
 
 #[cfg(test)]
 mod tests {

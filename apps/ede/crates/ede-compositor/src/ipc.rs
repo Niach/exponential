@@ -822,10 +822,13 @@ impl Ede {
                     let info = CaptureInfo { width: 0, height: 0, stride: 0, format: "argb8888".into(), serial: self.frame_serial, unchanged: true, notice: None };
                     return Ok(Some((serde_json::to_value(info).unwrap(), None)));
                 }
-                let frame = match target {
+                use crate::backend::readback::{Key, Later};
+                let key = match target {
                     CaptureTarget::Output { name } => {
-                        let output = self.desk.space.outputs().find(|o| o.name() == name).cloned().ok_or_else(|| fail(ErrorCode::NotFound, "no such output"))?;
-                        crate::backend::capture_output(self, &output)
+                        if !self.desk.space.outputs().any(|o| o.name() == name) {
+                            return Err(fail(ErrorCode::NotFound, "no such output"));
+                        }
+                        Key::Output(name)
                     }
                     // #EDE-125: any space, for `system` alone.
                     CaptureTarget::Space { .. } if !grant.admits(Capability::System, now) => return Err(fail(ErrorCode::Forbidden, "another's space needs the system capability")),
@@ -840,13 +843,17 @@ impl Ede {
                         if !self.may_capture(&w) {
                             return Err(fail(ErrorCode::Forbidden, "a protected window is never captured"));
                         }
-                        crate::backend::capture_window(self, &w)
+                        Key::Window(window)
+                    }
+                };
+                // #PERF-24: on the backend's GLES renderer the loop never
+                // waits for the GPU: answered when the readback is done.
+                if self.capture_gles.is_some() {
+                    if let Later::Waiting = self.capture_later(key.clone(), crate::spaces::scope::Caller { conn: id, call: call_id })? {
+                        return Ok(None);
                     }
                 }
-                .map_err(|e| fail(ErrorCode::Internal, &e))?;
-                let info = CaptureInfo { width: frame.width, height: frame.height, stride: frame.width * 4, format: "argb8888".into(), serial: self.frame_serial, unchanged: false, notice: None };
-                let bytes = frame.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
-                Ok(Some((serde_json::to_value(info).unwrap(), Some(bytes))))
+                Ok(Some(self.capture_now(&key)?))
             }
             Request::PickRegion { mode } => {
                 // The person's own hand: never an agent's grant (a run's),
@@ -858,6 +865,8 @@ impl Ede {
                 Ok(None)
             }
             Request::Input { event, bindings } => {
+                // #EXP-2567: as the person's own input (process_input_event).
+                self.render_hint = true;
                 self.ipc_input(id, desk, &grant, event, bindings, now)?;
                 json(serde_json::Value::Null)
             }
@@ -1544,7 +1553,7 @@ impl Ede {
     }
 
     /// On screen or parked on another workspace.
-    fn any_window_by_id(&self, id: &WindowId) -> Result<Window, Failure> {
+    pub(crate) fn any_window_by_id(&self, id: &WindowId) -> Result<Window, Failure> {
         self.all_windows().into_iter().find(|w| &window_id(w) == id).ok_or_else(|| fail(ErrorCode::NotFound, "no such window"))
     }
 

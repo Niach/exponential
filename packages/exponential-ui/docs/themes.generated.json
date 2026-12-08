@@ -3756,7 +3756,8 @@
         "close"
       ],
       "props": [
-        "dismissible"
+        "dismissible",
+        "size"
       ]
     },
     {

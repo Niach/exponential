@@ -1830,7 +1830,7 @@ class StyleguideScreenshotsTest {
         // below, so the email addresses it; "Sign out" only exists there.
         step("settings-account") {
             openSettingsRoot()
-            tapClearOfBar(hasTestTag("settings-viewer"))
+            tapClearOfBar(hasTestTag("settings-account"))
             flow.waitFor(hasText("Sign out"), NAV_TIMEOUT)
             flow.waitFor(hasText("Delete account", substring = true), NAV_TIMEOUT)
             flow.settle()

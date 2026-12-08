@@ -240,6 +240,44 @@ fn open_heals_the_agents_group_chat_column() {
     assert_eq!(old.group_chat_id, None);
 }
 
+/// #EXP-2411: an older build's `sessions` table (no `background`) heals at
+/// open and re-snapshots; a busy session on background tasks then keeps its
+/// `background` flag through the store, so the Dock's Background banner shows.
+#[test]
+fn open_heals_the_sessions_background_column() {
+    let db = TempDb::new();
+    if let Some(dir) = db.path.parent() {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    {
+        let conn = rusqlite::Connection::open(&db.path).unwrap();
+        conn.execute_batch(
+            r#"CREATE TABLE "sessions" ("id" TEXT NOT NULL, "team_id" TEXT, "status" TEXT, "busy" TEXT, PRIMARY KEY ("id"));
+               INSERT INTO "sessions" ("id", "team_id", "status", "busy") VALUES ('s-old', 't1', 'running', 'true');"#,
+        )
+        .unwrap();
+    }
+    let store = db.open();
+    let sessions = shape_by_name("sessions").unwrap();
+    assert!(sessions.columns.contains(&"background"));
+    assert!(store.shape_state("sessions").unwrap().unwrap().needs_refetch, "the healed sessions shape re-snapshots");
+    store
+        .apply_batch(
+            sessions,
+            &[insert("s-bg", json!({"id": "s-bg", "team_id": "t1", "status": "running", "busy": true, "background": true}))],
+            None,
+        )
+        .unwrap();
+    let rows = store.read_all(sessions).unwrap();
+    let bg: domain::rows::SessionRow = serde_json::from_value(Value::Object(row_by_id(&rows, "s-bg").clone())).unwrap();
+    assert!(bg.background);
+    let banner = domain::session_tree::session_banner(&bg).expect("a busy background session shows a banner");
+    assert_eq!(banner.id, domain::session_tree::SessionBannerId::Background);
+    let old: domain::rows::SessionRow = serde_json::from_value(Value::Object(row_by_id(&rows, "s-old").clone())).unwrap();
+    assert!(!old.background);
+    assert!(domain::session_tree::session_banner(&old).is_none());
+}
+
 /// SLOP-17 + EXP-1294 + NEW-8: open drops the tables of shapes that left the
 /// registry (`automations`, `coding_sessions`, `threads`, `thread_items`,
 /// `actions`)

@@ -91,7 +91,8 @@ abstract class IssueDao(private val db: RoomDatabase) {
 
     // #ERR-23: ONE live copy per database, however many readers, re-read at
     // most once a second however fast the sync writes (SharedReads.kt).
-    private val sharedAll by lazy { db.wholeTableRead("issues") { all() } }
+    // #ERR-45: an unchanged row keeps its instance across re-reads.
+    private val sharedAll by lazy { db.wholeTableRows<IssueEntity>("issues", { it.id }) { all() } }
     fun observeAll(): Flow<List<IssueEntity>> = sharedAll
 
     // A chat's linked issues (a session card's title), by id.
@@ -1022,7 +1023,8 @@ abstract class PullRequestDao(private val db: RoomDatabase) {
 
     // #ERR-23: ONE live copy per database, however many readers, re-read at
     // most once a second however fast the sync writes (SharedReads.kt).
-    private val sharedAll by lazy { db.wholeTableRead("pull_requests") { all() } }
+    // #ERR-45: an unchanged row keeps its instance across re-reads.
+    private val sharedAll by lazy { db.wholeTableRows<PullRequestEntity>("pull_requests", { it.id }) { all() } }
     fun observeAll(): Flow<List<PullRequestEntity>> = sharedAll
 
     @Query("SELECT * FROM pull_requests WHERE id = :id LIMIT 1")

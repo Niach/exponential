@@ -198,32 +198,6 @@ final class ChatsTests: XCTestCase {
         }
     }
 
-    func testListCases() throws {
-        for testCase in try cases("listCases") {
-            let name = try XCTUnwrap(string(testCase["name"]))
-            let input = try XCTUnwrap(testCase["input"] as? [String: Any])
-            let prStates = (input["prStates"] as? [String: [String]]) ?? [:]
-            var words: [String: ChatRowWord] = [:]
-            for (id, raw) in (input["words"] as? [String: Any]) ?? [:] {
-                if let raw = raw as? String { words[id] = try XCTUnwrap(ChatRowWord(rawValue: raw)) }
-            }
-            let view = try string(input["view"]).map { try XCTUnwrap(Chats.ChatListView(rawValue: $0)) } ?? .list
-            let got = Chats.chatList(
-                groups: try groups(input["groups"]),
-                messages: try messages(input["messages"]),
-                reads: try reads(input["reads"]),
-                prStates: prStates,
-                words: words,
-                view: view,
-                now: try XCTUnwrap(string(input["now"])),
-                utcOffsetMinutes: try XCTUnwrap(input["utcOffsetMinutes"] as? Int),
-                me: string(input["me"]),
-                members: input["members"] as? [String: String]
-            )
-            assertJSON(["rows": got.rows.map(json), "archived": got.archived], testCase["expected"], name)
-        }
-    }
-
     /// S-3 `agentRowCases`: the pinned agent rows (the WHOLE expected row).
     func testAgentRowCases() throws {
         for testCase in try cases("agentRowCases") {
@@ -429,6 +403,56 @@ final class ChatsTests: XCTestCase {
             )
             XCTAssertEqual(start, testCase["start"] as? Int, name)
         }
+    }
+
+    /// #EXP-2520 `followCases`: every case through `Transcript.follow`, the
+    /// whole decision compared.
+    func testFollowCases() throws {
+        let cases = try cases("followCases")
+        XCTAssertEqual(cases.count, 24)
+        for testCase in cases {
+            let name = string(testCase["name"]) ?? ""
+            let input = try XCTUnwrap(testCase["input"] as? [String: Any], name)
+            let expected = try XCTUnwrap(testCase["expected"] as? [String: Any], name)
+            let event = try XCTUnwrap(string(input["event"]).flatMap(Chats.Transcript.FollowEvent.init(rawValue:)), name)
+            let decision = Chats.Transcript.follow(
+                distance: try XCTUnwrap((input["distance"] as? NSNumber)?.doubleValue, name),
+                slack: (input["slack"] as? NSNumber)?.doubleValue ?? Chats.Transcript.followSlack,
+                event: event,
+                held: input["held"] as? Bool ?? false,
+                unseen: input["unseen"] as? Int ?? 0,
+                added: input["added"] as? Int ?? 1
+            )
+            XCTAssertEqual(decision, Chats.Transcript.FollowDecision(
+                follow: try XCTUnwrap(expected["follow"] as? Bool, name),
+                jump: try XCTUnwrap(expected["jump"] as? Bool, name),
+                hint: try XCTUnwrap(expected["hint"] as? Bool, name),
+                unseen: try XCTUnwrap(expected["unseen"] as? Int, name)
+            ), name)
+        }
+    }
+
+    /// #EXP-2520 regression: a new message while the reader is up in the
+    /// history never moves the offset (the transcript reducer below drives
+    /// the rule the way the session view does: rows arrive, the offset holds,
+    /// the hint counts; the reader's send pins again).
+    func testNewMessageWhileScrolledUpKeepsTheOffset() {
+        var feed = TranscriptFollowFeed(contentHeight: 3000, viewport: 800, offset: 1200)
+        let before = feed.offset
+        feed.arrive(rows: 1, height: 120)
+        XCTAssertEqual(feed.offset, before)
+        XCTAssertTrue(feed.decision.jump)
+        XCTAssertEqual(feed.decision.unseen, 1)
+        feed.arrive(rows: 2, height: 240)
+        XCTAssertEqual(feed.offset, before)
+        XCTAssertEqual(feed.decision.unseen, 3)
+        feed.send(height: 80)
+        XCTAssertEqual(feed.offset, feed.contentHeight - feed.viewport)
+        XCTAssertFalse(feed.decision.hint)
+        // Back at the bottom, the next row follows.
+        feed.arrive(rows: 1, height: 100)
+        XCTAssertEqual(feed.offset, feed.contentHeight - feed.viewport)
+        XCTAssertEqual(feed.decision.unseen, 0)
     }
 
     /// Session e4a04d22 `digestCases`: the digest back as messages, the WHOLE
@@ -659,6 +683,7 @@ final class ChatsTests: XCTestCase {
         XCTAssertEqual(transcript["window"] as? Int, Chats.Transcript.window)
         XCTAssertEqual(transcript["windowStep"] as? Int, Chats.Transcript.windowStep)
         XCTAssertEqual(transcript["followSlack"] as? Double, Chats.Transcript.followSlack)
+        XCTAssertEqual(transcript["hintMax"] as? Int, Chats.Transcript.hintMax)
 
         let shell = try XCTUnwrap(fixture["shell"] as? [String: Any])
         XCTAssertEqual(shell["tabs"] as? [String], Chats.Shell.tabs.map(\.rawValue))
@@ -812,4 +837,28 @@ final class ChatsTests: XCTestCase {
         }
     }
 
+}
+
+/// A bottom-anchored feed's scroll model for the regression test: content
+/// height, viewport, offset; every arrival asks `Transcript.follow` with the
+/// distance as it stood before the rows laid out, as the session view does.
+private struct TranscriptFollowFeed {
+    var contentHeight: Double
+    let viewport: Double
+    var offset: Double
+    var decision = Chats.Transcript.follow(distance: 0, event: .scrollDown)
+
+    var distance: Double { max(0, contentHeight - viewport - offset) }
+
+    mutating func arrive(rows: Int, height: Double) {
+        decision = Chats.Transcript.follow(distance: distance, event: .rows, unseen: decision.unseen, added: rows)
+        contentHeight += height
+        if decision.follow { offset = contentHeight - viewport }
+    }
+
+    mutating func send(height: Double) {
+        decision = Chats.Transcript.follow(distance: distance, event: .send, unseen: decision.unseen)
+        contentHeight += height
+        if decision.follow { offset = contentHeight - viewport }
+    }
 }

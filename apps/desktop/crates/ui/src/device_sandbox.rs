@@ -373,6 +373,15 @@ impl SandboxSection {
     }
 }
 
+/// #EXP-2549: whether the Sandbox group shows in the Settings search's
+/// filter mode (its switch or, when on, its hosts field matches); always
+/// outside it.
+pub(crate) fn shows_in_filter(checked: bool) -> bool {
+    !crate::settings::filter::active()
+        || crate::settings::filter::matches(&DEVICE_SANDBOX.copy.toggle)
+        || (checked && crate::settings::filter::matches(&DEVICE_SANDBOX.copy.hosts))
+}
+
 impl Render for SandboxSection {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "SandboxSection").entered();
@@ -398,8 +407,13 @@ impl Render for SandboxSection {
                     .children(unavailable.map(|badge| sandbox_tag(badge, cx))),
             )
             .child(switch);
-        let mut rows = vec![toggle];
-        if checked && input.owner {
+        // #EXP-2549: in the Settings search only what matches shows (the
+        // hosts document counts its own field).
+        let mut rows = Vec::new();
+        if crate::settings::filter::row(&DEVICE_SANDBOX.copy.toggle, None) {
+            rows.push(toggle);
+        }
+        if checked && input.owner && crate::settings::filter::matches(&DEVICE_SANDBOX.copy.hosts) {
             crate::ci_run::show(&self.hosts, &mut self.last_tree, hosts_tree(self.busy, self.refused), cx);
             let data = json!(input.hosts);
             if data != self.last_hosts {

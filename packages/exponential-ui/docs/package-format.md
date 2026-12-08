@@ -1,12 +1,12 @@
 # The package format (Apps)
 
-VAPP-161. One format for an Exponential app and a spezl block: a declarative
+VAPP-161. One format for every Exponential app: a declarative
 genUI package (VAPP-82: data, never code) plus the file it travels
 in. The format is transport-neutral: it names what a host provides (a record
 store, tool runners, extensions), never how (Exponential serves records from
-its synced store, spezl from a p2p store over P2P). `catalog/host.json`
+its synced store, a local host from a p2p store over P2P). `catalog/host.json`
 `package` is the machine-readable contract; this page is the prose spec other
-docs link to (spezl `docs/spec/blocks.md`). The TS reference is `src/host/`
+docs link to. The TS reference is `src/host/`
 (`package.ts`, `records.ts`, `record-store.ts`, `query.ts`, `actions.ts`, `screens.ts`, `tests.ts`, `tools.ts`, `exposes.ts`, `signature.ts`);
 the Rust core (`apps/desktop/crates/eui-core/src/host/`) mirrors every
 pure rule. Fixtures: `fixtures/expressions.json` (the expression language, below), `fixtures/actions.json` (effects and actions, below), `fixtures/package-tests.json` (package tests, below), `fixtures/host-router.json` (package validation, replayed
@@ -843,7 +843,7 @@ server checks every write again and stays the authority), applies the sets
 and runs the calls. A failure before the commit lands nothing and is sent as
 `EXECUTION_ERROR` (the host's `onActionFailed` shows the toast). A press runs
 an action on the client host; the server broker will run them for `exposes`
-and automations (A1). P2P stores (spezl) promise no cross-peer invariants.
+and automations (A1). P2P stores promise no cross-peer invariants.
 
 ## Tests
 

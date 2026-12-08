@@ -4982,7 +4982,7 @@
                 "id": "c0_qr",
                 "component": "QrCode",
                 "props": {
-                  "value": "spezl://pair?host=macbook.local&key=Zm9vYmFy",
+                  "value": "exponential://pair?host=macbook.local&key=Zm9vYmFy",
                   "label": "Scan to pair"
                 }
               }
@@ -7312,6 +7312,217 @@
                     ]
                   }
                 }
+              }
+            ]
+          },
+          {
+            "id": "specimen_dialog_case_1",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_dialog_case_1_label",
+                "component": "Text",
+                "props": {
+                  "text": "size · panel",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c1_settings",
+                "component": "Dialog",
+                "props": {
+                  "title": "Settings",
+                  "size": "panel",
+                  "open": true
+                },
+                "slots": {
+                  "trigger": {
+                    "id": "c1_settings_trigger",
+                    "component": "Button",
+                    "props": {
+                      "label": "Settings",
+                      "variant": "outline"
+                    }
+                  }
+                },
+                "children": [
+                  {
+                    "id": "c1_settings_shell",
+                    "component": "Sidebar",
+                    "props": {
+                      "width": 220,
+                      "collapseBelow": "sm"
+                    },
+                    "slots": {
+                      "sidebar": {
+                        "id": "c1_settings_nav",
+                        "component": "Stack",
+                        "props": {
+                          "gap": "xs"
+                        },
+                        "style": {
+                          "padding": "$spacing.sm"
+                        },
+                        "children": [
+                          {
+                            "id": "c1_settings_search",
+                            "component": "Input",
+                            "props": {
+                              "label": "Search",
+                              "name": "settings_q",
+                              "type": "search",
+                              "placeholder": "Search",
+                              "variant": "box"
+                            }
+                          },
+                          {
+                            "id": "c1_nav_general",
+                            "component": "Row",
+                            "props": {
+                              "title": "General",
+                              "icon": "settings-general",
+                              "selected": true,
+                              "pressable": true
+                            }
+                          },
+                          {
+                            "id": "c1_nav_account",
+                            "component": "Row",
+                            "props": {
+                              "title": "Account",
+                              "icon": "settings-account",
+                              "pressable": true
+                            }
+                          },
+                          {
+                            "id": "c1_nav_notifications",
+                            "component": "Row",
+                            "props": {
+                              "title": "Notifications",
+                              "icon": "settings-notifications",
+                              "pressable": true
+                            }
+                          },
+                          {
+                            "id": "c1_nav_voice",
+                            "component": "Row",
+                            "props": {
+                              "title": "Voice",
+                              "icon": "settings-voice",
+                              "pressable": true
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "children": [
+                      {
+                        "id": "c1_settings_page",
+                        "component": "Page",
+                        "props": {
+                          "title": "General"
+                        },
+                        "children": [
+                          {
+                            "id": "c1_settings_rows",
+                            "component": "Section",
+                            "children": [
+                              {
+                                "id": "c1_set_theme",
+                                "component": "SettingsRow",
+                                "props": {
+                                  "label": "Theme",
+                                  "description": "Dark, light or the system's."
+                                },
+                                "children": [
+                                  {
+                                    "id": "c1_set_theme_select",
+                                    "component": "Select",
+                                    "props": {
+                                      "name": "theme",
+                                      "value": "dark",
+                                      "options": [
+                                        {
+                                          "label": "Dark",
+                                          "value": "dark"
+                                        },
+                                        {
+                                          "label": "Light",
+                                          "value": "light"
+                                        },
+                                        {
+                                          "label": "System",
+                                          "value": "system"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "id": "c1_set_sounds",
+                                "component": "SettingsRow",
+                                "props": {
+                                  "label": "Sounds",
+                                  "description": "Play a sound when a session needs you.",
+                                  "stackBelow": "never"
+                                },
+                                "children": [
+                                  {
+                                    "id": "c1_set_sounds_switch",
+                                    "component": "Switch",
+                                    "props": {
+                                      "label": "",
+                                      "name": "sounds",
+                                      "checked": true
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "id": "c1_digest",
+                                "component": "SettingsRow",
+                                "props": {
+                                  "label": "Digest",
+                                  "description": "How often the summary email goes out."
+                                },
+                                "children": [
+                                  {
+                                    "id": "c1_digest_select",
+                                    "component": "Select",
+                                    "props": {
+                                      "name": "digest",
+                                      "value": "daily",
+                                      "options": [
+                                        {
+                                          "label": "Hourly",
+                                          "value": "hourly"
+                                        },
+                                        {
+                                          "label": "Daily",
+                                          "value": "daily"
+                                        },
+                                        {
+                                          "label": "Off",
+                                          "value": "off"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
               }
             ]
           }
@@ -19045,7 +19256,7 @@
                 "component": "MessageBubble",
                 "props": {
                   "text": "There you go.",
-                  "author": "spezl",
+                  "author": "Lisa",
                   "time": "20:21"
                 },
                 "style": {
@@ -19129,7 +19340,7 @@
                 "component": "MessageBubble",
                 "props": {
                   "text": "Rebased and pushed; tests pass locally.",
-                  "author": "Reruster",
+                  "author": "Ana",
                   "time": "22:41",
                   "tail": "start"
                 },
@@ -19141,8 +19352,8 @@
                     "id": "c3_avatar",
                     "component": "Avatar",
                     "props": {
-                      "name": "Reruster",
-                      "seed": "agent-reruster"
+                      "name": "Ana",
+                      "seed": "agent-ana"
                     }
                   }
                 }

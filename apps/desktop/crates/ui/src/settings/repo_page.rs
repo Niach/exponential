@@ -46,7 +46,7 @@ use domain::repo_ci;
 use domain::repo_page::{repo_branches, repo_pr_tree, repo_sync_modes, repo_sync_needs_token, RepoBranch, RepoPr, REPO_PAGE};
 use domain::rows::{CiJobRow, CiRunRow, PullRequestRow};
 
-use crate::navigation::{screen_team_id, Navigation};
+use crate::navigation::{settings_team_id, Navigation};
 use crate::queries;
 
 use super::doc::{failed_state, mount_with, IdeToasts, Ink};
@@ -437,7 +437,7 @@ impl RepoPage {
         if let Some(pinned) = &self.shot {
             return pinned.owner;
         }
-        screen_team_id(&self.nav, cx).is_some_and(|team| super::is_owner(cx, &team))
+        settings_team_id(&self.nav, cx).is_some_and(|team| super::is_owner(cx, &team))
     }
 
     /// #EXP-1617: the repo's managers = its sharer or a team owner.
@@ -565,7 +565,7 @@ impl RepoPage {
         if self.started || self.pinned() {
             return;
         }
-        let (Some(team_id), Some(trpc)) = (screen_team_id(&self.nav, cx), queries::trpc_client(cx)) else { return };
+        let (Some(team_id), Some(trpc)) = (settings_team_id(&self.nav, cx), queries::trpc_client(cx)) else { return };
         self.started = true;
         let key = self.key.clone();
         // #EXP-2171 (repo-page.json): a slug resolves ONLY against the synced
@@ -676,7 +676,7 @@ impl RepoPage {
         if self.pinned() {
             return;
         }
-        let (Some(repo), Some(team_id), Some(trpc)) = (self.repo().cloned(), screen_team_id(&self.nav, cx), queries::trpc_client(cx).map(std::sync::Arc::new)) else { return };
+        let (Some(repo), Some(team_id), Some(trpc)) = (self.repo().cloned(), settings_team_id(&self.nav, cx), queries::trpc_client(cx).map(std::sync::Arc::new)) else { return };
         let listed = cx.background_executor().spawn({
             let (trpc, id) = (trpc.clone(), repo.id.clone());
             async move { fetch_repositories(&trpc, &team_id).ok().map(|rows| rows.into_iter().find(|row| row.id == id).ok_or_else(|| "This repository is gone.".to_string())) }

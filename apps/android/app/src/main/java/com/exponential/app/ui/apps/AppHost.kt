@@ -85,6 +85,9 @@ import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.data.images.resolveAccountForUrl
 import com.exponential.app.data.api.AppsApi
+import com.exponential.app.data.sealed.SealedWriter
+import com.exponential.app.data.sealed.ActionAnswers
+import com.exponential.app.data.sealed.sealedActionCall
 import com.exponential.app.data.api.buildImageUploadBody
 import com.exponential.app.data.db.AppEntity
 import com.exponential.app.data.db.AppRecordEntity
@@ -206,6 +209,7 @@ interface AppHostEntryPoint {
     fun httpClient(): HttpClient
     fun appsApi(): AppsApi
     fun appRecordOutbox(): AppRecordOutbox
+    fun sealedWriter(): SealedWriter
 }
 
 /** The package files every host installs (read from the shared assets). */
@@ -690,7 +694,8 @@ fun rememberAppHost(
         }
         val origin = auth.instanceUrl.value?.trimEnd('/')
         val ownHost = origin?.let { runCatching { java.net.URI(it).host }.getOrNull() }?.let { listOf(it) }
-        val token = origin?.let { resolveAccountForUrl(auth.accounts.value, auth.activeAccountId.value, it)?.token }
+        val mcpAccount = origin?.let { resolveAccountForUrl(auth.accounts.value, auth.activeAccountId.value, it) }
+        val token = mcpAccount?.token
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         // VAPP-201 (team-zone.json): dates in the TEAM zone, read live off
         // the synced team row; the device's without one.
@@ -998,9 +1003,24 @@ fun rememberAppHost(
         // so a package published before the `team_config` split keeps working.
         val targets = AppActions.TOOLS + AppActions.ALIASES.mapValues { (_, name) -> AppActions.TOOLS.getValue(name) }
         val actions: Map<String, HostFunction> = targets.mapValues { (name, target) ->
+            suspend fun callTool(callArgs: Map<String, JsonValue>): Any? =
+                callMcp(deps.httpClient(), origin, token, target.tool, JsonValue.Obj(AppActions.arguments(target, callArgs)), hostClaim())
             val fn: HostFunction = { args, _ ->
                 outcome(name, args) {
-                    callMcp(deps.httpClient(), origin, token, target.tool, JsonValue.Obj(AppActions.arguments(target, args)), hostClaim())
+                    // #VAPP-342: a write into a session leaves sealed, like the composer's.
+                    if (!AppActions.callSeals(name, args)) {
+                        callTool(args)
+                    } else {
+                        val account = mcpAccount?.id ?: error("Not signed in")
+                        val writer = deps.sealedWriter()
+                        // The card an `answer` answers is read over the same MCP (the web's `cardInTree`).
+                        val answers = ActionAnswers(
+                            read = { id -> callMcp(deps.httpClient(), origin, token, "exponential_sessions", JsonValue.Obj(mapOf("op" to JsonValue.Str("get"), "id" to JsonValue.Str(id), "messages" to JsonValue.Num(100.0)))) as? JsonValue },
+                            keyed = { id -> writer.treeKeyed(account, id) },
+                            seal = { rootId, card, input -> writer.prepareCardAnswer(account, rootId, card, input) },
+                        )
+                        sealedActionCall(name, args, answers, { input, fresh -> writer.prepareSend(account, input, fresh) }) { callTool(it) }
+                    }
                 }
             }
             fn

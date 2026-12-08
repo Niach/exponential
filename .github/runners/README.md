@@ -240,6 +240,16 @@ runner, `pick-runner.yml` sends the run to GitHub-hosted instead (input
 overflow the same way past one waiting job per online Mac (`mac-overflow`;
 2026-11-30: 13 Mac jobs queued 30+ min on two Macs).
 
+**One Gradle build at a time** (#EXP-2571): 41 of mint's 94 OOM kills
+(2026-11-21..12-04) hit Gradle inside a runner container, 39 of them on
+12-03, with both runners building Android at once. Every Gradle step a Mint
+runner can take (`test.yml` android + runner-android, `release-suite.yml`
+android) runs under `.github/scripts/mint-gradle-lock.sh`: an `flock` on
+`/opt/hostedtoolcache/.exp-gradle.lock` in the tool cache volume both runners
+share, so the second runner's Gradle waits for the first (its cargo steps
+still run). GitHub-hosted runners skip the lock. The per-container cap stays
+12 GB: two at once inside `expci.slice`'s 20 GB was the problem, not one.
+
 Disk: `prune.sh` (a weekly user crontab line, see its header) drops images
 nothing used for a week and build cache above 20 GB, never volumes. The caches (sccache, cargo, rustup,
 gradle, bun, tool cache) are named volumes (per runner except sccache, the tool
@@ -287,12 +297,17 @@ tail ~/.local/state/exponential/disk-keeper.log                 # every removal 
 ```
 
 Every 15 minutes, below 80 GB free, it deletes only regenerable build output
-until 80 GB is free: Docker build cache above 20 GB and dangling images (never
-containers or volumes: other projects' data lives there), scratch cargo
+until 80 GB is free: Docker build cache above 20 GB, dangling images and
+anonymous volumes (64-hex names) no container uses, created over an hour ago
+(#EXP-2570: 702 held 111 GB on 2026-12-07; never a container or a named
+volume: other projects' data lives there), scratch cargo
 targets outside any worktree (`~/.cache/<x>-target`, `/tmp/<x>/target-*`, the
 ones agents point `CARGO_TARGET_DIR` at; nothing removes them when the session
 ends) whole once nothing wrote to them for two days and no process has them
-open, then cargo `deps` files and `incremental/` dirs older than a day (those
+open, the session dirs `~/.cache/exp-<8 hex>[-…]` of sessions that look ended
+(#EXP-2570: 323 on 2026-12-07; nothing written for 7 days, nothing open in
+them, no running process with that `EXP_MCP_SESSION_ID`, no session manifest
+and no `exp-session-<id>` worktree left; other names stay), then cargo `deps` files and `incremental/` dirs older than a day (those
 scratch targets, idle worktrees' `target*`, the shared CARGO_TARGET_DIR; a
 profile only while no build holds its `.cargo-lock`), the runners' work-dir
 targets the same way while the runner runs no job, Gradle build-cache entries
@@ -364,6 +379,20 @@ holds an `index.lock`, is a process's cwd, had a file or git write in the last
 day, or has anything uncommitted; in an idle one only git-ignored paths go.
 Still below 30 GB after cleaning = a `WARN` line in the log and one
 Notification Center banner an hour. The MacBook only, never the server.
+Since #EXP-2570 it also removes the session dirs `~/.cache/exp-<8 hex>[-…]` of
+sessions that look ended, by the Mint's rule above.
+
+**Upgrading either keeper** (#EXP-2570): the timer runs an installed copy, so
+a change reaches a machine only through its installer. Dry-run the checkout's
+script first, then reinstall:
+
+```bash
+bash .github/runners/linux/disk-keeper.sh --dry-run | grep -E 'anonymous volume|/.cache/exp-|ended session'
+bash .github/runners/linux/install-disk-keeper.sh
+# the MacBook:
+bash .github/runners/mac/disk-keeper.sh --dry-run | grep -E 'volume|/.cache/exp-|ended session'
+bash .github/runners/mac/install-disk-keeper.sh
+```
 
 ## Off switch
 

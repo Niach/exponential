@@ -13,10 +13,19 @@
 #   disk-keeper.sh --dry-run  list what a cleanup would delete, delete nothing
 #
 # Deletes ONLY regenerable build output, each step only while free space is still low:
-#   1. Docker build cache above 20 GB, dangling images (never volumes, never containers)
+#   1. Docker build cache above 20 GB, dangling images, then ANONYMOUS volumes
+#      (64-hex names) no container uses, created over an hour ago (#EXP-2570: 702
+#      of them held 111 GB on 2026-12-07); never a named volume, never a container
 #   2. scratch cargo targets OUTSIDE any worktree (a dir whose CACHEDIR.TAG cargo wrote,
 #      in ~/.cache, /tmp or one level below either): whole, when nothing
-#      wrote to it for two days and no process has it open or as its cwd
+#      wrote to it for two days and no process has it open or as its cwd;
+#      then (#EXP-2570) whole session dirs `~/.cache/exp-<8 hex>[-…]` of sessions
+#      that look ended: nothing written for 7 days, no process has it open or as
+#      its cwd, no running process carries that session (EXP_MCP_SESSION_ID), no
+#      session manifest and no `exp-session-<id>` worktree of it is left. The
+#      daemon's teardown removes an ended session's cargo targets there; the rest
+#      (rig scripts, logs, captures) was never cleaned: 323 dirs on 2026-12-07.
+#      Any other name under ~/.cache (exp-2069, exp-GEN-6…) is left alone.
 #   3. cargo `deps` files (every profile) and `incremental/` dirs older than a day:
 #      the remaining scratch targets, idle worktrees' `target*` dirs, then the shared
 #      CARGO_TARGET_DIR (a profile only while no build holds its `.cargo-lock`)
@@ -38,7 +47,8 @@
 # Env: DISK_KEEPER_TARGET_GB (80: clean until this much is free), DISK_KEEPER_MIN_GB
 # (60: warn below it after cleaning), DISK_KEEPER_REPOS (~/Exponential/repos),
 # DISK_KEEPER_RUNNERS (exp-runners-runner-1-1 exp-runners-runner-2-1), CARGO_TARGET_DIR
-# (default: <repos>/Niach/exponential.cargo-target when it exists).
+# (default: <repos>/Niach/exponential.cargo-target when it exists), DISK_KEEPER_TMP
+# (/tmp), DISK_KEEPER_SESSION_DAYS (7), EXP_SESSION_MANIFEST_DIR (the manifests).
 set -uo pipefail
 
 TARGET_GB="${DISK_KEEPER_TARGET_GB:-80}"
@@ -46,6 +56,8 @@ MIN_GB="${DISK_KEEPER_MIN_GB:-60}"
 REPOS="${DISK_KEEPER_REPOS:-$HOME/Exponential/repos}"
 RUNNERS="${DISK_KEEPER_RUNNERS:-exp-runners-runner-1-1 exp-runners-runner-2-1}"
 SHARED_TARGET="${CARGO_TARGET_DIR:-$REPOS/Niach/exponential.cargo-target}"
+TMP_ROOT="${DISK_KEEPER_TMP:-/tmp}"
+SESSION_DAYS="${DISK_KEEPER_SESSION_DAYS:-7}"
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/exponential"
 LOG="$LOG_DIR/disk-keeper.log"
 ME="$(id -un)"
@@ -53,7 +65,7 @@ MODE=clean
 case "${1:-}" in
   "") ;;
   --dry-run) MODE=dry-run ;;
-  -h|--help) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "usage: $0 [--dry-run]" >&2; exit 2 ;;
 esac
 [ "$(uname -s)" = "Linux" ] || { echo "disk-keeper: Linux only" >&2; exit 0; }
@@ -165,14 +177,28 @@ if low && command -v docker >/dev/null && docker info >/dev/null 2>&1; then
     out="$(docker image prune --force 2>&1 | tail -1)"
     log "docker dangling images: ${out}"
   fi
+  # #EXP-2570: anonymous volumes (a container's VOLUME without a name: test
+  # stacks, testcontainers) that no container, running or stopped, uses any
+  # more. `docker volume rm` refuses one a container still references.
+  cutoff=$(( $(date +%s) - 3600 ))
+  n=0
+  while IFS= read -r v; do
+    [[ "$v" =~ ^[0-9a-f]{64}$ ]] || continue
+    created="$(docker volume inspect -f '{{.CreatedAt}}' "$v" 2>/dev/null)"
+    ts="$(date -d "$created" +%s 2>/dev/null || echo 0)"
+    [ "$ts" -gt 0 ] && [ "$ts" -lt "$cutoff" ] || continue
+    if [ "$MODE" = "dry-run" ]; then log "would remove anonymous volume $v (created $created)"; n=$((n + 1))
+    elif docker volume rm "$v" >/dev/null 2>&1; then log "removed anonymous volume $v (created $created)"; n=$((n + 1)); fi
+  done < <(docker volume ls -q --filter dangling=true 2>/dev/null)
+  log "docker anonymous volumes: $n $([ "$MODE" = "dry-run" ] && echo "would go" || echo removed)"
 fi
 
 # 2. Scratch cargo targets outside the worktrees, gone with their session.
 SCRATCH=()
 while IFS= read -r -d '' tag; do SCRATCH+=("${tag%/CACHEDIR.TAG}"); done < <(
-  find "$HOME/.cache" /tmp -mindepth 2 -maxdepth 2 -user "$ME" -name CACHEDIR.TAG -print0 2>/dev/null
+  find "$HOME/.cache" "$TMP_ROOT" -mindepth 2 -maxdepth 2 -user "$ME" -name CACHEDIR.TAG -print0 2>/dev/null
   # #EXP-2150: a session's target sits one level deeper (~/.cache/exp-<id>/target).
-  find "$HOME/.cache" /tmp -mindepth 3 -maxdepth 3 -user "$ME" -name CACHEDIR.TAG -print0 2>/dev/null
+  find "$HOME/.cache" "$TMP_ROOT" -mindepth 3 -maxdepth 3 -user "$ME" -name CACHEDIR.TAG -print0 2>/dev/null
 )
 for t in ${SCRATCH[@]+"${SCRATCH[@]}"}; do
   low || break
@@ -180,6 +206,34 @@ for t in ${SCRATCH[@]+"${SCRATCH[@]}"}; do
   grep -qs 'created by cargo' "$t/CACHEDIR.TAG" || continue
   if untouched "$t" 2 && ! in_use "$t"; then remove "$t"; fi
 done
+
+# 2b. #EXP-2570: whole session dirs ~/.cache/exp-<8 hex>[-…] of ended sessions.
+# The keeper cannot read session rows, so "ended" is: no running process of
+# the session, no manifest (the daemon deletes it at the teardown), no
+# worktree of it, nothing written for SESSION_DAYS, nothing open in it.
+if low; then
+  SESSIONS_RUNNING="$(for p in /proc/[0-9]*; do tr '\0' '\n' 2>/dev/null < "$p/environ"; done | sed -n 's/^EXP_MCP_SESSION_ID=\([0-9a-f]\{8\}\).*/\1/p' | sort -u)"
+  MANIFESTS="${EXP_SESSION_MANIFEST_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/exponential/session-manifests}"
+  SESSIONS_KEPT="$(
+    printf '%s\n' "$SESSIONS_RUNNING"
+    ls "$MANIFESTS" 2>/dev/null | cut -c1-8
+    find "$REPOS" -mindepth 3 -maxdepth 3 -type d -name 'exp-session-*' 2>/dev/null | sed 's#.*/exp-session-##' | cut -c1-8
+  )"
+  n=0
+  while IFS= read -r -d '' d; do
+    name="${d##*/}"
+    [[ "$name" =~ ^exp-([0-9a-f]{8})(-.*)?$ ]] || continue
+    id8="${BASH_REMATCH[1]}"
+    printf '%s\n' "$SESSIONS_KEPT" | grep -qx "$id8" && continue
+    case "$SHARED_TARGET/" in "$d"/*) continue ;; esac
+    in_use "$d" && continue
+    untouched "$d" "$SESSION_DAYS" || continue
+    remove "$d"
+    n=$((n + 1))
+    low || break
+  done < <(find "$HOME/.cache" -mindepth 1 -maxdepth 1 -type d -user "$ME" -name 'exp-*' -print0 2>/dev/null)
+  log "ended session dirs in ~/.cache: $n"
+fi
 
 # 3. cargo deps + incremental: what is left of the scratch targets, idle worktrees, the shared target.
 IDLE=()
@@ -261,13 +315,13 @@ fi
 # day, no process cwd or open file in it. Sockets and session dirs stay.
 if low; then
   while IFS= read -r -d '' e; do
-    case "${e#/tmp/}" in .*|ssh-*|tmux-*|claude-*|systemd-*|snap-*|*.sock|*.lck|kotlin-*|hsperfdata_*) continue ;; esac
+    case "${e#"$TMP_ROOT"/}" in .*|ssh-*|tmux-*|claude-*|systemd-*|snap-*|*.sock|*.lck|kotlin-*|hsperfdata_*) continue ;; esac
     [ -S "$e" ] && continue
     in_use "$e" && continue
     untouched "$e" 1 || continue
     remove "$e"
     low || break
-  done < <(find /tmp -mindepth 1 -maxdepth 1 -user "$ME" -mtime +0 -print0 2>/dev/null)
+  done < <(find "$TMP_ROOT" -mindepth 1 -maxdepth 1 -user "$ME" -mtime +0 -print0 2>/dev/null)
 fi
 
 # 7. Idle worktrees' dependency installs.
