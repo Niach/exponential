@@ -145,3 +145,29 @@ fun AssistantSettingsRoute(
         }
     }
 }
+
+/**
+ * #EXP-2549: the Assistant page's content without its top bar — what the
+ * settings search draws in filter mode: the Assistant's own agent page (its
+ * rows), or the Runs on pick while it has no device yet.
+ */
+@Composable
+fun AssistantSettingsBody(viewModel: AssistantSettingsRouteViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    (state as? AssistantSettingsRouteViewModel.State.Ready)?.let { ready ->
+        com.exponential.app.ui.apps.ArgsStore("agentId", ready.agentId) {
+            AgentSettingsBody(onCreated = {}, onDeleted = {})
+        }
+        return
+    }
+    if (state != AssistantSettingsRouteViewModel.State.NoAssistant) return
+    val spaces: AssistantSpacesViewModel = hiltViewModel()
+    val spaceRows by spaces.rows.collectAsStateWithLifecycle()
+    if (spaceRows.picks.isEmpty()) return
+    com.exponential.app.ui.components.SettingsBand {
+        com.exponential.app.ui.components.SectionHeader(AgentSettings.Copy.RUNS_ON, modifier = Modifier.padding(horizontal = 16.dp))
+        com.exponential.app.ui.components.OptionGroup {
+            AssistantDeviceRow(deviceId = null, own = emptyList(), onPickOwn = {}, onPickedSpace = {}, viewModel = spaces)
+        }
+    }
+}

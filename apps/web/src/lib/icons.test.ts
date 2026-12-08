@@ -467,8 +467,11 @@ describe(`icon call sites`, () => {
       join(repoRoot, `apps/web/src/routes/t/$teamSlug/settings/-shared.tsx`),
       `utf8`
     )
+    // #EXP-2549: the desktop's settings nav is the settings dialog's page
+    // table, generated from settings-nav.json (`dialog.pages`) into the domain
+    // crate; the old hand-kept `section_icon` arms are gone with the old rail.
     const desktop = readFileSync(
-      join(repoRoot, `apps/desktop/crates/ui/src/settings/shell.rs`),
+      join(repoRoot, `apps/desktop/crates/domain/src/settings_dialog_tables.rs`),
       `utf8`
     )
 
@@ -479,14 +482,9 @@ describe(`icon call sites`, () => {
     )) {
       webNav.set(m[1], m[2])
     }
-    // desktop: `SettingsSection::General => "settings-general"` (#EXP-1629:
-    // the nav document's `section_icon`, `settings/shell.rs`)
-    // (EXP-1294: an or-pattern arm, `AgentClis | Agent(_) => { … }`, counts
-    // once under its first variant).
+    // desktop: `Page { id: "members", label: "Members", icon: "settings-members", …`
     const desktopNav = new Map<string, string>()
-    for (const m of desktop.matchAll(
-      /SettingsSection::(\w+)(?:\(_\))?(?:\s*\|\s*SettingsSection::\w+(?:\(_\))?)* => "([a-z0-9-]+)"/g
-    )) {
+    for (const m of desktop.matchAll(/Page \{ id: "([a-z0-9-]+)", label: "[^"]+", icon: "([a-z0-9-]+)"/g)) {
       desktopNav.set(m[1], m[2])
     }
 
@@ -522,33 +520,34 @@ describe(`icon call sites`, () => {
     // #EXP-1660: + Skills (Agents), on both clients.
     // #EXP-2248: + Models (desktop-only, the This device group).
     // #EXP-2329: + Design systems (Team), on both clients.
-    expect(desktopNav.size).toBe(25)
+    // #EXP-2549: the dialog's pages (Personal, This device, Team, About).
+    expect(desktopNav.size).toBe(28)
 
-    // The sections both clients render, web label → desktop variant.
+    // The sections both clients render, web label → the dialog's page id.
     const shared: [string, string][] = [
-      [`General`, `General`],
-      [`Members`, `Members`],
-      [`Issues`, `Issues`],
-      [`Labels`, `Labels`],
-      [`Statuses`, `Statuses`],
-      [`Storage`, `Storage`],
+      [`General`, `general`],
+      [`Members`, `members`],
+      [`Issues`, `issues`],
+      [`Labels`, `labels`],
+      [`Statuses`, `statuses`],
+      [`Storage`, `storage`],
       // EXP-862: the web Boards group flattened like the desktop's, so the
       // shared static entry is All boards (#NEW-37) (per-board rows are injected
       // at render on both clients).
-      [`All boards`, `AllBoards`],
-      [`Repositories`, `Repositories`],
-      [`Prompts`, `Prompts`],
-      [`Design systems`, `DesignSystems`],
-      [`Widget`, `Widget`],
+      [`All boards`, `all-boards`],
+      [`Repositories`, `repositories`],
+      [`Prompts`, `prompts`],
+      [`Design systems`, `design-systems`],
+      [`Widget`, `widget`],
       // EXP-807: member-visible on both clients, so the pair belongs in the
       // SHARED list — without the row here the gate never bites on it.
-      [`MCP`, `Mcp`],
+      [`MCP`, `mcp`],
       // #EXP-1659/1660: member-visible on both clients.
-      [`Skills`, `Skills`],
-      [`Account`, `Account`],
-      [`Notifications`, `Notifications`],
+      [`Skills`, `skills`],
+      [`Account`, `account`],
+      [`Notifications`, `notifications`],
       // EXP-862: the Personal entry is labelled Security on both clients.
-      [`Security`, `ApiKeys`],
+      [`Security`, `security`],
     ]
     for (const [webLabel, desktopSection] of shared) {
       const concept = webNav.get(webLabel)

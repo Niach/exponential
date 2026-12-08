@@ -37,7 +37,7 @@ use theme::tokens::sidebar as tokens;
 /// column any more — a run's file tree lives in its pane).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum SidebarPanel {
-    /// The rail (`LeftOccupant::Rail`), fixed at its default.
+    /// The rail, fixed at its default.
     Main,
     /// The settings nav.
     Settings,

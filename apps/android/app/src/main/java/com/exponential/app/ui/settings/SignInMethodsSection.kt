@@ -1,5 +1,10 @@
 package com.exponential.app.ui.settings
 
+import com.exponential.app.ui.components.SettingsBand
+import com.exponential.app.ui.components.SettingsChrome
+import com.exponential.app.ui.components.SettingsFilterRow
+import com.exponential.app.ui.components.settingsRowShown
+
 import com.exponential.app.ui.components.EmptyState
 import com.exponential.app.ui.components.FailedActionToast
 import com.exponential.app.domain.EmptyStateCopy
@@ -83,13 +88,13 @@ fun SignInMethodsSection(accountId: String, viewModel: ServerDetailViewModel) {
     var unlinkTarget by remember { mutableStateOf<SignInProviderDto?>(null) }
     var passkeyTarget by remember { mutableStateOf<SignInPasskeyDto?>(null) }
 
-    Column(Modifier.fillMaxWidth()) {
+    SettingsBand(Modifier.fillMaxWidth()) {
         SectionHeader("Sign-in methods")
         when (val state = viewModel.methods) {
             // EXP-1275: the first load is skeleton rows in the method row's
             // geometry; a failed one leaves the section empty (FEED-79: the
             // VM's failure toast says why).
-            SignInMethodsState.Loading -> SkeletonRows(rowHeight = 56.dp)
+            SignInMethodsState.Loading -> SettingsChrome { SkeletonRows(rowHeight = 56.dp) }
             SignInMethodsState.Error -> Unit
             is SignInMethodsState.Ready -> {
                 val methods = state.methods
@@ -126,13 +131,13 @@ fun SignInMethodsSection(accountId: String, viewModel: ServerDetailViewModel) {
 
     val ready = (viewModel.methods as? SignInMethodsState.Ready)?.methods
     if (ready != null) {
-        Column(Modifier.fillMaxWidth()) {
+        SettingsBand(Modifier.fillMaxWidth()) {
             // EXP-1554: the band's Add passkey action, web's (an https
             // instance only: `passkeyEnabled`).
             SectionHeader(
                 "Passkeys",
                 trailing = if (ready.passkeyEnabled) {
-                    {
+                    { SettingsFilterRow("Add passkey", "Passkeys need an https instance address.") {
                         GlassPill(
                             "Add passkey",
                             size = PillSize.Sm,
@@ -141,13 +146,13 @@ fun SignInMethodsSection(accountId: String, viewModel: ServerDetailViewModel) {
                             onClick = { viewModel.addPasskey(accountId, context.findActivity()) },
                             modifier = Modifier.testTag("passkey-add"),
                         )
-                    }
+                    } }
                 } else {
                     null
                 },
             )
             if (ready.passkeys.isEmpty()) {
-                EmptyState(EmptyStateCopy.passkeys)
+                SettingsChrome { EmptyState(EmptyStateCopy.passkeys) }
             } else {
                 ready.passkeys.forEach { passkey ->
                     PasskeyRow(
@@ -220,6 +225,7 @@ private fun EmailCodeRow(methods: SignInMethodsDto, onChange: () -> Unit) {
         },
         title = "Email code",
         subtitle = emailCodeCaption(methods.email, methods.emailOtpEnabled),
+        searchText = if (methods.emailOtpEnabled) "Change email" else null,
         trailing = if (methods.emailOtpEnabled) {
             { RowButton("Change", onClick = onChange, testTag = "sign-in-email-change") }
         } else {
@@ -322,7 +328,10 @@ private fun MethodRow(
     title: String,
     subtitle: String?,
     trailing: (@Composable () -> Unit)?,
+    /** #EXP-2549: more of the row's text a settings search knows (its button). */
+    searchText: String? = null,
 ) {
+    if (!settingsRowShown(title, listOfNotNull(subtitle, searchText).joinToString(" ").ifEmpty { null })) return
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier

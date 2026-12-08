@@ -375,7 +375,8 @@ struct VoiceSettingsBlock: View {
         if let settings = model.settings {
             sections(settings)
         } else if model.loadFailed {
-            Section {
+            // #EXP-2549: no row: in a settings search the band hides.
+            SettingsFormSection {
                 VStack(spacing: 12) {
                     Text(FeedbackStates.Errors.title(verb: "load", thing: "the voice settings"))
                         .font(.expSubheadline)
@@ -389,14 +390,12 @@ struct VoiceSettingsBlock: View {
             } header: {
                 headerView
             }
-            .listRowBackground(glassFormRowFill)
         } else {
-            Section {
+            SettingsFormSection {
                 SkeletonRows(rows: 3, rowHeight: 22, dot: false, dividers: false)
             } header: {
                 headerView
             }
-            .listRowBackground(glassFormRowFill)
         }
     }
 
@@ -414,7 +413,8 @@ struct VoiceSettingsBlock: View {
         }
 
         if let deviceId = settings.voiceDeviceId {
-            Section {
+            // #EXP-2549: each group a glass band in a settings search.
+            SettingsFormSection {
                 // S-3: read-only; the voice device's IDE records the key.
                 HStack(spacing: 8) {
                     Text(Voice.Copy.pushToTalk)
@@ -426,6 +426,7 @@ struct VoiceSettingsBlock: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier(Voice.TestIds.shortcut)
+                .settingsFormRow(Voice.Copy.pushToTalk)
                 GlassToggleRow(
                     Voice.Copy.wakeWord,
                     description: wakeDetail(settings, armed: armed),
@@ -433,7 +434,11 @@ struct VoiceSettingsBlock: View {
                 )
                 .disabled(!armed)
                 .accessibilityIdentifier(Voice.TestIds.wakeWord)
-                if agentRows { textRow(.wakePhrase) }
+                .settingsFormRow(Voice.Copy.wakeWord, description: wakeDetail(settings, armed: armed), marks: false)
+                if agentRows {
+                    textRow(.wakePhrase)
+                        .settingsFormRow(VoiceTextInput.wakePhrase.title)
+                }
             } header: {
                 GlassSectionHeader(Voice.trayHeader(model.deviceName(deviceId)))
             } footer: {
@@ -448,20 +453,18 @@ struct VoiceSettingsBlock: View {
                         .accessibilityIdentifier("\(Voice.TestIds.wakePhrase)-error")
                 }
             }
-            .listRowBackground(glassFormRowFill)
             // #NEW-57: the meeting rows, their OWN group without a header,
             // right under the tray group (Wake phrase stays its last row).
-            Section {
+            SettingsFormSection {
                 meetingRows(settings, armed: armed)
             }
-            .listRowBackground(glassFormRowFill)
         }
     }
 
     /// voice.json's group: the pickers, Language, Voice file + Transcript.
     @ViewBuilder
     private func agentRowsSection(_ settings: Voice.Settings) -> some View {
-        Section {
+        SettingsFormSection {
             if pickers {
                 GlassPickerRow(
                     Voice.Copy.voiceDevice,
@@ -485,6 +488,7 @@ struct VoiceSettingsBlock: View {
                     }
                 )
                 .accessibilityIdentifier(Voice.TestIds.voiceDevice)
+                .settingsFormRow(Voice.Copy.voiceDevice, marks: false)
                 GlassPickerRow(
                     Voice.Copy.agent,
                     selection: Binding(
@@ -495,16 +499,19 @@ struct VoiceSettingsBlock: View {
                     label: { id in model.agentOptions.first { $0.id == id }?.label ?? Voice.Copy.agentNone }
                 )
                 .accessibilityIdentifier(Voice.TestIds.agent)
+                .settingsFormRow(Voice.Copy.agent, marks: false)
             }
             languageRow(settings)
+                .settingsFormRow(Voice.Copy.language, marks: false)
             if settings.voiceDeviceId != nil {
                 textRow(.voiceFile)
+                    .settingsFormRow(VoiceTextInput.voiceFile.title)
                 textRow(.voiceTranscript)
+                    .settingsFormRow(VoiceTextInput.voiceTranscript.title)
             }
         } header: {
             headerView
         }
-        .listRowBackground(glassFormRowFill)
     }
 
     private func wakeDetail(_ settings: Voice.Settings, armed: Bool) -> String? {
@@ -529,6 +536,7 @@ struct VoiceSettingsBlock: View {
         ) { EmptyView() }
         .disabled(!armed)
         .accessibilityIdentifier(Meeting.TestIds.meeting)
+        .settingsFormRow(Meeting.Copy.meeting, description: on ? model.meetingWho : nil, marks: false)
         // #FEED-163: Stop after, right under the toggle, shown whether or not a meeting runs.
         GlassPickerRow(
             Meeting.Copy.autoStopAfter,
@@ -541,6 +549,7 @@ struct VoiceSettingsBlock: View {
         )
         .disabled(!armed)
         .accessibilityIdentifier(Meeting.TestIds.autoStop)
+        .settingsFormRow(Meeting.Copy.autoStopAfter, marks: false)
         let capability = model.doctorAudio.capability
         GlassPickerRow(
             Meeting.Copy.desktopAudio,
@@ -552,11 +561,13 @@ struct VoiceSettingsBlock: View {
             label: \.label
         )
         .accessibilityIdentifier(Meeting.TestIds.desktopAudio)
+        .settingsFormRow(Meeting.Copy.desktopAudio, marks: false)
         // Only while the device picks per app and the stored value is one
         // of its options (include / exclude).
         if capability == .perApp, settings.desktopAudio.picksApps,
            Meeting.desktopAudioOptions(capability).contains(settings.desktopAudio) {
             appsRow(settings)
+                .settingsFormRow(Meeting.Copy.apps, marks: false)
         }
     }
 

@@ -127,16 +127,42 @@ describe(`runnerSectionTree (runner-settings.json LAYOUT)`, () => {
     expect(find(tree, `runner-recent`)).toBeUndefined()
   })
 
+  it(`#EXP-2519: every field is a SettingsRow holding its compact control, no visible control label, no framed Alert`, () => {
+    const tree = runnerSectionTree({ ...base, client: `web`, caps: [`update-check`], refused: true })
+    expect(JSON.stringify(tree)).not.toContain(`"Alert"`)
+    const rows: [string, string, string | undefined][] = [
+      [`runner-labels-row`, runnerFixture.copy.labels.label, `sm`],
+      [`runner-slots-row`, runnerFixture.copy.slots, `never`],
+      [`runner-timeout-row`, runnerFixture.copy.timeout, `never`],
+      [`runner-memory-row`, runnerFixture.copy.memory, `never`],
+      [`runner-pause-row`, runnerFixture.copy.pause, undefined],
+    ]
+    for (const [id, label, stackBelow] of rows) {
+      const row = find(tree, id)!
+      expect(row.component).toBe(`SettingsRow`)
+      expect(row.props).toEqual(stackBelow ? { label, stackBelow } : { label })
+    }
+    for (const id of [runnerFixture.testIds.labels, runnerFixture.testIds.timeout, runnerFixture.testIds.memory]) {
+      expect(find(tree, id)?.props?.label).toBeUndefined()
+    }
+    expect(find(tree, runnerFixture.testIds.slots)?.props?.label).toBe(``)
+    const labelsRow = find(tree, `runner-labels-row`)!.children as NestedNode[]
+    expect(labelsRow.map((c) => c.id)).toEqual([runnerFixture.testIds.labels, `runner-labels-invalid`])
+    expect(find(tree, `runner-notice`)?.style).toMatchObject({ paddingHorizontal: `$spacing.md` })
+  })
+
   it(`disabled runner hides the fields; a phone gets the notice; a viewer is disabled`, () => {
     const tree = runnerSectionTree({ ...base, client: `web-mobile`, owner: false, settings: runnerSettingsOf(null) })
-    expect(find(tree, `runner-notice`)?.props).toEqual(runnerFixture.copy.notice.phone)
+    expect(find(tree, `runner-notice-title`)?.props?.text).toBe(runnerFixture.copy.notice.phone.title)
+    expect(find(tree, `runner-notice-message`)?.props?.text).toBe(runnerFixture.copy.notice.phone.message)
     expect(find(tree, runnerFixture.testIds.switch)?.props).toMatchObject({ checked: false, disabled: true })
     expect(find(tree, runnerFixture.testIds.labels)).toBeUndefined()
   })
 
   it(`an old app is told to update`, () => {
     const tree = runnerSectionTree({ ...base, client: `web`, caps: [`update-check`] })
-    expect(find(tree, `runner-notice`)?.props?.title).toBe(runnerFixture.copy.notice.update.title)
+    expect(find(tree, `runner-notice-title`)?.props?.text).toBe(runnerFixture.copy.notice.update.title)
+    expect(find(tree, `runner-notice-icon`)?.props).toMatchObject({ name: `ui-warning`, tone: `warning` })
     expect(find(tree, runnerFixture.testIds.memory)?.props).toMatchObject({ value: `8192`, options: runnerFixture.memoryOptions })
     expect(find(tree, runnerFixture.testIds.pause)?.props).toMatchObject({ checked: true, disabled: false })
   })
@@ -144,7 +170,7 @@ describe(`runnerSectionTree (runner-settings.json LAYOUT)`, () => {
   it(`#EXP-2193: the desktop app on a Mac gets the notice and a disabled switch while off; a server daemon keeps it`, () => {
     const off = runnerSettingsOf(null)
     const mac = runnerSectionTree({ ...base, platform: `macos`, settings: off })
-    expect(find(mac, `runner-notice`)?.props).toEqual(runnerFixture.copy.notice.unsupported)
+    expect(find(mac, `runner-notice-title`)?.props?.text).toBe(runnerFixture.copy.notice.unsupported.title)
     expect(find(mac, runnerFixture.testIds.switch)?.props).toMatchObject({ checked: false, disabled: true })
     const on = runnerSectionTree({ ...base, platform: `windows` })
     expect(find(on, runnerFixture.testIds.switch)?.props).toMatchObject({ checked: true, disabled: false })

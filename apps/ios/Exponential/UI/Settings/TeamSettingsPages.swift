@@ -25,7 +25,16 @@ struct TeamSettingsPage: View {
     let teamId: String
     let section: TeamSettingsSection
 
+    @Environment(TeamState.self) private var teamState
+
     var body: some View {
+        page
+            // #EXP-2549: the head line names the team (`{team}`).
+            .environment(\.settingsTeamName, teamState.team(teamId)?.name)
+    }
+
+    @ViewBuilder
+    private var page: some View {
         switch section {
         case .general: TeamGeneralPage(teamId: teamId)
         case .members: TeamMembersPage(teamId: teamId)
@@ -51,18 +60,15 @@ struct TeamSettingsPage: View {
 struct TeamSettingsPageChrome<Content: View>: View {
     let section: TeamSettingsSection
     @ViewBuilder let content: Content
+    @Environment(\.settingsTeamName) private var teamName
 
     var body: some View {
-        ZStack {
-            AppBackground()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    content
-                }
-                .padding(16)
-            }
+        SettingsPageScaffold(
+            title: section.row.label,
+            description: SettingsDialog.pageHead(section.rawValue, team: teamName).description
+        ) {
+            content
         }
-        .pageHeader(section.row.label, pushed: true)
         .accessibilityIdentifier(SettingsNav.pageTestId)
     }
 }
@@ -242,6 +248,8 @@ private struct TeamGeneralPage: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
     @Environment(\.toaster) private var toaster
+    /// #EXP-2549: a settings search (nil = the page as is).
+    @Environment(\.settingsFilter) private var filter
     @State private var data = Data()
     @State private var showDeleteTeam = false
     @State private var deletingTeam = false
@@ -280,6 +288,7 @@ private struct TeamGeneralPage: View {
                         Rectangle()
                             .fill(GlassTokens.strokeCard)
                             .frame(height: GlassTokens.hairline)
+                            .settingsChrome()
                         TeamImageRow(
                             iconUrl: team.iconUrl,
                             busy: imageBusy,
@@ -288,15 +297,22 @@ private struct TeamGeneralPage: View {
                             onPickFailed: { failedImage(verb: "upload", description: $0) },
                             onRemove: { removeImage() }
                         )
+                        .settingsRow(TeamImage.Copy.row)
                         Rectangle()
                             .fill(GlassTokens.strokeCard)
                             .frame(height: GlassTokens.hairline)
-                        zoneRow(team)
+                            .settingsChrome()
+                        // #EXP-2549: the zone's `GlassPickerRowLabel` counts
+                        // itself; its padding goes with it in a search.
+                        if filter?.matches(TeamZone.Copy.row) ?? true {
+                            zoneRow(team)
+                        }
                     }
                     .glassSection()
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("team-settings-identity")
+                .settingsBand()
 
                 // #EXP-1710 (merge-train.json MODE): the yolo switch became
                 // ONE Merge select row (Automatic | After approval), owners only.
@@ -305,11 +321,14 @@ private struct TeamGeneralPage: View {
                     .padding(.vertical, 12)
                     .glassSection()
                     .accessibilityIdentifier(MergeTrain.TestIds.settingsRow)
+                    .settingsBand()
 
                 promptSection
+                    .settingsBand()
 
                 if data.isOwner {
                     dangerZone
+                        .settingsBand()
                 }
             }
         }
@@ -376,6 +395,7 @@ private struct TeamGeneralPage: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .onAppear { if name.isEmpty { name = team.name } }
+        .settingsRow("Name")
     }
 
     /// EXP-1025: a RAW monospace field (a model reads it, so the bytes shown
@@ -429,6 +449,8 @@ private struct TeamGeneralPage: View {
                     .padding(.vertical, 8)
                     .accessibilityIdentifier("team-agent-prompt-counter")
             }
+            // #EXP-2549: the field with its counter = ONE row.
+            .settingsRow(TeamPrompt.title)
             .glassSection()
             if promptOver {
                 Text(TeamPrompt.tooLong(prompt ?? ""))
@@ -642,6 +664,7 @@ private struct TeamGeneralPage: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
+            .settingsRow("Delete team", description: "Permanently delete this team and all its data.")
             .glassSection()
         }
     }
@@ -877,6 +900,7 @@ private struct TeamAgentsPage: View {
                 .padding(.vertical, 12)
                 .glassSection()
                 .accessibilityIdentifier(AgentSettings.leadRowTestId)
+                .settingsBand()
             TeamAgentsSection(
                 agents: data.agents,
                 isOwner: data.isOwner,
@@ -1107,6 +1131,7 @@ private struct SkillsSettingsPage: View {
                 if let skills {
                     if skills.isEmpty {
                         EmptyState(.skills)
+                            .settingsChrome()
                     } else {
                         VStack(spacing: 0) {
                             ForEach(skills) { skill in
@@ -1118,11 +1143,13 @@ private struct SkillsSettingsPage: View {
                     }
                 } else {
                     SkeletonRows(rows: 2, rowHeight: 52)
+                        .settingsChrome()
                 }
             }
             .glassSection()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(Skills.TestId.page)
+            .settingsBand()
         }
         .task(id: "\(accountId)/\(teamId)") {
             let teamId = teamId
@@ -1168,5 +1195,6 @@ private struct SkillsSettingsPage: View {
         .buttonStyle(.plain)
         .flatRow()
         .accessibilityIdentifier(Skills.TestId.row)
+        .settingsRow(skill.name, description: skill.description.isEmpty ? nil : skill.description)
     }
 }
