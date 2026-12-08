@@ -301,7 +301,15 @@ async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
     roots.length === 0
       ? []
       : await db
-          .select({ id: sessions.id, parentId: sessions.parentId, status: sessions.status, busy: sessions.busy, rootId: sessions.rootId })
+          .select({
+            id: sessions.id,
+            parentId: sessions.parentId,
+            status: sessions.status,
+            busy: sessions.busy,
+            rootId: sessions.rootId,
+            branch: sessions.branch,
+            baseBranch: sessions.baseBranch,
+          })
           .from(sessions)
           .where(inArray(sessions.rootId, roots))
   const modes = new Map<string, TeamMergeMode>()
@@ -404,6 +412,7 @@ function waitOf(pr: PrRow, { tree, modes, checks, stacked, required, information
       rows.length > 0 || names.length > 0 ? trainChecksState(rows, names, informational.get(pr.id) ?? []) : pr.checksState,
     subtreeIdle: subtreeIdle(
       pr.sessionId,
+      pr.head,
       tree.filter((s) => s.rootId === pr.rootSessionId)
     ),
     mode: modes.get(pr.teamId) ?? `auto`,
@@ -1603,7 +1612,8 @@ export interface QueueReport {
    *  pipeline error), while it waits again; null = none. */
   error: string | null
   /** #FEED-348: while it waits `session`, the sessions of its opener's
-   *  subtree it waits on (queued or busy), opener first; else empty. */
+   *  subtree it waits on (queued or busy, feeding its head: `holders`),
+   *  opener first; else empty. */
   waitingOn: Array<{ sessionId: string; title: string | null; branch: string | null; status: string }>
 }
 
@@ -1649,11 +1659,12 @@ export async function queueReport(pullRequestId: string): Promise<QueueReport | 
             busy: sessions.busy,
             title: sessions.title,
             branch: sessions.branch,
+            baseBranch: sessions.baseBranch,
           })
           .from(sessions)
           .where(eq(sessions.rootId, pr.rootSessionId))
       : []
-  const waitingOn = subtreeWorking(pr.sessionId, tree).map((s) => ({ sessionId: s.id, title: s.title, branch: s.branch, status: s.status }))
+  const waitingOn = subtreeWorking(pr.sessionId, pr.head, tree).map((s) => ({ sessionId: s.id, title: s.title, branch: s.branch, status: s.status }))
   return {
     state: pr.mergeState as PrMergeState,
     wait: pr.mergeWait,
