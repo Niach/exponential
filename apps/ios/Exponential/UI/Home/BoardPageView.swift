@@ -232,6 +232,7 @@ private struct BoardMenuHost: View {
             UIPasteboard.general.string = "\(root)/t/\(team.slug)/boards/\(board.slug)"
             toaster.success(SidebarMenus.linkCopied)
         case .settings: pushRoute(.teamSettingsSection(accountId: accountId, teamId: board.teamId, section: .boards))
+        case .flow: pushRoute(.boardFlow(accountId: accountId, boardId: board.id))
         case .archive: archiving = true
         default: break
         }
