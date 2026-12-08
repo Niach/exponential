@@ -4,6 +4,9 @@
 import { mergeNowQueuedText } from "@exp/domain-contract/merge-train"
 import { pullRequestChecksBrief } from "@/lib/integrations/pr-checks"
 import { z } from "zod"
+import { and, eq, inArray, isNull } from "drizzle-orm"
+import { db } from "@/db/connection"
+import { repositories, sessions } from "@/db/schema"
 import { getIssueTeamContext, getTeamMember } from "@/lib/team-membership"
 import { noteAgentIssueActivity } from "@/lib/integrations/pr-actor-claims"
 import { loadRepositoryForTeam } from "@/lib/trpc/repositories"
@@ -48,10 +51,14 @@ export function registerPullRequestTools(scope: ToolScope) {
     repositoryId?: string
     prNumber?: number
   }) {
-    if (args.prNumber !== undefined && !args.repositoryId) {
-      throw new Error(`prNumber needs repositoryId`)
-    }
     const own = await loadCallerSession()
+    if (args.prNumber !== undefined && !args.repositoryId) {
+      // #EXP-2579: inferred: the session's (or its root's) repository, else
+      // the team's only one.
+      const repositoryId = own ? await inferRepositoryId(own.id, own.rootId, own.teamId) : null
+      if (!repositoryId) throw new Error(`prNumber needs repositoryId (a UUID or owner/name): your session names no repository and its team has several.`)
+      args = { ...args, repositoryId }
+    }
     const issueId = args.issueId
       ? await resolveIssueId(args.issueId, user.id, access)
       : undefined
@@ -65,6 +72,21 @@ export function registerPullRequestTools(scope: ToolScope) {
     })
     if (!access.full) assertTeamFullyGranted(access, pr.teamId)
     return { pr, callerSessionId: own?.id ?? null }
+  }
+
+  async function inferRepositoryId(id: string, rootId: string, teamId: string): Promise<string | null> {
+    const rows = await db
+      .select({ id: sessions.id, repositoryId: sessions.repositoryId })
+      .from(sessions)
+      .where(inArray(sessions.id, [id, rootId]))
+    const named = rows.find((row) => row.id === id)?.repositoryId ?? rows.find((row) => row.id === rootId)?.repositoryId
+    if (named) return named
+    const repos = await db
+      .select({ id: repositories.id })
+      .from(repositories)
+      .where(and(eq(repositories.teamId, teamId), isNull(repositories.archivedAt)))
+      .limit(2)
+    return repos.length === 1 ? repos[0]!.id : null
   }
 
   const prRef = (pr: { id: string; number: number; url: string }) => ({
@@ -102,14 +124,21 @@ export function registerPullRequestTools(scope: ToolScope) {
       try {
         const own = await loadCallerSession()
         const issueIds: string[] = []
+        // #EXP-2579: every issueId that fails, in ONE refusal (not one per call).
+        const refused: string[] = []
         for (const ref of refs ?? []) {
-          const id = await resolveIssueId(ref, user.id, access)
-          if (!access.full) {
-            const ctxIssue = await getIssueTeamContext(id)
-            assertBoardGranted(access, ctxIssue.boardId, ctxIssue.teamId)
+          try {
+            const id = await resolveIssueId(ref, user.id, access)
+            if (!access.full) {
+              const ctxIssue = await getIssueTeamContext(id)
+              assertBoardGranted(access, ctxIssue.boardId, ctxIssue.teamId)
+            }
+            if (!issueIds.includes(id)) issueIds.push(id)
+          } catch (e) {
+            refused.push(`${ref} (${e instanceof Error ? e.message : String(e)})`)
           }
-          if (!issueIds.includes(id)) issueIds.push(id)
         }
+        if (refused.length > 0) throw new Error(`issueIds: ${refused.join(`; `)}. Fix them all, then call again.`)
         if (!access.full && issueIds.length === 0) {
           const teamId = rest.repositoryId
             ? (await loadRepositoryForTeam(rest.repositoryId)).teamId
