@@ -21,7 +21,7 @@ Exponential is a team's issue tracker and agent layer: issues on boards, session
 
 1. Read the issue and its comments (`exponential_issues {op: "get"}`, `exponential_comments {op: "list"}`); the parent issue holds the decisions.
 2. Implement on the session's own branch, commit, push.
-3. Show the work as results: `exponential_show` with pictures, one per changed platform (labels start with the platform: `web …`, `ios …`, `android …`, `desktop …`).
+3. Show the work as results: `exponential_show` with pictures, one per changed platform (labels start with the platform, no spaces: `web-chats`, `ios-chats`, `android-chats`, `desktop-chats`).
 4. Open the pull request with `exponential_pr_write {op: "open"}` (the body is written for you), then end your turn. The merge train lands it; CI and the merge wake you.
 5. Statuses move by themselves on PR open and merge; set one only when asked.
 

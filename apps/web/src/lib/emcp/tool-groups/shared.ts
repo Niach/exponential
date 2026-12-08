@@ -198,19 +198,34 @@ export const strictInput = <S extends z.ZodRawShape>(shape: S) => z.strictObject
 
 // EXP-1280: the plan / question card's input parts (caps = contract
 // `planCard`; the behaviour = fixtures/plan-card.json).
-export const cardPicturesInput = z
-  .array(
-    z.strictObject({
-      label: pictureLabelSchema,
-      caption: z.string().max(PLAN_CARD_DESCRIPTION_MAX).optional(),
-    })
-  )
-  .max(PLAN_CARD_PICTURES_MAX)
-  .optional()
+// #EXP-2579: show is always loaded, so its caps and the label pattern check
+// at runtime (refine: invisible to the JSON schema, the same refusals) rather
+// than as minLength/maxLength/pattern every session pays for.
+/** A string of `min`..`max` characters (trimmed), checked at runtime only. */
+export const cappedString = (max: number, min = 0) =>
+  z
+    .string()
+    .trim()
+    .refine((v) => v.length >= min && v.length <= max, min > 0 ? `${min} to ${max} characters` : `at most ${max} characters`)
+/** At most `max` items, checked at runtime only. */
+export const cappedArray = <T extends z.ZodType>(item: T, max: number) =>
+  z.array(item).refine((v) => v.length <= max, `at most ${max} items`)
+/** A picture label (pictureLabelSchema's rule and message), checked at runtime only. */
+export const pictureLabelInput = z.string().superRefine((value, ctx) => {
+  const parsed = pictureLabelSchema.safeParse(value)
+  if (!parsed.success) ctx.addIssue({ code: `custom`, message: parsed.error.issues[0]?.message ?? `invalid picture label` })
+})
+export const cardPicturesInput = cappedArray(
+  z.strictObject({
+    label: pictureLabelInput,
+    caption: cappedString(PLAN_CARD_DESCRIPTION_MAX).optional(),
+  }),
+  PLAN_CARD_PICTURES_MAX
+).optional()
 export const cardOptionInput = z.strictObject({
-  label: z.string().trim().min(1).max(PLAN_CARD_LABEL_MAX),
-  description: z.string().max(PLAN_CARD_DESCRIPTION_MAX).optional(),
-  picture: pictureLabelSchema.optional(),
+  label: cappedString(PLAN_CARD_LABEL_MAX, 1),
+  description: cappedString(PLAN_CARD_DESCRIPTION_MAX).optional(),
+  picture: pictureLabelInput.optional(),
 })
 export const cardSurfaceInput = z
   .strictObject({
@@ -254,7 +269,7 @@ export function strictPlan(plan: Record<string, unknown>) {
 // S-3: the show tool's description (always-loaded bytes; its own per-tool
 // cap in context-budget.test.ts): the nested node syntax, one example, the
 // reply rule and the component names; props come from the apps catalog.
-export const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
+export const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components (e.g.): Stack List Row Section Text Markdown Image Icon Badge Alert Chip Progress Table Chart Button Input Select; all + props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web-chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
 
 // EXP-1445: the chat already draws every surface in a card, so a Card root
 // is a card in a card; a surface of text alone adds nothing over a plain
@@ -416,6 +431,10 @@ export const issuePriorityEnumSchema = z.enum(issuePriorityValues)
 // 60-name icon enum each repeated across tools were ~10k chars of context, so
 // both validate via refine (runtime-only, invisible to the JSON schema).
 export const uuidString = z.string().refine((v) => UUID_RE.test(v), `Expected a UUID`)
+// #EXP-2592 (emcp ids.json): a verb's id argument the SDK validates before
+// the server resolves it (nouns.ts): a UUID or a friendly id (short id,
+// owner/name, prefix); the resolved value is a UUID by the handler.
+export const idRef = z.string().refine((v) => UUID_RE.test(v) || /^[A-Za-z0-9_./-]{1,200}$/.test(v), `Expected a UUID or a unique 8-character id`)
 export const boardIconEnumSchema = z
   .string()
   .refine(

@@ -457,7 +457,7 @@ export function runnerInlineNotice(
     id,
     component: `Box`,
     // The SettingsRow's inset, so the glyph lines up with the label under it.
-    style: { display: `flex`, flexDirection: `row`, alignItems: `flex-start`, gap: `$spacing.sm`, paddingHorizontal: `$spacing.lg` },
+    style: { display: `flex`, flexDirection: `row`, alignItems: `flex-start`, gap: `$spacing.sm`, paddingHorizontal: `$spacing.md`, paddingVertical: `$spacing.md` },
     children: [
       { id: `${id}-icon`, component: `Icon`, props: { name: warning ? `ui-warning` : `ui-info`, size: `sm`, tone: warning ? `warning` : `info` } },
       {
@@ -522,70 +522,71 @@ export function runnerSectionTree(input: {
   const switchDisabled = disabled || (runnerUnsupported(input.kind, input.platform) && !input.settings.enabled)
   const os = runnerOsLabel(input.platform)
   const children: NestedNode[] = []
-  if (notice) {
-    const n = copy.notice[notice]
-    children.push({ id: `runner-notice`, component: `Alert`, props: { type: n.type, title: n.title, message: n.message } })
-  }
+  if (notice) children.push(runnerInlineNotice(`runner-notice`, copy.notice[notice]))
   children.push(
     runnerSwitchRow(`runner-enabled-row`, ids.switch, copy.enabled.label, copy.enabled.description, input.settings.enabled, switchDisabled)
   )
   if (input.settings.enabled) {
-    children.push({
-      id: ids.labels,
-      component: `ChipInput`,
-      props: {
-        label: copy.labels.label,
-        name: ids.labels,
-        values: { "@path": RUNNER_LABELS_PATH },
-        placeholder: copy.labels.placeholder,
-        max: RUNNER_LIMITS.labels,
-        suggestions: os ? [{ label: os, value: os }] : [],
-        disabled,
-      },
-      on: { change: { event: { name: RUNNER_EVENTS.labels } } },
+    // #EXP-2519: every field is a SettingsRow (the row is the label; the
+    // control shows none of its own), the compact control trailing.
+    const fieldRow = (id: string, label: string, stackBelow: string, control: NestedNode[]): NestedNode => ({
+      id,
+      component: `SettingsRow`,
+      props: { label, stackBelow },
+      children: control,
     })
+    const labels: NestedNode[] = [
+      {
+        id: ids.labels,
+        component: `ChipInput`,
+        props: {
+          name: ids.labels,
+          values: { "@path": RUNNER_LABELS_PATH },
+          placeholder: copy.labels.placeholder,
+          max: RUNNER_LIMITS.labels,
+          suggestions: os ? [{ label: os, value: os }] : [],
+          disabled,
+        },
+        on: { change: { event: { name: RUNNER_EVENTS.labels } } },
+      },
+    ]
     if (input.refused) {
-      children.push({ id: `runner-labels-invalid`, component: `Text`, props: { text: copy.labels.invalid, variant: `caption`, tone: `danger` } })
+      labels.push({ id: `runner-labels-invalid`, component: `Text`, props: { text: copy.labels.invalid, variant: `caption`, tone: `danger` } })
     }
     children.push(
-      {
-        id: ids.slots,
-        component: `NumberField`,
-        props: {
-          label: copy.slots,
-          name: ids.slots,
-          value: input.settings.slots,
-          min: RUNNER_LIMITS.slots.min,
-          max: RUNNER_LIMITS.slots.max,
-          step: 1,
-          disabled,
+      fieldRow(`runner-labels-row`, copy.labels.label, `sm`, labels),
+      fieldRow(`runner-slots-row`, copy.slots, `never`, [
+        {
+          id: ids.slots,
+          component: `NumberField`,
+          props: {
+            label: ``,
+            name: ids.slots,
+            value: input.settings.slots,
+            min: RUNNER_LIMITS.slots.min,
+            max: RUNNER_LIMITS.slots.max,
+            step: 1,
+            disabled,
+          },
+          on: { change: { event: { name: RUNNER_EVENTS.slots } } },
         },
-        on: { change: { event: { name: RUNNER_EVENTS.slots } } },
-      },
-      {
-        id: ids.timeout,
-        component: `Select`,
-        props: {
-          label: copy.timeout,
-          name: ids.timeout,
-          options: RUNNER_TIMEOUT_OPTIONS,
-          value: String(input.settings.timeoutMin),
-          disabled,
+      ]),
+      fieldRow(`runner-timeout-row`, copy.timeout, `never`, [
+        {
+          id: ids.timeout,
+          component: `Select`,
+          props: { name: ids.timeout, options: RUNNER_TIMEOUT_OPTIONS, value: String(input.settings.timeoutMin), disabled },
+          on: { change: { event: { name: RUNNER_EVENTS.timeout } } },
         },
-        on: { change: { event: { name: RUNNER_EVENTS.timeout } } },
-      },
-      {
-        id: ids.memory,
-        component: `Select`,
-        props: {
-          label: copy.memory,
-          name: ids.memory,
-          options: RUNNER_MEMORY_OPTIONS,
-          value: String(input.settings.memoryMaxMb),
-          disabled,
+      ]),
+      fieldRow(`runner-memory-row`, copy.memory, `never`, [
+        {
+          id: ids.memory,
+          component: `Select`,
+          props: { name: ids.memory, options: RUNNER_MEMORY_OPTIONS, value: String(input.settings.memoryMaxMb), disabled },
+          on: { change: { event: { name: RUNNER_EVENTS.memory } } },
         },
-        on: { change: { event: { name: RUNNER_EVENTS.memory } } },
-      },
+      ]),
       {
         id: `runner-pause-row`,
         component: `SettingsRow`,

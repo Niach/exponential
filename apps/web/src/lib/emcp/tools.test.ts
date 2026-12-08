@@ -28,7 +28,7 @@ const h = vi.hoisted(() => {
       // #FEED-326
       move: vi.fn(),
     },
-    boards: { delete: vi.fn(), setRepository: vi.fn() },
+    boards: { delete: vi.fn(), setRepository: vi.fn(), archive: vi.fn(), unarchive: vi.fn() },
     teams: { create: vi.fn(), update: vi.fn(), getAgentPrompt: vi.fn() },
     teamInvites: { create: vi.fn(), list: vi.fn(), revoke: vi.fn() },
     // FEED-108: the by-hand placeholder member.
@@ -136,6 +136,10 @@ const h = vi.hoisted(() => {
     issueId: `bug-issue-1`,
     identifier: `EXP-1`,
   }))
+  // #EXP-2578: no embedder unless a test says otherwise; reporters are not
+  // members of the feedback team unless a test says otherwise.
+  const similarOpenIssues = vi.fn(async (): Promise<Array<{ id: string; identifier: string; title: string; distance: number }> | null> => null)
+  const agentBugReportBoard = vi.fn(async () => ({ teamId: `vendor`, boardId: `feed-board`, member: false }))
 
 
   // EXP-1291: the session tree's core and the PR model — the tools add the
@@ -190,6 +194,8 @@ const h = vi.hoisted(() => {
     getObject,
     assertWithinStorageLimit,
     createAgentBugReport,
+    similarOpenIssues,
+    agentBugReportBoard,
   }
 })
 
@@ -254,8 +260,10 @@ vi.mock(`@/lib/integrations/activity`, () => ({ recordIssueEvent: vi.fn() }))
 vi.mock(`@/lib/integrations/notifications`, () => ({
   fireAndForgetPrNotify: vi.fn(),
 }))
+vi.mock(`@/lib/issue-embeddings/duplicates`, () => ({ similarOpenIssues: h.similarOpenIssues }))
 vi.mock(`@/lib/widget/agent-report`, () => ({
   createAgentBugReport: h.createAgentBugReport,
+  agentBugReportBoard: h.agentBugReportBoard,
 }))
 vi.mock(`@/lib/widget/submission`, async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -308,6 +316,9 @@ vi.mock(`@/lib/sessions/issues`, () => ({
 }))
 vi.mock(`@/lib/sessions/guide`, () => ({ writeGuide: h.sessionsCore.writeGuide }))
 vi.mock(`@/lib/pull-requests`, () => h.prs)
+// #EXP-2579: pr get's log excerpts.
+const prLogs = vi.hoisted(() => ({ pullRequestFailingLogs: vi.fn(async () => [] as unknown[]) }))
+vi.mock(`@/lib/integrations/github-pr-logs`, () => prLogs)
 // EXP-1610: the PR's CI, as every `pr` op reports it.
 const prChecks = vi.hoisted(() => ({
   pullRequestChecksBrief: vi.fn(async () => ({ state: `none`, total: 0, failing: [], pending: [] }) as unknown),
@@ -631,6 +642,25 @@ const descriptors: Array<Descriptor> = [
     args: { id: PROJ },
     resolved: { ok: true, txId: 1 },
     expected: { ok: true, id: PROJ },
+    calledWith: { boardId: PROJ },
+  },
+  {
+    // #EXP-2606: the web's Board settings › Archive (owners; the router checks).
+    tool: `exponential_boards_archive`,
+    pick: () => caller.boards.archive,
+    args: { id: PROJ },
+    rows: [{ id: PROJ, teamId: WS }],
+    resolved: { ok: true, txId: 1 },
+    expected: { ok: true, id: PROJ, archived: true },
+    calledWith: { boardId: PROJ },
+  },
+  {
+    tool: `exponential_boards_unarchive`,
+    pick: () => caller.boards.unarchive,
+    args: { id: PROJ },
+    rows: [{ id: PROJ, teamId: WS }],
+    resolved: { ok: true, txId: 1 },
+    expected: { ok: true, id: PROJ, archived: false },
     calledWith: { boardId: PROJ },
   },
   {
@@ -2167,6 +2197,52 @@ describe(`exponential_issues_list filters (EXP-684)`, () => {
   })
 })
 
+describe(`exponential_issues_create duplicate guard (EXP-2578)`, () => {
+  const NEAR = [
+    { id: UUID, identifier: `EXP-7`, title: `Login fails on Safari`, distance: 0.0512 },
+    { id: WS, identifier: `EXP-3`, title: `Safari sign-in`, distance: 0.1234 },
+  ]
+
+  it(`no embedder: files as before, no similar`, async () => {
+    h.similarOpenIssues.mockResolvedValueOnce(null)
+    caller.issues.create.mockResolvedValue({ issue: { id: UUID } })
+    const result = await tool(`exponential_issues_create`)({ boardId: PROJ, title: `Login broken` })
+    expect(parseOk(result)).toEqual({ id: UUID, sessionId: null })
+  })
+
+  it(`refuses a likely duplicate before anything is written, naming the neighbours`, async () => {
+    h.similarOpenIssues.mockResolvedValueOnce(NEAR)
+    const result = await tool(`exponential_issues_create`)({ boardId: PROJ, title: `Login broken`, description: `Safari` })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain(`- EXP-7 Login fails on Safari (distance 0.05)`)
+    expect(caller.issues.create).not.toHaveBeenCalled()
+    expect(h.similarOpenIssues).toHaveBeenCalledWith({ scope: { teamId: `ws-1` }, title: `Login broken`, description: `Safari`, exclude: [] })
+  })
+
+  it(`force files anyway and returns the similar issues`, async () => {
+    h.similarOpenIssues.mockResolvedValueOnce(NEAR)
+    caller.issues.create.mockResolvedValue({ issue: { id: UUID } })
+    const result = await tool(`exponential_issues_create`)({ boardId: PROJ, title: `Login broken`, force: true })
+    expect(parseOk(result)).toEqual({
+      id: UUID,
+      sessionId: null,
+      similar: [
+        { identifier: `EXP-7`, title: `Login fails on Safari`, distance: 0.051 },
+        { identifier: `EXP-3`, title: `Safari sign-in`, distance: 0.123 },
+      ],
+    })
+  })
+
+  it(`duplicateOf comments on that issue instead of filing`, async () => {
+    caller.comments.create.mockResolvedValue({ comment: { id: `c-1` } })
+    const result = await tool(`exponential_issues_create`)({ boardId: PROJ, title: `Login broken`, description: `Safari 18`, duplicateOf: UUID })
+    expect(parseOk(result)).toEqual({ duplicateOf: UUID, commentId: `c-1`, sessionId: null })
+    expect(caller.comments.create).toHaveBeenCalledWith({ issueId: UUID, body: `**Login broken**\n\nSafari 18` })
+    expect(caller.issues.create).not.toHaveBeenCalled()
+    expect(h.similarOpenIssues).not.toHaveBeenCalled()
+  })
+})
+
 describe(`exponential_issues_create statusId passthrough (EXP-684)`, () => {
   it(`forwards statusId so an issue can be created in a custom status`, async () => {
     caller.issues.create.mockResolvedValue({
@@ -2243,6 +2319,28 @@ describe(`exponential_report_bug`, () => {
         userAgent: `claude-code/test`,
       })
     } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it(`#EXP-2578: a member's likely duplicate is refused; force files it with similar`, async () => {
+    vi.stubEnv(`CLOUD_INSTANCE`, `true`)
+    try {
+      const user = { ...(USER as object), id: `dup-guard-user` } as McpUser
+      const handler = collectTools(user).get(`exponential_report_bug`)!
+      h.agentBugReportBoard.mockResolvedValue({ teamId: `vendor`, boardId: `feed-board`, member: true })
+      h.similarOpenIssues.mockResolvedValue([{ id: `f-1`, identifier: `FEED-9`, title: `Sync stuck`, distance: 0.04 }])
+      h.createAgentBugReport.mockClear()
+      const refused = await handler({ title: `Sync loop stuck`, description: `d` })
+      expect(refused.isError).toBe(true)
+      expect(refused.content[0].text).toContain(`- FEED-9 Sync stuck (distance 0.04)`)
+      expect(h.createAgentBugReport).not.toHaveBeenCalled()
+      expect(h.similarOpenIssues).toHaveBeenCalledWith({ scope: { boardIds: [`feed-board`] }, title: `Sync loop stuck`, description: `d` })
+      const filed = await handler({ title: `Sync loop stuck`, description: `d`, force: true })
+      expect(parseOk(filed)).toMatchObject({ identifier: `EXP-1`, similar: [{ identifier: `FEED-9`, title: `Sync stuck`, distance: 0.04 }] })
+    } finally {
+      h.agentBugReportBoard.mockResolvedValue({ teamId: `vendor`, boardId: `feed-board`, member: false })
+      h.similarOpenIssues.mockResolvedValue(null)
       vi.unstubAllEnvs()
     }
   })
@@ -3285,6 +3383,25 @@ describe(`pull request tools (EXP-1291)`, () => {
     expect(trainEdge).toHaveBeenCalledWith(ROOT)
   })
 
+  it(`#FEED-358: pr_open issueIds [] links none; #EXP-2580: a stacked PR is warned`, async () => {
+    dbRows.current = [callerRow()]
+    prs.openPullRequest.mockResolvedValue({
+      pullRequestId: PR_ID,
+      url: PR.url,
+      number: 7,
+      base: `exp/EXP-11`,
+      head: `exp/EXP-12`,
+      issues: [],
+      stackedOn: { number: 6, defaultBranch: `master` },
+    })
+    const tools = collectTools(USER, SESSION)
+    dbRows.current = [callerRow()]
+    const result = parseOk(await tools.get(`exponential_pr_open`)!({ title: `Step`, issueIds: [] }))
+    expect(prs.openPullRequest).toHaveBeenCalledWith(expect.objectContaining({ issueIds: [] }))
+    expect(result).not.toHaveProperty(`stackedOn`)
+    expect((result as { stacked: string }).stacked).toMatch(/^Stacked on #6: it lands only after #6, then is retargeted onto master\./)
+  })
+
   it(`pr_open holds a confined grant to the repository's team`, async () => {
     vi.mocked(loadRepositoryForTeam).mockResolvedValue({ teamId: WS } as never)
     prs.openPullRequest.mockResolvedValue({ pullRequestId: PR_ID })
@@ -3419,6 +3536,21 @@ describe(`pull request tools (EXP-1291)`, () => {
       number: 7,
       callerSessionId: null,
     })
+  })
+
+  it(`#EXP-2579: pr_get answers the PR, its checks and the failing jobs' log excerpts`, async () => {
+    const red = { state: `failure`, total: 1, failing: [{ name: `gate`, url: `https://github.com/acme/app/actions/runs/1/job/2`, required: true }], pending: [] }
+    prChecks.pullRequestChecksBrief.mockResolvedValue(red)
+    prLogs.pullRequestFailingLogs.mockResolvedValueOnce([{ name: `gate`, url: red.failing[0]!.url, excerpt: `##[error]boom` }])
+    const result = await tool(`exponential_pr_get`)({ pullRequestId: PR_ID })
+    expect(parseOk(result)).toEqual({
+      pullRequestId: PR_ID,
+      number: 7,
+      url: PR.url,
+      checks: red,
+      logs: [{ name: `gate`, url: red.failing[0]!.url, excerpt: `##[error]boom` }],
+    })
+    expect(prLogs.pullRequestFailingLogs).toHaveBeenCalledWith(expect.objectContaining({ id: PR_ID }), red.failing)
   })
 
   it(`refuses prNumber without repositoryId and an empty update`, async () => {

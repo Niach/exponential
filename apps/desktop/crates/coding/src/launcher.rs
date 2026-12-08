@@ -2229,10 +2229,11 @@ fn sandbox_scratch(sandbox: &crate::session_sandbox::Launch, row: &SessionRow) -
 /// EXP-1292 — tell the server the branch the launcher put the session on,
 /// once its worktree exists (the host claims with no branch). Best-effort:
 /// a lost write costs the row its branch label until the agent's PR lands,
-/// never the launch.
-fn report_branch(trpc: &TrpcClient, session_id: &str, branch: &str) {
+/// never the launch. #FEED-348: with the base it was cut from, when known.
+fn report_branch(trpc: &TrpcClient, session_id: &str, branch: &str, base_branch: Option<&str>) {
     let report = SessionReport {
         branch: Some(branch.to_string()),
+        base_branch: base_branch.filter(|base| !base.is_empty()).map(str::to_string),
         ..SessionReport::default()
     };
     if let Err(err) = session_device::report(trpc, session_id, &report) {
@@ -2513,7 +2514,7 @@ fn prepare_session(
     };
     // Step 2 — the branch the row runs on, now that its worktree exists.
     if let Some(workspace) = &workspace {
-        report_branch(&deps.trpc, &session_id, &workspace.branch);
+        report_branch(&deps.trpc, &session_id, &workspace.branch, Some(&workspace.base_branch));
     }
 
     // Step 3 — the EXP-474 ignore guard, then the per-agent MCP wiring
@@ -3203,7 +3204,7 @@ fn prepare_resume(
                         record.session_id,
                         reported_branch(row, branch),
                     );
-                    report_branch(&deps.trpc, &session_id, &carried);
+                    report_branch(&deps.trpc, &session_id, &carried, record.base_branch.as_deref());
                 }
             }
             // A branch-less repo-backed record still needs its ambient auth

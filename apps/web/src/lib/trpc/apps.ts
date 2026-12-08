@@ -45,6 +45,7 @@ import { resolveUpstreamServer } from "@exp/emcp/upstream"
 import { runVia, validateExposes, type AgentRun, type Expose } from "@exp/emcp/exposes"
 import { handOff } from "@/lib/apps/agent-handoff"
 import { templateImportText } from "@/lib/apps/templates"
+import { appRowIconFill } from "@/lib/apps/app-icon"
 
 // VAPP-110: Exponential APPS. The rows sync (the `apps` shape carries the
 // head package; `app_versions` their metadata); the writes here return a
@@ -206,7 +207,7 @@ export async function publishVersionInTx(
   args: { number?: number; byOwner: boolean; userId: string | null }
 ): Promise<{ published: number; head: number }> {
   const [locked] = await tx
-    .select({ headVersion: apps.headVersion, publishedVersion: apps.publishedVersion, express: apps.express, expressDraft: apps.expressDraft, grantedTools: apps.grantedTools })
+    .select({ headVersion: apps.headVersion, publishedVersion: apps.publishedVersion, express: apps.express, expressDraft: apps.expressDraft, grantedTools: apps.grantedTools, icon: apps.icon, color: apps.color })
     .from(apps)
     .where(eq(apps.id, app.id))
     .for(`update`)
@@ -235,6 +236,8 @@ export async function publishVersionInTx(
       // #VAPP-220: the automations' default sponsor.
       publishedBy: args.userId,
       expressDraft: head && head.format === 7 ? head.package : null,
+      // #VAPP-334: an app with no icon of its own shows its envelope's glyph in every nav.
+      ...appRowIconFill(locked, row.package),
       // Until the cutover: a version written as format 6 keeps old clients and
       // the server's format 6 readers (automations, exposes, share links) on
       // its source; a format 7-only version leaves them on the last one.

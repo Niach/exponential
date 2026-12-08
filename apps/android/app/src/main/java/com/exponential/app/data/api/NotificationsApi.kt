@@ -28,9 +28,30 @@ data class SourcePrefsDto(
     @SerialName("agents") val agents: Map<String, Boolean>? = null,
 )
 
-/** The part of `notifications.emailPrefs` the phones read (the rest is web's email card). */
+/** `notifications.emailPrefs`: the source switches and the email card (web `EmailNotificationsCard`). */
 @Serializable
-data class NotificationPrefsDto(@SerialName("sourcePrefs") val sourcePrefs: SourcePrefsDto? = null)
+data class NotificationPrefsDto(
+    @SerialName("sourcePrefs") val sourcePrefs: SourcePrefsDto? = null,
+    @SerialName("emailEnabled") val emailEnabled: Boolean = true,
+    /** Per notification type; false = opted out, absent = on. */
+    @SerialName("typePrefs") val typePrefs: Map<String, Boolean>? = null,
+    /** `off` (hourly) | `daily`. */
+    @SerialName("digest") val digest: String? = null,
+    @SerialName("digestHour") val digestHour: Int = 8,
+    /** EXP-801: servers predating the pref omit it = allowed. */
+    @SerialName("allowAgentMessages") val allowAgentMessages: Boolean? = null,
+    @SerialName("transportConfigured") val transportConfigured: Boolean = false,
+)
+
+/** One `notifications.updateEmailPrefs` write: only what changed (nulls are left out). */
+@Serializable
+data class EmailPrefsPatch(
+    @SerialName("emailEnabled") val emailEnabled: Boolean? = null,
+    @SerialName("typePrefs") val typePrefs: Map<String, Boolean>? = null,
+    @SerialName("digest") val digest: String? = null,
+    @SerialName("digestHour") val digestHour: Int? = null,
+    @SerialName("allowAgentMessages") val allowAgentMessages: Boolean? = null,
+)
 
 @Serializable
 private data class SourcePrefsInput(@SerialName("sourcePrefs") val sourcePrefs: SourcePrefsDto)
@@ -75,6 +96,26 @@ class NotificationsApi @Inject constructor(private val trpc: TrpcClient) {
                 inputSerializer = NotificationsTeamInput.serializer(),
             )
         }
+    }
+
+    /** #EXP-2549: the whole `notifications.emailPrefs` (the page's every band). */
+    suspend fun emailPrefs(accountId: String): NotificationPrefsDto =
+        trpc.query(
+            accountId,
+            path = "notifications.emailPrefs",
+            input = NotificationsEmptyInput,
+            inputSerializer = NotificationsEmptyInput.serializer(),
+            outputSerializer = NotificationPrefsDto.serializer(),
+        )
+
+    /** #EXP-2549: the email card's writes (`notifications.updateEmailPrefs`, web's handlers). */
+    suspend fun updateEmailPrefs(accountId: String, patch: EmailPrefsPatch) {
+        trpc.mutationUnit(
+            accountId,
+            path = "notifications.updateEmailPrefs",
+            input = patch,
+            inputSerializer = EmailPrefsPatch.serializer(),
+        )
     }
 
     /** #EXP-1815: the member's source switches (`notifications.emailPrefs`). */

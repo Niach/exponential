@@ -932,6 +932,14 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_dock_suggestion_sources(
     ): Int
+    external fun uniffi_domain_ffi_checksum_func_issue_index_apply(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_issue_index_drop(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_issue_index_new(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_issue_index_rank(
+    ): Int
     external fun uniffi_domain_ffi_checksum_func_prompts_destructive_tool(
     ): Int
     external fun uniffi_domain_ffi_checksum_func_prompts_render(
@@ -1235,6 +1243,14 @@ internal object UniffiLib {
     external fun uniffi_domain_ffi_fn_func_dock_spec(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_dock_suggestion_sources(`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_issue_index_apply(`handle`: Long,`patch`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_domain_ffi_fn_func_issue_index_drop(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_domain_ffi_fn_func_issue_index_new(uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_domain_ffi_fn_func_issue_index_rank(`handle`: Long,`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_prompts_destructive_tool(`tool`: RustBuffer.ByValue,`op`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -8842,6 +8858,66 @@ public object FfiConverterTypeDcDockSuggestionsRow: FfiConverterRustBuffer<DcDoc
 
 
 /**
+ * A keystroke's question.
+ */
+data class DcIssueRankQuery (
+    var `query`: kotlin.String
+    , 
+    /**
+     * The cap (`<= 0` = uncapped).
+     */
+    var `limit`: kotlin.Int
+    , 
+    /**
+     * Ids that never appear.
+     */
+    var `exclude`: List<kotlin.String>
+    , 
+    /**
+     * The clock relative `created:` / `updated:` ranges count back from.
+     */
+    var `nowMs`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcIssueRankQuery: FfiConverterRustBuffer<DcIssueRankQuery> {
+    override fun read(buf: ByteBuffer): DcIssueRankQuery {
+        return DcIssueRankQuery(
+            FfiConverterString.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcIssueRankQuery) = (
+            FfiConverterString.allocationSize(value.`query`) +
+            FfiConverterInt.allocationSize(value.`limit`) +
+            FfiConverterSequenceString.allocationSize(value.`exclude`) +
+            FfiConverterLong.allocationSize(value.`nowMs`)
+    )
+
+    override fun write(value: DcIssueRankQuery, buf: ByteBuffer) {
+            FfiConverterString.write(value.`query`, buf)
+            FfiConverterInt.write(value.`limit`, buf)
+            FfiConverterSequenceString.write(value.`exclude`, buf)
+            FfiConverterLong.write(value.`nowMs`, buf)
+    }
+}
+
+
+
+/**
  * An issue a link names (only its title's parts).
  */
 data class DcLinkIssue (
@@ -9745,6 +9821,166 @@ public object FfiConverterTypeDcRunsOnRow: FfiConverterRustBuffer<DcRunsOnRow> {
             FfiConverterString.write(value.`id`, buf)
             FfiConverterOptionalString.write(value.`description`, buf)
             FfiConverterBoolean.write(value.`disabled`, buf)
+    }
+}
+
+
+
+/**
+ * One issue as the search ranks it.
+ */
+data class DcSearchIssue (
+    /**
+     * The caller's number for this row (answers name rows by it).
+     */
+    var `tag`: kotlin.Int
+    , 
+    var `id`: kotlin.String
+    , 
+    var `identifier`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `description`: kotlin.String?
+    , 
+    var `createdAt`: kotlin.String?
+    , 
+    var `updatedAt`: kotlin.String?
+    , 
+    /**
+     * The builtin status anchor (`issues.status`).
+     */
+    var `status`: kotlin.String?
+    , 
+    /**
+     * The team status row's name (`status:`).
+     */
+    var `statusName`: kotlin.String?
+    , 
+    /**
+     * Who filed it: the member's name and email, the agent's name (`by:`).
+     */
+    var `creatorName`: kotlin.String?
+    , 
+    var `creatorEmail`: kotlin.String?
+    , 
+    var `creatorAgentName`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcSearchIssue: FfiConverterRustBuffer<DcSearchIssue> {
+    override fun read(buf: ByteBuffer): DcSearchIssue {
+        return DcSearchIssue(
+            FfiConverterInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcSearchIssue) = (
+            FfiConverterInt.allocationSize(value.`tag`) +
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`identifier`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`description`) +
+            FfiConverterOptionalString.allocationSize(value.`createdAt`) +
+            FfiConverterOptionalString.allocationSize(value.`updatedAt`) +
+            FfiConverterOptionalString.allocationSize(value.`status`) +
+            FfiConverterOptionalString.allocationSize(value.`statusName`) +
+            FfiConverterOptionalString.allocationSize(value.`creatorName`) +
+            FfiConverterOptionalString.allocationSize(value.`creatorEmail`) +
+            FfiConverterOptionalString.allocationSize(value.`creatorAgentName`)
+    )
+
+    override fun write(value: DcSearchIssue, buf: ByteBuffer) {
+            FfiConverterInt.write(value.`tag`, buf)
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`identifier`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`description`, buf)
+            FfiConverterOptionalString.write(value.`createdAt`, buf)
+            FfiConverterOptionalString.write(value.`updatedAt`, buf)
+            FfiConverterOptionalString.write(value.`status`, buf)
+            FfiConverterOptionalString.write(value.`statusName`, buf)
+            FfiConverterOptionalString.write(value.`creatorName`, buf)
+            FfiConverterOptionalString.write(value.`creatorEmail`, buf)
+            FfiConverterOptionalString.write(value.`creatorAgentName`, buf)
+    }
+}
+
+
+
+/**
+ * What changed since the index's last call. A removal of an id the index
+ * does not hold fails WHOLE with [`DcError::Stale`] (nothing applied): the
+ * caller resends every row with `reset`.
+ */
+data class DcSearchIssuesPatch (
+    /**
+     * The pool is exactly `rows` (everything held before goes).
+     */
+    var `reset`: kotlin.Boolean
+    , 
+    /**
+     * The new and the changed rows.
+     */
+    var `rows`: List<DcSearchIssue>
+    , 
+    /**
+     * The ids that left the pool.
+     */
+    var `removed`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcSearchIssuesPatch: FfiConverterRustBuffer<DcSearchIssuesPatch> {
+    override fun read(buf: ByteBuffer): DcSearchIssuesPatch {
+        return DcSearchIssuesPatch(
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeDcSearchIssue.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcSearchIssuesPatch) = (
+            FfiConverterBoolean.allocationSize(value.`reset`) +
+            FfiConverterSequenceTypeDcSearchIssue.allocationSize(value.`rows`) +
+            FfiConverterSequenceString.allocationSize(value.`removed`)
+    )
+
+    override fun write(value: DcSearchIssuesPatch, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`reset`, buf)
+            FfiConverterSequenceTypeDcSearchIssue.write(value.`rows`, buf)
+            FfiConverterSequenceString.write(value.`removed`, buf)
     }
 }
 
@@ -15813,6 +16049,34 @@ public object FfiConverterSequenceTypeDcRunsOnRow: FfiConverterRustBuffer<List<D
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeDcSearchIssue: FfiConverterRustBuffer<List<DcSearchIssue>> {
+    override fun read(buf: ByteBuffer): List<DcSearchIssue> {
+        val len = buf.getInt()
+        return List<DcSearchIssue>(len) {
+            FfiConverterTypeDcSearchIssue.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcSearchIssue>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcSearchIssue.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcSearchIssue>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcSearchIssue.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeDcSessionLink: FfiConverterRustBuffer<List<DcSessionLink>> {
     override fun read(buf: ByteBuffer): List<DcSessionLink> {
         val len = buf.getInt()
@@ -18130,6 +18394,68 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
         
         FfiConverterSequenceTypeDcDockSuggestionsRow.lower(`rows`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Applies the rows that changed since the last call: how many rows the
+         * index holds now.
+         */
+    @Throws(DcException::class) fun `issueIndexApply`(`handle`: kotlin.Long, `patch`: DcSearchIssuesPatch): kotlin.Long {
+            return FfiConverterLong.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_issue_index_apply(
+    
+        
+        FfiConverterLong.lower(`handle`),
+        FfiConverterTypeDcSearchIssuesPatch.lower(`patch`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Frees the index: whether it held one.
+         */
+    @Throws(DcException::class) fun `issueIndexDrop`(`handle`: kotlin.Long): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_issue_index_drop(
+    
+        
+        FfiConverterLong.lower(`handle`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A new, empty index: its handle (never 0).
+         */
+    @Throws(DcException::class) fun `issueIndexNew`(): kotlin.Long {
+            return FfiConverterLong.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_issue_index_new(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The ranked rows for a query (Android `IssueSearch.rank`), as tags.
+         */
+    @Throws(DcException::class) fun `issueIndexRank`(`handle`: kotlin.Long, `query`: DcIssueRankQuery): List<kotlin.Int> {
+            return FfiConverterSequenceInt.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_issue_index_rank(
+    
+        
+        FfiConverterLong.lower(`handle`),
+        FfiConverterTypeDcIssueRankQuery.lower(`query`),_status)
 }
     )
     }

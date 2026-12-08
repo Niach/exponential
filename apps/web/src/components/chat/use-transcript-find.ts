@@ -59,7 +59,21 @@ export interface TranscriptFindInput {
    *  message, #EXP-1998: widen the drawn synced messages, load older ones). */
   pageOlder: (stop: FindStop) => void
   canPageOlder: (stop: FindStop) => boolean
+  /** #EXP-2062: the LOADED drawable synced messages holding `query`, found
+   *  by the host itself (they count without the store's answer). */
+  ownOlder?: (query: string) => TimedFindHit[]
   scrollRef: { current: HTMLElement | null }
+}
+
+/** A store hit with its time (ms; a message's `createdAt`). */
+export type TimedFindHit = FindStoreHit & { at: number }
+
+/** #EXP-2062 (find-in-chat.json WHAT IS LOADED): the store's hits merged
+ *  with the host's own message hits, newest first like the store's order
+ *  (a tie keeps the store's first; `findInChatOlder` drops a repeated key). */
+export function withOwnHits(store: readonly TimedFindHit[], own: readonly TimedFindHit[]): TimedFindHit[] {
+  if (own.length === 0) return [...store]
+  return [...store, ...own].sort((a, b) => b.at - a.at)
 }
 
 const RING_MS = 1600
@@ -103,7 +117,7 @@ export function useTranscriptFind(input: TranscriptFindInput): { paint: FindPain
   // ── Older hits (store, then device) ──────────────────────────────────────
   const [older, setOlder] = useState<{
     query: string
-    store: FindStoreHit[]
+    store: TimedFindHit[]
     device: { seq: number; kind: string }[]
     storePhase: FindSearchPhase
     devicePhase: FindSearchPhase
@@ -170,12 +184,18 @@ export function useTranscriptFind(input: TranscriptFindInput): { paint: FindPain
   // stretch, or a synced message the screen would draw but does not show.
   const lowest = input.lowestSeq
   const synced = input.synced
+  const ownOlder = input.ownOlder
+  const own = useMemo(() => (query && synced && ownOlder ? ownOlder(query) : []), [query, synced, ownOlder])
   const olderHits = useMemo(
     () =>
-      older.query !== query
-        ? []
-        : findInChatOlder({ sessionId, lowestSeq: lowest, store: older.store, device: older.device, synced }),
-    [older, query, lowest, sessionId, synced]
+      findInChatOlder({
+        sessionId,
+        lowestSeq: lowest,
+        store: withOwnHits(older.query === query ? older.store : [], own),
+        device: older.query === query ? older.device : [],
+        synced,
+      }),
+    [older, query, lowest, sessionId, synced, own]
   )
   const stops = useMemo(() => findInChatStops(rows, olderHits), [rows, olderHits])
 

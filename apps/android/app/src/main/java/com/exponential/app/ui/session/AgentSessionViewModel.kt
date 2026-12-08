@@ -1145,9 +1145,18 @@ class AgentSessionViewModel @AssistedInject constructor(
 
     fun loadOlderSynced() = syncedLimit.update { if (it >= Int.MAX_VALUE / 2) it else it * 2 }
 
+    /** #EXP-2061 (find-in-chat.json WHAT IS LOADED): once find in chat held
+     *  a query the window reads every synced message (`more` = false) until
+     *  the chat closes, so what a landing widened stays drawn. */
+    private val findAll = MutableStateFlow(false)
+
+    fun findLoadsAll(on: Boolean) {
+        if (on) findAll.value = true
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val tailRows: Flow<Pair<Int, List<MessageEntity>>> =
-        syncedLimit.flatMapLatest { limit ->
+        combine(syncedLimit, findAll) { limit, all -> if (all) FIND_ALL_LIMIT else limit }.distinctUntilChanged().flatMapLatest { limit ->
             dbFlow.scopedQuery(emptyList<MessageEntity>()) { it.messageDao().observeTailMessages(codingSessionId, limit) }
                 .map { limit to it }
         }
@@ -2270,6 +2279,9 @@ internal fun dockActivityOf(state: ActivityFeedState) = AgentSessionViewModel.Do
 
 /** #FEED-237: how many of the viewer's newest own rows the outbox matches against. */
 private const val OWN_ROWS = 100
+
+/** #EXP-2061: the synced window while find in chat reads every message. */
+private const val FIND_ALL_LIMIT = Int.MAX_VALUE / 2
 
 /** #EXP-2129: [AgentSessionViewModel.echoedPending] over the session's
  *  unconsumed rows and its newest synced ones (bodies opened here). */

@@ -13,7 +13,54 @@ import {
   isTeamFullyGranted,
   isTeamVisible,
   reporterFallbackAllowed,
+  assertTransfersAllowed,
+  clampMcpAccessToTeams,
+  markOwnChatAccess,
 } from "@/lib/emcp/scope"
+
+// #FEED-347 (Danny, option a): transfers between the member's own machines
+// are open to a PERSON-started plain chat on the member's own full key;
+// agent-started trees, scoped API keys and OAuth stay refused.
+describe(`transfers access (#FEED-347)`, () => {
+  const chatClamp = (base = FULL_ACCESS) => clampMcpAccessToTeams(base, [`ws-a`], new Map(), `session`)
+
+  it(`allows a person-started chat session on the member's own full key`, () => {
+    const access = markOwnChatAccess(chatClamp(), FULL_ACCESS, null, true)
+    expect(access.ownChat).toBe(true)
+    expect(access.full).toBe(false)
+    expect(() => assertTransfersAllowed(access)).not.toThrow()
+    // Still confined to its tree everywhere else.
+    expect(() => assertFullAccess(access)).toThrow(/not granted access/)
+    expect(isTeamVisible(access, `ws-b`)).toBe(false)
+  })
+
+  it(`still allows full access outside any session`, () => {
+    expect(() => assertTransfersAllowed(FULL_ACCESS)).not.toThrow()
+  })
+
+  it(`refuses an agent-started tree`, () => {
+    const agentTree = clampMcpAccessToTeams(FULL_ACCESS, [`ws-a`], new Map(), `agent`)
+    expect(markOwnChatAccess(agentTree, FULL_ACCESS, `agent-1`, true).ownChat).toBeUndefined()
+    // A chat started by an agent (started_by_agent_id) is no person's chat either.
+    const startedByAgent = markOwnChatAccess(chatClamp(), FULL_ACCESS, `assistant-1`, true)
+    expect(startedByAgent.ownChat).toBeUndefined()
+    expect(() => assertTransfersAllowed(startedByAgent)).toThrow(/not granted access/)
+  })
+
+  it(`refuses a scoped API key`, () => {
+    const key = buildMcpAccess({ allTeams: false, teamIds: [`ws-a`], boardIds: [] }, new Map(), `apiKey`)
+    expect(() => assertTransfersAllowed(key)).toThrow(/API key.*not granted access/)
+    const inChat = markOwnChatAccess(chatClamp(key), key, null, false)
+    expect(() => assertTransfersAllowed(inChat)).toThrow(/not granted access/)
+  })
+
+  it(`refuses OAuth, even an all-teams grant speaking for a chat`, () => {
+    const oauth = buildMcpAccess({ allTeams: false, teamIds: [`ws-a`], boardIds: [] }, new Map())
+    expect(() => assertTransfersAllowed(oauth)).toThrow(/MCP connection was not granted access/)
+    const allTeamsInChat = markOwnChatAccess(chatClamp(), FULL_ACCESS, null, false)
+    expect(() => assertTransfersAllowed(allTeamsInChat)).toThrow(/not granted access/)
+  })
+})
 
 // FEED-76: the same confinement behind a scoped API key picks its own
 // denial wording; both keep "not granted access".

@@ -1,0 +1,88 @@
+{
+  "$comment": "#EXP-2579 (2026-12-08: 1,258 `gh` calls in the 2026-12 flow analysis read a PR's CI from a shell): `exponential_pr {op: \"get\"}` reads ONE PR (named like every pr op: pullRequestId, issueId or repositoryId + prNumber, repositoryId inferred; default = your session's newest open PR) and answers its row (`prKeys`), its `checks` (domain-contract pr-checks.json `brief`, repaired when unsettled like every pr op) and `logs`: for each FAILING check (at most `maxJobs`, required ones first) whose details URL is a GitHub Actions job (`jobUrlPattern`, group 1 = the job id), `{name, url, excerpt}` = `logExcerpt` of that job's log (the GitHub App's Actions read, the same as the CI page's log; timestamps stripped). A check whose URL names no Actions job (a hosted repository's own CI, another provider) or a log that cannot be read (no Actions permission, gone, still running) is `{name, url, excerpt: null, note}`, never an error: the PR and its checks still answer. EXCERPT (`logExcerpt`, pure): the lines that carry an error marker (`errorMarkers`, case-sensitive substrings), each with up to `contextBefore` lines before it; overlapping windows merge in order; none = the last `tailLines` lines. Then cut to `maxChars` keeping the END (the last failure matters most), prefixed `…` when cut. Windows that are not adjacent are joined by a line `…`. `cases` lock `jobIdFromUrl` and `logExcerpt`.",
+  "prKeys": [
+    "pullRequestId",
+    "number",
+    "url",
+    "title",
+    "state",
+    "head",
+    "base",
+    "draft",
+    "mergeState",
+    "mergePosition",
+    "mergeHold",
+    "checksState",
+    "repositoryId",
+    "sessionId"
+  ],
+  "maxJobs": 3,
+  "maxChars": 4000,
+  "tailLines": 40,
+  "contextBefore": 8,
+  "errorMarkers": [
+    "##[error]",
+    "error:",
+    "Error:",
+    "FAIL",
+    "failed",
+    "panicked at",
+    "AssertionError",
+    "✗",
+    "×"
+  ],
+  "jobUrlPattern": "^https://github\\.com/[^/]+/[^/]+/actions/runs/\\d+/job(?:s)?/(\\d+)",
+  "jobUrlCases": [
+    {
+      "url": "https://github.com/Niach/exponential/actions/runs/123/job/456",
+      "expected": "456"
+    },
+    {
+      "url": "https://github.com/Niach/exponential/actions/runs/123/jobs/789?pr=1",
+      "expected": "789"
+    },
+    {
+      "url": "https://github.com/Niach/exponential/runs/456",
+      "expected": null
+    },
+    {
+      "url": null,
+      "expected": null
+    }
+  ],
+  "excerptCases": [
+    {
+      "name": "no marker: the tail",
+      "options": {
+        "tailLines": 2
+      },
+      "log": "a\nb\nc\nd",
+      "expected": "c\nd"
+    },
+    {
+      "name": "markers with context, separate windows joined by …",
+      "options": {
+        "contextBefore": 1
+      },
+      "log": "one\ntwo\n##[error]boom\nfour\nfive\nsix\nerror: again",
+      "expected": "two\n##[error]boom\n…\nsix\nerror: again"
+    },
+    {
+      "name": "overlapping windows merge",
+      "options": {
+        "contextBefore": 2
+      },
+      "log": "a\nFAIL x\nb\nFAIL y",
+      "expected": "a\nFAIL x\nb\nFAIL y"
+    },
+    {
+      "name": "cut to maxChars keeps the end",
+      "options": {
+        "maxChars": 12,
+        "tailLines": 10
+      },
+      "log": "first line\nsecond line\nlast",
+      "expected": "…d line\nlast"
+    }
+  ]
+}

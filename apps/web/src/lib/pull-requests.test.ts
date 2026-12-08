@@ -250,6 +250,15 @@ describe(`openPullRequest`, () => {
     expect(takePrOpenClaim(`o/r`, `exp/chat-abcd1234`)).toEqual({ userId: `u-1`, viaAgent: true })
   })
 
+  it(`#EXP-2578: empty issueIds link no issue, the share stays out`, async () => {
+    h.selectQueue.push([{ id: `root-1`, teamId: `team-1` }], [{ slug: `acme` }])
+    const result = await openPullRequest({ userId: `u-1`, callerSessionId: `sess-1`, title: `Tidy the nav`, issueIds: [] })
+
+    expect(prDefaultIssueIds).not.toHaveBeenCalled()
+    expect(result.issues).toEqual([])
+    expect(sync.recordPullRequestOpened).toHaveBeenCalledWith(expect.objectContaining({ issueIds: [] }))
+  })
+
   it(`infers the base over the repo's live PRs; the PR stacks on it (no native stack, EXP-1709)`, async () => {
     h.selectQueue.push([{ id: `root-1`, teamId: `team-1`, guide: null }], [{ slug: `acme` }])
     vi.mocked(sync.livePullRequestsOfRepo).mockResolvedValueOnce([
@@ -269,6 +278,8 @@ describe(`openPullRequest`, () => {
       expect.objectContaining({ head: `exp/chat-abcd1234`, candidates: [{ number: 5, branch: `exp/EXP-0` }] })
     )
     expect(result.base).toBe(`exp/EXP-0`)
+    // #EXP-2580: the reply names the PR below (pr open warns about CI).
+    expect(result.stackedOn).toMatchObject({ number: 5 })
   })
 
   it(`refuses an explicit issue of another team before any GitHub call`, async () => {

@@ -205,6 +205,8 @@ export interface StepResult {
   messageId?: string | null
   warning?: string
   endedIds?: string[]
+  /** #EXP-2581: a session's own End with open pull requests PARKED it (their ids): it did not end. */
+  parked?: string[]
 }
 
 export type Outcome =

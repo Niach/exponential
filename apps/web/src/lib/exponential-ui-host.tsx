@@ -935,14 +935,15 @@ interface ExpressExponential {
 
 function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runAs: AppHostOptions[`runAs`], claimed: () => { viaApp?: ViaAppClaim }, exponential: ExpressExponential): NonNullable<AppHost[`express`]> {
   const appId = scope.appId
-  const rows = appId
-    ? incrementalTable(
-        changes(appRecordCollection),
-        (r) => (r.appId === appId ? { id: r.id, kind: r.kind, data: (r.data ?? {}) as Record<string, unknown>, authorId: r.authorId ?? null, createdBy: r.createdBy ?? null } : null),
-        () => {},
-        (r: { appId: unknown }) => eq(r.appId, appId)
-      )
-    : null
+  type Stored = (typeof appRecordCollection.toArray)[number]
+  const stored = (r: Stored) => (r.appId === appId ? { id: r.id, kind: r.kind, data: (r.data ?? {}) as Record<string, unknown>, authorId: r.authorId ?? null, createdBy: r.createdBy ?? null } : null)
+  // Keeps the app's subset loaded while the host lives.
+  const rows = appId ? incrementalTable(changes(appRecordCollection), stored, () => {}, (r: { appId: unknown }) => eq(r.appId, appId)) : null
+  // #VAPP-334: a press reads the collection's rows, not the subscription's
+  // copy: a host created while another one's load of the same subset is in
+  // flight (a remount, a dep change) never got the rows its subscription
+  // asked for, so every edit and delete failed "dangling".
+  const current = () => (appId ? appRecordCollection.toArray.flatMap((r) => stored(r) ?? []) : [])
   // A failed Exponential call toasted already (FEED-301's words): once.
   const failed = (message: string) => {
     if (!exponential.toasted(message)) failedAction(`save`, `the record`, undefined, { description: message })
@@ -971,7 +972,7 @@ function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runA
     }
     const result = await runExpressAction(app, appId, action, call.args, {
       engine,
-      rows: rows?.rows() ?? [],
+      rows: current(),
       commit: async (writes, writeId) => {
         const committed = await trpc.apps.records.batch.mutate({ id: appId, writes, writeId, ...claimed() }, SKIP_ERROR_TOAST)
         await appRecordCollection.utils.awaitTxId(committed.txid, 3000).catch(() => undefined)

@@ -4,7 +4,10 @@
 import { z } from "zod"
 import { db } from "@/db/connection"
 import { attachments } from "@/db/schema"
-import { getAttachmentTeamContext, getUserTeamIds } from "@/lib/team-membership"
+import { getAttachmentTeamContext, getIssueTeamContext, getUserTeamIds } from "@/lib/team-membership"
+import { resolveIssueReference } from "@/lib/issue-resolver"
+import { similarOpenIssues } from "@/lib/issue-embeddings/duplicates"
+import { duplicateCommentBody, duplicateRefusal, duplicateVerdict } from "@exp/emcp/duplicates"
 import { deleteObject, uploadObject } from "@/lib/storage"
 import { buildAttachmentStorageKey, buildAttachmentUrl, canonicalizeContentType, getMaxUploadBytesForContentType, isAcceptedImageContentType, isInlineMediaContentType, maxFileUploadBytes, maxImageUploadBytes, sanitizeUploadFilename } from "@/lib/storage/issue-attachments"
 import { getImageDimensions } from "@/lib/storage/image-dimensions"
@@ -12,7 +15,7 @@ import { getVideoMetadata, isProbeableVideoContentType } from "@/lib/storage/vid
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { assertWithinStorageLimit } from "@/lib/billing"
 import { buildRuntimeConfig } from "@/lib/runtime-config"
-import { createAgentBugReport } from "@/lib/widget/agent-report"
+import { agentBugReportBoard, createAgentBugReport } from "@/lib/widget/agent-report"
 import { err, ok } from "../helpers"
 import { assertAttachmentUploadAccess, assertLooseAttachmentUploadAccess, decodeUploadBase64, finalizeSignedAttachmentUpload, mintSignedAttachmentUpload } from "../handlers/attachments-upload"
 import { prepareSessionImageBytes, rollbackSessionImage, sessionAttachmentValues } from "@/lib/storage/session-attachment-upload"
@@ -323,13 +326,15 @@ export function registerUploadTools(scope: ToolScope) {
     server.registerTool(
       `exponential_report_bug`,
       {
-        description: `File a bug report about Exponential itself (the issue tracker — any client, these MCP tools, sync, relays) to the Exponential team. Use it the moment Exponential misbehaves or a tool result misleads you mid-task. Not for issues in the user's own project.`,
+        description: `File a bug report about Exponential itself (the issue tracker — any client, these MCP tools, sync, relays) to the Exponential team. Use it the moment Exponential misbehaves or a tool result misleads you mid-task. Not for issues in the user's own project. similar = the nearest open reports; a likely duplicate is refused (nothing filed) unless force: true or duplicateOf (a report's id: the text becomes a comment there).`,
         inputSchema: strictInput({
           title: z.string().min(1).max(500),
           description: z.string().min(1).max(10_000),
+          force: z.boolean().optional(),
+          duplicateOf: z.string().min(1).optional(),
         }),
       },
-      async ({ title, description }) => {
+      async ({ title, description, force, duplicateOf }) => {
         try {
           const limit = agentBugReportLimiter.tryTake(user.id)
           if (!limit.ok) {
@@ -339,6 +344,34 @@ export function registerUploadTools(scope: ToolScope) {
               )
             )
           }
+          // #EXP-2578 (emcp duplicates.json): only a member of the feedback
+          // board's team sees its other reports; anyone else files as before.
+          const board = await agentBugReportBoard(feedbackWidgetKey, user.id)
+          const member = board?.member === true
+          const verdict = duplicateVerdict({
+            neighbours:
+              member && !duplicateOf
+                ? await similarOpenIssues({ scope: { boardIds: [board!.boardId] }, title, description })
+                : null,
+            force: force === true,
+            duplicateOf: duplicateOf ?? null,
+          })
+          if (verdict.action === `refuse`) return err(new Error(duplicateRefusal(verdict.similar ?? [])))
+          if (verdict.action === `comment`) {
+            if (!member) return err(new Error(`duplicateOf needs a member of Exponential's team; report without it`))
+            const canonicalId = await resolveIssueReference(user.id, duplicateOf!)
+            if ((await getIssueTeamContext(canonicalId)).teamId !== board!.teamId) {
+              return err(new Error(`duplicateOf must be one of Exponential's reports`))
+            }
+            const commented = await caller(user, request).comments.create({
+              issueId: canonicalId,
+              body: duplicateCommentBody(title, description),
+            })
+            return ok({ duplicateOf: canonicalId, commentId: commented.comment.id })
+          }
+          const similar = verdict.similar
+            ? { similar: verdict.similar.map(({ identifier, title, distance }) => ({ identifier, title, distance: Number(distance.toFixed(3)) })) }
+            : {}
           const result = await createAgentBugReport({
             widgetKey: feedbackWidgetKey,
             reporter: { email: user.email, name: user.name ?? null },
@@ -351,6 +384,7 @@ export function registerUploadTools(scope: ToolScope) {
           // link stays out: it is a credential and transcripts persist.
           return ok({
             ...result,
+            ...similar,
             next: `Follow up on ${result.identifier}: exponential_issues {op: "get"}, exponential_comments {op: "list"} and exponential_comments_write {op: "create"} show you its reporter conversation and reply to the team.`,
           })
         } catch (e) {

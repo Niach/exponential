@@ -185,3 +185,23 @@ function DeviceMissing({ ready }: { ready: boolean }) {
     </div>
   )
 }
+
+/** #EXP-2549 (settings-nav.json `dialog`, group `devices`): one of the
+ *  viewer's own devices as a page of the settings dialog: the device
+ *  settings body under the dialog's head (the device's name). */
+export function DeviceSettingsPane({ deviceId, userId, onRemoved }: { deviceId: string; userId: string; onRemoved: () => void }) {
+  const page = useDevicePage(deviceId, userId)
+  const device = page.device
+  if (!device || !page.mine) return page.ready ? <Empty id="devices" size="list" /> : <SkeletonRows rowHeight={52} />
+  return (
+    <div data-testid="device-settings-page">
+      <DeviceSettingsBody
+        device={device}
+        latestVersions={page.latestVersions}
+        onChanged={page.refresh}
+        onRemoved={onRemoved}
+        className="flex flex-col gap-2"
+      />
+    </div>
+  )
+}

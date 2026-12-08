@@ -249,6 +249,7 @@
       "expected": "failing"
     }
   ],
+  "holders": {},
   "baseChecks": [
     {
       "name": "never retargeted: every row counts",
@@ -2515,10 +2516,15 @@
         "paths": [
           "**/DomainContract.generated.*",
           "**/contract.generated.rs",
-          "**/SettingsNav.generated.*"
+          "**/SettingsNav.generated.*",
+          "packages/domain-contract/fixtures-runtime/*.json"
         ],
         "strategy": "regenerate",
-        "command": "bun run --filter @exp/domain-contract generate"
+        "command": "bun run --filter @exp/domain-contract generate",
+        "inputs": [
+          "packages/domain-contract/contract.json",
+          "packages/domain-contract/fixtures/*.json"
+        ]
       },
       {
         "name": "icon bindings",
@@ -2591,7 +2597,11 @@
           "packages/licenses/inventory/npm-*.json"
         ],
         "strategy": "regenerate",
-        "command": "bun install --ignore-scripts && bun run notices:collect:npm"
+        "command": "bun install --ignore-scripts && bun run notices:collect:npm",
+        "inputs": [
+          "bun.lock",
+          "**/package.json"
+        ]
       },
       {
         "name": "rust licence inventory",
@@ -2601,7 +2611,11 @@
           "packages/licenses/inventory/rust-runner-*.json"
         ],
         "strategy": "regenerate",
-        "command": "CARGO_HTTP_MULTIPLEXING=false CARGO_NET_RETRY=10 bun run notices:collect:rust"
+        "command": "CARGO_HTTP_MULTIPLEXING=false CARGO_NET_RETRY=10 bun run notices:collect:rust",
+        "inputs": [
+          "**/Cargo.lock",
+          "**/Cargo.toml"
+        ]
       },
       {
         "name": "licence notices",
@@ -2609,7 +2623,10 @@
           "**/NOTICES.txt"
         ],
         "strategy": "regenerate",
-        "command": "bun run notices"
+        "command": "bun run notices",
+        "inputs": [
+          "packages/licenses/inventory/*.json"
+        ]
       }
     ],
     "lockfiles": {
@@ -2827,6 +2844,114 @@
         "ok": true,
         "steps": []
       }
+    },
+    {
+      "name": "#EXP-2580: a stale rule with no path of the unit's still runs its command",
+      "paths": [
+        "apps/web/public/NOTICES.txt"
+      ],
+      "rules": [
+        "contract bindings",
+        "licence notices"
+      ],
+      "expected": {
+        "ok": true,
+        "steps": [
+          {
+            "name": "contract bindings",
+            "strategy": "regenerate",
+            "paths": [],
+            "command": "bun run --filter @exp/domain-contract generate"
+          },
+          {
+            "name": "licence notices",
+            "strategy": "regenerate",
+            "paths": [
+              "apps/web/public/NOTICES.txt"
+            ],
+            "command": "bun run notices"
+          }
+        ]
+      }
+    }
+  ],
+  "staleRules": [
+    {
+      "name": "both regenerated the same inventory: it and the notices it feeds run",
+      "ours": [
+        "Cargo.lock",
+        "packages/licenses/inventory/rust.json"
+      ],
+      "theirs": [
+        "packages/licenses/inventory/rust.json"
+      ],
+      "expected": [
+        "rust licence inventory",
+        "licence notices"
+      ]
+    },
+    {
+      "name": "#EXP-2580: one side bumped a crate (lock + inventory), the other only moved the lock: the inventory re-collects",
+      "ours": [
+        "apps/desktop/Cargo.lock"
+      ],
+      "theirs": [
+        "apps/desktop/Cargo.lock",
+        "apps/desktop/crates/ui/Cargo.toml",
+        "packages/licenses/inventory/rust.json"
+      ],
+      "expected": [
+        "lockfiles",
+        "rust licence inventory"
+      ]
+    },
+    {
+      "name": "#EXP-2580: two fixture edits regenerate the runtime slice and the bindings",
+      "ours": [
+        "packages/domain-contract/fixtures/merge-train.json",
+        "packages/domain-contract/fixtures-runtime/merge-train.json"
+      ],
+      "theirs": [
+        "packages/domain-contract/fixtures/ci-page.json"
+      ],
+      "expected": [
+        "contract bindings"
+      ]
+    },
+    {
+      "name": "an input only one side touched runs nothing",
+      "ours": [
+        "packages/domain-contract/fixtures/merge-train.json"
+      ],
+      "theirs": [
+        "apps/web/src/lib/sessions/send.ts"
+      ],
+      "expected": []
+    },
+    {
+      "name": "take-later and union rules never run here",
+      "ours": [
+        "shots/index.json",
+        "apps/web/src/lib/changelog.ts"
+      ],
+      "theirs": [
+        "shots/index.json",
+        "apps/web/src/lib/changelog.ts"
+      ],
+      "expected": []
+    },
+    {
+      "name": "two inventories feed the notices",
+      "ours": [
+        "packages/licenses/inventory/npm-web.json"
+      ],
+      "theirs": [
+        "apps/web/public/NOTICES.txt",
+        "packages/licenses/inventory/rust.json"
+      ],
+      "expected": [
+        "licence notices"
+      ]
     }
   ],
   "pipeline": {
@@ -3935,6 +4060,7 @@
         "expected": "none"
       }
     ],
+    "landGuard": {},
     "mirrorBridge": {
       "required": [
         {

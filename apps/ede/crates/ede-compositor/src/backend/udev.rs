@@ -284,7 +284,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
                 for step in super::on_resume(activated) {
                     match step {
                         super::Resume::Scan => scan_connectors(&u, state, node),
-                        super::Resume::Render => render_device(&u, state, node),
+                        super::Resume::Render => render_device(&u, state, node, false),
                     }
                 }
             }
@@ -437,9 +437,10 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     // Clean frames submit nothing, so an idle desktop stays idle.
     let u = udev.clone();
     event_loop.run(None, &mut state, move |state| {
+        let hint = state.take_render_hint();
         let nodes: Vec<_> = u.borrow().devices.keys().copied().collect();
         for node in nodes {
-            render_device(&u, state, node);
+            render_device(&u, state, node, hint);
         }
         // #EDE-162: a space's capture never runs between a vblank and the
         // person's frame: only after the outputs of this turn were drawn.
@@ -769,23 +770,28 @@ fn vblank(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Handle) {
         }
         surface.queued = false;
     }
-    render_device(udev, state, node);
+    render_device(udev, state, node, false);
 }
 
-/// Whether an output renders on this loop turn: not while a flip waits for
-/// its vblank, and not while an idle refresh is pending (#EDE-65: the last
-/// render found nothing new, so its frame callbacks go out a refresh later
-/// and that timer renders next). Every gpui surface commits once per frame
-/// callback even when it draws nothing, and each commit is a loop turn: an
-/// idle desktop ran a full render attempt per commit (~240/s with the three
-/// bars and the app) instead of one per refresh.
-fn wants_render(queued: bool, idle_pending: bool) -> bool {
-    !queued && !idle_pending
+/// Whether an output renders on this loop turn: never while a flip waits
+/// for its vblank (one frame per refresh), and while an idle refresh is
+/// pending only on a render hint (#EDE-65: the last render found nothing
+/// new, so its frame callbacks go out a refresh later and that timer
+/// renders next. Every gpui surface commits once per frame callback even
+/// when it draws nothing, and each commit is a loop turn: an idle desktop
+/// ran a full render attempt per commit, ~240/s with the three bars and
+/// the app, instead of one per refresh). #EXP-2567: those empty commits
+/// carry no hint; a commit with a buffer or damage, or the person's input,
+/// does ([`Ede::render_hint`]), and renders at once: the frame is queued for
+/// the next vblank instead of waiting up to a refresh for the timer first
+/// (and then, its flip queued just after a vblank, a whole refresh more).
+fn wants_render(queued: bool, idle_pending: bool, hint: bool) -> bool {
+    !queued && (!idle_pending || hint)
 }
 
-fn render_device(udev: &Shared, state: &mut Ede, node: DrmNode) {
+fn render_device(udev: &Shared, state: &mut Ede, node: DrmNode, hint: bool) {
     let crtcs: Vec<crtc::Handle> = match udev.borrow().devices.get(&node) {
-        Some(d) => d.surfaces.iter().filter(|(_, s)| wants_render(s.queued, s.idle_timer.is_some())).map(|(c, _)| *c).collect(),
+        Some(d) => d.surfaces.iter().filter(|(_, s)| wants_render(s.queued, s.idle_timer.is_some(), hint)).map(|(c, _)| *c).collect(),
         None => return,
     };
     for crtc in crtcs {
@@ -1004,12 +1010,15 @@ mod tests {
     use super::wants_render;
 
     /// #EDE-65: an output renders once per refresh while idle, never per
-    /// client commit, and never over a pending flip.
+    /// empty client commit, and never over a pending flip. #EXP-2567: a
+    /// render hint (new content, input) renders an idle output at once.
     #[test]
     fn an_idle_output_renders_once_per_refresh() {
-        assert!(wants_render(false, false), "nothing pending: render");
-        assert!(!wants_render(true, false), "a flip waits for its vblank");
-        assert!(!wants_render(false, true), "an idle refresh is pending: its timer renders");
+        assert!(wants_render(false, false, false), "nothing pending: render");
+        assert!(!wants_render(true, false, false), "a flip waits for its vblank");
+        assert!(!wants_render(true, false, true), "a hint never renders over a queued flip");
+        assert!(!wants_render(false, true, false), "an idle refresh is pending: its timer renders");
+        assert!(wants_render(false, true, true), "new content on an idle output: render now, not at the timer");
     }
 
     /// #EDE-65 probe: llvmpipe GLES on card0's GBM (vmwgfx without 3D, the

@@ -399,6 +399,8 @@ const CASES: Record<string, Case> = {
   [`boards.create`]: wr(`boards.create`, (w) => ({ op: `create`, teamId: w.b.teamId, name: `Leak`, prefix: `LEAK` })),
   [`boards.update`]: wr(`boards.update`, (w) => ({ op: `update`, id: w.b.boardId, name: `hijacked` })),
   [`boards.delete`]: wr(`boards.delete`, (w) => ({ op: `delete`, id: w.b.boardId })),
+  [`boards.archive`]: wr(`boards.archive`, (w) => ({ op: `archive`, id: w.b.boardId })),
+  [`boards.unarchive`]: wr(`boards.unarchive`, (w) => ({ op: `unarchive`, id: w.b.boardId })),
   [`boards.set_repository`]: wr(`boards.set_repository`, (w) => ({ op: `set_repository`, id: w.b.boardId, repositoryId: w.b.repositoryId })),
   // teams
   [`teams.list`]: r(`teams.list`, () => ({ op: `list` })),
@@ -526,6 +528,7 @@ const CASES: Record<string, Case> = {
   [`pr.update by repo`]: wr(`pr.update`, (w) => ({ op: `update`, repositoryId: w.b.repositoryId, prNumber: 7, title: `hijacked` })),
   [`pr.unlink`]: wr(`pr.unlink`, (w) => ({ op: `unlink`, issueId: w.b.issueId, pullRequestId: w.b.pullRequestId })),
   [`pr.files`]: r(`pr.files`, (w) => ({ op: `files`, pullRequestId: w.b.pullRequestId })),
+  [`pr.get`]: r(`pr.get`, (w) => ({ op: `get`, pullRequestId: w.b.pullRequestId })),
   // devices
   [`devices.list unfiltered`]: r(`devices.list`, () => ({ op: `list` })),
   [`devices.list teamId`]: r(`devices.list`, (w) => ({ op: `list`, teamId: w.b.teamId })),

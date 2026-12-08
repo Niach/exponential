@@ -944,6 +944,17 @@
         "result": "none"
       },
       {
+        "name": "pr_get",
+        "title": "Read pull request",
+        "blurb": "Reads a pull request, its checks and its failing jobs' logs.",
+        "progressive": "Reading pull request",
+        "done": "Read pull request",
+        "progressiveMany": "Reading {n} pull requests",
+        "doneMany": "Read {n} pull requests",
+        "subjectKey": "issueId",
+        "result": "none"
+      },
+      {
         "name": "sessions_send",
         "title": "Send to session",
         "blurb": "Messages a session or an agent, starts a child session, or starts a chat.",
@@ -1030,6 +1041,28 @@
         "doneMany": "Linked repository to {n} boards",
         "subjectKey": "id",
         "result": "board"
+      },
+      {
+        "name": "boards_archive",
+        "title": "Archive board",
+        "blurb": "Hides a board and its issues until an owner unarchives it; nothing is deleted.",
+        "progressive": "Archiving board",
+        "done": "Archived board",
+        "progressiveMany": "Archiving {n} boards",
+        "doneMany": "Archived {n} boards",
+        "subjectKey": "id",
+        "result": "none"
+      },
+      {
+        "name": "boards_unarchive",
+        "title": "Unarchive board",
+        "blurb": "Brings an archived board and its issues back.",
+        "progressive": "Unarchiving board",
+        "done": "Unarchived board",
+        "progressiveMany": "Unarchiving {n} boards",
+        "doneMany": "Unarchived {n} boards",
+        "subjectKey": "id",
+        "result": "none"
       },
       {
         "name": "labels_list",
@@ -2494,6 +2527,7 @@
       { "name": "pr_update", "refs": "issue@$issueId" },
       { "name": "pr_unlink", "refs": "issue@$issueId" },
       { "name": "pr_files", "refs": "issue@$issueId" },
+      { "name": "pr_get", "refs": "issue@$issueId" },
       { "name": "sessions_send", "refs": "session@" },
       { "name": "show", "refs": "" },
       { "name": "boards_list", "refs": "list:board@" },
@@ -2502,6 +2536,8 @@
       { "name": "boards_update", "refs": "board@" },
       { "name": "boards_delete", "refs": "" },
       { "name": "boards_set_repository", "refs": "board@" },
+      { "name": "boards_archive", "refs": "" },
+      { "name": "boards_unarchive", "refs": "" },
       { "name": "labels_list", "refs": "list:label@" },
       { "name": "labels_get", "refs": "label@" },
       { "name": "labels_create", "refs": "label@" },

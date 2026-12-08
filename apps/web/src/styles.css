@@ -917,3 +917,8 @@
 [data-slot="sheet-overlay"]:has(+ [data-scrim="dim"]) {
   backdrop-filter: none;
 }
+
+/* #EXP-2549: the settings search filter mode (components/settings-dialog/settings-filter.tsx). */
+[data-settings-filtered] {
+  display: none !important;
+}

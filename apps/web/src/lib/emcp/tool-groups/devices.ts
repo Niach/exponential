@@ -15,7 +15,7 @@ import { createTransferTask, plannedTaskWatch, type TaskCallSpec } from "@/lib/e
 import type { EmcpToolContext } from "@/lib/emcp/request-context"
 import { err, ok } from "../helpers"
 import { deviceAccountLogin } from "../handlers/device-account-login"
-import { assertFullAccess, assertTeamFullyGranted, isTeamFullyGranted } from "../scope"
+import { assertFullAccess, assertTeamFullyGranted, assertTransfersAllowed, isTeamFullyGranted } from "../scope"
 import { caller, codingAgentValues, page, pageInput, READ_ONLY, strictInput, uuidString } from "./shared"
 import type { ToolScope } from "./scope"
 
@@ -302,8 +302,9 @@ export function registerDeviceTools(scope: ToolScope) {
     },
     async ({ fromDeviceId, toDeviceId, srcPath, destPath }, extra?: unknown) => {
       try {
-        // A machine's files sit outside any selectable grant: full access only.
-        assertFullAccess(access)
+        // A machine's files sit outside any selectable grant: full access, or
+        // a person-started chat on the member's own key (#FEED-347).
+        assertTransfersAllowed(access)
         const own = await loadCallerSession()
         const from = fromDeviceId ?? own?.deviceId
         const to = toDeviceId ?? own?.deviceId
@@ -340,7 +341,7 @@ export function registerDeviceTools(scope: ToolScope) {
     },
     async ({ limit }) => {
       try {
-        assertFullAccess(access)
+        assertTransfersAllowed(access)
         return ok(await caller(user, request).devices.transfers({ limit: limit ?? 20 }))
       } catch (e) {
         return err(e)
@@ -357,7 +358,7 @@ export function registerDeviceTools(scope: ToolScope) {
     },
     async ({ transferId }) => {
       try {
-        assertFullAccess(access)
+        assertTransfersAllowed(access)
         return ok(await caller(user, request).devices.transfer({ transferId }))
       } catch (e) {
         return err(e)
@@ -373,7 +374,7 @@ export function registerDeviceTools(scope: ToolScope) {
     },
     async ({ transferId }) => {
       try {
-        assertFullAccess(access)
+        assertTransfersAllowed(access)
         return ok(await caller(user, request).devices.cancelTransfer({ transferId }))
       } catch (e) {
         return err(e)

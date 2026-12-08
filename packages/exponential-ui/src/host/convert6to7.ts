@@ -623,7 +623,11 @@ function writeSteps(ctx: Ctx, up: Record<string, unknown>, at: string, params: P
   const fields = celMap(up.data, `${at}/data`, slot)
   if (up.id === undefined) return [{ op: `insert`, kind: kind7, fields }]
   const target = paramRef(up.id, template)
-  if (target && refParam(params, target, kind7)) return [{ op: `update`, target, fields }]
+  if (target && refParam(params, target, kind7)) {
+    // #VAPP-334: an OPTIONAL id param creates when it is left out or "" (VAPP-206), patches when it names a row.
+    if (params.find((x) => x.name === target)!.type.endsWith(`?`)) return [{ op: `if`, cond: `${target} != null`, then: [{ op: `update`, target, fields }], else: [{ op: `insert`, kind: kind7, fields }] }]
+    return [{ op: `update`, target, fields }]
+  }
   // Any other id: patch the record with that id, else insert (format 6 upsert).
   const id = slot(up.id, `${at}/id`)
   if (id === null) return null
