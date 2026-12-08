@@ -3173,6 +3173,15 @@
           "responsive": false,
           "default": true,
           "description": "Closes on the backdrop or Escape."
+        },
+        {
+          "name": "size",
+          "type": "default | panel",
+          "required": false,
+          "bindable": false,
+          "responsive": false,
+          "default": "default",
+          "description": "panel = an ~860×600 frame its children fill (no padding or header), full screen on phones."
         }
       ],
       "accessibility": {

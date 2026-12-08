@@ -269,6 +269,10 @@ pub struct LayerSpec {
     /// The side is LOGICAL (a submenu opens at the inline end): right in
     /// LTR, left in RTL.
     pub mirror: bool,
+    /// #EXP-2549: a `panel` Dialog: `Some(false)` = the centred
+    /// `PANEL_WIDTH` × `PANEL_HEIGHT` frame, `Some(true)` = the full-screen
+    /// sheet below `sm` (its content inset by the safe area).
+    pub panel: Option<bool>,
 }
 
 /// A windowed list's state for one build.
@@ -1627,7 +1631,7 @@ impl<'a, 'b> Builder<'a, 'b> {
 
     pub(crate) fn push_layer(&mut self, layer: u32, root: u32, owner: &LNode, placement: LayerPlacement, modal: bool, dismissible: bool, match_anchor_width: bool, scroll_body: Option<u32>) {
         let class = if matches!(placement, LayerPlacement::Toast { .. }) { LayerClass::Toast } else { LayerClass::Overlay };
-        self.layers.push(LayerSpec { layer, root, kind: owner.component.clone(), owner: owner.id.clone(), placement, class, modal, dismissible, match_anchor_width, exact_anchor_width: false, scroll_body, offset: None, margin: None, inset: None, mirror: false });
+        self.layers.push(LayerSpec { layer, root, kind: owner.component.clone(), owner: owner.id.clone(), placement, class, modal, dismissible, match_anchor_width, exact_anchor_width: false, scroll_body, offset: None, margin: None, inset: None, mirror: false, panel: None });
     }
 }
 

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/sealed-content.json"
 import { b64urlEncode, openBody, openCard, pushPublicKey, unwrapTreeKey } from "@exp/domain-contract/sealed-content"
 import { KeyHolder, type SessionKeysApi } from "./key-holder"
-import { sealAnswerInput, sealSendInput, sendSealed, type InstallRow, type SealDeps, type SealSessionRow } from "./seal-send"
+import { NoKeyError, sealAnswerInput, sealSendInput, cardInTree, sendSealed, sendSealedAction, type ActionCard, type InstallRow, type SealDeps, type SealSessionRow } from "./seal-send"
 import { memoryTreeKeyStore } from "./tree-key-store"
 import { answeredCard } from "@/lib/sessions/card-answer"
 
@@ -537,5 +537,114 @@ describe(`#EXP-1960 keyless trees (fixture clearTree.keylessCases), real shapes`
     })
     const sent = await sealSendInput({ sessionId: ROOT, text: `hi` }, realDeps(holder))
     expect(sent.input.text).toBe(`hi`)
+  })
+})
+
+describe(`sendSealedAction (#VAPP-342, app-actions.json sealedWrites)`, () => {
+  const answer = (sessionId: string) => ({ content: [{ type: `text`, text: JSON.stringify({ sessionId }) }] })
+  const noCard = async (): Promise<ActionCard | undefined> => undefined
+
+  it(`an app's Stop into the viewer's sealed chat leaves sealed, its other args untouched`, async () => {
+    const sent: Record<string, unknown>[] = []
+    const result = await sendSealedAction(
+      `exponential_sessions_send`,
+      { sessionId: `r1`, text: `[Wohnung Watch] stop`, wakeOn: [`pr:1`] },
+      { ...deps(holderWith().holder, [keyedRoot]), findCard: noCard },
+      async (args) => (sent.push(args), answer(`r1`))
+    )
+    expect(result).toEqual(answer(`r1`))
+    expect(sent).toHaveLength(1)
+    const { text, ...rest } = sent[0]!
+    expect(rest).toEqual({ sessionId: `r1`, wakeOn: [`pr:1`] })
+    expect(openBody(text as string, new Map([[1, hex(fixture.tree.secret)]]))).toMatchObject({ status: `opened`, text: `[Wohnung Watch] stop` })
+  })
+
+  it(`a new root's name leaves as sealedName with its key inline, kept for the result's session`, async () => {
+    const { holder } = holderWith()
+    const sent: Record<string, unknown>[] = []
+    await sendSealedAction(
+      `exponential_sessions_send`,
+      { teamId: `t1`, deviceId: `machine-1`, name: `Watch`, text: `go` },
+      { ...deps(holder), findCard: noCard },
+      async (args) => (sent.push(args), answer(`new-root`))
+    )
+    expect(sent[0]!.name).toBeUndefined()
+    expect(typeof sent[0]!.sealedName).toBe(`string`)
+    expect(holder.current(`new-root`)?.publicKey).toBe((sent[0]!.seal as { publicKey: string }).publicKey)
+  })
+
+  it(`no key holder: nothing leaves (EDE-97), the call is never made`, async () => {
+    const call = vi.fn(async () => answer(`r1`))
+    await expect(sendSealedAction(`exponential_sessions_send`, { sessionId: `r1`, text: `stop` }, { ...deps(undefined, [keyedRoot]), findCard: noCard }, call)).rejects.toBeInstanceOf(NoKeyError)
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it(`a refused tools/call rejects with the server's sentence`, async () => {
+    const refused = { content: [{ type: `text`, text: `The session is in another team` }], isError: true }
+    await expect(
+      sendSealedAction(`exponential_sessions_send`, { sessionId: `r1`, text: `stop` }, { ...deps(holderWith().holder, [keyedRoot]), findCard: noCard }, async () => refused)
+    ).rejects.toThrow(`The session is in another team`)
+  })
+
+  it(`an answer to a SEALED card leaves re-sealed inside the card, never in clear`, async () => {
+    const { holder } = holderWith({ mine: async () => [{ rootId: `r1`, epoch: 1, wrapped: fixture.wrap.wrapped }] })
+    await holder.start()
+    const card = { id: `m1`, card: fixture.card.splits[0]!.envelope as Record<string, unknown>, rootId: `r1` }
+    const sent: Record<string, unknown>[] = []
+    await sendSealedAction(
+      `exponential_sessions_send`,
+      { sessionId: `r1`, answer: { answers: [`Postgres`] } },
+      { ...deps(holder, [keyedRoot]), findCard: async () => card },
+      async (args) => (sent.push(args), answer(`r1`))
+    )
+    const sentAnswer = sent[0]!.answer as Record<string, unknown>
+    expect(Object.keys(sentAnswer).sort()).toEqual([`messageId`, `sealedCard`])
+    expect(sentAnswer.messageId).toBe(`m1`)
+    expect(JSON.stringify(sent[0])).not.toContain(`Postgres`)
+    expect(openCard(sentAnswer.sealedCard as Record<string, unknown>, new Map([[1, hex(fixture.tree.secret)]])).card).toMatchObject({ answer: `Postgres` })
+  })
+
+  it(`an answer the tree's key cannot seal (no card found in a keyed tree, no key) is never sent`, async () => {
+    const call = vi.fn(async () => answer(`r1`))
+    const args = { sessionId: `r1`, answer: { answer: `Postgres` } }
+    await expect(sendSealedAction(`exponential_sessions_send`, args, { ...deps(holderWith().holder, [keyedRoot]), findCard: noCard }, call)).rejects.toThrow()
+    const card = { id: `m1`, card: fixture.card.splits[0]!.envelope as Record<string, unknown>, rootId: `r1` }
+    await expect(sendSealedAction(`exponential_sessions_send`, args, { ...deps(undefined, [keyedRoot]), findCard: async () => card }, call)).rejects.toThrow()
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it(`a plaintext card's answer goes as given`, async () => {
+    const sent: Record<string, unknown>[] = []
+    const plain = { ...keyedRoot, sealPublicKey: null, sealEpoch: null }
+    const args = { sessionId: `r1`, answer: { answer: `Postgres` } }
+    await sendSealedAction(
+      `exponential_sessions_send`,
+      args,
+      { ...deps(holderWith().holder, [plain]), findCard: async () => ({ id: `m1`, card: { kind: `question`, question: `?` }, rootId: `r1` }) },
+      async (a) => (sent.push(a), answer(`r1`))
+    )
+    expect(sent[0]).toEqual(args)
+  })
+
+  it(`cardInTree: the named message, else the session's newest unanswered question or plan`, () => {
+    const tree = {
+      content: [
+        {
+          type: `text`,
+          text: JSON.stringify({
+            root: { id: `r1` },
+            messages: [
+              { id: `a`, sessionId: `s1`, card: { kind: `question` }, answeredAt: null },
+              { id: `b`, sessionId: `s1`, card: { kind: `plan` }, answeredAt: `2026-12-07` },
+              { id: `c`, sessionId: `s2`, card: { kind: `plan` }, answeredAt: null },
+              { id: `d`, sessionId: `s1`, card: null, answeredAt: null },
+            ],
+          }),
+        },
+      ],
+    }
+    expect(cardInTree(tree, `s1`, undefined)?.id).toBe(`a`)
+    expect(cardInTree(tree, `s1`, `b`)).toEqual({ id: `b`, card: { kind: `plan` }, rootId: `r1` })
+    expect(cardInTree({ content: [{ type: `text`, text: `nope` }] }, `s1`, undefined)).toBeUndefined()
   })
 })

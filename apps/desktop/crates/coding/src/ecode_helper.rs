@@ -62,16 +62,43 @@ pub fn helper_auth(url: &str) -> Result<git_remote_exp::Auth, String> {
         return Ok(auth);
     }
     let store = api::accounts::AuthStore::load(helper_data_dir(std::env::var_os(crate::session_env::GIT_DATA_DIR_VAR)));
-    let accounts = store.signed_in_accounts();
     let selector = std::env::var("EXP_ACCOUNT").ok().filter(|v| !v.is_empty());
-    let account = match selector {
-        Some(selector) => accounts.iter().find(|a| a.id == selector || a.email == selector),
-        None if accounts.len() == 1 => accounts.first(),
-        None => None,
+    auth_from_accounts(&store.signed_in_accounts(), selector.as_deref(), |account| {
+        let bearer = store.token(&account.id).ok_or("the Exponential account has no session: run `exponential login`")?;
+        git_remote_exp::auth_from_session(&account.instance_url, &bearer, url)
+    })
+}
+
+/// #FEED-352: the account the helper signs in as. `EXP_ACCOUNT` (an id or
+/// email) names one; else each signed-in account in turn, the first whose
+/// mint succeeds (the one in the repository's team) wins: with two accounts
+/// on a device the clone failed outright before. Fails only when none fits.
+fn auth_from_accounts(
+    accounts: &[api::accounts::Account],
+    selector: Option<&str>,
+    mint: impl Fn(&api::accounts::Account) -> Result<git_remote_exp::Auth, String>,
+) -> Result<git_remote_exp::Auth, String> {
+    if let Some(selector) = selector {
+        let account = accounts
+            .iter()
+            .find(|a| a.id == selector || a.email == selector)
+            .ok_or_else(|| format!("EXP_ACCOUNT `{selector}` does not match a signed-in account"))?;
+        return mint(account);
     }
-    .ok_or("not signed in to exactly one Exponential account: run `exponential login` (or set EXP_ACCOUNT)")?;
-    let bearer = store.token(&account.id).ok_or("the Exponential account has no session: run `exponential login`")?;
-    git_remote_exp::auth_from_session(&account.instance_url, &bearer, url)
+    if accounts.is_empty() {
+        return Err("not signed in to an Exponential account: run `exponential login`".into());
+    }
+    let mut failures = Vec::new();
+    for account in accounts {
+        match mint(account) {
+            Ok(auth) => return Ok(auth),
+            Err(why) => failures.push(format!("{}: {why}", account.email)),
+        }
+    }
+    Err(match failures.as_slice() {
+        [only] => only.clone(),
+        _ => format!("no signed-in Exponential account can reach this repository ({})", failures.join("; ")),
+    })
 }
 
 #[cfg(test)]
@@ -83,6 +110,61 @@ mod tests {
         assert_eq!(helper_data_dir(Some("/real/exponential".into())), std::path::PathBuf::from("/real/exponential"));
         assert_eq!(helper_data_dir(Some("".into())), api::default_data_dir());
         assert_eq!(helper_data_dir(None), api::default_data_dir());
+    }
+
+    fn account(id: &str, email: &str) -> api::accounts::Account {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "instanceUrl": "https://app.exponential.at",
+            "userId": format!("user-{email}"),
+            "email": email,
+        }))
+        .unwrap()
+    }
+
+    /// Real-shaped ids ([`api::accounts::account_id_for`]'s form).
+    fn two_accounts() -> Vec<api::accounts::Account> {
+        vec![
+            account(&api::accounts::account_id_for("https://app.exponential.at", "u7Hq2LkP9xVb3NcR"), "ada@example.com"),
+            account(&api::accounts::account_id_for("https://app.exponential.at", "Zm4Tg8YwQe1RkJpS"), "bo@example.com"),
+        ]
+    }
+
+    fn mint_for(member: &'static str) -> impl Fn(&api::accounts::Account) -> Result<git_remote_exp::Auth, String> {
+        move |account| {
+            if account.email == member {
+                Ok(git_remote_exp::Auth { server: account.instance_url.clone(), token: format!("expg_{}", account.email) })
+            } else {
+                Err("Repository not found".into())
+            }
+        }
+    }
+
+    #[test]
+    fn two_accounts_sign_in_as_the_one_in_the_repositorys_team() {
+        let accounts = two_accounts();
+        for member in ["ada@example.com", "bo@example.com"] {
+            let auth = auth_from_accounts(&accounts, None, mint_for(member)).unwrap();
+            assert_eq!(auth.token, format!("expg_{member}"));
+        }
+    }
+
+    #[test]
+    fn exp_account_names_the_account_by_id_or_email() {
+        let accounts = two_accounts();
+        let auth = auth_from_accounts(&accounts, Some(&accounts[1].id), mint_for("bo@example.com")).unwrap();
+        assert_eq!(auth.token, "expg_bo@example.com");
+        let named = auth_from_accounts(&accounts, Some("ada@example.com"), mint_for("bo@example.com")).unwrap_err();
+        assert_eq!(named, "Repository not found");
+        let unknown = auth_from_accounts(&accounts, Some("cy@example.com"), mint_for("bo@example.com")).unwrap_err();
+        assert!(unknown.contains("does not match"), "{unknown}");
+    }
+
+    #[test]
+    fn no_fitting_account_fails_naming_each() {
+        let why = auth_from_accounts(&two_accounts(), None, mint_for("cy@example.com")).unwrap_err();
+        assert!(why.contains("ada@example.com") && why.contains("bo@example.com"), "{why}");
+        assert!(auth_from_accounts(&[], None, mint_for("cy@example.com")).unwrap_err().contains("not signed in"));
     }
 
     #[test]

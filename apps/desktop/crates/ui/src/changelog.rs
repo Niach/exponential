@@ -50,16 +50,16 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-06-one-look",
-    date: "2026-12-06",
-    title: "One look on every device, action sheets on phones, and clearer CI waits",
-    summary: "Desktop and CLI 0.14.197, Android 0.14.169 and iOS 0.14.153 (after App Store review): buttons, fields, dialogs and type match on every platform, cards no longer nest inside cards, phones open menus as action sheets, and a CI job held by a paused runner says so.",
-    body: r##"- **One look everywhere**: buttons, text fields, dialogs, hairlines and type sizes match the web on desktop, iOS and Android.
-- **Flatter cards**: questions, plans, decisions, comments and onboarding no longer put a card inside a card.
-- **Phone menus**: a menu opens as a bottom action sheet, and a long press on a row opens its menu.
-- **CI**: a job waiting on a paused runner says which runner and why, and agents see the same reason.
-- **Devices**: the device page drops Recent jobs, and This device in the desktop's settings opens your device's page.
-- **Chats**: a chat follows new messages consistently on every platform."##,
+    id: "2026-12-07-answer-in-the-card",
+    date: "2026-12-07",
+    title: "Answer in the card, chats that keep your place, and generated UI on your device",
+    summary: "Desktop and CLI 0.14.198, Android 0.14.170 and iOS 0.14.154 (after App Store review): you type a card's answer right in the card, chats keep your place when new messages arrive, and each device can pick the model that generates its UI.",
+    body: r##"- **Answer in the card**: a question or plan card has its own answer field; the composer no longer switches into an answer mode.
+- **Chats keep your place**: reading older messages, a new one shows a hint instead of jumping; your own send scrolls to the bottom.
+- **Generated UI**: pick a device's genUI model (Off, Claude Haiku or Sonnet, with a fallback).
+- **Calls**: a voice call opens in your voice language.
+- **CI**: the desktop runner pauses only for games, and a waiting update no longer stops CI before the restart is due.
+- **Fixes**: Android approves plans again, iOS keeps the last line of wrapped list items, and the desktop no longer stalls while trimming memory."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
