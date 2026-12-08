@@ -2589,6 +2589,10 @@ impl WgpuHeadlessRenderer {
             target_format,
             wgpu::CompositeAlphaMode::Opaque,
         );
+        if crate::damage::redraw_check_enabled() {
+            let info = context.adapter.get_info();
+            eprintln!("EXP_REDRAW_CHECK: headless adapter {} ({:?}, {})", info.name, info.backend, info.driver);
+        }
 
         Ok(Self {
             context,

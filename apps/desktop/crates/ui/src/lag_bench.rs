@@ -758,6 +758,53 @@ fn animation_frames_redraw_only_the_animation() {
     assert!(changed >= 4, "the hovers changed pixels in {changed} frames");
     let worst = shares.iter().copied().fold(0.0, f64::max);
     assert!(worst <= 0.03, "a hover frame redrew {:.1} % of the window (a rail row is under 2 %)", worst * 100.0);
+
+    // The rest of a person's walk, each step equal to a full redraw: the
+    // wheel over the rail, typing into the Assistant's composer, a board
+    // opened (its skeleton rows pulse), the window resized (a new target).
+    let mut settle = |cx: &mut HeadlessAppContext, when: &str| {
+        for _ in 0..12 {
+            let at = frames(&spans);
+            std::thread::sleep(Duration::from_millis(17));
+            display_tick(window, cx);
+            if frames(&spans) > at {
+                render(cx);
+            }
+        }
+        same_as_full_redraw(cx, when);
+    };
+    let rail = point(px(130.), px(520.));
+    for dy in [-40., -40., 80.] {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: rail, delta: ScrollDelta::Pixels(point(px(0.), px(dy))), ..Default::default() }), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        settle(&mut cx, &format!("wheel {dy}"));
+    }
+    let field = point(px(1300.), px(866.));
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1 }), cx);
+    })
+    .unwrap();
+    for key in ["h", "e", "l", "l", "o", "space", "w", "backspace"] {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        settle(&mut cx, &format!("key {key}"));
+    }
+    cx.update_window(window, |_, window, cx| crate::navigation::navigate_from_rail(window, cx, crate::navigation::Screen::BoardIssues { board_id: "b0-0".into() })).unwrap();
+    drain(&mut cx);
+    settle(&mut cx, "a board opened");
+    settle(&mut cx, "the board's frames after");
+    cx.update_window(window, |_, window, _| window.resize(size(px(1200.), px(800.)))).unwrap();
+    frame(window, &mut cx);
+    render(&mut cx);
+    assert_eq!(gpui_wgpu::last_redrawn_fraction(), Some(1.0), "a resized window draws whole");
+    settle(&mut cx, "after a resize");
     std::mem::forget(cx);
     std::mem::forget(_dir);
 }
