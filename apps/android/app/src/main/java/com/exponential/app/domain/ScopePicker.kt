@@ -400,7 +400,7 @@ object ScopePicker {
         if (mode == Mode.TEAM_BOARD) {
             val options = ix.teams.flatMap { team ->
                 ix.boardsOf(team.id).map { board ->
-                    option(board.name, board.id, team.name, listOfNotNull(board.icon?.takeIf { it.isNotEmpty() }?.let { "icon" to it }, "hint" to board.prefix).toMap())
+                    option(board.name, board.id, team.name, listOfNotNull("selectedLabel" to COPY_PAIR.replace("{team}", team.name).replace("{board}", board.name), board.icon?.takeIf { it.isNotEmpty() }?.let { "icon" to it }, "hint" to board.prefix).toMap())
                 }
             }
             return buildJsonObject {
