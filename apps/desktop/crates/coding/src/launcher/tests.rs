@@ -1358,6 +1358,10 @@ fn a_child_without_a_parent_branch_takes_the_issue_branch_off_the_default() {
     assert_eq!((seen[0].1.as_str(), seen[0].2.as_str()), ("main", "exp/EXP-42"));
     assert!(prepared.run_cleanup.is_none(), "an issue's worktree is the prune's");
     assert!(!prepared.acp.system_append.contains(crate::skill::DISPATCH_HEADING));
+    // #EXP-2631: a child's text only reaches its parent: no express layer,
+    // even from a server that sends no `unattended`.
+    assert_eq!(context_layout::express_bytes(&prepared.acp.system_append), None);
+    assert_eq!(prepared.acp.context_layers.express_bytes, None);
     let requests = captured.lock().unwrap();
     assert!(requests[1].ends_with(&format!(
         r#"{{"sessionId":"{SESSION_ID}","branch":"exp/EXP-42","baseBranch":"main"}}"#
@@ -2502,6 +2506,29 @@ fn an_agent_restart_resume_seeds_nothing_and_takes_the_new_instructions() {
     let record = crate::run_registry::get(&dir.0, "agent-1").expect("record");
     assert_eq!((record.claude_session_id, record.acp_session_id, record.agent_native_session_id), (None, None, None));
     assert_eq!(record.kind, RunKind::Agent);
+}
+
+/// #EXP-2631 (`chat-express.json`): a root another session watches
+/// (`sessions.brief` `unattended`) resumes without the express layer.
+#[cfg(unix)]
+#[test]
+fn an_unattended_resume_carries_no_express_layer() {
+    let dir = temp_dir("resume-unattended");
+    let base = canned_server(vec![(200, RESOLVE_NONE.to_string()), (200, SKILLS_NONE.to_string())]);
+    let mut deps = make_deps(&base, &dir.0, fake_worktrees(&dir.0.join("unused")));
+    deps.settings.claude_path = acp_ready_claude_stub(&dir.0).to_string_lossy().into_owned();
+    let mut record = resume_record(&dir.0, "watched-1");
+    record.transport = Some("acp".to_string());
+    record.acp_session_id = Some("acp-old".to_string());
+    let mut req = resume_request(record);
+    req.brief.team_prompt = Some("Rules.".to_string());
+    req.brief.unattended = true;
+
+    let prepared = ready(launch(req, &deps));
+    let append = &prepared.acp.system_append;
+    assert!(!append.contains(domain::chat_express::CHAT_EXPRESS.prompt.preamble.as_str()), "{append}");
+    assert_eq!(prepared.acp.context_layers.express_bytes, None);
+    assert!(append.trim_end().ends_with("Rules."), "{append}");
 }
 
 /// EXP-1330: a `/btw` aside resumes with NO MCP servers — the team pick

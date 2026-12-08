@@ -78,6 +78,12 @@ pub struct SessionBrief {
     /// does not send it.
     #[serde(default)]
     pub awaits_message: bool,
+    /// #EXP-2631 (`chat-express.json`): nobody reads this session in
+    /// person (a child, or a root another live session watches; never a
+    /// team agent's conversation): its launch carries no Express layer;
+    /// `false` from a server that does not send it.
+    #[serde(default)]
+    pub unattended: bool,
     /// EXP-1458 (FEED-178): the first person message when it is SEALED
     /// (its envelope, untouched): `brief` was composed WITHOUT its text,
     /// and the device opens it and puts it in as the Request itself.
@@ -694,6 +700,16 @@ mod tests {
         assert!(!SessionBrief::default().in_agent_tree());
     }
 
+    /// #EXP-2631: an older server sends no `unattended`: read as attended
+    /// (the launch keeps the Express layer).
+    #[test]
+    fn brief_reads_unattended_and_defaults_to_attended() {
+        let brief: SessionBrief = serde_json::from_str(r#"{"brief":"Hi.","unattended":true}"#).unwrap();
+        assert!(brief.unattended);
+        let brief: SessionBrief = serde_json::from_str(r#"{"brief":"Hi."}"#).unwrap();
+        assert!(!brief.unattended);
+    }
+
     #[test]
     fn brief_without_screen_memory_fails_closed() {
         let brief: SessionBrief = serde_json::from_str(r#"{"brief":"Hi.","voicePolicy":true}"#).unwrap();
@@ -720,6 +736,7 @@ mod tests {
                 screen_memory: true,
                 call: false,
                 awaits_message: false,
+                unattended: false,
                 sealed_text: Some("exp-sealed:v1:1:AAAA".to_string()),
                 sealed_attachments: vec!["![a.png](/api/attachments/a-1)".to_string()],
                 // EXP-1542: the move it continues, handed off.

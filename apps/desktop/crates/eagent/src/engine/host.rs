@@ -73,7 +73,7 @@ pub type LocalSink = Arc<dyn Fn(LocalFeedEvent) + Send + Sync>;
 
 // EXP-1426 part 4c: the `_meta` keys the adapters read and stamp.
 pub use super::launch::{
-    CANCEL_QUEUED_META_KEY, FRESH_CONTEXT_META_KEY, NATIVE_SESSION_META_KEY,
+    CANCEL_QUEUED_META_KEY, FRESH_CONTEXT_META_KEY, MAY_END_SILENT_META_KEY, NATIVE_SESSION_META_KEY,
 };
 
 /// EXP-1280 (S-3: plan mode is gone server-side; a legacy mode switch still
@@ -3317,12 +3317,19 @@ pub(crate) enum TurnPrompt {
 }
 
 /// EXP-1280: a fresh-context prompt asks for the reset in its `_meta`.
-fn fresh_request(request: PromptRequest, fresh: bool) -> PromptRequest {
-    if !fresh {
+/// #EXP-2631: a prompt that is not the person's own says the turn may end
+/// with no text ([`MAY_END_SILENT_META_KEY`]).
+fn prompt_request(request: PromptRequest, fresh: bool, author: PromptAuthor) -> PromptRequest {
+    let mut meta = serde_json::Map::new();
+    if fresh {
+        meta.insert(FRESH_CONTEXT_META_KEY.to_string(), serde_json::Value::Bool(true));
+    }
+    if author == PromptAuthor::Other {
+        meta.insert(MAY_END_SILENT_META_KEY.to_string(), serde_json::Value::Bool(true));
+    }
+    if meta.is_empty() {
         return request;
     }
-    let mut meta = serde_json::Map::new();
-    meta.insert(FRESH_CONTEXT_META_KEY.to_string(), serde_json::Value::Bool(true));
     request.meta(meta)
 }
 
@@ -3414,7 +3421,7 @@ fn start_turn(
     let mut turn_out = MapOut::default();
     ctx.with_mapper(|mapper| mapper.set_turn(wire::TurnState::Started, false, &mut turn_out));
     ctx.dispatch(turn_out);
-    let request = ready_blocks.map(|blocks| fresh_request(PromptRequest::new(session_id.clone(), blocks), fresh));
+    let request = ready_blocks.map(|blocks| prompt_request(PromptRequest::new(session_id.clone(), blocks), fresh, author));
     // FEED-62: a message sent MID-TURN to an agent that replays what it takes
     // in (claude) holds a bar line (`pending`) and takes NO turn slot. Claude
     // answers such a prompt only when the running turn's `result` lands, so
@@ -3478,7 +3485,7 @@ fn start_turn(
                                 mapper.also_echo(&announce, &blocks_text(&localized.blocks))
                             });
                         }
-                        fresh_request(PromptRequest::new(session_id, localized.blocks), fresh)
+                        prompt_request(PromptRequest::new(session_id, localized.blocks), fresh, author)
                     }
                     (None, None) => unreachable!("a turn prompt is ready or localizable"),
                 };
@@ -3727,6 +3734,24 @@ pub(crate) fn fold_workflow_caption(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2631: only a prompt that is not the person's own says it may
+    /// end silent; a fresh one still asks for the reset.
+    #[test]
+    fn a_non_person_prompt_may_end_silent() {
+        let key = |request: &PromptRequest, key: &str| {
+            request.meta.as_ref().and_then(|meta| meta.get(key)).and_then(serde_json::Value::as_bool)
+        };
+        let plain = || PromptRequest::new(SessionId::new("s"), Vec::new());
+        let person = prompt_request(plain(), false, PromptAuthor::Person);
+        assert!(person.meta.is_none());
+        let other = prompt_request(plain(), false, PromptAuthor::Other);
+        assert_eq!(key(&other, MAY_END_SILENT_META_KEY), Some(true));
+        assert_eq!(key(&other, FRESH_CONTEXT_META_KEY), None);
+        let fresh = prompt_request(plain(), true, PromptAuthor::Person);
+        assert_eq!(key(&fresh, FRESH_CONTEXT_META_KEY), Some(true));
+        assert_eq!(key(&fresh, MAY_END_SILENT_META_KEY), None);
+    }
 
     /// #FEED-297 regression: a fresh claude start's 3-minute handshake
     /// deadline equalled the adapter's two 90 s windows, fired first, and
