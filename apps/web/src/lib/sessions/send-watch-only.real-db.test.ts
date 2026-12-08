@@ -29,7 +29,7 @@ vi.mock(`@/lib/steer`, async (importOriginal) => ({
 const ready = await probeRealDb(`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'conversations') AS ok`)
 if (!ready.ok) console.info(`[send-watch-only.real-db] skipped: ${ready.reason}`)
 
-const { sendSession, START_NEEDS_WORK } = await import(`@/lib/sessions/send`)
+const { sendSession, START_NEEDS_WORK, WAKE_ON_NEEDS_TARGET } = await import(`@/lib/sessions/send`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)
 const made = { teams: [] as string[], users: [] as string[] }
@@ -104,15 +104,17 @@ describe.skipIf(!ready.ok)(`#FEED-173/#FEED-174 sessions_send with no target`, (
     expect(await w.roots()).toBe(count)
   })
 
-  it(`{wakeOn} with a text still starts the chat (and watches it)`, async () => {
+  it(`#EXP-2600: {wakeOn} with a text and no session named is refused, nothing starts`, async () => {
     const w = await world()
-    const started = await sendSession({
-      userId: w.owner,
-      callerSessionId: w.child.sessionId,
-      viaMcp: true,
-      input: { deviceId: w.deviceId, text: `New work.`, wakeOn: [w.other.sessionId] },
-    })
-    expect(started.sessionId).not.toBe(w.child.sessionId)
-    expect(started.status).toBe(`queued`)
+    const count = await w.roots()
+    await expect(
+      sendSession({
+        userId: w.owner,
+        callerSessionId: w.child.sessionId,
+        viaMcp: true,
+        input: { deviceId: w.deviceId, text: `Waiting for CI.`, wakeOn: [`pr:123`] },
+      })
+    ).rejects.toThrow(WAKE_ON_NEEDS_TARGET)
+    expect(await w.roots()).toBe(count)
   })
 })
