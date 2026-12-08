@@ -25,6 +25,18 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-08-one-settings`,
+    date: `2026-12-08`,
+    title: `One Settings dialog, sealed app writes, and a steadier desktop environment`,
+    summary: `Desktop and CLI 0.14.199, Android 0.14.171 and iOS 0.14.155 (after App Store review): Settings is one dialog with search on every platform, apps write sealed like your own messages, and eDE stays responsive under load.`,
+    body: `- **One Settings dialog**: navigation with search, This device, Devices and the team switcher in one place; phones show it as a full-screen list.
+- **Sealed app writes**: a session an app starts and a card it answers leave sealed, like your own messages.
+- **Chats**: phones follow the bottom only when you are there, with a hint for new messages, and no "waiting on" line while the tree is busy.
+- **Find in chat**: counts only what the screen draws, and finds older sent inputs on the web.
+- **CI Secrets**: a repository's CI secrets get their own section.
+- **Steadier desktop**: eDE keeps its main loop free (captures, Xwayland and journald off the loop) and always restarts Xwayland; the desktop app survives a lost X server.`,
+  },
+  {
     id: `2026-12-07-settings-dialog`,
     date: `2026-12-07`,
     title: `Settings in one dialog, with search`,

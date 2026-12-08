@@ -21,6 +21,9 @@ import { getSteerRelayConfig, relayPostInterrupt, relayPostKill } from "@/lib/st
 import { contract } from "@exp/domain-contract"
 import { endLine, endProcessGoneText, endSparedText, type EndActor, type EndCause } from "@exp/eagent/copy"
 import { sparedOnEnd } from "@exp/eagent/spare"
+import { sessionEndReason, type SessionEndBase } from "@exp/eagent/end-reason"
+import type { SessionEndReason } from "@exp/db-schema/domain"
+import { resolveSessionAccounts } from "@/lib/sessions/tree"
 import { trainEdge } from "@/lib/merge-train/edge"
 import { parkOnOpenPullRequests, type Parked } from "@/lib/sessions/park"
 import { hostedKillReason, KILL_REASON_MAX, KILL_REASONS } from "@/lib/sessions/end-reasons"
@@ -168,15 +171,44 @@ async function liveSubtree(tx: Tx, session: Pick<Session, `id` | `parentId`>): P
 
 /** Flips rows to ended (never a persistent one: an agent's conversation,
  *  session-kind.json). Returns the ids it ended. */
-export async function markEnded(tx: Tx, ids: string[]): Promise<string[]> {
+export async function markEnded(tx: Tx, ids: string[], base: SessionEndBase = `stopped`): Promise<string[]> {
   if (ids.length === 0) return []
   const now = new Date()
-  const ended = await tx
-    .update(sessions)
-    .set({ status: `ended`, endedAt: now, busy: false, background: false, needsInput: false, blocked: null, updatedAt: now })
-    .where(and(inArray(sessions.id, ids), ne(sessions.status, `ended`), isNull(sessions.agentId)))
-    .returning({ id: sessions.id })
-  const endedIds = ended.map((row) => row.id)
+  const live = and(inArray(sessions.id, ids), ne(sessions.status, `ended`), isNull(sessions.agentId))
+  // #EXP-2583 (eagent end-reasons.json): the row's wall, flag and login as it
+  // ends name why, over the end path's `base`.
+  const rows = await tx
+    .select({
+      id: sessions.id,
+      blocked: sessions.blocked,
+      deviceId: sessions.deviceId,
+      userId: sessions.userId,
+      teamId: sessions.teamId,
+      cli: sessions.cli,
+      account: sessions.account,
+    })
+    .from(sessions)
+    .where(live)
+  if (rows.length === 0) return []
+  const accounts = await resolveSessionAccounts(rows)
+  const byReason = new Map<SessionEndReason, string[]>()
+  for (const row of rows) {
+    const reason = sessionEndReason({
+      base,
+      blockedKind: row.blocked?.kind ?? null,
+      accountHealth: accounts.get(row.id)?.accountHealth ?? null,
+    })
+    byReason.set(reason, [...(byReason.get(reason) ?? []), row.id])
+  }
+  const endedIds: string[] = []
+  for (const [endReason, group] of byReason) {
+    const ended = await tx
+      .update(sessions)
+      .set({ status: `ended`, endedAt: now, endReason, busy: false, background: false, needsInput: false, blocked: null, updatedAt: now })
+      .where(and(inArray(sessions.id, group), ne(sessions.status, `ended`), isNull(sessions.agentId)))
+      .returning({ id: sessions.id })
+    endedIds.push(...ended.map((row) => row.id))
+  }
   await closeAskMirrorsOf(tx, endedIds, now)
   return endedIds
 }
@@ -205,12 +237,18 @@ export async function endRowsInTx(
   /** #EXP-2335: an end that is no End (its process went away): this line
    *  names the cause on each row without its own summary (not a subagent);
    *  unlike `cause`'s, the row's report stays its own. */
-  ownLine?: string | null
+  ownLine?: string | null,
+  /** #EXP-2583: the end path's reason for rows without a report of their
+   *  own (default: a person's or parent's End = `stopped`, a process gone =
+   *  `gone`); the named row with its own report ends `done`. */
+  base?: SessionEndBase
 ): Promise<string[]> {
   const endedIds: string[] = []
   for (const row of rows) {
     if (isPersistent(row)) continue
-    const ended = await markEnded(tx, [row.id])
+    const own_ = named?.id === row.id ? named : null
+    const reported = !!own_ && (!!own_.sealedReport || !!own_.summary?.trim() || !!cause?.summarySealed)
+    const ended = await markEnded(tx, [row.id], base ?? (reported ? `done` : ownLine ? `gone` : `stopped`))
     if (ended.length === 0) continue
     endedIds.push(row.id)
     const [endedRow] = await tx
@@ -556,7 +594,9 @@ export async function endDeadSessionInTx(
     null,
     null,
     // #EXP-2335 (tree.json): no reason = its own line says its process went.
-    endReason ? null : endProcessGoneText()
+    endReason ? null : endProcessGoneText(),
+    // #EXP-2583: a stalled turn its device ended = `watchdog`, else `gone`.
+    endReason === `stalled` ? `watchdog` : `gone`
   )
   return ended.length > 0
 }

@@ -49,6 +49,7 @@ export async function detachTreesInTx(
     .update(sessions)
     .set({
       status: `ended`,
+      endReason: `stopped`,
       endedAt: sql`coalesce(${sessions.endedAt}, ${now.toISOString()}::timestamptz)`,
       busy: false,
       background: false,

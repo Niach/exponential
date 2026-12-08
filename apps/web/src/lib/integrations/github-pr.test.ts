@@ -492,7 +492,7 @@ describe(`setPullRequestDraft (#FEED-314)`, () => {
       .mockResolvedValue(jsonResponse(200, generic))
     await expect(
       setPullRequestDraft({ repo: `o/r`, prNumber: 7, draft: true, token: `tok`, fetchImpl: fetchImpl as unknown as GitHubFetch })
-    ).rejects.toThrow(/Something went wrong.*put it on hold: pr update \{hold: true\}/)
+    ).rejects.toThrow(/Something went wrong.*put it on hold: exponential_pr_write \{op: "update", hold: true\}/)
     expect(fetchImpl).toHaveBeenCalledTimes(3)
   })
 })

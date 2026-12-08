@@ -175,7 +175,7 @@ export function registerPullRequestTools(scope: ToolScope) {
   server.registerTool(
     `exponential_pr_merge`,
     {
-      description: `Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith, error = why its last run did not land it). It lands by itself once tested and pr_merge wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. Merging your own PR never ends your session. force: true from a team owner or a team agent = Merge now: next, alone, untested, past any session wait (only when a person says so).`,
+      description: `Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith, error = why its last run did not land it). It lands by itself once tested and its landing wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. Merging your own PR never ends your session. force: true from a team owner or a team agent = Merge now: next, alone, untested, past any session wait (only when a person says so).`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         ...prSelector,
@@ -233,7 +233,7 @@ export function registerPullRequestTools(scope: ToolScope) {
   server.registerTool(
     `exponential_pr_retarget`,
     {
-      description: `Change an open PR's base branch (omitted = the repo's default branch), e.g. when its base PR merged. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Then rebase onto the new base and push with --force-with-lease.`,
+      description: `Change an open PR's base branch (omitted = the repo's default branch), e.g. when its base PR merged. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Then merge the new base in and push (never rebase).`,
       inputSchema: strictInput({
         ...prSelector,
         base: z.string().min(1).max(255).optional(),
@@ -297,7 +297,7 @@ export function registerPullRequestTools(scope: ToolScope) {
   server.registerTool(
     `exponential_pr_unlink`,
     {
-      description: `Unlink one issue (UUID or identifier) from a PR: it stays only a reference, the PR never moves it; its status stays as is (already: true = it was unlinked before; errors when the PR never linked it). A later pr_open naming it in issueIds links it again. Name the PR by pullRequestId or repositoryId + prNumber; default = your session's newest open PR.`,
+      description: `Unlink one issue (UUID or identifier) from a PR: it stays only a reference, the PR never moves it; its status stays as is (already: true = it was unlinked before; errors when the PR never linked it). A later open naming it in issueIds links it again. Name the PR by pullRequestId or repositoryId + prNumber; default = your session's newest open PR.`,
       inputSchema: strictInput({
         pullRequestId: prSelector.pullRequestId,
         repositoryId: prSelector.repositoryId,

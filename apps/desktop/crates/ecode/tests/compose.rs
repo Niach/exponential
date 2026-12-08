@@ -151,6 +151,7 @@ fn policy() -> TrainRepoConfig {
             rule("shots", &["shots/**/*.webp"], ResolveStrategy::TakeLater, None, None),
         ],
         lockfiles: None,
+        drift: None,
     }
 }
 

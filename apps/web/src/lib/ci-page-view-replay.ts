@@ -28,9 +28,11 @@ export function ciPageWorld(world: string): CiPageInput {
 }
 
 export function replayCiPage(c: Json): unknown {
+  // #EXP-2580: a `flakeCases` case adds the flake registry to its world.
+  const world = { ...ciPageWorld(c.world as string), ...(Array.isArray(c.flakes) ? { flakes: c.flakes as CiPageInput[`flakes`] } : {}) }
   // A `repositoryId` case is the repo page's Runs tab (#EXP-2169).
-  if (typeof c.repositoryId === `string`) return ciRepoRunsTree(ciPageWorld(c.world as string), c.repositoryId, (c.tab as CiRepoTab | undefined) ?? `overview`, c.phone === true)
-  return ciPageTree(ciPageWorld(c.world as string), {
+  if (typeof c.repositoryId === `string`) return ciRepoRunsTree(world, c.repositoryId, (c.tab as CiRepoTab | undefined) ?? `overview`, c.phone === true)
+  return ciPageTree(world, {
     tab: c.tab as CiTab,
     filter: c.filter as CiRunFilter,
     kind: (c.kind as CiKindFilter | undefined) ?? `all`,

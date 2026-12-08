@@ -104,6 +104,33 @@
       }
     },
     {
+      "name": "exponential_boards_flow",
+      "title": null,
+      "description": "Weekly issue flow (created, closed, open) of a board (id) or of every board in a team (teamId); weeks 1-52, default 12.",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "weeks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "exponential_boards_create",
       "title": null,
       "description": "Create a board in a team (member; owner/admin to connect a new repo). The repository is optional. Coding features gate on repo presence. Pass repository.repositoryId (registry repo) or repository.fullName (\"owner/name\") to connect one inline; defaultBranch pins the branch this board's coding sessions branch from and its PRs target (omit = the repo's default). icon is a curated icon name.",
@@ -1380,7 +1407,7 @@
     {
       "name": "exponential_sessions_send",
       "title": null,
-      "description": "sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
+      "description": "sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI[:closed], issue:X[:status], at:<ISO>, lane:<class> = your lane.sh job granted) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
       "annotations": null,
       "_meta": {
         "anthropic/alwaysLoad": true
@@ -2273,7 +2300,7 @@
     {
       "name": "exponential_pr_merge",
       "title": null,
-      "description": "Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith, error = why its last run did not land it). It lands by itself once tested and pr_merge wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. Merging your own PR never ends your session. force: true from a team owner or a team agent = Merge now: next, alone, untested, past any session wait (only when a person says so).",
+      "description": "Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith, error = why its last run did not land it). It lands by itself once tested and its landing wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. Merging your own PR never ends your session. force: true from a team owner or a team agent = Merge now: next, alone, untested, past any session wait (only when a person says so).",
       "annotations": null,
       "_meta": {
         "anthropic/alwaysLoad": true
@@ -2339,7 +2366,7 @@
     {
       "name": "exponential_pr_retarget",
       "title": null,
-      "description": "Change an open PR's base branch (omitted = the repo's default branch), e.g. when its base PR merged. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Then rebase onto the new base and push with --force-with-lease.",
+      "description": "Change an open PR's base branch (omitted = the repo's default branch), e.g. when its base PR merged. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Then merge the new base in and push (never rebase).",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -2417,7 +2444,7 @@
     {
       "name": "exponential_pr_unlink",
       "title": null,
-      "description": "Unlink one issue (UUID or identifier) from a PR: it stays only a reference, the PR never moves it; its status stays as is (already: true = it was unlinked before; errors when the PR never linked it). A later pr_open naming it in issueIds links it again. Name the PR by pullRequestId or repositoryId + prNumber; default = your session's newest open PR.",
+      "description": "Unlink one issue (UUID or identifier) from a PR: it stays only a reference, the PR never moves it; its status stays as is (already: true = it was unlinked before; errors when the PR never linked it). A later open naming it in issueIds links it again. Name the PR by pullRequestId or repositoryId + prNumber; default = your session's newest open PR.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -6254,6 +6281,7 @@
         "exponential_teams_get",
         "exponential_boards_list",
         "exponential_boards_get",
+        "exponential_boards_flow",
         "exponential_boards_create",
         "exponential_boards_update",
         "exponential_issues_list",
@@ -6579,6 +6607,7 @@
         "exponential_teams_get",
         "exponential_boards_list",
         "exponential_boards_get",
+        "exponential_boards_flow",
         "exponential_boards_create",
         "exponential_boards_update",
         "exponential_issues_list",
@@ -6938,6 +6967,7 @@
       "ops": {
         "list": "boards_list",
         "get": "boards_get",
+        "flow": "boards_flow",
         "create": "boards_create",
         "update": "boards_update",
         "delete": "boards_delete",
@@ -7342,7 +7372,7 @@
     {
       "name": "exponential_pr",
       "title": "Read pull requests",
-      "description": "Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files, get (CI logs). Replies carry checks; CI finishing wakes the PR's session: never poll GitHub or use gh. Writes: exponential_pr_write. op = files{pullRequestId?, issueId?, repositoryId?, prNumber?} | get{pullRequestId?, issueId?, repositoryId?, prNumber?}",
+      "description": "Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files, get (CI + job logs). Replies carry checks; CI finishing wakes the PR's session: never poll, use gh or rebase. Writes: exponential_pr_write. op = files{pullRequestId?, issueId?, repositoryId?, prNumber?} | get{pullRequestId?, issueId?, repositoryId?, prNumber?}",
       "annotations": {
         "title": "Read pull requests",
         "readOnlyHint": true
@@ -7377,7 +7407,7 @@
     {
       "name": "exponential_pr_write",
       "title": "Change pull requests",
-      "description": "Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files, get (CI logs). Replies carry checks; CI finishing wakes the PR's session: never poll GitHub or use gh. Reads: exponential_pr. op = open{title, body?, head?, base?, draft?, repositoryId?, issueIds?, notRun?} | merge{pullRequestId?, issueId?, repositoryId?, prNumber?, stack?, force?} | close{pullRequestId?, issueId?, repositoryId?, prNumber?} | retarget{pullRequestId?, issueId?, repositoryId?, prNumber?, base?} | update{pullRequestId?, issueId?, repositoryId?, prNumber?, title?, body?, draft?, hold?} | unlink{issueId, pullRequestId?, repositoryId?, prNumber?}",
+      "description": "Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files, get (CI + job logs). Replies carry checks; CI finishing wakes the PR's session: never poll, use gh or rebase. Reads: exponential_pr. op = open{title, body?, head?, base?, draft?, repositoryId?, issueIds?, notRun?} | merge{pullRequestId?, issueId?, repositoryId?, prNumber?, stack?, force?} | close{pullRequestId?, issueId?, repositoryId?, prNumber?} | retarget{pullRequestId?, issueId?, repositoryId?, prNumber?, base?} | update{pullRequestId?, issueId?, repositoryId?, prNumber?, title?, body?, draft?, hold?} | unlink{issueId, pullRequestId?, repositoryId?, prNumber?}",
       "annotations": {
         "title": "Change pull requests",
         "readOnlyHint": false,
@@ -7412,7 +7442,7 @@
     {
       "name": "exponential_sessions_send",
       "title": "Message or start a session",
-      "description": "sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
+      "description": "sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI[:closed], issue:X[:status], at:<ISO>, lane:<class> = your lane.sh job granted) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
       "annotations": {
         "title": "Message or start a session",
         "readOnlyHint": false,
@@ -7715,7 +7745,7 @@
     {
       "name": "exponential_boards",
       "title": "Read boards",
-      "description": "Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository. Writes: exponential_boards_write. op = list{teamId?, limit?, offset?} | get{id}",
+      "description": "Boards of a team: list, get, flow (weekly created/closed/open), create, update, delete (trash), archive/unarchive (owners), set_repository. Writes: exponential_boards_write. op = list{teamId?, limit?, offset?} | get{id} | flow{id?, teamId?, weeks?}",
       "annotations": {
         "title": "Read boards",
         "readOnlyHint": true
@@ -7730,6 +7760,7 @@
             "enum": [
               "list",
               "get",
+              "flow",
               "create",
               "update",
               "delete",
@@ -7748,7 +7779,7 @@
     {
       "name": "exponential_boards_write",
       "title": "Change boards",
-      "description": "Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository. Reads: exponential_boards. Never delete ids from a list result. op = create{teamId, name, prefix, color?, icon?, repository?, defaultBranch?} | update{id, icon?, name?, color?, defaultBranch?} | delete{id} | archive{id} | unarchive{id} | set_repository{id, repositoryId, defaultBranch?}",
+      "description": "Boards of a team: list, get, flow (weekly created/closed/open), create, update, delete (trash), archive/unarchive (owners), set_repository. Reads: exponential_boards. Never delete ids from a list result. op = create{teamId, name, prefix, color?, icon?, repository?, defaultBranch?} | update{id, icon?, name?, color?, defaultBranch?} | delete{id} | archive{id} | unarchive{id} | set_repository{id, repositoryId, defaultBranch?}",
       "annotations": {
         "title": "Change boards",
         "readOnlyHint": false,

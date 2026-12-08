@@ -17,6 +17,7 @@ import {
   ciTypicalTrainMs,
   type CiPageInput,
   type CiPageRun,
+  ciFlakeRows,
   type CiRunFilter,
   type CiRunKind,
 } from "./ci-page"
@@ -33,6 +34,9 @@ describe(`ci-page fixture`, () => {
   })
   it.each(fixture.needsCases)(`needs you: $name`, (c) => {
     expect(ciNeedsYou(c.input as never)).toEqual(c.expected as never)
+  })
+  it.each(fixture.flakeCases)(`flaky checks: $name`, (c) => {
+    expect(ciFlakeRows({ ...scenario, flakes: c.flakes }, c.repositoryId)).toEqual(c.expected as never)
   })
   it.each(fixture.queueCases)(`merge queue: $name`, (c) => {
     expect(ciQueue({ ...scenario, ...((c.input ?? {}) as Partial<CiPageInput>) })).toEqual(c.expected as never)

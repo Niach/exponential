@@ -410,7 +410,32 @@ object CiPageView {
         })
     }
 
-    private fun queuePanel(snap: CiPage.Snapshot, phone: Boolean, repositoryId: String?): JsonObject {
+    /** #EXP-2580 (ci-page.json FLAKY CHECKS): the flake registry under the
+     *  queue, compact rows (check, repository, last seen, the count's Badge);
+     *  none = no Section. */
+    private fun flakesSection(input: CiPage.Input, repositoryId: String?): JsonObject? {
+        val rows = CiPage.flakeRows(input, repositoryId)
+        if (rows.isEmpty()) return null
+        return node(ids.QUEUE_FLAKES, "Section", { put("title", CiPage.Copy.Flakes.TITLE); put("count", rows.size) }, rows.map { row ->
+            val id = "${ids.FLAKE_ROW}.${row.id}"
+            node(id, "Row", {
+                put("title", row.title)
+                row.repo?.let { put("subtitle", it) }
+                put("meta", relative(row.lastSeenAt))
+                put("density", "compact")
+            }) {
+                putJsonObject("slots") { put("trailing", node("$id.count", "Badge", { put("text", row.badge); put("variant", "outline") })) }
+            }
+        })
+    }
+
+    private fun queuePanel(input: CiPage.Input, snap: CiPage.Snapshot, phone: Boolean, repositoryId: String?): JsonObject {
+        val panel = queueReposPanel(snap, phone, repositoryId)
+        val flakes = flakesSection(input, repositoryId) ?: return panel
+        return vstack("${ids.QUEUE}.flaky", listOf(panel, flakes), "xl")
+    }
+
+    private fun queueReposPanel(snap: CiPage.Snapshot, phone: Boolean, repositoryId: String?): JsonObject {
         val repos = snap.queue.filter { repositoryId == null || it.repositoryId == repositoryId }
         if (repos.isEmpty()) {
             return node(ids.QUEUE, "EmptyState", { put("icon", "pr-batch"); put("title", CiPage.Copy.EMPTY_TRAIN); put("size", "list") })
@@ -468,7 +493,7 @@ object CiPageView {
     /** The page body over [snap] (= [snapshot] of the same input and state). */
     fun ciPageTree(input: CiPage.Input, state: State, snap: CiPage.Snapshot): JsonObject = when (state.tab) {
         "overview" -> overviewPanel(input, snap, state)
-        "train" -> queuePanel(snap, state.phone, null)
+        "train" -> queuePanel(input, snap, state.phone, null)
         else -> runnersPanel(snap)
     }
 
@@ -485,7 +510,7 @@ object CiPageView {
         val coreTab = if (tab == "train") "train" else "overview"
         val snap = index?.snapshot(input, coreTab, filter, null, repositoryId) ?: CiPage.snapshot(input, coreTab, filter, null, repositoryId)
         val panel = if (tab == "train") {
-            queuePanel(snap, phone, repositoryId)
+            queuePanel(input, snap, phone, repositoryId)
         } else {
             vstack(
                 ids.OVERVIEW,

@@ -812,6 +812,7 @@ export const sessionsColumns = {
   lastActivityAt: z.date().nullable(),
   stoppedAt: z.date().nullable(),
   endedAt: z.date().nullable(),
+  endReason: z.string().max(16).nullable(),
   shared: z.boolean(),
   sandboxed: z.boolean(),
   title: z.string().max(255).nullable(),
@@ -911,6 +912,7 @@ export const teamsColumns = {
   kind: z.string().max(16),
   ownerId: z.string().nullable(),
   leadAssistantId: z.string().uuid().nullable(),
+  rotationAccounts: z.array(z.coerce.string()),
   createdAt: z.date(),
   updatedAt: z.date(),
 }

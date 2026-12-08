@@ -134,7 +134,7 @@ export async function startCallSession(args: {
  *  (its summary already reached the chat). */
 async function endCallQuietly(sessionId: string): Promise<void> {
   const ended = await db.transaction(async (tx) => {
-    const ids = await markEnded(tx, [sessionId])
+    const ids = await markEnded(tx, [sessionId], `done`)
     for (const id of ids) await postSystemCard(tx, id, { kind: `event`, event: `session_ended`, sessionId: id })
     return ids
   })

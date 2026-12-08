@@ -13,6 +13,7 @@ import { getBoardTeamId, getIssueTeamContext, getUserTeamIds, resolveTeamAccess 
 import { boardVisible, issueVisible } from "@/lib/board-visibility"
 import { loadIssueRelations } from "@/lib/issue-relations"
 import { issueWireColumns, withTruncatedDescriptions } from "@/lib/issue-columns"
+import { loadIssueOrigins } from "@/lib/issue-origin"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { noteAgentIssueActivity } from "@/lib/integrations/pr-actor-claims"
 import { ISSUE_SEARCH_SCAN_CAP } from "@/lib/issue-search-sql"
@@ -287,13 +288,16 @@ export function registerIssueTools(scope: ToolScope) {
       // whole submission).
       const submissions = await loadWidgetSubmissions(rows.map((r) => r.id))
       const byIssue = new Map(submissions.map((s) => [s.issueId, s]))
+      // #EXP-2583: who created each row (createdVia, createdBySessionId).
+      const origins = await loadIssueOrigins(rows.map((r) => r.id))
       // EXP-847: list rows carry a description HEAD, never whole bodies.
       return ok(
         withTruncatedDescriptions(rows).map((row) => {
           const submission = byIssue.get(row.id)
+          const withOrigin = { ...row, ...origins.get(row.id) }
           return submission
-            ? { ...row, widget: widgetSubmissionSummary(submission) }
-            : row
+            ? { ...withOrigin, widget: widgetSubmissionSummary(submission) }
+            : withOrigin
         })
       )
     } catch (e) {
@@ -410,8 +414,10 @@ export function registerIssueTools(scope: ToolScope) {
           ? appBaseUrl()
           : new URL(request.url).origin
         const [submission] = await loadWidgetSubmissions([id])
+        const createdBy = (await loadIssueOrigins([id])).get(id)
         return ok({
           ...issue,
+          ...createdBy,
           url: slugs
             ? `${origin}/t/${encodeURIComponent(slugs.teamSlug)}/boards/${encodeURIComponent(slugs.boardSlug)}/issues/${encodeURIComponent(issue.identifier)}`
             : null,

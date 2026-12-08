@@ -145,7 +145,8 @@ export function CiPageView({
 
 /** DEV-ONLY `?dev=ci`: the page over ci-page.json's `scenario`, no server. */
 export function CiPageSpecimen({ initialTab = `overview` }: { initialTab?: CiTab } = {}) {
-  const input = pageFixture.scenario as unknown as CiPageInput
+  // #EXP-2580: the Merge queue draws ci-page.json's specimen flake registry.
+  const input = { ...pageFixture.scenario, flakes: pageFixture.specimenFlakes } as unknown as CiPageInput
   const [tab, setTab] = useState<CiTab>(initialTab)
   const [filter, setFilter] = useState<CiRunFilter>(ALL_RUNS)
   const [kind, setKind] = useState<CiKindFilter>(`all`)

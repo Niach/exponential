@@ -2222,6 +2222,81 @@
           7
         ]
       }
+    },
+    {
+      "name": "#EXP-2580: drift between 1 and 2 runs one unit per run at once, 2 bounces on the base 1 moved",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "culprits": [],
+        "drift": [
+          1,
+          2
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "landed": [
+          1,
+          3
+        ],
+        "failing": [
+          2
+        ]
+      }
+    },
+    {
+      "name": "#EXP-2580: drift in a lone unit is failing at once (no batch re-run)",
+      "input": {
+        "batch": [
+          [
+            2
+          ]
+        ],
+        "culprits": [],
+        "drift": [
+          1,
+          2
+        ],
+        "landedBefore": [
+          1
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            2
+          ]
+        ],
+        "landed": [],
+        "failing": [
+          2
+        ]
+      }
     }
   ],
   "repoPolicy": {
@@ -2421,6 +2496,37 @@
             "**/build.gradle.kts"
           ],
           "lock": "libs.versions.toml"
+        }
+      ]
+    },
+    "drift": {
+      "aggregates": [
+        "gate"
+      ],
+      "checks": [
+        {
+          "check": "ede-goldens-lite",
+          "label": "the eDE goldens",
+          "paths": [
+            "apps/ede/**",
+            "packages/ede/**",
+            "packages/uicore/**",
+            "packages/design-tokens/**",
+            "packages/icons/**",
+            "packages/exponential-ui/**",
+            "packages/shots/**",
+            "apps/desktop/crates/ede-shell/**",
+            "apps/desktop/crates/ede-protocol/**",
+            "apps/desktop/crates/uicore-*/**",
+            "apps/desktop/crates/eui-*/**",
+            "apps/desktop/crates/ecore/**",
+            "apps/desktop/vendor/gpui-pre-wgpu/**",
+            "apps/desktop/vendor/gpui-pre-linux/**",
+            "apps/desktop/vendor/gpui-component/**",
+            "apps/desktop/Cargo.lock",
+            "shots/ede-*/**"
+          ],
+          "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
         }
       ]
     }
@@ -3881,6 +3987,17 @@
             "now": 0
           },
           "expected": "decide"
+        },
+        {
+          "name": "#EXP-2580: a red on drift alone never retries on the same head",
+          "input": {
+            "verdict": "red",
+            "checks": "dispatched",
+            "retriedAt": null,
+            "now": 0,
+            "drift": true
+          },
+          "expected": "decide"
         }
       ],
       "flakes": [
@@ -3950,6 +4067,125 @@
           "expected": [
             "web / unit (2/4)"
           ]
+        }
+      ]
+    },
+    "drift": {
+      "$comment": "#EXP-2580 (server-only, `trainDriftRed` + `driftCulprits` + `driftText`; 17 red train runs on the eDE goldens): DRIFT BETWEEN PRS THE TRAIN CANNOT REGENERATE. Some checks compare a committed output the compose cannot rebuild deterministically (this repo: `ede-goldens-lite` re-captures three eDE views and fails when the committed shots/ move; mint's renders differ from the hosted runners', so no compose step can re-record them). Two PRs that each pass alone go red together. The repo names these checks in `.exponential/merge-train.json` `drift` (`aggregates`: the checks that only roll others up, such as `gate`; `checks`: per drift check its `label`, the `paths` that change what it compares, the `command` that re-records it). The worker reads `drift` at the run's base. A red dispatched run is DRIFT when its failing checks at the head (completed, conclusion not success/neutral/skipped), minus the aggregates and the pipeline's own `check`, are not empty and every one is a drift check (`trainDriftRed` → those checks, else null: any other red is a real red). Drift is deterministic, so it never retries on the same head (`retry.cases`: drift decides at once) and a batch of more than one unit skips the batch re-run and runs ONE UNIT PER RUN in queue order (`bisect` drift cases): the first lands alone, each next composes on the base the one before moved. A unit red on drift alone bounces as `train_failing` with `driftText` instead of `failingText`: the drift checks' labels, the PRs that LANDED on the base in the train's last `limits.hours` and changed any of their `paths` (`driftCulprits`, in landing order; none known = what landed on the base since the branch), and the exact command that re-records them after merging the base.",
+      "policy": {
+        "aggregates": [
+          "gate"
+        ],
+        "checks": [
+          {
+            "check": "ede-goldens-lite",
+            "label": "the eDE goldens",
+            "paths": [
+              "apps/ede/**",
+              "packages/ede/**",
+              "packages/uicore/**",
+              "packages/design-tokens/**",
+              "packages/icons/**",
+              "packages/exponential-ui/**",
+              "packages/shots/**",
+              "apps/desktop/crates/ede-shell/**",
+              "apps/desktop/crates/ede-protocol/**",
+              "apps/desktop/crates/uicore-*/**",
+              "apps/desktop/crates/eui-*/**",
+              "apps/desktop/crates/ecore/**",
+              "apps/desktop/vendor/gpui-pre-wgpu/**",
+              "apps/desktop/vendor/gpui-pre-linux/**",
+              "apps/desktop/vendor/gpui-component/**",
+              "apps/desktop/Cargo.lock",
+              "shots/ede-*/**"
+            ],
+            "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
+          }
+        ]
+      },
+      "cases": [
+        {
+          "name": "only the goldens (and the gate rolling them up) are red: drift",
+          "failing": [
+            "ede-goldens-lite",
+            "gate"
+          ],
+          "expected": [
+            "ede-goldens-lite"
+          ]
+        },
+        {
+          "name": "the goldens and a real test are red: no drift",
+          "failing": [
+            "ede-goldens-lite",
+            "web / unit (2/4)",
+            "gate"
+          ],
+          "expected": null
+        },
+        {
+          "name": "only the aggregate is red (nothing named): no drift",
+          "failing": [
+            "gate"
+          ],
+          "expected": null
+        },
+        {
+          "name": "the pipeline's own result (exp-train) is never a failing check",
+          "failing": [
+            "exp-train",
+            "ede-goldens-lite"
+          ],
+          "expected": [
+            "ede-goldens-lite"
+          ]
+        },
+        {
+          "name": "nothing red: no drift",
+          "failing": [],
+          "expected": null
+        }
+      ],
+      "culprits": [
+        {
+          "name": "the landed PRs that re-recorded the goldens or changed what eDE paints, in landing order",
+          "landed": [
+            {
+              "number": 10,
+              "files": [
+                "shots/ede-settings/ede.webp",
+                "shots/index.json"
+              ]
+            },
+            {
+              "number": 11,
+              "files": [
+                "apps/web/src/lib/sessions/send.ts"
+              ]
+            },
+            {
+              "number": 13,
+              "files": [
+                "apps/desktop/crates/eui-core/src/layout.rs"
+              ]
+            }
+          ],
+          "expected": [
+            10,
+            13
+          ]
+        },
+        {
+          "name": "no landed PR touched them",
+          "landed": [
+            {
+              "number": 11,
+              "files": [
+                "apps/web/src/lib/sessions/send.ts"
+              ]
+            }
+          ],
+          "expected": []
         }
       ]
     },
@@ -4414,6 +4650,36 @@
         "behind": []
       },
       "expected": "Merge now: #12 lands next, untested."
+    },
+    {
+      "kind": "drift",
+      "input": {
+        "number": 12,
+        "base": "master",
+        "drift": [
+          "the eDE goldens"
+        ],
+        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed",
+        "culprits": [
+          10
+        ],
+        "attempts": 1
+      },
+      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with #10, which landed first and changes them. Merge master, re-record them with `bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 1 of 3)."
+    },
+    {
+      "kind": "drift",
+      "input": {
+        "number": 12,
+        "base": "master",
+        "drift": [
+          "the eDE goldens"
+        ],
+        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed",
+        "culprits": [],
+        "attempts": 2
+      },
+      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with what landed on master since this branch. Merge master, re-record them with `bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 2 of 3)."
     }
   ],
   "mergeNowRules": {

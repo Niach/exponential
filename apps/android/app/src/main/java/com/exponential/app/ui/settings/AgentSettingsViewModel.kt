@@ -34,6 +34,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -66,6 +67,7 @@ class AgentSettingsViewModel @Inject constructor(
     private val auth: AuthRepository,
     holder: DatabaseHolder,
     private val agentsApi: AgentsApi,
+    private val teamsApi: com.exponential.app.data.api.TeamsApi,
     private val mcpServersApi: com.exponential.app.data.api.McpServersApi,
     private val uploads: com.exponential.app.data.api.IssueImagesApi,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
@@ -185,6 +187,61 @@ class AgentSettingsViewModel @Inject constructor(
         write("save", "the lead Assistant") { accountId ->
             agentsApi.setLeadAssistant(accountId, team, userId)
             leadReload.value += 1
+        }
+    }
+
+    /** #EXP-2593: the Rotation accounts row: the picked names (null = not
+     *  read yet, the row stays disabled) and the options. */
+    data class RotationState(val picked: List<String>?, val options: List<String>)
+
+    /** The team's picked names, as `teams.getRotationAccounts` answered
+     *  (null = unread; a failed read stays unread, never a false "Any"). */
+    private val rotationPicked = MutableStateFlow<Pair<String, List<String>>?>(null)
+
+    init {
+        viewModelScope.launch {
+            teamId.collectLatest { team ->
+                rotationPicked.value = null
+                val accountId = auth.activeAccountId.value
+                if (team == null || accountId == null) return@collectLatest
+                try {
+                    rotationPicked.value = team to teamsApi.getRotationAccounts(accountId, team)
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                }
+            }
+        }
+    }
+
+    val rotation: StateFlow<RotationState> = combine(teamId, rotationPicked, teamDevicesForRotation()) { team, read, devices ->
+        val picked = read?.takeIf { it.first == team }?.second
+        val reported = devices.orEmpty().flatMap { device ->
+            device.agentAccounts.orEmpty().values.flatMap { account ->
+                account.profiles.orEmpty().mapNotNull { it.email } + listOfNotNull(account.email)
+            }
+        }
+        RotationState(picked, AgentSettings.RotationAccounts.options(reported, picked.orEmpty()))
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RotationState(null, emptyList()))
+
+    private fun teamDevicesForRotation() = steerDeviceFlow(dbFlow, teamId, auth.userId)
+
+    /** #EXP-2593: owner-only `teams.update {rotationAccounts}`; the pick
+     *  shows at once and a refusal puts the old set back (and toasts). */
+    fun setRotationAccounts(next: List<String>) {
+        val team = teamId.value ?: return
+        val previous = rotationPicked.value?.takeIf { it.first == team } ?: return
+        if (previous.second == next) return
+        rotationPicked.value = team to next
+        _failure.value = null
+        viewModelScope.launch {
+            val accountId = auth.activeAccountId.value ?: return@launch
+            try {
+                teamsApi.updateRotationAccounts(accountId, team, next)
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (rotationPicked.value?.first == team) rotationPicked.value = previous
+                _failure.value = FailedAction("save", "the rotation accounts", trpcErrorMessage(t, ""))
+            }
         }
     }
 

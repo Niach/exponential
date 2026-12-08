@@ -20,6 +20,10 @@ import {
   coordinatorOf,
   coordinatorOptions,
   leadOptions,
+  rotationAccountsValue,
+  rotationAccountOptions,
+  rotationCandidates,
+  normalizeRotationAccounts,
   assistantFabBubble,
   assistantFabVisible,
   assistantWidgetSize,
@@ -293,6 +297,30 @@ describe(`coordinator (#EXP-1717)`, () => {
       expect(coordinatorOf(c.agents, c.teamId)).toBe(c.expected)
     })
   }
+})
+
+describe(`rotationAccounts (#EXP-2593)`, () => {
+  for (const c of fixture.rotationAccounts.valueCases) {
+    it(`valueCases: ${c.name}`, () => expect(rotationAccountsValue(c.names)).toBe(c.expected))
+  }
+  for (const c of fixture.rotationAccounts.optionCases) {
+    it(`optionCases: ${c.name}`, () => expect(rotationAccountOptions(c.reported, c.picked)).toEqual(c.expected))
+  }
+  for (const c of fixture.rotationAccounts.candidateCases) {
+    it(`candidateCases: ${c.name}`, () => {
+      const profiles = c.profiles.map((entry) => {
+        const [profileId, name] = entry.split(`:`)
+        return { profileId, name }
+      })
+      expect(rotationCandidates(profiles, c.allowed, c.own).map((p) => p.profileId)).toEqual(c.expected)
+    })
+  }
+  it(`a pick is stored trimmed, deduped and capped`, () => {
+    const long = `x`.repeat(fixture.rotationAccounts.maxLength + 1)
+    expect(normalizeRotationAccounts([` a@x.at `, `A@x.at`, ``, long, `b@x.at`])).toEqual([`a@x.at`, `b@x.at`])
+    const many = Array.from({ length: 30 }, (_, i) => `u${i}@x.at`)
+    expect(normalizeRotationAccounts(many)).toHaveLength(fixture.rotationAccounts.max)
+  })
 })
 
 describe(`lead (#EXP-1735)`, () => {

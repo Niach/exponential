@@ -114,7 +114,11 @@ class FakeForge {
   private beforeFastForward = new Map<string, string>()
   /** Decides each run: which PR numbers conflict, whether CI is red, and
    *  whether it composed nothing (`empty`: its head is the base itself). */
-  judge: (prs: number[]) => { conflicts?: number[]; siblings?: number[]; red?: boolean; error?: string; empty?: boolean } = () => ({})
+  judge: (prs: number[]) => { conflicts?: number[]; siblings?: number[]; red?: boolean; error?: string; empty?: boolean; drift?: boolean } = () => ({})
+  /** #EXP-2580: the base's `.exponential/merge-train.json` (null = none). */
+  trainConfig: string | null = null
+  /** #EXP-2580: a PR's changed paths (`pr.files`). */
+  prFiles = new Map<number, string[]>()
   /** Runs as the worker reads a run's verdict (a person acting meanwhile). */
   onReadPipeline: (() => Promise<void>) | null = null
   private outcomes = new Map<string, TrainPipelineOutcome>()
@@ -182,9 +186,14 @@ class FakeForge {
           }),
           error: null,
         })
-        this.checks.set(head, [{ name: `gate`, status: `completed`, conclusion: verdict.red ? `failure` : `success` }])
+        this.checks.set(head, [
+          { name: `gate`, status: `completed`, conclusion: verdict.red || verdict.drift ? `failure` : `success` },
+          ...(verdict.drift ? [{ name: `ede-goldens-lite`, status: `completed` as const, conclusion: `failure` }] : []),
+        ])
         return { ok: true, runRef: null }
       },
+      readFile: async (_repo, path) => (path === `.exponential/merge-train.json` ? this.trainConfig : null),
+      files: async (_repo, number) => (this.prFiles.get(number) ?? []).map((path) => ({ path }) as never),
       readPipeline: async (_repo, trainId) => {
         await this.onReadPipeline?.()
         const outcome = this.hold ? null : (this.outcomes.get(trainId) ?? null)
@@ -608,6 +617,42 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
       expect(fake.branch.get(`main`)).toBe(`base0`)
       expect((await prRow(a)).mergeState).toBe(`failing`)
       expect(await db.select().from(ciFlakes).where(eq(ciFlakes.repositoryId, w.repoId))).toEqual([])
+    } finally {
+      retried.then = null
+    }
+  })
+
+  // #EXP-2580 (merge-train.json `pipeline.drift`): red only on the eDE
+  // goldens = drift between the units: no same-head retry, no batch re-run,
+  // one unit per run; the drifted one bounces naming the PR that landed first.
+  it(`#EXP-2580: a goldens-only red runs one unit per run and bounces naming the landed PR`, async () => {
+    const w = await world()
+    const repoConfig = (await import(`../../../../../.exponential/merge-train.json`, { with: { type: `json` } })).default
+    fake.trainConfig = JSON.stringify(repoConfig)
+    fake.prFiles.set(2601, [`shots/ede-settings/ede.webp`, `packages/exponential-ui/src/web/primitives/dialog.ts`])
+    fake.prFiles.set(2603, [`apps/web/src/lib/sessions/send.ts`])
+    retried.calls = []
+    retried.then = () => {}
+    try {
+      const a = await w.pr(2601)
+      const b = await w.pr(2602)
+      const c = await w.pr(2603)
+      await w.idle()
+      const landed = new Set<number>()
+      fake.judge = (prs) => {
+        const drift = prs.includes(2602) && (prs.includes(2601) || landed.has(2601))
+        for (const n of drift ? [] : prs) landed.add(n)
+        return { drift }
+      }
+      await pass(w.repoId, 6)
+      expect(retried.calls).toEqual([])
+      expect(fake.dispatches.map((d) => d.units.flatMap((u) => u.prs.map((p) => p.number)))).toEqual([[2601, 2602, 2603], [2601], [2602], [2603]])
+      expect((await prRow(a)).state).toBe(`merged`)
+      expect((await prRow(c)).state).toBe(`merged`)
+      expect((await prRow(b)).mergeState).toBe(`failing`)
+      expect((await lines(w.children[2602]!)).map((l) => l.body)).toEqual([
+        `Auto-merge of #2602 failed in the merge train on the eDE goldens only: drift with #2601, which landed first and changes them. Merge main, re-record them with \`bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed\` and push: it re-queues by itself (bounce 1 of 3).`,
+      ])
     } finally {
       retried.then = null
     }
