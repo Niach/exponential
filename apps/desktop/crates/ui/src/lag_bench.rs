@@ -702,6 +702,126 @@ fn one_frame_per_input() {
     std::mem::forget(_dir);
 }
 
+/// #EXP-2629: a frame redraws only what changed. Upstream gpui's renderer
+/// redrew the WHOLE window for every frame, also for one that only steps an
+/// animation (a spinner, a working mark, a hover's tint transition: ~12 ms
+/// of GPU per frame on mint's iGPU, the Wayland frame loop waiting on it and
+/// every input behind it). The renderer now keeps the last frame and redraws
+/// only the region whose primitives changed. On the Home, a hover over a
+/// rail row and its transition's animation frames each redraw a sliver of
+/// the window, and the kept frame equals a full redraw, pixel for pixel.
+/// Fails with `EXP_FULL_REDRAW=1` (upstream's whole-window frames).
+#[cfg(target_os = "linux")]
+#[test]
+fn animation_frames_redraw_only_the_animation() {
+    if !gpu_or_skip("animation_frames_redraw_only_the_animation") {
+        return;
+    }
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    // A test window renders only when asked for its pixels: once per frame.
+    let render = |cx: &mut HeadlessAppContext| cx.update_window(window, |_, window, _| window.render_to_image()).unwrap().expect("a frame's pixels");
+    // The first render draws everything: the kept frame starts empty.
+    render(&mut cx);
+    assert_eq!(gpui_wgpu::last_redrawn_fraction(), Some(1.0), "a new target draws whole");
+    let same_as_full_redraw = |cx: &mut HeadlessAppContext, when: &str| {
+        let kept = render(cx);
+        gpui_wgpu::set_partial_redraw(false);
+        let full = render(cx);
+        gpui_wgpu::set_partial_redraw(true);
+        assert_eq!(kept.dimensions(), full.dimensions());
+        let differing = kept.pixels().zip(full.pixels()).filter(|(a, b)| a != b).count();
+        assert_eq!(differing, 0, "{when}: {differing} pixels of the kept frame differ from a full redraw");
+        // The full redraw left the target matching the scene again.
+        render(cx);
+    };
+
+    // The pointer onto Board 0, then Board 1 of Team 0 (the GPU rig's hover):
+    // each move's frame, then its tint transition's animation frames (on
+    // the wall clock: the ticks are a display refresh apart).
+    let mut shares = vec![];
+    for (k, y) in [332., 360., 332., 360.].into_iter().enumerate() {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: point(px(130.), px(y)), pressed_button: None, modifiers: Modifiers::default() }), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        for _ in 0..12 {
+            let at = frames(&spans);
+            std::thread::sleep(Duration::from_millis(17));
+            display_tick(window, &mut cx);
+            if frames(&spans) > at {
+                render(&mut cx);
+                shares.push(gpui_wgpu::last_redrawn_fraction().expect("a rendered frame"));
+            }
+        }
+        same_as_full_redraw(&mut cx, &format!("hover {k}"));
+    }
+    println!("[lag] hover frames: {}, redrawn shares {shares:.4?}", shares.len());
+    let changed = shares.iter().filter(|share| **share > 0.0).count();
+    assert!(changed >= 4, "the hovers changed pixels in {changed} frames");
+    let worst = shares.iter().copied().fold(0.0, f64::max);
+    assert!(worst <= 0.03, "a hover frame redrew {:.1} % of the window (a rail row is under 2 %)", worst * 100.0);
+
+    // The rest of a person's walk, each step equal to a full redraw: the
+    // wheel over the rail, typing into the Assistant's composer, a board
+    // opened (its skeleton rows pulse), the window resized (a new target).
+    let mut settle = |cx: &mut HeadlessAppContext, when: &str| -> f64 {
+        let mut most = 0.0f64;
+        for _ in 0..12 {
+            let at = frames(&spans);
+            std::thread::sleep(Duration::from_millis(17));
+            display_tick(window, cx);
+            if frames(&spans) > at {
+                render(cx);
+                most = most.max(gpui_wgpu::last_redrawn_fraction().expect("a rendered frame"));
+            }
+        }
+        same_as_full_redraw(cx, when);
+        most
+    };
+    let rail = point(px(130.), px(520.));
+    for dy in [-40., -40., 80.] {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: rail, delta: ScrollDelta::Pixels(point(px(0.), px(dy))), ..Default::default() }), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        // The sidebar's column, not the window (a list row more used to
+        // shift every later draw order and redraw everything).
+        let most = settle(&mut cx, &format!("wheel {dy}"));
+        assert!(most <= 0.25, "a wheel tick over the sidebar redrew {:.1} % of the window", most * 100.0);
+    }
+    let field = point(px(1300.), px(866.));
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1 }), cx);
+    })
+    .unwrap();
+    for key in ["h", "e", "l", "l", "o", "space", "w", "backspace"] {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        settle(&mut cx, &format!("key {key}"));
+    }
+    cx.update_window(window, |_, window, cx| crate::navigation::navigate_from_rail(window, cx, crate::navigation::Screen::BoardIssues { board_id: "b0-0".into() })).unwrap();
+    drain(&mut cx);
+    settle(&mut cx, "a board opened");
+    settle(&mut cx, "the board's frames after");
+    cx.update_window(window, |_, window, _| window.resize(size(px(1200.), px(800.)))).unwrap();
+    frame(window, &mut cx);
+    render(&mut cx);
+    assert_eq!(gpui_wgpu::last_redrawn_fraction(), Some(1.0), "a resized window draws whole");
+    settle(&mut cx, "after a resize");
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
 /// #EXP-2555 (the PR gate, machine-independent): ONE frame per session
 /// write, and the Assistant widget's chat view (its `root_chat_view`, the
 /// steer view's cards and suggestions) is not derived again by a write

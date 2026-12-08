@@ -14273,6 +14273,7 @@ dependencies = [
  "gpui-pre-apple",
  "gpui-pre-linux",
  "gpui-pre-platform",
+ "gpui-pre-wgpu",
  "history-index",
  "iana-time-zone",
  "image",
