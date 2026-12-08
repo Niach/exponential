@@ -68822,9 +68822,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -69029,9 +69027,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -69271,9 +69267,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -69493,9 +69487,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -69659,9 +69651,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -69830,9 +69820,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -70025,9 +70013,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "treeitem",
@@ -70189,9 +70175,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -70383,9 +70367,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "treeitem",
@@ -70573,9 +70555,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -70767,9 +70747,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "treeitem",
@@ -70956,9 +70934,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -71150,9 +71126,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "treeitem",
@@ -71400,9 +71374,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -71595,9 +71567,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -71818,9 +71788,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -72012,9 +71980,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -72208,9 +72174,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "treeitem",
@@ -72355,9 +72319,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -72530,9 +72492,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "treeitem",
@@ -72676,9 +72636,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -72874,9 +72832,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "treeitem",
@@ -73021,9 +72977,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -73196,9 +73150,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "treeitem",
@@ -73342,9 +73294,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -73538,9 +73488,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "treeitem",
@@ -73685,9 +73633,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -73860,9 +73806,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "treeitem",
@@ -74006,9 +73950,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -125543,9 +125485,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -125678,9 +125618,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -125780,9 +125718,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -126046,9 +125982,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "toggle": {
@@ -126172,9 +126106,7 @@
                       "minHeight": "$control.rowCompact",
                       "paddingHorizontal": "$spacing.md",
                       "borderRadius": "$radius.md",
-                      "@media (max-width: $breakpoint.sm)": {
-                        "paddingHorizontal": "$spacing.lg"
-                      }
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "accessibility": {
                       "role": "button",
@@ -126274,9 +126206,7 @@
                       "minHeight": "$control.rowCompact",
                       "paddingHorizontal": "$spacing.md",
                       "borderRadius": "$radius.md",
-                      "@media (max-width: $breakpoint.sm)": {
-                        "paddingHorizontal": "$spacing.lg"
-                      }
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "accessibility": {
                       "role": "button",
@@ -126546,9 +126476,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "toggle": {
@@ -126811,9 +126739,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "toggle": {
@@ -127054,9 +126980,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -127205,9 +127129,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -127307,9 +127229,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -127510,9 +127430,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -127652,9 +127570,7 @@
                       "minHeight": "$control.rowCompact",
                       "paddingHorizontal": "$spacing.md",
                       "borderRadius": "$radius.md",
-                      "@media (max-width: $breakpoint.sm)": {
-                        "paddingHorizontal": "$spacing.lg"
-                      }
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "accessibility": {
                       "role": "button",
@@ -127754,9 +127670,7 @@
                       "minHeight": "$control.rowCompact",
                       "paddingHorizontal": "$spacing.md",
                       "borderRadius": "$radius.md",
-                      "@media (max-width: $breakpoint.sm)": {
-                        "paddingHorizontal": "$spacing.lg"
-                      }
+                      "@media (max-width: $breakpoint.sm)": {}
                     },
                     "accessibility": {
                       "role": "button",
@@ -127960,9 +127874,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -128318,9 +128230,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -128649,9 +128559,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -128954,9 +128862,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -129182,9 +129088,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -129484,9 +129388,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -129746,9 +129648,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -130008,9 +129908,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -130339,9 +130237,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -130585,9 +130481,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -130789,9 +130683,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "paddingHorizontal": "$spacing.lg"
-              }
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -130990,9 +130882,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -131203,9 +131093,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -131420,9 +131308,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -131579,9 +131465,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -131754,9 +131638,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -131946,9 +131828,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -132120,9 +132000,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -132276,9 +132154,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -132570,9 +132446,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -132783,9 +132657,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -132996,9 +132868,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -133186,9 +133056,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "none",
@@ -133329,9 +133197,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -133503,9 +133369,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -133659,9 +133523,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -133945,9 +133807,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -134137,9 +133997,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -134311,9 +134169,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -134467,9 +134323,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -134733,9 +134587,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -134925,9 +134777,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -135099,9 +134949,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {
@@ -135255,9 +135103,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "on": {
                   "press": {

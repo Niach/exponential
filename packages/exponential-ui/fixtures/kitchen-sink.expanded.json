@@ -764,9 +764,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -931,9 +929,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -1105,9 +1101,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -1251,9 +1245,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "paddingHorizontal": "$spacing.lg"
-                  }
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -2006,9 +1998,7 @@
                               "minHeight": "$control.rowCompact",
                               "paddingHorizontal": "$spacing.md",
                               "borderRadius": "$radius.md",
-                              "@media (max-width: $breakpoint.sm)": {
-                                "paddingHorizontal": "$spacing.lg"
-                              }
+                              "@media (max-width: $breakpoint.sm)": {}
                             },
                             "recipe": {
                               "macro": "Row",

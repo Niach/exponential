@@ -2226,9 +2226,7 @@
                       "compact"
                     ]
                   },
-                  {
-                    "paddingHorizontal": "$spacing.lg"
-                  },
+                  {},
                   {
                     "minHeight": 44,
                     "paddingHorizontal": "$spacing.lg"
