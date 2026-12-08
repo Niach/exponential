@@ -4,6 +4,8 @@
 //! dependencies allowed are eCore (VAPP-264), the serde-only types every
 //! module may link, as for emcp, and exp-http (#EXP-2317), the workspace's one
 //! reqwest client builder (a leaf over reqwest + rustls, no app coupling).
+//! #EXP-2609: thread-priority too (a leaf over libc: the engine runtime's
+//! threads below the UI thread; its `rtkit` feature, zbus, stays off here).
 
 const FORBIDDEN: &[&str] = &[
     "api", "steer", "domain", "coding", "engine", "terminal", "ui", "app", "cli", "sync",
@@ -11,8 +13,8 @@ const FORBIDDEN: &[&str] = &[
     "gpui-component", "gpui_platform", "observability", "sentry",
 ];
 
-/// The path dependencies eagent may take: eCore and exp-http.
-const PATH_ALLOWED: &[&str] = &["ecore", "exp-http"];
+/// The path dependencies eagent may take: eCore, exp-http and thread-priority.
+const PATH_ALLOWED: &[&str] = &["ecore", "exp-http", "thread-priority"];
 
 #[test]
 fn depends_on_no_app_crate_and_no_ui_toolkit() {
