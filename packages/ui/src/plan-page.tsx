@@ -172,14 +172,14 @@ export function PlanPage({
               aria-current={i === step ? `step` : undefined}
               onClick={() => setStep(i)}
               className={cn(
-                `relative flex items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50`,
+                `relative flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50`,
                 i === step ? `bg-muted font-medium text-foreground` : `text-muted-foreground`
               )}
               style={{ minHeight: PLAN_PAGE_LAYOUT.outlineRowHeight }}
             >
               {i === step && <span aria-hidden className="absolute inset-y-1.5 left-0 rounded-full bg-foreground" style={{ width: PLAN_PAGE_LAYOUT.outlineActiveBar }} />}
               <span className="w-4 shrink-0 text-xs tabular-nums text-muted-foreground">{s.kind === `review` ? `` : i + 1}</span>
-              <span className="min-w-0 flex-1 truncate">{s.label}</span>
+              <span className="line-clamp-2 min-w-0 flex-1 leading-snug">{s.label}</span>
             </button>
           ))}
         </nav>
@@ -211,10 +211,11 @@ export function PlanPage({
             />
           </div>
         </div>
-        {/* #EXP-1872: THE pinned foot ends beside the Assistant FAB (Next sat under it). */}
+        {/* #EXP-1872: THE pinned foot ends beside the Assistant FAB (Next sat under it).
+            #EXP-2627: a full-width bar of the pane (as on phones), never the column's width. */}
         <div
-          className="mx-auto w-full shrink-0 border-t border-border"
-          style={{ maxWidth: PLAN_PAGE_LAYOUT.columnMaxWidth + 2 * padding, padding: `12px ${padding}px`, [FAB_FOOT_INSET_VAR]: `${padding}px` } as CSSProperties}
+          className="w-full shrink-0 border-t border-border"
+          style={{ padding: `12px ${padding}px`, [FAB_FOOT_INSET_VAR]: `${padding}px` } as CSSProperties}
         >
           <DecisionStrip decision={decision} busy={busy} className="pb-3 pt-0" />
           <div className={FAB_FOOT_CLASS}>

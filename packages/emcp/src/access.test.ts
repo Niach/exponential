@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test"
 
 import fixture from "../fixtures/access.json" with { type: "json" }
-import { actingSession, assistantScope, effectiveAccess, treeScope, grantErrors, memberPolicy, toolVisible, type AccessInput, type Grant, type Level } from "./access"
+import { actingSession, assistantScope, ownAssistant, effectiveAccess, treeScope, grantErrors, memberPolicy, toolVisible, type AccessInput, type Grant, type Level } from "./access"
 
 describe(`grantErrors`, () => {
   for (const entry of fixture.grantCases) {
@@ -46,5 +46,11 @@ describe(`treeScope`, () => {
 describe(`actingSession`, () => {
   for (const entry of fixture.actingCases) {
     test(entry.name, () => expect(actingSession(entry.input)).toEqual(entry.expected as ReturnType<typeof actingSession>))
+  }
+})
+
+describe(`ownAssistant`, () => {
+  for (const entry of fixture.ownAssistantCases) {
+    test(entry.name, () => expect(ownAssistant(entry.input as Parameters<typeof ownAssistant>[0])).toBe(entry.expected as ReturnType<typeof ownAssistant>))
   }
 })

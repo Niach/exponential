@@ -1164,6 +1164,13 @@ export const agentRoleValues = [`assistant`, `agent`, `coordinator`] as const
 export type AgentRole = (typeof agentRoleValues)[number]
 export const agentRoleSchema = z.enum(agentRoleValues)
 
+/** Team-shared agent memory (part of #EXP-2584; contract `agentMemoryType`,
+ *  fixtures/agent-memory.json): Claude's memory kinds. `user` = always the
+ *  member's private row; the rest are shared with the team. */
+export const agentMemoryTypeValues = [`user`, `feedback`, `project`, `reference`] as const
+export type AgentMemoryType = (typeof agentMemoryTypeValues)[number]
+export const agentMemoryTypeSchema = z.enum(agentMemoryTypeValues)
+
 export const messageCardKindValues = [
   `question`,
   `plan`,

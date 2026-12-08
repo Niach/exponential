@@ -1,5 +1,10 @@
 package com.exponential.app.domain
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+
 // A-16 / EXP-1560: the Devices page card — which group a device sits in,
 // whether it says "No account", which logins wear the attention badge (and
 // what their preview says), the update line its ⋯ menu leads with, and how
@@ -90,6 +95,140 @@ object DevicesList {
         const val BAND = "Danger zone"
         const val TEXT = "Remove this device until Exponential starts on it again."
         const val BUTTON = "Remove device"
+    }
+
+    /** #EXP-2582 `devices-list.json` `saturated`: THE card badge of a
+     *  device whose doctor carries the `saturated` storage row. */
+    object Saturated {
+        const val DOCTOR_KEY = "saturated"
+        const val LABEL = "Saturated"
+        const val VARIANT = "destructive"
+        const val ICON = "triangle-alert"
+    }
+
+    data class Badge(val text: String, val variant: String, val icon: String? = null)
+
+    /** The card's Saturated badge: only an ONLINE device whose doctor
+     *  carries the `saturated` row (an offline doctor is stale). */
+    fun saturatedBadge(online: Boolean, doctorKeys: Collection<String>): Badge? =
+        if (online && Saturated.DOCTOR_KEY in doctorKeys) Badge(Saturated.LABEL, Saturated.VARIANT, Saturated.ICON) else null
+
+    /** #EXP-2582 `devices-list.json` `lanes`: THE Lanes section of a
+     *  device's settings, off `doctor.lanes`. */
+    object Lanes {
+        const val TITLE = "Lanes"
+        const val RUNNING = "Running"
+        const val WAITING = "waiting {duration}"
+        const val FREE = "Free"
+        const val ICON_RUNNING = "cpu"
+        const val ICON_WAITING = "hourglass"
+        val ICON_FREE: Map<String, String> = mapOf(
+            "ios" to "smartphone",
+            "android" to "smartphone",
+            "heavy" to "cpu",
+            "light" to "cpu",
+        )
+    }
+
+    data class LaneRow(
+        val title: String,
+        val subtitle: String,
+        val icon: String,
+        val meta: String?,
+        val badge: Badge?,
+    )
+
+    data class LaneRows(val count: Int, val rows: List<LaneRow>)
+
+    /** `{s}s` under a minute, `{m}m` under an hour, else `{h}h` (+ ` {m}m`). */
+    fun laneDuration(ms: Long): String {
+        val seconds = maxOf(0L, Math.floorDiv(ms, 1000L))
+        if (seconds < 60) return "${seconds}s"
+        val minutes = seconds / 60
+        if (minutes < 60) return "${minutes}m"
+        val hours = minutes / 60
+        val rest = minutes % 60
+        return if (rest > 0) "${hours}h ${rest}m" else "${hours}h"
+    }
+
+    /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */
+    fun laneOrdinal(n: Int): String {
+        val tens = n % 100
+        if (tens in 11..13) return "${n}th"
+        return when (n % 10) {
+            1 -> "${n}st"
+            2 -> "${n}nd"
+            3 -> "${n}rd"
+            else -> "${n}th"
+        }
+    }
+
+    /** The Lanes section's rows (jobs in the device's order, then the free
+     *  classes) and its count (the jobs). [nowMs] = this client's clock. */
+    fun laneRows(lanes: List<DeviceLaneEntry>?, nowMs: Long): LaneRows {
+        if (lanes == null) return LaneRows(0, emptyList())
+        fun elapsed(entry: DeviceLaneEntry): String {
+            val since = entry.since?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: nowMs
+            return laneDuration(nowMs - since)
+        }
+        val (free, jobs) = lanes.partition { it.state == DeviceLaneEntry.FREE }
+        val rows = (jobs + free).map { entry ->
+            when (entry.state) {
+                DeviceLaneEntry.RUNNING -> LaneRow(entry.laneClass, entry.owner.orEmpty(), Lanes.ICON_RUNNING, elapsed(entry), Badge(Lanes.RUNNING, "secondary"))
+                DeviceLaneEntry.WAITING -> LaneRow(
+                    entry.laneClass,
+                    entry.owner.orEmpty(),
+                    Lanes.ICON_WAITING,
+                    Lanes.WAITING.replace("{duration}", elapsed(entry)),
+                    Badge(laneOrdinal(entry.place ?: 1), "outline"),
+                )
+                else -> LaneRow(entry.laneClass, Lanes.FREE, Lanes.ICON_FREE[entry.laneClass] ?: Lanes.ICON_RUNNING, null, null)
+            }
+        }
+        return LaneRows(jobs.size, rows)
+    }
+
+    /** The Lanes section's genUI tree (existing components only): ONE
+     *  Section (title, count = the jobs) of Rows (title, subtitle, icon,
+     *  meta, a trailing Badge). No `doctor.lanes` = no section: the caller
+     *  draws none. */
+    fun lanesTree(lanes: LaneRows): JsonObject =
+        buildJsonObject {
+            put("id", JsonPrimitive(LANES_SECTION_ID))
+            put("component", JsonPrimitive("Section"))
+            put("props", buildJsonObject {
+                put("title", JsonPrimitive(Lanes.TITLE))
+                put("count", JsonPrimitive(lanes.count))
+            })
+            put("children", JsonArray(lanes.rows.mapIndexed { i, row -> laneRowNode("$LANES_SECTION_ID-row-$i", row) }))
+        }
+
+    const val LANES_SECTION_ID = "device-lanes"
+
+    private fun laneRowNode(id: String, row: LaneRow): JsonObject {
+        fun str(v: String) = JsonPrimitive(v)
+        return buildJsonObject {
+            put("id", str(id))
+            put("component", str("Row"))
+            put("props", buildJsonObject {
+                put("title", str(row.title))
+                if (row.subtitle.isNotEmpty()) put("subtitle", str(row.subtitle))
+                put("icon", str(row.icon))
+                row.meta?.let { put("meta", str(it)) }
+            })
+            row.badge?.let { b ->
+                put("slots", buildJsonObject {
+                    put("trailing", buildJsonObject {
+                        put("id", str("$id-badge"))
+                        put("component", str("Badge"))
+                        put("props", buildJsonObject {
+                            put("text", str(b.text))
+                            put("variant", str(b.variant))
+                        })
+                    })
+                })
+            }
+        }
     }
 
     enum class Group(val wire: String) { Online("online"), Offline("offline") }

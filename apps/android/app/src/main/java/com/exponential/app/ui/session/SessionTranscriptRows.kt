@@ -71,6 +71,7 @@ import com.exponential.app.domain.ExpToolGroup
 import com.exponential.app.domain.ExpToolRow
 import com.exponential.app.domain.ToolResultPreview
 import com.exponential.app.domain.ToolGroupSummary
+import com.exponential.app.domain.WorkCards
 import com.exponential.app.domain.WorkflowState
 import com.exponential.app.domain.caption
 import com.exponential.app.domain.ScriptCards
@@ -207,9 +208,14 @@ internal fun WorkflowWorkCard(
 ) {
     val card = remember(workflow) { workflow.workCard() }
     val folded = remember(workflow, card) { workflow.foldedPhases(card) }
+    // #EXP-2630 HOLD: the tallest rows this workflow drew while it runs, kept
+    // per workflow id (0 = dropped once it settles), so the card never shrinks.
+    val heldBox = remember(workflow.id) { intArrayOf(0) }
+    val held = remember(heldBox, card) { WorkCards.hold(heldBox[0], card).also { heldBox[0] = it } }
     WorkCardView(
         card = card,
         foldedPhases = folded,
+        hold = held,
         onOpenLane = { target -> workflow.laneAgent(target)?.agentId?.let(onOpenAgent) },
     ) {
         if (duplicates.isNotEmpty()) {

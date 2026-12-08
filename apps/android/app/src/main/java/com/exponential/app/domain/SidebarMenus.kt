@@ -42,6 +42,8 @@ object SidebarMenus {
         "newTab" to "New tab",
         "linkCopied" to "Link copied",
         "cloneUrlCopied" to "Clone URL copied",
+        // #EXP-2583: a board's Flow page.
+        "flow" to "Flow",
     )
 
     /** Concept names. */
@@ -71,6 +73,7 @@ object SidebarMenus {
         "settings" to "nav-settings",
         "archive" to "ui-archive",
         "delete" to "ui-delete",
+        "flow" to "board-flow",
     )
 
     /** One table entry, shown only while the [Input] flag [when] is true. */
@@ -131,7 +134,7 @@ object SidebarMenus {
         ),
         "board" to kind(
             "open" to listOf(Entry("open"), Entry("open-new-tab")),
-            "kind" to listOf(Entry("new-issue")),
+            "kind" to listOf(Entry("new-issue"), Entry("flow")),
             "arrange" to listOf(Entry("copy-link"), Entry("move")),
             "settings" to listOf(Entry("settings", "owner")),
             "danger" to listOf(Entry("archive", "owner")),

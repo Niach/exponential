@@ -35,7 +35,8 @@
     "top-level": "Top level",
     "newTab": "New tab",
     "linkCopied": "Link copied",
-    "cloneUrlCopied": "Clone URL copied"
+    "cloneUrlCopied": "Clone URL copied",
+    "flow": "Flow"
   },
   "icons": {
     "open": "ui-arrow-right",
@@ -62,7 +63,8 @@
     "remove-from-sidebar": "ui-minus",
     "settings": "nav-settings",
     "archive": "ui-archive",
-    "delete": "ui-delete"
+    "delete": "ui-delete",
+    "flow": "board-flow"
   },
   "shortcuts": {
     "new-chat": {
@@ -205,7 +207,8 @@
         "open-new-tab"
       ],
       "kind": [
-        "new-issue"
+        "new-issue",
+        "flow"
       ],
       "arrange": [
         "copy-link",

@@ -22,8 +22,6 @@ object SettingsDialogTables {
 
     data class IndexRow(val label: String, val description: String?)
 
-    const val FRAME_WIDTH = 860
-    const val FRAME_HEIGHT = 600
     const val SIDEBAR_WIDTH = 256
 
     val PAGES: List<Page> = listOf(

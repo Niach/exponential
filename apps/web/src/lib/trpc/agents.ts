@@ -239,6 +239,9 @@ export const agentsRouter = router({
         role: agents.role,
         sortOrder: agents.sortOrder,
         instructionsUpdatedAt: agents.instructionsUpdatedAt,
+        // #EXP-2583: its runs (server-only columns).
+        lastRunAt: agents.lastRunAt,
+        runCount: agents.runCount,
         createdAt: agents.createdAt,
         updatedAt: agents.updatedAt,
       })

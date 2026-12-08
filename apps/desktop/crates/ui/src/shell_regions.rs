@@ -1594,6 +1594,8 @@ fn row_menu(kind: &str, id: String, team: String, value: &str, region: gpui::Wea
         "new-team" => window.dispatch_action(Box::new(crate::actions::CreateTeam), cx),
         "join-team" => window.dispatch_action(Box::new(crate::actions::JoinTeam), cx),
         "new-issue" => crate::issue_draft_screen::open_new_from_rail(window, cx, id),
+        // #EXP-2583: the board's Flow page.
+        "flow" => navigate(window, cx, Screen::BoardFlow { board_id: id }),
         "edit" => crate::app_screen::open_app_tab(window, cx, id, domain::apps::EditorTab::Chat, false),
         "settings" => match kind {
             "assistant" => {

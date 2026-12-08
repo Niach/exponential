@@ -2214,7 +2214,7 @@
               "center"
             ]
           },
-          "@media (max-width: $breakpoint.sm)": {
+          "@media (form-factor: phone)": {
             "$cond": [
               "props.rail",
               {},
@@ -2228,7 +2228,8 @@
                   },
                   {},
                   {
-                    "minHeight": 44
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 ]
               }
@@ -2310,6 +2311,23 @@
                   "variant": "body",
                   "lines": 1,
                   "highlight": "{props.highlight}"
+                },
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "$cond": [
+                      {
+                        "$eq": [
+                          "{props.density|default}",
+                          "compact"
+                        ]
+                      },
+                      {},
+                      {
+                        "fontSize": "$type.size.base",
+                        "lineHeight": "$type.lineHeight.base"
+                      }
+                    ]
+                  }
                 }
               },
               {
@@ -2372,6 +2390,23 @@
               },
               "lines": 1,
               "align": "end"
+            },
+            "style": {
+              "@media (form-factor: phone)": {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "{props.density|default}",
+                      "compact"
+                    ]
+                  },
+                  {},
+                  {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                ]
+              }
             }
           },
           {
@@ -2752,7 +2787,34 @@
                       "$spacing.lg"
                     ]
                   },
-                  "minWidth": 0
+                  "paddingInlineEnd": {
+                    "$cond": [
+                      "props.rail",
+                      "$spacing.none",
+                      "$spacing.md"
+                    ]
+                  },
+                  "minWidth": 0,
+                  "@media (form-factor: phone)": {
+                    "$cond": [
+                      "props.rail",
+                      {},
+                      {
+                        "$cond": [
+                          {
+                            "$eq": [
+                              "{props.density|default}",
+                              "compact"
+                            ]
+                          },
+                          {},
+                          {
+                            "paddingInlineEnd": "$spacing.lg"
+                          }
+                        ]
+                      }
+                    ]
+                  }
                 },
                 "children": [
                   "$children"
@@ -6063,6 +6125,12 @@
                 "props": {
                   "text": "{props.label}",
                   "variant": "label"
+                },
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
                 }
               },
               {

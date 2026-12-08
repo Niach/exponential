@@ -1,0 +1,11 @@
+{
+  "limits": {
+    "namePattern": "^[a-z0-9][a-z0-9-]*$",
+    "nameMax": 64,
+    "descriptionMax": 1024,
+    "bodyMaxBytes": 65536,
+    "indexMaxLines": 200,
+    "launchMaxBytes": 524288,
+    "upsertMaxWrites": 50
+  }
+}
