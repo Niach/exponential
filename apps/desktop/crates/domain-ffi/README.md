@@ -87,6 +87,26 @@ keystroke over 1,000 issues 5,142 / 9,855 → 493 / 806, over 5,000
 25,396 / 37,918 → 2,993 / 4,706; a sync of one changed issue (every row a
 fresh instance) and a rank, 5,000 issues 26,618 / 52,449 → 7,741 / 15,860.
 
+#EXP-2610 (P7b): iOS too. ExpCore's `IssueIndex` (thin wrapper: changed
+rows only, the handle made on the first background call, dropped on a
+background queue) is the Search screen's pool (`SearchViewModel`: synced on
+GRDB's observation queue, ranked in a detached task). Unlike Kotlin, Swift's
+prepared pool (`IssueSearch.Index`) is slower to BUILD than the core's fill,
+so the fill replaces the build; the Swift engine answers only when a sync
+fails. Release on the simulator (`IssueIndexPerfTests`, n = 40 interleaved,
+median / p95 µs, Swift → core), 1,000 issues: typing 5,246 / 6,509 → 491 /
+661, no limit 5,663 / 5,947 → 549 / 626, no match 4,943 → 595, filters 925
+→ 83, empty query 3,822 → 128, one changed issue + a rank 5,707 / 5,916 →
+1,280 / 1,398, first search (build or fill + rank) 24,978 → 3,517; 5,000
+issues: typing 28,135 / 34,204 → 2,503 / 3,378, no limit 33,616 → 3,011,
+no match 25,126 → 3,025, filters 5,164 → 440, empty 18,202 → 874, change
+30,557 → 6,282, first search 127,740 → 17,574. The `#` sheet stays Swift:
+it ranks a bounded SQL pre-pass (identifier / title `LIKE`, 300 rows a team)
+per keystroke, 1,548 / 2,539 µs (1k / 5k) against the core's 112 / 636, but
+a held pool would re-read every issue and sync it on each synced change
+(1,593 / 7,905 µs, all the time, where the pre-pass costs nothing until `#`
+is typed), and the sheet already ranks off the main thread.
+
 ### Keep-native list (#EXP-2562)
 
 Every module still ported by hand on Android, with what keeps it there. The
@@ -99,6 +119,7 @@ reason. Core cost "—" = not built: the native cost alone settles it.
 |---|---|---|---|---|
 | `IssueSearch.rank`, issue pickers (`IssueCandidates`, `AgentIssuePickerSheet`) | per keystroke, one team's issues, in `remember` on the main thread | 1,000 issues 5,142 (Search's numbers) | via `IssueIndex` 493 | a winner, but the call must leave the main thread first (async rows in the picker): #EXP-2608 |
 | `IssueSearch.rank`, before the index holds the pool | once per pool (opening Search, an account switch) | 4,536 / 24,781 | fill + rank 5,423 / 31,578 | the fill loses to one Kotlin rank: Kotlin answers until the fill is done |
+| iOS `IssueRefLookup.menu` (the `#` sheet, #EXP-2610) | per keystroke, off the main thread; SQL pre-pass (300 rows a team) + rank | 1,000 / 5,000 issues 1,548 / 2,539 | rank 112 / 636, plus a held pool's refresh per synced change 1,593 / 7,905 | the pool's upkeep costs more, every sync, than the keystrokes save |
 | `NeedsYou.needsYou` | per sync and per minute, Dispatchers.Default; 200 / 1,000 sessions, 5 digest messages each | 190 / 872 | — | under 1 ms off the main thread; its messages are the Kotlin digest cache's parsed rows. Candidate to ride `session_index` (it holds sessions and digests) |
 | `SessionTree.buildSessionChat` | per sync, every second while a child runs; Default; 11 / 51 sessions, 200 / 1,000 messages | 127 / 640 | — | under 1 ms off the main thread; the window's messages would cross each time |
 | `IssueGraph.blockCounts` | per sync, Default; 1,000 / 5,000 issues, 300 / 1,500 relations | 79 / 469 | — | under 0.5 ms off the main thread; every issue and relation would have to be held |
