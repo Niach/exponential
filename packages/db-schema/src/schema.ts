@@ -2559,6 +2559,11 @@ export const sessions = pgTable(
     }),
     // The session's working branch (device-written at claim).
     branch: varchar({ length: 255 }),
+    // SERVER-ONLY (#FEED-348, merge-train.json `holders`): the branch the
+    // device cut the worktree from (`sessions.report {baseBranch}`, desktop
+    // + CLI); the train holds a PR only for a busy descendant that feeds its
+    // head. Null = not recorded (an older client: it holds, as before).
+    baseBranch: varchar(`base_branch`, { length: 255 }),
     // ── state ──
     status: sessionStatusEnum().notNull().default(`queued`),
     // Device-written turn state (EXP-848): the ONLY list-spinner input ×4.

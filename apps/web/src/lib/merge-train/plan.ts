@@ -4,7 +4,7 @@
 // a verdict leads to (re-run once, then bisect by units, halves in order on
 // the base as it is then). `trainRun` in the contract is the oracle the
 // tests replay this sequence against.
-import type { TrainVerdict } from "@exp/domain-contract/merge-train"
+import { subtreeHolders, type HolderSession, type TrainVerdict } from "@exp/domain-contract/merge-train"
 
 export interface PlanPr {
   id: string
@@ -48,42 +48,20 @@ export function buildUnits<T extends PlanPr>(prs: readonly T[]): T[][] {
   return units
 }
 
-export interface PlanSession {
-  id: string
-  parentId: string | null
-  status: string
-  busy: boolean
+export interface PlanSession extends HolderSession {}
+
+/** merge-train.json READINESS: nothing of the opener's subtree holds the PR
+ *  (`subtreeHolders`). No opener (a PR opened outside a session) or an
+ *  opener that is gone = idle. */
+export function subtreeIdle(openerId: string | null, head: string | null, sessions: readonly PlanSession[]): boolean {
+  return subtreeWorking(openerId, head, sessions).length === 0
 }
 
-/** merge-train.json READINESS: the opener and every descendant of it are
- *  idle (not queued, not busy). No opener (a PR opened outside a session)
- *  or an opener that is gone = idle. */
-export function subtreeIdle(openerId: string | null, sessions: readonly PlanSession[]): boolean {
-  return subtreeWorking(openerId, sessions).length === 0
-}
-
-/** #FEED-348: the sessions of the opener's subtree that hold its PR (queued,
- *  or live and busy), opener first, then by depth: what `session` waits on. */
-export function subtreeWorking<T extends PlanSession>(openerId: string | null, sessions: readonly T[]): T[] {
-  if (!openerId) return []
-  const kids = new Map<string, T[]>()
-  for (const s of sessions) if (s.parentId) kids.set(s.parentId, [...(kids.get(s.parentId) ?? []), s])
-  const opener = sessions.find((s) => s.id === openerId)
-  if (!opener) return []
-  const working: T[] = []
-  let frontier = [opener]
-  const seen = new Set<string>()
-  while (frontier.length > 0) {
-    const next: T[] = []
-    for (const s of frontier) {
-      if (seen.has(s.id)) continue
-      seen.add(s.id)
-      if (s.status === `queued` || (s.status !== `ended` && s.busy)) working.push(s)
-      next.push(...(kids.get(s.id) ?? []))
-    }
-    frontier = next
-  }
-  return working
+/** #FEED-348: the sessions of the opener's subtree that hold its PR (the
+ *  opener while it works, a working descendant feeding `head`; option C:
+ *  `holders`), opener first, then by depth: what `session` waits on. */
+export function subtreeWorking<T extends PlanSession>(openerId: string | null, head: string | null, sessions: readonly T[]): T[] {
+  return subtreeHolders({ openerId, head, sessions })
 }
 
 /** One run as the worker keeps it: units of PR keys (ids in the worker,

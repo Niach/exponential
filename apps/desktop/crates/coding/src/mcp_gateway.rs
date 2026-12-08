@@ -191,13 +191,34 @@ impl SealingTransform {
     /// check would refuse it anyway. A unique prefix of this session, its
     /// root or a session this install knows becomes that full id; any
     /// other id is returned as given.
-    fn full_session_id(&self, given: &str) -> Result<String, String> {
+    /// #EXP-2592: a short id this device does not know is asked of the
+    /// server (`sessions get {id, messages: 0}` resolves a unique 8-character
+    /// prefix within the caller's teams, emcp ids.json); the tree it answers
+    /// is learned, so the prefix expands.
+    fn full_session_id(&self, upstream: Option<&dyn GatewayUpstream>, given: &str) -> Result<String, String> {
         if !is_short_id(given) {
             return Ok(given.to_string());
         }
         for own in [&self.session_id, &self.root_id] {
             if !own.is_empty() && own.len() > given.len() && own.starts_with(given) {
                 return Ok(own.clone());
+            }
+        }
+        if let Some(full) = sealing::expand_session_id(given) {
+            return Ok(full);
+        }
+        if let Some(upstream) = upstream.filter(|_| given.len() == 8) {
+            match upstream.call(SESSIONS_TOOL, json!({ "op": "get", "id": given, "messages": 0 })) {
+                Ok(result) if result.get("isError") != Some(&Value::Bool(true)) => {
+                    if let Some(tree) = result_json(&result) {
+                        self.learn(&tree);
+                    }
+                }
+                Ok(result) => {
+                    let why = result.pointer("/content/0/text").and_then(Value::as_str).unwrap_or("an error");
+                    return Err(format!("sessions_send was not sent: {}", why.chars().take(300).collect::<String>()));
+                }
+                Err(err) => log::warn!("gateway: short id {given} lookup failed: {err}"),
             }
         }
         sealing::expand_session_id(given).ok_or_else(|| {
@@ -272,7 +293,7 @@ impl SealingTransform {
         let target_key = if obj.contains_key("sessionId") { "sessionId" } else { "parentId" };
         let target = match obj.get(target_key).and_then(Value::as_str) {
             Some(given) => {
-                let full = self.full_session_id(given)?;
+                let full = self.full_session_id(upstream, given)?;
                 if full != given {
                     obj.insert(target_key.into(), Value::String(full.clone()));
                 }
@@ -1702,7 +1723,7 @@ fn picture_label(label: &str, path: &str) -> Result<(), String> {
     let first_ok = chars.next().is_some_and(|c| c.is_ascii_alphanumeric());
     let rest_ok = chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
     if label.is_empty() || label.chars().count() > PLAN_CARD_LABEL_KEY_MAX || !first_ok || !rest_ok {
-        return Err(format!("{path}: a picture label is letters, digits, '.', '_' or '-'"));
+        return Err(format!("{path}: a picture label is letters, digits, '.', '_' or '-', no spaces (web-chats, not 'web chats')"));
     }
     Ok(())
 }
@@ -2725,6 +2746,41 @@ mod tests {
         call(&grant, SEND_TOOL, json!({ "sessionId": "s-far", "text": "again" }));
         assert_eq!(calls_of(&server, SESSIONS_TOOL).len(), 1);
         codemode::revoke("c-1");
+        sealing::uninstall();
+    }
+
+    /// #EXP-2592: a short id this device never synced is resolved by the
+    /// server (`sessions get {id: <8 hex>, messages: 0}`, emcp ids.json):
+    /// the answered tree is learned and the send goes out sealed to the
+    /// full id, instead of "this device knows no single session".
+    #[test]
+    fn a_short_id_unknown_here_resolves_through_the_server() {
+        let _serial = serial();
+        const FAR: &str = "d634c614-0dd8-4dd9-8c39-0b54eed585ea";
+        const FAR_ROOT: &str = "156f33cd-aaeb-441b-99fa-720198a2aeda";
+        let install = enet_core::PushKeypair::generate();
+        let fake = Arc::new(crate::sealing::test_support::FakeService { install_public: Some(install.public()), ..Default::default() });
+        sealing::install(fake.clone());
+        let far = enet_core::sealed::generate_tree_key();
+        fake.keyring.set_current(FAR_ROOT, 1, far.public);
+        let answer: Answer = Arc::new(|tool, args| match tool {
+            SESSIONS_TOOL if args["op"] == "get" && args["id"] == "d634c614" => json!({
+                "root": { "id": FAR_ROOT, "title": "Lead" },
+                "children": [{ "id": FAR, "rootId": FAR_ROOT }],
+                "messages": [],
+            }),
+            SESSIONS_TOOL if args["op"] == "get" => json!("Session not found"),
+            _ => json!({ "sessionId": args["sessionId"], "messageId": "m", "status": "running", "deliverTo": null }),
+        });
+        let server = fake_server(answer, json!({}));
+        let grant = gateway(&server, "c-2", "root-own");
+        let out = call(&grant, SEND_TOOL, json!({ "sessionId": "d634c614", "text": "hello" }));
+        assert_eq!(out["messageId"], "m", "{out}");
+        let sent = calls_of(&server, SEND_TOOL).pop().unwrap();
+        assert_eq!(sent["sessionId"], FAR, "the full id goes out");
+        let opened = enet_core::sealed::open_body(sent["text"].as_str().unwrap(), &|_| Some(far.secret));
+        assert_eq!(opened.text.as_deref(), Some("hello"));
+        codemode::revoke("c-2");
         sealing::uninstall();
     }
 

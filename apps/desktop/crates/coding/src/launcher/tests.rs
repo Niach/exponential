@@ -1134,7 +1134,7 @@ fn prepare_session_full_sequence() {
     assert!(requests[0].contains("repositories.credentials"), "{}", requests[0]);
     assert!(requests[1].starts_with("POST /api/trpc/sessions.report"), "{}", requests[1]);
     assert!(
-        requests[1].ends_with(r#"{"sessionId":"sess-1","branch":"exp/EXP-42"}"#),
+        requests[1].ends_with(r#"{"sessionId":"sess-1","branch":"exp/EXP-42","baseBranch":"main"}"#),
         "{}",
         requests[1]
     );
@@ -1196,7 +1196,7 @@ fn a_child_session_cuts_its_worktree_from_the_parent_branch() {
     let requests = captured.lock().unwrap();
     assert!(
         requests[1].ends_with(&format!(
-            r#"{{"sessionId":"{SESSION_ID}","branch":"exp/session-5ecb3c42"}}"#
+            r#"{{"sessionId":"{SESSION_ID}","branch":"exp/session-5ecb3c42","baseBranch":"exp/EXP-41"}}"#
         )),
         "{}",
         requests[1]
@@ -1324,7 +1324,7 @@ fn a_child_without_a_parent_branch_takes_the_issue_branch_off_the_default() {
     assert!(!prepared.acp.system_append.contains(crate::skill::DISPATCH_HEADING));
     let requests = captured.lock().unwrap();
     assert!(requests[1].ends_with(&format!(
-        r#"{{"sessionId":"{SESSION_ID}","branch":"exp/EXP-42"}}"#
+        r#"{{"sessionId":"{SESSION_ID}","branch":"exp/EXP-42","baseBranch":"main"}}"#
     )));
     drop(requests);
     let record = crate::run_registry::get(&dir.0, SESSION_ID).expect("record");

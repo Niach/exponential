@@ -123,8 +123,9 @@ describe.skipIf(!ready.ok)(`a failed start's report`, () => {
     expect(pushes.blocked).toEqual([])
 
     // The relaunch runs: its report (no `blocked`) clears the flag.
-    await w.host.report({ sessionId: w.childId, deviceId: w.deviceId, status: `running`, busy: true })
-    expect(await row(w.childId)).toMatchObject({ status: `running`, busy: true, blocked: null, needsInput: false })
+    // #FEED-348: with the branch, the base its worktree was cut from.
+    await w.host.report({ sessionId: w.childId, deviceId: w.deviceId, status: `running`, busy: true, branch: `exp/kid`, baseBranch: `exp/parent` })
+    expect(await row(w.childId)).toMatchObject({ status: `running`, busy: true, blocked: null, needsInput: false, branch: `exp/kid`, baseBranch: `exp/parent` })
   })
 
   it(`a stale device's failed start flags nothing`, async () => {

@@ -13,10 +13,10 @@ version = "0.2.32"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-# Pinned to a rev of Niach/smithay, branch `client-filter-65aa86f`: Smithay
+# Pinned to a rev of Niach/smithay, branch `xwm-off-loop-066b765`: Smithay
 # master 65aa86f (2026-11-04; the fixes after 0.7.0: the CRTC-reservation
 # leak, XWayland large transfers + IconicState, dmabuf import release,
-# `XWayland::spawn_with_inherited_env`) plus ten commits: a client filter
+# `XWayland::spawn_with_inherited_env`) plus eleven commits: a client filter
 # for the wl_seat and wl_output globals (`new_wl_seat_with_filter`,
 # `create_global_with_filter`), `SeatState::remove_seat` and
 # `XwmHandler::dnd_seat` (#EDE-125); the XWayland serial map keyed by the
@@ -29,12 +29,14 @@ license = "Apache-2.0"
 # outside Linux's range as EIO and a failed seat dispatch as a lost
 # session, never a panic (#EDE-218); `_NET_WM_MOVERESIZE_CANCEL`
 # (`XwmHandler::move_resize_cancel_request`) and the maximized atoms
-# named one per message. A rev pin, never a floating branch;
-# a bump carries the ten commits along. Drop the fork
+# named one per message; the X window manager never waits for its server
+# on the compositor's thread (#PERF-37: replies read on its event thread,
+# writes queued, `start_wm_off_loop`, `X11Wm::unanswered_since`). A rev
+# pin, never a floating branch; a bump carries the eleven commits along. Drop the fork
 # when Smithay has them. `default-features = false` keeps the graph to what
 # each crate names. The udev/DRM + libinput backend is the `udev` feature
 # on ede-compositor, so a dev box without those headers still builds winit.
-smithay = { git = "https://github.com/Niach/smithay", rev = "066b7655d2bcaaba86abe019e952aef04757a775", default-features = false }
+smithay = { git = "https://github.com/Niach/smithay", rev = "b294d4c9c91034936fb13565e4e06bccf2020956", default-features = false }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 tracing = "0.1"

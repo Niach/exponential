@@ -75,8 +75,8 @@ export function missingPlatformPictures(
 /** The refusal, naming the exact next step. */
 export function missingPicturesMessage(missing: readonly UiPlatform[]): string {
   return `This diff changes UI on ${missing.join(`, `)} but your session has no picture labelled ${missing
-    .map((platform) => `'${platform} …'`)
-    .join(` / `)}. Capture the screen, then exponential_show {surface, pictures: [{label: '<platform> …'}]} and run the returned curl line; or pass notRun: '<platform>: <screen you could not run>'.`
+    .map((platform) => `'${platform}-…'`)
+    .join(` / `)}. Capture the screen, then exponential_show {surface, pictures: [{label: '<platform>-<screen>'}]} (letters, digits, '.', '_', '-'; no spaces) and run the returned curl line; or pass notRun: '<platform>: <screen you could not run>'.`
 }
 
 /** The changed paths of base...head (GitHub caps a compare at 300 files). */
