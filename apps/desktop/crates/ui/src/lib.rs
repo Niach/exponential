@@ -226,6 +226,7 @@ mod pr_merge;
 mod pr_checks;
 // #EXP-1804: the CI run page and a device's CI runner section (genUI documents).
 mod ci_page;
+mod board_flow;
 mod ci_run;
 // #EXP-2248: a device's Models block (device-models.json; the pure view is
 // `domain::device_models`).
