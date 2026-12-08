@@ -96,9 +96,9 @@ struct ComposerScopePill: View {
     }
 
     /// The reason shows while the pick is still the default.
-    private var hint: String? {
-        guard single, let resolved, let reason = resolved.reason, resolved.teamId == value.teamId else { return nil }
-        return ScopePicker.reasonHints[reason] ?? nil
+    private var reason: String? {
+        guard single, let resolved, resolved.teamId == value.teamId else { return nil }
+        return resolved.reason
     }
 
     var body: some View {
@@ -108,7 +108,7 @@ struct ComposerScopePill: View {
                 mode: .team,
                 multi: !single,
                 value: value,
-                hint: hint,
+                reason: reason,
                 teamIcons: Dictionary(
                     binding.teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
                     uniquingKeysWith: { first, _ in first }

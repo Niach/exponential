@@ -331,7 +331,8 @@ final class ScopePickerTests: XCTestCase {
             let input = try merged(json, testCase)
             let got = ScopePicker.selectProps(
                 world: try world(input), mode: mode(input), multi: multi(input), value: scopeValue(input["value"]),
-                current: str(input, "current"), images: (input["images"] as? [String: String]) ?? [:]
+                current: str(input, "current"), images: (input["images"] as? [String: String]) ?? [:],
+                reason: str(input, "reason")
             )
             if let expected = testCase["expected"] {
                 XCTAssertEqual(got, CardJSON(any: expected), name)

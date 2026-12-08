@@ -14,14 +14,16 @@ extension ScopePicker {
     /// The genUI Select node's props every surface mounts for the scope pick
     /// (`nodeCases`): team mode = one option per team (`image` = its picture
     /// url, "" = initials), multi adds `presets` + `countLabel`; teamBoard =
-    /// one option per board under its team's section.
+    /// one option per board under its team's section. `reason` = the
+    /// resolved default's: its hint is the picked option's `description`.
     public static func selectProps(
         world: World,
         mode: Mode,
         multi: Bool = false,
         value: Value,
         current: String? = nil,
-        images: [String: String] = [:]
+        images: [String: String] = [:],
+        reason: String? = nil
     ) -> CardJSON {
         let ix = Index(world)
         var props: [String: CardJSON] = ["triggerVariant": .string("button"), "name": .string("scope")]
@@ -42,18 +44,20 @@ extension ScopePicker {
             props["label"] = .string(SelectCopy.board)
             props["placeholder"] = .string(Copy.chooseBoard)
             props["value"] = .string(value.boardId ?? "")
-            props["options"] = .array(options)
+            props["options"] = .array(described(options, picked: value.boardId, reason: reason))
             return .object(props)
         }
         props["label"] = .string(Copy.teams)
         props["placeholder"] = .string(Copy.chooseTeam)
-        props["options"] = .array(ix.teams.map { team in
+        let options: [CardJSON] = ix.teams.map { team in
             .object([
                 "label": .string(team.name), "value": .string(team.id),
                 "image": .string(images[team.id] ?? ""), "section": .string(Copy.teams),
             ])
-        })
+        }
+        props["options"] = .array(options)
         guard multi else {
+            props["options"] = .array(described(options, picked: value.teamId, reason: reason))
             props["value"] = .string(value.teamId ?? "")
             return .object(props)
         }
@@ -71,6 +75,16 @@ extension ScopePicker {
         props["presets"] = .array([.object(["label": .string(Copy.all)]), only])
         props["countLabel"] = .string(SelectCopy.count)
         return .object(props)
+    }
+
+    /// The picked option carries the default's reason hint as its description.
+    private static func described(_ options: [CardJSON], picked: String?, reason: String?) -> [CardJSON] {
+        guard let reason, let hint = reasonHints[reason] ?? nil, let picked else { return options }
+        return options.map { option in
+            guard var fields = option.objectValue, fields["value"] == .string(picked) else { return option }
+            fields["description"] = .string(hint)
+            return .object(fields)
+        }
     }
 
     /// The Select's `change {value}` as the scope value (`changeCases`):
