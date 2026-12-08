@@ -6,7 +6,7 @@ import com.exponential.app.data.scope.ScopeSource
 import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.TeamsPick
 import com.exponential.app.ui.scope.ScopeSelect
-import com.exponential.app.ui.scope.scopeHint
+import com.exponential.app.ui.scope.scopeReason
 
 // #EXP-1715 (composer-menu.json `teamsPick`, web `team-pick.tsx`): the
 // viewer's Assistant's Teams pick, which teams a turn may touch. #EXP-2249
@@ -81,7 +81,7 @@ internal fun ComposerScopePill(
         current = binding.locked ?: binding.current,
         enabled = enabled,
         flash = binding.flash,
-        hint = if (binding.single) scopeHint(binding.resolved, binding.value) else null,
+        reason = if (binding.single) scopeReason(binding.resolved, binding.value) else null,
         description = binding.description(),
         onOpenChange = onOpenChange,
     )

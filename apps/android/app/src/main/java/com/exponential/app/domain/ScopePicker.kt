@@ -386,7 +386,9 @@ object ScopePicker {
      * The genUI Select node's props every surface mounts for the scope pick
      * (TS `scopeSelectProps`): team = the viewer's teams with their picture
      * ([images], "" = initials); multi adds All / Only <current> and the
-     * count; teamBoard = every board under its team's section.
+     * count; teamBoard = every board under its team's section. The
+     * resolved default's [reason] hint ([REASON_HINTS]) is the picked
+     * option's muted `description` (single picks only).
      */
     fun selectProps(
         world: World,
@@ -395,6 +397,7 @@ object ScopePicker {
         multi: Boolean = false,
         current: String? = null,
         images: Map<String, String?> = emptyMap(),
+        reason: String? = null,
     ): JsonObject {
         val ix = Index(world)
         if (mode == Mode.TEAM_BOARD) {
@@ -405,7 +408,7 @@ object ScopePicker {
             }
             return buildJsonObject {
                 put("triggerVariant", "button"); put("name", "scope"); put("label", SELECT_COPY_BOARD)
-                put("placeholder", COPY_CHOOSE_BOARD); put("value", value.boardId ?: ""); put("options", JsonArray(options))
+                put("placeholder", COPY_CHOOSE_BOARD); put("value", value.boardId ?: ""); put("options", JsonArray(described(options, value.boardId, reason)))
             }
         }
         val options = ix.teams.map { option(it.name, it.id, COPY_TEAMS, mapOf("image" to (images[it.id] ?: ""))) }
@@ -425,8 +428,15 @@ object ScopePicker {
                 put("presets", JsonArray(listOf(buildJsonObject { put("label", COPY_ALL) }, only)))
                 put("countLabel", SELECT_COPY_COUNT)
             }
-            put("options", JsonArray(options))
+            put("options", JsonArray(if (multi) options else described(options, value.teamId, reason)))
         }
+    }
+
+    /** The picked option carries the default's reason hint as its `description` (TS `described`). */
+    private fun described(options: List<JsonObject>, picked: String?, reason: String?): List<JsonObject> {
+        val hint = reason?.let { REASON_HINTS[it] }
+        if (hint == null || picked.isNullOrEmpty()) return options
+        return options.map { if ((it["value"] as? JsonPrimitive)?.content == picked) JsonObject(it + ("description" to JsonPrimitive(hint))) else it }
     }
 
     /** The Select's `change {value}` as the scope value (TS `scopeSelectChange`);

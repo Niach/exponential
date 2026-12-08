@@ -12,7 +12,7 @@ import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.ShareTargets
 import com.exponential.app.ui.components.GlassSubmitButton
 import com.exponential.app.ui.scope.ScopeSelect
-import com.exponential.app.ui.scope.scopeHint
+import com.exponential.app.ui.scope.scopeReason
 import com.exponential.app.ui.share.ShareDestination
 import com.exponential.app.ui.share.SharePreviewLine
 import com.exponential.app.ui.theme.TextEmphasis
@@ -434,7 +434,7 @@ fun IssueDraftScreen(
                                     onChange = { next -> next.boardId?.let(viewModel::pickBoard) },
                                     modifier = Modifier.weight(1f, fill = false),
                                     flash = scopeFlash,
-                                    hint = scopeHint(scopeDefault, scopeValue),
+                                    reason = scopeReason(scopeDefault, scopeValue),
                                 )
                                 nextIdentifier?.let { next ->
                                     Text(

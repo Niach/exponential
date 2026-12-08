@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +25,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import at.exponential.ui.model.press
 import com.exponential.app.data.scope.ScopeSource
@@ -36,7 +33,6 @@ import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.ci.CiSurfaceHandle
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.Motion
-import com.exponential.app.ui.theme.TextEmphasis
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -62,8 +58,10 @@ private const val CHANGE = "scope-change"
 
 /**
  * The scope pick. [flash] counts the cues that moved the value: each rings
- * the trigger in the accent for a moment; [hint] (the resolved default's
- * reason, [ScopePicker.REASON_HINTS]) reads muted beside it. Multi
+ * the trigger in the accent for a moment; [reason] (the resolved default's,
+ * while it is still the value) puts its hint ([ScopePicker.REASON_HINTS]) on
+ * the picked option as its muted description, in the popover and the sheet
+ * alike (scope-picker.json `select` REASON). Multi
  * ([multi], #EXP-2321) = the Assistant's teams: [locked] never unchecks,
  * [current] is the `Only <team>` preset's team. [open] opens it from the
  * host (a row, a menu entry); [hidden] = no trigger of its own (the sheet
@@ -81,14 +79,14 @@ fun ScopeSelect(
     current: String? = null,
     enabled: Boolean = true,
     flash: Int = 0,
-    hint: String? = null,
+    reason: String? = null,
     description: String? = null,
     open: Boolean = false,
     hidden: Boolean = false,
     onOpenChange: (Boolean) -> Unit = {},
 ) {
-    val tree = remember(source, mode, value, multi, current, enabled) {
-        val node = ScopePicker.selectProps(source.world, mode, value, multi, current, source.teamIcons)
+    val tree = remember(source, mode, value, multi, current, enabled, reason) {
+        val node = ScopePicker.selectProps(source.world, mode, value, multi, current, source.teamIcons, reason)
         // A multiple value mounts as the list (the core reads it joined; Compose's own picker by item).
         val props = if (!multi) node else JsonObject(
             node + ("value" to JsonArray(node.getValue("value").jsonPrimitive.content.split(',').filter { it.isNotEmpty() }.map(::JsonPrimitive))),
@@ -177,15 +175,6 @@ fun ScopeSelect(
                 .border(1.dp, DesignTokens.Palette.PrimaryForeground.copy(alpha = accent), RoundedCornerShape(8.dp))
                 .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
         )
-        hint?.let { text ->
-            Text(
-                text,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
@@ -197,11 +186,9 @@ private suspend fun launchHug(model: at.exponential.ui.model.SurfaceModel, set: 
     }.distinctUntilChanged().collect { if (it > 0f) set(it) }
 }
 
-/** The reason hint of a resolved default while it is still the value (single picks). */
-fun scopeHint(resolved: ScopePicker.Default?, value: ScopePicker.Value): String? =
-    resolved?.reason
-        ?.takeIf { resolved.teamId == value.teamId && resolved.boardId == value.boardId }
-        ?.let { ScopePicker.REASON_HINTS[it] }
+/** The resolved default's reason while it is still the value (single picks). */
+fun scopeReason(resolved: ScopePicker.Default?, value: ScopePicker.Value): String? =
+    resolved?.reason?.takeIf { resolved.teamId == value.teamId && resolved.boardId == value.boardId }
 
 /** A value's lead for a pill or row: the board's glyph, else the team's mark. */
 @Composable
