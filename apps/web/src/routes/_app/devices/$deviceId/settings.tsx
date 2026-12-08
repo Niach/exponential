@@ -1,17 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { DEVICES_LIST_COPY } from "@exp/domain-contract/devices-list"
-import { DeviceSettingsPage } from "@/components/devices/device-page"
-import { pageTitle } from "@/lib/page-title"
+import { openSettingsFromRoute } from "@/lib/settings-dialog-state"
 
-// #EXP-2027 (sidebar-tree.json DEVICES): a device row's gear opens this PAGE,
-// the old Device settings dialog's body (`DeviceSettingsBody`).
+// #EXP-2549 (settings-nav.json `dialog`, group `devices`): a device's gear
+// opens the settings DIALOG on that device's page (`device:<id>`) over the
+// route the app showed.
 export const Route = createFileRoute(`/_app/devices/$deviceId/settings`)({
-  head: () => ({ meta: [{ title: pageTitle(DEVICES_LIST_COPY.settings) }] }),
-  component: DeviceSettingsRoute,
+  beforeLoad: ({ context, location, preload }) => {
+    openSettingsFromRoute(location, context.defaultTeamSlug ?? null, preload)
+  },
 })
-
-function DeviceSettingsRoute() {
-  const { deviceId } = Route.useParams()
-  const { user } = Route.useRouteContext()
-  return <DeviceSettingsPage key={deviceId} deviceId={deviceId} userId={user.id} />
-}

@@ -479,7 +479,7 @@ impl Focusable for DialogShell {
 }
 
 /// The web `DialogContent` panel frame: the glass card over the scrim.
-fn panel_frame(cx: &App) -> gpui::Div {
+pub(crate) fn panel_frame(cx: &App) -> gpui::Div {
     v_flex()
         .flex_shrink_0()
         .overflow_hidden()

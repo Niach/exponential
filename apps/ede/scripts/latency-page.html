@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- eDE latency bench (#EXP-2560): every mousemove, keydown and wheel flips
+     the whole page's colour, so a capture poll sees the event's frame. -->
+<html><body style="margin:0;height:100vh;background:#204080">
+<script>
+let n = 0;
+const flip = () => { n++; document.body.style.background = n % 2 ? "#802040" : "#208040"; };
+addEventListener("mousemove", flip);
+addEventListener("keydown", flip);
+addEventListener("wheel", flip, { passive: true });
+</script>
+</body></html>

@@ -56,6 +56,16 @@ public struct GlassToggleRow<Leading: View>: View {
     }
 
     public var body: some View {
+        // #EXP-2549: a settings search shows only the matching rows.
+        if style == .row, let title {
+            control.settingsRow(title, description: description)
+        } else {
+            control
+        }
+    }
+
+    @ViewBuilder
+    private var control: some View {
         switch style {
         case .row:
             if let title {

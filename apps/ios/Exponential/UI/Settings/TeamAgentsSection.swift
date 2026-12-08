@@ -35,11 +35,13 @@ struct TeamAgentsSection: View {
                         onOpen(nil)
                     })
                     .accessibilityIdentifier("new-agent")
+                    .settingsRow(AgentSettings.Copy.newAgent)
                 }
             }
 
             if loading {
                 SkeletonRows(rows: 2, rowHeight: Self.rowHeight)
+                    .settingsChrome()
             }
 
             ForEach(loading ? [] : teamAgents) { agent in
@@ -62,10 +64,13 @@ struct TeamAgentsSection: View {
                 .buttonStyle(.plain)
                 .flatRow()
                 .accessibilityIdentifier("agent-settings-row")
+                .settingsRow(agent.name)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AgentSettings.TestIds.list)
+        // #EXP-2549: a search hides the band without a matching row.
+        .settingsBand()
     }
 
     /// A row's height: `.subheadline` (20 pt) + 2 × 10 pt padding.
@@ -102,9 +107,11 @@ struct TeamEventsSection: View {
             GlassSectionBand(Self.title)
             if loading {
                 SkeletonRows(rows: 2, rowHeight: TeamAgentsSection.rowHeight)
+                    .settingsChrome()
             } else if events.isEmpty {
                 EmptyState(title: "No events yet", icon: AppIcons.triggerEvent, size: .list)
                     .padding(.vertical, 8)
+                    .settingsChrome()
             }
             TimelineView(.everyMinute) { context in
                 VStack(spacing: 0) {
@@ -116,6 +123,7 @@ struct TeamEventsSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("agent-events")
+        .settingsBand()
     }
 
     private func row(_ event: EventEntity, now: Date) -> some View {
@@ -141,6 +149,7 @@ struct TeamEventsSection: View {
         .flatRow()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("agent-event-\(event.id)")
+        .settingsRow(event.name, description: emitter(event))
     }
 
     /// Who emitted it (web `eventEmitterLabel`).

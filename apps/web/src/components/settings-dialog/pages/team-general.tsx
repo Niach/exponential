@@ -1,0 +1,118 @@
+import { useState } from "react"
+import { deleteTeamPrompt, promptActions } from "@/lib/prompts"
+import { TeamGeneralSection } from "@/components/team/general-section"
+import {
+  Button,
+  conceptIcon,
+  GlassRow,
+  GlassSectionHeader,
+  Input,
+  Label,
+  Prompt,
+} from "@exp/ui"
+import { trpc } from "@/lib/trpc-client"
+import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { SettingsSectionGuard, useSettingsPage, type SettingsPageProps } from "@/components/settings-dialog/page-kit"
+
+const UiDeleteIcon = conceptIcon(`ui-delete`)
+
+
+export function SettingsGeneral({ teamSlug }: SettingsPageProps) {
+  const { team, permissions, resolved } = useSettingsPage(teamSlug)
+
+  const [showDeleteTeam, setShowDeleteTeam] = useState(false)
+  const [deleteConfirmation, setDeleteConfirmation] = useState(``)
+  const [deletingTeam, setDeletingTeam] = useState(false)
+
+  const handleDeleteTeam = async () => {
+    if (!team || deleteConfirmation !== team.name) return
+    setDeletingTeam(true)
+    try {
+      await trpc.teams.delete.mutate({ teamId: team.id }, SKIP_ERROR_TOAST)
+      // Deleting a team rotates every shape's scope — hard-navigate so all
+      // Electric collections restart cleanly. Deleting your LAST team is
+      // allowed (EXP-188): the root redirect then lands on /onboarding.
+      window.location.assign(`/`)
+    } catch (err) {
+      // The server can refuse the delete (a paid-era subscription still
+      // live, REV2-55); its message must be shown rather than swallowed
+      // (the toast's description).
+      failedAction(`delete`, `the team`, err)
+      setDeletingTeam(false)
+    }
+  }
+
+  const deleteCopy = deleteTeamPrompt(team?.name ?? ``)
+
+  return (
+    <SettingsSectionGuard
+      resolved={resolved}
+      allowed={permissions.canManageTeam}
+    >
+      <div className="space-y-6">
+        {team && <TeamGeneralSection team={team} />}
+
+        {team && (
+          <>
+            <div>
+              <GlassSectionHeader
+                label="Danger zone"
+                className="[&>span]:text-destructive"
+              />
+              <GlassRow className="justify-between gap-3">
+                <span className="min-w-0 text-sm text-muted-foreground">
+                  Permanently delete this team and all its data.
+                </span>
+                <Button
+                  variant="destructive"
+                  size="xs"
+                  className="shrink-0"
+                  onClick={() => setShowDeleteTeam(true)}
+                >
+                  <UiDeleteIcon />
+                  Delete team
+                </Button>
+              </GlassRow>
+            </div>
+
+            <Prompt
+              open={showDeleteTeam}
+              onOpenChange={(open) => {
+                if (!open) {
+                  setShowDeleteTeam(false)
+                  setDeleteConfirmation(``)
+                }
+              }}
+              busy={deletingTeam}
+              title={deleteCopy.title}
+              body={deleteCopy.body}
+              actions={promptActions(deleteCopy, {
+                delete: {
+                  busy: deletingTeam,
+                  disabled: deleteConfirmation !== team.name,
+                  onSelect: handleDeleteTeam,
+                },
+              })}
+            >
+              <div className="space-y-2">
+                <Label htmlFor="delete-confirm">
+                  <span>
+                    Type <span className="font-semibold">{team.name}</span> to
+                    confirm
+                  </span>
+                </Label>
+                <Input
+                  id="delete-confirm"
+                  data-prompt-autofocus
+                  value={deleteConfirmation}
+                  onChange={(e) => setDeleteConfirmation(e.target.value)}
+                  placeholder={team.name}
+                />
+              </div>
+            </Prompt>
+          </>
+        )}
+      </div>
+    </SettingsSectionGuard>
+  )
+}

@@ -36,6 +36,8 @@ struct SignInMethodsSection: View {
     @State private var addingPasskey = false
     @State private var passkeyCeremony = PasskeyRegistrationCeremony()
     @State private var stepUp = StepUpModel()
+    /// #EXP-2549: the settings search (nil = the page as is).
+    @Environment(\.settingsFilter) private var filter
 
     /// Web's name for a passkey made on an iPhone (`suggestedPasskeyName`).
     private static let passkeyName = "iPhone"
@@ -53,10 +55,14 @@ struct SignInMethodsSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        // #EXP-2549: filtered, the bands stack with no gap (each band
+        // carries its own below it).
+        VStack(alignment: .leading, spacing: filter == nil ? 20 : 0) {
             if let methods {
                 methodsBand(methods)
+                    .settingsBand(spacing: 20)
                 passkeysBand(methods)
+                    .settingsBand(spacing: 20)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     GlassSectionBand("Sign-in methods")
@@ -75,6 +81,7 @@ struct SignInMethodsSection: View {
                         SkeletonRows(rows: 2, rowHeight: 52)
                     }
                 }
+                .settingsChrome()
             }
         }
         .task { await load() }
@@ -112,10 +119,18 @@ struct SignInMethodsSection: View {
         VStack(alignment: .leading, spacing: 0) {
             GlassSectionBand("Sign-in methods")
 
+            // #EXP-2549: the email row stands for the index's "Sign-in
+            // methods", "Email code" and "Change email" (its Change pill).
             emailRow(methods)
+                .settingsRow(
+                    filter.rowLabel(["Email code", "Change email", "Sign-in methods"], description: methods.emailCodeSubtitle),
+                    description: methods.emailCodeSubtitle
+                )
 
             ForEach(methods.providers) { provider in
+                let subtitle = providerSubtitle(provider, blocked: provider.linked && !SignInMethods.canUnlink(provider, in: methods))
                 providerRow(provider, in: methods)
+                    .settingsRow(filter.rowLabel([provider.name, "Sign-in methods"], description: subtitle), description: subtitle)
             }
         }
     }
@@ -139,11 +154,22 @@ struct SignInMethodsSection: View {
                 }
             }
 
+            // #EXP-2549: "Add passkey" is the band's pill, so a zero-height
+            // stand-in row keeps the band (header + pill) in a search.
+            if methods.passkeyEnabled, filter != nil {
+                Color.clear
+                    .frame(height: 0)
+                    .settingsRow("Add passkey")
+            }
+
             if methods.passkeys.isEmpty {
                 EmptyState(.passkeys)
+                    .settingsChrome()
             } else {
                 ForEach(methods.passkeys, id: \.id) { passkey in
+                    let subtitle = passkeySubtitle(passkey, blocked: !methods.canRemovePasskey)
                     passkeyRow(passkey, in: methods)
+                        .settingsRow(filter.rowLabel([passkey.displayName, "Passkeys"], description: subtitle), description: subtitle)
                 }
             }
         }

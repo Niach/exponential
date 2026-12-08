@@ -17,15 +17,23 @@ const views = fixture.cases
   .map((c) => ({ name: c.name, view: deviceModelsView(c.models as DeviceModels, c.ctx as DeviceModelsContext)! }))
 
 describe(`deviceModelsTree (#EXP-2248, device-models.json LAYOUT)`, () => {
-  it.each(views)(`$name: one Section, the notice, the meter, a Section per group of Rows`, ({ view }) => {
+  it.each(views)(`$name: top-level Sections: Models (notice, storage row), then one per group`, ({ view }) => {
     const tree = deviceModelsTree(view)
-    expect(tree.id).toBe(fixture.testIds.section)
-    expect(tree.component).toBe(`Section`)
-    expect(tree.props?.title).toBe(fixture.copy.title)
-    expect(tree.props?.caption).toBe(view.hardware ?? undefined)
-    const children = tree.children as NestedNode[]
-    const expected = [...(view.notice ? [`Alert`] : []), ...(view.meter ? [`Meter`] : []), ...view.groups.map(() => `Section`)]
-    expect(children.map((c) => c.component)).toEqual(expected)
+    expect(tree.component).toBe(`Stack`)
+    const sections = tree.children as NestedNode[]
+    expect(sections.map((c) => c.component)).toEqual([`Section`, ...view.groups.map(() => `Section`)])
+    const [models, ...groups] = sections
+    expect(models.id).toBe(fixture.testIds.section)
+    expect(models.props?.title).toBe(fixture.copy.title)
+    expect(models.props?.caption).toBe(view.hardware ?? undefined)
+    const rows = (models.children as NestedNode[]).map((c) => c.id)
+    expect(rows).toEqual([...(view.notice ? [`device-models-notice`] : []), ...(view.meter ? [`device-models-meter-row`] : [])])
+    expect(groups.map((g) => g.props?.title)).toEqual(view.groups.map((g) => g.title))
+    // every field a SettingsRow, never a bare Alert or a full-width Meter
+    for (const node of walk(models)) {
+      expect(node.component).not.toBe(`Alert`)
+      if (node.component === `Meter`) expect(models.children as NestedNode[]).not.toContain(node)
+    }
     const nodes = walk(tree)
     const ids = nodes.map((n) => n.id)
     expect(new Set(ids).size).toBe(ids.length)
@@ -40,10 +48,15 @@ describe(`deviceModelsTree (#EXP-2248, device-models.json LAYOUT)`, () => {
     }
   })
 
-  it(`the meter carries every segment with its tone`, () => {
+  it(`the storage row: size over folder, the meter trailing with every segment and its tone`, () => {
     const view = views.find((v) => v.view.meter)!.view as DeviceModelsView
-    const meter = walk(deviceModelsTree(view)).find((n) => n.component === `Meter`)!
-    expect(meter.props).toMatchObject({ label: view.meter!.label, value: view.meter!.value, max: view.meter!.max })
+    const nodes = walk(deviceModelsTree(view))
+    const row = nodes.find((n) => n.id === `device-models-meter-row`)!
+    expect(row.component).toBe(`SettingsRow`)
+    expect(row.props).toMatchObject({ label: view.meter!.label, description: view.meter!.value })
+    const meter = (row.children as NestedNode[])[0]
+    expect(meter.component).toBe(`Meter`)
+    expect(meter.props).toMatchObject({ max: view.meter!.max })
     expect(meter.props?.segments).toEqual(view.meter!.segments.map(({ value, tone, label }) => ({ value, tone, label })))
   })
 })

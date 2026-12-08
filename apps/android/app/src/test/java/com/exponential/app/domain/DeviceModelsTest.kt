@@ -121,8 +121,12 @@ class DeviceModelsTest {
         val case = fixture.getValue("cases").jsonArray.map { it.jsonObject }.first { it.str("name").startsWith("UI generation from a phone") }
         val view = DeviceModels.view(DeviceModels.fromJson(case.obj("models")), ctx(case.obj("ctx")))!!
         val tree = DeviceModels.tree(view)
-        assertEquals(DeviceModels.TestIds.SECTION, tree.str("id"))
-        assertEquals("Section", tree.str("component"))
+        assertEquals("Stack", tree.str("component"))
+        // #EXP-2519: top-level Sections, Models first, then one per group.
+        val sections = tree.getValue("children").jsonArray.map { it.jsonObject }
+        assertEquals(listOf(DeviceModels.TestIds.SECTION, "device-models-group-ui"), sections.map { it.str("id") })
+        assertTrue(sections.all { it.str("component") == "Section" })
+        val models = sections.first()
         val text = tree.toString()
         assertTrue(text.contains("\"device-model-menu-ui.2b\""))
         assertTrue(text.contains("\"device-model-button-ui.4b\""))
@@ -135,6 +139,6 @@ class DeviceModelsTest {
         val prompt = DeviceModels.removePrompt("Express 2B")
         assertEquals("Remove Express 2B? It downloads again when you need it.", prompt.title)
         assertEquals(listOf("cancel", "remove"), prompt.actions.map { it.id })
-        assertEquals(JsonPrimitive("Models"), tree.obj("props")["title"])
+        assertEquals(JsonPrimitive("Models"), models.obj("props")["title"])
     }
 }

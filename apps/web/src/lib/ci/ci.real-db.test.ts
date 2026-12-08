@@ -9,6 +9,7 @@ import {
   deviceCommands,
   devices,
   events,
+  mergeTrains,
   pullRequestChecks,
   pullRequests,
   repoRefs,
@@ -388,7 +389,14 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect((await take(`push`, `main`))?.values).toEqual({ TOKEN: `s3cret` })
     expect((await take(`manual`, `main`))?.values).toEqual({ TOKEN: `s3cret` })
     expect((await take(`tag`, `v1.0`))?.values).toEqual({ TOKEN: `s3cret` })
-    expect((await take(`merge_train`, `exp-train/1`))?.values).toEqual({ TOKEN: `s3cret` })
+    // Only a ref naming one of this repo's trains: a pushed look-alike gets nothing.
+    const [trainRow] = await db
+      .insert(mergeTrains)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, base: `main`, units: [] })
+      .returning({ id: mergeTrains.id })
+    expect((await take(`merge_train`, `exp-train/${trainRow!.id}`))?.values).toEqual({ TOKEN: `s3cret` })
+    expect((await take(`merge_train`, `exp-train/${crypto.randomUUID()}`))?.values).toEqual({})
+    expect((await take(`merge_train`, `exp-train/evil`))?.values).toEqual({})
 
     // A plain member cannot allow pull requests; the owner can (an audit event).
     const mateId = `u-${crypto.randomUUID()}`

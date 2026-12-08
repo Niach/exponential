@@ -47,12 +47,37 @@ struct SettingsRowGlyph: View {
     }
 }
 
-/// #EXP-2109 (settings-nav.json `nav.phone.settings`): the SETTINGS TAB: the
-/// viewer's card (opens Account), account / assistant / notifications /
-/// security, About (#EXP-2171: More › Settings), then the app's own rows (each server's signed-in
+/// #EXP-2549 (settings-nav.json `dialog`, phones): THE SETTINGS LIST, the
+/// layer's first page (More › Settings, and a team's `…` › Settings with
+/// that team in the switcher): the search field, then `phone.groups`:
+/// Personal, Devices (the viewer's own devices, each its settings PAGE),
+/// Team (the switcher as its band's trailing control; switching re-scopes
+/// the rows), About; then the app's own rows (each server's signed-in
 /// account and Add server, Getting started for the first team, the staging
-/// Sync diagnostics, the device's Keep tool steps).
+/// Sync diagnostics, the device's Keep tool steps). A query replaces the
+/// groups with the RESULTS over every row the viewer sees.
 struct SettingsTabView: View {
+    var body: some View {
+        SettingsListView(initialTeamId: nil, pushed: false)
+            .tabSwitchContent(.settings, ready: true)
+            .accessibilityIdentifier("settings-tab")
+    }
+}
+
+/// A team's `…` › Settings: the same list, that team in the switcher.
+struct TeamSettingsView: View {
+    let teamId: String
+
+    var body: some View {
+        SettingsListView(initialTeamId: teamId, pushed: true)
+            .accessibilityIdentifier("team-settings")
+    }
+}
+
+struct SettingsListView: View {
+    let initialTeamId: String?
+    let pushed: Bool
+
     @Environment(AppDependencies.self) private var deps
     @Environment(TeamState.self) private var teamState
     /// EXP-1270: Getting started's signals for the first team.
@@ -64,16 +89,34 @@ struct SettingsTabView: View {
     @State private var previousActiveAccountId: String?
     /// #EDE-114 THE STORAGE SETTING (this device): `Keep tool steps`.
     @State private var keepToolSteps = KeepToolSteps.windowDays()
-    /// The viewer's synced row (the card's image).
-    @State private var user: UserEntity?
+    /// The search field (`dialog.search`).
+    @State private var query = ""
+    /// The switcher's team (nil = the first).
+    @State private var pickedTeamId: String?
+    /// The viewer owns the switcher's team (`visible: owner`).
+    @State private var isOwner = false
+    /// The viewer's own devices (`devices-list.json` `mine`).
+    @State private var devicesModel: AgentsViewModel?
 
     private var accountId: String { deps.auth.activeAccountId ?? "" }
     private var firstTeamId: String? { teamState.orderedTeams.first?.id }
-    private var account: ServerAccount? { deps.auth.accounts.first { $0.id == accountId } }
 
-    /// `phone.settings` split into its cards.
-    /// #EXP-2171: Devices left for the More menu (chats.json `shell.moreMenu`).
-    private static let groups = [["account", "assistant", "notifications", "security"], ["about"]]
+    private var team: TeamEntity? {
+        teamState.team(pickedTeamId ?? initialTeamId) ?? teamState.orderedTeams.first
+    }
+
+    private var myDevices: [SteerDevice] { (devicesModel?.devices ?? []).filter(\.isMine) }
+
+    private var viewer: SettingsDialog.Viewer {
+        SettingsDialog.Viewer(
+            platform: .ios,
+            isOwner: isOwner,
+            // The natives are never "cloud" (settings-nav.json `ownerCloud`).
+            isCloud: false,
+            devices: myDevices.map { SettingsDialog.Device(id: $0.deviceId, name: deviceName($0)) },
+            teams: teamState.orderedTeams.map(\.id)
+        )
+    }
 
     var body: some View {
         ZStack {
@@ -81,24 +124,27 @@ struct SettingsTabView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    viewerCard
-                    ForEach(Self.groups, id: \.self) { group in
-                        VStack(spacing: 0) {
-                            ForEach(SettingsNav.phoneSettings.filter(group.contains), id: \.self) { row($0) }
-                        }
-                        .glassSection()
+                    GlassSheetSearchField(
+                        placeholder: SettingsDialogTables.Search.placeholder,
+                        text: $query,
+                        accessibilityIdentifier: SettingsDialogTables.TestIds.search
+                    )
+                    if SettingsDialog.searchWords(query).isEmpty {
+                        ForEach(SettingsDialog.groups(viewer)) { group($0) }
+                        serversSection
+                        deviceSection
+                    } else {
+                        results
                     }
-                    serversSection
-                    deviceSection
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 16)
             }
+            .scrollDismissesKeyboard(.immediately)
         }
-        .pageHeader(Chats.Copy.Headers.settings)
-        .tabSwitchContent(.settings, ready: true)
-        .task(id: accountId) { await observeUser() }
+        .pageHeader(SettingsDialogTables.phoneTitle, pushed: pushed)
+        .task(id: "\(accountId)/\(team?.id ?? "")") { await observeOwner() }
         .task(id: "\(accountId)/\(firstTeamId ?? "")") {
             if let firstTeamId {
                 gettingStarted.bind(accountId: accountId, teamId: firstTeamId, deps: deps)
@@ -106,12 +152,18 @@ struct SettingsTabView: View {
                 gettingStarted.stop()
             }
         }
+        .onAppear {
+            if devicesModel == nil {
+                devicesModel = AgentsViewModel(accountId: accountId, userId: deps.auth.userId, db: deps.db)
+            }
+            devicesModel?.startObserving()
+        }
+        .onDisappear { devicesModel?.stopObserving() }
         .sheet(isPresented: $showGettingStarted) {
             if let firstTeamId {
                 GettingStartedSheet(progress: gettingStarted, accountId: accountId, teamId: firstTeamId)
             }
         }
-        .accessibilityIdentifier("settings-tab")
         .fullScreenCover(isPresented: $showAddServer) {
             InstanceView(showCancel: true) {
                 // Add-server activates a tokenless pending account the moment a
@@ -132,90 +184,229 @@ struct SettingsTabView: View {
         }
     }
 
-    // MARK: - Viewer
-
-    @ViewBuilder
-    private var viewerCard: some View {
-        if let account {
-            let name = user?.name ?? account.userName ?? account.userEmail ?? account.displayName
-            NavigationLink(value: AppRoute.serverDetail(accountId: accountId)) {
-                HStack(spacing: 14) {
-                    UserAvatar(
-                        user: user ?? UserEntity(
-                            id: account.userId ?? "", name: account.userName, email: account.userEmail ?? "", image: nil,
-                            createdAt: "", updatedAt: ""
-                        ),
-                        id: account.userId, size: 56
-                    )
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(name)
-                            .font(.exp(size: 17, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        if let email = account.userEmail, email != name {
-                            Text(email)
-                                .font(.expSubheadline)
-                                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 4)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("settings-viewer")
-        }
+    private func observeOwner() async {
+        isOwner = false
+        guard let teamId = team?.id, let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+        let userId = deps.auth.userId
+        let observation = ValueObservation.tracking { db in
+            try TeamPageQueries.isOwner(db, teamId: teamId, userId: userId)
+        }.removeDuplicates()
+        do {
+            for try await next in observation.values(in: pool) { isOwner = next }
+        } catch {}
     }
 
-    private func observeUser() async {
-        user = nil
-        guard let userId = account?.userId, let pool = try? deps.db.pool(forAccountId: accountId) else { return }
-        let observation = ValueObservation.tracking { db in try UserEntity.fetchOne(db, key: userId) }.removeDuplicates()
-        do {
-            for try await next in observation.values(in: pool) { user = next }
-        } catch {}
+    private func deviceName(_ device: SteerDevice) -> String {
+        device.deviceLabel.isEmpty ? device.deviceId : device.deviceLabel
+    }
+
+    // MARK: - Groups
+
+    private func group(_ group: SettingsDialog.Group) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if group.id == "team" {
+                GlassSectionBand(group.label ?? "") { teamSwitcher }
+            } else if let label = group.label {
+                GlassSectionBand(label)
+            }
+            VStack(spacing: 0) {
+                ForEach(group.items, id: \.self) { row($0) }
+            }
+            .glassSection()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings-group-\(group.id)")
+    }
+
+    /// The TEAM SWITCHER: an inline picker of the viewer's teams.
+    @ViewBuilder
+    private var teamSwitcher: some View {
+        let teams = teamState.orderedTeams
+        if let team {
+            GlassPicker(
+                items: teams.map { PickerItem(value: $0.id, label: $0.name) },
+                mode: .single,
+                value: [team.id],
+                onChange: { picked in
+                    guard let next = picked.first else { return }
+                    pickedTeamId = next
+                },
+                title: SettingsDialogTables.phoneGroups.first { $0.id == "team" }?.label ?? ""
+            ) {
+                HStack(spacing: 6) {
+                    TeamAvatar(iconUrl: team.iconUrl, size: 16)
+                        .foregroundStyle(.white)
+                    Text(team.name)
+                        .font(.expSubheadline)
+                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                        .lineLimit(1)
+                    AppIcon(AppIcons.uiSelector, size: AppIcon.Size.small)
+                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                }
+                .contentShape(Rectangle())
+            }
+            .disabled(teams.count < 2)
+            .accessibilityIdentifier(SettingsDialogTables.TestIds.switcher)
+        }
     }
 
     // MARK: - Rows
 
-    @ViewBuilder
-    private func row(_ id: String) -> some View {
-        switch id {
-        case "account":
-            link(.serverDetail(accountId: accountId), id) { SettingsRowGlyph(icon: icon(id)) }
-        case "assistant":
-            // #EXP-1987: the viewer's ONE Assistant, its brand mark.
-            link(.assistantSettings(accountId: accountId), id, title: AgentSettings.AssistantCopy.title) {
-                AssistantAvatar(size: 22)
-            }
-            .accessibilityIdentifier("assistant-settings-row")
-        case "notifications":
-            link(.notificationSettings(accountId: accountId), id) { SettingsRowGlyph(icon: icon(id)) }
-                .accessibilityIdentifier("settings-notifications-row")
-        case "security":
-            link(.securitySettings(accountId: accountId), id) { SettingsRowGlyph(icon: icon(id)) }
-                .accessibilityIdentifier("settings-security-row")
-        case "about":
-            link(.about, id) { SettingsRowGlyph(icon: icon(id)) }
-        default:
-            EmptyView()
+    /// The page a row (or a result group's Open) pushes; nil = none here.
+    private func route(_ id: String) -> AppRoute? {
+        if let deviceId = SettingsDialog.devicePageDevice(id) {
+            return .deviceSettings(accountId: accountId, deviceId: deviceId)
         }
+        switch id {
+        case "account": return .serverDetail(accountId: accountId)
+        case "assistant": return .assistantSettings(accountId: accountId)
+        case "notifications": return .notificationSettings(accountId: accountId)
+        case "security": return .securitySettings(accountId: accountId)
+        case "about": return .about
+        default:
+            guard let team, let section = TeamSettingsSection(rawValue: id) else { return nil }
+            return .teamSettingsSection(accountId: accountId, teamId: team.id, section: section)
+        }
+    }
+
+    private func label(_ id: String) -> String {
+        if let deviceId = SettingsDialog.devicePageDevice(id) {
+            return myDevices.first { $0.deviceId == deviceId }.map(deviceName) ?? deviceId
+        }
+        // #EXP-1987: the viewer's ONE Assistant.
+        if id == "assistant" { return AgentSettings.AssistantCopy.title }
+        return SettingsDialog.page(id)?.label ?? id
     }
 
     private func icon(_ id: String) -> String {
-        SettingsNav.page(id).flatMap { AppIcons.conceptOrName($0.icon) } ?? AppIcons.uiChevronRight
+        if let deviceId = SettingsDialog.devicePageDevice(id) {
+            // The device's own icon (its owner's pick, else its kind's).
+            let device = myDevices.first { $0.deviceId == deviceId }
+            return DeviceIconDisplay.iconName(icon: device?.icon, kind: device?.kind)
+        }
+        return SettingsDialog.page(id).flatMap { AppIcons.conceptOrName($0.icon) } ?? AppIcons.uiChevronRight
     }
 
-    private func link<Leading: View>(
-        _ route: AppRoute, _ id: String, title: String? = nil, @ViewBuilder leading: () -> Leading
-    ) -> some View {
-        NavigationLink(value: route) {
-            SettingsLinkRow(title: title ?? SettingsNav.page(id)?.label ?? "", leading: leading)
+    @ViewBuilder
+    private func row(_ id: String) -> some View {
+        if let route = route(id) {
+            NavigationLink(value: route) {
+                SettingsLinkRow(title: label(id)) {
+                    if id == "assistant" {
+                        // #EXP-1987: its brand mark.
+                        AssistantAvatar(size: 22)
+                    } else {
+                        SettingsRowGlyph(icon: icon(id))
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(rowTestId(id))
         }
-        .buttonStyle(.plain)
     }
+
+    private func rowTestId(_ id: String) -> String {
+        if id == "assistant" { return "assistant-settings-row" }
+        if TeamSettingsSection(rawValue: id) != nil { return SettingsNav.rowTestId }
+        return "settings-\(id)-row"
+    }
+
+    // MARK: - Search
+
+    /// The rows each result page really shows (its filter mode's count).
+    @State private var shownRows: [String: Int] = [:]
+
+    /// #EXP-2549 (settings-nav.json `dialog.search`, `searchCases[].view`):
+    /// THE results: the head over its muted count, then one band per page
+    /// with matches, caption = the page's label, its `Open` action; inside,
+    /// THE PAGE ITSELF in filter mode (its matching rows, live controls and
+    /// all). A page that shows no row after all hides its band; the head
+    /// counts what the pages show; nothing = the list EmptyState.
+    @ViewBuilder
+    private var results: some View {
+        if let view = SettingsDialog.searchView(query: query, viewer: viewer) {
+            let words = SettingsDialog.searchWords(query)
+            let sections = view.sections.filter { route($0.page) != nil }
+            let shown = sections.filter { (shownRows[$0.page] ?? 0) > 0 }
+            let rows = shown.reduce(0) { $0 + (shownRows[$1.page] ?? 0) }
+            VStack(alignment: .leading, spacing: 0) {
+                if rows > 0 {
+                    let head = SettingsDialog.searchHead(query, rows: rows, pages: shown.count)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(head.title)
+                            .font(.expHeadline)
+                            .foregroundStyle(.white)
+                        Text(head.caption)
+                            .font(.expSubheadline)
+                            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 18)
+                } else {
+                    EmptyState(title: view.empty ?? SettingsDialog.searchEmpty(query), icon: AppIcons.navSearch, size: .list)
+                        .frame(maxWidth: .infinity)
+                }
+                ForEach(sections, id: \.page) { section in
+                    resultSection(section, words: words)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(SettingsDialogTables.TestIds.results)
+        }
+    }
+
+    private func resultSection(_ section: SettingsDialog.SearchSection, words: [String]) -> some View {
+        let count = shownRows[section.page] ?? 0
+        return VStack(alignment: .leading, spacing: 0) {
+            GlassSectionBand(label(section.page)) {
+                if let route = route(section.page) {
+                    GlassPill(section.action, mode: .action { open(route) })
+                        .accessibilityIdentifier("\(section.id)-open")
+                }
+            }
+            resultPage(section.page)
+                .environment(\.settingsFilter, SettingsFilter(words: words, pageLabel: section.title))
+        }
+        .onPreferenceChange(SettingsRowCountKey.self) { next in
+            if shownRows[section.page] != next { shownRows[section.page] = next }
+        }
+        // Collapsed, not removed: the page keeps counting, so data arriving
+        // later brings its band back.
+        .padding(.bottom, count > 0 ? 18 : 0)
+        .frame(height: count > 0 ? nil : 0, alignment: .top)
+        .clipped()
+        .opacity(count > 0 ? 1 : 0)
+        .accessibilityHidden(count == 0)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(section.id)
+    }
+
+    /// The page a result band draws (the same views the rows push).
+    @ViewBuilder
+    private func resultPage(_ id: String) -> some View {
+        switch id {
+        case "account": ServerDetailView(accountId: accountId)
+        case "assistant": AssistantSettingsPage().environment(\.accountId, accountId)
+        case "notifications": NotificationSettingsPage(accountId: accountId).environment(\.accountId, accountId)
+        case "security": SecuritySettingsPage(accountId: accountId).environment(\.accountId, accountId)
+        case "about": AboutView()
+        default:
+            if let team, let section = TeamSettingsSection(rawValue: id) {
+                TeamSettingsPage(teamId: team.id, section: section)
+                    .environment(\.accountId, accountId)
+            }
+        }
+    }
+
+    @Environment(\.pushRoute) private var pushRoute
+
+    /// Opens a result's page and clears the search.
+    private func open(_ route: AppRoute) {
+        query = ""
+        pushRoute(route)
+    }
+
+    // MARK: - The app's own rows
 
     private var serversSection: some View {
         VStack(spacing: 0) {
@@ -332,101 +523,30 @@ struct SettingsTabView: View {
 /// account signs in (methods, passkeys; EXP-1126).
 struct SecuritySettingsPage: View {
     let accountId: String
+    @Environment(\.settingsFilter) private var filter
 
     var body: some View {
-        ZStack {
-            AppBackground()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    SignInMethodsSection(accountId: accountId)
+        Group {
+            if filter != nil {
+                // #EXP-2549: inside the settings search, the rows alone.
+                SignInMethodsSection(accountId: accountId)
+            } else {
+                ZStack {
+                    AppBackground()
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            SettingsPageLead(description: SettingsDialog.pageHead("security").description)
+                            SignInMethodsSection(accountId: accountId)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 24)
+                    }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .pageHeader(SettingsNav.page("security")?.label ?? "", pushed: true)
             }
         }
-        .pageHeader(SettingsNav.page("security")?.label ?? "", pushed: true)
         .accessibilityIdentifier("security-settings")
     }
 }
 
-/// #EXP-2109 (settings-nav.json `nav.phone.team`): a team's SETTINGS page
-/// (its `…` menu): `phone.team` in order, each row as before (visibility,
-/// count, its own page).
-struct TeamSettingsView: View {
-    private struct Counts: Equatable, Sendable {
-        var members = 0
-        var boards = 0
-        var agents = 0
-        var isOwner = false
-    }
-
-    let teamId: String
-
-    @Environment(AppDependencies.self) private var deps
-    @Environment(\.accountId) private var accountId
-    @State private var counts = Counts()
-
-    var body: some View {
-        ZStack {
-            AppBackground()
-            ScrollView {
-                VStack(spacing: 18) {
-                    VStack(spacing: 0) {
-                        // Visibility is the fixture's: owner rows for the
-                        // team's owner; the natives are never "cloud".
-                        ForEach(SettingsNav.visiblePhoneTeam(isOwner: counts.isOwner), id: \.self) { id in
-                            if let section = TeamSettingsSection(id) { link(section, row: SettingsNav.row(id)) }
-                        }
-                    }
-                    .glassSection()
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
-            }
-        }
-        .pageHeader(Chats.Copy.Headers.settings, pushed: true)
-        .task(id: "\(accountId)/\(teamId)") { await observeCounts() }
-        .accessibilityIdentifier("team-settings")
-    }
-
-    private func count(_ count: SettingsNav.Count?) -> Int? {
-        switch count {
-        case .members: counts.members
-        case .boards: counts.boards
-        case .agents: counts.agents
-        case nil: nil
-        }
-    }
-
-    private func link(_ section: TeamSettingsSection, row: SettingsNav.Row) -> some View {
-        NavigationLink(value: AppRoute.teamSettingsSection(accountId: accountId, teamId: teamId, section: section)) {
-            SettingsLinkRow(title: row.label, count: count(row.count)) {
-                SettingsRowGlyph(icon: AppIcons.conceptOrName(row.icon) ?? AppIcons.uiChevronRight)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(SettingsNav.rowTestId)
-    }
-
-    private func observeCounts() async {
-        guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
-        let teamId = teamId
-        let userId = deps.auth.userId
-        let observation = ValueObservation.tracking { db in
-            Counts(
-                members: try TeamMemberEntity.filter(Column("team_id") == teamId).fetchCount(db),
-                boards: try BoardEntity.filter(Column("team_id") == teamId).fetchCount(db),
-                // S-3: the team agents the Agents page lists; #EXP-1987: the
-                // viewer's own Assistant is Settings › Assistant, never here.
-                agents: try SessionQueries.teamAgents(db: db, teamId: teamId, me: userId)
-                    .filter { !$0.isAssistant && AgentSettings.visibleAgent($0, me: userId) }.count,
-                isOwner: try TeamPageQueries.isOwner(db, teamId: teamId, userId: userId)
-            )
-        }.removeDuplicates()
-        do {
-            for try await next in observation.values(in: pool) { counts = next }
-        } catch {}
-    }
-}

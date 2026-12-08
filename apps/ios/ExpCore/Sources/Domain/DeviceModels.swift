@@ -441,36 +441,41 @@ public enum DeviceModels {
         return .object(out)
     }
 
-    /// The fixture's LAYOUT for a device's settings (not the device itself):
-    /// a Section titled `copy.title`, hardware as its caption; the notice as
-    /// an Alert, the meter as a Meter, then a Section per group of Rows
-    /// (trailing badge or outline sm Button, then the ⋯ Menu; progress and
-    /// the error Alert as the row's open children).
+    /// The fixture's LAYOUT for a device's settings (not the device itself),
+    /// #EXP-2519: top-level Sections: one titled `copy.title` (hardware as
+    /// its caption) holding the inline notice row and the storage
+    /// SettingsRow (size over folder, the Meter trailing), then one Section
+    /// per group of Rows, never nested inside Models (trailing badge or
+    /// outline sm Button, then the ⋯ Menu; progress and the error Alert as
+    /// the row's open children).
     public static func tree(_ view: View) -> CardJSON {
-        var children: [CardJSON] = []
+        var rows: [CardJSON] = []
         if let notice = view.notice {
-            children.append(node("\(TestIds.section)-notice", "Alert", props: [
-                "type": .string(notice.type), "title": .string(notice.title), "message": .string(notice.message),
-            ]))
+            rows.append(CiRunView.inlineNotice("\(TestIds.section)-notice", type: notice.type, title: notice.title, message: notice.message))
         }
         if let meter = view.meter {
-            children.append(node("\(TestIds.section)-meter", "Meter", props: [
-                "label": .string(meter.label),
-                "value": .string(meter.value),
-                "max": .number(Double(meter.max)),
-                "segments": .array(meter.segments.map {
-                    .object(["value": .number(Double($0.value)), "tone": .string($0.tone), "label": .string($0.label)])
-                }),
+            rows.append(node("\(TestIds.section)-meter-row", "SettingsRow", props: [
+                "label": .string(meter.label), "description": .string(meter.value), "stackBelow": .string("never"),
+            ], children: [
+                node("\(TestIds.section)-meter", "Meter", props: [
+                    "max": .number(Double(meter.max)),
+                    "segments": .array(meter.segments.map {
+                        .object(["value": .number(Double($0.value)), "tone": .string($0.tone), "label": .string($0.label)])
+                    }),
+                ]),
             ]))
-        }
-        for group in view.groups {
-            children.append(node("\(TestIds.section)-\(group.kind)", "Section", props: [
-                "title": .string(group.title), "icon": .string(group.icon), "count": .number(Double(group.rows.count)),
-            ], children: group.rows.map(rowNode)))
         }
         var props: [String: CardJSON] = ["title": .string(Copy.title)]
         if let hardware = view.hardware { props["caption"] = .string(hardware) }
-        return node(TestIds.section, "Section", props: props, children: children)
+        var sections: [CardJSON] = [node(TestIds.section, "Section", props: props, children: rows)]
+        for group in view.groups {
+            sections.append(node("\(TestIds.section)-group-\(group.kind)", "Section", props: [
+                "title": .string(group.title), "icon": .string(group.icon), "count": .number(Double(group.rows.count)),
+            ], children: group.rows.map(rowNode)))
+        }
+        return node("\(TestIds.section)-sections", "Stack", props: [
+            "direction": .string("vertical"), "gap": .string("lg"), "align": .string("stretch"),
+        ], children: sections)
     }
 
     private static func rowNode(_ row: Row) -> CardJSON {

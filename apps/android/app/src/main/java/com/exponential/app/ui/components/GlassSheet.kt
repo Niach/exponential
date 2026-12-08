@@ -192,7 +192,13 @@ fun GlassSheet(
             // needs, up to whatever the 85 % cap leaves over.
             // N-6: the host rule — a picker inside this sheet opens INLINE in
             // the sheet's flow, never as a second sheet.
-            CompositionLocalProvider(LocalPickerPresentation provides PickerPresentation.Inline) {
+            // #EXP-2549: a sheet opened from a settings search result shows
+            // ALL its rows (the page's filter mode stays on the page).
+            CompositionLocalProvider(
+                LocalPickerPresentation provides PickerPresentation.Inline,
+                LocalSettingsFilter provides null,
+                LocalSettingsRowCounter provides null,
+            ) {
                 Column(modifier = Modifier.weight(1f, fill = full)) {
                     content()
                 }
