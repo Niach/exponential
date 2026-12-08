@@ -17,7 +17,8 @@ import { TRIGGER_COPY } from "@/lib/agents/triggers"
 import { agentReuseRefusal } from "./agent-reuse"
 import { askHiddenText, askText, BUS_COPY, privateText, REPORT_FALLBACK, REPORT_REASONS } from "./bus"
 import { BACKGROUND_STUCK_MINUTES, DANGLING_WINDOW, silentMinutes } from "./watchdog"
-import { PLAIN_IN_SEALED_TREE_MESSAGE, START_NEEDS_WORK } from "./send"
+import { PLAIN_IN_SEALED_TREE_MESSAGE, START_NEEDS_WORK, WAKE_ON_NEEDS_TARGET } from "./send"
+import { PARENT_BRANCH_UNPUBLISHED } from "./parent-branch"
 import { SESSION_WATCH_MAX, WATCH_COPY } from "./watches"
 import {
   SUBAGENT_FAILED_BARE,
@@ -98,6 +99,8 @@ describe(`eagent spec: the server's copy`, () => {
   })
   it(`send refusals`, () => {
     expect(rules.copy.startNeedsWork).toBe(START_NEEDS_WORK)
+    expect(rules.copy.wakeOnNeedsTarget).toBe(WAKE_ON_NEEDS_TARGET)
+    expect(spec.fill(rules.copy.parentBranchUnpublished, { branch: `exp/x` })).toBe(PARENT_BRANCH_UNPUBLISHED(`exp/x`))
     // The schema refuses an empty start before send.ts sees it: the same words.
     const parsed = sessionsSendInputSchema.safeParse({ teamId: `00000000-0000-4000-8000-000000000000` })
     expect(parsed.success ? null : parsed.error.issues.map((issue) => issue.message)).toContain(START_NEEDS_WORK)

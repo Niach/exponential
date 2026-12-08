@@ -8,7 +8,7 @@ import { z } from "zod"
 import { issueEstimationValues, MAX_MCP_SERVER_NAME, MAX_MCP_SERVER_NAMES, mcpVariableNameSchema, teamMergeModeValues } from "@exp/db-schema/domain"
 import { eq } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { mcpServers, teamInvites, teams } from "@/db/schema"
+import { boards, mcpServers, teamInvites, teams } from "@/db/schema"
 import { assertTeamOwner, getBoardTeamId } from "@/lib/team-membership"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { err, ok } from "../helpers"
@@ -42,6 +42,33 @@ export function registerAdminTools(scope: ToolScope) {
       }
     }
   )
+
+  // #EXP-2606: the web's Board settings › Archive, owners only (boards.archive
+  // / unarchive): the board and its issues leave every list until unarchived.
+  for (const op of [`archive`, `unarchive`] as const) {
+    server.registerTool(
+      `exponential_boards_${op}`,
+      {
+        description:
+          op === `archive`
+            ? `Archive a board (owner only): it and its issues leave every list and sync until unarchived; nothing is deleted.`
+            : `Unarchive a board (owner only): it and its issues come back.`,
+        inputSchema: strictInput({ id: uuidString }),
+      },
+      async ({ id }) => {
+        try {
+          // An archived board is invisible to getBoardTeamId: read the row itself.
+          const [board] = await db.select({ id: boards.id, teamId: boards.teamId }).from(boards).where(eq(boards.id, id)).limit(1)
+          if (!board) throw new Error(`Board not found`)
+          if (!access.full) assertBoardGranted(access, board.id, board.teamId)
+          await caller(user, request).boards[op]({ boardId: id })
+          return ok({ ok: true, id, archived: op === `archive` })
+        } catch (e) {
+          return err(e)
+        }
+      }
+    )
+  }
 
   server.registerTool(
     `exponential_boards_set_repository`,

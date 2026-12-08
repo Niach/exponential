@@ -5,6 +5,7 @@ import { isPersistent, linksIssues } from "@exp/domain-contract/session-kind"
 import { isBlankText } from "@exp/domain-contract/transcript-grouping"
 import { wakeCloudDeviceAfterSend, wakeCloudDeviceForSend } from "@/lib/cloud/wake"
 import { TRPCError } from "@trpc/server"
+import { assertParentBranchPublished } from "@/lib/sessions/parent-branch"
 import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm"
 import { UUID_RE } from "@exp/db-schema/domain"
 import { sendDeviceId } from "@exp/domain-contract/send-device"
@@ -1010,6 +1011,11 @@ async function applyWakeOn(tx: Tx, caller: Session | null, input: SessionsSendIn
  *  `copy.startNeedsWork`. */
 export const START_NEEDS_WORK = `Name the session to message (sessionId, agentId, appId or parentId), or give the new session a text or issues; wakeOn alone watches from your own session`
 
+/** #EXP-2600 (eagent tree.json): a start naming no session that carries
+ *  `wakeOn` is a mistaken self-wake, refused: never a new root. Spec copy:
+ *  packages/eagent rules `copy.wakeOnNeedsTarget`. */
+export const WAKE_ON_NEEDS_TARGET = `wakeOn never starts a session: pass sessionId (your own, without text, to wake yourself; or the session you message) or parentId`
+
 function startsNothing(input: SessionsSendInput): boolean {
   if (input.sessionId || input.agentId || input.appId || input.designSystemId || input.parentId) return false
   return !input.text?.trim() && !input.attachmentIds?.length && !input.promptId && !input.issueIds?.length
@@ -1151,6 +1157,8 @@ async function sendSessionAs(
       outcome = await startChild(starter, uploaderIds, input, caller, extras, args.viaMcp === true)
     } else if (startsNothing(input)) {
       outcome = await watchOnly(caller, input)
+    } else if (input.wakeOn?.length) {
+      throw new TRPCError({ code: `BAD_REQUEST`, message: WAKE_ON_NEEDS_TARGET })
     } else {
       outcome = await startRoot(starter, uploaderIds, input, caller, args.viaMcp === true)
     }
@@ -2283,6 +2291,8 @@ async function startChild(
   // #EXP-1731: the CLI's subagents attach to the session that runs the CLI.
   if (parent.subagentKey !== null) throw new TRPCError({ code: `BAD_REQUEST`, message: SUBAGENT_NO_CHILDREN })
   await assertCanSteer(userId, parent)
+  // #EXP-2597: a session's child bases on a branch that is on origin.
+  if (caller) await assertParentBranchPublished(parent)
   const teamId = await childTeam(input, parent)
   await assertTeamMember(userId, teamId)
   const deviceId = input.deviceId ?? parent.deviceId

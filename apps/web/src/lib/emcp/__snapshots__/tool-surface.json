@@ -478,7 +478,7 @@
     {
       "name": "exponential_issues_create",
       "title": null,
-      "description": "Create a new issue in a board the MCP user has access to. Description must be plain text (no embedded images on creation). For a custom status pass statusId (not status); see exponential_statuses {op: \"list\"}. parentId files it as a sub-issue of that issue. Unlinked unless sessionId (that session holds it) or link: true (your own session; link: false with sessionId is refused); filing never moves its status, a later link or start does. The result's sessionId = the session it linked to, null = none.",
+      "description": "Create a new issue in a board the MCP user has access to. Description must be plain text (no embedded images on creation). For a custom status pass statusId (not status); see exponential_statuses {op: \"list\"}. parentId files it as a sub-issue of that issue. Unlinked unless sessionId (that session holds it) or link: true (your own session; link: false with sessionId is refused); filing never moves its status, a later link or start does. The result's sessionId = the session it linked to, null = none. similar = the nearest open issues; a likely duplicate is refused (nothing filed) unless force: true or duplicateOf (an issue id: the text becomes a comment there, nothing filed or linked).",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -578,6 +578,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "force": {
+            "type": "boolean"
+          },
+          "duplicateOf": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -1373,7 +1380,7 @@
     {
       "name": "exponential_sessions_send",
       "title": null,
-      "description": "sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
+      "description": "sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
       "annotations": null,
       "_meta": {
         "anthropic/alwaysLoad": true
@@ -1907,7 +1914,7 @@
     {
       "name": "exponential_show",
       "title": null,
-      "description": "ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:\"1.0\", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {\"@path\":\"/x\"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:\"1.0\",root:{id:\"s\",component:\"Stack\",children:[{id:\"r\",component:\"Row\",props:{title:\"Tests\"}},{id:\"b\",component:\"Button\",props:{label:\"Ship\"},on:{press:{event:{name:\"reply\",context:{text:\"Ship\"}}}}}]}}: a reply event = the answer. Components (e.g.): Stack Card List Row Section Text Heading Markdown CodeBlock Image Icon Avatar Tabs Badge Alert Chip Progress Meter EmptyState Table Chart StatTile Button Link Form Input Textarea Checkbox Radio Switch Select; all + props: exponential_apps {op:\"catalog\", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.",
+      "description": "ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:\"1.0\", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {\"@path\":\"/x\"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:\"1.0\",root:{id:\"s\",component:\"Stack\",children:[{id:\"r\",component:\"Row\",props:{title:\"Tests\"}},{id:\"b\",component:\"Button\",props:{label:\"Ship\"},on:{press:{event:{name:\"reply\",context:{text:\"Ship\"}}}}}]}}: a reply event = the answer. Components (e.g.): Stack List Row Section Text Markdown Image Icon Badge Alert Chip Progress Table Chart Button Input Select; all + props: exponential_apps {op:\"catalog\", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.",
       "annotations": null,
       "_meta": {
         "anthropic/alwaysLoad": true
@@ -2191,7 +2198,7 @@
     {
       "name": "exponential_pr_open",
       "title": null,
-      "description": "Open a GitHub PR (via the GitHub App, never 'gh') from head (default your session's branch) into base (default: the open PR below head, else the default branch; a PR on another open PR's branch stacks on it). issueIds (UUIDs or identifiers) = the issues it closes. Omitted = your session's SHARE of the tree, not the root's whole list: the issues your session or its children linked plus the root issues your start message names as #IDENT (the root's own PR takes them all; no share links none; issues a merged PR closed are left out). repositoryId when there are none. Body = a server summary + your result pictures. A UI diff needs a result picture per platform (exponential_show pictures, label starts web/web-mobile/ios/android/desktop) or notRun naming the screen you could not run. Linked issues (the result's issues) take the team's PR-open status.",
+      "description": "Open a GitHub PR (via the GitHub App, never 'gh') from head (default your session's branch) into base (default: the open PR below head, else the default branch; a PR on another open PR's branch stacks on it). issueIds (UUIDs or identifiers) = the issues it closes; [] = none (a PR needs no issue, never file one for it). Omitted = your session's SHARE of the tree, not the root's whole list: the issues your session or its children linked plus the root issues your start message names as #IDENT (the root's own PR takes them all; no share links none; issues a merged PR closed are left out). repositoryId when there are none. Body = a server summary + your result pictures. A UI diff needs a result picture per platform (exponential_show pictures, label starts web/web-mobile/ios/android/desktop) or notRun naming the screen you could not run. Linked issues (the result's issues) take the team's PR-open status.",
       "annotations": null,
       "_meta": {
         "anthropic/alwaysLoad": true
@@ -2226,7 +2233,6 @@
             "type": "string"
           },
           "issueIds": {
-            "minItems": 1,
             "maxItems": 30,
             "type": "array",
             "items": {
@@ -5759,6 +5765,46 @@
       }
     },
     {
+      "name": "exponential_boards_archive",
+      "title": null,
+      "description": "Archive a board (owner only): it and its issues leave every list and sync until unarchived; nothing is deleted.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "exponential_boards_unarchive",
+      "title": null,
+      "description": "Unarchive a board (owner only): it and its issues come back.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "exponential_boards_set_repository",
       "title": null,
       "description": "Set a board's (UUID) DEFAULT repository (same team), or repositoryId: null to clear it. Owner/admin only. New chats on its issues without a pick or a live PR use it. The branch pin resets unless defaultBranch is passed.",
@@ -6147,7 +6193,7 @@
     {
       "name": "exponential_report_bug",
       "title": null,
-      "description": "File a bug report about Exponential itself (the issue tracker — any client, these MCP tools, sync, relays) to the Exponential team. Use it the moment Exponential misbehaves or a tool result misleads you mid-task. Not for issues in the user's own project.",
+      "description": "File a bug report about Exponential itself (the issue tracker — any client, these MCP tools, sync, relays) to the Exponential team. Use it the moment Exponential misbehaves or a tool result misleads you mid-task. Not for issues in the user's own project. similar = the nearest open reports; a likely duplicate is refused (nothing filed) unless force: true or duplicateOf (a report's id: the text becomes a comment there).",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -6163,6 +6209,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 10000
+          },
+          "force": {
+            "type": "boolean"
+          },
+          "duplicateOf": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -6302,6 +6355,8 @@
         "exponential_events_emit",
         "exponential_events_list",
         "exponential_boards_delete",
+        "exponential_boards_archive",
+        "exponential_boards_unarchive",
         "exponential_boards_set_repository",
         "exponential_teams_create",
         "exponential_teams_update",
@@ -6324,7 +6379,7 @@
         {
           "name": "exponential_show",
           "title": null,
-          "description": "ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:\"1.0\", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {\"@path\":\"/x\"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:\"1.0\",root:{id:\"s\",component:\"Stack\",children:[{id:\"r\",component:\"Row\",props:{title:\"Tests\"}},{id:\"b\",component:\"Button\",props:{label:\"Ship\"},on:{press:{event:{name:\"reply\",context:{text:\"Ship\"}}}}}]}}: a reply event = the answer. Components (e.g.): Stack Card List Row Section Text Heading Markdown CodeBlock Image Icon Avatar Tabs Badge Alert Chip Progress Meter EmptyState Table Chart StatTile Button Link Form Input Textarea Checkbox Radio Switch Select; all + props: exponential_apps {op:\"catalog\", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.",
+          "description": "ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:\"1.0\", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {\"@path\":\"/x\"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:\"1.0\",root:{id:\"s\",component:\"Stack\",children:[{id:\"r\",component:\"Row\",props:{title:\"Tests\"}},{id:\"b\",component:\"Button\",props:{label:\"Ship\"},on:{press:{event:{name:\"reply\",context:{text:\"Ship\"}}}}}]}}: a reply event = the answer. Components (e.g.): Stack List Row Section Text Markdown Image Icon Badge Alert Chip Progress Table Chart Button Input Select; all + props: exponential_apps {op:\"catalog\", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.",
           "annotations": null,
           "_meta": {
             "anthropic/alwaysLoad": true,
@@ -6628,6 +6683,8 @@
         "exponential_events_emit",
         "exponential_events_list",
         "exponential_boards_delete",
+        "exponential_boards_archive",
+        "exponential_boards_unarchive",
         "exponential_boards_set_repository",
         "exponential_teams_create",
         "exponential_teams_update",
@@ -6863,6 +6920,8 @@
         "create": "boards_create",
         "update": "boards_update",
         "delete": "boards_delete",
+        "archive": "boards_archive",
+        "unarchive": "boards_unarchive",
         "set_repository": "boards_set_repository"
       }
     },
@@ -7159,7 +7218,7 @@
     {
       "name": "exponential_issues_write",
       "title": "Change issues",
-      "description": "Issues (id = UUID or EXP-12). create links only via sessionId or link: true. Reads: exponential_issues. Never delete ids from a list result. op = create{boardId, title, parentId?, sessionId?, link?, status?, statusId?, priority?, assigneeId?, assigneeAgentId?, description?, dueDate?, estimate?, labelIds?} | update{id, title?, status?, statusId?, priority?, assigneeId?, assigneeAgentId?, description?, dueDate?, estimate?} | move{id, boardId} | delete{id} | restore{id} | update_status{id, status?, statusId?} | subscribe{issueId} | unsubscribe{issueId} | unlink{id, sessionId?} | labels_add{issueId, labelId} | labels_remove{issueId, labelId} | relations_add{issueId, relatedIssueId, type, inverse?} | relations_remove{issueId, relatedIssueId, type}",
+      "description": "Issues (id = UUID or EXP-12). create links only via sessionId or link: true. Reads: exponential_issues. Never delete ids from a list result. op = create{boardId, title, parentId?, sessionId?, link?, status?, statusId?, priority?, assigneeId?, assigneeAgentId?, description?, dueDate?, estimate?, labelIds?, force?, duplicateOf?} | update{id, title?, status?, statusId?, priority?, assigneeId?, assigneeAgentId?, description?, dueDate?, estimate?} | move{id, boardId} | delete{id} | restore{id} | update_status{id, status?, statusId?} | subscribe{issueId} | unsubscribe{issueId} | unlink{id, sessionId?} | labels_add{issueId, labelId} | labels_remove{issueId, labelId} | relations_add{issueId, relatedIssueId, type, inverse?} | relations_remove{issueId, relatedIssueId, type}",
       "annotations": {
         "title": "Change issues",
         "readOnlyHint": false,
@@ -7332,7 +7391,7 @@
     {
       "name": "exponential_sessions_send",
       "title": "Message or start a session",
-      "description": "sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
+      "description": "sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
       "annotations": {
         "title": "Message or start a session",
         "readOnlyHint": false,
@@ -7457,7 +7516,7 @@
     {
       "name": "exponential_show",
       "title": "Show a card, question or plan",
-      "description": "ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:\"1.0\", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {\"@path\":\"/x\"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:\"1.0\",root:{id:\"s\",component:\"Stack\",children:[{id:\"r\",component:\"Row\",props:{title:\"Tests\"}},{id:\"b\",component:\"Button\",props:{label:\"Ship\"},on:{press:{event:{name:\"reply\",context:{text:\"Ship\"}}}}}]}}: a reply event = the answer. Components (e.g.): Stack Card List Row Section Text Heading Markdown CodeBlock Image Icon Avatar Tabs Badge Alert Chip Progress Meter EmptyState Table Chart StatTile Button Link Form Input Textarea Checkbox Radio Switch Select; all + props: exponential_apps {op:\"catalog\", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.",
+      "description": "ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:\"1.0\", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {\"@path\":\"/x\"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:\"1.0\",root:{id:\"s\",component:\"Stack\",children:[{id:\"r\",component:\"Row\",props:{title:\"Tests\"}},{id:\"b\",component:\"Button\",props:{label:\"Ship\"},on:{press:{event:{name:\"reply\",context:{text:\"Ship\"}}}}}]}}: a reply event = the answer. Components (e.g.): Stack List Row Section Text Markdown Image Icon Badge Alert Chip Progress Table Chart Button Input Select; all + props: exponential_apps {op:\"catalog\", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.",
       "annotations": {
         "title": "Show a card, question or plan",
         "readOnlyHint": false,
@@ -7632,7 +7691,7 @@
     {
       "name": "exponential_boards",
       "title": "Read boards",
-      "description": "Boards of a team: list, get, create, update, delete (trash), set_repository. Writes: exponential_boards_write. op = list{teamId?, limit?, offset?} | get{id}",
+      "description": "Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository. Writes: exponential_boards_write. op = list{teamId?, limit?, offset?} | get{id}",
       "annotations": {
         "title": "Read boards",
         "readOnlyHint": true
@@ -7650,6 +7709,8 @@
               "create",
               "update",
               "delete",
+              "archive",
+              "unarchive",
               "set_repository"
             ]
           }
@@ -7663,7 +7724,7 @@
     {
       "name": "exponential_boards_write",
       "title": "Change boards",
-      "description": "Boards of a team: list, get, create, update, delete (trash), set_repository. Reads: exponential_boards. Never delete ids from a list result. op = create{teamId, name, prefix, color?, icon?, repository?, defaultBranch?} | update{id, icon?, name?, color?, defaultBranch?} | delete{id} | set_repository{id, repositoryId, defaultBranch?}",
+      "description": "Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository. Reads: exponential_boards. Never delete ids from a list result. op = create{teamId, name, prefix, color?, icon?, repository?, defaultBranch?} | update{id, icon?, name?, color?, defaultBranch?} | delete{id} | archive{id} | unarchive{id} | set_repository{id, repositoryId, defaultBranch?}",
       "annotations": {
         "title": "Change boards",
         "readOnlyHint": false,
@@ -7680,6 +7741,8 @@
               "create",
               "update",
               "delete",
+              "archive",
+              "unarchive",
               "set_repository"
             ]
           }
@@ -8478,7 +8541,7 @@
     {
       "name": "exponential_session_self",
       "title": "Your own session",
-      "description": "Your own session: suggest replies or tasks, compact your context, quiet (nothing to say: then end your turn with no text), report_bug when Exponential itself misbehaves. op = suggest{tasks?, replies?, sealed?} | compact{reason, keep?} | quiet{} | report_bug{title, description}",
+      "description": "Your own session: suggest replies or tasks, compact your context, quiet (nothing to say: then end your turn with no text), report_bug when Exponential itself misbehaves. op = suggest{tasks?, replies?, sealed?} | compact{reason, keep?} | quiet{} | report_bug{title, description, force?, duplicateOf?}",
       "annotations": {
         "title": "Your own session",
         "readOnlyHint": false,

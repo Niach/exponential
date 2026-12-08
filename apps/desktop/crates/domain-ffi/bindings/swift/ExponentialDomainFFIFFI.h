@@ -915,6 +915,27 @@ RustBuffer uniffi_domain_ffi_fn_func_dock_spec(RustCallStatus *_Nonnull out_stat
 RustBuffer uniffi_domain_ffi_fn_func_dock_suggestion_sources(RustBuffer rows, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_ISSUE_INDEX_APPLY
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_ISSUE_INDEX_APPLY
+int64_t uniffi_domain_ffi_fn_func_issue_index_apply(int64_t handle, RustBuffer patch, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_ISSUE_INDEX_DROP
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_ISSUE_INDEX_DROP
+int8_t uniffi_domain_ffi_fn_func_issue_index_drop(int64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_ISSUE_INDEX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_ISSUE_INDEX_NEW
+int64_t uniffi_domain_ffi_fn_func_issue_index_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_ISSUE_INDEX_RANK
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_ISSUE_INDEX_RANK
+RustBuffer uniffi_domain_ffi_fn_func_issue_index_rank(int64_t handle, RustBuffer query, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_PROMPTS_DESTRUCTIVE_TOOL
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_PROMPTS_DESTRUCTIVE_TOOL
 int8_t uniffi_domain_ffi_fn_func_prompts_destructive_tool(RustBuffer tool, RustBuffer op, RustCallStatus *_Nonnull out_status
@@ -1982,6 +2003,30 @@ uint16_t uniffi_domain_ffi_checksum_func_dock_spec(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_SUGGESTION_SOURCES
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_SUGGESTION_SOURCES
 uint16_t uniffi_domain_ffi_checksum_func_dock_suggestion_sources(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_ISSUE_INDEX_APPLY
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_ISSUE_INDEX_APPLY
+uint16_t uniffi_domain_ffi_checksum_func_issue_index_apply(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_ISSUE_INDEX_DROP
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_ISSUE_INDEX_DROP
+uint16_t uniffi_domain_ffi_checksum_func_issue_index_drop(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_ISSUE_INDEX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_ISSUE_INDEX_NEW
+uint16_t uniffi_domain_ffi_checksum_func_issue_index_new(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_ISSUE_INDEX_RANK
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_ISSUE_INDEX_RANK
+uint16_t uniffi_domain_ffi_checksum_func_issue_index_rank(void
     
 );
 #endif

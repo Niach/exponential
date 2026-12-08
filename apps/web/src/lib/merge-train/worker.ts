@@ -949,6 +949,14 @@ async function stillLandable(id: string, runId: string, live: { draft: boolean }
   return !!row && row.mergeState === `testing` && row.mergeTrainId === runId && row.state === `open` && row.mergeHold === null
 }
 
+/** A hosted repo mirrored to GitHub (`pipeline.mirrorBridge`): its PR
+ *  checks are only ours, so a lone unit is never `proven` there. */
+async function bridgedRepo(repo: RepoRow): Promise<boolean> {
+  if (repo.provider !== `ecode`) return false
+  const { mirrorTargetOf } = await import(`@/lib/ci/train-bridge`)
+  return (await mirrorTargetOf(repo.id)) !== null
+}
+
 /** The required checks of a PR's head all green, on the base it has now
  *  (a lone unit's tested_sha). */
 async function provenHead(pr: PrRow, head: string): Promise<boolean> {
@@ -1008,7 +1016,9 @@ async function startRun(
       }
     })
     const lone = plan.units.length === 1 && members.length === 1
-    const tested = lone && (await provenHead(members[0]!, pipelinePrs[0]!.head_sha)) ? pipelinePrs[0]!.head_sha : null
+    // #EXP-2534: a repo mirrored to GitHub may gate on the mirror's checks
+    // (`gate`), which never ran on the PR head: nothing is proven there.
+    const tested = lone && !(await bridgedRepo(repo)) && (await provenHead(members[0]!, pipelinePrs[0]!.head_sha)) ? pipelinePrs[0]!.head_sha : null
     pipelineUnits.push({ prs: pipelinePrs, ...(tested ? { tested_sha: tested } : {}) })
   }
   if (units.length === 0) {

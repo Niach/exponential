@@ -115,14 +115,13 @@ private fun kotlinx.serialization.json.JsonObjectBuilder.onEvent(event: String, 
 }
 
 /**
- * The CI section, PHONE layout, as web's `repoCiSectionTree` builds it
- * (`apps/web/src/lib/repo-ci-view.ts`, same ids, props and order): a
- * `Section` CI → the pipelines (`Row` + trailing `Chip{dot}` with its label;
- * none = muted Text) → `SettingsRow` Required checks holding the `ChipInput`
- * → `Heading` h4 Secrets, the secret `Row`s (meta = relative time, trailing
- * a ghost sm `Button` Delete for managers; none = muted Text), the outline
- * sm `Button` Add secret (managers) → per `switches(provider)` a
- * `SettingsRow` + `Switch`. [secrets] null = still loading (that block waits).
+ * The CI and Secrets sections, PHONE layout, as web's `repoCiSectionTree`
+ * builds them (`apps/web/src/lib/repo-ci-view.ts`, same ids, props and
+ * order): a `Section` CI → the pipelines (`Row` + trailing `Chip{dot}` with
+ * its label; none = muted Text) → `SettingsRow` Required checks holding the
+ * `ChipInput` → per `switches(provider)` a `SettingsRow` + `Switch`; then the
+ * Secrets `Section` ([secretsSection]). [secrets] null = still loading (that
+ * Section waits).
  */
 internal fun repoCiSectionTree(
     provider: String?,
@@ -177,56 +176,6 @@ internal fun repoCiSectionTree(
             }) { onEvent("change", CiEvents.REQUIRED) },
         ),
     )
-    if (secrets != null) {
-        children += node("repo-ci-secrets-heading", "Heading", { put("text", RepoCi.Copy.Secrets.TITLE); put("level", "h4") })
-        children += if (secrets.isEmpty()) {
-            node(ids.SECRETS, "Text", { put("text", RepoCi.Copy.Secrets.EMPTY); put("variant", "muted") })
-        } else {
-            node(
-                ids.SECRETS,
-                "Stack",
-                { put("direction", "vertical"); put("gap", "none"); put("align", "stretch") },
-                secrets.map { s ->
-                    node("${ids.SECRETS}.${s.name}", "Row", {
-                        put("title", s.name)
-                        putJsonObject("meta") {
-                            put("@call", "formatRelativeTime")
-                            putJsonObject("args") { put("value", s.updatedAt) }
-                        }
-                    }) {
-                        if (manager) {
-                            putJsonObject("slots") {
-                                put(
-                                    "trailing",
-                                    node("${ids.SECRETS}.${s.name}.delete", "Button", {
-                                        put("label", RepoCi.Copy.Secrets.DELETE)
-                                        put("variant", "ghost")
-                                        put("size", "sm")
-                                    }) { onEvent("press", CiEvents.DELETE_SECRET) { put("name", s.name) } },
-                                )
-                            }
-                        }
-                    }
-                },
-            )
-        }
-        if (manager) {
-            // #EXP-1813: a Button in a stretch column fills it; in a row it
-            // keeps its own width, like web's Dialog trigger.
-            children += node(
-                "${ids.ADD_SECRET}-row",
-                "Stack",
-                { put("direction", "horizontal") },
-                children = listOf(
-                    node(ids.ADD_SECRET, "Button", {
-                        put("label", RepoCi.Copy.Secrets.ADD)
-                        put("variant", "outline")
-                        put("size", "sm")
-                    }) { onEvent("press", CiEvents.ADD_SECRET) },
-                ),
-            )
-        }
-    }
     for (switch in RepoCi.switches(provider)) {
         val copy = RepoCi.Copy.SWITCHES.getValue(switch)
         val (id, event, checked) = when (switch) {
@@ -248,7 +197,59 @@ internal fun repoCiSectionTree(
             ),
         )
     }
-    return node(ids.CI, "Section", { put("title", RepoCi.Copy.Ci.SECTION) }, children)
+    val ci = node(ids.CI, "Section", { put("title", RepoCi.Copy.Ci.SECTION) }, children)
+    return node(
+        "repo-ci-settings",
+        "Stack",
+        { put("direction", "vertical"); put("gap", "md"); put("align", "stretch") },
+        if (secrets != null) listOf(ci, secretsSection(secrets, manager)) else listOf(ci),
+    )
+}
+
+/**
+ * #EXP-2532 (web `secretsSection`): Secrets as its own `Section` (count = the
+ * secrets), a `Row` per secret (meta = relative time, trailing a ghost sm
+ * `Button` Delete for managers; none = muted Text), Add secret = the
+ * Section's action (managers).
+ */
+private fun secretsSection(secrets: List<com.exponential.app.data.api.RepoCiSecret>, manager: Boolean): JsonObject {
+    val ids = RepoCi.TestIds
+    val rows = if (secrets.isEmpty()) {
+        listOf(node("${ids.SECRETS}-empty", "Text", { put("text", RepoCi.Copy.Secrets.EMPTY); put("variant", "muted") }))
+    } else {
+        secrets.map { s ->
+            node("${ids.SECRETS}.${s.name}", "Row", {
+                put("title", s.name)
+                putJsonObject("meta") {
+                    put("@call", "formatRelativeTime")
+                    putJsonObject("args") { put("value", s.updatedAt) }
+                }
+            }) {
+                if (manager) {
+                    putJsonObject("slots") {
+                        put(
+                            "trailing",
+                            node("${ids.SECRETS}.${s.name}.delete", "Button", {
+                                put("label", RepoCi.Copy.Secrets.DELETE)
+                                put("variant", "ghost")
+                                put("size", "sm")
+                            }) { onEvent("press", CiEvents.DELETE_SECRET) { put("name", s.name) } },
+                        )
+                    }
+                }
+            }
+        }
+    }
+    return node(
+        ids.SECRETS,
+        "Section",
+        {
+            put("title", RepoCi.Copy.Secrets.TITLE)
+            if (secrets.isNotEmpty()) put("count", secrets.size)
+            if (manager) put("actionLabel", RepoCi.Copy.Secrets.ADD)
+        },
+        rows,
+    ) { if (manager) onEvent("action", CiEvents.ADD_SECRET) }
 }
 
 /** RUNS (#EXP-2169 "one look", ci-page-view.json `repositoryId` cases):
