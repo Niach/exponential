@@ -283,6 +283,12 @@ export const teams = pgTable(`teams`, {
   leadAssistantId: uuid(`lead_assistant_id`).references((): AnyPgColumn => agents.id, {
     onDelete: `set null`,
   }),
+  // #EXP-2593 (agent-settings.json `rotationAccounts`): the agent logins (by
+  // name) a run of this team may be moved onto by its device's account
+  // rotation; empty = any. SERVER-ONLY like `agent_prompt`: behind the teams
+  // shape allowlist, read through `teams.getRotationAccounts` (members),
+  // written through `teams.update` (owners).
+  rotationAccounts: text(`rotation_accounts`).array().notNull().default(sql`'{}'::text[]`),
   ...timestamps,
 }, (table) => [
   uniqueIndex(`uniq_teams_personal_owner`).on(table.ownerId).where(sql`kind = 'personal'`),
@@ -2745,7 +2751,9 @@ export const sessionWatches = pgTable(
   ]
 )
 
-export type SessionWatchKind = `session` | `pr_checks` | `pr_closed` | `issue_status` | `at`
+// #EXP-2582 `lane`: the watcher's own job was granted a device lane (eagent
+// lanes.json): subject = the watcher itself, `status` = the lane class.
+export type SessionWatchKind = `session` | `pr_checks` | `pr_closed` | `issue_status` | `at` | `lane`
 /** #NEW-147: who waits (packages/eagent fixtures/rules.json `watcher`). */
 export type SessionWatcherKind = `session` | `mcp_task`
 export type McpTaskStatus = `working` | `input_required` | `completed` | `cancelled` | `failed`
@@ -2838,7 +2846,8 @@ export const mcpElicitations = pgTable(
 /** #NEW-49: one entry of the synced `sessions.watching`. */
 export interface SessionWatchingJson {
   id: string
-  kind: SessionWatchKind
+  /** #EXP-2582: a `lane` wait is never projected (the device queue shows it). */
+  kind: Exclude<SessionWatchKind, `lane`>
   /** The watched session, PR or issue (null for `at`). */
   subjectId: string | null
   label: string

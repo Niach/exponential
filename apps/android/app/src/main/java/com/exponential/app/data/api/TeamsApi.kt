@@ -4,6 +4,7 @@ import com.exponential.app.data.db.TeamEntity
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -90,6 +91,10 @@ data class TeamAgentPrompt(
     val maxBytes: Int? = null,
 )
 
+/** #EXP-2593: `teams.getRotationAccounts` output. */
+@Serializable
+data class TeamRotationAccounts(val rotationAccounts: List<String> = emptyList())
+
 @Singleton
 class TeamsApi @Inject constructor(
     private val trpc: TrpcClient,
@@ -165,6 +170,29 @@ class TeamsApi @Inject constructor(
             accountId,
             path = "teams.update",
             input = updateTeamIconInput(teamId),
+            inputSerializer = JsonElement.serializer(),
+        )
+    }
+
+    /** #EXP-2593: the team's rotation accounts (server-only; empty = any login). */
+    suspend fun getRotationAccounts(accountId: String, teamId: String): List<String> =
+        trpc.query(
+            accountId,
+            path = "teams.getRotationAccounts",
+            input = TeamIdInput(teamId),
+            inputSerializer = TeamIdInput.serializer(),
+            outputSerializer = TeamRotationAccounts.serializer(),
+        ).rotationAccounts
+
+    /** #EXP-2593: set the team's rotation accounts; owners only. */
+    suspend fun updateRotationAccounts(accountId: String, teamId: String, names: List<String>) {
+        trpc.mutationUnit(
+            accountId,
+            path = "teams.update",
+            input = buildJsonObject {
+                put("teamId", teamId)
+                put("rotationAccounts", JsonArray(names.map(::JsonPrimitive)))
+            },
             inputSerializer = JsonElement.serializer(),
         )
     }

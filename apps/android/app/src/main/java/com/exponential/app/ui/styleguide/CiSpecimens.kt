@@ -88,7 +88,8 @@ fun CiPageSpecimenScreen(tab: String = CiPage.TAB_ORDER.first()) {
     AppBackground {
         Box(Modifier.fillMaxSize().testTag(CiPageSpecimenTestId)) {
             CiPageContent(
-                input = CiPageSpecimen.INPUT,
+                // #EXP-2580: the Merge queue draws `specimenFlakes`.
+                input = CiPageSpecimen.INPUT.copy(flakes = CiPageSpecimen.FLAKES),
                 state = state,
                 onBack = null,
                 onEvent = { name, _, payload ->

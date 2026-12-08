@@ -3,6 +3,7 @@ import {
   CI_KIND_FILTERS,
   CI_PAGE_COPY,
   CI_PAGE_TEST_IDS,
+  ciFlakeRows,
   ciNeedsYou,
   ciQueue,
   ciRepoOptions,
@@ -400,20 +401,46 @@ function quietSection(repos: CiQueueRepo[], phone: boolean): NestedNode | null {
   }
 }
 
+/** #EXP-2580 (ci-page.json FLAKY CHECKS): the flake registry under the
+ *  queue, compact rows (check, repository, last seen, the count's Badge);
+ *  none = no Section. */
+function flakesSection(input: CiPageInput, repositoryId: string | null): NestedNode | null {
+  const rows = ciFlakeRows(input, repositoryId)
+  if (rows.length === 0) return null
+  return {
+    id: CI_PAGE_TEST_IDS.queueFlakes,
+    component: `Section`,
+    props: { title: CI_PAGE_COPY.flakes.title, count: rows.length },
+    children: rows.map((row) => {
+      const id = `${CI_PAGE_TEST_IDS.flakeRow}.${row.id}`
+      return {
+        id,
+        component: `Row`,
+        props: { title: row.title, ...(row.repo ? { subtitle: row.repo } : {}), meta: relative(row.lastSeenAt), density: `compact` },
+        slots: { trailing: { id: `${id}.count`, component: `Badge`, props: { text: row.badge, variant: `outline` } } },
+      } satisfies NestedNode
+    }),
+  }
+}
+
 function queuePanel(input: CiPageInput, phone: boolean, repositoryId: string | null): NestedNode {
   const repos = ciQueue(input).filter((repo) => repositoryId === null || repo.repositoryId === repositoryId)
+  const flakes = flakesSection(input, repositoryId)
+  const withFlakes = (panel: NestedNode): NestedNode => (flakes ? vstack(`${CI_PAGE_TEST_IDS.queue}.flaky`, [panel, flakes], `xl`) : panel)
   if (repos.length === 0) {
-    return { id: CI_PAGE_TEST_IDS.queue, component: `EmptyState`, props: { icon: `pr-batch`, title: CI_PAGE_COPY.empty.train, size: `list` } }
+    return withFlakes({ id: CI_PAGE_TEST_IDS.queue, component: `EmptyState`, props: { icon: `pr-batch`, title: CI_PAGE_COPY.empty.train, size: `list` } })
   }
-  if (repositoryId !== null) return vstack(CI_PAGE_TEST_IDS.queue, repos.map((repo) => queueRepo(repo, phone, false)), `xl`)
+  if (repositoryId !== null) return withFlakes(vstack(CI_PAGE_TEST_IDS.queue, repos.map((repo) => queueRepo(repo, phone, false)), `xl`))
   const quiet = quietSection(
     repos.filter((repo) => repo.quiet),
     phone
   )
-  return vstack(
-    CI_PAGE_TEST_IDS.queue,
-    [...repos.filter((repo) => !repo.quiet).map((repo) => queueRepo(repo, phone, true)), ...(quiet ? [quiet] : [])],
-    `xl`
+  return withFlakes(
+    vstack(
+      CI_PAGE_TEST_IDS.queue,
+      [...repos.filter((repo) => !repo.quiet).map((repo) => queueRepo(repo, phone, true)), ...(quiet ? [quiet] : [])],
+      `xl`
+    )
   )
 }
 

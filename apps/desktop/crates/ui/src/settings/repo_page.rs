@@ -488,7 +488,9 @@ impl RepoPage {
             if !repos.iter().any(|known| known.id == repo.id) {
                 repos.push(own.clone());
             }
-            if let Some(input) = crate::ci_page::synced_input(repos.clone(), cx) {
+            if let Some(mut input) = crate::ci_page::synced_input(repos.clone(), cx) {
+                // #EXP-2580: this repository's flake registry (its Merge queue).
+                input.flakes = crate::ci_page::flakes(Some(&repo.id), cx);
                 return input;
             }
         }
@@ -1365,6 +1367,12 @@ impl Render for RepoPage {
         // #EXP-2234 / #EXP-2235: against the last frame's layout.
         if self.focus_find || self.reveal.is_some() {
             self.settle_code(window, cx);
+        }
+        // #EXP-2580: the Runs tab's Merge queue reads the flake registry.
+        if !self.pinned() && self.binding.read(cx).state()["tab"].as_str() == Some("runs") {
+            if let Some(id) = self.repo().map(|repo| repo.id.clone()) {
+                crate::ci_page::watch_flakes(Some(&id), cx);
+            }
         }
         let data = self.data(cx);
         if self.repo().is_some() {

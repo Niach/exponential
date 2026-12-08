@@ -151,14 +151,20 @@
       "exponential": "Exponential",
       "github": "GitHub Actions"
     },
-    "queueRun": "Merge queue: {numbers}"
+    "queueRun": "Merge queue: {numbers}",
+    "flakes": {
+      "title": "Flaky checks",
+      "one": "1 flake",
+      "other": "{count} flakes"
+    }
   },
   "limits": {
     "runs": 100,
     "runnerOnlineMs": 120000,
     "history": 10,
     "historyHours": 48,
-    "etaSamples": 3
+    "etaSamples": 3,
+    "flakes": 20
   },
   "testIds": {
     "page": "ci-page",
@@ -181,7 +187,9 @@
     "running": "ci-running",
     "liveRow": "ci-live-row",
     "kindFilter": "ci-filter-kind",
-    "queueQuiet": "ci-queue-quiet"
+    "queueQuiet": "ci-queue-quiet",
+    "queueFlakes": "ci-queue-flakes",
+    "flakeRow": "ci-flake-row"
   },
   "scenario": {
     "viewerId": "u-me",
@@ -1342,5 +1350,31 @@
   "typicalTrainMs": {
     "repo-engine": 420000,
     "repo-mobile": null
-  }
+  },
+  "specimenFlakes": [
+    {
+      "repositoryId": "repo-engine",
+      "name": "desktop",
+      "flakes": 16,
+      "lastSeenAt": "2026-11-27T06:00:00.000Z"
+    },
+    {
+      "repositoryId": "repo-mobile",
+      "name": "web / unit (2/4)",
+      "flakes": 4,
+      "lastSeenAt": "2026-11-26T08:00:00.000Z"
+    },
+    {
+      "repositoryId": "repo-engine",
+      "name": "ede",
+      "flakes": 4,
+      "lastSeenAt": "2026-11-27T07:00:00.000Z"
+    },
+    {
+      "repositoryId": "repo-engine",
+      "name": "android",
+      "flakes": 1,
+      "lastSeenAt": "2026-11-20T08:00:00.000Z"
+    }
+  ]
 }

@@ -6,7 +6,7 @@ import { REPO_CI_TEST_IDS, pipelineRows, requiredSuggestions } from "@exp/domain
 import type { CiPageInput } from "@exp/domain-contract/ci-page"
 import { SkeletonRows, useIsMobile } from "@exp/ui"
 import { CiSurface } from "@/components/ci/ci-surface"
-import { useCiPageRows, useCiRepos } from "@/hooks/use-ci-page"
+import { useCiPageRows, useCiFlakes, useCiRepos } from "@/hooks/use-ci-page"
 import { useSession } from "@/hooks/use-session"
 import { CI_PAGE_EVENTS, ciRepoRunsTree, type CiRepoTab } from "@/lib/ci-page-view"
 import { useNow } from "@/hooks/use-now"
@@ -59,13 +59,14 @@ export function RepoRunsTab({ repository, teamSlug }: { repository: { id: string
   const phone = useIsMobile()
   const { data: session } = useSession()
   const rows = useCiPageRows(session?.user?.id ?? ``)
+  const flakes = useCiFlakes(repositoryId)
   const repos = useCiRepos()
   const [tab, setTab] = useState<CiRepoTab>(`overview`)
   const running = rows.runs.some((run) => run.repositoryId === repositoryId && run.state === `pending`)
   const now = useNow(running ? 1_000 : 60_000)
   const input = useMemo<CiPageInput>(
-    () => ({ ...rows, repos, now: now.toISOString(), utcOffsetMinutes: -now.getTimezoneOffset() }),
-    [rows, repos, now]
+    () => ({ ...rows, repos, flakes, now: now.toISOString(), utcOffsetMinutes: -now.getTimezoneOffset() }),
+    [rows, repos, flakes, now]
   )
   const tree = useMemo(() => ciRepoRunsTree(input, repositoryId, tab, phone), [input, repositoryId, tab, phone])
   if (!rows.ready) return <SkeletonRows rowHeight={52} />

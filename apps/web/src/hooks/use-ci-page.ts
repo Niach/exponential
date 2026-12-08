@@ -1,6 +1,7 @@
-import { useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useLiveQuery } from "@tanstack/react-db"
 import {
+  type CiPageFlake,
   type CiPageInput,
   type CiPageJob,
   type CiPagePr,
@@ -174,4 +175,25 @@ export function useCiPageRows(viewerId: string): Omit<CiPageInput, `now` | `repo
     }),
     [isReady, viewerId, runs, jobs, prs, sessions, devices, users, trains, trainEvents]
   )
+}
+
+/** #EXP-2580 (ci-page.json FLAKY CHECKS): the flake registry, read on open
+ *  and every 5 minutes (it changes only when a train run retries). */
+export function useCiFlakes(repositoryId?: string): CiPageFlake[] {
+  const [flakes, setFlakes] = useState<CiPageFlake[]>([])
+  useEffect(() => {
+    let live = true
+    const read = () =>
+      void import(`@/lib/trpc-client`)
+        .then(({ trpc }) => trpc.ci.flakes.query(repositoryId ? { repositoryId } : {}))
+        .then((rows) => live && setFlakes(rows))
+        .catch(() => {})
+    read()
+    const timer = setInterval(read, 5 * 60_000)
+    return () => {
+      live = false
+      clearInterval(timer)
+    }
+  }, [repositoryId])
+  return flakes
 }
