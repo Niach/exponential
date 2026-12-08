@@ -81,6 +81,7 @@ import { MemberSpaceMembers, MemberSpaceOptInRow } from "@/components/devices/me
 import { RunnerSection } from "@/components/ci/runner-section"
 import { DeviceModelsSection } from "@/components/devices/device-models-section"
 import { GenuiModelSection, genuiSavePayload } from "@/components/devices/genui-model-section"
+import { DeviceLanesSection } from "@/components/devices/device-lanes"
 import {
   claudeSignedIn,
   GENUI_FALLBACK_DEFAULT,
@@ -1053,6 +1054,8 @@ export function DeviceSettingsBody({
                 onFallbackChange={pickGenuiFallback}
               />
             )}
+            {/* #EXP-2582 (devices-list.json `lanes`): the job queue. */}
+            <DeviceLanesSection doctor={row?.doctor} />
             {agentUpdateRows.map(({ agent }) => {
               const key = agentUpdateKey(agent)
               const text = sectionNotes[key]

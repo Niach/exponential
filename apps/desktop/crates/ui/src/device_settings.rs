@@ -515,6 +515,8 @@ pub struct DeviceSettingsView {
     /// #EXP-2248: the machine's Models block (device-models.json), after the
     /// runner section.
     models: Entity<crate::device_models::ModelsSection>,
+    /// #EXP-2582: the device's job queue (devices-list.json `lanes`).
+    lanes: Entity<crate::device_lanes::LanesSection>,
     /// #EXP-2231 (device-sandbox.json): the Sandbox group under Sharing.
     sandbox: Entity<crate::device_sandbox::SandboxSection>,
     /// #EXP-2161: a `devices.setAssistantTeam` in flight, and the members
@@ -735,6 +737,7 @@ impl DeviceSettingsView {
             readiness: cx.new(|cx| crate::settings::readiness::ReadinessBlock::new("device-readiness", window, cx)),
             runner: cx.new(|cx| crate::ci_run::RunnerSection::new("device-runner", window, cx)),
             models: cx.new(|cx| crate::device_models::ModelsSection::new("device-models", window, cx)),
+            lanes: cx.new(|cx| crate::device_lanes::LanesSection::new("device-lanes", window, cx)),
             sandbox: cx.new(|cx| crate::device_sandbox::SandboxSection::new("device-sandbox-hosts", window, cx)),
             assistants_busy: false,
             members: cx.new(|cx| crate::member_spaces::MemberSpacesList::new(window, cx)),
@@ -2478,6 +2481,18 @@ impl Render for DeviceSettingsView {
         // #EXP-2524 (genui-model.json LAYOUT): the genUI block directly
         // after the Computer use band (the readiness block's last group).
         let body = body.child(self.render_genui(row.as_ref(), online, mine, cx));
+        // #EXP-2582 (devices-list.json `lanes`): the job queue after them
+        // (the local doctor for our own row, the synced one for another).
+        let doctor = if self.own {
+            CodingHub::global(cx).read(cx).doctor.device.as_ref().and_then(|doctor| serde_json::to_value(doctor).ok())
+        } else {
+            row.as_ref().and_then(|row| row.doctor.clone())
+        };
+        let shows = self.lanes.update(cx, |lanes, cx| {
+            lanes.set_doctor(doctor.as_ref(), cx);
+            lanes.shows()
+        });
+        let body = if shows { body.child(self.lanes.clone()) } else { body };
         let mut body = match self.render_defaults_section(online, cx) {
             Some(defaults) => body.child(defaults),
             None => body,
