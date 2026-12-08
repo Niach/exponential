@@ -1,23 +1,20 @@
 package com.exponential.app.ui.agent
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.exponential.app.data.scope.ScopeSource
 import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.TeamsPick
-import com.exponential.app.ui.scope.ScopePickerSheet
-import com.exponential.app.ui.scope.ScopePill
+import com.exponential.app.ui.scope.ScopeSelect
+import com.exponential.app.ui.scope.scopeHint
 
 // #EXP-1715 (composer-menu.json `teamsPick`, web `team-pick.tsx`): the
 // viewer's Assistant's Teams pick, which teams a turn may touch. #EXP-2249
 // (`scopePill`): made in the composer's scope pill (THE ScopePicker, mode
 // `team`), never in the "+"; nothing picked = every team (null). #EXP-2321:
 // the pill is the ONE place the pick shows (no chip row); its multi sheet
-// stays open while toggling (scope-picker.json `multiPick`).
+// stays open while toggling (scope-picker.json `multiPick`). #EXP-2625: the
+// pill and its sheet ARE the genUI Select (`ScopeSelect`).
 
 /** One team the pick offers (the synced `teams` row's mark + name). */
 data class PickTeam(val id: String, val name: String, val iconUrl: String?)
@@ -43,38 +40,24 @@ data class TeamsPickBinding(
     /** #EXP-2249: Home's plain chat picks ONE team; every other pick checks teams. */
     val single: Boolean get() = owner == TeamsPick.Owner.Home
 
-    private val source: ScopeSource get() = ScopeSource(
+    internal val source: ScopeSource get() = ScopeSource(
         world = ScopePicker.World(teams.map { ScopePicker.Team(it.id, it.name) }, emptyList()),
         teamIcons = teams.associate { it.id to it.iconUrl },
     )
 
     /** #EXP-2321: a plain root's own team never unchecks. */
-    private val locked: String? get() = (owner as? TeamsPick.Owner.Root)?.own
+    internal val locked: String? get() = (owner as? TeamsPick.Owner.Root)?.own
 
     /** #EXP-2321: the pill's accessibility label, the checked teams' names. */
     fun description(): String? = if (single) null else ScopePicker.multiNames(source.world.teams, picked).joinToString(", ")
 
-    fun label(): String = ScopePicker.pillLabel(
-        source.world,
-        ScopePicker.Mode.TEAM,
-        ScopePicker.Value(teamId = picked?.firstOrNull(), teamIds = picked),
-        multi = !single,
-    )
+    /** The pick as the scope value (single = its one team). */
+    internal val value: ScopePicker.Value get() = ScopePicker.Value(teamId = picked?.firstOrNull(), teamIds = picked)
 
-    @Composable
-    internal fun Sheet(onDismiss: () -> Unit) = ScopePickerSheet(
-        source = source,
-        mode = ScopePicker.Mode.TEAM,
-        value = ScopePicker.Value(teamId = picked?.firstOrNull(), teamIds = picked),
-        onPick = { onChange(listOf(it.team)) },
-        onDismiss = onDismiss,
-        recents = recents,
-        resolved = resolved,
-        checked = picked,
-        onToggle = if (single) null else onChange,
-        locked = locked,
-        current = locked ?: current,
-    )
+    /** A Select change: single = its team; multi = the checked set (null = every team). */
+    internal fun apply(next: ScopePicker.Value) {
+        if (single) next.teamId?.let { onChange(listOf(it)) } else onChange(next.teamIds)
+    }
 }
 
 /** #EXP-2249 (composer-menu.json `scopePill`): the composer's scope pill,
@@ -87,20 +70,21 @@ internal fun ComposerScopePill(
     onOpenChange: (Boolean) -> Unit = {},
 ) {
     if (binding == null || binding.teams.size < 2) return
-    var open by remember { mutableStateOf(false) }
-    fun set(next: Boolean) {
-        open = next
-        onOpenChange(next)
-    }
-    ScopePill(
-        binding.label(),
-        onClick = { set(true) },
-        enabled = enabled,
+    ScopeSelect(
+        source = binding.source,
+        mode = ScopePicker.Mode.TEAM,
+        value = binding.value,
+        onChange = binding::apply,
         modifier = modifier,
+        multi = !binding.single,
+        locked = binding.locked,
+        current = binding.locked ?: binding.current,
+        enabled = enabled,
         flash = binding.flash,
+        hint = if (binding.single) scopeHint(binding.resolved, binding.value) else null,
         description = binding.description(),
+        onOpenChange = onOpenChange,
     )
-    if (open) binding.Sheet(onDismiss = { set(false) })
 }
 
 /** The synced teams as the pick's rows (the switcher's order). */
