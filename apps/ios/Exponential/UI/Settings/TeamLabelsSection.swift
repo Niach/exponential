@@ -23,11 +23,13 @@ struct TeamLabelsSection: View {
                 GlassPill("New label", icon: AppIcons.uiAdd, mode: .action {
                     showCreate = true
                 })
+                .settingsRow("New label")
             }
 
             // EXP-1274: the shared list empty state ×4.
             if labels.isEmpty {
                 EmptyState(.labels)
+                    .settingsChrome()
             }
 
             // Web's order (`orderBy sortOrder`; unsorted rows last, id breaks ties).
@@ -62,8 +64,11 @@ struct TeamLabelsSection: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .flatRow()
+                .settingsRow(label.name)
             }
         }
+        // #EXP-2549: the page's one band (a search hides it without a match).
+        .settingsBand()
         .sheet(isPresented: $showCreate) {
             LabelEditorSheet { name, color in
                 Task {

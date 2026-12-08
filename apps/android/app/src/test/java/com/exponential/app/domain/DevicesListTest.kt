@@ -39,6 +39,14 @@ class DevicesListTest {
     }
 
     @Test
+    fun dangerZoneCopyMatchesTheFixture() {
+        val zone = fixture.getValue("dangerZone").jsonObject
+        assertEquals(DevicesList.DangerZone.BAND, zone.str("band"))
+        assertEquals(DevicesList.DangerZone.TEXT, zone.str("text"))
+        assertEquals(DevicesList.DangerZone.BUTTON, zone.str("button"))
+    }
+
+    @Test
     fun cardGeometryMatchesTheFixture() {
         val card = fixture.getValue("card").jsonObject
         fun int(key: String) = card.getValue(key).jsonPrimitive.content.toInt()

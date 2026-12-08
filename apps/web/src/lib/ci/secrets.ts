@@ -82,13 +82,17 @@ export async function deleteSecret(args: { teamId: string; repositoryId: string;
 /** #EXP-2180: does a run of this repository get its secrets? Tags, the
  *  merge train and push / manual runs of the default branch do; any other
  *  run (a pull request, another branch) only when the repository allows
- *  pull request runs. */
+ *  pull request runs. A merge-train run counts only when its ref names one
+ *  of this repository's trains (`mergeTrainId`, set by `linkedTrainId`):
+ *  a pushed `exp-train/<anything>` branch is a plain branch, no secrets.
+ *  Fork pull requests never run at all (the planner's `fork` skip). */
 export function secretsReachRun(
-  run: { trigger: string; ref: string | null },
+  run: { trigger: string; ref: string | null; mergeTrainId?: string | null },
   repo: { defaultBranch: string; defaultBranchOverride?: string | null; ciConfig: RepositoryCiConfig | null }
 ): boolean {
   if (repo.ciConfig?.pullRequestSecrets === true) return true
-  if (run.trigger === `tag` || run.trigger === `merge_train`) return true
+  if (run.trigger === `tag`) return true
+  if (run.trigger === `merge_train`) return !!run.mergeTrainId
   const defaultBranch = repo.defaultBranchOverride ?? repo.defaultBranch
   return (run.trigger === `push` || run.trigger === `manual`) && run.ref === defaultBranch
 }
@@ -130,6 +134,7 @@ export async function takeJobSecrets(args: { jobId: string; token: string; repos
     .select({
       trigger: ciRuns.trigger,
       ref: ciRuns.ref,
+      mergeTrainId: ciRuns.mergeTrainId,
       defaultBranch: repositories.defaultBranch,
       defaultBranchOverride: repositories.defaultBranchOverride,
       ciConfig: repositories.ciConfig,

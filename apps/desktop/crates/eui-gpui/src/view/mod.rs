@@ -28,6 +28,7 @@ mod pinned;
 mod scrollbar;
 mod swipe;
 pub(crate) mod state;
+mod tree_filter;
 mod zoom;
 
 use std::cell::{Cell, RefCell};
@@ -63,6 +64,7 @@ pub use composer_paste::{clipboard_has_files, clipboard_images, PastedImage};
 pub use events::ListExternalPhase;
 pub use motion::NodeEntrance;
 pub use state::{focus_order, is_focusable, next_focus, NodeFlags};
+pub use tree_filter::{current_tree_filter, with_tree_filter, TreeFilter};
 
 /// The surface width before the element knows its own (no host width and
 /// no window yet).
@@ -330,6 +332,16 @@ type BoundsLog = Rc<RefCell<HashMap<String, Bounds<Pixels>>>>;
 /// The gpui entity owning one surface.
 pub struct SurfaceView {
     surface: Surface,
+    /// #EXP-2549: the tree the host set ([`Self::set_nested`]) while a
+    /// [`TreeFilter`] may show another; the filter's key and the data
+    /// generation it was derived at, and the rows it kept.
+    filter_source: Option<NestedNode>,
+    /// The host lets a [`TreeFilter`] filter this view ([`Self::set_filterable`]).
+    filterable: bool,
+    filter_applied: Option<(String, u64)>,
+    filter_shown: usize,
+    /// Bumped by every host data write that changed a value.
+    data_gen: u64,
     host: Rc<dyn HostPlugin>,
     fonts: Fonts,
     painters: HashMap<String, Rc<dyn ExtensionPainter>>,
@@ -760,6 +772,11 @@ impl SurfaceView {
             md_dragging: false,
             measured_at: None,
             changed: true,
+            filter_source: None,
+            filterable: false,
+            filter_applied: None,
+            filter_shown: 0,
+            data_gen: 0,
             passed_width: -1.0,
             measure_memo: None,
             ghosting: Cell::new(false),
@@ -800,6 +817,7 @@ impl SurfaceView {
     /// Apply one A2UI server→client message.
     pub fn apply(&mut self, message: &serde_json::Value, cx: &mut Context<Self>) -> Result<ApplyOutcome, String> {
         self.changed = true;
+        self.data_gen += 1;
         let out = self.surface.apply(message);
         cx.notify();
         out
@@ -842,6 +860,11 @@ impl SurfaceView {
     /// The nested authoring form (fixtures, templates).
     pub fn set_nested(&mut self, tree: NestedNode, cx: &mut Context<Self>) -> ApplyOutcome {
         self.changed = true;
+        // #EXP-2549: a filter scope re-derives its view of the new tree.
+        if self.filterable {
+            self.filter_source = Some(tree.clone());
+            self.filter_applied = None;
+        }
         let out = self.surface.set_nested(tree);
         cx.notify();
         out
@@ -868,6 +891,7 @@ impl SurfaceView {
     /// array) changes nothing and returns the reason.
     pub fn set_data(&mut self, path: &str, value: Option<serde_json::Value>, cx: &mut Context<Self>) -> Result<(), String> {
         self.changed = true;
+        self.note_data(path, value.as_ref());
         self.surface.set_data(path, value)?;
         cx.notify();
         Ok(())
@@ -880,6 +904,7 @@ impl SurfaceView {
     /// the parent's whole subtree a second time for nothing.
     pub fn set_data_in_render(&mut self, path: &str, value: Option<serde_json::Value>) -> Result<(), String> {
         self.changed = true;
+        self.note_data(path, value.as_ref());
         self.surface.set_data(path, value)
     }
 
@@ -888,6 +913,7 @@ impl SurfaceView {
     /// a focused field bound to `path` adopts the value.
     pub fn assign_data(&mut self, path: &str, value: Option<serde_json::Value>, cx: &mut Context<Self>) -> Result<(), String> {
         self.changed = true;
+        self.note_data(path, value.as_ref());
         self.surface.assign_data(path, value)?;
         cx.notify();
         Ok(())
@@ -1057,6 +1083,53 @@ impl SurfaceView {
     /// unless [`SurfaceView::trace_paint`] is on).
     pub fn paint_trace(&self) -> Vec<u32> {
         self.paint_trace.borrow().clone().unwrap_or_default()
+    }
+
+    /// #EXP-2549: let a [`TreeFilter`] scope filter this view (set BEFORE
+    /// the first [`Self::set_nested`]: the view keeps the host's tree).
+    pub fn set_filterable(&mut self, on: bool) {
+        self.filterable = on;
+        if !on {
+            self.filter_source = None;
+        }
+    }
+
+    /// A host write at `path`: a changed value moves the data generation
+    /// (a filtered view re-derives its tree).
+    fn note_data(&mut self, path: &str, value: Option<&serde_json::Value>) {
+        if self.surface.data().pointer(path) != value {
+            self.data_gen += 1;
+        }
+    }
+
+    /// #EXP-2549: inside a [`TreeFilter`] scope show the filter's view of
+    /// the host's tree (re-derived when the filter or the data moved) and
+    /// report it; outside one, the host's tree again.
+    fn apply_tree_filter(&mut self) {
+        match current_tree_filter() {
+            Some(filter) => {
+                let Some(source) = self.filter_source.clone() else { return };
+                let stamp = (filter.key().to_string(), self.data_gen);
+                if self.filter_applied.as_ref() != Some(&stamp) {
+                    self.surface.set_nested(source.clone());
+                    let placed = self.surface.nodes();
+                    let (tree, shown) = filter.apply(&source, &placed);
+                    self.surface.set_nested(tree);
+                    self.changed = true;
+                    self.filter_applied = Some(stamp);
+                    self.filter_shown = shown;
+                }
+                filter.report(self.filter_shown);
+            }
+            None => {
+                if self.filter_applied.take().is_some() {
+                    if let Some(source) = self.filter_source.clone() {
+                        self.surface.set_nested(source);
+                        self.changed = true;
+                    }
+                }
+            }
+        }
     }
 
     pub fn surface(&self) -> &Surface {
@@ -2073,6 +2146,7 @@ impl Element for SurfaceElement {
 impl Render for SurfaceView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("eui.render").entered();
+        self.apply_tree_filter();
         // A scrollbar thumb dragged since the last frame moves the core.
         if self.take_scrollbar_drags() {
             let late = self.surface.take_events();

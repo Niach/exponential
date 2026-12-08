@@ -5,6 +5,7 @@ import { isPersistent, linksIssues } from "@exp/domain-contract/session-kind"
 import { isBlankText } from "@exp/domain-contract/transcript-grouping"
 import { wakeCloudDeviceAfterSend, wakeCloudDeviceForSend } from "@/lib/cloud/wake"
 import { TRPCError } from "@trpc/server"
+import { assertParentBranchPublished } from "@/lib/sessions/parent-branch"
 import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm"
 import { UUID_RE } from "@exp/db-schema/domain"
 import { sendDeviceId } from "@exp/domain-contract/send-device"
@@ -2301,6 +2302,8 @@ async function startChild(
   // #EXP-1731: the CLI's subagents attach to the session that runs the CLI.
   if (parent.subagentKey !== null) throw new TRPCError({ code: `BAD_REQUEST`, message: SUBAGENT_NO_CHILDREN })
   await assertCanSteer(userId, parent)
+  // #EXP-2597: a session's child bases on a branch that is on origin.
+  if (caller) await assertParentBranchPublished(parent)
   const teamId = await childTeam(input, parent)
   await assertTeamMember(userId, teamId)
   const deviceId = input.deviceId ?? parent.deviceId

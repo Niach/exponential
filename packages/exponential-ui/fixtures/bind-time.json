@@ -124870,31 +124870,113 @@
                 }
               },
               {
-                "id": "issues.head.fold",
+                "id": "issues.head.trailing",
                 "component": "Box",
-                "props": {
-                  "pressable": true
-                },
+                "props": {},
                 "children": [
                   {
-                    "id": "issues.head.fold.foldIcon",
-                    "component": "Icon",
+                    "id": "issues.head.fold",
+                    "component": "Box",
                     "props": {
-                      "name": "ui-chevron-right",
-                      "size": "sm",
-                      "tone": "neutral"
+                      "pressable": true
                     },
-                    "children": [],
+                    "children": [
+                      {
+                        "id": "issues.head.fold.foldIcon",
+                        "component": "Icon",
+                        "props": {
+                          "name": "ui-chevron-right",
+                          "size": "sm",
+                          "tone": "neutral"
+                        },
+                        "children": [],
+                        "recipe": {
+                          "macro": "Row",
+                          "part": "foldIcon",
+                          "props": {
+                            "selected": false,
+                            "density": "compact",
+                            "surface": "flat",
+                            "depth": 0,
+                            "open": {
+                              "@path": "/open"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "style": {
+                      "display": "flex",
+                      "alignItems": "center",
+                      "justifyContent": "center",
+                      "flexShrink": 0,
+                      "borderRadius": "$radius.sm",
+                      "cursor": "pointer"
+                    },
                     "recipe": {
                       "macro": "Row",
-                      "part": "foldIcon",
+                      "part": "fold",
                       "props": {
                         "selected": false,
                         "density": "compact",
                         "surface": "flat",
-                        "depth": 0,
-                        "open": {
-                          "@path": "/open"
+                        "depth": 0
+                      }
+                    },
+                    "on": {
+                      "press": {
+                        "functionCall": {
+                          "@call": "set",
+                          "args": {
+                            "path": "/open",
+                            "value": {
+                              "@call": "not",
+                              "args": {
+                                "value": {
+                                  "@path": "/open"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "toggle": {
+                        "functionCall": {
+                          "@call": "set",
+                          "args": {
+                            "path": "/open",
+                            "value": {
+                              "@call": "not",
+                              "args": {
+                                "value": {
+                                  "@path": "/open"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "accessibility": {
+                      "role": "button",
+                      "label": {
+                        "@call": "cond",
+                        "args": {
+                          "if": {
+                            "@path": "/open"
+                          },
+                          "then": "$string.collapse",
+                          "else": "$string.expand"
+                        }
+                      },
+                      "expanded": {
+                        "@call": "cond",
+                        "args": {
+                          "if": {
+                            "@path": "/open"
+                          },
+                          "then": true,
+                          "else": false
                         }
                       }
                     }
@@ -124902,77 +124984,17 @@
                 ],
                 "style": {
                   "display": "flex",
-                  "alignItems": "center",
-                  "justifyContent": "center",
-                  "flexShrink": 0,
-                  "borderRadius": "$radius.sm",
-                  "cursor": "pointer"
+                  "flexDirection": "row",
+                  "alignItems": "center"
                 },
                 "recipe": {
                   "macro": "Row",
-                  "part": "fold",
+                  "part": "trailing",
                   "props": {
                     "selected": false,
                     "density": "compact",
                     "surface": "flat",
                     "depth": 0
-                  }
-                },
-                "on": {
-                  "press": {
-                    "functionCall": {
-                      "@call": "set",
-                      "args": {
-                        "path": "/open",
-                        "value": {
-                          "@call": "not",
-                          "args": {
-                            "value": {
-                              "@path": "/open"
-                            }
-                          }
-                        }
-                      }
-                    }
-                  },
-                  "toggle": {
-                    "functionCall": {
-                      "@call": "set",
-                      "args": {
-                        "path": "/open",
-                        "value": {
-                          "@call": "not",
-                          "args": {
-                            "value": {
-                              "@path": "/open"
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                },
-                "accessibility": {
-                  "role": "button",
-                  "label": {
-                    "@call": "cond",
-                    "args": {
-                      "if": {
-                        "@path": "/open"
-                      },
-                      "then": "$string.collapse",
-                      "else": "$string.expand"
-                    }
-                  },
-                  "expanded": {
-                    "@call": "cond",
-                    "args": {
-                      "if": {
-                        "@path": "/open"
-                      },
-                      "then": true,
-                      "else": false
-                    }
                   }
                 }
               }
@@ -125356,84 +125378,106 @@
                     }
                   },
                   {
-                    "id": "issues.head.fold",
+                    "id": "issues.head.trailing",
                     "component": "Box",
-                    "props": {
-                      "pressable": true
-                    },
+                    "props": {},
                     "children": [
                       {
-                        "id": "issues.head.fold.foldIcon",
-                        "component": "Icon",
+                        "id": "issues.head.fold",
+                        "component": "Box",
                         "props": {
-                          "name": "ui-chevron-right",
-                          "size": "sm",
-                          "tone": "neutral"
+                          "pressable": true
                         },
-                        "children": [],
+                        "children": [
+                          {
+                            "id": "issues.head.fold.foldIcon",
+                            "component": "Icon",
+                            "props": {
+                              "name": "ui-chevron-right",
+                              "size": "sm",
+                              "tone": "neutral"
+                            },
+                            "children": [],
+                            "recipe": {
+                              "macro": "Row",
+                              "part": "foldIcon",
+                              "props": {
+                                "selected": false,
+                                "density": "compact",
+                                "surface": "flat",
+                                "depth": 0,
+                                "open": true
+                              }
+                            }
+                          }
+                        ],
+                        "style": {
+                          "display": "flex",
+                          "alignItems": "center",
+                          "justifyContent": "center",
+                          "flexShrink": 0,
+                          "borderRadius": "$radius.sm",
+                          "cursor": "pointer"
+                        },
+                        "on": {
+                          "press": {
+                            "functionCall": {
+                              "@call": "set",
+                              "args": {
+                                "path": "/open",
+                                "value": {
+                                  "@call": "not",
+                                  "args": {
+                                    "value": {
+                                      "@path": "/open"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "toggle": {
+                            "functionCall": {
+                              "@call": "set",
+                              "args": {
+                                "path": "/open",
+                                "value": {
+                                  "@call": "not",
+                                  "args": {
+                                    "value": {
+                                      "@path": "/open"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "accessibility": {
+                          "role": "button",
+                          "label": "Collapse",
+                          "expanded": true
+                        },
                         "recipe": {
                           "macro": "Row",
-                          "part": "foldIcon",
+                          "part": "fold",
                           "props": {
                             "selected": false,
                             "density": "compact",
                             "surface": "flat",
-                            "depth": 0,
-                            "open": true
+                            "depth": 0
                           }
                         }
                       }
                     ],
                     "style": {
                       "display": "flex",
-                      "alignItems": "center",
-                      "justifyContent": "center",
-                      "flexShrink": 0,
-                      "borderRadius": "$radius.sm",
-                      "cursor": "pointer"
-                    },
-                    "on": {
-                      "press": {
-                        "functionCall": {
-                          "@call": "set",
-                          "args": {
-                            "path": "/open",
-                            "value": {
-                              "@call": "not",
-                              "args": {
-                                "value": {
-                                  "@path": "/open"
-                                }
-                              }
-                            }
-                          }
-                        }
-                      },
-                      "toggle": {
-                        "functionCall": {
-                          "@call": "set",
-                          "args": {
-                            "path": "/open",
-                            "value": {
-                              "@call": "not",
-                              "args": {
-                                "value": {
-                                  "@path": "/open"
-                                }
-                              }
-                            }
-                          }
-                        }
-                      }
-                    },
-                    "accessibility": {
-                      "role": "button",
-                      "label": "Collapse",
-                      "expanded": true
+                      "flexDirection": "row",
+                      "alignItems": "center"
                     },
                     "recipe": {
                       "macro": "Row",
-                      "part": "fold",
+                      "part": "trailing",
                       "props": {
                         "selected": false,
                         "density": "compact",
@@ -125819,84 +125863,106 @@
                     }
                   },
                   {
-                    "id": "issues.head.fold",
+                    "id": "issues.head.trailing",
                     "component": "Box",
-                    "props": {
-                      "pressable": true
-                    },
+                    "props": {},
                     "children": [
                       {
-                        "id": "issues.head.fold.foldIcon",
-                        "component": "Icon",
+                        "id": "issues.head.fold",
+                        "component": "Box",
                         "props": {
-                          "name": "ui-chevron-right",
-                          "size": "sm",
-                          "tone": "neutral"
+                          "pressable": true
                         },
-                        "children": [],
+                        "children": [
+                          {
+                            "id": "issues.head.fold.foldIcon",
+                            "component": "Icon",
+                            "props": {
+                              "name": "ui-chevron-right",
+                              "size": "sm",
+                              "tone": "neutral"
+                            },
+                            "children": [],
+                            "recipe": {
+                              "macro": "Row",
+                              "part": "foldIcon",
+                              "props": {
+                                "selected": false,
+                                "density": "compact",
+                                "surface": "flat",
+                                "depth": 0,
+                                "open": false
+                              }
+                            }
+                          }
+                        ],
+                        "style": {
+                          "display": "flex",
+                          "alignItems": "center",
+                          "justifyContent": "center",
+                          "flexShrink": 0,
+                          "borderRadius": "$radius.sm",
+                          "cursor": "pointer"
+                        },
+                        "on": {
+                          "press": {
+                            "functionCall": {
+                              "@call": "set",
+                              "args": {
+                                "path": "/open",
+                                "value": {
+                                  "@call": "not",
+                                  "args": {
+                                    "value": {
+                                      "@path": "/open"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "toggle": {
+                            "functionCall": {
+                              "@call": "set",
+                              "args": {
+                                "path": "/open",
+                                "value": {
+                                  "@call": "not",
+                                  "args": {
+                                    "value": {
+                                      "@path": "/open"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "accessibility": {
+                          "role": "button",
+                          "label": "Expand",
+                          "expanded": false
+                        },
                         "recipe": {
                           "macro": "Row",
-                          "part": "foldIcon",
+                          "part": "fold",
                           "props": {
                             "selected": false,
                             "density": "compact",
                             "surface": "flat",
-                            "depth": 0,
-                            "open": false
+                            "depth": 0
                           }
                         }
                       }
                     ],
                     "style": {
                       "display": "flex",
-                      "alignItems": "center",
-                      "justifyContent": "center",
-                      "flexShrink": 0,
-                      "borderRadius": "$radius.sm",
-                      "cursor": "pointer"
-                    },
-                    "on": {
-                      "press": {
-                        "functionCall": {
-                          "@call": "set",
-                          "args": {
-                            "path": "/open",
-                            "value": {
-                              "@call": "not",
-                              "args": {
-                                "value": {
-                                  "@path": "/open"
-                                }
-                              }
-                            }
-                          }
-                        }
-                      },
-                      "toggle": {
-                        "functionCall": {
-                          "@call": "set",
-                          "args": {
-                            "path": "/open",
-                            "value": {
-                              "@call": "not",
-                              "args": {
-                                "value": {
-                                  "@path": "/open"
-                                }
-                              }
-                            }
-                          }
-                        }
-                      }
-                    },
-                    "accessibility": {
-                      "role": "button",
-                      "label": "Expand",
-                      "expanded": false
+                      "flexDirection": "row",
+                      "alignItems": "center"
                     },
                     "recipe": {
                       "macro": "Row",
-                      "part": "fold",
+                      "part": "trailing",
                       "props": {
                         "selected": false,
                         "density": "compact",
@@ -126058,24 +126124,88 @@
                     }
                   },
                   {
-                    "id": "issues.head.fold",
+                    "id": "issues.head.trailing",
                     "component": "Box",
-                    "props": {
-                      "pressable": true
-                    },
+                    "props": {},
                     "children": [
                       {
-                        "id": "issues.head.fold.foldIcon",
-                        "component": "Icon",
+                        "id": "issues.head.fold",
+                        "component": "Box",
                         "props": {
-                          "name": "ui-chevron-right",
-                          "size": "sm",
-                          "tone": "neutral"
+                          "pressable": true
                         },
-                        "children": [],
+                        "children": [
+                          {
+                            "id": "issues.head.fold.foldIcon",
+                            "component": "Icon",
+                            "props": {
+                              "name": "ui-chevron-right",
+                              "size": "sm",
+                              "tone": "neutral"
+                            },
+                            "children": [],
+                            "recipe": {
+                              "macro": "Row",
+                              "part": "foldIcon",
+                              "props": {
+                                "selected": false,
+                                "density": "compact",
+                                "surface": "flat",
+                                "depth": 0
+                              }
+                            }
+                          }
+                        ],
+                        "style": {
+                          "display": "flex",
+                          "alignItems": "center",
+                          "justifyContent": "center",
+                          "flexShrink": 0,
+                          "borderRadius": "$radius.sm",
+                          "cursor": "pointer"
+                        },
+                        "on": {
+                          "press": {
+                            "functionCall": {
+                              "@call": "set",
+                              "args": {
+                                "path": "/open",
+                                "value": {
+                                  "@call": "not",
+                                  "args": {
+                                    "value": {
+                                      "@path": "/open"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "toggle": {
+                            "functionCall": {
+                              "@call": "set",
+                              "args": {
+                                "path": "/open",
+                                "value": {
+                                  "@call": "not",
+                                  "args": {
+                                    "value": {
+                                      "@path": "/open"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "accessibility": {
+                          "role": "button",
+                          "label": "Expand",
+                          "expanded": false
+                        },
                         "recipe": {
                           "macro": "Row",
-                          "part": "foldIcon",
+                          "part": "fold",
                           "props": {
                             "selected": false,
                             "density": "compact",
@@ -126087,54 +126217,12 @@
                     ],
                     "style": {
                       "display": "flex",
-                      "alignItems": "center",
-                      "justifyContent": "center",
-                      "flexShrink": 0,
-                      "borderRadius": "$radius.sm",
-                      "cursor": "pointer"
-                    },
-                    "on": {
-                      "press": {
-                        "functionCall": {
-                          "@call": "set",
-                          "args": {
-                            "path": "/open",
-                            "value": {
-                              "@call": "not",
-                              "args": {
-                                "value": {
-                                  "@path": "/open"
-                                }
-                              }
-                            }
-                          }
-                        }
-                      },
-                      "toggle": {
-                        "functionCall": {
-                          "@call": "set",
-                          "args": {
-                            "path": "/open",
-                            "value": {
-                              "@call": "not",
-                              "args": {
-                                "value": {
-                                  "@path": "/open"
-                                }
-                              }
-                            }
-                          }
-                        }
-                      }
-                    },
-                    "accessibility": {
-                      "role": "button",
-                      "label": "Expand",
-                      "expanded": false
+                      "flexDirection": "row",
+                      "alignItems": "center"
                     },
                     "recipe": {
                       "macro": "Row",
-                      "part": "fold",
+                      "part": "trailing",
                       "props": {
                         "selected": false,
                         "density": "compact",
@@ -126334,29 +126422,51 @@
                 }
               },
               {
-                "id": "issues.head.foldIcon",
-                "component": "Icon",
-                "props": {
-                  "name": "ui-chevron-right",
-                  "size": "sm",
-                  "tone": "neutral"
+                "id": "issues.head.trailing",
+                "component": "Box",
+                "props": {},
+                "children": [
+                  {
+                    "id": "issues.head.foldIcon",
+                    "component": "Icon",
+                    "props": {
+                      "name": "ui-chevron-right",
+                      "size": "sm",
+                      "tone": "neutral"
+                    },
+                    "children": [],
+                    "recipe": {
+                      "macro": "Row",
+                      "part": "foldIcon",
+                      "props": {
+                        "selected": false,
+                        "density": "compact",
+                        "surface": "flat",
+                        "depth": 0,
+                        "open": {
+                          "@path": "/open"
+                        }
+                      }
+                    },
+                    "accessibility": {
+                      "hidden": true
+                    }
+                  }
+                ],
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "row",
+                  "alignItems": "center"
                 },
-                "children": [],
                 "recipe": {
                   "macro": "Row",
-                  "part": "foldIcon",
+                  "part": "trailing",
                   "props": {
                     "selected": false,
                     "density": "compact",
                     "surface": "flat",
-                    "depth": 0,
-                    "open": {
-                      "@path": "/open"
-                    }
+                    "depth": 0
                   }
-                },
-                "accessibility": {
-                  "hidden": true
                 }
               }
             ],
@@ -126755,26 +126865,48 @@
                     }
                   },
                   {
-                    "id": "issues.head.foldIcon",
-                    "component": "Icon",
-                    "props": {
-                      "name": "ui-chevron-right",
-                      "size": "sm",
-                      "tone": "neutral"
-                    },
-                    "children": [],
-                    "accessibility": {
-                      "hidden": true
+                    "id": "issues.head.trailing",
+                    "component": "Box",
+                    "props": {},
+                    "children": [
+                      {
+                        "id": "issues.head.foldIcon",
+                        "component": "Icon",
+                        "props": {
+                          "name": "ui-chevron-right",
+                          "size": "sm",
+                          "tone": "neutral"
+                        },
+                        "children": [],
+                        "accessibility": {
+                          "hidden": true
+                        },
+                        "recipe": {
+                          "macro": "Row",
+                          "part": "foldIcon",
+                          "props": {
+                            "selected": false,
+                            "density": "compact",
+                            "surface": "flat",
+                            "depth": 0,
+                            "open": true
+                          }
+                        }
+                      }
+                    ],
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "row",
+                      "alignItems": "center"
                     },
                     "recipe": {
                       "macro": "Row",
-                      "part": "foldIcon",
+                      "part": "trailing",
                       "props": {
                         "selected": false,
                         "density": "compact",
                         "surface": "flat",
-                        "depth": 0,
-                        "open": true
+                        "depth": 0
                       }
                     }
                   }
@@ -127169,20 +127301,42 @@
                     }
                   },
                   {
-                    "id": "issues.head.foldIcon",
-                    "component": "Icon",
-                    "props": {
-                      "name": "ui-chevron-right",
-                      "size": "sm",
-                      "tone": "neutral"
-                    },
-                    "children": [],
-                    "accessibility": {
-                      "hidden": true
+                    "id": "issues.head.trailing",
+                    "component": "Box",
+                    "props": {},
+                    "children": [
+                      {
+                        "id": "issues.head.foldIcon",
+                        "component": "Icon",
+                        "props": {
+                          "name": "ui-chevron-right",
+                          "size": "sm",
+                          "tone": "neutral"
+                        },
+                        "children": [],
+                        "accessibility": {
+                          "hidden": true
+                        },
+                        "recipe": {
+                          "macro": "Row",
+                          "part": "foldIcon",
+                          "props": {
+                            "selected": false,
+                            "density": "compact",
+                            "surface": "flat",
+                            "depth": 0
+                          }
+                        }
+                      }
+                    ],
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "row",
+                      "alignItems": "center"
                     },
                     "recipe": {
                       "macro": "Row",
-                      "part": "foldIcon",
+                      "part": "trailing",
                       "props": {
                         "selected": false,
                         "density": "compact",
@@ -135727,24 +135881,63 @@
                         }
                       },
                       {
-                        "id": "inbox_new",
+                        "id": "inbox.trailing",
                         "component": "Box",
                         "props": {},
                         "children": [
                           {
-                            "id": "inbox_new.label",
-                            "component": "Text",
-                            "props": {
-                              "text": "New",
-                              "variant": "caption",
-                              "lines": 1
+                            "id": "inbox_new",
+                            "component": "Box",
+                            "props": {},
+                            "children": [
+                              {
+                                "id": "inbox_new.label",
+                                "component": "Text",
+                                "props": {
+                                  "text": "New",
+                                  "variant": "caption",
+                                  "lines": 1
+                                },
+                                "children": [],
+                                "recipe": {
+                                  "macro": "Badge",
+                                  "part": "label",
+                                  "props": {
+                                    "variant": "default"
+                                  }
+                                }
+                              }
+                            ],
+                            "style": {
+                              "display": "flex",
+                              "flexDirection": "row",
+                              "alignItems": "center",
+                              "gap": "$spacing.xxs",
+                              "height": "$control.badge",
+                              "paddingHorizontal": "$spacing.sm",
+                              "borderRadius": "$radius.full",
+                              "alignSelf": "flex-start"
                             },
-                            "children": [],
                             "recipe": {
                               "macro": "Badge",
-                              "part": "label",
+                              "part": "root",
                               "props": {
                                 "variant": "default"
+                              }
+                            },
+                            "visible": {
+                              "@call": "not",
+                              "args": {
+                                "value": {
+                                  "@call": "cond",
+                                  "args": {
+                                    "if": {
+                                      "@path": "/collapsed"
+                                    },
+                                    "then": true,
+                                    "else": false
+                                  }
+                                }
                               }
                             }
                           }
@@ -135752,33 +135945,16 @@
                         "style": {
                           "display": "flex",
                           "flexDirection": "row",
-                          "alignItems": "center",
-                          "gap": "$spacing.xxs",
-                          "height": "$control.badge",
-                          "paddingHorizontal": "$spacing.sm",
-                          "borderRadius": "$radius.full",
-                          "alignSelf": "flex-start"
+                          "alignItems": "center"
                         },
                         "recipe": {
-                          "macro": "Badge",
-                          "part": "root",
+                          "macro": "Row",
+                          "part": "trailing",
                           "props": {
-                            "variant": "default"
-                          }
-                        },
-                        "visible": {
-                          "@call": "not",
-                          "args": {
-                            "value": {
-                              "@call": "cond",
-                              "args": {
-                                "if": {
-                                  "@path": "/collapsed"
-                                },
-                                "then": true,
-                                "else": false
-                              }
-                            }
+                            "selected": true,
+                            "density": "default",
+                            "surface": "flat",
+                            "depth": 0
                           }
                         }
                       },
@@ -136935,6 +137111,27 @@
                         },
                         "children": [
                           {
+                            "id": "inbox.trailing",
+                            "component": "Box",
+                            "props": {},
+                            "children": [],
+                            "style": {
+                              "display": "flex",
+                              "flexDirection": "row",
+                              "alignItems": "center"
+                            },
+                            "recipe": {
+                              "macro": "Row",
+                              "part": "trailing",
+                              "props": {
+                                "selected": true,
+                                "density": "default",
+                                "surface": "flat",
+                                "depth": 0
+                              }
+                            }
+                          },
+                          {
                             "id": "inbox.tip",
                             "component": "Tooltip",
                             "props": {
@@ -137569,22 +137766,46 @@
                             }
                           },
                           {
-                            "id": "inbox_new",
+                            "id": "inbox.trailing",
                             "component": "Box",
                             "props": {},
                             "children": [
                               {
-                                "id": "inbox_new.label",
-                                "component": "Text",
-                                "props": {
-                                  "text": "New",
-                                  "variant": "caption",
-                                  "lines": 1
+                                "id": "inbox_new",
+                                "component": "Box",
+                                "props": {},
+                                "children": [
+                                  {
+                                    "id": "inbox_new.label",
+                                    "component": "Text",
+                                    "props": {
+                                      "text": "New",
+                                      "variant": "caption",
+                                      "lines": 1
+                                    },
+                                    "children": [],
+                                    "recipe": {
+                                      "macro": "Badge",
+                                      "part": "label",
+                                      "props": {
+                                        "variant": "default"
+                                      }
+                                    }
+                                  }
+                                ],
+                                "style": {
+                                  "display": "flex",
+                                  "flexDirection": "row",
+                                  "alignItems": "center",
+                                  "gap": "$spacing.xxs",
+                                  "height": "$control.badge",
+                                  "paddingHorizontal": "$spacing.sm",
+                                  "borderRadius": "$radius.full",
+                                  "alignSelf": "flex-start"
                                 },
-                                "children": [],
                                 "recipe": {
                                   "macro": "Badge",
-                                  "part": "label",
+                                  "part": "root",
                                   "props": {
                                     "variant": "default"
                                   }
@@ -137594,18 +137815,16 @@
                             "style": {
                               "display": "flex",
                               "flexDirection": "row",
-                              "alignItems": "center",
-                              "gap": "$spacing.xxs",
-                              "height": "$control.badge",
-                              "paddingHorizontal": "$spacing.sm",
-                              "borderRadius": "$radius.full",
-                              "alignSelf": "flex-start"
+                              "alignItems": "center"
                             },
                             "recipe": {
-                              "macro": "Badge",
-                              "part": "root",
+                              "macro": "Row",
+                              "part": "trailing",
                               "props": {
-                                "variant": "default"
+                                "selected": true,
+                                "density": "default",
+                                "surface": "flat",
+                                "depth": 0
                               }
                             }
                           }
@@ -138029,22 +138248,46 @@
                             }
                           },
                           {
-                            "id": "inbox_new",
+                            "id": "inbox.trailing",
                             "component": "Box",
                             "props": {},
                             "children": [
                               {
-                                "id": "inbox_new.label",
-                                "component": "Text",
-                                "props": {
-                                  "text": "New",
-                                  "variant": "caption",
-                                  "lines": 1
+                                "id": "inbox_new",
+                                "component": "Box",
+                                "props": {},
+                                "children": [
+                                  {
+                                    "id": "inbox_new.label",
+                                    "component": "Text",
+                                    "props": {
+                                      "text": "New",
+                                      "variant": "caption",
+                                      "lines": 1
+                                    },
+                                    "children": [],
+                                    "recipe": {
+                                      "macro": "Badge",
+                                      "part": "label",
+                                      "props": {
+                                        "variant": "default"
+                                      }
+                                    }
+                                  }
+                                ],
+                                "style": {
+                                  "display": "flex",
+                                  "flexDirection": "row",
+                                  "alignItems": "center",
+                                  "gap": "$spacing.xxs",
+                                  "height": "$control.badge",
+                                  "paddingHorizontal": "$spacing.sm",
+                                  "borderRadius": "$radius.full",
+                                  "alignSelf": "flex-start"
                                 },
-                                "children": [],
                                 "recipe": {
                                   "macro": "Badge",
-                                  "part": "label",
+                                  "part": "root",
                                   "props": {
                                     "variant": "default"
                                   }
@@ -138054,18 +138297,16 @@
                             "style": {
                               "display": "flex",
                               "flexDirection": "row",
-                              "alignItems": "center",
-                              "gap": "$spacing.xxs",
-                              "height": "$control.badge",
-                              "paddingHorizontal": "$spacing.sm",
-                              "borderRadius": "$radius.full",
-                              "alignSelf": "flex-start"
+                              "alignItems": "center"
                             },
                             "recipe": {
-                              "macro": "Badge",
-                              "part": "root",
+                              "macro": "Row",
+                              "part": "trailing",
                               "props": {
-                                "variant": "default"
+                                "selected": true,
+                                "density": "default",
+                                "surface": "flat",
+                                "depth": 0
                               }
                             }
                           }

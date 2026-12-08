@@ -19,6 +19,7 @@ import { askHiddenText, askText, BUS_COPY, privateText, REPORT_FALLBACK, REPORT_
 import { BACKGROUND_STUCK_MINUTES, DANGLING_WINDOW, silentMinutes } from "./watchdog"
 import { ENDED_NOTE, PLAIN_IN_SEALED_TREE_MESSAGE, START_NEEDS_WORK } from "./send"
 import { PARK_COPY } from "./park"
+import { PARENT_BRANCH_UNPUBLISHED } from "./parent-branch"
 import { SESSION_WATCH_MAX, WATCH_COPY } from "./watches"
 import {
   SUBAGENT_FAILED_BARE,
@@ -105,6 +106,7 @@ describe(`eagent spec: the server's copy`, () => {
     expect(spec.fill(rules.copy.parkedSelf, { prs: `#4` })).toBe(PARK_COPY.parkedSelf(`#4`))
     expect(spec.fill(rules.copy.parkWatchChecks, { number: 4 })).toBe(PARK_COPY.watchChecks(4))
     expect(spec.fill(rules.copy.parkWatchClosed, { number: 4 })).toBe(PARK_COPY.watchClosed(4))
+    expect(spec.fill(rules.copy.parentBranchUnpublished, { branch: `exp/x` })).toBe(PARENT_BRANCH_UNPUBLISHED(`exp/x`))
     // The schema refuses an empty start before send.ts sees it: the same words.
     const parsed = sessionsSendInputSchema.safeParse({ teamId: `00000000-0000-4000-8000-000000000000` })
     expect(parsed.success ? null : parsed.error.issues.map((issue) => issue.message)).toContain(START_NEEDS_WORK)

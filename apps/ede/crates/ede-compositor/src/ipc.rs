@@ -865,6 +865,8 @@ impl Ede {
                 Ok(None)
             }
             Request::Input { event, bindings } => {
+                // #EXP-2567: as the person's own input (process_input_event).
+                self.render_hint = true;
                 self.ipc_input(id, desk, &grant, event, bindings, now)?;
                 json(serde_json::Value::Null)
             }

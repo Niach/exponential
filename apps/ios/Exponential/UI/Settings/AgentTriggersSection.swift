@@ -141,9 +141,11 @@ struct AgentTriggersSection: View {
     private var checkIn: AgentSettings.AssistantScheduleId { AgentSettings.checkInOf(list.triggers) }
 
     var body: some View {
-        Section {
+        // #EXP-2549: a settings search draws it as a glass band.
+        SettingsFormSection {
             // No empty-state row: Check in `Off` says it.
             checkInRow
+                .settingsFormRow(AgentSettings.Copy.checkIn, marks: false)
             ForEach(listed) { trigger in
                 triggerRow(trigger)
             }
@@ -162,7 +164,6 @@ struct AgentTriggersSection: View {
                 }
             }
         }
-        .listRowBackground(glassFormRowFill)
     }
 
     // MARK: - Rows
@@ -252,6 +253,8 @@ struct AgentTriggersSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("trigger-row")
+        // #EXP-2549: a settings search finds a trigger by its sentence.
+        .settingsFormRow(sentence, description: detail)
         .sheet(item: Binding(
             get: { editorTarget?.trigger?.id == trigger.id ? editorTarget : nil },
             set: { editorTarget = $0 }

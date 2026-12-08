@@ -70,6 +70,7 @@ struct TeamRepositoriesSection: View {
                 GlassPill(GithubCopy.addRepository, icon: AppIcons.uiGithub, mode: .action {
                     showAddRepo = true
                 })
+                .settingsRow(GithubCopy.addRepository)
             }
 
             // The status block sits BEFORE the list (FEED-42).
@@ -77,12 +78,15 @@ struct TeamRepositoriesSection: View {
 
             if !loading && repos.isEmpty {
                 EmptyState(title: GithubCopy.noRepositories, icon: AppIcons.settingsRepositories, size: .list)
+                    .settingsChrome()
             }
 
             ForEach(repos) { repo in
                 repoRow(repo)
             }
         }
+        // #EXP-2549: the page's one band (a search hides it without a match).
+        .settingsBand()
         .task(id: team?.id) { await reload() }
         .task(id: team?.id) { await observeChecks() }
         // An install/connect that finishes in an EXTERNAL browser comes back
@@ -291,7 +295,12 @@ struct TeamRepositoriesSection: View {
         .padding(.vertical, 8)
         // EXP-818: the repositories are a LIST — flat rows under the band.
         .flatRow()
+        // #EXP-2549: the row carries the default-branch chip.
+        .settingsRow(repo.fullName, description: "\(Self.defaultBranchLabel) \(repo.defaultBranch)")
     }
+
+    private static let defaultBranchLabel = "Default branch"
+
 
     // MARK: - GitHub connection block (SLOP-26, web GithubStatusLine)
 
@@ -300,6 +309,7 @@ struct TeamRepositoriesSection: View {
         if let status = githubStatus {
             if !status.configured {
                 githubLine(GithubCopy.notConfigured)
+                    .settingsChrome()
             } else if !status.linked {
                 notLinkedLine(status)
             } else if status.needsReconnect {
@@ -320,6 +330,7 @@ struct TeamRepositoriesSection: View {
                 })
             }
             .padding(.vertical, 4)
+            .settingsChrome()
         }
         // Loading → nothing.
     }
@@ -358,6 +369,7 @@ struct TeamRepositoriesSection: View {
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("github-connection-unlinked")
+        .settingsRow(GithubCopy.connectGithub, description: GithubCopy.notLinked)
     }
 
     // Linked, token dead: Reconnect (the same hop) or the ✕ to drop the link.
@@ -380,6 +392,7 @@ struct TeamRepositoriesSection: View {
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("github-connection-expired")
+        .settingsRow(GithubCopy.reconnectGithub, description: GithubCopy.reconnectNeeded)
     }
 
     // Connected: "Connected as login" + ✕, the suspended line (REV2-29), then
@@ -400,9 +413,14 @@ struct TeamRepositoriesSection: View {
                 Spacer(minLength: 8)
                 disconnectButton
             }
+            .settingsRow(
+                GithubCopy.disconnectTitle,
+                description: status.login.map { GithubCopy.connectedAs($0) } ?? GithubCopy.connected
+            )
             VStack(alignment: .leading, spacing: 8) {
                 if !suspended.isEmpty {
                     suspendedLine(status, suspended: suspended)
+                        .settingsChrome()
                 }
                 if status.installations.isEmpty {
                     HStack(alignment: .top, spacing: 8) {
@@ -416,20 +434,25 @@ struct TeamRepositoriesSection: View {
                             }, primary: true)
                         }
                     }
+                    .settingsRow(GithubCopy.installApp, description: GithubCopy.notInstalled)
                 } else {
                     Text(GithubCopy.accountsHeader)
                         .font(.expCaption)
                         .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .settingsChrome()
                     ForEach(status.installations) { installation in
                         accountRow(installation)
+                            .settingsRow(installationLabel(installation), description: GithubCopy.configure)
                     }
                     Text(GithubCopy.installationCaption)
                         .font(.expCaption)
                         .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .settingsChrome()
                     if status.installUrl != nil {
                         GlassPill(GithubCopy.installAnother, icon: AppIcons.uiAdd, mode: .action {
                             openInstall(status.installUrl)
                         })
+                        .settingsRow(GithubCopy.installAnother)
                     }
                 }
             }

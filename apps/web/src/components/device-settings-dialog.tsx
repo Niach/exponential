@@ -15,12 +15,13 @@
 // EXP-1020: ONE layout on the four clients. No worktrees — a machine's
 // worktrees are a LOCAL surface, the IDE's Settings → Worktrees, and the
 // remote command queue that drove them from here is gone with them.
-// "Remove device" is a plain row of the shell rather than a section of its
-// own.
+// #EXP-2519: "Remove device" is the page's Danger zone (devices-list.json
+// `dangerZone`), the same band + row as team General's Delete team.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { promptActions, removeDevicePrompt, WEB_PROMPTS } from "@/lib/prompts"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import { contract } from "@exp/domain-contract"
+import { DEVICE_DANGER_ZONE } from "@exp/domain-contract/devices-list"
 import {
   WORK_SCREEN_COPY,
   WORK_SCREEN_TEST_IDS,
@@ -42,6 +43,7 @@ import {
   DEVICE_ICON_OPTIONS,
   getDeviceIconName,
   GlassGroup,
+  GlassRow,
   IconPicker,
   Input,
   Picker,
@@ -1176,18 +1178,31 @@ export function DeviceSettingsBody({
               </>
             )}
 
-            {/* ── Remove (EXP-1020: a row of the same shell, not a section
-                of its own — it needs no headline to be found) ───────────── */}
-            <GlassGroup>
-              <Button
-                variant="ghost"
-                className="h-auto w-full justify-start rounded-none px-4 py-3 text-destructive hover:text-destructive"
-                onClick={() => setRemoveOpen(true)}
-              >
-                <RemoveIcon className="size-3.5" />
-                Remove device
-              </Button>
-            </GlassGroup>
+            {/* ── Danger zone (#EXP-2519, devices-list.json `dangerZone`):
+                the danger band over ONE row, the muted sentence + THE small
+                destructive button trailing (team General's Delete team) ── */}
+            <div>
+              <GlassSectionHeader
+                label={DEVICE_DANGER_ZONE.band}
+                className="[&>span]:text-destructive"
+              />
+              <GlassRow className="justify-between gap-3">
+                <span className="min-w-0 text-sm text-muted-foreground">
+                  {DEVICE_DANGER_ZONE.text}
+                </span>
+                <Button
+                  variant="destructive"
+                  size="xs"
+                  className="shrink-0"
+                  disabled={deviceBusy}
+                  onClick={() => setRemoveOpen(true)}
+                  data-testid="device-remove"
+                >
+                  <RemoveIcon />
+                  {DEVICE_DANGER_ZONE.button}
+                </Button>
+              </GlassRow>
+            </div>
           </div>
         </SubShellHost>
 

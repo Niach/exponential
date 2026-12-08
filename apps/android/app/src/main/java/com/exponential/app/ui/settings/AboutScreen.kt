@@ -72,6 +72,7 @@ fun AboutScreen(
                     .pageEnd(),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
+                com.exponential.app.ui.components.SettingsPageLead()
                 Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
                     AboutRow(
                         icon = ExpIcons.settingsAbout,

@@ -801,6 +801,10 @@ impl Ctx {
         };
         if let Some(target) = param_ref(id, template) {
             if ref_param(params, &target, &kind7) {
+                // #VAPP-334: an OPTIONAL id param creates when it is left out or "" (VAPP-206), patches when it names a row.
+                if params.iter().any(|p| p.name == target && p.ty.ends_with('?')) {
+                    return Some(vec![json!({ "op": "if", "cond": format!("{target} != null"), "then": [{ "op": "update", "target": target, "fields": fields }], "else": [{ "op": "insert", "kind": kind7, "fields": fields }] })]);
+                }
                 return Some(vec![json!({ "op": "update", "target": target, "fields": fields })]);
             }
         }
