@@ -16,8 +16,9 @@
 //!   deleted files go up in `memories.upsert`.
 //!
 //! Files that were in the dir before the launcher first took it over (and
-//! not touched since) are left for the one-time import; they stay in the
-//! index meanwhile. Everything here is best effort and logged: a failed
+//! not touched since) go up ONCE, at the first sync, in `import` mode
+//! ([`import_dir`]: deduplicated by name, the team's copy wins); they stay
+//! in the index meanwhile. Everything here is best effort and logged: a failed
 //! sync is retried at the next turn end.
 //!
 //! The pure half ([`render_file`], [`parse_file`], [`render_index`],
@@ -300,6 +301,9 @@ struct Manifest {
     /// never removed.
     #[serde(default)]
     refused: BTreeMap<String, String>,
+    /// The one-time import of the files older than the takeover ran.
+    #[serde(default)]
+    imported: bool,
 }
 
 fn now_secs() -> u64 {
@@ -439,6 +443,12 @@ fn iso(time: SystemTime) -> String {
 pub fn sync_dir(trpc: &api::TrpcClient, session_id: &str, dir: &Path) -> io::Result<usize> {
     locked(dir, || {
         let Some(mut manifest) = load_manifest(dir) else { return Ok(0) };
+        let mut sent = 0;
+        if !manifest.imported {
+            sent += import_dir(trpc, session_id, dir, &mut manifest)?;
+            manifest.imported = true;
+            save_manifest(dir, &manifest)?;
+        }
         let held = candidates(dir, &manifest);
         let texts: BTreeMap<String, String> = held
             .iter()
@@ -465,7 +475,7 @@ pub fn sync_dir(trpc: &api::TrpcClient, session_id: &str, dir: &Path) -> io::Res
             .iter()
             .map(|name| api::session_device::MemoryArchive { name: name.clone(), written_at: iso(SystemTime::now()) })
             .collect();
-        let mut sent = send_writes(trpc, session_id, "sync", dir, &mut manifest, &writes, &texts)?;
+        sent += send_writes(trpc, session_id, "sync", dir, &mut manifest, &writes, &texts)?;
         for chunk in archives.chunks(UPSERT_MAX_WRITES) {
             api::session_device::memories_upsert(trpc, session_id, "sync", &[], chunk).map_err(io::Error::other)?;
             for archive in chunk {
@@ -476,6 +486,36 @@ pub fn sync_dir(trpc: &api::TrpcClient, session_id: &str, dir: &Path) -> io::Res
         }
         Ok(sent)
     })
+}
+
+/// The ONE-TIME import of the device's existing store: every memory file
+/// older than the takeover that the launcher never wrote goes up in `import`
+/// mode (a name the team already has is skipped: the server's copy replaces
+/// the file at the next launch). A file that is not a memory stays as it is.
+fn import_dir(trpc: &api::TrpcClient, session_id: &str, dir: &Path, manifest: &mut Manifest) -> io::Result<usize> {
+    let since = SystemTime::UNIX_EPOCH + Duration::from_secs(manifest.since);
+    let mut writes = Vec::new();
+    let mut texts = BTreeMap::new();
+    for (file, entry) in read_dir(dir) {
+        if manifest.written.contains_key(&file) || entry.modified >= since {
+            continue;
+        }
+        match parse_file(&file, &entry.text) {
+            Ok(m) => writes.push(api::session_device::MemoryWrite {
+                name: m.name,
+                description: m.description,
+                kind: m.kind,
+                body: m.body,
+                written_at: iso(entry.modified),
+            }),
+            Err(reason) => {
+                log::info!("memory: {} is not a memory ({reason}), not imported", dir.join(&file).display());
+                continue;
+            }
+        }
+        texts.insert(file, entry.text);
+    }
+    send_writes(trpc, session_id, "import", dir, manifest, &writes, &texts)
 }
 
 /// Sends `writes` in chunks; each one the server took (any outcome but
