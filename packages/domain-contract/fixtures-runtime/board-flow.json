@@ -1,4 +1,34 @@
 {
   "defaultWeeks": 12,
-  "maxWeeks": 52
+  "maxWeeks": 52,
+  "weekOptions": [
+    4,
+    12,
+    26
+  ],
+  "chartHeight": 240,
+  "months": [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec"
+  ],
+  "events": {
+    "weeks": "flow-weeks"
+  },
+  "copy": {
+    "title": "Flow",
+    "weeks": "{n} weeks",
+    "created": "Created",
+    "closed": "Closed",
+    "open": "Open now"
+  }
 }
