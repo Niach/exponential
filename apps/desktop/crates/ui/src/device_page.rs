@@ -550,6 +550,16 @@ pub(crate) fn render_header(row: Option<&DeviceRow>, title: SharedString, online
                 .and_then(|row| crate::device_sandbox::row_badge(row, cx))
                 .map(|badge| crate::device_sandbox::sandbox_tag(badge, cx)),
         )
+        // #EXP-2582 (devices-list.json `saturated`): THE Saturated badge; the
+        // IDE has no device cards, this header stands for one (web parity).
+        .children(
+            row.filter(|_| cloud.is_none())
+                .and_then(|row| domain::devices_list::saturated_badge(online, &domain::devices_list::doctor_keys(row.doctor.as_ref())))
+                .map(|badge| {
+                    let icon = badge.icon.and_then(registry::icon_by_name).unwrap_or(crate::icons::ExpIcon::TriangleAlert);
+                    crate::device_sandbox::catalog_badge_variant(badge.text, icon, badge.variant, cx)
+                }),
+        )
         .child(div().flex_1())
         .children(settings)
 }

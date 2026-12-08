@@ -14,7 +14,7 @@ struct ChatCardsScreen: View {
 
     @Environment(AppDependencies.self) private var deps
 
-    static let kinds: Set<String> = ["record-form-field-states", "work-card", "script-card", "comment-call-card", "trace", "code-block", "chat-strip", "ask-dock", "dock-card", "plan-card", "elicitation-card", "chat-list", "phone-tab-bar", "team-avatar", "phone-page-header", "chat-header", "chat-transcript", "chat-menus", "schedule-picker", "mention-pill", "app-consent", "voice-call", "call-controls", "call-pill", "chat-selection", "needs-you", "results-tab", "results-tab-lightbox", "settings-voice", "settings-mcp", "device-readiness", "work-screen", "voice-meeting", "voice-meeting-consent", "sealed-locked", "pr-row", "pr-checks", "ci-run", "ci", "ci-run-github", "ci-queue", "ci-run-queue", "runner-settings", "repo-runs", "repo-ci", "session-row", "device-attention", "device-attention-menu", "install-approval", "install-waiting", "device-sandbox", "device-models", "device-genui", "cloud-device", "cloud-device-page"]
+    static let kinds: Set<String> = ["record-form-field-states", "work-card", "script-card", "comment-call-card", "trace", "code-block", "chat-strip", "ask-dock", "dock-card", "plan-card", "elicitation-card", "chat-list", "phone-tab-bar", "team-avatar", "phone-page-header", "chat-header", "chat-transcript", "chat-menus", "schedule-picker", "mention-pill", "app-consent", "voice-call", "call-controls", "call-pill", "chat-selection", "needs-you", "results-tab", "results-tab-lightbox", "settings-voice", "settings-mcp", "device-readiness", "work-screen", "voice-meeting", "voice-meeting-consent", "sealed-locked", "pr-row", "pr-checks", "ci-run", "ci", "ci-run-github", "ci-queue", "ci-run-queue", "runner-settings", "repo-runs", "repo-ci", "session-row", "device-attention", "device-attention-menu", "install-approval", "install-waiting", "device-sandbox", "device-models", "device-genui", "cloud-device", "cloud-device-page", "device-saturated", "device-lanes"]
 
     var body: some View {
         if kind == "voice-meeting" || kind == "voice-meeting-consent" {
@@ -139,6 +139,9 @@ struct ChatCardsScreen: View {
                     case "runner-settings": RunnerSettingsSpecimens()
                     // #EXP-2248: the device's Models section.
                     case "device-models": DeviceModelsSpecimens()
+                    // #EXP-2582: the Saturated badge + the Lanes section.
+                    case "device-saturated": DeviceSaturatedSpecimens()
+                    case "device-lanes": DeviceLanesSpecimens()
                     // #EXP-1617: the repo page's Settings › CI section.
                     case "repo-ci": RepoCiSpecimens()
                     default: workCards

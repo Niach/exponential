@@ -7,11 +7,13 @@ import SwiftUI
 // an icon), painted by the core catalog like the team-setup devices step's
 // (#EXP-2349, `SetupDeviceNameLine`), sized to its own laid-out width so it
 // never truncates or shrinks. ExpUI's `CatalogOutlineBadge` draws it once
-// `register()` ran.
+// `register()` ran. #EXP-2582: the Saturated badge (`destructive`) and the
+// Lanes rows' badges (`secondary` / `outline`, no icon) are the same Badge.
 
 struct CatalogBadge: View {
     let text: String
-    let icon: String
+    var icon: String? = nil
+    var variant = "outline"
 
     @State private var handle = CiSurfaceHandle()
     @State private var laid: CGFloat = 0
@@ -22,7 +24,7 @@ struct CatalogBadge: View {
     /// The width before the first layout.
     private static let guess: CGFloat = 112
 
-    private var key: String { "\(icon)|\(text)" }
+    private var key: String { "\(variant)|\(icon ?? "")|\(text)" }
     private var badgeId: String { "\(surfaceId)-badge" }
 
     static func register() {
@@ -52,11 +54,10 @@ struct CatalogBadge: View {
             "children": .array([.object([
                 "id": .string(badgeId),
                 "component": .string("Badge"),
-                "props": .object([
-                    "text": .string(text),
-                    "variant": .string("outline"),
-                    "icon": .string(icon),
-                ]),
+                "props": .object(
+                    ["text": .string(text), "variant": .string(variant)]
+                        .merging(icon.map { ["icon": .string($0)] } ?? [:]) { a, _ in a }
+                ),
                 "style": .object(["flexShrink": .number(0)]),
             ])]),
         ])

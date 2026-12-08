@@ -210,6 +210,11 @@ fn access_cases() {
         let expected: access::ActingSessionVerdict = serde_json::from_value(case["expected"].clone()).unwrap();
         assert_eq!(access::acting_session(&input), expected, "{}", case["name"]);
     }
+    for case in f["ownAssistantCases"].as_array().unwrap() {
+        let input: access::OwnAssistantInput = serde_json::from_value(case["input"].clone()).unwrap();
+        let expected: access::OwnAssistantVerdict = serde_json::from_value(case["expected"].clone()).unwrap();
+        assert_eq!(access::own_assistant(&input), expected, "{}", case["name"]);
+    }
 }
 
 // ---------------------------------------------------------------- upstream
@@ -530,7 +535,7 @@ fn every_case_list_is_replayed() {
     let replayed: &[(&Value, &[&str])] = &[
         (fixture::vault(), &["keyringCases", "aadCases", "sealVectors", "openCases", "malformedCases", "rotationCases"]),
         (fixture::audit(), &["canonicalCases", "hashCases", "statusCases", "retentionCases"]),
-        (fixture::access(), &["grantCases", "policyCases", "accessCases", "visibleCases", "assistantScopeCases", "treeScopeCases", "actingCases"]),
+        (fixture::access(), &["grantCases", "policyCases", "accessCases", "visibleCases", "assistantScopeCases", "treeScopeCases", "actingCases", "ownAssistantCases"]),
         (fixture::upstream(), &["flowCases", "callableCases", "missingCases"]),
         (
             fixture::hub_client(),

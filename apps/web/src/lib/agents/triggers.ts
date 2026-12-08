@@ -155,6 +155,7 @@ export async function postAgentInputInTx(
   // #EXP-2161: a space's write wakes no agent in its member's name.
   if (deviceRestrictedUser() === userId) throw new TRPCError({ code: `FORBIDDEN`, message: SPACE_KEY_MESSAGE })
   const { session, created } = await conversationInTx(tx, agent, userId)
+  await noteAgentRun(tx, agent.id)
   const text = typeof body === `function` ? body(session) : body
   // #EXP-1849: a fresh app root opens with the app brief, like the editor's.
   const brief = created && session.appId ? await appBriefOf(tx, session.appId) : null
@@ -174,6 +175,15 @@ export async function postAgentInputInTx(
   })
   // #EXP-1849: the row's own device (an app agent's slot may be empty).
   return created ?? { ownerId: agent.ownerId, deviceId: session.deviceId ?? agent.deviceId }
+}
+
+/** #EXP-2583: a wake the server posts into an agent counts as its run
+ *  (`agents.last_run_at`, `run_count`; server-only). */
+export async function noteAgentRun(tx: Tx, agentId: string, at: Date = new Date()): Promise<void> {
+  await tx
+    .update(agents)
+    .set({ lastRunAt: at, runCount: sql`${agents.runCount} + 1` })
+    .where(eq(agents.id, agentId))
 }
 
 /** The app brief of a fresh app root (`editorBrief`). */
@@ -332,6 +342,8 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
               .where(eq(messages.id, tick.id))
             if (!tick.pending) {
               hosts.push({ ownerId: agent.ownerId, deviceId: agent.deviceId })
+              // #EXP-2583: a re-armed tick is a run (an unread one is the same run).
+              await noteAgentRun(tx, agent.id, now)
               // #EXP-2583: a re-armed card is a firing (an unread one taking
               // new text is the same firing).
               await emitTriggerFiredInTx(tx, agent, due[0]!.trigger, tick.sessionId, null)

@@ -166,3 +166,43 @@ export function actingSession(input: ActingSessionInput): ActingSessionVerdict {
   }
   return { speaksFor: input.headerSessionId !== null && input.resolves ? input.headerSessionId : null }
 }
+
+/** #EXP-2107 + #EXP-2586: what a session of another tree does to its
+ *  member's own Assistant conversation (the personal team). */
+export type OwnAssistantOp = `message` | `answer` | `stop` | `read` | `watch` | `start`
+
+export interface OwnAssistantInput {
+  /** What the CALLER's tree is. */
+  root: TreeRootKind
+  /** The request is the caller tree's own member's (never a shared device's host). */
+  sameMember: boolean
+  op: OwnAssistantOp
+  /** A team agent's tree: its agent is owned by that member. */
+  agentOwnedByMember: boolean
+  /** A team agent's tree: its team is in the Assistant's scope. */
+  agentTeamInScope: boolean
+}
+
+/** `answerInOwn` = refused with copy agentToAssistant (answer in your own conversation). */
+export type OwnAssistantVerdict = `allow` | `refuse` | `answerInOwn`
+
+/** #EXP-2107 / #EXP-2586 (access.json `ownAssistant`): a plain chat
+ *  addresses its member's Assistant (never starts there); a team agent's
+ *  tree only MESSAGES it, when the agent is that member's and its team is in
+ *  the Assistant's scope; anything else from an agent tree hears where to
+ *  answer instead. */
+export function ownAssistant(input: OwnAssistantInput): OwnAssistantVerdict {
+  if (!input.sameMember || input.op === `start`) return `refuse`
+  if (input.root === `chat`) return `allow`
+  if (input.root !== `agent`) return `refuse`
+  return input.op === `message` && input.agentOwnedByMember && input.agentTeamInScope ? `allow` : `answerInOwn`
+}
+
+/** #EXP-2586: the keys of a plain message (text, files, a seal, its mentions). */
+const MESSAGE_KEYS = new Set([`sessionId`, `text`, `attachmentIds`, `wakeOn`, `seal`, `sealedName`, `mentionUserIds`, `refIssueIds`])
+
+/** What a send to a session asks of it (`sessions_send` input): a
+ *  `message`, or more (an answer, a forward, a pick, a resume: `answer`). */
+export function ownAssistantSendOp(input: Record<string, unknown>): `message` | `answer` {
+  return Object.entries(input).some(([key, value]) => value !== undefined && !MESSAGE_KEYS.has(key)) ? `answer` : `message`
+}

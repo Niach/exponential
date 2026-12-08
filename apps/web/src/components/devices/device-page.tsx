@@ -15,6 +15,7 @@ import { DeviceAccountsSection } from "@/components/devices/device-accounts-sect
 import { DeviceRunningSection } from "@/components/devices/device-running-section"
 import { TeamOwnerSpaces } from "@/components/devices/member-spaces"
 import { DeviceSandboxBadge, DeviceSandboxSection, deviceSandboxOn } from "@/components/devices/device-sandbox"
+import { DeviceSaturatedBadge } from "@/components/devices/device-lanes"
 import { useTeamMemberships } from "@/hooks/use-team-data"
 import { useDevicePage } from "@/components/devices/use-device-page"
 import {
@@ -81,6 +82,9 @@ function DeviceHeading({
           )}
           {/* #EXP-2231: THE sandbox badge of a shared device. */}
           <DeviceSandboxBadge device={device} />
+          {/* #EXP-2582: THE Saturated badge (devices-list.json `saturated`):
+              md+ has no device cards, this header stands for one. */}
+          <DeviceSaturatedBadge online={deviceIsOnline(device)} doctor={device.doctor} />
         </>
       }
       trailing={trailing}

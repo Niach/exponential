@@ -16,6 +16,7 @@ import {
   formatContextUsage,
   formatResetCountdown,
   blockedBadgeLabel,
+  blockedBannerHead,
   formatUsageCost,
   parseAgentLoginResult,
   parseAgentUsage,
@@ -392,6 +393,14 @@ describe(`blockedBadgeLabel`, () => {
     expect(blockedBadgeLabel(blocked({ kind: `stuck` }), NOW)).toBe(`Stuck`)
     // EXP-1536: a failed start reads as failed, no countdown.
     expect(blockedBadgeLabel(blocked({ kind: `start_failed` }), NOW)).toBe(`Couldn't start`)
+  })
+
+  it(`#FEED-350: the banner over a watchdog flag never reads Usage limit`, () => {
+    expect(blockedBannerHead(blocked({ kind: `unclaimed` }))).toEqual({ label: `Needs you`, icon: `ui-warning` })
+    expect(blockedBannerHead(blocked({ kind: `stuck` }))).toEqual({ label: `Needs you`, icon: `ui-warning` })
+    expect(blockedBannerHead(blocked({ kind: `start_failed` }))).toEqual({ label: `Needs you`, icon: `ui-warning` })
+    expect(blockedBannerHead(blocked({ kind: `rate_limit` }))).toEqual({ label: `Usage limit`, icon: `ui-usage` })
+    expect(blockedBannerHead(blocked({ kind: `quota` }))).toEqual({ label: `Usage limit`, icon: `ui-usage` })
   })
 
   it(`is null when the run is not blocked`, () => {
