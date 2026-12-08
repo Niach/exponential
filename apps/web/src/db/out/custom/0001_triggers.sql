@@ -104,7 +104,14 @@ CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON pull_request_checks
 -- EXP-1709: the merge train's runs and per-commit checks.
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON merge_trains FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON commit_checks FOR EACH ROW EXECUTE FUNCTION update_updated_at();
-CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON ci_flakes FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+-- #EXP-2580: the flake registry; guarded, the migration suites replay
+-- older releases (before 0333) with today's file.
+DO $$
+BEGIN
+  IF to_regclass('ci_flakes') IS NOT NULL THEN
+    CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON ci_flakes FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+  END IF;
+END $$;
 -- #EXP-1617: eCode's CI.
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON ci_runs FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE OR REPLACE TRIGGER update_updated_at BEFORE UPDATE ON ci_jobs FOR EACH ROW EXECUTE FUNCTION update_updated_at();
