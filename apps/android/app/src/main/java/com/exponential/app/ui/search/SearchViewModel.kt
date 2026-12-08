@@ -13,6 +13,7 @@ import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.AgentDefinitionEntity
 import com.exponential.app.data.db.UserEntity
 import com.exponential.app.data.db.accountDatabaseFlow
+import com.exponential.app.domain.IssueIndex
 import com.exponential.app.domain.IssueSearch
 import com.exponential.app.domain.IssueSearchPhrase
 import com.exponential.app.domain.Chats
@@ -167,6 +168,25 @@ class SearchViewModel @Inject constructor(
     private val rankQuery = _query.map { it.trim() }.debounce(80).distinctUntilChanged()
     private val serverQuery = _query.map { it.trim() }.debounce(250).distinctUntilChanged()
 
+    /**
+     * #EXP-2562: the rank's pool, held by the shared core: fed the rows that
+     * changed on each issues emission, one call per keystroke (both on
+     * Dispatchers.Default).
+     */
+    private val issueIndex = IssueIndex<PreparedRow>()
+    private val toSync = kotlinx.coroutines.channels.Channel<List<PreparedRow>>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    init {
+        // Filled beside the pool, never in front of it: until it holds a
+        // pool, that pool ranks in Kotlin (IssueIndex.rank).
+        viewModelScope.launch(Dispatchers.Default) { for (rows in toSync) runCatching { issueIndex.sync(rows) } }
+    }
+
+    override fun onCleared() {
+        toSync.close()
+        issueIndex.close()
+    }
+
     /** Every team's issues, boards and statuses, prepared once per emission. */
     private val pool: Flow<SearchPool> = dbFlow.flatMapLatest { db ->
         if (db == null) {
@@ -196,7 +216,7 @@ class SearchViewModel @Inject constructor(
                     boardsById = boardsById,
                     statusesByTeam = statuses,
                     members = users.map { IssueSearchPhrase.Member(name = it.name, email = it.email) },
-                )
+                ).also { toSync.trySend(it.rows) }
             }
         }
     }.flowOn(Dispatchers.Default)
@@ -364,7 +384,7 @@ class SearchViewModel @Inject constructor(
 
     private fun rank(pool: SearchPool, query: String, server: ServerSearch): SearchState {
         if (query.isEmpty()) return SearchState(query = "")
-        val localMatches = IssueSearch.rank(pool.rows, query, limit = MAX_RESULTS)
+        val localMatches = issueIndex.rank(pool.rows, query, limit = MAX_RESULTS)
 
         // Merge (the shared splice): local matches first, then the
         // server-found issues the local ranking missed (description / comment

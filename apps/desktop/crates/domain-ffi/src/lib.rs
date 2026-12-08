@@ -35,6 +35,9 @@
 //! holds the synced rows the list reads and answers a recompute in one call
 //! with only the rows that changed crossing (both ways).
 //!
+//! #EXP-2562 (P7) adds the issue search's pool: [`issue_index`] holds every
+//! synced issue prepared once and ranks a keystroke in one call.
+//!
 //! `exports.json` lists every export; the platforms' smoke suites fail when
 //! one is not exercised (`tests.rs` keeps the list in step with this crate).
 
@@ -48,11 +51,14 @@ pub mod diff;
 pub mod dock;
 pub mod fast;
 mod fast_gen;
+pub mod issue_index;
 pub mod prompts;
 pub mod session_index;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_issue;
 #[cfg(test)]
 mod tests_session;
 #[cfg(test)]
