@@ -27,6 +27,7 @@ import {
   subtreeHolders,
   prMergeRoute,
   resolveConflicts,
+  staleRules,
   statusPill,
   stuckRow,
   offlineSince,
@@ -72,8 +73,12 @@ describe(`merge-train fixture`, () => {
   it.each(fixture.bisect)(`bisect: $name`, ({ input, expected }) => {
     expect(trainRun(input)).toEqual(expected)
   })
-  it.each(fixture.resolver)(`resolver: $name`, ({ paths, expected }) => {
-    expect(resolveConflicts(paths, fixture.repoPolicy.generated as never)).toEqual(expected as never)
+  it.each(fixture.resolver)(`resolver: $name`, (c) => {
+    const rules = (c as { rules?: string[] }).rules
+    expect(resolveConflicts(c.paths, fixture.repoPolicy.generated as never, rules)).toEqual(c.expected as never)
+  })
+  it.each(fixture.staleRules)(`stale rules: $name`, ({ ours, theirs, expected }) => {
+    expect(staleRules(fixture.repoPolicy.generated as never, ours, theirs)).toEqual(expected)
   })
   it.each(fixture.pipeline.verdicts)(`pipeline verdict: $name`, ({ outcome, checks, required, expected }) => {
     expect(trainVerdict({ outcome: outcome as never, checks: checks as never, required })).toEqual(expected as never)

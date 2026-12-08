@@ -134,6 +134,7 @@ fn rule(name: &str, paths: &[&str], strategy: ResolveStrategy, command: Option<&
         strategy,
         command: command.map(str::to_string),
         verify: verify.map(|v| v.iter().map(|p| p.to_string()).collect()),
+        inputs: None,
     }
 }
 
@@ -399,6 +400,23 @@ fn generated_bindings_regenerate_from_the_merged_source() {
     let b = r.branch(&[("src/enum.txt", Some("a\nm\ny\nz\n")), ("gen/enum.txt", Some("a\nm\nY\nz\n"))]);
     let out = r.compose(&r.base, TrainMode::Test, vec![one(1, &a), one(2, &b)]).outcome;
     assert_eq!(out.units[1].outcome, UnitOutcome::Composed);
+    assert_eq!(r.read("gen/enum.txt"), "a\nb\nm\ny\nz\n");
+}
+
+#[test]
+fn a_rule_both_units_touched_through_its_inputs_regenerates() {
+    if skip() { return }
+    // #EXP-2580: the first unit's source edit never reached the generated
+    // file; the second regenerated it from the old source. Git merges both
+    // cleanly into a stale output; the rule's inputs make it run.
+    let mut config = policy();
+    config.generated[2].inputs = Some(vec!["src/**".into()]);
+    let r = Repo::new(&[("src/enum.txt", "a\nm\nz\n"), ("gen/enum.txt", "a\nm\nz\n")], Some(&config));
+    let a = r.branch(&[("src/enum.txt", Some("a\nb\nm\nz\n"))]);
+    let b = r.branch(&[("src/enum.txt", Some("a\nm\ny\nz\n")), ("gen/enum.txt", Some("a\nm\ny\nz\n"))]);
+    let out = r.compose(&r.base, TrainMode::Test, vec![one(1, &a), one(2, &b)]).outcome;
+    assert_eq!(out.units[1].outcome, UnitOutcome::Composed);
+    assert_eq!(out.units[1].resolved, vec!["bindings".to_string()]);
     assert_eq!(r.read("gen/enum.txt"), "a\nb\nm\ny\nz\n");
 }
 

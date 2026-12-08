@@ -226,6 +226,29 @@ describe(`compose`, () => {
     expect(r.read(`gen/enum.txt`)).toBe(`a\nb\nm\ny\nz\n`)
   })
 
+  it(`#EXP-2580: a rule both units touched through its inputs regenerates, even with no output of the unit's`, () => {
+    // The first unit's source edit never reached the generated file (its own
+    // gate skipped the drift check); the second regenerated it from the old
+    // source. Git merges both cleanly into a stale output.
+    const INPUTS: TrainRepoConfig = { ...POLICY, generated: POLICY.generated.map((r) => (r.name === `bindings` ? { ...r, inputs: [`src/**`] } : r)) }
+    const files = { "src/enum.txt": `a\nm\nz\n`, "gen/enum.txt": `a\nm\nz\n` }
+    for (const [config, want] of [[POLICY, `a\nm\ny\nz\n`], [INPUTS, `a\nb\nm\ny\nz\n`]] as const) {
+      const r = repo(files, config)
+      const a = r.branch({ "src/enum.txt": `a\nb\nm\nz\n` })
+      const b = r.branch({ "src/enum.txt": `a\nm\ny\nz\n`, "gen/enum.txt": `a\nm\ny\nz\n` })
+      const { outcome } = compose({ dir: r.dir, trainId: `t`, baseSha: r.base, mode: `test`, units: [{ prs: [pr(1, a)] }, { prs: [pr(2, b)] }] })
+      expect(outcome.units[1]).toMatchObject({ outcome: `composed`, resolved: config === INPUTS ? [`bindings`] : [] })
+      expect(r.read(`gen/enum.txt`)).toBe(want)
+    }
+    // A rule touched only through inputs, no output of the unit's, still runs.
+    const r = repo(files, INPUTS)
+    const a = r.branch({ "src/enum.txt": `a\nb\nm\nz\n`, "gen/enum.txt": `a\nb\nm\nz\n` })
+    const b = r.branch({ "src/enum.txt": `a\nm\ny\nz\n` })
+    const { outcome } = compose({ dir: r.dir, trainId: `t`, baseSha: r.base, mode: `test`, units: [{ prs: [pr(1, a)] }, { prs: [pr(2, b)] }] })
+    expect(outcome.units[1]).toMatchObject({ outcome: `composed`, resolved: [`bindings`] })
+    expect(r.read(`gen/enum.txt`)).toBe(`a\nb\nm\ny\nz\n`)
+  })
+
   it(`a regenerate that keeps the base's blob for a path the unit changed bounces it (#FEED-212)`, () => {
     // The lockfiles rule claimed both workspaces' locks but regenerated only
     // one: the other came out as master's, the unit's change silently gone.
