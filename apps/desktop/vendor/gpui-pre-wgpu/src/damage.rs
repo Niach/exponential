@@ -656,7 +656,7 @@ impl LoadSwitch {
     /// …and that turns it off again.
     pub const LEAVE: f32 = 0.50;
     pub const ENTER_AFTER: std::time::Duration = std::time::Duration::from_millis(750);
-    pub const LEAVE_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
+    pub const LEAVE_AFTER: std::time::Duration = std::time::Duration::from_secs(8);
     pub const MIN_DWELL: std::time::Duration = std::time::Duration::from_secs(5);
 
     pub fn new(now: std::time::Instant) -> Self {

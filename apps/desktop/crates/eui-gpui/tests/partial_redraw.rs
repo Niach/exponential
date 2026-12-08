@@ -118,13 +118,13 @@ mod load_switch {
 
     #[test]
     fn sustained_load_turns_whole_frames_on_within_a_second_and_off_after() {
-        let series = [seconds(0.2, 5.0), seconds(0.95, 10.0), seconds(0.2, 10.0)].concat();
+        let series = [seconds(0.2, 5.0), seconds(0.95, 10.0), seconds(0.2, 12.0)].concat();
         let (modes, switches) = run(&series, TICK);
         let on = modes.iter().position(|full| *full).expect("whole frames under load");
         assert!(on >= 20 && on <= 20 + 4, "on at sample {on} (load from 20)");
         let off = modes[on..].iter().position(|full| !full).map(|k| k + on).expect("partial again");
-        // Load ends at sample 60; leaving needs 3 s of quiet (12 samples).
-        assert!(off >= 60 + 12 && off <= 60 + 16, "off at sample {off}");
+        // Load ends at sample 60; leaving needs 8 s of quiet (32 samples).
+        assert!(off >= 60 + 32 && off <= 60 + 36, "off at sample {off}");
         assert_eq!(switches, 2);
     }
 
@@ -137,11 +137,19 @@ mod load_switch {
         assert!(switches <= 1, "{switches} switches in a minute");
     }
 
-    /// Hogs on and off every 6 s: modes follow, never faster than the
+    /// Hogs on and off every 6 s: still one switch (each quiet gap is
+    /// shorter than the leave delay).
+    #[test]
+    fn six_second_swings_do_not_flap() {
+        let series: Vec<f32> = (0..5).flat_map(|_| [seconds(1.0, 6.0), seconds(0.2, 6.0)].concat()).collect();
+        assert!(run(&series, TICK).1 <= 1);
+    }
+
+    /// Hogs on and off every 15 s: modes follow, never faster than the
     /// minimum dwell.
     #[test]
     fn slow_swings_switch_at_most_once_per_dwell() {
-        let series: Vec<f32> = (0..10).flat_map(|_| [seconds(1.0, 6.0), seconds(0.2, 6.0)].concat()).collect();
+        let series: Vec<f32> = (0..4).flat_map(|_| [seconds(1.0, 15.0), seconds(0.2, 15.0)].concat()).collect();
         let (modes, switches) = run(&series, TICK);
         assert!(switches >= 2, "follows the load: {switches}");
         let minute = 60.0 / 0.25;
