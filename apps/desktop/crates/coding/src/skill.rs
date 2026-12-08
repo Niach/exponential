@@ -636,9 +636,12 @@ run `bun test`.\n"
             "exponential_session_self",
             "exponential_issues",
             "exponential_people",
-            "exponential_attachments",
+            "exponential_attachments_write",
             "exponential_pr",
-            "exponential_events",
+            "exponential_pr_write",
+            "exponential_sessions_write",
+            "exponential_issues_write",
+            "exponential_events_write",
             "exponential_show",
         ] {
             assert!(tools.contains(&name), "playbook never names {name}");
