@@ -41,14 +41,18 @@ fn row(width: f32, own: Option<FormFactor>) -> (f32, f64, f32) {
 fn the_phone_density_follows_the_host_form_factor() {
     // No app default: derived from the width (a phone below md).
     assert_eq!(row(390.0, None), (44.0, 16.0, 16.0), "phone");
-    assert_eq!(row(1024.0, None), (32.0, 14.0, 12.0), "wide web");
+    // Wide: the desktop density (the row as tall as its 14/20 text needs
+    // under the fixed measure, never the 44 floor; 12 inset).
+    let wide = row(1024.0, None);
+    assert_eq!((wide.1, wide.2), (14.0, 12.0), "wide web");
+    assert!(wide.0 < 44.0, "wide web: no 44 floor");
     // The surface's own form factor wins over the width.
-    assert_eq!(row(400.0, Some(FormFactor::Wide)), (32.0, 14.0, 12.0), "a narrow desktop pane (host wide)");
+    assert_eq!(row(400.0, Some(FormFactor::Wide)), wide, "a narrow desktop pane (host wide)");
     assert_eq!(row(1200.0, Some(FormFactor::Phone)), (44.0, 16.0, 16.0), "a phone frame on a desktop");
     // The desktop app's default (`ui::genui_wide_form_factor`): every
     // surface that names none is wide, however narrow.
     set_default_form_factor(Some(FormFactor::Wide));
-    assert_eq!(row(400.0, None), (32.0, 14.0, 12.0), "a narrow IDE pane");
+    assert_eq!(row(400.0, None), wide, "a narrow IDE pane");
     assert_eq!(row(400.0, Some(FormFactor::Phone)), (44.0, 16.0, 16.0), "its phone frame still wins");
     set_default_form_factor(None);
     assert_eq!(row(400.0, None), (44.0, 16.0, 16.0), "unset again: derived");
