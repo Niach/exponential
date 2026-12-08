@@ -31,7 +31,7 @@
 
 import { For, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, untrack, type Accessor, type JSX } from "solid-js"
 import { boundPath, propColor, firstEnabledIndex, listMoreBelow, openingCursorIndex, revealOption, selectClearSize, selectItemJoins, selectLoadingNode, selectOpensWithoutCursor, selectPopupGeometry, selectSectionHeading, selectSectionOrder } from "@exponential_app/eui/web"
-import { nativeRecipeProps, resolveRecipe, selectAvatars, selectCheckedPresetLabel, selectPresetPress, selectPresetStates, selectShowsSearch, type SelectPreset, type UiNode } from "@exponential_app/eui"
+import { nativeRecipeProps, resolveRecipe, selectAvatars, selectPresetPress, selectPresetStates, selectShowsSearch, selectTriggerText, type SelectPreset, type UiNode } from "@exponential_app/eui"
 import { useSurfaceContext } from "../context"
 import { DEBOUNCE_MS } from "../inputs"
 import { FieldErrors, createField, joinIds, type FieldState } from "../form"
@@ -615,7 +615,8 @@ function Combobox(props: { s: SelectState; emptyText: string }): JSX.Element {
   const presetRows = createMemo(() => (!s.query() && !s.loading() ? presets() : []))
   const presetStates = createMemo(() => selectPresetStates(presetRows(), s.options(), selected()))
   const P = () => presetRows().length
-  const presetLabel = () => (s.multiple() ? selectCheckedPresetLabel(presets(), s.options(), selected()) : null)
+  // #EXP-2625: a checked preset's label, else past one pick `countLabel`.
+  const presetLabel = () => (s.multiple() && (presets().length || str(s.props().countLabel)) ? selectTriggerText(presets(), s.options().map((o) => ({ value: o.value, label: str(o.label), disabled: bool(o.disabled) })), selected(), str(s.props().countLabel) || null) : null)
   const shown = createMemo(() => {
     const q = s.query()
     // #EXP-1765: while `loading` the list holds the skeleton, no option.

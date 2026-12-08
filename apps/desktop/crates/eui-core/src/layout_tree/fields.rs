@@ -438,7 +438,12 @@ impl Builder<'_, '_> {
         let shown: Vec<String> = chosen.iter().map(|v| label_of(v).unwrap_or_else(|| v.clone())).collect();
         let placeholder = str_prop(&owner.props, "placeholder").map(str::to_string).unwrap_or_else(|| self.string("choose"));
         // #EXP-2625: a checked preset names the pick (`All teams`).
-        let preset_label = multiple.then(|| crate::select_picker::checked_preset_label(&owner.props, &options, &chosen)).flatten();
+        // #EXP-2625: past one pick a multiple reads `countLabel` (`2 teams`).
+        let preset_label = multiple.then(|| crate::select_picker::checked_preset_label(&owner.props, &options, &chosen)).flatten().or_else(|| {
+            let template = str_prop(&owner.props, "countLabel").filter(|t| !t.is_empty())?;
+            let count = chosen.iter().filter(|v| label_of(v).is_some()).count();
+            (multiple && count > 1).then(|| template.replace("{count}", &count.to_string()))
+        });
         let (text, is_placeholder) = match preset_label {
             Some(label) => (label, false),
             None if shown.is_empty() => (placeholder, true),

@@ -73,3 +73,16 @@ export function selectCheckedPresetLabel(presets: readonly SelectPreset[], optio
   const i = states.findIndex((s) => s.checked)
   return i >= 0 ? presets[i]!.label : null
 }
+
+/** #EXP-2625 the trigger's text of a multiple Select: a checked preset's
+ *  label, else past one pick the `countLabel` template, else one pick's
+ *  label (or the joined labels without a `countLabel`); null = nothing
+ *  chosen (the placeholder). */
+export function selectTriggerText(presets: readonly SelectPreset[], options: readonly SelectPickerOption[], value: readonly string[], countLabel?: string | null): string | null {
+  const preset = presets.length ? selectCheckedPresetLabel(presets, options, value) : null
+  if (preset !== null) return preset
+  const chosen = options.filter((o) => value.includes(o.value))
+  if (chosen.length === 0) return null
+  if (chosen.length > 1 && countLabel) return countLabel.replace(`{count}`, String(chosen.length))
+  return chosen.map((o) => o.label ?? o.value).join(`, `)
+}

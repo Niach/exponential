@@ -96,3 +96,18 @@ pub fn checked_preset_label(props: &crate::types::Props, options: &[serde_json::
         .collect();
     preset_states(&presets, &options, chosen).into_iter().zip(presets).find(|((checked, _), _)| *checked).map(|(_, p)| p.label)
 }
+
+/// #EXP-2625 a multiple Select's trigger text: a checked preset's label,
+/// else past one pick the `countLabel` template, else the one pick's label
+/// (the joined labels without a `countLabel`); None = the placeholder.
+pub fn trigger_text(presets: &[SelectPreset], options: &[PickerOption], value: &[String], count_label: Option<&str>) -> Option<String> {
+    if let Some(i) = preset_states(presets, options, value).iter().position(|(checked, _)| *checked) {
+        return Some(presets[i].label.clone());
+    }
+    let chosen: Vec<&PickerOption> = options.iter().filter(|o| value.contains(&o.value)).collect();
+    match (chosen.len(), count_label) {
+        (0, _) => None,
+        (n, Some(template)) if n > 1 && !template.is_empty() => Some(template.replace("{count}", &n.to_string())),
+        _ => Some(chosen.iter().map(|o| o.label.clone().unwrap_or_else(|| o.value.clone())).collect::<Vec<_>>().join(", ")),
+    }
+}

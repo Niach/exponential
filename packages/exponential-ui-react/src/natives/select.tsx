@@ -44,7 +44,7 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Popover as PopoverPrimitive, Select as SelectPrimitive } from "radix-ui"
-import { nativeRecipeProps, resolveRecipe, selectAvatars, selectCheckedPresetLabel, selectPresetPress, selectPresetStates, selectShowsSearch, type SelectPreset, type UiNode } from "@exponential_app/eui"
+import { nativeRecipeProps, resolveRecipe, selectAvatars, selectPresetPress, selectPresetStates, selectShowsSearch, selectTriggerText, type SelectPreset, type UiNode } from "@exponential_app/eui"
 import { useSurfaceContext } from "../context"
 import { boundPath, propColor, insetPopupNudge, listMoreBelow, openingCursorIndex, revealOption, selectClearSize, selectItemJoins, selectLoadingNode, selectOpensWithoutCursor, selectPopupGeometry, selectSectionHeading, selectSectionOrder, valueAnchorOffsets } from "@exponential_app/eui/web"
 import { DEBOUNCE_MS } from "../inputs"
@@ -557,7 +557,8 @@ function Combobox({ node, sheet, props, rootProps, part, id, listId, multiple, s
   const P = presetRows.length
   const count = P + shown.length
   const rowDisabled = (i: number) => (i < P ? presetStates[i]!.disabled : bool(shown[i - P]?.disabled))
-  const presetLabel = multiple ? selectCheckedPresetLabel(presets, options, selected) : null
+  // #EXP-2625: a checked preset's label, else past one pick `countLabel`.
+  const presetLabel = multiple && (presets.length || str(props.countLabel)) ? selectTriggerText(presets, options.map((o) => ({ value: o.value, label: str(o.label), disabled: bool(o.disabled) })), selected, str(props.countLabel) || null) : null
   // #EXP-2625: any option with `image` = every row leads with an avatar.
   const avatars = useMemo(() => {
     const column = selectAvatars(options)

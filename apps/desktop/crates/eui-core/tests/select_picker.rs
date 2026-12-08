@@ -3,7 +3,7 @@
 
 use eui_core::conditions::{FormFactor, DEFAULT_FORM_FACTOR_BREAKPOINT};
 use eui_core::overlay::menu_presents_as_sheet;
-use eui_core::select_picker::{avatars, preset_press, preset_states, shows_search, PickerOption, SelectPreset, SELECT_SEARCH_AFTER};
+use eui_core::select_picker::{avatars, preset_press, preset_states, shows_search, trigger_text, PickerOption, SelectPreset, SELECT_SEARCH_AFTER};
 use serde_json::Value;
 
 const FIXTURE: &str = include_str!("../../../../../packages/exponential-ui/fixtures/select-picker.json");
@@ -64,6 +64,10 @@ fn the_select_picker_cases_replay() {
             .map(|e| e["avatar"].as_bool().unwrap().then(|| (e["src"].as_str().map(str::to_string), e["initials"].as_str().unwrap().to_string())))
             .collect();
         assert_eq!(got, want, "{}", c["name"]);
+    }
+    for c in fx["triggerCases"].as_array().unwrap() {
+        let got = trigger_text(&presets(&c["presets"]), &options(&c["options"]), &strings(&c["value"]), c["countLabel"].as_str());
+        assert_eq!(got.as_deref(), c["expected"].as_str(), "{}", c["name"]);
     }
     for c in fx["sheetCases"].as_array().unwrap() {
         let ff = match c["formFactor"].as_str() {
@@ -133,6 +137,17 @@ mod surface {
         assert!(s.index_of("sel.search").is_none(), "three options: no field");
         let trigger_text = s.nodes().into_iter().filter(|n| n.id.starts_with("sel.") && !n.id.starts_with("sel.item")).any(|n| n.props.get("text") == Some(&json!("All teams")));
         assert!(trigger_text, "the trigger reads the checked preset");
+    }
+
+    #[test]
+    fn past_one_pick_the_trigger_reads_the_count() {
+        let tree: NestedNode = serde_json::from_value(json!({"id": "root", "component": "Box", "children": [
+            {"id": "sel", "component": "Select", "props": {"label": "Teams", "name": "teams", "multiple": true, "countLabel": "{count} teams", "value": "t1,t3", "options": teams(3)}}]})).expect("tree");
+        let mut s = Surface::new("t", SurfaceOptions::default());
+        assert!(s.set_nested(tree).issues.is_empty());
+        s.set_viewport(760.0, 900.0, None);
+        s.layout(&mut fixed());
+        assert!(s.nodes().into_iter().any(|n| n.props.get("text") == Some(&json!("2 teams"))), "2 teams");
     }
 
     #[test]

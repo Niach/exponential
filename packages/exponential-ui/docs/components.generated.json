@@ -6920,6 +6920,14 @@
           "description": "`multiple`: radio rows above the options; each sets its `values` (none = every option)."
         },
         {
+          "name": "countLabel",
+          "type": "string",
+          "required": false,
+          "bindable": false,
+          "responsive": false,
+          "description": "`multiple`: the trigger past one pick (`{count} teams`), unless a preset reads checked."
+        },
+        {
           "name": "searchable",
           "type": "boolean",
           "required": false,
