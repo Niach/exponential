@@ -38,7 +38,7 @@ import { ALWAYS_LOAD_META } from "../always-load"
 import { mcpAppToolMeta } from "../apps"
 import { inlineShowResult } from "@exp/mcp-apps/genui-result"
 import { assertBoardGranted, assertTeamFullyGranted } from "../scope"
-import { cardOptionInput, cardPicturesInput, cardSurfaceInput, isRecord, noSessionMessage, pageInput, QUIET_RESULT, READ_ONLY, resolveIssueId, SHOW_INLINE_ONLY_ERROR, SHOW_TOOL_DESCRIPTION, showMessageId, showSurfaceLinkProblem, showSurfaceProblem, strictInput, strictPlan, uuidString } from "./shared"
+import { cardOptionInput, cardPicturesInput, cardSurfaceInput, isRecord, noSessionMessage, pageInput, QUIET_RESULT, READ_ONLY, resolveIssueId, SHOW_INLINE_ONLY_ERROR, SHOW_TOOL_DESCRIPTION, showMessageId, showSurfaceLinkProblem, showSurfaceProblem, strictInput, strictPlan, uuidString, cappedArray, cappedString } from "./shared"
 import type { ToolScope } from "./scope"
 
 export function registerSessionTools(scope: ToolScope) {
@@ -607,14 +607,14 @@ export function registerSessionTools(scope: ToolScope) {
     reason: z.string().optional(),
     ask: z
       .strictObject({
-        question: z.string().trim().min(1).max(PLAN_CARD_PROMPT_MAX),
-        options: z.array(cardOptionInput).max(QUESTION_CARD_OPTIONS_MAX),
+        question: cappedString(PLAN_CARD_PROMPT_MAX, 1),
+        options: cappedArray(cardOptionInput, QUESTION_CARD_OPTIONS_MAX),
         multi: z.boolean().optional(),
         custom: z.boolean().optional(),
         // #EXP-2294: GFM above the question + picture labels.
-        text: z.string().trim().max(MESSAGE_BODY_MAX).optional(),
+        text: cappedString(MESSAGE_BODY_MAX).optional(),
         // Labels: buildQuestionCard checks each is a declared picture.
-        pictures: z.array(z.string()).max(PLAN_CARD_PICTURES_MAX).optional(),
+        pictures: cappedArray(z.string(), PLAN_CARD_PICTURES_MAX).optional(),
       })
       .optional(),
     plan: z
@@ -622,7 +622,7 @@ export function registerSessionTools(scope: ToolScope) {
       // list still passing the old text/questions reaches the handler's
       // error naming pages (`strictPlan`) instead of a bare unknown key.
       .object({
-        title: z.string().trim().max(PLAN_CARD_PROMPT_MAX).optional(),
+        title: cappedString(PLAN_CARD_PROMPT_MAX).optional(),
         // Typed loosely here (show is always loaded: the context budget),
         // strictly in the handler (showPlanInput).
         pages: z.array(z.object({}).passthrough()).optional(),

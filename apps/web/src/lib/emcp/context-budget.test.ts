@@ -128,12 +128,13 @@ it(`keeps the always-loaded MCP tool set exactly ALWAYS_LOAD_TOOLS`, () => {
   expect([...flagged].sort()).toEqual(
     [...ALWAYS_LOAD_TOOLS, ...GATED_ALWAYS_LOAD_TOOLS].sort()
   )
-  // The self tools (suggest, compact, report_bug) are deliberately NOT
-  // always-loaded: an agent that needs them searches for them. S-3: show
-  // (cards, ask, plan) is, since every turn may end with one.
-  expect(flagged).not.toContain(`exponential_session_self`)
+  // S-3: show (cards, ask, plan) is, since every turn may end with one;
+  // #EXP-2579: so is session_self (quiet ends most turns). sessions stays
+  // deferred: its deferred-tool error names the one ToolSearch line.
+  expect(flagged).toContain(`exponential_session_self`)
+  expect(flagged).not.toContain(`exponential_sessions`)
   expect(flagged).toContain(`exponential_show`)
-  expect(flagged).toHaveLength(8)
+  expect(flagged).toHaveLength(9)
 })
 
 // NEW-4 (plan 3.11): NO conditional registration — the 23 (43 tools since

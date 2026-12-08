@@ -944,6 +944,17 @@
         "result": "none"
       },
       {
+        "name": "pr_get",
+        "title": "Read pull request",
+        "blurb": "Reads a pull request, its checks and its failing jobs' logs.",
+        "progressive": "Reading pull request",
+        "done": "Read pull request",
+        "progressiveMany": "Reading {n} pull requests",
+        "doneMany": "Read {n} pull requests",
+        "subjectKey": "issueId",
+        "result": "none"
+      },
+      {
         "name": "sessions_send",
         "title": "Send to session",
         "blurb": "Messages a session or an agent, starts a child session, or starts a chat.",
@@ -2494,6 +2505,7 @@
       { "name": "pr_update", "refs": "issue@$issueId" },
       { "name": "pr_unlink", "refs": "issue@$issueId" },
       { "name": "pr_files", "refs": "issue@$issueId" },
+      { "name": "pr_get", "refs": "issue@$issueId" },
       { "name": "sessions_send", "refs": "session@" },
       { "name": "show", "refs": "" },
       { "name": "boards_list", "refs": "list:board@" },

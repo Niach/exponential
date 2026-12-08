@@ -7,7 +7,8 @@ import { z } from "zod"
 import { getIssueTeamContext, getTeamMember } from "@/lib/team-membership"
 import { noteAgentIssueActivity } from "@/lib/integrations/pr-actor-claims"
 import { loadRepositoryForTeam } from "@/lib/trpc/repositories"
-import { closePullRequestTx, openPullRequest, pullRequestFiles, resolvePullRequest, retargetPullRequest, unlinkPullRequestIssue, updatePullRequest } from "@/lib/pull-requests"
+import { PR_GET_KEYS } from "@exp/emcp/pr-get"
+import { closePullRequestTx, openPullRequest, pullRequestFailingLogs, pullRequestFiles, resolvePullRequest, retargetPullRequest, unlinkPullRequestIssue, updatePullRequest } from "@/lib/pull-requests"
 import { err, ok } from "../helpers"
 import { ALWAYS_LOAD_META } from "../always-load"
 import { trainEdge } from "@/lib/merge-train/edge"
@@ -295,6 +296,29 @@ export function registerPullRequestTools(scope: ToolScope) {
         const { pr } = await selectPr(selector)
         const result = await pullRequestFiles({ userId: user.id, pullRequestId: pr.id })
         return ok({ ...prRef(pr), ...result, checks: await prChecks(pr.id) })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  // #EXP-2579 (emcp pr-get.json): the PR, its checks and its failing jobs'
+  // log excerpts, so an agent never reads CI with gh.
+  server.registerTool(
+    `exponential_pr_get`,
+    {
+      annotations: READ_ONLY,
+      description: `Read a PR: its state, merge queue place, checks and the failing jobs' log excerpts. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR.`,
+      inputSchema: strictInput({ ...prSelector }),
+    },
+    async (selector) => {
+      try {
+        const { pr } = await selectPr(selector)
+        const checks = await prChecks(pr.id)
+        const row: Record<string, unknown> = { ...pr, pullRequestId: pr.id }
+        const out: Record<string, unknown> = {}
+        for (const key of PR_GET_KEYS) if (key in row) out[key] = row[key]
+        return ok({ ...out, checks, logs: await pullRequestFailingLogs(pr, checks.failing) })
       } catch (e) {
         return err(e)
       }

@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server"
+import { jobIdFromUrl, logExcerpt, PR_GET_MAX_JOBS } from "@exp/emcp/pr-get"
 import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db/connection"
 import {
@@ -808,6 +809,46 @@ export async function pullRequestFiles(args: {
       patch: file.patch ?? null,
     })),
   }
+}
+
+/** #EXP-2579 (emcp pr-get.json): the failing checks' GitHub Actions log
+ *  excerpts (required first, at most PR_GET_MAX_JOBS). Never throws: a log
+ *  that cannot be read answers `excerpt: null` with a note. */
+export async function pullRequestFailingLogs(
+  pr: PullRequest,
+  failing: readonly { name: string; url: string | null; required: boolean }[]
+): Promise<{ name: string; url: string | null; excerpt: string | null; note?: string }[]> {
+  const picked = [...failing].sort((a, b) => Number(b.required) - Number(a.required)).slice(0, PR_GET_MAX_JOBS)
+  if (picked.length === 0) return []
+  let repo: Repo | null = null
+  let token: string | null = null
+  try {
+    repo = await loadRepository(pr.repositoryId)
+    token = repo.provider === `ecode` ? null : await resolveGatedRepoToken(repo)
+  } catch {
+    // Answered per job below.
+  }
+  return Promise.all(
+    picked.map(async (check) => {
+      const jobId = jobIdFromUrl(check.url)
+      if (!jobId || !repo) return { ...check, excerpt: null, note: `No GitHub Actions job log behind this check: open its url.` }
+      if (!token) return { ...check, excerpt: null, note: `The GitHub App has no access to ${repo.fullName}.` }
+      try {
+        // Lazy: the CI module's import graph stays out of every PR op.
+        const [{ githubFetch }, { githubApiHeaders }, { githubLogText }] = await Promise.all([
+          import(`@/lib/integrations/github-client`),
+          import(`@/lib/integrations/github-app`),
+          import(`@/lib/ci/github-runs`),
+        ])
+        const res = await githubFetch(`/repos/${repo.fullName}/actions/jobs/${jobId}/logs`, { headers: githubApiHeaders(token) })
+        if (res.status === 403) return { ...check, excerpt: null, note: `The GitHub App cannot read workflow logs on ${repo.fullName}: it needs the Actions permission.` }
+        if (!res.ok) return { ...check, excerpt: null, note: `GitHub returned ${res.status} reading the log (still running, or gone).` }
+        return { ...check, excerpt: logExcerpt(githubLogText(await res.text())) }
+      } catch (e) {
+        return { ...check, excerpt: null, note: e instanceof Error ? e.message : String(e) }
+      }
+    })
+  )
 }
 
 // One chain per chat: overlapping picture uploads PATCH in call order, and

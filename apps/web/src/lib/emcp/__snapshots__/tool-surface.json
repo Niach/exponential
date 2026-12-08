@@ -1907,7 +1907,7 @@
     {
       "name": "exponential_show",
       "title": null,
-      "description": "ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:\"1.0\", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {\"@path\":\"/x\"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:\"1.0\",root:{id:\"s\",component:\"Stack\",children:[{id:\"r\",component:\"Row\",props:{title:\"Tests\"},slots:{trailing:{id:\"g\",component:\"Badge\",props:{text:\"Green\"}}}},{id:\"b\",component:\"Button\",props:{label:\"Ship\"},on:{press:{event:{name:\"reply\",context:{text:\"Ship\"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:\"catalog\", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.",
+      "description": "ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:\"1.0\", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {\"@path\":\"/x\"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:\"1.0\",root:{id:\"s\",component:\"Stack\",children:[{id:\"r\",component:\"Row\",props:{title:\"Tests\"}},{id:\"b\",component:\"Button\",props:{label:\"Ship\"},on:{press:{event:{name:\"reply\",context:{text:\"Ship\"}}}}}]}}: a reply event = the answer. Components (e.g.): Stack Card List Row Section Text Heading Markdown CodeBlock Image Icon Avatar Tabs Badge Alert Chip Progress Meter EmptyState Table Chart StatTile Button Link Form Input Textarea Checkbox Radio Switch Select; all + props: exponential_apps {op:\"catalog\", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.",
       "annotations": null,
       "_meta": {
         "anthropic/alwaysLoad": true
@@ -1963,30 +1963,21 @@
             "type": "object",
             "properties": {
               "question": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
+                "type": "string"
               },
               "options": {
-                "maxItems": 50,
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
                     "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 500
+                      "type": "string"
                     },
                     "description": {
-                      "type": "string",
-                      "maxLength": 2000
+                      "type": "string"
                     },
                     "picture": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 64,
-                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -2002,11 +1993,9 @@
                 "type": "boolean"
               },
               "text": {
-                "type": "string",
-                "maxLength": 65536
+                "type": "string"
               },
               "pictures": {
-                "maxItems": 10,
                 "type": "array",
                 "items": {
                   "type": "string"
@@ -2023,8 +2012,7 @@
             "type": "object",
             "properties": {
               "title": {
-                "type": "string",
-                "maxLength": 500
+                "type": "string"
               },
               "pages": {
                 "type": "array",
@@ -2038,20 +2026,15 @@
             "additionalProperties": {}
           },
           "pictures": {
-            "maxItems": 10,
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
                 "label": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64,
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+                  "type": "string"
                 },
                 "caption": {
-                  "type": "string",
-                  "maxLength": 2000
+                  "type": "string"
                 }
               },
               "required": [
@@ -2443,6 +2426,37 @@
       "name": "exponential_pr_files",
       "title": null,
       "description": "List a PR's changed files with patches and add/delete counts. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR.",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "pullRequestId": {
+            "type": "string"
+          },
+          "issueId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repositoryId": {
+            "type": "string"
+          },
+          "prNumber": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "exponential_pr_get",
+      "title": null,
+      "description": "Read a PR: its state, merge queue place, checks and the failing jobs' log excerpts. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR.",
       "annotations": {
         "readOnlyHint": true
       },
@@ -6205,6 +6219,7 @@
         "exponential_pr_update",
         "exponential_pr_unlink",
         "exponential_pr_files",
+        "exponential_pr_get",
         "exponential_devices_list",
         "exponential_devices_account_login",
         "exponential_devices_share",
@@ -6300,7 +6315,7 @@
         {
           "name": "exponential_show",
           "title": null,
-          "description": "ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:\"1.0\", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {\"@path\":\"/x\"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:\"1.0\",root:{id:\"s\",component:\"Stack\",children:[{id:\"r\",component:\"Row\",props:{title:\"Tests\"},slots:{trailing:{id:\"g\",component:\"Badge\",props:{text:\"Green\"}}}},{id:\"b\",component:\"Button\",props:{label:\"Ship\"},on:{press:{event:{name:\"reply\",context:{text:\"Ship\"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:\"catalog\", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.",
+          "description": "ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:\"1.0\", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {\"@path\":\"/x\"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:\"1.0\",root:{id:\"s\",component:\"Stack\",children:[{id:\"r\",component:\"Row\",props:{title:\"Tests\"}},{id:\"b\",component:\"Button\",props:{label:\"Ship\"},on:{press:{event:{name:\"reply\",context:{text:\"Ship\"}}}}}]}}: a reply event = the answer. Components (e.g.): Stack Card List Row Section Text Heading Markdown CodeBlock Image Icon Avatar Tabs Badge Alert Chip Progress Meter EmptyState Table Chart StatTile Button Link Form Input Textarea Checkbox Radio Switch Select; all + props: exponential_apps {op:\"catalog\", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.",
           "annotations": null,
           "_meta": {
             "anthropic/alwaysLoad": true,
@@ -6359,30 +6374,21 @@
                 "type": "object",
                 "properties": {
                   "question": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
+                    "type": "string"
                   },
                   "options": {
-                    "maxItems": 50,
                     "type": "array",
                     "items": {
                       "type": "object",
                       "properties": {
                         "label": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 500
+                          "type": "string"
                         },
                         "description": {
-                          "type": "string",
-                          "maxLength": 2000
+                          "type": "string"
                         },
                         "picture": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 64,
-                          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -6398,11 +6404,9 @@
                     "type": "boolean"
                   },
                   "text": {
-                    "type": "string",
-                    "maxLength": 65536
+                    "type": "string"
                   },
                   "pictures": {
-                    "maxItems": 10,
                     "type": "array",
                     "items": {
                       "type": "string"
@@ -6419,8 +6423,7 @@
                 "type": "object",
                 "properties": {
                   "title": {
-                    "type": "string",
-                    "maxLength": 500
+                    "type": "string"
                   },
                   "pages": {
                     "type": "array",
@@ -6434,20 +6437,15 @@
                 "additionalProperties": {}
               },
               "pictures": {
-                "maxItems": 10,
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
                     "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 64,
-                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+                      "type": "string"
                     },
                     "caption": {
-                      "type": "string",
-                      "maxLength": 2000
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -6547,6 +6545,7 @@
         "exponential_pr_update",
         "exponential_pr_unlink",
         "exponential_pr_files",
+        "exponential_pr_get",
         "exponential_devices_list",
         "exponential_devices_account_login",
         "exponential_devices_share",
@@ -6829,7 +6828,8 @@
         "retarget": "pr_retarget",
         "update": "pr_update",
         "unlink": "pr_unlink",
-        "files": "pr_files"
+        "files": "pr_files",
+        "get": "pr_get"
       }
     },
     {
@@ -7253,7 +7253,7 @@
     {
       "name": "exponential_pr",
       "title": "Read pull requests",
-      "description": "Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files. Replies carry checks (the PR's CI); CI finishing wakes the PR's session: never poll GitHub. Writes: exponential_pr_write. op = files{pullRequestId?, issueId?, repositoryId?, prNumber?}",
+      "description": "Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files, get (CI logs). Replies carry checks; CI finishing wakes the PR's session: never poll GitHub or use gh. Writes: exponential_pr_write. op = files{pullRequestId?, issueId?, repositoryId?, prNumber?} | get{pullRequestId?, issueId?, repositoryId?, prNumber?}",
       "annotations": {
         "title": "Read pull requests",
         "readOnlyHint": true
@@ -7274,7 +7274,8 @@
               "retarget",
               "update",
               "unlink",
-              "files"
+              "files",
+              "get"
             ]
           }
         },
@@ -7287,7 +7288,7 @@
     {
       "name": "exponential_pr_write",
       "title": "Change pull requests",
-      "description": "Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files. Replies carry checks (the PR's CI); CI finishing wakes the PR's session: never poll GitHub. Reads: exponential_pr. op = open{title, body?, head?, base?, draft?, repositoryId?, issueIds?, notRun?} | merge{pullRequestId?, issueId?, repositoryId?, prNumber?, stack?, force?} | close{pullRequestId?, issueId?, repositoryId?, prNumber?} | retarget{pullRequestId?, issueId?, repositoryId?, prNumber?, base?} | update{pullRequestId?, issueId?, repositoryId?, prNumber?, title?, body?, draft?, hold?} | unlink{issueId, pullRequestId?, repositoryId?, prNumber?}",
+      "description": "Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files, get (CI logs). Replies carry checks; CI finishing wakes the PR's session: never poll GitHub or use gh. Reads: exponential_pr. op = open{title, body?, head?, base?, draft?, repositoryId?, issueIds?, notRun?} | merge{pullRequestId?, issueId?, repositoryId?, prNumber?, stack?, force?} | close{pullRequestId?, issueId?, repositoryId?, prNumber?} | retarget{pullRequestId?, issueId?, repositoryId?, prNumber?, base?} | update{pullRequestId?, issueId?, repositoryId?, prNumber?, title?, body?, draft?, hold?} | unlink{issueId, pullRequestId?, repositoryId?, prNumber?}",
       "annotations": {
         "title": "Change pull requests",
         "readOnlyHint": false,
@@ -7447,7 +7448,7 @@
     {
       "name": "exponential_show",
       "title": "Show a card, question or plan",
-      "description": "ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:\"1.0\", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {\"@path\":\"/x\"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:\"1.0\",root:{id:\"s\",component:\"Stack\",children:[{id:\"r\",component:\"Row\",props:{title:\"Tests\"},slots:{trailing:{id:\"g\",component:\"Badge\",props:{text:\"Green\"}}}},{id:\"b\",component:\"Button\",props:{label:\"Ship\"},on:{press:{event:{name:\"reply\",context:{text:\"Ship\"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:\"catalog\", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.",
+      "description": "ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:\"1.0\", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {\"@path\":\"/x\"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:\"1.0\",root:{id:\"s\",component:\"Stack\",children:[{id:\"r\",component:\"Row\",props:{title:\"Tests\"}},{id:\"b\",component:\"Button\",props:{label:\"Ship\"},on:{press:{event:{name:\"reply\",context:{text:\"Ship\"}}}}}]}}: a reply event = the answer. Components (e.g.): Stack Card List Row Section Text Heading Markdown CodeBlock Image Icon Avatar Tabs Badge Alert Chip Progress Meter EmptyState Table Chart StatTile Button Link Form Input Textarea Checkbox Radio Switch Select; all + props: exponential_apps {op:\"catalog\", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.",
       "annotations": {
         "title": "Show a card, question or plan",
         "readOnlyHint": false,
@@ -7507,30 +7508,21 @@
             "type": "object",
             "properties": {
               "question": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
+                "type": "string"
               },
               "options": {
-                "maxItems": 50,
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
                     "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 500
+                      "type": "string"
                     },
                     "description": {
-                      "type": "string",
-                      "maxLength": 2000
+                      "type": "string"
                     },
                     "picture": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 64,
-                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -7546,11 +7538,9 @@
                 "type": "boolean"
               },
               "text": {
-                "type": "string",
-                "maxLength": 65536
+                "type": "string"
               },
               "pictures": {
-                "maxItems": 10,
                 "type": "array",
                 "items": {
                   "type": "string"
@@ -7567,8 +7557,7 @@
             "type": "object",
             "properties": {
               "title": {
-                "type": "string",
-                "maxLength": 500
+                "type": "string"
               },
               "pages": {
                 "type": "array",
@@ -7582,20 +7571,15 @@
             "additionalProperties": {}
           },
           "pictures": {
-            "maxItems": 10,
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
                 "label": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64,
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+                  "type": "string"
                 },
                 "caption": {
-                  "type": "string",
-                  "maxLength": 2000
+                  "type": "string"
                 }
               },
               "required": [
@@ -8485,13 +8469,15 @@
     {
       "name": "exponential_session_self",
       "title": "Your own session",
-      "description": "Your own session: suggest replies or tasks, compact your context, quiet (nothing to say: then end your turn with no text), report_bug when Exponential itself misbehaves (cards, questions and plans: exponential_show). op = suggest{tasks?, replies?, sealed?} | compact{reason, keep?} | quiet{} | report_bug{title, description}",
+      "description": "Your own session: suggest replies or tasks, compact your context, quiet (nothing to say: then end your turn with no text), report_bug when Exponential itself misbehaves. op = suggest{tasks?, replies?, sealed?} | compact{reason, keep?} | quiet{} | report_bug{title, description}",
       "annotations": {
         "title": "Your own session",
         "readOnlyHint": false,
         "destructiveHint": true
       },
-      "_meta": null,
+      "_meta": {
+        "anthropic/alwaysLoad": true
+      },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",

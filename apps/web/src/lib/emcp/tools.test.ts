@@ -160,6 +160,7 @@ const h = vi.hoisted(() => {
     updatePullRequest: vi.fn(),
     unlinkPullRequestIssue: vi.fn(),
     pullRequestFiles: vi.fn(),
+    pullRequestFailingLogs: vi.fn(async () => [] as unknown[]),
   }
 
   // NEW-19: the widget submission read and the reporter fallback.
@@ -3369,6 +3370,21 @@ describe(`pull request tools (EXP-1291)`, () => {
       number: 7,
       callerSessionId: null,
     })
+  })
+
+  it(`#EXP-2579: pr_get answers the PR, its checks and the failing jobs' log excerpts`, async () => {
+    const red = { state: `failure`, total: 1, failing: [{ name: `gate`, url: `https://github.com/acme/app/actions/runs/1/job/2`, required: true }], pending: [] }
+    prChecks.pullRequestChecksBrief.mockResolvedValue(red)
+    prs.pullRequestFailingLogs.mockResolvedValueOnce([{ name: `gate`, url: red.failing[0]!.url, excerpt: `##[error]boom` }])
+    const result = await tool(`exponential_pr_get`)({ pullRequestId: PR_ID })
+    expect(parseOk(result)).toEqual({
+      pullRequestId: PR_ID,
+      number: 7,
+      url: PR.url,
+      checks: red,
+      logs: [{ name: `gate`, url: red.failing[0]!.url, excerpt: `##[error]boom` }],
+    })
+    expect(prs.pullRequestFailingLogs).toHaveBeenCalledWith(expect.objectContaining({ id: PR_ID }), red.failing)
   })
 
   it(`refuses prNumber without repositoryId and an empty update`, async () => {
