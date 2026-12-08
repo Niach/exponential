@@ -303,6 +303,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     state.start_space_gpu(safe_mode || std::env::var_os("EDE_SAFE_MODE").is_some_and(|v| !v.is_empty()));
     ede_compositor::backend::watch_main_loop(&event_loop.handle());
     ede_compositor::backend::watch_space_lateness(&event_loop.handle(), state.spaces_stats_on());
+    // #EXP-2555: the loop that renders above same-weight work (rtkit).
+    ede_compositor::priority::raise_main_thread();
 
     event_loop.run(None, &mut state, |state| {
         if let Some(hinted) = hinted.as_mut() {
