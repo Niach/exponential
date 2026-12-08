@@ -995,6 +995,11 @@ export type AgentTriggerState = Record<
      *  `sponsorStates`), since `pausedAt`; the app's owners are told once. */
     paused?: string | null
     pausedAt?: string | null
+    /** #FEED-365 (agent-settings.json `triggerFailures`): the last failure's
+     *  reason, how many identical ones in a row, and when. */
+    failReason?: string | null
+    failCount?: number | null
+    failedAt?: string | null
   }
 >
 
@@ -1684,6 +1689,8 @@ export const agentFacetsSchema = z.object({
   cli: z.string().min(1).max(16).optional(),
   account: z.string().min(1).max(64).nullable().optional(),
   model: z.string().min(1).max(64).nullable().optional(),
+  // #FEED-365 (agent-settings.json `repository`): a team agent's repository.
+  repositoryId: z.string().uuid().nullable().optional(),
 })
 export type AgentFacetsInput = z.infer<typeof agentFacetsSchema>
 

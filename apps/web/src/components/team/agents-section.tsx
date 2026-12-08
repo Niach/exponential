@@ -29,6 +29,7 @@ import {
   PickerTrigger,
   Pill,
   Prompt,
+  RepositoryPicker,
   SETTINGS_LIST_CLASS,
   SkeletonRows,
   Textarea,
@@ -39,6 +40,7 @@ import {
   agentCollection,
   deviceCollection,
   eventCollection,
+  repositoryCollection,
   userCollection,
 } from "@/lib/collections"
 import { useApps } from "@/hooks/use-apps"
@@ -98,6 +100,8 @@ import {
   ROTATION_ACCOUNTS_COPY,
   rotationAccountOptions,
   assistantModelValue,
+  AGENT_REPOSITORY,
+  AGENT_REPOSITORY_COPY,
 } from "@exp/domain-contract/agent-settings"
 import { modelChoices } from "@/components/launch-dialog/launch-options-pane"
 import {
@@ -273,6 +277,18 @@ export function AgentSettingsPage({
   const [triggers, setTriggers] = useState<AgentTrigger[]>([])
   const [instructions, setInstructions] = useState(``)
   const [savedInstructions, setSavedInstructions] = useState(``)
+  // #FEED-365 (agent-settings.json `repository`): server-only, read with the
+  // instructions (`agents.get`); null = a scratch dir.
+  const [repositoryId, setRepositoryId] = useState<string | null>(null)
+  const { data: repositoryRows } = useLiveQuery((query) => query.from({ r: repositoryCollection }))
+  const teamRepositories = useMemo(
+    () =>
+      (repositoryRows ?? [])
+        .filter((row) => row.teamId === team.id)
+        .map((row) => ({ id: row.id, fullName: row.fullName }))
+        .sort((a, b) => a.fullName.toLowerCase().localeCompare(b.fullName.toLowerCase())),
+    [repositoryRows, team.id]
+  )
   const [instructionsLoading, setInstructionsLoading] = useState(false)
   const [instructionsFailed, setInstructionsFailed] = useState(false)
   const [errors, setErrors] = useState<AgentFormError[]>([])
@@ -515,6 +531,7 @@ export function AgentSettingsPage({
           if (seq !== loadSeq.current) return
           setInstructions(res.agent.instructions)
           setSavedInstructions(res.agent.instructions)
+          setRepositoryId(res.agent.repositoryId ?? null)
           setInstructionsFailed(false)
           setInstructionsLoading(false)
         })
@@ -535,6 +552,7 @@ export function AgentSettingsPage({
   useEffect(() => {
     setInstructions(``)
     setSavedInstructions(``)
+    setRepositoryId(null)
     setInstructionsFailed(false)
     loadInstructions()
     return () => {
@@ -578,6 +596,7 @@ export function AgentSettingsPage({
           deviceId,
           ...(skillIds.length > 0 ? { skillIds } : {}),
           ...(mcpServerIds.length > 0 ? { mcpServerIds } : {}),
+          ...(repositoryId ? { repositoryId } : {}),
           ...(pin.agent ? { cli: pin.agent } : {}),
           ...(pin.account ? { account: pin.account } : {}),
           // A pinned model the login's CLI still offers.
@@ -746,6 +765,27 @@ export function AgentSettingsPage({
       </div>
     )
 
+  // #FEED-365: the repository its conversations start in (team agents only).
+  const pickRepository = (next: string | null) => {
+    const previous = repositoryId
+    if (next === previous) return
+    setRepositoryId(next)
+    if (!creating) quietly(update({ repositoryId: next }, () => setRepositoryId(previous)))
+  }
+  const repositoryRow = assistant ? null : (
+    <RepositoryPicker
+      triggerVariant="row"
+      mobileTitle={AGENT_REPOSITORY_COPY.label}
+      repositories={teamRepositories}
+      value={teamRepositories.some((row) => row.id === repositoryId) ? repositoryId : null}
+      onChange={pickRepository}
+      noneLabel={AGENT_REPOSITORY_COPY.none}
+      onNone={() => pickRepository(null)}
+      disabled={readOnly}
+      data-testid={AGENT_REPOSITORY.testId}
+    />
+  )
+
   if (appSlot) {
     const slotRows: DevicePickerDevice[] = [
       { id: EACH_MEMBER, name: APPS_AGENT_SLOT.copy.eachMember },
@@ -824,6 +864,7 @@ export function AgentSettingsPage({
             disabled={readOnly}
             data-testid="agent-model"
           />
+          {repositoryRow}
           {/* #EXP-1988: the Assistant's skills / MCP servers live in one section per team. */}
           {assistant ? null : skillsRow}
           {assistant ? null : mcpRow}
