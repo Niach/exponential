@@ -315,14 +315,23 @@ struct SpeechBubble {
 
 impl AssistantFab {
     pub(crate) fn new(nav: Entity<Navigation>, cx: &mut gpui::Context<Self>) -> Self {
-        let mut subscriptions = vec![cx.observe(&nav, |this, _, cx| this.queue_refresh(cx))];
+        let mut subscriptions = vec![cx.observe(&nav, |this, _, cx| {
+            this.queue_refresh(cx);
+            cx.notify();
+        })];
         if let Some(store) = Store::try_global(cx) {
             let collections = store.collections().clone();
-            subscriptions.push(cx.observe(&collections.agents, |this, _, cx| this.queue_refresh(cx)));
+            subscriptions.push(cx.observe(&collections.agents, |this, _, cx| {
+                this.queue_refresh(cx);
+                cx.notify();
+            }));
             subscriptions.push(cx.observe(&collections.sessions, |this, _, cx| this.queue_refresh(cx)));
             subscriptions.push(cx.observe(&collections.messages, |this, _, cx| this.queue_refresh(cx)));
             subscriptions.push(cx.observe(&collections.session_reads, |this, _, cx| this.queue_refresh(cx)));
-            subscriptions.push(cx.observe(&collections.teams, |this, _, cx| this.queue_refresh(cx)));
+            subscriptions.push(cx.observe(&collections.teams, |this, _, cx| {
+                this.queue_refresh(cx);
+                cx.notify();
+            }));
         }
         let mut this = Self {
             nav,
@@ -368,6 +377,17 @@ impl AssistantFab {
     }
 
     fn refresh(&mut self, cx: &mut gpui::Context<Self>) {
+        // #EXP-2555: a re-render only when what the FAB draws moved (every
+        // session write ran one, a frame of its own).
+        let before = (self.derived.clone(), self.open, self.bubble.clone(), self.stay_gen, self.entrance == Entrance::Pending);
+        let opened_on = self.opened_on.clone();
+        self.refresh_state(cx);
+        if before != (self.derived.clone(), self.open, self.bubble.clone(), self.stay_gen, self.entrance == Entrance::Pending) || opened_on != self.opened_on {
+            cx.notify();
+        }
+    }
+
+    fn refresh_state(&mut self, cx: &mut gpui::Context<Self>) {
         // #EXP-1987: the sidebar's Assistant row's own read, whatever team
         // the screen names.
         let derived = crate::session_data::my_assistant_anywhere(None, cx)
@@ -392,7 +412,6 @@ impl AssistantFab {
         }
         self.load_memory(cx);
         self.decide_bubble(cx);
-        cx.notify();
     }
 
     /// #EXP-1876: load what this device remembers for the signed-in member
