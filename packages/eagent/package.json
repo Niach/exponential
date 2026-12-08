@@ -20,6 +20,7 @@
     "./overlap": "./src/overlap.ts",
     "./spare": "./src/spare.ts",
     "./end-reason": "./src/end-reason.ts",
+    "./lanes": "./src/lanes.ts",
     "./model": "./src/model.ts",
     "./fixtures/*": "./fixtures/*"
   },

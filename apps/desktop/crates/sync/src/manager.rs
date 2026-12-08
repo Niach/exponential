@@ -205,7 +205,11 @@ impl SyncManager {
             name.truncate(15);
             let handle = std::thread::Builder::new()
                 .name(name)
-                .spawn(move || client.run(&thread_stop))
+                .spawn(move || {
+                    // #EXP-2555: a shape's burst (JSON, SQLite writes) below the UI thread.
+                    thread_priority::background();
+                    client.run(&thread_stop)
+                })
                 .expect("spawn shape thread");
             threads.push(handle);
         }

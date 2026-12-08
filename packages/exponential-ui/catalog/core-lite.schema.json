@@ -1926,7 +1926,7 @@
         },
         "actionLabel": {
           "$ref": "common_types.json#/$defs/DynamicString",
-          "description": "Header-end link firing `action`."
+          "description": "Header-end text action firing `action`."
         },
         "style": {
           "$ref": "#/$defs/Style",
@@ -8217,7 +8217,7 @@
             "url",
             "tel"
           ],
-          "description": "Keyboard and masking.",
+          "description": "Keyboard and masking; `search` leads with a magnifier.",
           "default": "text"
         },
         "placeholder": {

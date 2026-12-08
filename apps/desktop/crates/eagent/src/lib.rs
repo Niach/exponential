@@ -48,6 +48,8 @@ pub mod engine;
 // CLIs' own session history) spezl builds on.
 pub mod local;
 pub mod lockfile;
+/// #EXP-2582: the device job queue (`packages/eagent/fixtures/lanes.json`).
+pub mod lanes;
 // EXP-1426 part 4c: the MCP wiring vocabulary (`coding::argv`, `api::mcp_servers`).
 pub mod mcp;
 // EXP-419: the one `Command` constructor for background spawns.
