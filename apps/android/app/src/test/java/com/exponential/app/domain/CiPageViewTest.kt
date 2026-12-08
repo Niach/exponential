@@ -37,12 +37,19 @@ class CiPageViewTest {
     }
 
     @Test
-    fun `the CI page tree is web's`() {
-        val cases = golden.getValue("cases").jsonArray.map { it.jsonObject }
+    fun `the CI page tree is web's`() = replay(golden.getValue("cases").jsonArray.map { it.jsonObject })
+
+    /** #EXP-2580: `flakeCases`: the same worlds plus the flake registry
+     *  (the Merge queue's Flaky checks Section). */
+    @Test
+    fun `the flaky checks tree is web's`() = replay(golden.getValue("flakeCases").jsonArray.map { it.jsonObject })
+
+    private fun replay(cases: List<JsonObject>) {
         assertTrue(cases.isNotEmpty())
         assertTrue(cases.any { it.containsKey("repositoryId") })
         for (case in cases) {
-            val world = when (case.str("world")) {
+            val flakes = (case["flakes"] as? JsonArray)?.map { CiPageTest.flake(it.jsonObject) }.orEmpty()
+            val base = when (case.str("world")) {
                 "empty" -> scenario.copy(runs = emptyList(), jobs = emptyList(), pullRequests = emptyList(), runners = emptyList(), trains = emptyList(), trainEvents = emptyList())
                 // #EXP-2247: nothing live in the merge queue.
                 "quiet" -> scenario.copy(
@@ -52,6 +59,7 @@ class CiPageViewTest {
                 )
                 else -> scenario
             }
+            val world = base.copy(flakes = flakes)
             // A `repositoryId` case is the repo page's Runs tab (#EXP-2169;
             // #EXP-2214: with its own `tab`).
             if (case.containsKey("repositoryId") && case["repositoryId"] !is JsonNull) {

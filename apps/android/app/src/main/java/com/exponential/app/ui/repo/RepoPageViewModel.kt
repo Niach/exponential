@@ -142,9 +142,15 @@ class RepoPageViewModel @Inject constructor(
      *  this repository; #EXP-2214 its name and default branch from the
      *  repositories shape, else the repo's full name). Null until read. */
     val ciPageInput: StateFlow<com.exponential.app.domain.CiPage.Input?> by lazy {
-        combine(ciPageSource.input, _state.map { it.repo?.fullName }.distinctUntilChanged()) { input, name ->
-            if (input.repos.any { it.id == repositoryId }) input
+        combine(
+            ciPageSource.input,
+            _state.map { it.repo?.fullName }.distinctUntilChanged(),
+            // #EXP-2580: this repository's flake registry (its Merge queue).
+            ciPageSource.flakes(repositoryId),
+        ) { input, name, flakes ->
+            val known = if (input.repos.any { it.id == repositoryId }) input
             else input.copy(repos = input.repos + com.exponential.app.domain.CiPage.Repo(repositoryId, name ?: ""))
+            known.copy(flakes = flakes)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     }
 

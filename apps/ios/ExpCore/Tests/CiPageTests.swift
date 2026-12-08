@@ -84,6 +84,13 @@ func ciPageRepo(_ raw: [String: Any]) throws -> CiPage.Repo {
     CiPage.Repo(id: try XCTUnwrap(str(raw["id"])), fullName: try XCTUnwrap(str(raw["fullName"])), defaultBranch: str(raw["defaultBranch"]))
 }
 
+func ciPageFlake(_ raw: [String: Any]) throws -> CiPage.Flake {
+    CiPage.Flake(
+        repositoryId: try XCTUnwrap(str(raw["repositoryId"])), name: try XCTUnwrap(str(raw["name"])),
+        flakes: try XCTUnwrap(raw["flakes"] as? Int), lastSeenAt: try XCTUnwrap(str(raw["lastSeenAt"]))
+    )
+}
+
 func ciPageFilter(_ raw: Any?) throws -> CiPage.RunFilter {
     let f = try XCTUnwrap(raw as? [String: Any])
     return CiPage.RunFilter(
@@ -99,6 +106,9 @@ final class CiPageTests: XCTestCase {
 
     func testSpecimenIsTheScenario() throws {
         XCTAssertEqual(CiPage.specimen, try scenario())
+        // #EXP-2580: the specimens' flake registry.
+        let flakes = try XCTUnwrap(try fixture()["specimenFlakes"] as? [[String: Any]]).map(ciPageFlake)
+        XCTAssertEqual(CiPage.specimenFlakes, flakes)
     }
 
     func testTreesAreWebs() throws {
@@ -121,14 +131,19 @@ final class CiPageTests: XCTestCase {
             )
         }
         quiet.trainEvents = scenario.trainEvents.filter { $0.kind == "landed" }
-        let list = try XCTUnwrap(try ciFixture("ci-page-view.json")["cases"] as? [[String: Any]])
+        let view = try ciFixture("ci-page-view.json")
+        let list = try XCTUnwrap(view["cases"] as? [[String: Any]])
+        // #EXP-2580: `flakeCases` = the same inputs plus the flake registry.
+        let flakeList = try XCTUnwrap(view["flakeCases"] as? [[String: Any]])
         XCTAssertFalse(list.isEmpty)
-        for c in list {
-            let input = switch str(c["world"]) {
+        XCTAssertFalse(flakeList.isEmpty)
+        for c in list + flakeList {
+            var input = switch str(c["world"]) {
             case "empty": empty
             case "quiet": quiet
             default: scenario
             }
+            if let flakes = c["flakes"] as? [[String: Any]] { input.flakes = try flakes.map(ciPageFlake) }
             // A `repositoryId` case is the repo page's Runs tab (#EXP-2214: with its `tab`).
             let tree: CardJSON
             if let repositoryId = str(c["repositoryId"]) {
@@ -145,6 +160,24 @@ final class CiPageTests: XCTestCase {
             let expected = try XCTUnwrap(CardJSON(any: c["tree"]))
             XCTAssertEqual(expected, tree, c["name"] as? String ?? "")
             if expected != tree { XCTFail("\(c["name"] ?? ""): \(tree.compactString)") }
+        }
+    }
+
+    /// #EXP-2580 (ci-page.json `flakeCases`): the Flaky checks rows.
+    func testFlakeRows() throws {
+        let scenario = try scenario()
+        let list = try XCTUnwrap(try fixture()["flakeCases"] as? [[String: Any]])
+        XCTAssertFalse(list.isEmpty)
+        for c in list {
+            var input = scenario
+            input.flakes = try XCTUnwrap(c["flakes"] as? [[String: Any]]).map(ciPageFlake)
+            let expected = try XCTUnwrap(c["expected"] as? [[String: Any]]).map { r in
+                CiPage.FlakeRow(
+                    id: try XCTUnwrap(str(r["id"])), title: try XCTUnwrap(str(r["title"])), repo: str(r["repo"]),
+                    badge: try XCTUnwrap(str(r["badge"])), lastSeenAt: try XCTUnwrap(str(r["lastSeenAt"]))
+                )
+            }
+            XCTAssertEqual(CiPage.flakeRows(input, repositoryId: str(c["repositoryId"])), expected, c["name"] as? String ?? "")
         }
     }
 
