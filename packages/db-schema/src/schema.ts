@@ -2591,6 +2591,9 @@ export const sessions = pgTable(
     // stopped turn's half-done work never merges.
     stoppedAt: timestamp(`stopped_at`, { withTimezone: true }),
     endedAt: timestamp(`ended_at`, { withTimezone: true }),
+    // #EXP-2583: the saved prompt a root was started with (sessions_send
+    // {promptId}). Server-only, shape-excluded (MCP sessions list/get).
+    promptId: uuid(`prompt_id`).references((): AnyPgColumn => prompts.id, { onDelete: `set null` }),
     // ── visibility ── (stamped at creation, never changes)
     shared: boolean().notNull().default(false),
     // #EXP-2231 (device-sandbox.json): runs in its device's sandbox, decided
@@ -2929,6 +2932,11 @@ export const agents = pgTable(
       .$type<AgentTriggerState>()
       .notNull()
       .default(sql`'{}'::jsonb`),
+    // #EXP-2583: its runs = the wakes the server posts into it (a trigger
+    // firing, an assignment): the last one and how many. SERVER-ONLY (MCP
+    // agents list/get read them): no client floor.
+    lastRunAt: timestamp(`last_run_at`, { withTimezone: true }),
+    runCount: integer(`run_count`).notNull().default(0),
     deviceId: varchar(`device_id`, { length: 128 }).notNull(),
     cli: varchar({ length: 16 }),
     account: varchar({ length: 64 }),
@@ -3040,6 +3048,10 @@ export const prompts = pgTable(
     icon: varchar({ length: 64 }),
     body: text().notNull(),
     sortOrder: doublePrecision(`sort_order`).notNull().default(0),
+    // #EXP-2583: the sessions started with it (`sessions.prompt_id`): the
+    // last one and how many. SERVER-ONLY (MCP prompts list/get): no floor.
+    lastRunAt: timestamp(`last_run_at`, { withTimezone: true }),
+    runCount: integer(`run_count`).notNull().default(0),
     ...timestamps,
   },
   (table) => [
@@ -5803,14 +5815,14 @@ export type McpOauthClient = InferSelectModel<typeof mcpOauthClients>
 export type McpOauthFlow = InferSelectModel<typeof mcpOauthFlows>
 export type DeviceAgentProfile = z.infer<typeof deviceAgentProfileSchema>
 export type Agent = InferSelectModel<typeof agents>
-export type SyncedAgent = Omit<Agent, `instructions` | `triggerState`>
+export type SyncedAgent = Omit<Agent, `instructions` | `triggerState` | `lastRunAt` | `runCount`>
 export type Event = InferSelectModel<typeof events>
 export type Prompt = InferSelectModel<typeof prompts>
 export type Skill = InferSelectModel<typeof skills>
 export type DesignSystem = InferSelectModel<typeof designSystems>
 export type DesignSystemVersion = InferSelectModel<typeof designSystemVersions>
 export type DesignSystemDefault = InferSelectModel<typeof designSystemDefaults>
-export type SyncedPrompt = Omit<Prompt, `body`>
+export type SyncedPrompt = Omit<Prompt, `body` | `lastRunAt` | `runCount`>
 export type SyncedSkill = Omit<Skill, `body`>
 // VAPP-110
 export type App = InferSelectModel<typeof apps>

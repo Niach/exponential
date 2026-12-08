@@ -2522,11 +2522,12 @@ async function startRoot(
     // message; the prompt names the session unless a name was passed.
     let prompt: { name: string; body: string } | null = null
     if (input.promptId) {
+      // #EXP-2583: a run counts on the prompt (lastRunAt, runCount).
       const [row] = await tx
-        .select({ name: prompts.name, body: prompts.body })
-        .from(prompts)
+        .update(prompts)
+        .set({ lastRunAt: new Date(), runCount: sql`${prompts.runCount} + 1` })
         .where(and(eq(prompts.id, input.promptId), eq(prompts.teamId, teamId)))
-        .limit(1)
+        .returning({ name: prompts.name, body: prompts.body })
       if (!row) throw new TRPCError({ code: `NOT_FOUND`, message: `Prompt not found` })
       prompt = row
     }
@@ -2569,6 +2570,8 @@ async function startRoot(
       status: `queued`,
       shared: device.shared,
       sandboxed,
+      // #EXP-2583: the prompt it runs (server-only).
+      ...(prompt ? { promptId: input.promptId } : {}),
       ...(title ? { title: title.slice(0, 255) } : {}),
       ...(input.sealedName ? { sealedTitle: input.sealedName } : {}),
       ...(designSystemId ? { designSystemId } : {}),

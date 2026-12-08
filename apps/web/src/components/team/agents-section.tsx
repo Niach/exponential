@@ -126,7 +126,7 @@ import { AssistantTeamPicks } from "@/components/team/assistant-team-picks"
 // hidden from members, who read the same page.
 
 /** An `agents` row as the shape syncs it (instructions stay server-side). */
-export type SyncedAgent = Omit<Agent, `instructions` | `triggerState`>
+export type SyncedAgent = Omit<Agent, `instructions` | `triggerState` | `lastRunAt` | `runCount`>
 
 // The grouped form's borderless field row (EXP-694).
 const GROUPED_FIELD_ROW = `rounded-none border-0 bg-transparent text-sm shadow-none focus-visible:border-0 focus-visible:ring-0 md:text-sm px-4 py-3`

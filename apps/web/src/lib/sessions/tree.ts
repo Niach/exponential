@@ -208,6 +208,8 @@ export interface SessionListRow {
   accountEmail: string | null
   accountHealth: DeviceAgentHealth | null
   blocked: Session[`blocked`]
+  /** #EXP-2583: the saved prompt it was started with. */
+  promptId: Session[`promptId`]
   createdAt: Date
   updatedAt: Date
 }
@@ -254,6 +256,7 @@ export async function listSessions(
       cli: sessions.cli,
       account: sessions.account,
       blocked: sessions.blocked,
+      promptId: sessions.promptId,
       createdAt: sessions.createdAt,
       updatedAt: sessions.updatedAt,
     })
