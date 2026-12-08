@@ -53,19 +53,55 @@ class ComposerScopeSheetDeviceTest {
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private val teams = listOf(
+        PickTeam("t-e", "Exponential", null),
+        PickTeam("t-a", "Acme", null),
+        PickTeam("t-m", "Methode 5", null),
+    )
+
     @Test
     fun thePillOpensTheCoreSheetOverTheWindow() {
         val binding = TeamsPickBinding(
-            teams = listOf(
-                PickTeam("t-e", "Exponential", null),
-                PickTeam("t-a", "Acme", null),
-                PickTeam("t-m", "Methode 5", null),
-            ),
+            teams = teams,
             picked = null,
             onChange = {},
             owner = TeamsPick.Owner.Assistant,
             current = "t-e",
         )
+        mount(binding)
+        shot("android-scope-pill")
+        compose.onNodeWithTag(ScopePicker.TEST_ID_PILL, useUnmergedTree = true).performClick()
+        // The sheet's preset row, painted by the core in its own window.
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText("Only Exponential", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        shot("android-scope-select-sheet")
+    }
+
+    /**
+     * scope-picker.json `select` REASON: a single pick still on its resolved
+     * default shows the reason hint as the picked row's muted description
+     * (`Last used`) in the sheet, over the theme's scrim (the composer
+     * visible through it), never a separate hint beside the trigger.
+     */
+    @Test
+    fun aResolvedDefaultShowsItsReasonOnThePickedRow() {
+        val binding = TeamsPickBinding(
+            teams = teams,
+            picked = listOf("t-e"),
+            onChange = {},
+            owner = TeamsPick.Owner.Home,
+            resolved = ScopePicker.Default(teamId = "t-e", reason = "recent"),
+        )
+        mount(binding)
+        compose.onNodeWithTag(ScopePicker.TEST_ID_PILL, useUnmergedTree = true).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText("Last used", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        shot("android-scope-select-scrim")
+    }
+
+    private fun mount(binding: TeamsPickBinding) {
         compose.runOnUiThread {
             compose.activity.setContent {
                 ExponentialTheme {
@@ -96,12 +132,5 @@ class ComposerScopeSheetDeviceTest {
             }
         }
         compose.waitForIdle()
-        shot("android-scope-pill")
-        compose.onNodeWithTag(ScopePicker.TEST_ID_PILL, useUnmergedTree = true).performClick()
-        // The sheet's preset row, painted by the core in its own window.
-        compose.waitUntil(10_000) {
-            compose.onAllNodes(hasText("Only Exponential", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-        }
-        shot("android-scope-select-sheet")
     }
 }
