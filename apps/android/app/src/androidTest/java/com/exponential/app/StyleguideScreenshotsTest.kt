@@ -633,7 +633,8 @@ class StyleguideScreenshotsTest {
         }
 
         // --- #EXP-2583 sg_board-flow (board-flow.json): the board's `…` › Flow,
-        // gated on the tree's Open now tile (the read landed).
+        // gated on the page tag, which replaces the skeleton only once the
+        // read landed (the genUI surface paints its text, no semantics).
         if (ScreenshotFlow.isShotWanted("sg_board-flow")) {
             step("board-flow") {
                 openBoardRoot()
@@ -641,7 +642,6 @@ class StyleguideScreenshotsTest {
                 flow.waitFor(hasText(SidebarMenus.COPY.getValue("flow")), NAV_TIMEOUT)
                 composeRule.onNode(hasText(SidebarMenus.COPY.getValue("flow"))).performClick()
                 flow.waitFor(hasTestTag("board-flow-page"), NETWORK_TIMEOUT)
-                flow.waitFor(hasText("Open now"), NETWORK_TIMEOUT)
                 flow.settle(longer = true)
                 flow.screenshot("sg_board-flow")
                 Espresso.pressBack()
