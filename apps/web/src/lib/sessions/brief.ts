@@ -14,7 +14,6 @@ import { attachmentLine } from "@/lib/sessions/attachment-lines"
 import { callBrief } from "@/lib/sessions/call-chat"
 import { starterCiFor } from "@/lib/ci/starter"
 import { designSystemEditorBlock, sessionDesignSystemBlock } from "@/lib/design-systems"
-import { watchedByLiveSession } from "@/lib/emcp/gates"
 
 export { deriveSessionTitle }
 
@@ -204,10 +203,16 @@ export async function composeSessionBrief(sessionId: string): Promise<{
   }
 }
 
-/** #EXP-2631: a live session watches this one (gates.ts `watchedByLiveSession`). */
+/** #EXP-2631: a live session watches this one: gates.ts
+ *  `watchedByLiveSession`'s rule over the id itself (that fragment names
+ *  `sessions.id` unqualified on a single-table select, ambiguous beside its
+ *  own `sessions w`). */
 async function isWatched(sessionId: string): Promise<boolean> {
-  const [row] = await db.select({ watched: watchedByLiveSession }).from(sessions).where(eq(sessions.id, sessionId)).limit(1)
-  return row?.watched === true
+  const result = await db.execute(sql`
+    SELECT EXISTS (SELECT 1 FROM session_watches sw JOIN sessions w ON w.id = sw.session_id
+      WHERE w.status <> 'ended' AND sw.kind = 'session' AND sw.subject_id = ${sessionId}) AS watched
+  `)
+  return (result.rows[0] as { watched?: boolean } | undefined)?.watched === true
 }
 
 /** A ROOT agent conversation whose agent is its member's voice agent
