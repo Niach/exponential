@@ -1,7 +1,7 @@
 import { db } from "@/db/connection"
 import { issues, issueSubscribers, widgetSubmissions } from "@/db/schema"
 import { generateTxId } from "@/lib/trpc"
-import { getSoleHumanMemberId } from "@/lib/team-membership"
+import { getSoleHumanMemberId, getTeamMember } from "@/lib/team-membership"
 import { ensureSubscribed } from "@/lib/integrations/subscriptions"
 import { recordIssueEvent } from "@/lib/integrations/activity"
 import { fireAndForgetNewIssueNotify } from "@/lib/integrations/notifications"
@@ -15,6 +15,18 @@ import { loadWidgetConfigByKey, WidgetRequestError } from "./service"
 // where that widget exists. Kept in its own module so mcp/tools.ts can be
 // tested with ONE vi.mock instead of inheriting service.ts's email/reporter
 // import graph.
+
+/** #EXP-2578: the feedback board a report lands on, and whether the reporter
+ *  is a member of its team (only a member sees the other reports, so only a
+ *  member's report goes through the duplicate guard). Null = no live board. */
+export async function agentBugReportBoard(
+  widgetKey: string,
+  userId: string
+): Promise<{ teamId: string; boardId: string; member: boolean } | null> {
+  const config = await loadWidgetConfigByKey(widgetKey)
+  if (config.boardId == null || config.boardDeletedAt != null || config.boardArchivedAt != null) return null
+  return { teamId: config.teamId, boardId: config.boardId, member: Boolean(await getTeamMember(userId, config.teamId)) }
+}
 export async function createAgentBugReport(args: {
   widgetKey: string
   reporter: { email: string; name: string | null }

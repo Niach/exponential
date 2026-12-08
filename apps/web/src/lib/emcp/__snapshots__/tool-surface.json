@@ -478,7 +478,7 @@
     {
       "name": "exponential_issues_create",
       "title": null,
-      "description": "Create a new issue in a board the MCP user has access to. Description must be plain text (no embedded images on creation). For a custom status pass statusId (not status); see exponential_statuses {op: \"list\"}. parentId files it as a sub-issue of that issue. Unlinked unless sessionId (that session holds it) or link: true (your own session; link: false with sessionId is refused); filing never moves its status, a later link or start does. The result's sessionId = the session it linked to, null = none.",
+      "description": "Create a new issue in a board the MCP user has access to. Description must be plain text (no embedded images on creation). For a custom status pass statusId (not status); see exponential_statuses {op: \"list\"}. parentId files it as a sub-issue of that issue. Unlinked unless sessionId (that session holds it) or link: true (your own session; link: false with sessionId is refused); filing never moves its status, a later link or start does. The result's sessionId = the session it linked to, null = none. similar = the nearest open issues; a likely duplicate is refused (nothing filed) unless force: true or duplicateOf (an issue id: the text becomes a comment there, nothing filed or linked).",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -578,6 +578,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "force": {
+            "type": "boolean"
+          },
+          "duplicateOf": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -6133,7 +6140,7 @@
     {
       "name": "exponential_report_bug",
       "title": null,
-      "description": "File a bug report about Exponential itself (the issue tracker — any client, these MCP tools, sync, relays) to the Exponential team. Use it the moment Exponential misbehaves or a tool result misleads you mid-task. Not for issues in the user's own project.",
+      "description": "File a bug report about Exponential itself (the issue tracker — any client, these MCP tools, sync, relays) to the Exponential team. Use it the moment Exponential misbehaves or a tool result misleads you mid-task. Not for issues in the user's own project. similar = the nearest open reports; a likely duplicate is refused (nothing filed) unless force: true or duplicateOf (a report's id: the text becomes a comment there).",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -6149,6 +6156,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 10000
+          },
+          "force": {
+            "type": "boolean"
+          },
+          "duplicateOf": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -7159,7 +7173,7 @@
     {
       "name": "exponential_issues_write",
       "title": "Change issues",
-      "description": "Issues (id = UUID or EXP-12). create links only via sessionId or link: true. Reads: exponential_issues. Never delete ids from a list result. op = create{boardId, title, parentId?, sessionId?, link?, status?, statusId?, priority?, assigneeId?, assigneeAgentId?, description?, dueDate?, estimate?, labelIds?} | update{id, title?, status?, statusId?, priority?, assigneeId?, assigneeAgentId?, description?, dueDate?, estimate?} | move{id, boardId} | delete{id} | restore{id} | update_status{id, status?, statusId?} | subscribe{issueId} | unsubscribe{issueId} | unlink{id, sessionId?} | labels_add{issueId, labelId} | labels_remove{issueId, labelId} | relations_add{issueId, relatedIssueId, type, inverse?} | relations_remove{issueId, relatedIssueId, type}",
+      "description": "Issues (id = UUID or EXP-12). create links only via sessionId or link: true. Reads: exponential_issues. Never delete ids from a list result. op = create{boardId, title, parentId?, sessionId?, link?, status?, statusId?, priority?, assigneeId?, assigneeAgentId?, description?, dueDate?, estimate?, labelIds?, force?, duplicateOf?} | update{id, title?, status?, statusId?, priority?, assigneeId?, assigneeAgentId?, description?, dueDate?, estimate?} | move{id, boardId} | delete{id} | restore{id} | update_status{id, status?, statusId?} | subscribe{issueId} | unsubscribe{issueId} | unlink{id, sessionId?} | labels_add{issueId, labelId} | labels_remove{issueId, labelId} | relations_add{issueId, relatedIssueId, type, inverse?} | relations_remove{issueId, relatedIssueId, type}",
       "annotations": {
         "title": "Change issues",
         "readOnlyHint": false,
@@ -8494,7 +8508,7 @@
     {
       "name": "exponential_session_self",
       "title": "Your own session",
-      "description": "Your own session: suggest replies or tasks, compact your context, quiet (nothing to say: then end your turn with no text), report_bug when Exponential itself misbehaves (cards, questions and plans: exponential_show). op = suggest{tasks?, replies?, sealed?} | compact{reason, keep?} | quiet{} | report_bug{title, description}",
+      "description": "Your own session: suggest replies or tasks, compact your context, quiet (nothing to say: then end your turn with no text), report_bug when Exponential itself misbehaves (cards, questions and plans: exponential_show). op = suggest{tasks?, replies?, sealed?} | compact{reason, keep?} | quiet{} | report_bug{title, description, force?, duplicateOf?}",
       "annotations": {
         "title": "Your own session",
         "readOnlyHint": false,
