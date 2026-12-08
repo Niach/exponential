@@ -68,6 +68,7 @@ struct Pass {
     revive_held: HashSet<String>,
     wall_due: HashSet<String>,
     moves: Vec<MoveRecord>,
+    sessions_complete: bool,
 }
 
 impl Pass {
@@ -80,6 +81,7 @@ impl Pass {
             revive_held: HashSet::new(),
             wall_due: HashSet::new(),
             moves: Vec::new(),
+            sessions_complete: true,
         }
     }
 
@@ -104,6 +106,7 @@ impl Pass {
             wall_due: &self.wall_due,
             moves: &self.moves,
             member_inputs: &MemberInputs::default(),
+            sessions_complete: self.sessions_complete,
         })
     }
 }
@@ -1184,6 +1187,7 @@ fn a_group_chats_person_line_names_its_member() {
         wall_due: &HashSet::new(),
         moves: &[],
         member_inputs: &MemberInputs::new(&rows, &agents, &users),
+        sessions_complete: true,
     });
     let delivered: Vec<&str> = actions
         .iter()
@@ -1220,6 +1224,7 @@ fn a_group_chats_person_line_names_its_member() {
         wall_due: &HashSet::new(),
         moves: &[],
         member_inputs: &MemberInputs::new(&rows, &agents, &users),
+        sessions_complete: true,
     });
     assert!(
         matches!(actions.as_slice(), [PickupAction::DeliverAnswer { text, .. }] if text == "Message from Mira Chen (member u-mira): Answer to \"Which?\": a"),
@@ -1364,6 +1369,26 @@ fn ended_and_gone_live_sessions_are_killed_and_get_nothing_else() {
     )
     .live("s1", handed(&["gone"]))
     .live("s2", LiveView::default());
+    assert_eq!(
+        pass.run(),
+        vec![
+            PickupAction::Kill { session_id: "s1".to_string() },
+            PickupAction::Kill { session_id: "s2".to_string() },
+        ]
+    );
+}
+
+/// #FEED-359: mid-refetch the `sessions` shape holds only the pages that
+/// came: a live engine whose row is MISSING then is no kill (its end report
+/// ended working children for real); a row that reads ended still is.
+#[test]
+fn a_missing_row_is_no_kill_until_the_sessions_shape_is_caught_up() {
+    let mut pass = Pass::new(vec![session("s1", "ended", DEV, "2026-10-01T00:00:00Z")], vec![])
+        .live("s1", LiveView::default())
+        .live("s2", LiveView::default());
+    pass.sessions_complete = false;
+    assert_eq!(pass.run(), vec![PickupAction::Kill { session_id: "s1".to_string() }]);
+    pass.sessions_complete = true;
     assert_eq!(
         pass.run(),
         vec![
@@ -2073,6 +2098,7 @@ fn release_idle_suspends_quiet_engines_after_the_timeout() {
         wall_due: &HashSet::new(),
         moves: &[],
         member_inputs: &MemberInputs::default(),
+        sessions_complete: true,
     });
     let actions: Vec<&PickupAction> = actions.iter().filter(|action| action.session_id() == "quiet").collect();
     assert!(
@@ -2111,6 +2137,7 @@ fn a_message_during_an_idle_release_waits_for_the_stop_then_resumes() {
             wall_due: &HashSet::new(),
             moves: &[],
             member_inputs: &MemberInputs::default(),
+            sessions_complete: true,
         })
     };
     let stopping = pass(&registry);
@@ -2174,6 +2201,7 @@ fn a_message_stranded_twice_retires_the_engine_for_a_new_run() {
         wall_due: &HashSet::new(),
         moves: &[],
         member_inputs: &MemberInputs::default(),
+        sessions_complete: true,
     });
     assert!(
         matches!(actions.as_slice(), [PickupAction::Resume { messages, .. }] if messages[0].id == "m1"),
@@ -3553,6 +3581,7 @@ fn a_launch_honors_the_rows_account() {
             wall_due: &HashSet::new(),
             moves: &[],
             member_inputs: &MemberInputs::default(),
+            sessions_complete: true,
         })
     };
     assert!(pass(running.clone(), &[]).is_empty());
@@ -4341,6 +4370,7 @@ fn the_engines_plan_mode_never_writes_the_row() {
             wall_due: &HashSet::new(),
             moves: &[],
             member_inputs: &MemberInputs::default(),
+            sessions_complete: true,
         })
     };
     *host.engine.mode.lock().unwrap() = Some(false);
@@ -4461,6 +4491,7 @@ fn an_approval_leaves_plan_mode_silently() {
             wall_due: &HashSet::new(),
             moves: &[],
             member_inputs: &MemberInputs::default(),
+            sessions_complete: true,
         })
     };
     let actions = pass(&flipped, std::slice::from_ref(&card));
@@ -4846,6 +4877,7 @@ fn the_model_follows_the_row_and_the_agent() {
             wall_due: &HashSet::new(),
             moves: &[],
             member_inputs: &MemberInputs::default(),
+            sessions_complete: true,
         })
     };
     assert!(pass(&launched).is_empty());
@@ -5069,6 +5101,7 @@ fn a_killed_engine_keeps_its_entry_and_claim_until_it_is_done() {
                 wall_due: &HashSet::new(),
                 moves: &[],
                 member_inputs: &MemberInputs::default(),
+                sessions_complete: true,
             })
         };
         assert_eq!(run(&host.deps.live.live_views()), Vec::new(), "nothing while it ends");

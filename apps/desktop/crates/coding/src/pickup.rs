@@ -356,6 +356,13 @@ pub struct PickupInput<'a> {
     /// #EXP-1990: the team agents' group chats and the members' names
     /// ([`input_text`] words a person's message there).
     pub member_inputs: &'a MemberInputs,
+    /// #FEED-359: the `sessions` shape is caught up (live, no refetch in
+    /// flight). Only then is a live engine's row MISSING from `sessions`
+    /// gone (a deleted chat) and killed. A refetch replaces the table with
+    /// its first page and fills the rest page by page: a row missing then is
+    /// unknown, and its engine keeps running (killing it reported an end the
+    /// server never decided, and ended working children for real).
+    pub sessions_complete: bool,
 }
 
 /// #EXP-1990 (transcript-grouping.json MEMBER INPUTS): what words a
@@ -730,9 +737,10 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
             actions.push(PickupAction::Release { session_id: session_id.to_string() });
             continue;
         }
+        // #FEED-359: a missing row is gone only once the shape is caught up.
         let gone = rows
             .get(session_id)
-            .map_or(true, |row| row.status_is(SESSION_STATUS_ENDED));
+            .map_or(input.sessions_complete, |row| row.status_is(SESSION_STATUS_ENDED));
         if gone {
             killed.insert(session_id);
             actions.push(PickupAction::Kill { session_id: session_id.to_string() });
