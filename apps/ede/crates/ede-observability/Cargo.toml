@@ -19,6 +19,9 @@ sentry = { version = "0.49", default-features = false, features = ["backtrace", 
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 serde_json = "1"
+# #PERF-24: who is at the other end of the socket a stuck loop waits on
+# (`SO_PEERCRED`, `blocked.rs`).
+libc = "0.2"
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

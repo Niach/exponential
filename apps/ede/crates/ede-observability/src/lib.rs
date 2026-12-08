@@ -37,6 +37,7 @@
 pub mod config;
 mod group;
 mod limit;
+pub mod blocked;
 mod log_thread;
 pub mod scrub;
 pub mod stats;
