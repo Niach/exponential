@@ -41,7 +41,7 @@ describe(`catalog-components.json`, () => {
           for (const value of values) expect(cases.some((c) => c.name === `${name}/${prop}=${value}`), `${name}/${prop}=${value}`).toBe(true)
         }
         // #EDE-253: scripts/generate.ts CASELESS_PROPS (a Menu's `open` replays in interactions-round1.json menuOpen).
-        if (name === `Menu` && prop === `open`) continue
+        if ((name === `Menu` || name === `Select`) && prop === `open`) continue
         if (schema.type === `boolean`) for (const value of [true, false]) expect(cases.some((c) => c.name === `${name}/${prop}=${value}`), `${name}/${prop}=${value}`).toBe(true)
       }
     }

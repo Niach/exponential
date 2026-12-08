@@ -124,6 +124,7 @@ pub mod reducer;
 pub mod regex;
 pub mod resizable;
 pub mod segmented;
+pub mod select_picker;
 pub mod style;
 pub mod strings;
 pub mod style_check;
