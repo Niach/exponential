@@ -57,6 +57,8 @@ public enum DockMetrics {
         // #EXP-1405: a queued session waiting for its device; #NEW-49: the
         // watches card (`Dock.Icons.watches`).
         case "ui-clock": AppIcons.uiClock
+        // #FEED-354: a watchdog flag (unclaimed, stuck, start_failed).
+        case "ui-warning": AppIcons.uiWarning
         default: concept
         }
     }

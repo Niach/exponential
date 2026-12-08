@@ -22,16 +22,18 @@ fn job_identity() -> Identity {
 }
 
 /// Opens (or creates) the job cache at `cache` and brings it up to the
-/// remote: every object, and refs equal to the server's.
+/// remote: every object, and refs equal to the server's. #EXP-2626: a quick
+/// job (a read) and a long one (a mirror push, a backup) run side by side on
+/// one cache (the runner's two lanes), so the sync itself holds an exclusive
+/// file lock beside the cache; it is incremental (the pack cursor), so a
+/// read waits for seconds at most, never for the long job.
 pub fn sync_cache(git: &ExpGit, cache: &Path) -> Result<(LocalRepo, BTreeMap<String, String>)> {
+    let _held = sync_lock(cache)?;
     let repo = if cache.join("HEAD").exists() {
         LocalRepo::open(cache)?
     } else {
-        // #EXP-1617: gix's bare init creates only the last directory; on a
-        // fresh data dir the first job (our CI's `read_file`) failed.
-        if let Some(parent) = cache.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| crate::Error::Invalid(format!("job cache dir: {e}")))?;
-        }
+        // #EXP-1617: gix's bare init creates only the last directory (the
+        // lock above made the parent: a fresh data dir's first job failed).
         LocalRepo::init_bare(cache)?
     };
     let refs = git.refs()?;
@@ -39,6 +41,19 @@ pub fn sync_cache(git: &ExpGit, cache: &Path) -> Result<(LocalRepo, BTreeMap<Str
     git.fetch_wanted(cache, &wanted)?;
     mirror_refs(cache, &refs.refs)?;
     Ok((repo.with_identity(job_identity()), refs.refs))
+}
+
+/// The exclusive lock of `cache`'s sync (`<cache>.lock`, released on drop).
+fn sync_lock(cache: &Path) -> Result<std::fs::File> {
+    let invalid = |e: std::io::Error| crate::Error::Invalid(format!("job cache lock: {e}"));
+    if let Some(parent) = cache.parent() {
+        std::fs::create_dir_all(parent).map_err(invalid)?;
+    }
+    let mut name = cache.as_os_str().to_owned();
+    name.push(".lock");
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(std::path::PathBuf::from(name)).map_err(invalid)?;
+    file.lock().map_err(invalid)?;
+    Ok(file)
 }
 
 /// `Name <email>` → an identity; `None` when it is not that shape.
