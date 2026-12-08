@@ -9,10 +9,13 @@ import GRDB
 /// `issues.search` over those teams (full-text over title + description +
 /// comments) augments it with issues the local ranking missed.
 ///
-/// TYPING never waits on the rank: every snapshot is PREPARED once
-/// (`IssueSearch.Index`, built on GRDB's background queue), and a keystroke
-/// ranks it in a debounced task off the main actor; the view only reads the
-/// published `results`.
+/// TYPING never waits on the rank: every snapshot is PREPARED once on GRDB's
+/// background queue, and a keystroke ranks it in a debounced task off the
+/// main actor; the view only reads the published `results`. #EXP-2610: the
+/// pool is the shared core's (`IssueIndex`, fed only the rows that changed;
+/// 7-11x faster on every measured scenario, the fill included); the Swift
+/// engine (`IssueSearch.Index`) answers whenever the core does not hold the
+/// snapshot (a failed sync).
 @MainActor @Observable
 final class SearchViewModel {
     /// EXP-922: ONE flat ranked row — the web sheet's and the desktop
@@ -54,7 +57,7 @@ final class SearchViewModel {
     /// shows the empty state meanwhile (feedback-states.json: no false
     /// "No issues match" while the work is pending).
     var isRanking: Bool {
-        !query.isEmpty && (index == nil || localQuery != query)
+        !query.isEmpty && (pool == nil || localQuery != query)
     }
 
     /// Each team's statuses in render order, by board (EXP-1554: a row's
@@ -79,7 +82,10 @@ final class SearchViewModel {
 
     private var query = ""
     /// The issues, prepared once per snapshot.
-    private var index: IssueSearch.Index<IssueEntity>?
+    private var pool: SearchPool?
+    /// #EXP-2610: the core's index, synced on GRDB's queue (no Rust call
+    /// before the first snapshot).
+    private let core = IssueIndex<IssueEntity>()
     /// The synced users (the rows that feed the creator names): the phrase
     /// grammar's members.
     private var members: [IssueSearchPhrase.Member] = []
@@ -134,10 +140,12 @@ final class SearchViewModel {
             } catch {}
         }
 
-        // The index is built in `map`, which GRDB runs off the main actor;
-        // the box hands each build the previous one so unchanged rows keep
-        // their prepared entry.
+        // The pool is prepared in `map`, which GRDB runs off the main actor:
+        // the core gets only the rows that changed; should it fail, the box
+        // hands the Swift build the previous one so unchanged rows keep their
+        // prepared entry.
         let previous = IndexBox()
+        let core = core
         // #NEW-21: each row carries its creator (the member's name + email,
         // the agent's name) so `by:<name>` filters and bare words match it;
         // #NEW-132: and its team status's name, so `status:<word>` matches a
@@ -158,7 +166,7 @@ final class SearchViewModel {
         }
         .removeDuplicates()
         .map { snapshot in
-            let index = IssueSearch.Index(snapshot.issues, reusing: previous.index) { issue in
+            let projection = { (issue: IssueEntity) -> IssueSearch.Row in
                 let member = issue.creatorId.flatMap { snapshot.members[$0] }
                 return issue.searchRow(
                     creatorName: member?.name,
@@ -167,17 +175,28 @@ final class SearchViewModel {
                     statusName: issue.statusId.flatMap { snapshot.statusNames[$0] }
                 )
             }
-            previous.index = index
+            let pool: SearchPool
+            do {
+                try core.sync(snapshot.issues, projection: projection)
+                previous.index = nil
+                // The server merge resolves hits on the main actor: from a
+                // snapshot of its own, never through the index's lock.
+                pool = SearchPool(.core(core, Dictionary(snapshot.issues.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })))
+            } catch {
+                let index = IssueSearch.Index(snapshot.issues, reusing: previous.index, projection: projection)
+                previous.index = index
+                pool = SearchPool(.swift(index))
+            }
             let members = snapshot.members.values
                 .sorted { $0.id < $1.id }
                 .map { IssueSearchPhrase.Member(name: $0.name, email: $0.email) }
-            return (index: index, members: members)
+            return (pool: pool, members: members)
         }
         issueTask = Task { [weak self] in
             do {
                 for try await prepared in observation.values(in: pool) {
                     guard let self else { return }
-                    self.index = prepared.index
+                    self.pool = prepared.pool
                     self.members = prepared.members
                     // A synced change re-ranks the query on screen at once.
                     self.scheduleRank(debounce: false)
@@ -352,7 +371,7 @@ final class SearchViewModel {
         rankTask?.cancel()
         rankTask = nil
         let query = query
-        guard !query.isEmpty, let index else { return }
+        guard !query.isEmpty, let pool else { return }
         let members = members
         rankTask = Task { [weak self] in
             if debounce {
@@ -363,12 +382,12 @@ final class SearchViewModel {
                 let now = Date()
                 let suggestion = SearchList.suggestion(text: query, members: members, now: now)
                 return (
-                    index.rank(query: query, limit: Self.resultLimit, now: now),
+                    pool.rank(query: query, limit: Self.resultLimit, now: now),
                     suggestion,
                     suggestion == nil && IssueSearchTranslation.wants(query, members: members, now: now)
                 )
             }.value
-            guard let self, !Task.isCancelled, self.query == query, self.index === index else { return }
+            guard let self, !Task.isCancelled, self.query == query, self.pool === pool else { return }
             self.suggestion = suggestion
             // #NEW-136: offered only where the on-device model can answer;
             // a call already running for this text keeps its row.
@@ -392,14 +411,14 @@ final class SearchViewModel {
         guard !query.isEmpty, localQuery == query else { return }
         let ranked: [IssueEntity]
         if serverHitsQuery == query, !serverHits.isEmpty {
-            let index = index
+            let pool = pool
             ranked = IssueSearch.mergeServerHits(
                 local: local,
                 hits: serverHits,
                 limit: Self.resultLimit,
                 localId: \.id,
                 hitId: \.id,
-                resolve: { hit in index?.value(id: hit.id) ?? Self.placeholderEntity(from: hit) }
+                resolve: { hit in pool?.value(id: hit.id) ?? Self.placeholderEntity(from: hit) }
             )
         } else {
             ranked = local
@@ -448,4 +467,39 @@ private struct SearchSnapshot: Equatable, Sendable {
 /// them one at a time on its own queue).
 private final class IndexBox: @unchecked Sendable {
     var index: IssueSearch.Index<IssueEntity>?
+}
+
+/// #EXP-2610: one snapshot's prepared pool (a new instance per snapshot, so a
+/// rank for an older one is dropped): the core's index, or the Swift engine's
+/// when the core's sync failed. Rank it OFF the main actor.
+private final class SearchPool: Sendable {
+    enum Engine: Sendable {
+        case core(IssueIndex<IssueEntity>, [String: IssueEntity])
+        case swift(IssueSearch.Index<IssueEntity>)
+    }
+
+    let engine: Engine
+
+    init(_ engine: Engine) {
+        self.engine = engine
+    }
+
+    func rank(query: String, limit: Int, now: Date) -> [IssueEntity] {
+        switch engine {
+        case .core(let core, _):
+            do { return try core.rank(query: query, limit: limit, now: now) } catch {
+                return core.swiftRank(query: query, limit: limit, now: now)
+            }
+        case .swift(let index):
+            return index.rank(query: query, limit: limit, now: now)
+        }
+    }
+
+    /// The pooled row with this id (no Rust call, no lock: the main actor's).
+    func value(id: String) -> IssueEntity? {
+        switch engine {
+        case .core(_, let byId): byId[id]
+        case .swift(let index): index.value(id: id)
+        }
+    }
 }
