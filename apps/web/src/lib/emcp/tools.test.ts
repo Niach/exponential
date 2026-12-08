@@ -316,6 +316,9 @@ vi.mock(`@/lib/sessions/issues`, () => ({
 }))
 vi.mock(`@/lib/sessions/guide`, () => ({ writeGuide: h.sessionsCore.writeGuide }))
 vi.mock(`@/lib/pull-requests`, () => h.prs)
+// #EXP-2579: pr get's log excerpts.
+const prLogs = vi.hoisted(() => ({ pullRequestFailingLogs: vi.fn(async () => [] as unknown[]) }))
+vi.mock(`@/lib/integrations/github-pr-logs`, () => prLogs)
 // EXP-1610: the PR's CI, as every `pr` op reports it.
 const prChecks = vi.hoisted(() => ({
   pullRequestChecksBrief: vi.fn(async () => ({ state: `none`, total: 0, failing: [], pending: [] }) as unknown),
@@ -2990,10 +2993,21 @@ describe(`exponential_sessions_get / list`, () => {
     dbRows.current = [callerRow()]
     sessionsCore.getSessionTree.mockResolvedValue({ root: { id: ROOT } })
     const result = await collectTools(USER, SESSION).get(`exponential_sessions_get`)!({})
-    expect(parseOk(result)).toMatchObject({ root: { id: ROOT } })
+    // #EXP-2588: a session reads the digest, 10 messages by default.
+    expect(parseOk(result)).toMatchObject({ root: { id: ROOT }, results: 0, children: [] })
     expect(sessionsCore.getSessionTree).toHaveBeenCalledWith(USER.id, ROOT, {
-      messages: 20,
+      messages: 10,
     })
+  })
+
+  it(`#EXP-2588: view full with fields, and a page before a message`, async () => {
+    dbRows.current = [callerRow()]
+    sessionsCore.getSessionTree.mockResolvedValue({ root: { id: ROOT, cli: `claude` }, guide: [{ label: `web-chats` }], children: [], messages: [{ id: `m1` }, { id: `m2` }] })
+    const get = collectTools(USER, SESSION).get(`exponential_sessions_get`)!
+    expect(parseOk(await get({ view: `full`, fields: [`root`, `guide`] }))).toEqual({ root: { id: ROOT, cli: `claude` }, guide: [{ label: `web-chats` }], url: expect.any(String) })
+    expect(parseOk(await get({ messages: 2, before: UUID }))).toMatchObject({ messagesBefore: `m1` })
+    expect(sessionsCore.getSessionTree).toHaveBeenLastCalledWith(USER.id, ROOT, { messages: 2, before: UUID })
+    expect((await get({ view: `full`, fields: [`bogus`] })).isError).toBe(true)
   })
 
   it(`reads the tree of a named session (the core resolves its root)`, async () => {
@@ -3066,7 +3080,7 @@ describe(`exponential_sessions_send stop / sessions_end`, () => {
     dbRows.current = [callerRow()]
     sessionsCore.endSession.mockResolvedValue({ txid: 1, endedIds: [SESSION], summaryDropped: true })
     const result = await collectTools(USER, SESSION).get(`exponential_sessions_end`)!({ summary: `Done` })
-    expect(parseOk(result)).toEqual({ ok: true, id: SESSION, warning: `summary dropped` })
+    expect(parseOk(result)).toEqual({ ok: true, id: SESSION, next: `Ended. Stop now: no more tool calls, no text.`, warning: `summary dropped` })
   })
 
   it(`ends the caller's own session with its summary by default`, async () => {
@@ -3075,9 +3089,10 @@ describe(`exponential_sessions_send stop / sessions_end`, () => {
     const result = await collectTools(USER, SESSION).get(`exponential_sessions_end`)!({
       summary: `Shipped the fix.`,
     })
-    expect(parseOk(result)).toEqual({ ok: true, id: SESSION })
+    expect(parseOk(result)).toEqual({ ok: true, id: SESSION, next: `Ended. Stop now: no more tool calls, no text.` })
     expect(sessionsCore.endSession).toHaveBeenCalledWith({
       endedBy: { kind: `session`, id: SESSION, title: null },
+      caller: SESSION,
       userId: USER.id,
       sessionId: SESSION,
       summary: `Shipped the fix.`,
@@ -3098,9 +3113,10 @@ describe(`exponential_sessions_send stop / sessions_end`, () => {
     const report = sealCard(tree.publicKey, 1, { kind: `report`, sessionId: SESSION, final: true, summary: `Shipped.` })
     const copy = sealCard(generateTreeKey().publicKey, 1, { kind: `report`, sessionId: SESSION, summary: `Shipped.` })
     const end = collectTools(USER, SESSION).get(`exponential_sessions_end`)!
-    expect(parseOk(await end({ sealedReport: report, copies: [{ rootId: CHILD, sealedReport: copy }] }))).toEqual({ ok: true, id: SESSION })
+    expect(parseOk(await end({ sealedReport: report, copies: [{ rootId: CHILD, sealedReport: copy }] }))).toMatchObject({ ok: true, id: SESSION })
     expect(sessionsCore.endSession).toHaveBeenCalledWith({
       endedBy: { kind: `session`, id: SESSION, title: null },
+      caller: SESSION,
       userId: USER.id,
       sessionId: SESSION,
       summary: null,
@@ -3121,6 +3137,7 @@ describe(`exponential_sessions_send stop / sessions_end`, () => {
       sessionId: CHILD,
       summary: null,
       endedBy: null,
+      caller: null,
     })
   })
 })
@@ -3380,6 +3397,25 @@ describe(`pull request tools (EXP-1291)`, () => {
     expect(trainEdge).toHaveBeenCalledWith(ROOT)
   })
 
+  it(`#FEED-358: pr_open issueIds [] links none; #EXP-2580: a stacked PR is warned`, async () => {
+    dbRows.current = [callerRow()]
+    prs.openPullRequest.mockResolvedValue({
+      pullRequestId: PR_ID,
+      url: PR.url,
+      number: 7,
+      base: `exp/EXP-11`,
+      head: `exp/EXP-12`,
+      issues: [],
+      stackedOn: { number: 6, defaultBranch: `master` },
+    })
+    const tools = collectTools(USER, SESSION)
+    dbRows.current = [callerRow()]
+    const result = parseOk(await tools.get(`exponential_pr_open`)!({ title: `Step`, issueIds: [] }))
+    expect(prs.openPullRequest).toHaveBeenCalledWith(expect.objectContaining({ issueIds: [] }))
+    expect(result).not.toHaveProperty(`stackedOn`)
+    expect((result as { stacked: string }).stacked).toMatch(/^Stacked on #6: it lands only after #6, then is retargeted onto master\./)
+  })
+
   it(`pr_open holds a confined grant to the repository's team`, async () => {
     vi.mocked(loadRepositoryForTeam).mockResolvedValue({ teamId: WS } as never)
     prs.openPullRequest.mockResolvedValue({ pullRequestId: PR_ID })
@@ -3514,6 +3550,21 @@ describe(`pull request tools (EXP-1291)`, () => {
       number: 7,
       callerSessionId: null,
     })
+  })
+
+  it(`#EXP-2579: pr_get answers the PR, its checks and the failing jobs' log excerpts`, async () => {
+    const red = { state: `failure`, total: 1, failing: [{ name: `gate`, url: `https://github.com/acme/app/actions/runs/1/job/2`, required: true }], pending: [] }
+    prChecks.pullRequestChecksBrief.mockResolvedValue(red)
+    prLogs.pullRequestFailingLogs.mockResolvedValueOnce([{ name: `gate`, url: red.failing[0]!.url, excerpt: `##[error]boom` }])
+    const result = await tool(`exponential_pr_get`)({ pullRequestId: PR_ID })
+    expect(parseOk(result)).toEqual({
+      pullRequestId: PR_ID,
+      number: 7,
+      url: PR.url,
+      checks: red,
+      logs: [{ name: `gate`, url: red.failing[0]!.url, excerpt: `##[error]boom` }],
+    })
+    expect(prLogs.pullRequestFailingLogs).toHaveBeenCalledWith(expect.objectContaining({ id: PR_ID }), red.failing)
   })
 
   it(`refuses prNumber without repositoryId and an empty update`, async () => {

@@ -276,14 +276,21 @@ export async function authenticateMcpRequest(
  *  still live on the team key it launched with resolves as the Assistant's
  *  scope first (`movedAssistantKeyScope`). */
 export async function accessForActingSession(
-  resolved: { access: McpAccess; key?: { id: string | null; kind: ApiKeyKind | null; scope: ApiKeyScope } },
+  resolved: {
+    access: McpAccess
+    clientId?: string | null
+    space?: SpaceGrant
+    key?: { id: string | null; kind: ApiKeyKind | null; scope: ApiKeyScope }
+  },
   request: Request,
   userId: string,
   sessionId: string | null
 ): Promise<McpAccess> {
   const moved = resolved.key ? await movedAssistantKeyScope(resolved.key, request, userId, sessionId) : null
   const base = moved ? await resolveMcpAccessForGrant(moved, `agent`) : resolved.access
-  return confineMcpAccessToActingSession(base, request, userId, sessionId)
+  // #FEED-347: the member's own credential (no OAuth client, no scoped key, no space key).
+  const ownCredential = resolved.clientId === null && !resolved.key && !resolved.space
+  return confineMcpAccessToActingSession(base, request, userId, sessionId, ownCredential)
 }
 
 /** The team an audit row names: the one team a confined access reaches,

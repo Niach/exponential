@@ -1,0 +1,1 @@
+ALTER TABLE "teams" ADD COLUMN "rotation_accounts" text[] DEFAULT '{}'::text[] NOT NULL;

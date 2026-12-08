@@ -723,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "crash-monitor"
-version = "0.14.198"
+version = "0.14.199"
 dependencies = [
  "crash-handler",
  "futures-executor",
@@ -1028,7 +1028,7 @@ dependencies = [
 
 [[package]]
 name = "ede-protocol"
-version = "0.14.198"
+version = "0.14.199"
 dependencies = [
  "ecore",
  "libc",
@@ -4209,7 +4209,7 @@ dependencies = [
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/Niach/smithay?rev=066b7655d2bcaaba86abe019e952aef04757a775#066b7655d2bcaaba86abe019e952aef04757a775"
+source = "git+https://github.com/Niach/smithay?rev=b294d4c9c91034936fb13565e4e06bccf2020956#b294d4c9c91034936fb13565e4e06bccf2020956"
 dependencies = [
  "aliasable",
  "appendlist",

@@ -36,7 +36,7 @@ use terminal::tab::TabId;
 use crate::agent::{CodingAgent, CodingAgentExt as _};
 use crate::argv::{
     shell_args, AgentMcp, LaunchOptions, McpServerWire,
-    CLAUDE_MCP_TOOL_TIMEOUT_ENV, CLAUDE_MCP_TOOL_TIMEOUT_MS,
+    CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS, CLAUDE_MCP_TOOL_TIMEOUT_ENV, CLAUDE_MCP_TOOL_TIMEOUT_MS,
     MCP_SESSION_ID_ENV, MCP_TOKEN_ENV,
 };
 use crate::context_layout::{self, CarriedBase, ContextLayers};
@@ -85,20 +85,39 @@ fn apply_start_pick(
     options: &mut LaunchOptions,
     deps: &CodingDeps,
     check: &ToolCheck,
+    team_id: Option<&str>,
 ) -> Option<crate::account_rotation::StartPick> {
     // Settle the profile first, so the rotation below judges a login that
     // exists (an unlisted launch account is never moved).
     resolve_launch_account(options, deps, check);
     let agent = options.agent;
     let model = Some(options.model.as_str()).filter(|model| !model.is_empty()).map(str::to_string);
+    let allowed = || if crate::account_rotation::rotates(agent) { team_rotation_accounts(deps, team_id) } else { Vec::new() };
     pick_verified_account(
         &mut options.account,
         &deps.data_dir,
         deps.settings.auto_rotate_accounts,
         agent,
         model.as_deref(),
+        &allowed,
         |profile| profile_signed_out(deps, agent, Some(check), profile),
     )
+}
+
+/// #EXP-2593: the team's rotation accounts (`teams.getRotationAccounts`).
+/// BEST-EFFORT: no team or a failed fetch = no list (any login, as before),
+/// logged, never a refused start.
+pub(crate) fn team_rotation_accounts(deps: &CodingDeps, team_id: Option<&str>) -> Vec<String> {
+    let Some(team_id) = team_id.map(str::trim).filter(|id| !id.is_empty()) else {
+        return Vec::new();
+    };
+    match api::teams::teams_get_rotation_accounts(&deps.trpc, team_id) {
+        Ok(names) => names,
+        Err(err) => {
+            log::warn!("coding: rotation accounts for {team_id} unavailable, any login may be picked: {err}");
+            Vec::new()
+        }
+    }
 }
 
 /// EXP-1532 (#FEED-181) — the start pick, VERIFIED. The pick judges logins
@@ -115,9 +134,14 @@ pub(crate) fn pick_verified_account(
     auto_rotate: bool,
     agent: CodingAgent,
     model: Option<&str>,
+    // #EXP-2593: the run's team's rotation accounts (empty = any), read
+    // only when there is a choice (more than one login).
+    allowed: &dyn Fn() -> Vec<String>,
     signed_out: impl Fn(&str) -> bool,
 ) -> Option<crate::account_rotation::StartPick> {
     let requested = account.clone();
+    let own = crate::agent_profiles::profile_id(requested.as_deref());
+    let mut team_allowed: Option<Vec<String>> = None;
     let mut tries = 0usize;
     loop {
         let now_ms = chrono::Utc::now().timestamp_millis();
@@ -128,6 +152,12 @@ pub(crate) fn pick_verified_account(
             &crate::run_registry::live_runs_per_account(data_dir, agent),
             now_ms,
         );
+        let profiles = if profiles.len() > 1 {
+            let allowed = team_allowed.get_or_insert_with(allowed);
+            crate::account_rotation::rotation_candidates(profiles, allowed, Some(own.as_str()).filter(|own| !own.is_empty()))
+        } else {
+            profiles
+        };
         *account = requested.clone();
         // EXP-1107 (owner decision): the last used login is a pin too, so
         // every resolved account rides as named.
@@ -1650,6 +1680,45 @@ fn with_claude_mcp_timeout(spawn: SpawnSpec, inherited: Option<std::ffi::OsStrin
     spawn.env(CLAUDE_MCP_TOOL_TIMEOUT_ENV, CLAUDE_MCP_TOOL_TIMEOUT_MS.to_string())
 }
 
+/// #EXP-2596: a claude run with code mode wired: the FEED-25 bound the
+/// launcher filled becomes [`CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS`], so an
+/// exec runs to its own timeout_ms. A host's own value is left alone (the
+/// code-mode server caps execs under it: [`codemode_client_timeout`]).
+fn with_codemode_tool_timeout(mut spawn: SpawnSpec, agent: CodingAgent, team_mcp: &ResolvedMcp) -> SpawnSpec {
+    if agent != CodingAgent::Claude || !team_mcp.servers.iter().any(|server| server.name == codemode::SERVER_NAME) {
+        return spawn;
+    }
+    let filled = CLAUDE_MCP_TOOL_TIMEOUT_MS.to_string();
+    for (key, value) in spawn.env.iter_mut() {
+        if key == CLAUDE_MCP_TOOL_TIMEOUT_ENV && *value == filled {
+            *value = CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS.to_string();
+        }
+    }
+    spawn
+}
+
+/// #EXP-2596: how long the run's agent CLI waits for one code-mode call:
+/// claude = the host's own `MCP_TOOL_TIMEOUT` when set (`inherited`; an
+/// unreadable one = the CLI's no-timeout default), else what
+/// [`with_codemode_tool_timeout`] filled; codex = its `tool_timeout_sec` on
+/// the code-mode entry. `None` = no ceiling to cap under.
+fn codemode_client_timeout(agent: CodingAgent, inherited: Option<std::ffi::OsString>) -> Option<std::time::Duration> {
+    match agent {
+        CodingAgent::Claude => match inherited.filter(|value| !value.is_empty()) {
+            Some(value) => value.to_str().and_then(|text| text.trim().parse::<u64>().ok()).map(std::time::Duration::from_millis),
+            None => Some(std::time::Duration::from_millis(CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS)),
+        },
+        CodingAgent::Codex => Some(std::time::Duration::from_secs(eagent::mcp::CODEMODE_TOOL_TIMEOUT_SECS)),
+    }
+}
+
+/// #EXP-2596: tell the code-mode server the run's client ceiling.
+fn set_codemode_client_timeout(session_id: &str, agent: CodingAgent) {
+    if let Some(timeout) = codemode_client_timeout(agent, std::env::var_os(CLAUDE_MCP_TOOL_TIMEOUT_ENV)) {
+        codemode::set_client_timeout(session_id, timeout);
+    }
+}
+
 /// EXP-792: the launch's team MCP server pick, resolved server-side
 /// (`mcpServers.resolveForLaunch`: the member's own credentials, refreshed
 /// there). A pick NEVER blocks a launch: a server the member has not
@@ -2190,10 +2259,11 @@ fn sandbox_scratch(sandbox: &crate::session_sandbox::Launch, row: &SessionRow) -
 /// EXP-1292 — tell the server the branch the launcher put the session on,
 /// once its worktree exists (the host claims with no branch). Best-effort:
 /// a lost write costs the row its branch label until the agent's PR lands,
-/// never the launch.
-fn report_branch(trpc: &TrpcClient, session_id: &str, branch: &str) {
+/// never the launch. #FEED-348: with the base it was cut from, when known.
+fn report_branch(trpc: &TrpcClient, session_id: &str, branch: &str, base_branch: Option<&str>) {
     let report = SessionReport {
         branch: Some(branch.to_string()),
+        base_branch: base_branch.filter(|base| !base.is_empty()).map(str::to_string),
         ..SessionReport::default()
     };
     if let Err(err) = session_device::report(trpc, session_id, &report) {
@@ -2238,7 +2308,7 @@ fn prepare_session(
     // a signed-in profile; the gate below judges the result.
     let report = run_doctor(&deps.settings, &deps.data_dir);
     let agent = options.agent;
-    let account_pick = apply_start_pick(&mut options, deps, report.check_for(agent));
+    let account_pick = apply_start_pick(&mut options, deps, report.check_for(agent), row.team_id.as_deref());
     note_start_pick(account_pick.as_ref());
     let options = &options;
     let parent_branch = req
@@ -2474,7 +2544,7 @@ fn prepare_session(
     };
     // Step 2 — the branch the row runs on, now that its worktree exists.
     if let Some(workspace) = &workspace {
-        report_branch(&deps.trpc, &session_id, &workspace.branch);
+        report_branch(&deps.trpc, &session_id, &workspace.branch, Some(&workspace.base_branch));
     }
 
     // Step 3 — the EXP-474 ignore guard, then the per-agent MCP wiring
@@ -2639,6 +2709,7 @@ fn prepare_session(
     // #EXP-2285: the scripts' built-ins, shelling out like the agent itself.
     if code_mode {
         crate::codemode_local::attach(&session_id, &cwd, &spawn, &team_mcp.env);
+        set_codemode_client_timeout(&session_id, agent);
     }
 
     // Step 5 — the seed prompt is the brief, verbatim (EXP-1005: the account
@@ -2812,6 +2883,7 @@ fn session_spawn(
         // #EXP-2231: the run's own pairs alone (never the owner's profile,
         // caches or XDG dirs: the sandbox's HOME and the team's caches).
         spawn = apply_mcp_env(spawn, agent, personal_key, Some(session_id), false);
+        spawn = with_codemode_tool_timeout(spawn, agent, team_mcp);
         spawn = apply_mcp_server_env(spawn, team_mcp);
         spawn = apply_subagent_model_env(spawn, agent, options.subagent_model_or_model());
         spawn = apply_fable_model_env(spawn, agent);
@@ -2830,6 +2902,7 @@ fn session_spawn(
     }
     // The MCP credential env half of the wiring ([`apply_mcp_env`]).
     spawn = apply_mcp_env(spawn, agent, personal_key, Some(session_id), false);
+    spawn = with_codemode_tool_timeout(spawn, agent, team_mcp);
     spawn = apply_mcp_server_env(spawn, team_mcp);
     spawn = apply_account_env(spawn, agent, &deps.data_dir, options.account.as_deref());
     spawn = apply_subagent_model_env(spawn, agent, options.subagent_model_or_model());
@@ -3161,7 +3234,7 @@ fn prepare_resume(
                         record.session_id,
                         reported_branch(row, branch),
                     );
-                    report_branch(&deps.trpc, &session_id, &carried);
+                    report_branch(&deps.trpc, &session_id, &carried, record.base_branch.as_deref());
                 }
             }
             // A branch-less repo-backed record still needs its ambient auth
@@ -3420,6 +3493,7 @@ fn prepare_resume(
     // #EXP-2285: the scripts' built-ins, shelling out like the agent itself.
     if code_mode {
         crate::codemode_local::attach(&session_id, &cwd, &spawn, &team_mcp.env);
+        set_codemode_client_timeout(&session_id, agent);
     }
 
     // Only a session that OWNS its worktree may have it reclaimed — never an

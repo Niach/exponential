@@ -38,6 +38,12 @@ public enum CiPage {
             public static let whatHappened = text("queue.whatHappened")
             public static let quietTitle = text("queue.quietTitle")
         }
+        /// #EXP-2580 (fixture FLAKY CHECKS): the merge queue's flake registry.
+        public enum Flakes {
+            public static let title = text("flakes.title")
+            public static let one = text("flakes.one")
+            public static let other = text("flakes.other")
+        }
         public enum Runners {
             public static let offlineSince = text("runners.offlineSince")
         }
@@ -77,6 +83,8 @@ public enum CiPage {
         public static let liveRow = id("liveRow")
         public static let kindFilter = id("kindFilter")
         public static let queueQuiet = id("queueQuiet")
+        public static let queueFlakes = id("queueFlakes")
+        public static let flakeRow = id("flakeRow")
 
         private static func id(_ key: String) -> String { dc("") { try ciPageTestId(key: key) } }
     }
@@ -359,12 +367,15 @@ public enum CiPage {
         public var now: String
         /// The viewer's clock offset from UTC in minutes (Today / Yesterday).
         public var utcOffsetMinutes: Int
+        /// #EXP-2580: the flake registry (`ci.flakes`, read on open; empty = none).
+        public var flakes: [Flake]
 
         public init(
             runs: [Run], jobs: [Job], repos: [Repo], pullRequests: [Pr], sessions: [Session], runners: [Runner],
             users: [User] = [], trains: [Train] = [], trainEvents: [TrainEvent] = [], viewerId: String, now: String,
-            utcOffsetMinutes: Int = 0
+            utcOffsetMinutes: Int = 0, flakes: [Flake] = []
         ) {
+            self.flakes = flakes
             self.runs = runs
             self.jobs = jobs
             self.repos = repos

@@ -1830,3 +1830,24 @@ An output with no frame on the way renders as soon as damage may have arrived (`
 | GLES stress, key | 9.6 / 16.7 / 18.1 → 1.3 / 2.5 / 4.2 | 10.8 / 17.2 / 19.9 → 5.2 / 13.5 / 14.6 |
 
 Back-to-back input (the random 2..19 ms pause) lands about half the time within the refresh of the last sample's frame, and that one waits for the vblank: the one-frame-per-refresh rule, not the clock's phase. Pacing: 16.7 ms intervals on both backends (old 16.1 pixman / 17.4 GLES). The headless `to_present` is the frame's render (udev: the flip queued); a real display adds the wait for its next vblank, and udev's page-flip path is not exercised here.
+
+## UI priority (#EDE-282, epic #EXP-2555)
+
+- The compositor's main loop (it renders and presents) asks RealtimeKit for nice -10 (`ede-compositor/src/priority.rs`, `busctl` on a short-lived thread).
+  - rtkit sets SCHED_RESET_ON_FORK, so helpers and apps the compositor starts later begin at nice 0.
+  - It is not SCHED_RR: a spinning realtime compositor would take a core from everything.
+  - No rtkit or a refusal = one log line. `EXP_UI_PRIORITY=0` turns it off.
+- The shell's own UI thread does the same (`thread_priority::ui()`, #EXP-2609).
+- The helper scopes of the panel and the polkit prompt run at `CPUWeight=1000` against their siblings in `session.slice`. So does `exponential-shell.service` (the `helpers = "units"` path).
+
+Measured 2026-12-08 on mint with `latency-bench.sh` (#EXP-2560), GLES, 16 same-weight hogs pinned with the rig to CPUs 8-15. The bench ran as a foreground user service in app.slice at nice 0, like a session. Same binaries, with `EXP_UI_PRIORITY=0` (old) and unset (new) back to back, so the numbers are the compositor's and the shell's raise together. Medians of 3 rounds, p50 / p95 / p99 / max in ms. Probe numbers include the detecting capture.
+
+| arm | old | new |
+|---|---|---|
+| own client: motion → present | 10.3 / 17.0 / 19.6 / 20.7 | 10.0 / 16.6 / 19.1 / 20.0 |
+| own client: key → present | 9.7 / 16.9 / 19.2 / 25.1 | 9.7 / 16.7 / 17.9 / 19.8 |
+| shell: launcher typing | 35.9 / 48.0 / 54.1 / 77.1 | **28.1 / 36.6 / 38.5 / 39.6** |
+| shell: launcher row hover | 38.4 / 59.0 / 65.5 / 71.1 | **26.8 / 37.9 / 42.3 / 44.3** |
+| shell: taskbar hover | 42.5 / 354.1 / 367.7 / 375.9, 29/150 never repainted | **29.4** / 334.6 / 346.2 / 350.8, 17/150 never |
+
+The taskbar's ~330 ms tail and its unrepainted samples stay in both arms, and they show at idle too (#EXP-2560: 321 ms p95, 15/150 never). They are not a CPU problem.

@@ -23,12 +23,15 @@ pub const MAX_BLOCKING_THREADS: usize = 64;
 /// is exactly the create/destroy churn #PERF-12 measured).
 pub const BLOCKING_KEEP_ALIVE: Duration = Duration::from_secs(10 * 60);
 
-/// The bounded pool and long keep-alive on `builder` — the steer runtime
+/// The bounded pool, long keep-alive and background priority on `builder` — the steer runtime
 /// (the hosts' shared one) is built with the same.
 pub fn configure(builder: &mut tokio::runtime::Builder) -> &mut tokio::runtime::Builder {
     builder
         .max_blocking_threads(MAX_BLOCKING_THREADS)
         .thread_keep_alive(BLOCKING_KEEP_ALIVE)
+        // #EXP-2555: runs, drains, reports and the steer sockets are
+        // background work: every worker and blocking thread below the UI.
+        .on_thread_start(thread_priority::background)
 }
 
 /// The process's engine runtime, for a run whose caller brought none

@@ -7,6 +7,7 @@
 //! - `teams.create({name, iconUrl?})` → `{team, txId}`
 //! - `teams.update({teamId, name?, iconUrl?, estimationType?, agentPrompt?, yoloMode?, mergeMode?})` → `{team, txId}` (EXP-707, EXP-1025, EXP-1105, EXP-1710)
 //! - `teams.getAgentPrompt({teamId})` → `{agentPrompt, agentPromptUpdatedAt, maxBytes}` (query, EXP-1025)
+//! - `teams.getRotationAccounts({teamId})` → `{rotationAccounts}` (query, #EXP-2593)
 //! - `teams.delete({teamId})` → `{ok, txId}`
 //! - `teamMembers.updateRole({memberId, role})` → `{member}`
 //! - `teamMembers.remove({memberId})` → `{ok}` (also "Leave team")
@@ -149,6 +150,10 @@ pub struct TeamsUpdateInput {
     /// VAPP-201: the team time zone (`Patch::Null` = each device's own).
     #[serde(skip_serializing_if = "Patch::is_omit")]
     pub time_zone: Patch<String>,
+    /// #EXP-2593: the logins (by name) the account rotation may move the
+    /// team's runs onto; `Some(vec![])` = any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotation_accounts: Option<Vec<String>>,
 }
 
 impl TeamsUpdateInput {
@@ -162,8 +167,28 @@ impl TeamsUpdateInput {
             yolo_mode: None,
             merge_mode: None,
             time_zone: Patch::Omit,
+            rotation_accounts: None,
         }
     }
+}
+
+/// #EXP-2593 `teams.getRotationAccounts` — query, any member. Server-only
+/// like the team prompt: the Agents settings row and the device's account
+/// rotation read it here. Empty = any login.
+pub fn teams_get_rotation_accounts(trpc: &TrpcClient, team_id: &str) -> Result<Vec<String>, ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        team_id: &'a str,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Output {
+        #[serde(default)]
+        rotation_accounts: Vec<String>,
+    }
+    let out: Output = trpc.query_with_input("teams.getRotationAccounts", &Input { team_id })?;
+    Ok(out.rotation_accounts)
 }
 
 /// `teams.getAgentPrompt` output (EXP-1025).

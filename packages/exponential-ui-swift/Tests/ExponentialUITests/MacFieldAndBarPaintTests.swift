@@ -121,5 +121,20 @@ final class MacFieldAndBarPaintTests: XCTestCase {
         let glyphs = try XCTUnwrap(ink(p, in: box), "the placeholder is painted")
         XCTAssertEqual(glyphs.midY, box.midY, accuracy: 3, "the placeholder glyphs sit in the middle of the field")
     }
+
+    /// #EXP-2549: a `search` Input leads with its magnifier, the text field
+    /// inset after it by the field's gap; a non-search Input has none.
+    func testSearchInputLeadsWithItsMagnifier() throws {
+        let p = try paint(node("search", "Input", ["name": .string("search"), "label": .string("Search"), "type": .string("search"), "placeholder": .string("Search")]), name: "search")
+        let leaf = p.model.frame(try XCTUnwrap(p.model.index(of: "search.field")))
+        XCTAssertEqual(p.model.node(try XCTUnwrap(p.model.index(of: "search.field")))?.props.str("icon"), "search")
+        let field = try XCTUnwrap(views(OwnedTextField.CenteredTextField.self, in: p.view).first)
+        let box = field.convert(field.bounds, to: p.view)
+        XCTAssertGreaterThanOrEqual(box.minX - leaf.minX, 16 + 8 - 1, "the text starts after the glyph and the gap")
+        XCTAssertNotNil(ink(p, in: CGRect(x: leaf.minX + 1, y: leaf.minY + 2, width: box.minX - leaf.minX - 2, height: leaf.height - 4)), "the magnifier is painted before the text")
+
+        let plain = try paint(node("email", "Input", ["name": .string("email"), "label": .string("Email"), "type": .string("email"), "placeholder": .string("you@example.com")]), name: "email")
+        XCTAssertEqual(plain.model.node(try XCTUnwrap(plain.model.index(of: "email.field")))?.props.str("icon"), "")
+    }
 }
 #endif

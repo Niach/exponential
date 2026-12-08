@@ -568,6 +568,9 @@ fn codex_mcp_entry_json(entry: &crate::mcp::CodexMcpEntry) -> Value {
     if !entry.env_vars.is_empty() {
         out.insert("env_vars".to_string(), json!(entry.env_vars));
     }
+    if let Some(secs) = entry.tool_timeout_sec {
+        out.insert("tool_timeout_sec".to_string(), json!(secs));
+    }
     Value::Object(out)
 }
 

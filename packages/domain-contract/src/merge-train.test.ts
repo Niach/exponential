@@ -13,6 +13,9 @@ import {
   failingText,
   heldText,
   landingConfirmed,
+  passedOnRetry,
+  trainRetry,
+  landRefusal,
   mergedText,
   mergedNowText,
   mergedSideText,
@@ -23,8 +26,10 @@ import {
   mergeStep,
   noChecksVerdict,
   mergeWait,
+  subtreeHolders,
   prMergeRoute,
   resolveConflicts,
+  staleRules,
   statusPill,
   stuckRow,
   offlineSince,
@@ -42,6 +47,9 @@ import { trainChecksState } from "./pr-checks"
 describe(`merge-train fixture`, () => {
   it.each(fixture.readiness)(`readiness: $name`, ({ input, expected }) => {
     expect(mergeWait(input as never)).toBe(expected as never)
+  })
+  it.each(fixture.holders.cases)(`holders: $name`, ({ input, expected }) => {
+    expect(subtreeHolders(input as never).map((s: { id: string }) => s.id)).toEqual(expected)
   })
   it.each(fixture.baseChecks)(`base checks: $name`, ({ input, expected }) => {
     const { counted, reported } = baseChecks(input as never)
@@ -67,8 +75,12 @@ describe(`merge-train fixture`, () => {
   it.each(fixture.bisect)(`bisect: $name`, ({ input, expected }) => {
     expect(trainRun(input)).toEqual(expected)
   })
-  it.each(fixture.resolver)(`resolver: $name`, ({ paths, expected }) => {
-    expect(resolveConflicts(paths, fixture.repoPolicy.generated as never)).toEqual(expected as never)
+  it.each(fixture.resolver)(`resolver: $name`, (c) => {
+    const rules = (c as { rules?: string[] }).rules
+    expect(resolveConflicts(c.paths, fixture.repoPolicy.generated as never, rules)).toEqual(c.expected as never)
+  })
+  it.each(fixture.staleRules)(`stale rules: $name`, ({ ours, theirs, expected }) => {
+    expect(staleRules(fixture.repoPolicy.generated as never, ours, theirs)).toEqual(expected)
   })
   it.each(fixture.pipeline.verdicts)(`pipeline verdict: $name`, ({ outcome, checks, required, expected }) => {
     expect(trainVerdict({ outcome: outcome as never, checks: checks as never, required })).toEqual(expected as never)
@@ -81,6 +93,15 @@ describe(`merge-train fixture`, () => {
   })
   it.each(fixture.pipeline.checksModes)(`pipeline checks: $name`, ({ input, expected }) => {
     expect(trainChecksMode(input as never)).toBe(expected as never)
+  })
+  it.each(fixture.pipeline.retry.cases)(`retry: $name`, ({ input, expected }) => {
+    expect(trainRetry(input as never)).toBe(expected as never)
+  })
+  it.each(fixture.pipeline.retry.flakes)(`retry flakes: $name`, ({ failing, checks, expected }) => {
+    expect(passedOnRetry(failing, checks as never)).toEqual(expected)
+  })
+  it.each(fixture.pipeline.landGuard.cases)(`land guard: $name`, ({ input, expected }) => {
+    expect(landRefusal(input as never)).toBe(expected)
   })
   it(`pipeline: the ref and the example outcome replay`, () => {
     expect(trainRef(`t42`)).toBe(`exp-train/t42`)

@@ -1,0 +1,119 @@
+{
+  "$comment": "#EXP-2589 / #EXP-2579 (2026-12-08): BUS WAKES ARE COALESCED ON THE DEVICE. A session's listeners hear each of its transitions as a WAKING bus line (bus.json): its turn reply, then its PR, then its end report, often seconds apart, and a coordinator with several children gets bursts. Each line delivered on its own woke an idle reader for a turn that mostly ended on `quiet` (quiet-only wakes were about 5% of all tokens in the 2026-12 flow analysis). THE RULE (crate `coding`, `pickup::drop_bus_bursts`, run by every pickup host after `plan`): a Resume or Deliver whose session row is NOT busy and whose messages are ALL bus lines (authored by ANOTHER session: `authorSessionId` set and not the session itself, and not a person's message) waits until the burst settles: it is held while `now` is before min(newest SEEN + `settleMs`, oldest SEEN + `maxMs`), SEEN = the instant this device's pickup first saw the line pending (the device's own clock: a server `createdAt` would carry the clock skew between them), and the host runs its next pass at that instant (a timer, not the 30 s tick). Then every line pending by then goes in ONE turn, as before. A person's message, an answered card, a system line or any mix with one delivers AT ONCE, the whole queue with it; a BUSY row (mid-turn) takes its lines at once too (they join the running turn). `cases`: the queue (`messages`: `author` = `person` | `bus` | `system`, `at` = seconds it was first seen), `busy`, `now` (seconds) -> `holdUntil` (seconds) or null = deliver now.",
+  "settleMs": 8000,
+  "maxMs": 30000,
+  "cases": [
+    {
+      "name": "a lone bus line within the settle window waits",
+      "busy": false,
+      "now": 3,
+      "messages": [
+        {
+          "author": "bus",
+          "at": 0
+        }
+      ],
+      "holdUntil": 8
+    },
+    {
+      "name": "settled: delivered",
+      "busy": false,
+      "now": 8,
+      "messages": [
+        {
+          "author": "bus",
+          "at": 0
+        }
+      ],
+      "holdUntil": null
+    },
+    {
+      "name": "a newer line moves the settle point",
+      "busy": false,
+      "now": 9,
+      "messages": [
+        {
+          "author": "bus",
+          "at": 0
+        },
+        {
+          "author": "bus",
+          "at": 6
+        }
+      ],
+      "holdUntil": 14
+    },
+    {
+      "name": "a steady stream is cut at maxMs after the oldest",
+      "busy": false,
+      "now": 29,
+      "messages": [
+        {
+          "author": "bus",
+          "at": 0
+        },
+        {
+          "author": "bus",
+          "at": 27
+        }
+      ],
+      "holdUntil": 30
+    },
+    {
+      "name": "past maxMs: delivered",
+      "busy": false,
+      "now": 30,
+      "messages": [
+        {
+          "author": "bus",
+          "at": 0
+        },
+        {
+          "author": "bus",
+          "at": 28
+        }
+      ],
+      "holdUntil": null
+    },
+    {
+      "name": "a person's message delivers at once, the bus lines with it",
+      "busy": false,
+      "now": 1,
+      "messages": [
+        {
+          "author": "bus",
+          "at": 0
+        },
+        {
+          "author": "person",
+          "at": 1
+        }
+      ],
+      "holdUntil": null
+    },
+    {
+      "name": "a system line delivers at once",
+      "busy": false,
+      "now": 1,
+      "messages": [
+        {
+          "author": "system",
+          "at": 0
+        }
+      ],
+      "holdUntil": null
+    },
+    {
+      "name": "a busy row takes bus lines at once",
+      "busy": true,
+      "now": 1,
+      "messages": [
+        {
+          "author": "bus",
+          "at": 0
+        }
+      ],
+      "holdUntil": null
+    }
+  ]
+}

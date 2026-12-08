@@ -11,8 +11,7 @@
 //!   beat doubles as the WORK PULL (pending commands + the authoritative
 //!   launch defaults on a stamp mismatch);
 //! * #FEED-210: keeps PRESENCE apart from the beat's slow body (agent
-//!   status collectors, forced usage refreshes, commands, the inventory
-//!   scan): while a body runs past [`PRESENCE_AFTER`], a presence keeper
+//!   status collectors, forced usage refreshes, commands): while a body runs past [`PRESENCE_AFTER`], a presence keeper
 //!   sends a bare beat (live sessions + activity only), so a busy body never
 //!   lets the 90s online window lapse and the server park healthy runs as
 //!   `device_offline`;
@@ -21,7 +20,8 @@
 //!   moves the own row's launch-defaults stamp — a mobile/web edit converges
 //!   within ~a tick instead of a full heartbeat interval;
 //! * reports the worktree inventory (fingerprint-damped) on session
-//!   start/end, after command execution, and on a slow cadence;
+//!   start/end, after command execution, and on a slow cadence, from its
+//!   own thread (#EXP-2590: never inside the beat);
 //! * converges launch defaults both ways — server edits apply to
 //!   settings.json (through [`CodingHub`] so the pane + doctor + relay
 //!   advertisement follow), local saves push up
@@ -206,7 +206,8 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
         // beat read "late" for hours while nothing was stuck).
         let mut last_beat: Option<Instant> = None; // beat immediately
         let mut beats_since_inventory = INVENTORY_BEATS; // scan on the first beat
-        let mut last_inventory_fp: Option<u64> = None;
+        // #EXP-2590: the scan runs on its own thread; the beat only asks.
+        let inventory = Arc::new(InventoryScan::default());
         // EXP-484: what this loop last SENT, so an unchanged agent status
         // never re-stamps `agent_usage_at` (a write every beat would make
         // the row churn for nothing).
@@ -270,7 +271,7 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
             let sent_status = sent_status.clone();
             let health = health.clone();
             let last_sent = last_sent.clone();
-            let previous_fp = last_inventory_fp;
+            let inventory = inventory.clone();
             let started = Instant::now();
             let outcome = cx
                 .background_executor()
@@ -285,7 +286,7 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
                             beat(
                                 &snapshot,
                                 scan_due,
-                                previous_fp,
+                                &inventory,
                                 &worker_busy,
                                 &sent_status,
                                 &health,
@@ -297,7 +298,7 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
                                 "[device-sync] heartbeat beat panicked: {} — the loop continues",
                                 coding::logging::panic_message(payload.as_ref())
                             );
-                            BeatOutcome::after_panic(previous_fp)
+                            BeatOutcome::after_panic()
                         })
                     }
                 })
@@ -310,7 +311,6 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
                     outcome.phases
                 );
             }
-            last_inventory_fp = outcome.inventory_fp;
             if scan_due {
                 beats_since_inventory = 0;
             }
@@ -414,7 +414,7 @@ fn presence_input<'a>(
 }
 
 /// #FEED-210: the presence keeper beside the regular loop (same stop flag).
-/// The regular beat runs collectors, commands and the inventory scan in its
+/// The regular beat runs collectors and commands in its
 /// body; one that sits for minutes (a forced usage refresh, a slow keychain
 /// or app-server probe) used to stop `last_seen_at` with it, and the server
 /// parked this machine's busy runs `device_offline` while they kept running.
@@ -691,7 +691,6 @@ fn snapshot_for(account_id: &str, cx: &mut App) -> Result<BeatSnapshot, Snapshot
 }
 
 struct BeatOutcome {
-    inventory_fp: Option<u64>,
     defaults_changed: bool,
     /// EXP-1158: settings.json differs from the hub's copy without a server
     /// apply — another writer moved it (the launcher's last used stamp, which
@@ -715,11 +714,10 @@ struct BeatOutcome {
 }
 
 impl BeatOutcome {
-    /// EXP-1099: a beat that panicked — keep the known inventory fingerprint
-    /// and change nothing else; the next cadence beats again.
-    fn after_panic(inventory_fp: Option<u64>) -> Self {
+    /// EXP-1099: a beat that panicked — change nothing; the next cadence
+    /// beats again.
+    fn after_panic() -> Self {
         Self {
-            inventory_fp,
             defaults_changed: false,
             settings_moved: false,
             agent_status: None,
@@ -766,17 +764,18 @@ enum CommandDisposition {
     Spawned,
 }
 
-/// One heartbeat + work pull + (when due) inventory report. Blocking.
+/// One heartbeat + work pull, then (when due) asks for an inventory report
+/// ([`InventoryScan`], never on this thread). Blocking.
 fn beat(
     snapshot: &BeatSnapshot,
     scan_due: bool,
-    last_fp: Option<u64>,
+    inventory: &Arc<InventoryScan>,
     worker_busy: &Arc<AtomicBool>,
     sent_status: &Mutex<AgentStatusSent>,
     health: &Mutex<coding::logging::HeartbeatHealth>,
     last_sent: &Mutex<Instant>,
 ) -> BeatOutcome {
-    let mut last_fp = last_fp;
+    let mut rescan = false;
     let mut defaults_changed = false;
     let mut deferred = Vec::new();
     let mut beat_again = false;
@@ -909,6 +908,8 @@ fn beat(
                 &snapshot.settings.repos_root_path(),
                 &snapshot.device_id,
             );
+            // #EXP-2582: the machine queue's grants wake their sessions.
+            coding::lane_queue::report_wakes(&snapshot.trpc);
             // #FEED-164 TWINS UPGRADE: an old twin pick becomes its
             // connector id first, so the reconcile below pushes it (the hub
             // adopts the file as `settings_moved`).
@@ -949,7 +950,7 @@ fn beat(
                     }
                     drop(_busy);
                     // Commands change the inventory — rescan below.
-                    last_fp = None;
+                    rescan = true;
                 }
             }
         }
@@ -957,16 +958,10 @@ fn beat(
     }
 
     lap("commands", &mut phases);
-    let inventory_fp = if scan_due || last_fp.is_none() {
-        report_worktrees(snapshot, last_fp)
-    } else {
-        last_fp
-    };
-    lap("inventory", &mut phases);
+    inventory.request(snapshot, scan_due, rescan);
     let settings_moved =
         !defaults_changed && coding::Settings::load(&snapshot.settings_path) != snapshot.settings;
     BeatOutcome {
-        inventory_fp,
         defaults_changed,
         settings_moved,
         agent_status,
@@ -1767,6 +1762,84 @@ fn complete_with(trpc: &api::TrpcClient, command_id: &str, ok: bool, message: &s
     }
 }
 
+/// #EXP-2590: the worktree inventory scan, on its own thread. One git status
+/// per worktree took 21-43 s with ~90 worktrees on mint, and inside the beat
+/// it held the next beat, its commands and the usage pass for as long; the
+/// beat now only asks ([`Self::request`]) and goes on.
+#[derive(Default)]
+struct InventoryScan {
+    /// A scan thread is alive.
+    running: AtomicBool,
+    /// A scan was asked and not started yet (the live thread takes it).
+    pending: AtomicBool,
+    /// The last reported fingerprint; `None` = report on the next scan
+    /// (never reported, a failed report, or commands moved the worktrees).
+    fp: Mutex<Option<u64>>,
+}
+
+impl InventoryScan {
+    /// Ask for a scan when one is due: the cadence (`scan_due`), commands
+    /// that ran (`rescan`, which also forces the report), or a report that
+    /// has not landed yet. Starts a thread unless one runs; a running one
+    /// scans once more with this snapshot. Returns at once.
+    fn request(self: &Arc<Self>, snapshot: &BeatSnapshot, scan_due: bool, rescan: bool) {
+        if rescan {
+            *lock_recover(&self.fp) = None;
+        }
+        if !(scan_due || rescan || lock_recover(&self.fp).is_none()) {
+            return;
+        }
+        self.pending.store(true, Ordering::SeqCst);
+        if self.running.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+            return;
+        }
+        let this = Arc::clone(self);
+        let snapshot = snapshot.clone();
+        let spawned = std::thread::Builder::new()
+            .name("device-inventory".into())
+            .spawn(move || this.run(|previous| report_worktrees(&snapshot, previous)));
+        if let Err(err) = spawned {
+            log::warn!("[device-sync] inventory scan thread failed to start: {err}");
+            self.running.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// The thread body: scan while asked, then hand `running` back (and take
+    /// it again for an ask that landed in between).
+    fn run(&self, scan: impl Fn(Option<u64>) -> Option<u64>) {
+        loop {
+            while self.pending.swap(false, Ordering::SeqCst) {
+                let previous = *lock_recover(&self.fp);
+                let started = Instant::now();
+                let fp = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scan(previous)))
+                .unwrap_or_else(|payload| {
+                    log::error!(
+                        "[device-sync] inventory scan panicked: {}",
+                        coding::logging::panic_message(payload.as_ref())
+                    );
+                    previous
+                });
+                let mut slot = lock_recover(&self.fp);
+                // A rescan asked meanwhile (`None`) wins over this result.
+                if slot.is_some() || previous.is_none() {
+                    *slot = fp;
+                }
+                drop(slot);
+                let took = started.elapsed();
+                if took >= SLOW_BEAT {
+                    log::info!("[device-sync] the inventory scan took {}s (off the beat)", took.as_secs());
+                }
+            }
+            self.running.store(false, Ordering::SeqCst);
+            if !self.pending.load(Ordering::SeqCst)
+                || self.running.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err()
+            {
+                return;
+            }
+        }
+    }
+}
+
 /// Scan + report when the fingerprint moved; returns the fingerprint to
 /// remember (`None` = report failed, retry next time).
 fn report_worktrees(snapshot: &BeatSnapshot, last_fp: Option<u64>) -> Option<u64> {
@@ -1857,6 +1930,49 @@ mod tests {
         assert!(PRESENCE_AFTER > HEARTBEAT_INTERVAL);
         let window = Duration::from_millis(domain::contract::DEVICE_ONLINE_WINDOW_MS as u64);
         assert!(PRESENCE_AFTER + TICK + HEARTBEAT_INTERVAL < window, "a late beat never lapses the online window");
+    }
+
+    /// #EXP-2590: an ask that lands while the scan runs is scanned once
+    /// more by the same thread, and the thread hands `running` back.
+    #[test]
+    fn inventory_scan_takes_an_ask_landing_mid_scan() {
+        let scan = InventoryScan::default();
+        scan.pending.store(true, Ordering::SeqCst);
+        scan.running.store(true, Ordering::SeqCst);
+        let calls = std::sync::atomic::AtomicU32::new(0);
+        scan.run(|previous| {
+            if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                assert_eq!(previous, None);
+                scan.pending.store(true, Ordering::SeqCst);
+            } else {
+                assert_eq!(previous, Some(7), "the second scan compares against the first report");
+            }
+            Some(7)
+        });
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert!(!scan.running.load(Ordering::SeqCst));
+        assert_eq!(*lock_recover(&scan.fp), Some(7));
+    }
+
+    /// #EXP-2590: commands that moved the worktrees mid-scan (`fp` reset)
+    /// win over the scan that predates them: the next scan reports.
+    #[test]
+    fn inventory_rescan_mid_scan_wins_over_the_older_result() {
+        let scan = InventoryScan::default();
+        *lock_recover(&scan.fp) = Some(1);
+        scan.pending.store(true, Ordering::SeqCst);
+        scan.running.store(true, Ordering::SeqCst);
+        let seen = Mutex::new(Vec::new());
+        scan.run(|previous| {
+            lock_recover(&seen).push(previous);
+            if lock_recover(&seen).len() == 1 {
+                *lock_recover(&scan.fp) = None;
+                scan.pending.store(true, Ordering::SeqCst);
+            }
+            Some(2)
+        });
+        assert_eq!(*lock_recover(&seen), vec![Some(1), None]);
+        assert_eq!(*lock_recover(&scan.fp), Some(2));
     }
 
     /// #FEED-210: the presence beat says the device and its live runs only:

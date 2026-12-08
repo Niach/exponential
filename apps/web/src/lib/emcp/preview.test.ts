@@ -223,6 +223,7 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_skills_update: [],
   exponential_pr_close: [`issue`],
   exponential_pr_files: [`issue`],
+  exponential_pr_get: [`issue`],
   exponential_pr_merge: [`issue`],
   exponential_pr_open: [`issue`, `issue`],
   exponential_pr_retarget: [`issue`],

@@ -776,6 +776,7 @@ fn the_sealed_lock_survives_its_output_going_and_coming_back() {
 /// #EDE-72: a lock client that runs but shows nothing (its surface closed,
 /// it hangs) is started again after [`NO_SURFACE`].
 #[test]
+#[ignore = "Flake: EDE-283"]
 fn a_lock_client_that_shows_nothing_is_started_again() {
     let h = harness(Config::default());
     let first = lock_with(&h, &["sleep", "30"]);

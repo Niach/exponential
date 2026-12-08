@@ -607,11 +607,20 @@ impl SurfaceView {
         // only the TYPED text: gpui-component draws the placeholder and the
         // caret in its editor style's `muted_foreground` and `caret`.
         let ink = lcx.ink;
-        let icon = (f.kind == FieldKind::Search).then(|| n.props.get("icon").and_then(Value::as_str).unwrap_or("search").to_string());
+        // #EXP-2549: a `search` Input's field carries the core's `icon` too.
+        let search_input = f.kind == FieldKind::Input && n.props.get("icon").and_then(Value::as_str).is_some_and(|i| !i.is_empty());
+        let icon = (f.kind == FieldKind::Search || search_input).then(|| n.props.get("icon").and_then(Value::as_str).unwrap_or("search").to_string());
         // The glyph-to-text gap: the field's recipe `gap`, else 8.
         let icon_gap = if lcx.style.gap > 0.0 { lcx.style.gap } else { 8.0 };
         // #EXP-1765: a Select search's glyph takes its `searchIcon` part's size.
-        let glyph_size = if n.owner_component.as_deref() == Some("Select") { crate::paint::parts::px_prop(&lcx.part_props("Select", "searchIcon", &[]), "width").map(|w| w * lcx.scale).unwrap_or(16.0) } else { 16.0 };
+        // #EXP-2549: a search Input's, its `icon` part's.
+        let glyph_size = if n.owner_component.as_deref() == Some("Select") {
+            crate::paint::parts::px_prop(&lcx.part_props("Select", "searchIcon", &[]), "width").map(|w| w * lcx.scale).unwrap_or(16.0)
+        } else if search_input {
+            crate::paint::parts::px_prop(&lcx.part_props("Input", "icon", &[]), "width").map(|w| w * lcx.scale).unwrap_or(16.0)
+        } else {
+            16.0
+        };
         let icon_w = if icon.is_some() { glyph_size + icon_gap } else { 0.0 };
         // #EXP-1765: a `pill` Select's search ends in a clear button while it
         // holds text (the IDE's `search_field` suffix: an xsmall ghost icon

@@ -41,6 +41,20 @@ struct TextFieldLeaf: View {
             }
             .frame(width: cx.inner.width, height: cx.inner.height, alignment: .leading)
             .offset(x: cx.inner.minX, y: cx.inner.minY)
+        } else if !multiline, let icon = cx.props["icon"]?.string, !icon.isEmpty {
+            // #EXP-2549: a `search` Input leads with the core's `icon` glyph:
+            // its `icon` part's size and ink, the field's recipe `gap` (else
+            // 8) before the text (a Select search's layout).
+            let look = cx.part("Input", "icon")
+            let size = look.width ?? 16
+            let gap = cx.style.gap > 0 ? cx.style.gap : 8
+            HStack(spacing: gap) {
+                ConceptIcon(name: icon, size: size, color: look.color ?? cx.themeColor("mutedForeground") ?? cx.ink.opacity(0.6), model: cx.model)
+                    .accessibilityHidden(true)
+                field(owner, color: cx.ink, caret: 1, alignment: .natural)
+            }
+            .frame(width: cx.inner.width, height: cx.inner.height)
+            .offset(x: cx.inner.minX, y: cx.inner.minY)
         } else {
             field(owner, color: cx.ink, caret: 1, alignment: .natural)
                 .frame(width: cx.inner.width, height: cx.inner.height)

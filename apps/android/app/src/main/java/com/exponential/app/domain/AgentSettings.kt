@@ -507,6 +507,39 @@ object AgentSettings {
             )
     }
 
+    /**
+     * #EXP-2593 (`rotationAccounts`): the team's rotation accounts row, the
+     * logins its runs may be moved onto by the device's account rotation
+     * (empty = any login).
+     */
+    object RotationAccounts {
+        const val LABEL = "Rotation accounts"
+        const val ANY = "Any login"
+        const val REFUSED_OWNER = "Only the team's owners set its rotation accounts"
+        const val TEST_ID_ROW = "settings-agents-rotation-accounts"
+        const val MAX = 20
+
+        /** `valueCases`: [ANY] when empty, else the picker summary. */
+        fun value(names: List<String>): String = when (names.size) {
+            0 -> ANY
+            1, 2 -> names.joinToString(", ")
+            else -> "${names[0]}, ${names[1]} +${names.size - 2}"
+        }
+
+        /** `optionCases`: the reported names deduped case-insensitively
+         *  (first spelling wins) and sorted, then every picked name no
+         *  device reports any more. */
+        fun options(reported: List<String>, picked: List<String>): List<String> {
+            val seen = HashSet<String>()
+            fun take(names: List<String>) = names.map { it.trim() }.filter { it.isNotEmpty() && seen.add(it.lowercase()) }
+            val own = take(reported).sortedWith(Comparator { a, b ->
+                val folded = a.lowercase().compareTo(b.lowercase())
+                if (folded != 0) folded else a.compareTo(b)
+            })
+            return own + take(picked)
+        }
+    }
+
     object Assistant {
         const val ROLE = "assistant"
         const val TITLE = "Assistant"

@@ -166,6 +166,8 @@ pub enum WatchKind {
     PrClosed,
     IssueStatus,
     At,
+    /// #EXP-2582: the watcher's job was granted a device lane (subject `<watcherId>:<class>`, lanes.json).
+    Lane,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -439,6 +441,9 @@ pub struct StepResult {
     pub warning: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_ids: Option<Vec<String>>,
+    /// #EXP-2581: a session's own End with open pull requests PARKED it (their ids): it did not end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parked: Option<Vec<String>>,
 }
 
 impl StepResult {

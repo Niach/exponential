@@ -105,6 +105,22 @@ pub fn set_local(session_id: &str, scope: LocalScope) -> bool {
     }
 }
 
+/// #EXP-2596: the admitted run's agent CLI ends a tool call after
+/// `timeout` (Claude Code's `MCP_TOOL_TIMEOUT`, Codex's `tool_timeout_sec`):
+/// an exec's timeout_ms is capped under it, so a long script ends with its
+/// own timeout error instead of the client dropping the call mid-script.
+/// `false` = no such run.
+pub fn set_client_timeout(session_id: &str, timeout: std::time::Duration) -> bool {
+    match HOST.get() {
+        Some(Ok(host)) => host.hub.set_client_timeout(session_id, timeout),
+        _ => false,
+    }
+}
+
+/// The longest an exec's `timeout_ms` may ask for: what the launcher's
+/// client tool-call timeout must cover (#EXP-2596).
+pub const EXEC_MAX_TIMEOUT: std::time::Duration = runtime::MAX_TIMEOUT;
+
 /// EXP-1458: admit the run `session_id` to the MCP GATEWAY: the agent
 /// reaches `upstream` (Exponential's `/api/mcp` with the run's real
 /// headers) through `format!("{}/api/mcp", grant.url)` with `grant.token`

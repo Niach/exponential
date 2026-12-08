@@ -40,6 +40,10 @@ import {
   trainQueue,
   trainVerdict,
   bridgeRequired,
+  passedOnRetry,
+  trainRetry,
+  TRAIN_PIPELINE_CHECK,
+  landRefusal,
   type HoldReason,
   type MergeEvent,
   type MergeOutcome,
@@ -48,6 +52,8 @@ import {
   type PrMergeState,
   type TeamMergeMode,
   type TrainCheck,
+  type TrainChecksMode,
+  type TrainVerdict,
   type TrainPipelineUnit,
   type TrainUnit,
 } from "@exp/domain-contract/merge-train"
@@ -56,6 +62,7 @@ import { ciJobs, ciRuns, mergeTrainEvents, mergeTrains, pullRequestChecks, pullR
 import { forgeFor, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
 import { readCommitChecks, TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
 import { confirmLanding } from "@/lib/merge-train/confirm"
+import { recordFlakes, retryFailedAt } from "@/lib/merge-train/retry"
 import {
   closedIssueIdentifiers,
   postAssistantBatch,
@@ -301,7 +308,15 @@ async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
     roots.length === 0
       ? []
       : await db
-          .select({ id: sessions.id, parentId: sessions.parentId, status: sessions.status, busy: sessions.busy, rootId: sessions.rootId })
+          .select({
+            id: sessions.id,
+            parentId: sessions.parentId,
+            status: sessions.status,
+            busy: sessions.busy,
+            rootId: sessions.rootId,
+            branch: sessions.branch,
+            baseBranch: sessions.baseBranch,
+          })
           .from(sessions)
           .where(inArray(sessions.rootId, roots))
   const modes = new Map<string, TeamMergeMode>()
@@ -404,6 +419,7 @@ function waitOf(pr: PrRow, { tree, modes, checks, stacked, required, information
       rows.length > 0 || names.length > 0 ? trainChecksState(rows, names, informational.get(pr.id) ?? []) : pr.checksState,
     subtreeIdle: subtreeIdle(
       pr.sessionId,
+      pr.head,
       tree.filter((s) => s.rootId === pr.rootSessionId)
     ),
     mode: modes.get(pr.teamId) ?? `auto`,
@@ -574,6 +590,16 @@ function failingAt(checks: TrainCheck[], required: string[]): Array<{ name: stri
   })
 }
 
+/** #EXP-2580: the gated checks that make a run red (no required names =
+ *  every check of the run but the pipeline's own result). */
+function failingNames(checks: TrainCheck[], required: string[]): string[] {
+  if (required.length > 0) return failingAt(checks, required).map((c) => c.name)
+  const latest = new Map(checks.map((c) => [c.name, c]))
+  return [...latest.values()]
+    .filter((c) => c.name !== TRAIN_PIPELINE_CHECK && c.status === `completed` && !PASSING.has(c.conclusion ?? ``))
+    .map((c) => c.name)
+}
+
 /** Train heads whose own-CI run is settled (started, or the pipeline does
  *  not fire on `merge_train`): not asked again by this process. */
 const ownTrainRuns = new Set<string>()
@@ -676,13 +702,29 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
     if (now.getTime() - run.createdAt.getTime() <= RUN_TIMEOUT_MS) return true
     verdict.state = `error`
   }
+  // #EXP-2580 (merge-train.json `pipeline.retry`): a red run re-runs its
+  // failed jobs once on the same head; what passes then is a flake.
+  const retry = trainRetry({ verdict: verdict.state, checks: outcome.checks, retriedAt: run.retriedAt?.getTime() ?? null, now: now.getTime() })
+  if (retry === `wait`) return true
+  if (retry === `retry`) {
+    const failing = failingNames(checks, required)
+    if ((await retryFailedAt(repo.id, outcome.head!, failing)) > 0) {
+      await db.update(mergeTrains).set({ retriedAt: now, retryFailing: failing }).where(eq(mergeTrains.id, run.id))
+      return true
+    }
+  }
+  if (run.retriedAt && (verdict.state === `green` || verdict.state === `red`)) {
+    const flakes = passedOnRetry(run.retryFailing ?? [], checks)
+    if (flakes.length > 0) await recordFlakes(run, outcome.head!, flakes, now)
+  }
   const byNumber = new Map([...prs.values()].map((pr) => [pr.number, pr.id]))
   const unitOf = (numbers: number[]): string[] | null => {
     const ids = numbers.map((n) => byNumber.get(n))
     if (ids.some((id) => !id)) return null
     return units.find((unit) => unit.length === ids.length && unit.every((id, i) => id === ids[i])) ?? null
   }
-  const plan: PlanRun<string> = { units, attempt: run.attempt, bisect: run.bisectOf !== null, pending: run.pending }
+  // A run that retried spent the batch's re-run: red again bisects or bounces.
+  const plan: PlanRun<string> = { units, attempt: run.retriedAt ? Math.max(run.attempt, 1) : run.attempt, bisect: run.bisectOf !== null, pending: run.pending }
   const decision = decideRun(plan, verdict, unitOf)
   if (!decision) return true
   const conflicts: Record<string, string[]> = {}
@@ -701,7 +743,7 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   }
   await requeue(decision.requeue.flat(), run.base, now)
   if (decision.land.length > 0) {
-    const landed = await land(repo, run, decision.land, outcome.head!, forge, now)
+    const landed = await land(repo, run, decision.land, outcome.head!, forge, now, { verdict, checks: outcome.checks })
     if (!landed) return false
   }
   const state = verdict.state === `green` ? `landed` : verdict.state
@@ -756,7 +798,8 @@ async function land(
   units: string[][],
   head: string,
   forge: Forge,
-  now: Date
+  now: Date,
+  tested: { verdict: Pick<TrainVerdict, `state` | `head`>; checks: TrainChecksMode }
 ): Promise<boolean> {
   const fr = forgeRepo(repo)
   const ids = units.flat()
@@ -800,6 +843,25 @@ async function land(
     console.error(`[merge-train] ${repo.fullName}: run ${run.id} composed nothing onto ${run.base}`)
     const left = (list: string[]) => list.filter((id) => !done.has(id))
     await unland(run, left(ids), left(rest), now, `the train head is ${run.base} itself: nothing to land`)
+    return false
+  }
+  // #EXP-2595 (merge-train.json `pipeline.landGuard`): the invariant, read
+  // last: never land without a green run on the composed head.
+  const lone = run.units.length === 1 && run.units[0]!.length === 1 ? (await loadPrs(ids)).get(ids[0]!) : undefined
+  const proven = tested.checks === `proven` && !!lone && ids.length === 1 && !(await bridgedRepo(repo)) && (await provenHead(lone, run.heads[lone.id] ?? ``))
+  const refusal = landRefusal({
+    verdict: tested.verdict.state,
+    verdictHead: tested.verdict.head,
+    head,
+    checks: tested.checks,
+    mode: run.untested ? `untested` : `test`,
+    proven,
+  })
+  if (refusal) {
+    console.error(`[merge-train] ${repo.fullName}: run ${run.id} never lands: ${refusal}`)
+    backoff.set(repo.id, now.getTime() + PIPELINE_ERROR_BACKOFF_MS)
+    await requeue(rest, run.base, now)
+    await finishRun(run, `error`, { error: `not landed: ${refusal}` })
     return false
   }
   const ff = await forge.fastForward(fr, { branch: run.base, from: run.baseSha, to: head })
@@ -1603,7 +1665,8 @@ export interface QueueReport {
    *  pipeline error), while it waits again; null = none. */
   error: string | null
   /** #FEED-348: while it waits `session`, the sessions of its opener's
-   *  subtree it waits on (queued or busy), opener first; else empty. */
+   *  subtree it waits on (queued or busy, feeding its head: `holders`),
+   *  opener first; else empty. */
   waitingOn: Array<{ sessionId: string; title: string | null; branch: string | null; status: string }>
 }
 
@@ -1649,11 +1712,12 @@ export async function queueReport(pullRequestId: string): Promise<QueueReport | 
             busy: sessions.busy,
             title: sessions.title,
             branch: sessions.branch,
+            baseBranch: sessions.baseBranch,
           })
           .from(sessions)
           .where(eq(sessions.rootId, pr.rootSessionId))
       : []
-  const waitingOn = subtreeWorking(pr.sessionId, tree).map((s) => ({ sessionId: s.id, title: s.title, branch: s.branch, status: s.status }))
+  const waitingOn = subtreeWorking(pr.sessionId, pr.head, tree).map((s) => ({ sessionId: s.id, title: s.title, branch: s.branch, status: s.status }))
   return {
     state: pr.mergeState as PrMergeState,
     wait: pr.mergeWait,

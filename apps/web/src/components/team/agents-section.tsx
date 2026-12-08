@@ -94,6 +94,9 @@ import {
   LEAD_COPY,
   LEAD_NONE,
   leadOptions,
+  ROTATION_ACCOUNTS,
+  ROTATION_ACCOUNTS_COPY,
+  rotationAccountOptions,
   assistantModelValue,
 } from "@exp/domain-contract/agent-settings"
 import { modelChoices } from "@/components/launch-dialog/launch-options-pane"
@@ -1498,6 +1501,60 @@ export function LeadAssistantRow({ team, isOwner }: { team: Team; isOwner: boole
         disabled={!isOwner || busy || !known}
         data-testid={LEAD.testIds.row}
       />
+      <RotationAccountsRow team={team} isOwner={isOwner} />
     </GlassGroup>
+  )
+}
+
+/** #EXP-2593 (agent-settings.json `rotationAccounts`): the logins a run of
+ *  this team may be moved onto by its device's account rotation, right
+ *  under the Lead row: THE settings Picker row, multi-select; empty = any
+ *  login. Owners pick, members read. Server-only, so it is read here. */
+function RotationAccountsRow({ team, isOwner }: { team: Team; isOwner: boolean }) {
+  const devices = useAgentDevices(team.id)
+  const [picked, setPicked] = useState<string[] | undefined>(undefined)
+  useEffect(() => {
+    setPicked(undefined)
+    let live = true
+    // A failed read keeps the row unknown (disabled), never a false "Any".
+    trpc.teams.getRotationAccounts
+      .query({ teamId: team.id })
+      .then((result) => live && setPicked(result.rotationAccounts))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [team.id])
+  const reported = (devices ?? []).flatMap((device) =>
+    Object.values(device.agentAccounts ?? {}).flatMap((account) => [
+      ...(account.profiles ?? []).map((profile) => profile.email ?? ``),
+      account.email ?? ``,
+    ])
+  )
+  const items = rotationAccountOptions(reported, picked ?? []).map((name) => ({ value: name, label: name }))
+  const save = async (next: string[]) => {
+    const previous = picked
+    setPicked(next)
+    try {
+      await trpc.teams.update.mutate({ teamId: team.id, rotationAccounts: next }, SKIP_ERROR_TOAST)
+    } catch (error) {
+      setPicked(previous)
+      failedAction(`save`, `the rotation accounts`, error, { retry: () => void save(next) })
+    }
+  }
+  return (
+    <Picker
+      mode="multi"
+      triggerVariant="row"
+      triggerLabel={ROTATION_ACCOUNTS_COPY.any}
+      mobileTitle={ROTATION_ACCOUNTS_COPY.label}
+      value={picked ?? []}
+      onChange={(next) => void save(next)}
+      max={ROTATION_ACCOUNTS.max}
+      items={items}
+      width="md"
+      disabled={!isOwner || picked === undefined}
+      data-testid={ROTATION_ACCOUNTS.testIds.row}
+    />
   )
 }

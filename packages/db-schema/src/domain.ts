@@ -1262,7 +1262,7 @@ export const pictureLabelSchema = z
   .string()
   .min(1)
   .max(PLAN_CARD_LABEL_KEY_MAX)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, `a picture label is letters, digits, '.', '_' or '-'`)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, `a picture label is letters, digits, '.', '_' or '-', no spaces (web-chats, not 'web chats')`)
 
 /** `pictures[]`: the upload namespace; null = not uploaded yet. */
 export const planCardPictureSchema = z.object({
@@ -1686,6 +1686,7 @@ export type SessionWatchSpec =
   | { kind: `pr`; ref: string; on: `checks` | `closed` }
   | { kind: `issue`; ref: string; status: string | null }
   | { kind: `at`; at: string }
+  | { kind: `lane`; lane: `ios` | `android` | `heavy` | `light` }
   | { kind: `cancel`; id: string }
 
 const WATCH_AT_OFFSET = /(?:[zZ]|[+-]\d{2}:?\d{2})$/
@@ -1725,6 +1726,12 @@ export function parseSessionWatchSpec(raw: string): SessionWatchSpec | null {
     if (!WATCH_AT_OFFSET.test(rest) || Number.isNaN(Date.parse(rest))) return null
     return { kind: `at`, at: new Date(rest).toISOString() }
   }
+  // #EXP-2582 (eagent lanes.json): `lane:<class>` = this session's own job
+  // was granted that device lane.
+  if (kind === `lane`) {
+    const lane = rest.toLowerCase()
+    return lane === `ios` || lane === `android` || lane === `heavy` || lane === `light` ? { kind: `lane`, lane } : null
+  }
   return null
 }
 
@@ -1734,7 +1741,7 @@ export const sessionWatchSpecSchema = z
   .min(1)
   .max(200)
   .refine((value) => parseSessionWatchSpec(value) !== null, {
-    message: `wakeOn takes session ids, pr:<N>[:closed], issue:<EXP-12>[:<status>], at:<ISO time with offset> or -<id>`,
+    message: `wakeOn takes session ids, pr:<N>[:closed], issue:<EXP-12>[:<status>], at:<ISO time with offset>, lane:<ios|android|heavy|light> or -<id>`,
   })
 
 /** NEW-1: `sessions.send({sessionId, answer})`: the answer to the target's
@@ -1891,6 +1898,11 @@ export const sessionsSendInputSchema = z
     // time), each firing once; `-<id>` cancels one. Needs a caller session
     // (MCP); idempotent.
     wakeOn: z.array(sessionWatchSpecSchema).min(1).max(SESSIONS_SEND_MAX_WAKE_ON).optional(),
+    // #EXP-2581 (eagent tree.json NOTE): a session's message to an ENDED
+    // child continues it as a sibling only with this; without it the
+    // message is kept there as a note (nothing wakes or starts). A
+    // person's message (tRPC) continues it as before.
+    resume: z.boolean().optional(),
     // #EXP-1720 + #EXP-2027 (composer-menu.json `teams`, eagent tree.json
     // `treeTeams`): the composer's Teams pick, the root's new scope: into
     // the Assistant's conversation (agentId / its root's sessionId; null =

@@ -7,6 +7,7 @@ import reuse from "../fixtures/reuse.json" with { type: "json" }
 import watchdog from "../fixtures/watchdog.json" with { type: "json" }
 import { silentMinutes } from "./copy"
 import { overlap, overlapWarning } from "./overlap"
+import { lanes as lanesFixture, reduceLanes, saturated, EMPTY_LANES, type LaneEffect, type LaneEvent, type LaneState, type Saturated } from "./lanes"
 import { cleanLiveSessionIds, reduce, reuseRefusal } from "./reduce"
 import { replayScenarios, SCENARIOS } from "./suite"
 
@@ -44,4 +45,24 @@ test(`every id a fixture names follows eCore's id rule`, () => {
   }
   walk(SCENARIOS)
   for (const id of ids) expect({ id, valid: isValidId(id) }).toEqual({ id, valid: true })
+})
+
+// #EXP-2582: the device job queue (fixtures/lanes.json).
+describe(`lanes.json cases`, () => {
+  for (const entry of lanesFixture.cases) {
+    test(entry.name, () => {
+      let state = EMPTY_LANES
+      for (const step of entry.steps) {
+        const out = reduceLanes(state, step.event as LaneEvent)
+        expect(out.effects).toEqual(step.effects as LaneEffect[])
+        expect(out.saturated).toBe(step.saturated as Saturated)
+        expect(out.result).toEqual((step as { result?: unknown }).result as never)
+        state = out.state
+      }
+      expect(state).toEqual(entry.expect as LaneState)
+    })
+  }
+  for (const entry of lanesFixture.saturatedCases) {
+    test(`saturated: ${entry.name}`, () => expect(saturated(entry.device)).toBe(entry.expected as Saturated))
+  }
 })

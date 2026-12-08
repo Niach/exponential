@@ -146,6 +146,7 @@ fun AgentsSettingsList(
     val isOwner by viewModel.isTeamOwner.collectAsStateWithLifecycle()
     val events by viewModel.events.collectAsStateWithLifecycle()
     val lead by viewModel.lead.collectAsStateWithLifecycle()
+    val rotation by viewModel.rotation.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     // FEED-79: a refused lead pick = the failed-action toast.
@@ -155,7 +156,10 @@ fun AgentsSettingsList(
     Column(modifier = modifier, verticalArrangement = settingsBodyArrangement(24.dp)) {
         // #EXP-1735: the Lead Assistant row heads the group where the
         // Coordinator row was (owners pick it).
-        LeadAssistantRow(lead, enabled = isOwner && !busy && lead.known, onPick = viewModel::setLeadAssistant)
+        LeadAssistantRow(lead, enabled = isOwner && !busy && lead.known, onPick = viewModel::setLeadAssistant) {
+            // #EXP-2593: the Rotation accounts row, under the lead.
+            RotationAccountsRow(rotation, enabled = isOwner && rotation.picked != null, onPick = viewModel::setRotationAccounts)
+        }
         AgentsSettingsListContent(
             // #EXP-1987 (settings-nav.json): the Agents group lists the team's
             // agents only; the Assistant is Settings › Assistant (Personal).
@@ -180,6 +184,7 @@ internal fun LeadAssistantRow(
     enabled: Boolean,
     onPick: (userId: String?) -> Unit,
     modifier: Modifier = Modifier,
+    below: @Composable () -> Unit = {},
 ) {
     val none = AgentSettings.Lead.NONE
     val items = state.options.map { (id, name) ->
@@ -205,6 +210,39 @@ internal fun LeadAssistantRow(
                 modifier = Modifier.testTag(AgentSettings.Lead.TEST_ID_ROW),
             )
         }
+        below()
+    }
+}
+
+/**
+ * #EXP-2593 (agent-settings.json `rotationAccounts`, web
+ * `RotationAccountsRow`): THE settings Picker row, multi-select, under the
+ * lead: the logins the team's runs may be moved onto; empty = `Any login`.
+ * Owners pick (saved on every toggle), members read it disabled.
+ */
+@Composable
+internal fun RotationAccountsRow(
+    state: AgentSettingsViewModel.RotationState,
+    enabled: Boolean,
+    onPick: (names: List<String>) -> Unit,
+) {
+    val items = state.options.map { com.exponential.app.ui.components.picker.PickerItem(it, it) }
+    val picked = state.picked.orEmpty()
+    com.exponential.app.ui.components.picker.Picker(
+        items = items,
+        mode = com.exponential.app.ui.components.picker.PickerMode.Multi,
+        value = picked.toSet(),
+        onChange = { next -> onPick(state.options.filter { it in next }) },
+        title = AgentSettings.RotationAccounts.LABEL,
+        enabled = enabled,
+    ) { open ->
+        PickerValueRow(
+            label = AgentSettings.RotationAccounts.LABEL,
+            value = AgentSettings.RotationAccounts.value(picked),
+            onClick = open,
+            enabled = enabled,
+            modifier = Modifier.testTag(AgentSettings.RotationAccounts.TEST_ID_ROW),
+        )
     }
 }
 

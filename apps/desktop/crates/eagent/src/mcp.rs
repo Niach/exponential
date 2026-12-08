@@ -177,7 +177,18 @@ pub struct CodexMcpEntry {
     pub command: Option<String>,
     pub args: Vec<String>,
     pub env_vars: Vec<String>,
+    /// #EXP-2596: codex's per-server `tool_timeout_sec` (its default is
+    /// 60 s); set only on the code-mode entry, whose `exec` runs for up to
+    /// [`CODEMODE_TOOL_TIMEOUT_SECS`].
+    pub tool_timeout_sec: Option<u64>,
 }
+
+/// #EXP-2596: the agent CLIs' tool-call timeout for the code-mode server: its
+/// longest `exec` (`timeout_ms` up to 1,800,000) plus a minute for the
+/// answer. Pinned against `codemode::EXEC_MAX_TIMEOUT` by Exponential's
+/// engine; the code-mode server caps an exec under whatever the client
+/// really allows (`codemode::set_client_timeout`).
+pub const CODEMODE_TOOL_TIMEOUT_SECS: u64 = 1860;
 
 /// The WHOLE codex `mcp_servers` table for a launch: `exponential` FIRST
 /// (its dedicated posture: url + `bearer_token_env_var = EXP_MCP_TOKEN` +
@@ -244,6 +255,9 @@ pub fn codex_server_entries(servers: &[McpServerWire]) -> Vec<(String, CodexMcpE
                     .collect();
             }
         }
+        if server.name == crate::engine::host_tools::CODEMODE_SERVER_NAME {
+            entry.tool_timeout_sec = Some(CODEMODE_TOOL_TIMEOUT_SECS);
+        }
         entries.push((server.name.clone(), entry));
     }
     entries
@@ -290,6 +304,9 @@ fn toml_entry(entry: &CodexMcpEntry) -> String {
     }
     if !entry.env_vars.is_empty() {
         fields.push(format!("env_vars={}", toml_string_array(&entry.env_vars)));
+    }
+    if let Some(secs) = entry.tool_timeout_sec {
+        fields.push(format!("tool_timeout_sec={secs}"));
     }
     format!("{{{}}}", fields.join(","))
 }

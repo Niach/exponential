@@ -534,6 +534,42 @@ fn the_claude_mcp_timeout_only_fills_the_gap() {
     assert!(tuned.env.is_empty(), "{:?}", tuned.env);
 }
 
+/// #EXP-2596: the FEED-25 bound cut every code-mode exec at ~120 s although
+/// its timeout_ms reaches 30 min. With code mode wired, the filled bound
+/// covers the longest exec; without it, it stays FEED-25's; a host's own
+/// value is never touched (the server caps execs under it instead).
+#[test]
+fn code_mode_lifts_the_claude_tool_timeout_past_the_longest_exec() {
+    assert!(
+        std::time::Duration::from_millis(CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS) >= codemode::EXEC_MAX_TIMEOUT + std::time::Duration::from_secs(30),
+        "the client must outlive the longest exec"
+    );
+    let timeout = |spawn: &SpawnSpec| {
+        spawn.env.iter().find(|(k, _)| k == CLAUDE_MCP_TOOL_TIMEOUT_ENV).map(|(_, v)| v.clone())
+    };
+    let mut wired = ResolvedMcp::default();
+    let grant = codemode::Grant { url: "http://127.0.0.1:1/mcp".into(), token: "t".into() };
+    crate::mcp_servers::attach_codemode(&mut wired, &grant);
+    let filled = with_claude_mcp_timeout(SpawnSpec::new("claude"), None);
+    let lifted = with_codemode_tool_timeout(filled.clone(), CodingAgent::Claude, &wired);
+    assert_eq!(timeout(&lifted), Some(CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS.to_string()));
+    assert_eq!(lifted.env.len(), 1, "replaced, not doubled: {:?}", lifted.env);
+    let plain = with_codemode_tool_timeout(filled.clone(), CodingAgent::Claude, &ResolvedMcp::default());
+    assert_eq!(timeout(&plain), Some(CLAUDE_MCP_TOOL_TIMEOUT_MS.to_string()));
+    let tuned = SpawnSpec::new("claude").env(CLAUDE_MCP_TOOL_TIMEOUT_ENV, "30000");
+    assert_eq!(timeout(&with_codemode_tool_timeout(tuned, CodingAgent::Claude, &wired)), Some("30000".to_string()));
+    let codex = with_codemode_tool_timeout(SpawnSpec::new("codex"), CodingAgent::Codex, &wired);
+    assert_eq!(timeout(&codex), None);
+
+    // What the code-mode server is told to cap execs under.
+    let ms = |ms: u64| Some(std::time::Duration::from_millis(ms));
+    assert_eq!(codemode_client_timeout(CodingAgent::Claude, None), ms(CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS));
+    assert_eq!(codemode_client_timeout(CodingAgent::Claude, Some("".into())), ms(CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS));
+    assert_eq!(codemode_client_timeout(CodingAgent::Claude, Some("30000".into())), ms(30_000));
+    assert_eq!(codemode_client_timeout(CodingAgent::Claude, Some("soon".into())), None);
+    assert_eq!(codemode_client_timeout(CodingAgent::Codex, None), ms(eagent::mcp::CODEMODE_TOOL_TIMEOUT_SECS * 1000));
+}
+
 /// The repo-less action-scratch flow keeps working: no governing work
 /// tree means nothing can stage the file, so the guard passes and the
 /// config is written.
@@ -1134,7 +1170,7 @@ fn prepare_session_full_sequence() {
     assert!(requests[0].contains("repositories.credentials"), "{}", requests[0]);
     assert!(requests[1].starts_with("POST /api/trpc/sessions.report"), "{}", requests[1]);
     assert!(
-        requests[1].ends_with(r#"{"sessionId":"sess-1","branch":"exp/EXP-42"}"#),
+        requests[1].ends_with(r#"{"sessionId":"sess-1","branch":"exp/EXP-42","baseBranch":"main"}"#),
         "{}",
         requests[1]
     );
@@ -1196,7 +1232,7 @@ fn a_child_session_cuts_its_worktree_from_the_parent_branch() {
     let requests = captured.lock().unwrap();
     assert!(
         requests[1].ends_with(&format!(
-            r#"{{"sessionId":"{SESSION_ID}","branch":"exp/session-5ecb3c42"}}"#
+            r#"{{"sessionId":"{SESSION_ID}","branch":"exp/session-5ecb3c42","baseBranch":"exp/EXP-41"}}"#
         )),
         "{}",
         requests[1]
@@ -1324,7 +1360,7 @@ fn a_child_without_a_parent_branch_takes_the_issue_branch_off_the_default() {
     assert!(!prepared.acp.system_append.contains(crate::skill::DISPATCH_HEADING));
     let requests = captured.lock().unwrap();
     assert!(requests[1].ends_with(&format!(
-        r#"{{"sessionId":"{SESSION_ID}","branch":"exp/EXP-42"}}"#
+        r#"{{"sessionId":"{SESSION_ID}","branch":"exp/EXP-42","baseBranch":"main"}}"#
     )));
     drop(requests);
     let record = crate::run_registry::get(&dir.0, SESSION_ID).expect("record");
@@ -2608,7 +2644,7 @@ fn a_start_pick_on_a_signed_out_login_moves_to_the_next_working_one() {
 
     let probed = std::cell::RefCell::new(Vec::new());
     let mut account = Some(walled.id.clone());
-    let pick = pick_verified_account(&mut account, &dir.0, true, CodingAgent::Claude, None, |id| {
+    let pick = pick_verified_account(&mut account, &dir.0, true, CodingAgent::Claude, None, &Vec::new, |id| {
         probed.borrow_mut().push(id.to_string());
         id == stale.id
     })
@@ -2623,7 +2659,7 @@ fn a_start_pick_on_a_signed_out_login_moves_to_the_next_working_one() {
 
     // A PINNED login that is signed out moves too, rotation off or on.
     let mut account = Some(stale.id.clone());
-    let pick = pick_verified_account(&mut account, &dir.0, false, CodingAgent::Claude, None, |_| false)
+    let pick = pick_verified_account(&mut account, &dir.0, false, CodingAgent::Claude, None, &Vec::new, |_| false)
         .expect("moved off the signed-out pin");
     assert_eq!(account.as_deref(), Some(working.id.as_str()));
     assert!(pick.message.ends_with("is signed out"), "{}", pick.message);

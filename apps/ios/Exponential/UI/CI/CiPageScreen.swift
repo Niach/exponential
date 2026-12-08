@@ -20,6 +20,8 @@ struct CiPageScreen: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var input: CiPage.Input?
+    /// #EXP-2580: the flake registry (`ci.flakes`, not synced).
+    @State private var flakes: [CiPage.Flake] = []
     @State private var state = CiPageView.State(phone: true)
     @State private var now = Date()
     /// #EXP-2453: the rows the domain core holds across recomputes.
@@ -32,7 +34,7 @@ struct CiPageScreen: View {
             AppBackground()
             if let input {
                 CiEvents { onEvent in
-                    CiPagePage(input: CiPage.withClock(input, now), state: drawn, index: index, onState: { state = $0 }, onEvent: onEvent)
+                    CiPagePage(input: CiPage.withClock(input, now, flakes: flakes), state: drawn, index: index, onState: { state = $0 }, onEvent: onEvent)
                 }
             } else {
                 SkeletonRows(rows: 4)
@@ -43,6 +45,7 @@ struct CiPageScreen: View {
         }
         .pageHeader(CiPage.Copy.title, pushed: true)
         .task { input = await CiPage.observeRows(deps: deps, accountId: accountId) { input = $0 } }
+        .task(id: accountId) { await CiPage.readFlakes(deps: deps, accountId: accountId) { flakes = $0 } }
         .task(id: running) {
             // Running durations tick each second, the rest each minute.
             while !Task.isCancelled {
@@ -61,8 +64,9 @@ struct CiPageScreen: View {
 
 extension CiPage {
     /// The input at the viewer's clock (`now`, the UTC offset).
-    static func withClock(_ input: Input, _ now: Date) -> Input {
+    static func withClock(_ input: Input, _ now: Date, flakes: [Flake] = []) -> Input {
         var next = input
+        next.flakes = flakes
         next.utcOffsetMinutes = TimeZone.current.secondsFromGMT(for: now) / 60
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -88,6 +92,19 @@ extension CiPage {
             return last ?? empty
         }
         return last
+    }
+}
+
+extension CiPage {
+    /// #EXP-2580 (ci-page.json FLAKY CHECKS): the flake registry, read on
+    /// open and every 5 minutes (it changes only when a train run retries);
+    /// a failed read keeps the last rows.
+    @MainActor
+    static func readFlakes(deps: AppDependencies, accountId: String, repositoryId: String? = nil, onChange: ([Flake]) -> Void) async {
+        while !Task.isCancelled {
+            if let rows = try? await deps.ciApi.flakes(accountId: accountId, repositoryId: repositoryId) { onChange(rows) }
+            try? await Task.sleep(for: .seconds(5 * 60))
+        }
     }
 }
 
@@ -274,6 +291,7 @@ struct RepoRunsLive: View {
     @Environment(\.accountId) private var accountId
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var input: CiPage.Input?
+    @State private var flakes: [CiPage.Flake] = []
     @State private var tab: CiPage.Tab = .overview
     @State private var now = Date()
     @State private var index = CiPage.Index()
@@ -287,7 +305,7 @@ struct RepoRunsLive: View {
             if let input {
                 CiEvents { onEvent in
                     RepoRunsView(
-                        input: CiPage.withClock(input, now), repositoryId: repositoryId, tab: tab,
+                        input: CiPage.withClock(input, now, flakes: flakes), repositoryId: repositoryId, tab: tab,
                         phone: sizeClass != .regular, index: index, onTab: { tab = $0 }, onEvent: onEvent
                     )
                 }
@@ -296,6 +314,9 @@ struct RepoRunsLive: View {
             }
         }
         .task(id: "\(accountId)/\(repositoryId)") { input = await CiPage.observeRows(deps: deps, accountId: accountId) { input = $0 } }
+        .task(id: "\(accountId)/\(repositoryId)/flakes") {
+            await CiPage.readFlakes(deps: deps, accountId: accountId, repositoryId: repositoryId) { flakes = $0 }
+        }
         .task(id: running) {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(running ? 1 : 60))

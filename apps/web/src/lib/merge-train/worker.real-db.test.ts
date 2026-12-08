@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import type { TrainCheck, TrainPipelineInputs, TrainPipelineOutcome, TrainPipelineUnit } from "@exp/domain-contract/merge-train"
 import { db } from "@/db/connection"
-import { agents, boards, ciJobs, ciRuns, commitChecks, devices, mergeTrainEvents, mergeTrains, messages, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
+import { agents, boards, ciFlakes, ciJobs, ciRuns, commitChecks, devices, mergeTrainEvents, mergeTrains, messages, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb, retryingConflict } from "@/test/real-db"
 import { inSession } from "@/lib/sessions/messages"
 import { partialForgeForTests, type Forge } from "@/lib/ecode/forge"
@@ -33,6 +33,23 @@ vi.mock(`@/lib/integrations/github-app`, async (importOriginal) => ({
   resolveRepoInstallationToken: async () => null,
   // #EXP-2534: the GitHub mirror of a bridged train is covered by the App.
   resolveRepoInstallationTokenInfo: async (fullName: string) => (fullName.startsWith(`gh/`) ? { token: `ghs_bridge`, installationId: 1 } : null),
+}))
+// #EXP-2580: the same-head retry re-runs CI runs this in-memory world has
+// none of: a case decides what the retry does (`retried`).
+const retried = { calls: [] as Array<{ sha: string; names: readonly string[] }>, then: null as ((sha: string) => void) | null }
+vi.mock(`@/lib/merge-train/retry`, async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/merge-train/retry")>()),
+  retryFailedAt: async (repositoryId: string, sha: string, names: readonly string[]) => {
+    if (!retried.then) return 0
+    retried.calls.push({ sha, names })
+    retried.then(sha)
+    // As the real one: the retried checks read as queued again.
+    const { db: conn } = await import(`@/db/connection`)
+    const { commitChecks: rows } = await import(`@/db/schema`)
+    const orm = await import(`drizzle-orm`)
+    await conn.update(rows).set({ status: `queued`, conclusion: null }).where(orm.and(orm.eq(rows.repositoryId, repositoryId), orm.eq(rows.sha, sha)))
+    return 1
+  },
 }))
 vi.mock(`@/lib/integrations/github-client`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/integrations/github-client")>()),
@@ -108,6 +125,8 @@ class FakeForge {
   released: string[] = []
   /** #EXP-2534: the GitHub mirror the pipeline also ran on (readPipeline's `bridge`). */
   bridge: string | null = null
+  /** #EXP-2595: the checks mode the pipeline claims (default: what the mode says). */
+  claim: TrainPipelineOutcome[`checks`] | null = null
 
   forge(): Forge {
     return partialForgeForTests({
@@ -154,7 +173,7 @@ class FakeForge {
           train: inputs.train_id,
           base_sha: inputs.base_sha,
           head,
-          checks: inputs.mode === `untested` ? `skipped` : `dispatched`,
+          checks: this.claim ?? (inputs.mode === `untested` ? `skipped` : `dispatched`),
           units: units.map((u) => {
             const prs = u.prs.map((p) => p.number)
             const conflict = prs.some((n) => conflicts.has(n))
@@ -334,6 +353,44 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(await prRow(a)).toMatchObject({ mergeState: `testing`, mergeWait: null })
   })
 
+  it(`#FEED-348 option C: a root's PR waits only for a busy child that feeds its head`, async () => {
+    const w = await world()
+    const kid = (await sendSession({ userId: w.owner, input: { parentId: w.chat, text: `android` } })).sessionId
+    const { pullRequest } = await recordPullRequestOpened({
+      teamId: w.teamId,
+      rootSessionId: w.chat,
+      sessionId: w.chat,
+      repositoryId: w.repoId,
+      repoFullName: w.fullName,
+      number: 348,
+      url: `https://github.com/${w.fullName}/pull/348`,
+      title: `Root part`,
+      head: `exp/root`,
+      base: `main`,
+      issueIds: [],
+      actorUserId: w.owner,
+    })
+    const a = pullRequest.id
+    fake.prs.set(348, { headSha: `head-348`, title: `Root part`, state: `open`, draft: false })
+    await db.insert(pullRequestChecks).values({ teamId: w.teamId, pullRequestId: a, headSha: `head-348`, name: `gate`, status: `completed`, conclusion: `success`, required: true })
+    await db.update(sessions).set({ status: `idle`, busy: false }).where(eq(sessions.id, w.chat))
+    // An older client's busy child (no recorded base): it holds, as before.
+    await db.update(sessions).set({ status: `running`, busy: true, branch: `exp/EXP-2382-android`, baseBranch: null }).where(eq(sessions.id, kid))
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeWait).toBe(`session`)
+    expect((await worker.queueReport(a))?.waitingOn.map((s) => s.sessionId)).toEqual([kid])
+    // Cut from the root's head: it feeds the PR and holds it.
+    await db.update(sessions).set({ baseBranch: `exp/root` }).where(eq(sessions.id, kid))
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeWait).toBe(`session`)
+    // Cut from main on its own branch: the root's green PR goes.
+    await db.update(sessions).set({ baseBranch: `main` }).where(eq(sessions.id, kid))
+    expect((await worker.queueReport(a))?.waitingOn).toEqual([])
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeWait).toBeNull()
+    expect(fake.dispatches.map((d) => d.units.map((u) => u.prs.map((p) => p.number)))).toEqual([[[348]]])
+  })
+
   it(`waits for the opener's subtree, then batches ready PRs, lands them on green and tells each opener`, async () => {
     const w = await world()
     const a = await w.pr(101)
@@ -509,6 +566,90 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     const d = fake.dispatches.at(-1)!
     expect(fake.branch.get(`main`)).toBe(`train-${d.inputs.train_id.slice(0, 8)}`)
     expect((await prRow(b)).state).toBe(`merged`)
+  })
+
+  // #EXP-2580 (merge-train.json `pipeline.retry`): a red run retries its
+  // failed jobs once on the same head before any re-run or bisect.
+  it(`#EXP-2580: a red that passes on the same-head retry lands and counts a flake`, async () => {
+    const w = await world()
+    fake.judge = () => ({ red: true })
+    retried.calls = []
+    retried.then = (sha) => fake.checks.set(sha, [{ name: `gate`, status: `completed`, conclusion: `success` }])
+    try {
+      const a = await w.pr(2581)
+      await w.idle()
+      await pass(w.repoId, 3)
+      const head = `train-${fake.dispatches[0]!.inputs.train_id.slice(0, 8)}`
+      expect(fake.dispatches).toHaveLength(1)
+      expect(retried.calls).toEqual([{ sha: head, names: [`gate`] }])
+      expect(fake.branch.get(`main`)).toBe(head)
+      expect((await prRow(a)).state).toBe(`merged`)
+      const [flake] = await db.select().from(ciFlakes).where(eq(ciFlakes.repositoryId, w.repoId))
+      expect(flake).toMatchObject({ name: `gate`, flakes: 1, lastSha: head })
+    } finally {
+      retried.then = null
+    }
+  })
+
+  it(`#EXP-2580: red again after the retry settles bounces a lone PR at once: no recompose, no flake`, async () => {
+    const w = await world()
+    fake.judge = () => ({ red: true })
+    retried.calls = []
+    retried.then = () => {}
+    try {
+      const a = await w.pr(2582)
+      await w.idle()
+      await pass(w.repoId, 2)
+      expect(retried.calls).toHaveLength(1)
+      expect((await prRow(a)).mergeState).toBe(`testing`)
+      await worker.runRepository(w.repoId, new Date(Date.now() + 3 * 60_000))
+      expect(fake.dispatches).toHaveLength(1)
+      expect(retried.calls).toHaveLength(1)
+      expect(fake.branch.get(`main`)).toBe(`base0`)
+      expect((await prRow(a)).mergeState).toBe(`failing`)
+      expect(await db.select().from(ciFlakes).where(eq(ciFlakes.repositoryId, w.repoId))).toEqual([])
+    } finally {
+      retried.then = null
+    }
+  })
+
+  // #EXP-2595 (merge-train.json `pipeline.landGuard`): whatever the
+  // pipeline claims, a base moves only onto a head with a green run.
+  it(`#EXP-2595: a test run whose pipeline skipped CI, or a batch it calls proven, never lands`, async () => {
+    const w = await world()
+    fake.claim = `skipped`
+    const a = await w.pr(2595)
+    await w.idle()
+    await pass(w.repoId, 2)
+    expect(fake.branch.get(`main`)).toBe(`base0`)
+    expect((await prRow(a)).state).toBe(`open`)
+    const [skipped] = await db.select().from(mergeTrains).where(eq(mergeTrains.id, fake.dispatches[0]!.inputs.train_id))
+    expect(skipped!.state).toBe(`error`)
+    expect(skipped!.error).toBe(`not landed: a test run skipped CI`)
+
+    worker.resetMergeTrainForTests()
+    const w2 = await world()
+    fake.claim = `proven`
+    const b = await w2.pr(2596)
+    const c = await w2.pr(2597)
+    await w2.idle()
+    await pass(w2.repoId, 2)
+    expect(fake.branch.get(`main`)).toBe(`base0`)
+    expect((await prRow(b)).state).toBe(`open`)
+    expect((await prRow(c)).state).toBe(`open`)
+    const [batch] = await db.select().from(mergeTrains).where(eq(mergeTrains.id, fake.dispatches.at(-1)!.inputs.train_id))
+    expect(batch!.error).toMatch(/^not landed: the pipeline said proven, nothing proves train-/)
+  })
+
+  it(`#EXP-2595: a lone unit whose head the worker proves lands proven`, async () => {
+    const w = await world()
+    fake.claim = `proven`
+    const a = await w.pr(2598)
+    await w.idle()
+    await pass(w.repoId, 2)
+    expect(fake.dispatches[0]!.units[0]!.tested_sha).toBe(`head-2598`)
+    expect(fake.branch.get(`main`)).toBe(`train-${fake.dispatches[0]!.inputs.train_id.slice(0, 8)}`)
+    expect((await prRow(a)).state).toBe(`merged`)
   })
 
   it(`a pipeline error keeps its message and backs off: no re-run every pass (#EXP-1711)`, async () => {

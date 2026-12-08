@@ -25,6 +25,8 @@ export const ALWAYS_LOAD_TOOLS = [
   `exponential_pr_write`,
   // S-3: show / ask / plan, the card every turn may end with.
   `exponential_show`,
+  // #EXP-2579: quiet (and suggest) end most turns.
+  `exponential_session_self`,
 ] as const
 
 export const GATED_ALWAYS_LOAD_TOOLS = [] as const

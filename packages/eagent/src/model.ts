@@ -77,8 +77,9 @@ export interface HubSession {
 }
 
 /** #NEW-49: what an event watch waits for. `pr_checks` = the PR's CI settled; `pr_closed` = the PR merged or
- *  closed; `issue_status` = the issue moved (to `status` when set); `at` = a time. */
-export type WatchKind = `pr_checks` | `pr_closed` | `issue_status` | `at`
+ *  closed; `issue_status` = the issue moved (to `status` when set); `at` = a time; #EXP-2582 `lane` = the
+ *  watcher's job was granted a device lane (subject `<watcherId>:<class>`, lanes.json). */
+export type WatchKind = `pr_checks` | `pr_closed` | `issue_status` | `at` | `lane`
 
 export interface Watch {
   id: string
@@ -205,6 +206,8 @@ export interface StepResult {
   messageId?: string | null
   warning?: string
   endedIds?: string[]
+  /** #EXP-2581: a session's own End with open pull requests PARKED it (their ids): it did not end. */
+  parked?: string[]
 }
 
 export type Outcome =

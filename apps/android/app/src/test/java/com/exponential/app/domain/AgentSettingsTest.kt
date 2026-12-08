@@ -846,4 +846,25 @@ class AgentSettingsTest {
             assertEquals(name, c.str("expected"), got?.str("id"))
         }
     }
+
+    // #EXP-2593: the team's rotation accounts (`rotationAccounts.*`).
+    private val rotation: JsonObject get() = fixture.getValue("rotationAccounts").jsonObject
+
+    private fun JsonObject.strings(key: String): List<String> = getValue(key).jsonArray.map { it.jsonPrimitive.content }
+
+    @Test
+    fun `rotation accounts copy, value and option cases match the fixture`() {
+        val copy = rotation.getValue("copy").jsonObject
+        assertEquals(copy.str("label"), AgentSettings.RotationAccounts.LABEL)
+        assertEquals(copy.str("any"), AgentSettings.RotationAccounts.ANY)
+        assertEquals(copy.str("refusedOwner"), AgentSettings.RotationAccounts.REFUSED_OWNER)
+        assertEquals(rotation.getValue("testIds").jsonObject.str("row"), AgentSettings.RotationAccounts.TEST_ID_ROW)
+        assertEquals(rotation.str("max")?.toInt(), AgentSettings.RotationAccounts.MAX)
+        for (case in rotation.getValue("valueCases").jsonArray.map { it.jsonObject }) {
+            assertEquals(case.str("name"), case.str("expected"), AgentSettings.RotationAccounts.value(case.strings("names")))
+        }
+        for (case in rotation.getValue("optionCases").jsonArray.map { it.jsonObject }) {
+            assertEquals(case.str("name"), case.strings("expected"), AgentSettings.RotationAccounts.options(case.strings("reported"), case.strings("picked")))
+        }
+    }
 }

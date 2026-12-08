@@ -312,7 +312,7 @@
           "description": "Refetch spinner (first load: Skeleton)."
         },
         "actionLabel": {
-          "description": "Header-end link firing `action`."
+          "description": "Header-end text action firing `action`."
         },
         "style": {
           "description": "Extra Box styles for the frame."
@@ -2129,7 +2129,7 @@
           "description": "Field's key in the submitted data."
         },
         "type": {
-          "description": "Keyboard and masking."
+          "description": "Keyboard and masking; `search` leads with a magnifier."
         },
         "placeholder": {
           "description": "Hint text while empty."

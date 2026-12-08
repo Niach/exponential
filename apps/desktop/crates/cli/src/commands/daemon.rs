@@ -1238,6 +1238,8 @@ fn run_daemon(args: &[String]) -> CommandResult {
                     let repos = coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir)).repos_root_path();
                     if !space {
                         coding::disk_alert::beat(&ctx.trpc, &ctx.data_dir, &repos, &device_id);
+                        // #EXP-2582: the machine queue's grants wake their sessions.
+                        coding::lane_queue::report_wakes(&ctx.trpc);
                     }
                     // EXP-641: a beat the server ACCEPTS means the gate is
                     // gone (a rolled-back floor, or we already updated past
@@ -2130,6 +2132,8 @@ fn walled_run(
             .and_then(coding::agent_accounts::unix_millis_from_iso),
         idle,
         unrecorded: record.is_none(),
+        team_id: record.map(|record| record.team_id.clone()).unwrap_or_default(),
+        allowed: Vec::new(),
     })
 }
 
@@ -2304,7 +2308,13 @@ impl RotationHost {
             let now_ms = chrono::Utc::now().timestamp_millis();
             let decisions = {
                 let mut tracker = lock_or_recover(&tracker);
-                let decisions = tracker.decide_batch(&batch.runs, &profiles, now_ms);
+                // #EXP-2593: each run's team rotation accounts, once per team.
+                let runs = coding::account_rotation::with_team_allowlists(&batch.runs, |team| {
+                    api::teams::teams_get_rotation_accounts(&ctx.trpc, team)
+                        .map_err(|err| log::warn!("account rotation: rotation accounts for {team} unavailable: {err}"))
+                        .ok()
+                });
+                let decisions = tracker.decide_batch(&runs, &profiles, now_ms);
                 // The decisions counted: written before they act, so a
                 // re-exec in the middle of a switch still remembers them.
                 tracker.save(&ctx.data_dir, now_ms);
@@ -3901,6 +3911,23 @@ impl DaemonHost {
         // the beat plans the held ones again until there is room.
         let memory_told = coding::pickup::drop_memory_held(&mut actions);
         coding::pickup::tell_memory_held(Arc::clone(&self.pickup.ctx.trpc), memory_told);
+        // #EXP-2589 (eagent coalesce.json): an idle reader's bus-only queue
+        // waits for its burst to settle; a timer runs the pass it waits for.
+        static BUS_TIMER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if let Some(wait) = coding::pickup::drop_bus_bursts(&mut actions, rows) {
+            // One timer at a time: its pass arms the next one.
+            if !BUS_TIMER.swap(true, Ordering::SeqCst) {
+                let nudge = self.nudge.clone();
+                let spawned = std::thread::Builder::new().name("exp-bus-burst".to_string()).spawn(move || {
+                    std::thread::sleep(wait + Duration::from_millis(50));
+                    BUS_TIMER.store(false, Ordering::SeqCst);
+                    let _ = nudge.send(DaemonWork::Pickup);
+                });
+                if spawned.is_err() {
+                    BUS_TIMER.store(false, Ordering::SeqCst);
+                }
+            }
+        }
         if actions.is_empty() {
             return;
         }

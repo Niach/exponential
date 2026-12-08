@@ -192,6 +192,8 @@ describe(`sessions allowlist`, () => {
     expect(SESSION_COLUMNS).not.toContain(`design_system_version_id`)
     expect(SESSION_COLUMNS).not.toContain(`design_system_pinned_at`)
     expect(SESSION_COLUMNS).not.toContain(`design_system_id`)
+    // #FEED-348: the train reads it, no client does.
+    expect(SESSION_COLUMNS).not.toContain(`base_branch`)
   })
 
   it(`#EXP-1656: a skill's body stays server-only, an agent's pick syncs`, () => {

@@ -706,6 +706,7 @@
             "geometry": {
               "height": 36,
               "paddingHorizontal": 12,
+              "gap": 8,
               "borderWidth": 1,
               "borderRadius": 8
             }
@@ -2456,6 +2457,7 @@
             "geometry": {
               "height": 36,
               "paddingHorizontal": 12,
+              "gap": 8,
               "borderWidth": 1,
               "borderRadius": 12
             }
@@ -4212,6 +4214,7 @@
             "geometry": {
               "height": 44,
               "paddingHorizontal": 16,
+              "gap": 8,
               "borderWidth": 3,
               "borderRadius": 9999
             }
@@ -5965,6 +5968,7 @@
             "geometry": {
               "height": 36,
               "paddingHorizontal": 12,
+              "gap": 8,
               "borderWidth": 1,
               "borderRadius": 12
             }

@@ -42,6 +42,11 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// before those servers are tried again: a dead team server must not add
 /// its connect timeout to EVERY exec/describe.
 const UNREACHABLE_TTL: Duration = Duration::from_secs(60);
+/// #EXP-2596: what an exec leaves of the agent CLI's own tool-call timeout
+/// for its answer to travel back: an exec runs at most the client's
+/// ceiling minus this, so it ends with its own timeout error (the console
+/// so far, `changed`) instead of the client dropping the call mid-script.
+pub(crate) const CLIENT_GRACE: Duration = Duration::from_secs(15);
 
 /// One admitted run.
 pub(crate) struct Run {
@@ -59,6 +64,9 @@ pub(crate) struct Run {
     local: Mutex<Option<LocalScope>>,
     /// Set by a revoke: a script in flight ends at its next tick.
     cancelled: Arc<AtomicBool>,
+    /// #EXP-2596: the agent CLI's tool-call timeout, when the launcher knows
+    /// it (`set_client_timeout`); an exec's timeout_ms is capped under it.
+    client_timeout: Mutex<Option<Duration>>,
 }
 
 impl Run {
@@ -72,6 +80,7 @@ impl Run {
             clients: Mutex::new(HashMap::new()),
             local: Mutex::new(None),
             cancelled: Arc::new(AtomicBool::new(false)),
+            client_timeout: Mutex::new(None),
         }
     }
 
@@ -192,6 +201,13 @@ impl Hub {
         *run.catalog.lock().unwrap() = None;
         true
     }
+
+    /// #EXP-2596: the run's agent CLI ends a tool call after `timeout`.
+    pub fn set_client_timeout(&self, session_id: &str, timeout: Duration) -> bool {
+        let Some(run) = self.run(session_id) else { return false };
+        *run.client_timeout.lock().unwrap() = Some(timeout);
+        true
+    }
 }
 
 impl crate::ToolProvider for Hub {
@@ -240,15 +256,12 @@ fn exec(run: &Arc<Run>, arguments: &Value) -> Value {
     if script.len() > SCRIPT_MAX_BYTES {
         return error_result(format!("The script is {} bytes; the cap is {SCRIPT_MAX_BYTES}.", script.len()));
     }
-    let timeout = arguments
-        .get("timeout_ms")
-        .and_then(Value::as_u64)
-        .map(Duration::from_millis)
-        .unwrap_or(runtime::DEFAULT_TIMEOUT)
-        .clamp(runtime::MIN_TIMEOUT, runtime::MAX_TIMEOUT);
+    let client = *run.client_timeout.lock().unwrap();
+    let timeout = exec_timeout(arguments, client);
     let catalog = run.catalog();
     let host: Arc<dyn CallHost> = run.clone();
-    let outcome = runtime::run_script(script, catalog, host, run.cancelled.clone(), Limits { timeout, ..Limits::default() });
+    let outcome =
+        runtime::run_script(script, catalog, host, run.cancelled.clone(), Limits { timeout: timeout.run, ..Limits::default() });
     log::info!(
         "[codemode] {}: exec {} in {:?}, {} calls ({} failed, {} threads){}",
         run.label,
@@ -268,16 +281,56 @@ fn exec(run: &Arc<Run>, arguments: &Value) -> Value {
             calls: outcome.calls.log.clone(),
         },
     );
-    outcome_result(&outcome)
+    outcome_result(&outcome, timeout)
+}
+
+/// #EXP-2596: an exec's wall clock: `timeout_ms` within
+/// [`runtime::MIN_TIMEOUT`]..=[`runtime::MAX_TIMEOUT`], and under the agent
+/// CLI's own tool-call timeout (less [`CLIENT_GRACE`]) when the launcher
+/// told it; `capped_by` = that client timeout when it cut the request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ExecTimeout {
+    pub run: Duration,
+    pub capped_by: Option<Duration>,
+}
+
+pub(crate) fn exec_timeout(arguments: &Value, client: Option<Duration>) -> ExecTimeout {
+    let asked = arguments
+        .get("timeout_ms")
+        .and_then(Value::as_u64)
+        .map(Duration::from_millis)
+        .unwrap_or(runtime::DEFAULT_TIMEOUT)
+        .clamp(runtime::MIN_TIMEOUT, runtime::MAX_TIMEOUT);
+    match client {
+        Some(client) => {
+            let cap = client.saturating_sub(CLIENT_GRACE).max(runtime::MIN_TIMEOUT);
+            if asked > cap {
+                ExecTimeout { run: cap, capped_by: Some(client) }
+            } else {
+                ExecTimeout { run: asked, capped_by: None }
+            }
+        }
+        None => ExecTimeout { run: asked, capped_by: None },
+    }
 }
 
 /// The MCP shape of an outcome: `structuredContent` for a client that reads
 /// it, the same JSON as text for one that does not; `isError` only when the
-/// script failed.
-pub(crate) fn outcome_result(outcome: &ExecOutcome) -> Value {
+/// script failed. `timeout.capped_by` (#EXP-2596) adds `timeoutCapped` on
+/// every capped exec, not only one that ran out: the agent learns the real
+/// ceiling before its next, longer script.
+pub(crate) fn outcome_result(outcome: &ExecOutcome, timeout: ExecTimeout) -> Value {
     let error = outcome.error.as_ref().map(|error| match error {
         ExecError::Script(text) => text.clone(),
-        ExecError::Timeout => format!("timed out after {:?}; split the work or raise timeout_ms", outcome.elapsed),
+        ExecError::Timeout => match timeout.capped_by {
+            Some(client) => format!(
+                "timed out after {:?}: this agent's MCP client ends a tool call at {} s, so timeout_ms was capped at {} s; split the work into shorter execs",
+                outcome.elapsed,
+                client.as_secs(),
+                timeout.run.as_secs()
+            ),
+            None => format!("timed out after {:?}; split the work or raise timeout_ms", outcome.elapsed),
+        },
         ExecError::Cancelled => "the session ended while the script ran".to_string(),
         ExecError::OutOfMemory { ceiling_bytes } => format!(
             "the script held more than {} MB of memory and was stopped; keep less in memory (summarize as you go, return less)",
@@ -298,6 +351,12 @@ pub(crate) fn outcome_result(outcome: &ExecOutcome) -> Value {
     let mut structured = structured;
     if !outcome.calls.changed.is_empty() {
         structured["changed"] = json!(outcome.calls.changed);
+    }
+    if let Some(client) = timeout.capped_by {
+        structured["timeoutCapped"] = json!({
+            "timeoutMs": timeout.run.as_millis() as u64,
+            "clientTimeoutMs": client.as_millis() as u64,
+        });
     }
     let calls: Vec<Value> = outcome
         .calls
@@ -384,12 +443,13 @@ images replaced by `[image omitted; N bytes]`. The script is the body of an asyn
 `await` and `return` work. Back comes: console lines + the returned value as JSON (64 KB cap). \
 `ALL_TOOLS` is the name list with one-line summaries; `describe` has the schemas. \
 Built-ins (when listed): `tools.local.sh({command, description?, cwd?, timeout_ms?})` resolves \
-{exitCode, stdout, stderr} whatever the exit code; `read({path, offset?, limit?})`, `write({path, content})`, \
+{exitCode, stdout, stderr} whatever the exit code (each stream's first 4 MiB, exact; truncated + omittedBytes when \
+cut), its timeout_ms 120 s by default and up to the script's own; `read({path, offset?, limit?})`, `write({path, content})`, \
 `edit({path, old, new, all?})` (old must match exactly once), `glob({pattern})`, `grep({pattern, glob?})`; \
 paths stay inside the worktree. The result's `changed` lists files the script wrote or edited: Read them \
 again before editing them yourself. The script itself has no fs, network, imports or timers besides sleep. \
 The script runs in its own process: timeout_ms ends it (a loop that never awaits \
-included) and so does holding more than 768 MB of memory, so keep loops short and summarize as you go. \
+included; capped under this agent's own tool-call timeout, `timeoutCapped` says when) and so does holding more than 768 MB of memory, so keep loops short and summarize as you go. \
 One call = a direct tool call, not a script.";
 
 const DESCRIBE_DESCRIPTION: &str = "Input schemas of this session's MCP tools for use inside `exec`. `names` as \
@@ -631,6 +691,46 @@ mod tests {
         let listed = call(&hub, "s1", "describe", json!({}))["result"]["structuredContent"].to_string();
         assert!(!listed.contains("unreachable\":[{"), "the shadowing upstream is not loaded: {listed}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #EXP-2596: an exec's timeout_ms is its wall clock up to 30 min, with
+    /// no hidden 120 s anywhere on the server side; under a client that
+    /// ends calls sooner it is capped below that client (with grace), and
+    /// the result says so instead of the call dying mid-script.
+    #[test]
+    fn exec_honours_timeout_ms_and_says_when_the_client_caps_it() {
+        let asked = |ms: u64| json!({ "script": "return 1", "timeout_ms": ms });
+        let secs = Duration::from_secs;
+        assert_eq!(exec_timeout(&asked(1_200_000), None), ExecTimeout { run: secs(1200), capped_by: None });
+        assert_eq!(exec_timeout(&asked(9_000_000), None).run, runtime::MAX_TIMEOUT);
+        assert_eq!(exec_timeout(&json!({}), None).run, runtime::DEFAULT_TIMEOUT);
+        // The launcher's code-mode client timeout leaves the longest exec whole.
+        assert_eq!(exec_timeout(&asked(1_800_000), Some(secs(1860))), ExecTimeout { run: secs(1800), capped_by: None });
+        // A host that tuned its client to 2 min: capped under it, flagged.
+        assert_eq!(
+            exec_timeout(&asked(1_200_000), Some(secs(120))),
+            ExecTimeout { run: secs(120) - CLIENT_GRACE, capped_by: Some(secs(120)) }
+        );
+        assert_eq!(exec_timeout(&asked(60_000), Some(secs(120))), ExecTimeout { run: secs(60), capped_by: None });
+
+        // Scaled: a client of grace + 1 s caps a 20-minute ask at 1 s; the
+        // script ends with its own timeout error naming the client.
+        let hub = Hub::new();
+        hub.admit("s1", "EXP-1", Vec::new(), Vec::new());
+        assert!(hub.set_client_timeout("s1", CLIENT_GRACE + secs(1)));
+        assert!(!hub.set_client_timeout("ghost", secs(1)));
+        let started = Instant::now();
+        let script = r#"console.log("started"); await sleep(10000); return "late";"#;
+        let reply = call(&hub, "s1", "exec", json!({ "script": script, "timeout_ms": 1_200_000 }));
+        let result = &reply["result"]["structuredContent"];
+        assert!(started.elapsed() < secs(8), "{:?}", started.elapsed());
+        assert_eq!(result["ok"], json!(false), "{reply}");
+        assert!(result["error"].as_str().unwrap().contains("MCP client ends a tool call at 16 s"), "{result}");
+        assert_eq!(result["timeoutCapped"], json!({ "timeoutMs": 1000, "clientTimeoutMs": 16_000 }));
+        assert!(result["console"].to_string().contains("started"), "the console so far comes back: {result}");
+        // Under the ceiling nothing is capped or said.
+        let fine = call(&hub, "s1", "exec", json!({ "script": "return 2", "timeout_ms": 500 }));
+        assert!(fine["result"]["structuredContent"].get("timeoutCapped").is_none(), "{fine}");
     }
 
     #[test]

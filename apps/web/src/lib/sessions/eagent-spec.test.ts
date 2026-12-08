@@ -17,7 +17,8 @@ import { TRIGGER_COPY } from "@/lib/agents/triggers"
 import { agentReuseRefusal } from "./agent-reuse"
 import { askHiddenText, askText, BUS_COPY, privateText, REPORT_FALLBACK, REPORT_REASONS } from "./bus"
 import { BACKGROUND_STUCK_MINUTES, DANGLING_WINDOW, silentMinutes } from "./watchdog"
-import { PLAIN_IN_SEALED_TREE_MESSAGE, START_NEEDS_WORK, WAKE_ON_NEEDS_TARGET } from "./send"
+import { ENDED_NOTE, PLAIN_IN_SEALED_TREE_MESSAGE, START_NEEDS_WORK, WAKE_ON_NEEDS_TARGET } from "./send"
+import { PARK_COPY } from "./park"
 import { PARENT_BRANCH_UNPUBLISHED } from "./parent-branch"
 import { SESSION_WATCH_MAX, WATCH_COPY } from "./watches"
 import {
@@ -99,6 +100,12 @@ describe(`eagent spec: the server's copy`, () => {
   })
   it(`send refusals`, () => {
     expect(rules.copy.startNeedsWork).toBe(START_NEEDS_WORK)
+    expect(spec.fill(rules.copy.endedNote, { id: `c1` })).toBe(ENDED_NOTE(`c1`))
+    // #EXP-2581 PARK.
+    expect(spec.fill(rules.copy.parked, { session: `c1`, prs: `#4, #5` })).toBe(PARK_COPY.parked(`c1`, `#4, #5`))
+    expect(spec.fill(rules.copy.parkedSelf, { prs: `#4` })).toBe(PARK_COPY.parkedSelf(`#4`))
+    expect(spec.fill(rules.copy.parkWatchChecks, { number: 4 })).toBe(PARK_COPY.watchChecks(4))
+    expect(spec.fill(rules.copy.parkWatchClosed, { number: 4 })).toBe(PARK_COPY.watchClosed(4))
     expect(rules.copy.wakeOnNeedsTarget).toBe(WAKE_ON_NEEDS_TARGET)
     expect(spec.fill(rules.copy.parentBranchUnpublished, { branch: `exp/x` })).toBe(PARENT_BRANCH_UNPUBLISHED(`exp/x`))
     // The schema refuses an empty start before send.ts sees it: the same words.

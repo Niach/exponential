@@ -79,6 +79,13 @@ object CiPage {
             val QUIET_TITLE: String by lazy { ciPageCopy("queue.quietTitle") }
             val MENU: Map<String, String> by lazy { map("queue.menu", listOf("mergeNow", "hold")) }
         }
+
+        /** #EXP-2580 copy.flakes: the Merge queue's Flaky checks. */
+        object Flakes {
+            val TITLE: String by lazy { ciPageCopy("flakes.title") }
+            val ONE: String by lazy { ciPageCopy("flakes.one") }
+            val OTHER: String by lazy { ciPageCopy("flakes.other") }
+        }
     }
 
     /** The tab order (#EXP-2247: the overview opens first). */
@@ -110,6 +117,8 @@ object CiPage {
         const val LIVE_ROW = "ci-live-row"
         const val KIND_FILTER = "ci-filter-kind"
         const val QUEUE_QUIET = "ci-queue-quiet"
+        const val QUEUE_FLAKES = "ci-queue-flakes"
+        const val FLAKE_ROW = "ci-flake-row"
     }
 
     /** ci-page.json `statusTones`: THE status table (running = the only
@@ -125,6 +134,7 @@ object CiPage {
     const val LIMIT_HISTORY = 10
     const val HISTORY_HOURS = 48
     const val ETA_SAMPLES = 3
+    const val LIMIT_FLAKES = 20
 
     data class Run(
         val id: String,
@@ -251,7 +261,16 @@ object CiPage {
         val now: String = "",
         /** The viewer's clock offset from UTC (Today / Yesterday). */
         val utcOffsetMinutes: Int = 0,
+        /** #EXP-2580: the flake registry (`ci.flakes`, read on open, not synced; empty = none). */
+        val flakes: List<Flake> = emptyList(),
     )
+
+    /** #EXP-2580: one registry row: a train check that passed on its retry. */
+    data class Flake(val repositoryId: String, val name: String, val flakes: Int, val lastSeenAt: String)
+
+    /** #EXP-2580: a Flaky checks row; [repo] = the repository's last segment,
+     *  null on the repo page (one repository). */
+    data class FlakeRow(val id: String, val title: String, val repo: String?, val badge: String, val lastSeenAt: String)
 
     data class RunFilter(val status: String = "all", val repositoryId: String? = null, val source: String? = null)
 
@@ -505,6 +524,32 @@ object CiPage {
 
     /** The Runners tab: online first, then by name. */
     fun runnerRows(input: Input): List<RunnerRow> = ciPageRunnerRows(input.toDc()).map { it.fromDc() }
+
+    /**
+     * #EXP-2580 `ciFlakeRows` (ci-page.json FLAKY CHECKS): most flakes first,
+     * then the newest lastSeenAt, then by name, at most [LIMIT_FLAKES]; one
+     * repository's on the repo page. Kotlin, not a core call: the registry
+     * is not synced (it never enters the core's input) and the list stays
+     * under the crossing's cost (domain-ffi README); `CiPageTest` replays
+     * `flakeCases`, the desktop core the same cases.
+     */
+    fun flakeRows(input: Input, repositoryId: String? = null): List<FlakeRow> {
+        val rows = input.flakes
+            .filter { repositoryId == null || it.repositoryId == repositoryId }
+            .sortedWith(compareByDescending<Flake> { it.flakes }.thenByDescending { it.lastSeenAt }.thenBy { it.name })
+            .take(LIMIT_FLAKES)
+        if (rows.isEmpty()) return emptyList()
+        val repos = input.repos.map { it.toDc() }
+        return rows.map { flake ->
+            FlakeRow(
+                id = "${flake.repositoryId}:${flake.name}",
+                title = flake.name,
+                repo = if (repositoryId == null) ciPageRepoName(repos, flake.repositoryId).substringAfterLast('/') else null,
+                badge = if (flake.flakes == 1) Copy.Flakes.ONE else Copy.Flakes.OTHER.replace("{count}", flake.flakes.toString()),
+                lastSeenAt = flake.lastSeenAt,
+            )
+        }
+    }
 
     /** #EXP-2247 tab counts (0 = none): the Needs you rows, the merge
      *  queue's PRs (testing + up next), the runners. */

@@ -814,6 +814,9 @@ impl From<DcCiPageInput> for d::CiPageInput {
             viewer_id,
             now,
             utc_offset_minutes,
+            // #EXP-2580: the flake registry is not synced: the phones read
+            // and lay it out themselves (ci-page.json FLAKY CHECKS).
+            flakes: Vec::new(),
         }
     }
 }
@@ -833,6 +836,7 @@ impl From<d::CiPageInput> for DcCiPageInput {
             viewer_id,
             now,
             utc_offset_minutes,
+            flakes: _,
         } = i;
         DcCiPageInput {
             runs: all(runs),

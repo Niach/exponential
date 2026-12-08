@@ -1,0 +1,20 @@
+[package]
+name = "thread-priority"
+description = "#EXP-2555: the UI thread above, the app's own background threads below (Linux nice + rtkit, macOS QoS, Windows thread priority)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+libc.workspace = true
+log = "0.4"
+
+# `ui()` on Linux asks RealtimeKit over the system bus; only the GUI apps
+# (the IDE, eDE's shell) turn it on, the CLI daemon never links zbus here.
+# zbus 5 with these features is already in the tree (the voice tray).
+[features]
+rtkit = ["dep:zbus"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"], optional = true }

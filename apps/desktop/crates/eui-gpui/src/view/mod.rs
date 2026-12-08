@@ -70,6 +70,10 @@ pub use tree_filter::{current_tree_filter, with_tree_filter, TreeFilter};
 /// no window yet).
 pub const DEFAULT_WIDTH: f32 = 900.0;
 
+/// #EXP-2569: how long the wheel rests before the hover follows the
+/// pointer again (the IDE sidebar's own wait, `HOVER_AFTER_SCROLL`, matches).
+pub const WHEEL_HOVER_REST: std::time::Duration = std::time::Duration::from_millis(120);
+
 /// How a [`SurfaceView`] is created.
 pub struct SurfaceViewOptions {
     pub surface_id: String,
@@ -482,6 +486,15 @@ pub struct SurfaceView {
     /// A Box's `scroll` event: the smooth (touchpad) pixels not yet a step.
     wheel_pending: HashMap<u32, (f32, f32)>,
     wheel_watchdog: Option<Task<()>>,
+    /// #EXP-2569: while the wheel turns (its last tick under
+    /// [`WHEEL_HOVER_REST`] ago), the hover changes the moving rows make
+    /// under the pointer wait (each id's latest), landing in ONE frame
+    /// once it rests, as a browser's hover does; a pointer that moves off
+    /// the wheel's spot or presses ends the wait at once (`wheel_spot`).
+    wheel_at: Option<Instant>,
+    wheel_spot: Rc<std::cell::Cell<Option<gpui::Point<Pixels>>>>,
+    wheel_hover: Vec<(String, bool)>,
+    wheel_rest: Option<Task<()>>,
     /// Round 2: the core's sticky offsets of the last pass (node → dx, dy).
     sticky: HashMap<u32, (f32, f32)>,
     /// Round 2: when each animated node entered the tree (by painted id).
@@ -754,6 +767,10 @@ impl SurfaceView {
             wheel_momentum: None,
             wheel_pending: HashMap::new(),
             wheel_watchdog: None,
+            wheel_at: None,
+            wheel_spot: Rc::default(),
+            wheel_hover: Vec::new(),
+            wheel_rest: None,
             sticky: HashMap::new(),
             anim_start: RefCell::new(HashMap::new()),
             exit_start: RefCell::new(HashMap::new()),
@@ -1360,6 +1377,7 @@ impl SurfaceView {
         let mut calls = 0;
         let mut layout_ns = 0;
         let mut changed: HashSet<u32> = HashSet::new();
+        let mut entered: HashSet<u32> = HashSet::new();
         let mut tries = 0;
         let live = self.live_texts(cx);
         // #EDE-65: the Embeds' children follow the host and report moves.
@@ -1378,6 +1396,7 @@ impl SurfaceView {
             layout_ns += out.layout_ns;
             changed.extend(out.visual_changes.iter().copied());
             changed.extend(out.delta.added.iter().copied());
+            entered.extend(out.delta.added.iter().copied());
             changed.extend(out.delta.changed.iter().copied());
             if self.cache.nodes.is_empty() || out.delta.renumbered {
                 let fresh = NodeCache::build(&mut self.surface);
@@ -1398,7 +1417,7 @@ impl SurfaceView {
             }
         };
         let wall_ns = started.elapsed().as_nanos() as u64;
-        self.after_layout(out, changed, old_nodes, pre, theme.as_deref(), mode, window, cx);
+        self.after_layout(out, changed, &entered, old_nodes, pre, theme.as_deref(), mode, window, cx);
         self.prune_embeds();
         if self.surface.needs_flush() {
             let (host, surface_id) = (self.host.clone(), self.surface.id.clone());
@@ -1476,7 +1495,7 @@ impl SurfaceView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn after_layout(&mut self, out: eui_core::surface::LayoutOutput, changed: HashSet<u32>, old_nodes: HashMap<u32, PlacedNode>, pre: Option<PrePass>, theme: Option<&ResolvedTheme>, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+    fn after_layout(&mut self, out: eui_core::surface::LayoutOutput, changed: HashSet<u32>, entered: &HashSet<u32>, old_nodes: HashMap<u32, PlacedNode>, pre: Option<PrePass>, theme: Option<&ResolvedTheme>, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
         let n = self.cache.nodes.len();
         // Layers that closed this pass keep painting, fading out (captured
         // before the caches below move on); a reopened one drops its ghost.
@@ -1528,11 +1547,17 @@ impl SurfaceView {
         let indices: Vec<u32> = if all { (0..n as u32).collect() } else { changed.iter().copied().filter(|i| (*i as usize) < n).collect() };
         let reduced = self.surface.settings().reduced_motion;
         let now = self.clock();
+        for i in entered {
+            self.motion.entered(*i);
+        }
         for i in &indices {
             let i = *i as usize;
             if let Some(v) = self.surface.visual(i as u32) {
                 let next = PaintStyle::from_visual(v);
-                if !all && !reduced {
+                // #EXP-2569: a node that just entered (a windowed List's
+                // row scrolled in) reuses a freed slot: the style there was
+                // another node's, nothing to ease from.
+                if !all && !reduced && !entered.contains(&(i as u32)) {
                     self.motion.style_changed(i as u32, &self.styles[i], &next, now);
                 }
                 self.styles[i] = next;
@@ -1546,6 +1571,9 @@ impl SurfaceView {
         }
         if !reduced {
             for (i, f) in self.frames.iter().enumerate() {
+                if entered.contains(&(i as u32)) {
+                    continue;
+                }
                 if let (Some(old), Some(style)) = (previous.get(i), self.styles.get(i)) {
                     if let Some(t) = style.transition.filter(|_| old.w > 0.0 && (old.w != f.w || old.h != f.h)) {
                         self.motion.frame_changed(i as u32, *old, *f, t, now);
@@ -2146,12 +2174,31 @@ impl Element for SurfaceElement {
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), prepaint: &mut Option<AnyElement>, window: &mut Window, cx: &mut App) {
         // FEED-200 (`swipe.rs`): registered before the nodes, so a wheel
         // event's capture pass starts with no blocker under the pointer.
-        let hits = self.view.read(cx).swipe_hits.clone();
+        let (hits, spot) = {
+            let v = self.view.read(cx);
+            (v.swipe_hits.clone(), v.wheel_spot.clone())
+        };
         window.on_mouse_event(move |_: &gpui::ScrollEvent, phase, _, _| {
             if phase == gpui::DispatchPhase::Capture {
                 hits.borrow_mut().clear();
             }
         });
+        // #EXP-2569: the pointer itself moving (or pressing) ends the
+        // wheel's hover wait before its own hover listeners run.
+        if spot.get().is_some() {
+            let (view, moved) = (self.view.downgrade(), spot.clone());
+            window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Capture && moved.get().is_some_and(|at| at != ev.position) {
+                    let _ = view.update(cx, |v, cx| v.wheel_rested(cx));
+                }
+            });
+            let view = self.view.downgrade();
+            window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Capture && spot.get().is_some() {
+                    let _ = view.update(cx, |v, cx| v.wheel_rested(cx));
+                }
+            });
+        }
         if let Some(el) = prepaint {
             el.paint(window, cx);
         }

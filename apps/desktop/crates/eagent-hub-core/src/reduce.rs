@@ -504,6 +504,8 @@ fn watch_events(ctx: &mut Ctx, watcher_id: &str, watches: &[Watch]) -> Step<()> 
     for watch in watches {
         let invalid = match watch.kind {
             WatchKind::At => watch.at.is_none(),
+            // #EXP-2582: a lane watch names a lane class (lanes.json `rules.classes`).
+            WatchKind::Lane => !matches!(watch.subject_id.as_deref(), Some("ios" | "android" | "heavy" | "light")),
             _ => watch.subject_id.as_deref().is_none_or(str::is_empty),
         };
         if invalid {
@@ -512,7 +514,12 @@ fn watch_events(ctx: &mut Ctx, watcher_id: &str, watches: &[Watch]) -> Step<()> 
         let normal = Watch {
             id: watch.id.clone(),
             kind: watch.kind,
-            subject_id: if watch.kind == WatchKind::At { None } else { watch.subject_id.clone() },
+            subject_id: match watch.kind {
+                WatchKind::At => None,
+                // It waits for the watcher's OWN grant.
+                WatchKind::Lane => watch.subject_id.as_deref().map(|class| format!("{watcher_id}:{class}")),
+                _ => watch.subject_id.clone(),
+            },
             status: if watch.kind == WatchKind::IssueStatus { watch.status.clone() } else { None },
             at: if watch.kind == WatchKind::At { watch.at } else { None },
             label: watch.label.clone(),
@@ -541,6 +548,7 @@ fn fires(watch: &Watch, kind: &str, subject_id: &str, status: Option<&str>) -> b
         "pr_closed" => matches!(watch.kind, WatchKind::PrChecks | WatchKind::PrClosed),
         "issue_status" => watch.kind == WatchKind::IssueStatus && (watch.status.is_none() || watch.status.as_deref() == status),
         "pr_checks" => watch.kind == WatchKind::PrChecks,
+        "lane" => watch.kind == WatchKind::Lane,
         _ => false,
     }
 }
@@ -718,6 +726,8 @@ fn default_session(key: &str) -> String {
 #[serde(rename_all = "camelCase")]
 struct SendData {
     id: Option<String>,
+    /// #EXP-2581: a calling session's message to an ENDED child continues it only with this; else it is a note.
+    resume: Option<bool>,
     /// #EXP-2600: what the caller asks to be woken by (a start never takes it).
     wake_on: Option<Vec<String>>,
     parent_id: Option<String>,
@@ -961,6 +971,28 @@ fn send_message(ctx: &mut Ctx, data: &SendData, caller: Option<&HubSession>) -> 
     }
     if js::trim(text_).is_empty() {
         return refuse(ErrorCode::Invalid, text(&["endedNeedsMessage"]));
+    }
+    // #EXP-2581: a calling session's message to an ended CHILD is a NOTE there (kept, never pending, nothing runs)
+    // unless it asks to resume: an FYI never spawns a continuation.
+    if let (Some(caller), true, false) = (caller, target.parent_id.is_some(), data.resume == Some(true)) {
+        let keyed = ctx.state.sessions.get(&target.root_id).is_some_and(|root| root.seal_epoch.is_some());
+        if !sealed && keyed {
+            return refuse(ErrorCode::Invalid, text(&["plainInSealedTree"]));
+        }
+        let message_id = post(
+            ctx,
+            &target.id,
+            Post {
+                author_kind: AuthorKind::Agent,
+                author_session_id: Some(caller.id.clone()),
+                body: text_.to_string(),
+                card: None,
+                sealed,
+                waking: false,
+            },
+        );
+        let warning = fill(text(&["endedNote"]), &[("id", &target.id)]);
+        return Ok(StepResult { warning: Some(warning), ..sent(target.id, Some(message_id)) });
     }
     let Some(parent_id) = target.parent_id.clone() else {
         // An ended chat ROOT revives in place: the same row idles with the message pending.
@@ -2194,6 +2226,64 @@ fn data_str<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
     data.get(key).and_then(Value::as_str)
 }
 
+#[derive(Deserialize)]
+struct OpenPullRequest {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    number: i64,
+}
+
+/// #EXP-2581 PARK: a session's OWN End (`endedBy` = itself) while pull requests it opened are still open (the host
+/// names them, `openPullRequests`) does not end it: it stays live (no kill, its turn simply finishes), waits on each
+/// PR's CI and close (`pr_checks` + `pr_closed` watches, labels copy.parkWatchChecks / parkWatchClosed, ids
+/// `park:<prId>:checks|closed`; held ones are kept, the watch cap does not refuse them) and its live parent hears one
+/// WAKING server line (copy.parked). A merge or close wakes it in place; its next End (no open PR left) ends it.
+fn park(ctx: &mut Ctx, top: &HubSession, data: &Value) -> Option<StepResult> {
+    let own = matches!(copy::EndActor::from_value(data.get("endedBy")), Some(copy::EndActor::Session { ref id, .. }) if *id == top.id);
+    let open: Vec<OpenPullRequest> = data
+        .get("openPullRequests")
+        .and_then(|value| serde_json::from_value::<Vec<OpenPullRequest>>(value.clone()).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|pr| !pr.id.is_empty())
+        .collect();
+    if !own || open.is_empty() || !is_live(top) || top.agent_id.is_some() || is_subagent(top) {
+        return None;
+    }
+    for pr in &open {
+        let number = pr.number.to_string();
+        for (kind, suffix, label) in [(WatchKind::PrChecks, "checks", "parkWatchChecks"), (WatchKind::PrClosed, "closed", "parkWatchClosed")] {
+            let watch = Watch {
+                id: format!("park:{}:{suffix}", pr.id),
+                kind,
+                subject_id: Some(pr.id.clone()),
+                status: None,
+                at: None,
+                label: fill(text(&[label]), &[("number", &number)]),
+                fired: None,
+            };
+            if !ctx.row(&top.id).watches.iter().any(|held| same_watch(held, &watch)) {
+                ctx.row_mut(&top.id).watches.push(watch);
+            }
+        }
+    }
+    let now = ctx.now;
+    ctx.row_mut(&top.id).updated_at = now;
+    let prs = open.iter().map(|pr| format!("#{}", pr.number)).collect::<Vec<_>>().join(", ");
+    let parent = top.parent_id.as_ref().and_then(|id| ctx.state.sessions.get(id)).filter(|row| is_live(row)).map(|row| row.id.clone());
+    if let Some(parent) = parent {
+        let body = fill(text(&["parked"]), &[("session", &copy::end_session_label(&top.id, None)), ("prs", &prs)]);
+        post(ctx, &parent, Post { author_kind: AuthorKind::System, author_session_id: None, body, card: None, sealed: false, waking: true });
+    }
+    Some(StepResult {
+        ended_ids: Some(vec![]),
+        parked: Some(open.into_iter().map(|pr| pr.id).collect()),
+        warning: Some(fill(text(&["parkedSelf"]), &[("prs", &prs)])),
+        ..StepResult::session(&top.id)
+    })
+}
+
 fn step(ctx: &mut Ctx, event: &HubEvent, data: &Value) -> Step<StepResult> {
     let caller = |ctx: &Ctx| -> Step<Option<HubSession>> {
         match data_str(data, "callerId").filter(|id| !id.is_empty()) {
@@ -2261,6 +2351,9 @@ fn step(ctx: &mut Ctx, event: &HubEvent, data: &Value) -> Step<StepResult> {
         }
         "session.end" => {
             let top = session(&ctx.state, data_str(data, "sessionId"))?;
+            if let Some(parked) = park(ctx, &top, data) {
+                return Ok(parked);
+            }
             // #FEED-192: ending never needs an encrypted body: a plaintext summary into a keyed tree is dropped, never stored.
             let summary_sealed = data.get("summarySealed") == Some(&Value::Bool(true));
             let plain_summary = !js::trim(data_str(data, "summary").unwrap_or("")).is_empty() && !summary_sealed;

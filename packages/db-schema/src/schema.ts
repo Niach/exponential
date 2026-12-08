@@ -283,6 +283,12 @@ export const teams = pgTable(`teams`, {
   leadAssistantId: uuid(`lead_assistant_id`).references((): AnyPgColumn => agents.id, {
     onDelete: `set null`,
   }),
+  // #EXP-2593 (agent-settings.json `rotationAccounts`): the agent logins (by
+  // name) a run of this team may be moved onto by its device's account
+  // rotation; empty = any. SERVER-ONLY like `agent_prompt`: behind the teams
+  // shape allowlist, read through `teams.getRotationAccounts` (members),
+  // written through `teams.update` (owners).
+  rotationAccounts: text(`rotation_accounts`).array().notNull().default(sql`'{}'::text[]`),
   ...timestamps,
 }, (table) => [
   uniqueIndex(`uniq_teams_personal_owner`).on(table.ownerId).where(sql`kind = 'personal'`),
@@ -2559,6 +2565,11 @@ export const sessions = pgTable(
     }),
     // The session's working branch (device-written at claim).
     branch: varchar({ length: 255 }),
+    // SERVER-ONLY (#FEED-348, merge-train.json `holders`): the branch the
+    // device cut the worktree from (`sessions.report {baseBranch}`, desktop
+    // + CLI); the train holds a PR only for a busy descendant that feeds its
+    // head. Null = not recorded (an older client: it holds, as before).
+    baseBranch: varchar(`base_branch`, { length: 255 }),
     // ── state ──
     status: sessionStatusEnum().notNull().default(`queued`),
     // Device-written turn state (EXP-848): the ONLY list-spinner input ×4.
@@ -2740,7 +2751,9 @@ export const sessionWatches = pgTable(
   ]
 )
 
-export type SessionWatchKind = `session` | `pr_checks` | `pr_closed` | `issue_status` | `at`
+// #EXP-2582 `lane`: the watcher's own job was granted a device lane (eagent
+// lanes.json): subject = the watcher itself, `status` = the lane class.
+export type SessionWatchKind = `session` | `pr_checks` | `pr_closed` | `issue_status` | `at` | `lane`
 /** #NEW-147: who waits (packages/eagent fixtures/rules.json `watcher`). */
 export type SessionWatcherKind = `session` | `mcp_task`
 export type McpTaskStatus = `working` | `input_required` | `completed` | `cancelled` | `failed`
@@ -2833,7 +2846,8 @@ export const mcpElicitations = pgTable(
 /** #NEW-49: one entry of the synced `sessions.watching`. */
 export interface SessionWatchingJson {
   id: string
-  kind: SessionWatchKind
+  /** #EXP-2582: a `lane` wait is never projected (the device queue shows it). */
+  kind: Exclude<SessionWatchKind, `lane`>
   /** The watched session, PR or issue (null for `at`). */
   subjectId: string | null
   label: string
@@ -3847,6 +3861,11 @@ export const mergeTrains = pgTable(
     runRef: text(`run_ref`),
     conflicts: jsonb().$type<Record<string, string[]>>(),
     error: text(),
+    // #EXP-2580 (server-only, outside the shape's allowlist; merge-train.json
+    // `pipeline.retry`): when a red run re-ran its failed jobs on the same
+    // head, and the gated checks that were red then.
+    retriedAt: timestamp(`retried_at`, { withTimezone: true }),
+    retryFailing: jsonb(`retry_failing`).$type<string[]>(),
     finishedAt: timestamp(`finished_at`, { withTimezone: true }),
     ...timestamps,
   },
@@ -3878,6 +3897,31 @@ export const commitChecks = pgTable(
     ...timestamps,
   },
   (table) => [unique(`uniq_commit_checks_name`).on(table.repositoryId, table.sha, table.name)]
+)
+
+// #EXP-2580 (SERVER-ONLY, no shape yet; merge-train.json `pipeline.retry`):
+// the flake registry, one row per repository + check name: a train check
+// that was red and passed on the same-head retry counts one flake. Read by
+// `repositories runs {flakes: true}`.
+export const ciFlakes = pgTable(
+  `ci_flakes`,
+  {
+    id: uuidPk(),
+    teamId: uuid(`team_id`)
+      .notNull()
+      .references(() => teams.id, { onDelete: `cascade` }),
+    repositoryId: uuid(`repository_id`)
+      .notNull()
+      .references(() => repositories.id, { onDelete: `cascade` }),
+    name: varchar({ length: 255 }).notNull(),
+    flakes: integer().notNull().default(1),
+    firstSeenAt: timestamp(`first_seen_at`, { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp(`last_seen_at`, { withTimezone: true }).notNull().defaultNow(),
+    lastMergeTrainId: uuid(`last_merge_train_id`).references(() => mergeTrains.id, { onDelete: `set null` }),
+    lastSha: varchar(`last_sha`, { length: 64 }),
+    ...timestamps,
+  },
+  (table) => [unique(`uniq_ci_flakes_name`).on(table.repositoryId, table.name)]
 )
 
 // #EXP-2214 (ci-page.json MERGE QUEUE TAB, synced: shape merge-train-events,

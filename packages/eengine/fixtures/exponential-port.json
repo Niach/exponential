@@ -1819,8 +1819,23 @@
               "default": null
             },
             {
+              "name": "view",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "fields",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
               "name": "messages",
               "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "before",
+              "type": "Text?",
               "default": null
             }
           ],
@@ -1983,6 +1998,11 @@
             {
               "name": "wakeOn",
               "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "resume",
+              "type": "Bool?",
               "default": null
             },
             {

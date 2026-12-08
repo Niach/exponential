@@ -133,13 +133,57 @@ Also:
 
 ## CI budget (proposal)
 
-Not implemented yet. A timing gate on hosted runners would flake: the headless numbers swing 2× with host load, and the bench needs a release `ui` test build (≈ 4–6 min). The proposal comes in two parts:
+Part 1 has started: `lag_bench::one_frame_per_input` (#EXP-2569) runs in the gate's ui tests on a small account and asserts one frame per pointer move, per wheel tick (and none between ticks) and per keystroke. `lag-stress.sh` adds `frames per input` rows (the frames the app asked for, the bench's forced ones aside). A timing gate on hosted runners would flake: the headless numbers swing 2× with host load, and the bench needs a release `ui` test build (≈ 4–6 min). The proposal comes in two parts:
 
 1. **A count gate, in the PR `gate` when `crates/ui` is touched.** It is machine-independent and does not flake. Run `lag_bench` in a cheap mode with fewer CI runs, and assert:
-   - frames per input stay at 1 (wheel, hover, keystroke);
+   - frames per input stay at 1 (wheel, hover, keystroke): done, `one_frame_per_input`;
    - a sidebar wheel tick renders the Assistant widget 0 times, which today is 1 per frame and becomes enforceable once item 4 above is fixed;
    - a session delta derives the rail once, as the existing `rail_renders` assert already checks;
    - the CI page builds once.
 
    Each assert lands with the fix that makes it true.
 2. **A timing budget, in `release-suite.yml` on the mint self-hosted runner (`EXP_REQUIRE_GPU=1` class), release build.** `EXP_LAG_BUDGET=1` extends to: idle p95 wheel ≤ 25 ms, typing ≤ 16.7 ms, session delta ≤ 25 ms, hover ≤ 16.7 ms. That is today + ~15 %, so it catches a 1.5× regression. Tighten it with each fix toward the epic's 8 ms. Stressed numbers stay report-only (`lag-stress.sh`), because they depend on the host.
+
+## Thread priorities (#EXP-2609, workstream 3)
+
+Every thread of the IDE used to run at the main thread's nice. That covered 32 gpui `Worker-N`, ~30 `sync-<shape>` threads, the engine/steer tokio runtimes and 16 reqwest threads. So the app's own background work, and a build in the same session scope, competed with the thread that paints. Now:
+
+- **Background threads, nice 10** (`crates/thread-priority` `background()`; macOS QoS utility, Windows below normal):
+  - the vendored gpui-pre-linux `Worker-N` threads (gpui-pre-windows: the pool callbacks);
+  - the sync shape threads;
+  - every engine/steer runtime thread (`eagent::engine::runtime::configure`).
+
+  The `Timer` thread keeps normal priority, because its wake-ups resume foreground tasks.
+- **The UI thread, nice -10, via RealtimeKit** (`thread_priority::ui()`, the IDE's and eDE shell's main threads; Windows above normal; macOS is already user-interactive). rtkit sets SCHED_RESET_ON_FORK, so threads the main thread spawns later start at 0. `EXP_UI_PRIORITY=0` turns it off. Checked in the rig (`/proc/<pid>/task/*/stat`): the main thread is at -10, `Worker-N`/`steer-ws`/`sync-*` are at 10, and llvmpipe is at 0.
+
+`lag-window.sh` knobs:
+- `LAG_MODES="idle own"`: `own` = the app's own background busy (`EXP_LAG_BG_STRESS`, `ui/src/lag_load.rs`).
+- `LAG_APP_B=<binary>`: old and new back to back, per round and mode.
+- `LAG_CPUS=8-15`, `LAG_MEM=6G`, `LAG_CHROME=0`.
+- `LAG_UNIT=service`: a foreground transient service, so the app and its hogs start at nice 0 like a launched app. A scope keeps the caller's nice, which is 19 inside the heavy lane, so a scope measures 19 against 19.
+
+2026-12-08, mint, app.slice, pinned to CPUs 8-15 with 16 hogs, release builds, software rendering (lavapipe). Medians of 3 rounds, p50 / p95 / max in ms, input to damage:
+
+**The app's own background busy** (16 busy gpui tasks). Old = master, new = workers at nice 10. The Timer thread was still at 10 in this build; the PR keeps it at 0.
+
+| scenario | old idle | new idle | old own-busy | new own-busy |
+|---|---|---|---|---|
+| hover | 16.7 / 38.5 / 63.8 | 16.2 / 19.9 / 43.8 | 57.5 / 105.2 / 180.6 | **35.7** / 96.7 / 155.4 |
+| wheel tick | 16.9 / 61.7 / 66.5 | 16.8 / 61.1 / 67.1 | 76.0 / 213.4 / 276.1 | **51.4** / 146.6 / 153.3 |
+| type | 31.7 / 61.9 / 62.9 | 35.2 / 65.9 / 68.7 | 97.5 / 148.2 / 168.4 | **42.8** / 77.8 / 139.7 |
+| click | 57.1 / 75.3 / 76.4 | 46.2 / 73.9 / 77.4 | 50.1 / 111.0 / 136.1 | **37.3** / 108.9 / 124.1 |
+
+**16 same-weight hogs in the app's cgroup** (a build in the session scope). Same binary, UI-thread raise off vs on:
+
+| scenario | off idle | on idle | off stressed | on stressed |
+|---|---|---|---|---|
+| hover | 16.0 / 39.7 / 64.0 | 16.7 / 34.4 / 63.8 | 60.8 / 119.0 / 177.0 | 64.8 / 131.2 / 168.4 |
+| wheel tick | 17.1 / 62.1 / 66.0 | 17.6 / 63.4 / 66.3 | 60.1 / 205.6 / 234.4 | 55.6 / **156.3** / 207.9 |
+| type | 33.6 / 65.5 / 69.0 | 30.7 / 63.4 / 64.5 | 143.6 / 199.2 / 247.1 | **126.1** / 192.8 / 214.5 |
+| click | 40.3 / 75.8 / 78.3 | 55.7 / 73.9 / 77.8 | 41.8 / 87.2 / 185.8 | **32.9** / 112.1 / 145.8 |
+
+Against outside hogs, the raise helps only a little on this rig. The frame is rasterised by 8 llvmpipe threads at nice 0, level with the hogs, and only the main thread is raised. On a real GPU the main thread is most of the frame. eDE's shell is the same gpui app, and there the raise shows clearly (apps/ede/README.md, #EDE-282).
+
+The rounds ran at nice 19 at first (a scope in the lane): 19 against 19 showed nothing, and rtkit's -10 against 19 overstated the gain. Those rounds are discarded; the tables above are the nice-0 rounds.
+
+Host side (root, Danny runs it): `scripts/host/mint-ui-priority.sh` (`--status`, `--revert`).

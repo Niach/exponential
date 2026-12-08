@@ -5,6 +5,7 @@
 // pure function: no I/O, no clock (the envelope's `at` is now). The Rust
 // `eagent-hub-core` (#EXP-1509) replays the same fixtures.
 
+import { LANE_CLASSES, type LaneClass } from "./lanes"
 import { failure, isValidId, type Failure } from "@exp/ecore"
 import {
   askHiddenText,
@@ -15,6 +16,7 @@ import {
   danglingListenersText,
   danglingText,
   endLine,
+  endSessionLabel,
   endSparedText,
   eventText,
   fill,
@@ -412,10 +414,12 @@ function watchEvents(ctx: Ctx, watcher: HubSession, watches: readonly Watch[]) {
   const added: Watch[] = []
   for (const watch of watches) {
     if (watch.kind === `at` ? watch.at == null : !watch.subjectId) refuse(`invalid`, copy.watchInvalid)
+    // #EXP-2582: a lane watch names a lane class and waits for the watcher's OWN grant.
+    if (watch.kind === `lane` && !LANE_CLASSES.includes(watch.subjectId as LaneClass)) refuse(`invalid`, copy.watchInvalid)
     const normal: Watch = {
       id: watch.id,
       kind: watch.kind,
-      subjectId: watch.kind === `at` ? null : watch.subjectId,
+      subjectId: watch.kind === `at` ? null : watch.kind === `lane` ? `${watcher.id}:${watch.subjectId}` : watch.subjectId,
       status: watch.kind === `issue_status` ? (watch.status ?? null) : null,
       at: watch.kind === `at` ? watch.at : null,
       label: watch.label,
@@ -436,6 +440,7 @@ function fires(watch: Watch, kind: string, subjectId: string, status: string | n
   if (kind === `gone`) return true
   if (kind === `pr_closed`) return watch.kind === `pr_checks` || watch.kind === `pr_closed`
   if (kind === `issue_status`) return watch.kind === `issue_status` && (watch.status === null || watch.status === status)
+  if (kind === `lane`) return watch.kind === `lane`
   return watch.kind === kind
 }
 
@@ -542,6 +547,8 @@ const callerTreeAgent = (state: HubState, caller: HubSession | null) =>
 
 interface SendData {
   id?: string
+  /** #EXP-2581: a calling session's message to an ENDED child continues it only with this; else it is a note. */
+  resume?: boolean
   /** #EXP-2600: what the caller asks to be woken by (a start never takes it). */
   wakeOn?: string[]
   parentId?: string
@@ -701,6 +708,20 @@ function sendMessage(ctx: Ctx, data: SendData, caller: HubSession | null): StepR
     return { sessionId: target.id, messageId }
   }
   if (!text.trim()) refuse(`invalid`, copy.endedNeedsMessage)
+  // #EXP-2581: a calling session's message to an ended CHILD is a NOTE there (kept, never pending, nothing runs)
+  // unless it asks to resume: an FYI never spawns a continuation.
+  if (target.parentId !== null && caller && data.resume !== true) {
+    if (data.sealed !== true && ctx.state.sessions[target.rootId]?.sealEpoch != null) refuse(`invalid`, copy.plainInSealedTree)
+    const messageId = post(ctx, target.id, {
+      authorKind: `agent`,
+      authorSessionId: caller.id,
+      body: text,
+      card: null,
+      sealed: data.sealed === true,
+      waking: false,
+    })
+    return { sessionId: target.id, messageId, warning: fill(copy.endedNote, { id: target.id }) }
+  }
   if (target.parentId === null) {
     // An ended ROOT revives in place: the same row idles with the message pending.
     Object.assign(target, {
@@ -1438,6 +1459,53 @@ function emitted(ctx: Ctx, data: EmittedData, eventId: string): StepResult {
   return {}
 }
 
+interface OpenPullRequest {
+  id: string
+  number: number
+}
+
+/** #EXP-2581 PARK: a session's OWN End (`endedBy` = itself) while pull requests it opened are still open (the host
+ *  names them, `openPullRequests`) does not end it: it stays live (no kill, its turn simply finishes), waits on each
+ *  PR's CI and close (`pr_checks` + `pr_closed` watches, labels copy.parkWatchChecks / parkWatchClosed, ids
+ *  `park:<prId>:checks|closed`; held ones are kept, the watch cap does not refuse them) and its live parent hears one
+ *  WAKING server line (copy.parked). A merge or close wakes it in place; its next End (no open PR left) ends it. */
+function park(ctx: Ctx, top: HubSession, data: Record<string, unknown>): StepResult | null {
+  const actor = data.endedBy as EndActor | undefined
+  const open = ((data.openPullRequests as OpenPullRequest[] | undefined) ?? []).filter((pr) => pr.id)
+  if (!actor || actor.kind !== `session` || actor.id !== top.id || open.length === 0) return null
+  if (!isLive(top) || top.agentId || isSubagent(top)) return null
+  for (const pr of open) {
+    for (const [kind, suffix, label] of [
+      [`pr_checks`, `checks`, copy.parkWatchChecks],
+      [`pr_closed`, `closed`, copy.parkWatchClosed],
+    ] as const) {
+      const watch: Watch = {
+        id: `park:${pr.id}:${suffix}`,
+        kind,
+        subjectId: pr.id,
+        status: null,
+        at: null,
+        label: fill(label, { number: pr.number }),
+      }
+      if (!top.watches.some((held) => sameWatch(held, watch))) top.watches = [...top.watches, watch]
+    }
+  }
+  top.updatedAt = ctx.now
+  const prs = open.map((pr) => `#${pr.number}`).join(`, `)
+  const parent = top.parentId ? ctx.state.sessions[top.parentId] : undefined
+  if (parent && isLive(parent)) {
+    post(ctx, parent.id, {
+      authorKind: `system`,
+      authorSessionId: null,
+      body: fill(copy.parked, { session: endSessionLabel(top.id), prs }),
+      card: null,
+      sealed: false,
+      waking: true,
+    })
+  }
+  return { sessionId: top.id, endedIds: [], parked: open.map((pr) => pr.id), warning: fill(copy.parkedSelf, { prs }) }
+}
+
 // ── the reducer ──────────────────────────────────────────────────────────────
 
 /** One event → the next state, the effects to apply and the step's result (or an eCore refusal, state unchanged). */
@@ -1491,6 +1559,11 @@ export function reduce(state: HubState, event: HubEvent): Outcome {
       }
       case `session.end`: {
         const top = session(ctx.state, data.sessionId as string)
+        const parked = park(ctx, top, data)
+        if (parked) {
+          result = parked
+          break
+        }
         // #FEED-192: ending never needs an encrypted body: a plaintext summary into a keyed tree is dropped, never stored.
         const plain = (data.summary as string | undefined)?.trim() && data.summarySealed !== true
         const dropped = plain && ctx.state.sessions[top.rootId]?.sealEpoch != null
