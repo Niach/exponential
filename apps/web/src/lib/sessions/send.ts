@@ -57,7 +57,7 @@ import { assertTeamMember, getMemberTeamIds, getPersonalTeamId, getTeamMember, g
 import { continuationRedirectText, continuedByText, rules as eagentRules, type EndActor } from "@exp/eagent/copy"
 import { maySpaceRun } from "@exp/domain-contract/member-space"
 import { isSpaceDeviceId } from "@/lib/spaces/grant"
-import { ownAssistantTeam, treeReach, treeRootKind, treeTeams } from "@/lib/sessions/tree-teams"
+import { ownAssistantTeam, personalTeamOf, treeReach, treeRootKind, treeTeams } from "@/lib/sessions/tree-teams"
 import { conversationInTx, loadAgentForUser } from "@/lib/agents/conversation"
 import {
   appRootDevice,
@@ -175,6 +175,10 @@ async function loadCallerSession(userId: string, callerSessionId?: string | null
 }
 
 export const AGENT_TEAM_ONLY_MESSAGE = `A team agent works only in its own team`
+/** #EXP-2586: a team agent's tree addressing its member's own Assistant
+ *  conversation (the personal team; #EXP-2107 keeps it out: teammates and
+ *  events drive a team agent). Says where the answer goes instead. */
+export const AGENT_TO_ASSISTANT_MESSAGE = `That session is your member's Assistant conversation, in their personal team: a team agent's tree never reaches it. Answer in your own conversation; the Assistant reads it there and wakes on it when it watches your session (wakeOn).`
 /** #EXP-1720 (eagent rules.json copy.teamOutOfScope): a tree's new session
  *  or send outside its teams. */
 export const TEAM_OUT_OF_SCOPE_MESSAGE = eagentRules.copy.teamOutOfScope
@@ -246,6 +250,9 @@ async function assertCallerTreeTeam(input: SessionsSendInput, caller: Session | 
   const ownAssistant =
     !!input.sessionId && !!target && outside(target) && (await ownAssistantTeam(caller, userId)) === target
   if (outside(input.teamId) || (outside(target) && !ownAssistant) || input.scopeTeamIds?.some(outside)) {
+    if (reach?.kind === `agent` && input.sessionId && target && caller.userId === userId && (await personalTeamOf(userId)) === target) {
+      throw new TRPCError({ code: `FORBIDDEN`, message: AGENT_TO_ASSISTANT_MESSAGE })
+    }
     throw new TRPCError({
       code: `FORBIDDEN`,
       message: reach?.kind === `agent` && allowed.length === 1 ? AGENT_TEAM_ONLY_MESSAGE : TEAM_OUT_OF_SCOPE_MESSAGE,

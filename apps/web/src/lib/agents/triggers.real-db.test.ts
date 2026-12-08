@@ -212,6 +212,31 @@ describe.skipIf(!ready.ok)(`S-3: one tick card per agent conversation`, () => {
     expect(fired[0]!.body).toContain(`0 * * * *`)
     expect(fired[0]!.consumedAt).toBeNull()
   })
+
+  it(`#EXP-2585: a prompted schedule fires although its old trees went still`, async () => {
+    const w = await world()
+    const t = { id: crypto.randomUUID(), enabled: true, kind: `schedule`, cron: `0 * * * *`, tz: `UTC`, prompt: `Triage now.` }
+    const bot = await w.agent([t])
+    await fireScheduledTriggers(new Date(`2020-03-01T09:30:00Z`))
+    await fireScheduledTriggers(new Date(`2020-03-01T10:01:00Z`))
+    const convo = (await conversation(bot.id, w.owner))!
+    const chatId = crypto.randomUUID()
+    await db.insert(sessions).values({
+      id: chatId,
+      rootId: chatId,
+      teamId: w.teamId,
+      userId: w.owner,
+      kind: `thread`,
+      deviceId: w.deviceId,
+      startedByAgentId: bot.id,
+      lastActivityAt: new Date(`2020-03-01T09:00:00Z`),
+    } as never)
+    await db.update(messages).set({ body: `old`, consumedAt: new Date() }).where(inSession(convo.id))
+    await fireScheduledTriggers(new Date(`2020-03-01T11:01:00Z`))
+    const fired = await firings(convo.id)
+    expect(fired[0]!.body).toContain(`Triage now.`)
+    expect(fired[0]!.consumedAt).toBeNull()
+  })
 })
 
 describe.skipIf(!ready.ok)(`events (NEW-2)`, () => {
