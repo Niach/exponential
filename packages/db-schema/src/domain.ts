@@ -1891,6 +1891,11 @@ export const sessionsSendInputSchema = z
     // time), each firing once; `-<id>` cancels one. Needs a caller session
     // (MCP); idempotent.
     wakeOn: z.array(sessionWatchSpecSchema).min(1).max(SESSIONS_SEND_MAX_WAKE_ON).optional(),
+    // #EXP-2581 (eagent tree.json NOTE): a session's message to an ENDED
+    // child continues it as a sibling only with this; without it the
+    // message is kept there as a note (nothing wakes or starts). A
+    // person's message (tRPC) continues it as before.
+    resume: z.boolean().optional(),
     // #EXP-1720 + #EXP-2027 (composer-menu.json `teams`, eagent tree.json
     // `treeTeams`): the composer's Teams pick, the root's new scope: into
     // the Assistant's conversation (agentId / its root's sessionId; null =

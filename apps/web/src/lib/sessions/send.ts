@@ -1010,6 +1010,11 @@ async function applyWakeOn(tx: Tx, caller: Session | null, input: SessionsSendIn
  *  `copy.startNeedsWork`. */
 export const START_NEEDS_WORK = `Name the session to message (sessionId, agentId, appId or parentId), or give the new session a text or issues; wakeOn alone watches from your own session`
 
+/** #EXP-2581: the warning of a note left on an ended child (eagent rules
+ *  `copy.endedNote`, drift-gated). */
+export const ENDED_NOTE = (id: string) =>
+  `${id} has ended: your message is kept there as a note and runs nothing. To continue its work, send it again with resume: true.`
+
 function startsNothing(input: SessionsSendInput): boolean {
   if (input.sessionId || input.agentId || input.appId || input.designSystemId || input.parentId) return false
   return !input.text?.trim() && !input.attachmentIds?.length && !input.promptId && !input.issueIds?.length
@@ -1796,6 +1801,19 @@ async function messageSession(
     })
   }
 
+  // #EXP-2581 (eagent tree.json NOTE): another session's message to an
+  // ended child is a NOTE there unless it asks to `resume`: kept on the
+  // ended row, consumed at once (nothing wakes, nothing starts), so an FYI
+  // never spawns a continuation. A person's message continues it.
+  if (from?.asSession && sent.resume !== true) {
+    return db.transaction(async (tx) => {
+      const txid = await generateTxId(tx)
+      const messageId = await postSendMessage(tx, target, input, userId, uploaderIds, from, null)
+      if (messageId) await tx.update(messages).set({ consumedAt: new Date() }).where(eq(messages.id, messageId))
+      await applyWakeOn(tx, caller, input)
+      return { sessionId: target.id, messageId, status: target.status, txid, queued: null, warning: ENDED_NOTE(target.id) }
+    })
+  }
   // #EXP-2437: a calling session whose input still holds this child's END
   // REPORT unread has not seen it end (a stop and a text racing its end):
   // refused, never a revival.
