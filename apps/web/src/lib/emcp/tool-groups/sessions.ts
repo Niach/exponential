@@ -549,12 +549,13 @@ export function registerSessionTools(scope: ToolScope) {
   // filler reply, and its PostToolUse hook ends the turn right after this
   // result. It writes nothing. The answer says the turn is OVER: a bare
   // `{"ok": true}` read as "carry on" (quiet again, or the JSON echoed back
-  // as the reply).
+  // as the reply). #EXP-2631 (eagent bus.json): optional, a turn that ends
+  // with no text is quiet too.
   if (gates.inSession) {
     server.registerTool(
       `exponential_sessions_quiet`,
       {
-        description: `Nothing to say this turn (a quiet tick or a routine event): call it, then end your turn with no text at all. Writes nothing.`,
+        description: `Optional: ends this turn with nothing to say. Ending a turn with no text does the same. Writes nothing.`,
         inputSchema: strictInput({}),
       },
       async () => {

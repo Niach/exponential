@@ -28,6 +28,7 @@ import {
   attachments,
   devices,
   messages,
+  repositories,
   sessions,
   teams,
   type Agent,
@@ -58,6 +59,10 @@ import {
 } from "@exp/domain-contract/agent-settings"
 import { VOICE_LANGUAGES, wakePhraseError } from "@exp/etalk/voice"
 import { checkedAgentTriggers, ensureAssistant, syncVoiceMirror } from "@/lib/agents/assistant"
+import { AGENT_REPOSITORY_COPY } from "@exp/domain-contract/agent-settings"
+import { clearFailuresSql, reenabledTriggerIds } from "@/lib/agents/trigger-failures"
+import { endPrivateConversationsInTx } from "@/lib/agents/group-chat"
+import { KILL_REASONS } from "@/lib/sessions/end-reasons"
 
 // NEW-2: team AGENTS = definition rows (Settings → Agents; owner writes,
 // members read the synced `agents` shape). An agent runs as conversation
@@ -171,6 +176,20 @@ export async function loadOwnedAgent(userId: string, id: string): Promise<Agent>
   if (app?.createdBy && app.createdBy === userId) return agent
   await assertTeamOwner(userId, agent.teamId)
   return agent
+}
+
+/** #FEED-365 (agent-settings.json `repository`): a repository of the team. */
+async function assertAgentRepository(
+  tx: { select: typeof import("@/db/connection").db.select },
+  teamId: string,
+  repositoryId: string
+): Promise<void> {
+  const [row] = await tx
+    .select({ id: repositories.id })
+    .from(repositories)
+    .where(and(eq(repositories.id, repositoryId), eq(repositories.teamId, teamId)))
+    .limit(1)
+  if (!row) throw new TRPCError({ code: `BAD_REQUEST`, message: AGENT_REPOSITORY_COPY.notInTeam })
 }
 
 /** The agent's conversation sessions (one per member). */
@@ -395,6 +414,7 @@ export const agentsRouter = router({
         // The agent runs on the owner's device (own, or shared with the
         // team), read under the machine's share lock (#EXP-1259).
         await resolveSessionDeviceInTx(tx, userId, input.teamId, input.deviceId)
+        if (input.repositoryId) await assertAgentRepository(tx, input.teamId, input.repositoryId)
         const skillIds = (await assertSkillsInTeam(tx, input.teamId, input.skillIds)) ?? []
         const mcpServerIds = (await assertMcpServersInTeam(tx, input.teamId, input.mcpServerIds)) ?? []
         const [agent] = await tx
@@ -418,6 +438,7 @@ export const agentsRouter = router({
             model,
             skillIds,
             mcpServerIds,
+            repositoryId: input.repositoryId ?? null,
             ownerId: userId,
           })
           .returning()
@@ -458,6 +479,9 @@ export const agentsRouter = router({
         // #EXP-1847 (agent-settings.json `voice`): the agent's own voice; a
         // key set to null clears it (the clip has its own route).
         voice: agentVoicePatchSchema.optional(),
+        // #FEED-365 (agent-settings.json `repository`): where its
+        // conversations start (null = a scratch dir); a team agent's only.
+        repositoryId: z.string().uuid().nullable().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -510,6 +534,11 @@ export const agentsRouter = router({
       const appAgent = (await appOfAgent(agent.id)) !== null
       if (input.deviceId === `` && !appAgent) throw new TRPCError({ code: `BAD_REQUEST`, message: `Pick a device` })
       const clearSlot = appAgent && input.deviceId === `` && agent.deviceId !== ``
+      // #FEED-365: only a team agent has a repository.
+      const repositoryChange = input.repositoryId !== undefined && input.repositoryId !== (agent.repositoryId ?? null)
+      if (repositoryChange && agent.role === `assistant`) throw new TRPCError({ code: `BAD_REQUEST`, message: AGENT_REPOSITORY_COPY.assistantRefused })
+      if (repositoryChange && appAgent) throw new TRPCError({ code: `BAD_REQUEST`, message: AGENT_REPOSITORY_COPY.appRefused })
+      const repositoryEnded: string[] = []
       let endedSpaces: EndedSpace[] = []
       const result = await ctx.db.transaction(async (tx) => {
         const txid = await generateTxId(tx)
@@ -594,6 +623,9 @@ export const agentsRouter = router({
                 pickTeamId,
                 agentTeamId: agent.teamId,
               })
+        if (repositoryChange && input.repositoryId) await assertAgentRepository(tx, agent.teamId, input.repositoryId)
+        // #FEED-365: a trigger switched back on starts with a clean count.
+        const reenabled = triggers ? reenabledTriggerIds(agent.triggers ?? [], triggers) : []
         const [updated] = await tx
           .update(agents)
           .set({
@@ -614,10 +646,16 @@ export const agentsRouter = router({
             ...(voice !== undefined ? { voice } : {}),
             ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
             ...(moved ? { deviceId: input.deviceId } : clearSlot ? { deviceId: `` } : {}),
+            ...(repositoryChange ? { repositoryId: input.repositoryId } : {}),
+            ...(reenabled.length > 0 ? { triggerState: clearFailuresSql(reenabled) } : {}),
             updatedAt: now,
           })
           .where(eq(agents.id, agent.id))
           .returning()
+        // #FEED-365: a running conversation never moves between a scratch dir
+        // and a worktree: every one ends (readable), the next starts there.
+        if (repositoryChange) await endPrivateConversationsInTx(tx, agent.id, repositoryEnded, true)
+        if (repositoryChange) updated!.groupChatId = null
         const ids = await conversationIds(tx, agent.id)
         // #EXP-2231: a move is a start on the new box: each conversation's
         // sandbox is decided again for its own member (refused, nothing
@@ -675,6 +713,10 @@ export const agentsRouter = router({
         return { agent: rest, txid }
       })
       await finishEndedSpaces(endedSpaces)
+      if (repositoryEnded.length > 0) {
+        const { relayKillSessionsBestEffort } = await import(`@/lib/sessions/lifecycle`)
+        await relayKillSessionsBestEffort(repositoryEnded, KILL_REASONS.agentRepository).catch(() => {})
+      }
       // S-3: the Assistant's device IS the member's voice device.
       if (agent.role === `assistant` && result.agent.deviceId !== agent.deviceId) {
         await syncVoiceMirror(ctx.db, agent.ownerId)

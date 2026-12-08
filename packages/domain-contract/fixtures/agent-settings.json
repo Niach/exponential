@@ -1,5 +1,5 @@
 {
-  "$comment": "EXP-1291 Team settings → Agents ×4, managed exactly like boards. MCP (#FEED-195): `exponential_agents` writes through the same `agents` router as this page, so its rules are this page's: `create` {teamId, name, deviceId, instructions?, triggers?, skillIds?, mcpServerIds?, icon?, color?, cli?, account?, model?}, `update` {id, any of those but teamId} and `delete` {id} are for the team's owners (a member's Assistant is theirs alone: its triggers and device stay editable, its prompt is fixed, it is never deleted, and nothing creates one here). A confined MCP grant needs the agent's team. Triggers are written whole (`triggers` replaces the list; keep a trigger's `id` from `get` to keep its firing history), each {kind: schedule, cron, tz?} or {kind: event, name}, `enabled: false` switches one off; there is no per-agent switch. Replies never carry `triggerState`. The list = Settings rows (icon + color + name like a board row, then `New agent`); an agent page = the board page layout, `fields` top to bottom: identity (the board form's ONE field: icon picker + color swatch + name), Device (required; the device picker, online devices of the team the caller may start on), Account (the device's account picker, optional = the device's last used login; EXP-1306: the row's VALUE reads exactly like the composer's account picker chip = the picked login's agent brand mark + its email (`options` = the logins the device reports, `accountName` ladder; the agent-named stand-in row a profile-less device gets in the composer never counts), never the agent's name alone and never dimmed while editable; `agentAccountValue({options, account, cli})` replays `accountValueCases`: the option whose id == the pinned `account` (and whose agent == `cli` when set), else `cli`'s first option, else the last used option (isLastUsed), else the first; none = null and the row reads `copy.accountLastUsed` muted), Triggers (NEW-2: one row per trigger reading `triggerSummary`, a toggle per row, `+ Add` opens the trigger editor: a schedule = THE schedule picker (`schedule-picker.json`: Repeat · Days/Day · Time · Time zone rows; the stored form is a 5-field cron in an IANA zone, #N-2, never typed), an event = the name of an `events` row (the builtins `contract.events.builtinNames` or any custom name); none = the agent only waits for messages), Instructions (markdown, server-only: `sessions.getAgent`, placeholder `copy.instructionsPlaceholder`), Delete (owner-only, confirms with `copy.deleteConfirm`). Owner-only controls are hidden from members (they read). Save = `agents.create` for a new agent, `agents.update` after (NEW-2: an agent is a definition row; its conversations follow it). triggerSummary(trigger) (TS reference packages/domain-contract/src/agent-settings.ts; mirrors desktop domain::agent_settings, iOS AgentSettings.swift, Android AgentSettings.kt) replays `summaryCases`: schedule = `scheduleSummary(cron, tz)` of `schedule-picker.json` (`Every day at 09:00 (Europe/Vienna)`; a cron the rows cannot express reads `Cron …`); event = `copy.events[name]` for a builtin name, else `copy.event` with {name}; a disabled trigger appends ' · Paused'. validateAgentForm(form) replays `validationCases`: errors keyed by field, in field order: name blank (after trim) → copy.errors.nameRequired, over agentNameMax (contract sessionsSend) → copy.errors.nameTooLong, no device → copy.errors.deviceRequired, instructions over agentInstructionsMaxBytes UTF-8 bytes → copy.errors.instructionsTooLong; [] = valid. #EXP-1850 (owner 2026-11-14, #EXP-1829 plan): THE trigger list lists EVERY kind ×4: `triggerSummary` reads a record trigger as `copy.record` ({record} = its kind, {op} = `copy.recordOps`) and a webhook as `copy.webhook`; a trigger carrying `run` gets a SECOND line `triggerDetail` = `copy.runs` with `runLabel(run)` (`records.<op> <kind>`, the action name, `<upstream>/<tool>`) or `copy.handsOff` for an `{agent}` run, null otherwise (`detailCases`). The editor (`+ Add`, a row's tap, ⋯ Edit) edits a schedule or an event; a record or webhook row has no editor (⋯ = Delete only); an edit keeps every other key of the stored trigger (prompt, run, preset). Every write sends `triggerKinds` = all four kinds (agents.update: the kinds a writer names are replaced, the rest kept).",
+  "$comment": "EXP-1291 Team settings → Agents ×4, managed exactly like boards. MCP (#FEED-195): `exponential_agents` writes through the same `agents` router as this page, so its rules are this page's: `create` {teamId, name, deviceId, instructions?, triggers?, skillIds?, mcpServerIds?, icon?, color?, cli?, account?, model?}, `update` {id, any of those but teamId} and `delete` {id} are for the team's owners (a member's Assistant is theirs alone: its triggers and device stay editable, its prompt is fixed, it is never deleted, and nothing creates one here). A confined MCP grant needs the agent's team. Triggers are written whole (`triggers` replaces the list; keep a trigger's `id` from `get` to keep its firing history), each {kind: schedule, cron, tz?} or {kind: event, name}, `enabled: false` switches one off; there is no per-agent switch. Replies never carry `triggerState`. The list = Settings rows (icon + color + name like a board row, then `New agent`); an agent page = the board page layout, `fields` top to bottom: identity (the board form's ONE field: icon picker + color swatch + name), Device (required; the device picker, online devices of the team the caller may start on), Account (the device's account picker, optional = the device's last used login; EXP-1306: the row's VALUE reads exactly like the composer's account picker chip = the picked login's agent brand mark + its email (`options` = the logins the device reports, `accountName` ladder; the agent-named stand-in row a profile-less device gets in the composer never counts), never the agent's name alone and never dimmed while editable; `agentAccountValue({options, account, cli})` replays `accountValueCases`: the option whose id == the pinned `account` (and whose agent == `cli` when set), else `cli`'s first option, else the last used option (isLastUsed), else the first; none = null and the row reads `copy.accountLastUsed` muted), Triggers (NEW-2: one row per trigger reading `triggerSummary`, a toggle per row, `+ Add` opens the trigger editor: a schedule = THE schedule picker (`schedule-picker.json`: Repeat · Days/Day · Time · Time zone rows; the stored form is a 5-field cron in an IANA zone, #N-2, never typed), an event = the name of an `events` row (the builtins `contract.events.builtinNames` or any custom name); none = the agent only waits for messages), Instructions (markdown, server-only: `sessions.getAgent`, placeholder `copy.instructionsPlaceholder`), Delete (owner-only, confirms with `copy.deleteConfirm`). Owner-only controls are hidden from members (they read). Save = `agents.create` for a new agent, `agents.update` after (NEW-2: an agent is a definition row; its conversations follow it). triggerSummary(trigger) (TS reference packages/domain-contract/src/agent-settings.ts; mirrors desktop domain::agent_settings, iOS AgentSettings.swift, Android AgentSettings.kt) replays `summaryCases`: schedule = `scheduleSummary(cron, tz)` of `schedule-picker.json` (`Every day at 09:00 (Europe/Vienna)`; a cron the rows cannot express reads `Cron …`); event = `copy.events[name]` for a builtin name, else `copy.event` with {name}; a disabled trigger appends ' · Paused'. validateAgentForm(form) replays `validationCases`: errors keyed by field, in field order: name blank (after trim) → copy.errors.nameRequired, over agentNameMax (contract sessionsSend) → copy.errors.nameTooLong, no device → copy.errors.deviceRequired, instructions over agentInstructionsMaxBytes UTF-8 bytes → copy.errors.instructionsTooLong; [] = valid. #EXP-1850 (owner 2026-11-14, #EXP-1829 plan): THE trigger list lists EVERY kind ×4: `triggerSummary` reads a record trigger as `copy.record` ({record} = its kind, {op} = `copy.recordOps`) and a webhook as `copy.webhook`; a trigger carrying `run` gets a SECOND line `triggerDetail` = `copy.runs` with `runLabel(run)` (`records.<op> <kind>`, the action name, `<upstream>/<tool>`) or `copy.handsOff` for an `{agent}` run, null otherwise (`detailCases`). The editor (`+ Add`, a row's tap, ⋯ Edit) edits a schedule or an event; a record or webhook row has no editor (⋯ = Delete only); an edit keeps every other key of the stored trigger (prompt, run, preset). Every write sends `triggerKinds` = all four kinds (agents.update: the kinds a writer names are replaced, the rest kept). #FEED-365: `create` and `update` also take `repositoryId` (`repository` below); a trigger that fails the same way `triggerFailures.pauseAfter` times in a row switches itself off and tells the agent's owner (`triggerFailures`).",
   "fields": [
     {
       "key": "identity",
@@ -78,7 +78,7 @@
     "handsOff": "Hands off to {agent}"
   },
   "page": {
-    "$comment": "#EXP-1846 (owner 2026-11-14, #EXP-1835 plan option B): ONE AGENT PAGE ×4 for the Assistant AND every team agent, SUPERSEDING `fields` order and `assistant.sections`. `sections` top to bottom, each a header (`copy[label]`) over one grouped card: `identity` (the board form's icon picker + colour swatch + name; the Assistant: its brand mark + name, never icon/colour), `runs-on` (rows in order: device, account, model, skills, mcp-servers; #EXP-1988: the Assistant's page draws no skills / mcp-servers row here but one section per team of its member right after `runs-on` (`team-picks`, `assistant.teamPicks`); the MODEL row is every agent's now, value = `assistantModelValue({model, cli})` for any agent; mcp-servers keeps `mcpRow`'s visibility; the Assistant's device picker keeps NEW-99's desktops-only list, a team agent lists every team device), `triggers` (header `copy.triggers` with the `+ Add` pill on its trailing edge for editors; first row = `check-in`: THE single-select Picker in its row trigger over `assistant.schedules` (Off · Every 15 minutes · Every 30 minutes · Every hour · Every day), value `checkInOf(triggers)`; a pick writes `withCheckIn(triggers, id, tz)` whole; then one row per `listedTriggers(triggers)` (triggerSummary · Switch · ⋯ Edit/Delete, the row opens the editor); a PAUSED trigger's row = its sentence WITHOUT the ` · Paused` suffix in the muted text colour, the switch off: the same row ×4; no empty-state row (Check in `Off` says it); `+ Add` opens THE trigger editor (schedule or event), for the Assistant too), `voice` (#EXP-1847: every agent, `voice` below; the Assistant adds its member rows), `instructions` (team agents only; the Assistant's prompt is built in), `delete` (team agents only, owners). EDITORS: a team agent's rows are its team's OWNERS' (members read every row, no `+ Add`, no ⋯, no Delete); the Assistant's are its member's. THE TRIGGER LIST is ONE reusable piece per platform taking an agent id (web AgentTriggers, desktop settings::agent_triggers, iOS AgentTriggersSection, Android AgentTriggersSection) so the app screen's Events tab (#EXP-1829) mounts the same rows.",
+    "$comment": "#EXP-1846 (owner 2026-11-14, #EXP-1835 plan option B): ONE AGENT PAGE ×4 for the Assistant AND every team agent, SUPERSEDING `fields` order and `assistant.sections`. `sections` top to bottom, each a header (`copy[label]`) over one grouped card: `identity` (the board form's icon picker + colour swatch + name; the Assistant: its brand mark + name, never icon/colour), `runs-on` (rows in order: device, account, model, skills, mcp-servers; #EXP-1988: the Assistant's page draws no skills / mcp-servers row here but one section per team of its member right after `runs-on` (`team-picks`, `assistant.teamPicks`); the MODEL row is every agent's now, value = `assistantModelValue({model, cli})` for any agent; mcp-servers keeps `mcpRow`'s visibility; the Assistant's device picker keeps NEW-99's desktops-only list, a team agent lists every team device), `triggers` (header `copy.triggers` with the `+ Add` pill on its trailing edge for editors; first row = `check-in`: THE single-select Picker in its row trigger over `assistant.schedules` (Off · Every 15 minutes · Every 30 minutes · Every hour · Every day), value `checkInOf(triggers)`; a pick writes `withCheckIn(triggers, id, tz)` whole; then one row per `listedTriggers(triggers)` (triggerSummary · Switch · ⋯ Edit/Delete, the row opens the editor); a PAUSED trigger's row = its sentence WITHOUT the ` · Paused` suffix in the muted text colour, the switch off: the same row ×4; no empty-state row (Check in `Off` says it); `+ Add` opens THE trigger editor (schedule or event), for the Assistant too), `voice` (#EXP-1847: every agent, `voice` below; the Assistant adds its member rows), `instructions` (team agents only; the Assistant's prompt is built in), `delete` (team agents only, owners). EDITORS: a team agent's rows are its team's OWNERS' (members read every row, no `+ Add`, no ⋯, no Delete); the Assistant's are its member's. THE TRIGGER LIST is ONE reusable piece per platform taking an agent id (web AgentTriggers, desktop settings::agent_triggers, iOS AgentTriggersSection, Android AgentTriggersSection) so the app screen's Events tab (#EXP-1829) mounts the same rows. #FEED-365: `runs-on` gains the `repository` row (team agents only, `repository` below) right after model.",
     "sections": [
       {
         "id": "identity"
@@ -90,6 +90,7 @@
           "device",
           "account",
           "model",
+          "repository",
           "skills",
           "mcp-servers"
         ]
@@ -2569,6 +2570,164 @@
         "expected": [
           "p1"
         ]
+      }
+    ]
+  },
+  "repository": {
+    "$comment": "#FEED-365 (2026-12-08) A TEAM AGENT'S REPOSITORY ×4. `agents.repository_id` (uuid, nullable, ON DELETE SET NULL; SERVER-ONLY like `instructions`: never on the agents shape, so no shipped client's sync changes; read through tRPC `agents.get` (`agent.repositoryId`) and MCP `exponential_agents get`) = the team repository every conversation of this TEAM AGENT starts in: its group chat or a member's conversation is a ROOT with `repository_id` set, so its device starts it in its own worktree of that repository (NEW-1: a root's own branch cut from the default, the coding playbook), never a scratch dir. NULL (`copy.none`) = the scratch dir, as before. Written by the team's owners through `agents.create {repositoryId?}` / `agents.update {repositoryId}` (null clears) and MCP `exponential_agents_write` create/update (`repositoryId`: a UUID, `owner/name` or null); the repository must be the agent's team's (`copy.notInTeam`). Never on the Assistant (`copy.assistantRefused`) nor on an app's agent (its chats are the app's editor: `copy.appRefused`). A CHANGE ends the agent's live conversations (their history stays readable; `group_chat_id` clears) so the next message or trigger firing starts a fresh one in the new place: a running conversation never moves between a scratch dir and a worktree. THE ROW (team agents only, editors = the team's owners, members read): in `runs-on` right after Model, label `copy.label`, the board form's Repository row on every platform (web RepositoryPicker row, iOS RepositorySelector, Android BoardRepoField, desktop the board form's repository row): value = `agentRepositoryValue(repositoryId, repositories)` (`valueCases`: the repository's `owner/name`, else `copy.none` muted); options = `copy.none` first, then the team's repositories (`owner/name`, sorted case-insensitively).",
+    "testId": "agent-repository",
+    "copy": {
+      "label": "Repository",
+      "none": "None",
+      "notInTeam": "Pick a repository of this team",
+      "assistantRefused": "The Assistant has no repository",
+      "appRefused": "An app's agent has no repository"
+    },
+    "valueCases": [
+      {
+        "name": "unset reads None",
+        "repositoryId": null,
+        "repositories": [
+          {
+            "id": "r1",
+            "fullName": "acme/web"
+          }
+        ],
+        "expected": {
+          "label": "None",
+          "muted": true
+        }
+      },
+      {
+        "name": "a picked repository reads owner/name",
+        "repositoryId": "r1",
+        "repositories": [
+          {
+            "id": "r2",
+            "fullName": "acme/api"
+          },
+          {
+            "id": "r1",
+            "fullName": "acme/web"
+          }
+        ],
+        "expected": {
+          "label": "acme/web",
+          "muted": false
+        }
+      },
+      {
+        "name": "a repository the team no longer has reads None",
+        "repositoryId": "gone",
+        "repositories": [
+          {
+            "id": "r1",
+            "fullName": "acme/web"
+          }
+        ],
+        "expected": {
+          "label": "None",
+          "muted": true
+        }
+      }
+    ]
+  },
+  "triggerFailures": {
+    "$comment": "#FEED-365 (2026-12-08) A TRIGGER THAT KEEPS FAILING PAUSES ITSELF. A FIRING FAILS when the server could not post it (contract `events` `trigger.failed`: no device, the post failed), when its `run` binding ended `error` or `denied` (automations.json), or when the agent it woke says so: a session of the agent's own tree emits `trigger.failed` {triggerId, reason} through `exponential_events_write {op: \"emit\"}` (every firing card's text ends with `copy.cardHint`, {id} = the trigger's id). Bookkeeping in `agents.trigger_state[<trigger id>]` (server-only): `failReason`, `failCount`, `failedAt`. `nextTriggerFailure(entry, reason)` replays `cases`: the reason is trimmed and cut to `reasonMax` chars (blank = `unknown`); the SAME reason as the last failure (case-insensitive) counts one more, a different one starts at 1. A firing that went fine resets the count (`failureReset(entry)`, `resetCases`: a run that ended ok, or a new wake firing while the previous one reported nothing: `failedAt` older than its `firedAt`). At `pauseAfter` identical failures in a row the trigger PAUSES: the server writes it `enabled: false` in `agents.triggers`, so every Settings ×4 shows the existing Paused row with its switch off (no new UI); switching it on again resumes it with the count cleared. The agent's OWNER gets ONE `agent_message` notification (team-scoped, no issue): title `copy.title` ({agent} = its name, {trigger} = its `triggerSummary`), body `copy.body` ({n}, {reason}). A paused trigger never fires.",
+    "pauseAfter": 3,
+    "reasonMax": 500,
+    "copy": {
+      "title": "{agent}: {trigger} is paused",
+      "body": "It failed {n} times in a row: {reason}",
+      "unknown": "unknown",
+      "cardHint": "If this run cannot do its job, call exponential_events_write {op: \"emit\", name: \"trigger.failed\", payload: {triggerId: \"{id}\", reason}}."
+    },
+    "cases": [
+      {
+        "name": "a first failure counts one",
+        "entry": {},
+        "reason": "cannot read instructions.md",
+        "expected": {
+          "failReason": "cannot read instructions.md",
+          "failCount": 1,
+          "pause": false
+        }
+      },
+      {
+        "name": "the same reason counts on",
+        "entry": {
+          "failReason": "cannot read instructions.md",
+          "failCount": 1
+        },
+        "reason": "  Cannot read instructions.md ",
+        "expected": {
+          "failReason": "Cannot read instructions.md",
+          "failCount": 2,
+          "pause": false
+        }
+      },
+      {
+        "name": "the third identical failure pauses",
+        "entry": {
+          "failReason": "no device",
+          "failCount": 2
+        },
+        "reason": "no device",
+        "expected": {
+          "failReason": "no device",
+          "failCount": 3,
+          "pause": true
+        }
+      },
+      {
+        "name": "a different reason starts over",
+        "entry": {
+          "failReason": "no device",
+          "failCount": 2
+        },
+        "reason": "the post failed",
+        "expected": {
+          "failReason": "the post failed",
+          "failCount": 1,
+          "pause": false
+        }
+      },
+      {
+        "name": "a blank reason counts as unknown",
+        "entry": {},
+        "reason": "   ",
+        "expected": {
+          "failReason": "unknown",
+          "failCount": 1,
+          "pause": false
+        }
+      }
+    ],
+    "resetCases": [
+      {
+        "name": "no failure yet",
+        "entry": {
+          "firedAt": "2026-12-08T08:00:00.000Z"
+        },
+        "expected": false
+      },
+      {
+        "name": "the last wake reported a failure after it fired",
+        "entry": {
+          "firedAt": "2026-12-08T08:00:00.000Z",
+          "failedAt": "2026-12-08T08:05:00.000Z",
+          "failCount": 1
+        },
+        "expected": false
+      },
+      {
+        "name": "the last wake fired after the last failure: it went fine",
+        "entry": {
+          "firedAt": "2026-12-09T08:00:00.000Z",
+          "failedAt": "2026-12-08T08:05:00.000Z",
+          "failCount": 1
+        },
+        "expected": true
       }
     ]
   }

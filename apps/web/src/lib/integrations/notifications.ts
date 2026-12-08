@@ -1328,6 +1328,26 @@ export async function notifyAutomationPaused(args: {
   }
 }
 
+/** #FEED-365 (agent-settings.json `triggerFailures`): a trigger paused itself
+ *  after identical failures in a row; ONE `agent_message` to the agent's
+ *  owner (team-scoped, no issue). Best-effort, never throws. */
+export async function notifyTriggerPaused(args: { teamId: string; ownerId: string; title: string; body: string }): Promise<void> {
+  try {
+    const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, args.teamId)).limit(1)
+    if (!team) return
+    await deliverToTeam({
+      teamId: args.teamId,
+      recipientIds: [args.ownerId],
+      type: `agent_message`,
+      title: args.title,
+      body: args.body,
+      pushData: { teamId: args.teamId, teamSlug: team.slug },
+    })
+  } catch (err) {
+    console.error(`[notify] trigger paused failed:`, err)
+  }
+}
+
 /**
  * #EXP-1534: logins one of the owner's devices held healthy now read
  * signed_out / needs_relogin (`detectAgentSignOuts` decided: once per login

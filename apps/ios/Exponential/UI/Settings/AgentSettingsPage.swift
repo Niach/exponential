@@ -6,7 +6,8 @@ import SwiftUI
 // EXP-1291 / #EXP-1846: THE AGENT PAGE, ONE for the Assistant and every
 // team agent (fixture `agent-settings.json` `page`, top to bottom): Identity
 // (the board form's icon picker + colour swatch + name; the Assistant: its
-// brand mark + name), Runs on (Device, Account, Model, Skills, MCP servers),
+// brand mark + name), Runs on (Device, Account, Model, Repository, Skills,
+// MCP servers),
 // Triggers (`AgentTriggersSection`: Check in, then the trigger list + Add),
 // Voice (#EXP-1847: every agent, `AgentVoiceSection`; the Assistant adds its
 // member rows), Instructions (team agents only; markdown,
@@ -36,6 +37,9 @@ final class AgentSettingsDraft {
     /// S-3: the pinned model (the Assistant page's Runs on); nil = the
     /// device's default for the agent.
     var model: String?
+    /// #FEED-365: a team agent's repository (server-only: `agents.get`, its
+    /// own write at once); nil = none.
+    var repositoryId: String?
     /// An EXISTING agent's CLI: the page never changes it, so
     /// its Account row only offers that CLI's logins. nil = a new agent (any
     /// login, its agent becomes the CLI) or one created unpinned.
@@ -418,6 +422,7 @@ struct AgentSettingsPage: View {
         draft.instructionsFailed = false
         do {
             let details = try await deps.agentsApi.get(accountId: accountId, id: agentId)
+            draft.repositoryId = details.repositoryId
             draft.loadInstructions(details.instructions)
         } catch {
             draft.instructionsFailed = true
@@ -476,7 +481,8 @@ struct AgentSettingsPage: View {
                         deviceId: deviceId,
                         cli: draft.cli,
                         account: draft.account,
-                        model: draft.model
+                        model: draft.model,
+                        repositoryId: draft.repositoryId
                     )
                 )
                 dismiss()
@@ -595,7 +601,7 @@ struct AgentSettingsForm: View {
                 errorLine("identity")
             }
 
-            // runs-on: device, account, model, skills, mcp-servers
+            // runs-on: device, account, model, repository, skills, mcp-servers
             SettingsFormSection {
                 if assistant, let space {
                     AssistantDeviceRow(
@@ -611,6 +617,11 @@ struct AgentSettingsForm: View {
                     .settingsFormRow(label("account"))
                 modelRow
                     .settingsFormRow("Model", marks: false)
+                // #FEED-365 (`repository`): team agents only.
+                if !assistant, let teamId {
+                    AgentRepositoryRow(draft: draft, teamId: teamId, agentId: agentId, canEdit: canEdit)
+                        .settingsFormRow(AgentSettings.RepositoryRow.label, marks: false)
+                }
                 // #EXP-1988: the Assistant's skills + MCP servers sit in its
                 // per-team sections below, never here.
                 if !assistant, let teamId, let agentId {
@@ -812,6 +823,96 @@ struct AgentDeviceRow: View {
         )
         .disabled(!canEdit)
         .accessibilityIdentifier("agent-device-row")
+    }
+}
+
+/// #FEED-365 (agent-settings.json `repository`): the team repository the
+/// agent's conversations start in, THE repository picker the board form
+/// uses: None first, then the team's synced repositories by `owner/name`
+/// (case-insensitive). An existing agent writes `agents.update
+/// {repositoryId}` at once and reverts on failure; a new one sends it with
+/// Create. Owners edit, members read.
+struct AgentRepositoryRow: View {
+    @Bindable var draft: AgentSettingsDraft
+    let teamId: String
+    /// nil = a new agent.
+    let agentId: String?
+    let canEdit: Bool
+
+    @Environment(AppDependencies.self) private var deps
+    @Environment(\.accountId) private var accountId
+    @Environment(\.toaster) private var toaster
+    @State private var repositories: [RepositoryPickerRow] = []
+
+    var body: some View {
+        let value = AgentSettings.agentRepositoryValue(
+            draft.repositoryId, repositories: repositories.map { (id: $0.id, fullName: $0.fullName) }
+        )
+        RepositoryPicker(
+            repositories: repositories,
+            value: value.muted ? nil : draft.repositoryId,
+            onChange: { pick($0) },
+            title: AgentSettings.RepositoryRow.label,
+            noneLabel: AgentSettings.RepositoryRow.none,
+            emptyText: nil,
+            disabled: !canEdit
+        ) {
+            if !value.muted {
+                GlassPickerRowLabel(AgentSettings.RepositoryRow.label, value: value.label)
+            } else {
+                // The Account row's muted `Last used` look.
+                HStack(spacing: 8) {
+                    Text(AgentSettings.RepositoryRow.label)
+                        .foregroundStyle(.white.opacity(TextOpacity.primary))
+                    Spacer(minLength: 8)
+                    Text(value.label)
+                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                        .lineLimit(1)
+                    AppIcon(AppIcons.uiChevronRight, size: 14)
+                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                }
+                .contentShape(Rectangle())
+                .settingsRow(AgentSettings.RepositoryRow.label)
+            }
+        }
+        .accessibilityIdentifier(AgentSettings.RepositoryRow.testId)
+        .task(id: "\(accountId)/\(teamId)") { await observe() }
+    }
+
+    private func observe() async {
+        guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+        let teamId = teamId
+        let observation = ValueObservation.tracking { db in
+            try RepositoryEntity.filter(Column("team_id") == teamId).fetchAll(db)
+        }.removeDuplicates()
+        do {
+            for try await rows in observation.values(in: pool) {
+                repositories = rows
+                    .sorted { $0.fullName.lowercased() < $1.fullName.lowercased() }
+                    .map { RepositoryPickerRow(id: $0.id, fullName: $0.fullName, isPrivate: $0.isPrivate) }
+            }
+        } catch {}
+    }
+
+    private func pick(_ next: String?) {
+        guard canEdit else { return }
+        let previous = draft.repositoryId
+        guard next != previous else { return }
+        draft.repositoryId = next
+        guard let agentId else { return }
+        Task {
+            do {
+                try await deps.agentsApi.update(
+                    accountId: accountId, id: agentId, patch: AgentPatch(repositoryId: .some(next))
+                )
+            } catch {
+                if draft.repositoryId == next { draft.repositoryId = previous }
+                toaster.error(
+                    FeedbackStates.Errors.title(verb: "save", thing: "the agent"),
+                    description: error.trpcUserMessage
+                )
+            }
+        }
     }
 }
 

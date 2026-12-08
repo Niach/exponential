@@ -360,14 +360,14 @@ fn stats(ms: &[f64]) -> String {
 }
 
 /// #EXP-2555: one machine-readable line per scenario.
-fn summary(name: &str, ms: &[f64]) {
+pub(crate) fn summary(name: &str, ms: &[f64]) {
     let mut ms = ms.to_vec();
     ms.sort_by(f64::total_cmp);
     println!("[lag-summary] {name}\t{:.2}\t{:.2}\t{:.2}\t{:.2}", percentile(&ms, 0.5), percentile(&ms, 0.95), percentile(&ms, 0.99), percentile(&ms, 1.0));
 }
 
 /// #EXP-2555: `EXP_LAG_STRESS` busy threads, spinning until the process ends.
-fn stress() -> usize {
+pub(crate) fn stress() -> usize {
     let threads = match std::env::var("EXP_LAG_STRESS").ok().as_deref() {
         None | Some("") => 0,
         Some("all") => std::thread::available_parallelism().map_or(1, |n| n.get()),
@@ -479,9 +479,14 @@ fn lag_bench() {
     // A working session's row changes (every agent turn lands one): the
     // store write, what it wakes and its frame — the main-thread time a
     // keystroke typed meanwhile waits behind.
+    // #EXP-2632: the frames the app draws, as a real window draws them:
+    // the bench forces one only when the write drew none (a forced frame
+    // over a window the write already drew is a second whole frame no real
+    // window draws).
     let mut deltas = Vec::new();
     for k in 0..20 {
         let started = Instant::now();
+        let drawn = frames(&spans);
         cx.update(|cx| {
             let c = sync::Store::global(cx).collections().clone();
             let root = format!("s0-{}", (k * 12) % (ROOTS * 7 / 10));
@@ -492,7 +497,9 @@ fn lag_bench() {
             })], cx);
         });
         cx.run_until_parked();
-        frame(window, &mut cx);
+        if frames(&spans) == drawn {
+            frame(window, &mut cx);
+        }
         deltas.push(started.elapsed().as_secs_f64() * 1e3);
         // The spans name the sample alone, not the frame after the gap.
         spans.pause();
@@ -691,6 +698,90 @@ fn one_frame_per_input() {
         });
         assert_eq!((drawn, after), (1, 0), "keystroke {key}: (frames, frames after)");
     }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// #EXP-2555 (the PR gate, machine-independent): ONE frame per session
+/// write, and the Assistant widget's chat view (its `root_chat_view`, the
+/// steer view's cards and suggestions) is not derived again by a write
+/// outside its conversation. A session row lands on every agent turn: it
+/// drew 2-3 frames (the chat's queued refresh notified whatever it read),
+/// the widget re-deriving its whole chat (#PERF-32) per write. Idle rows
+/// (a run mark's spinner is a real animation, a frame per display tick).
+#[test]
+fn one_frame_per_session_write() {
+    if !gpu_or_skip("one_frame_per_session_write") {
+        return;
+    }
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let mut shapes = seed_shapes_of(120, 20);
+    for (shape, rows) in &mut shapes {
+        if *shape == "sessions" {
+            for row in rows.iter_mut() {
+                row["status"] = json!(if row["status"] == "ended" { "ended" } else { "idle" });
+                row["busy"] = json!(false);
+                row["needs_input"] = json!(false);
+                if let Some(digest) = row["digest"].as_object_mut() {
+                    digest.remove("waiting");
+                    digest.remove("waits");
+                }
+            }
+        }
+    }
+    let (mut cx, window, _dir) = open_shell(shapes);
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    // Roots of the widget's team (t0), outside its conversation: an agent
+    // turn moves the title, the digest and `updated_at`; the rest stays
+    // as seeded (the owner, the device: no move between rail groups).
+    let write = |cx: &mut HeadlessAppContext, r: usize, k: usize| {
+        let root = format!("s0-{r}");
+        cx.update(|cx| {
+            let c = sync::Store::global(cx).collections().clone();
+            seed_rows(&c.sessions, vec![json!({
+                "id": root, "team_id": "t0", "root_id": root, "user_id": if r % 4 == 3 { "someone-else" } else { ME }, "status": "idle", "busy": false,
+                "needs_input": false, "shared": true, "cli": "claude", "device_id": format!("d{}", r % 3), "created_at": at(1), "updated_at": at(60_000 + k),
+                "title": format!("Renamed by turn {k}"), "digest": digest(&root, 60_000 + k, false),
+            })], cx);
+        });
+    };
+    // The viewer's idle roots (not ended, not working; another member's
+    // row lights unread, an animation).
+    let roots: Vec<usize> = (1..).filter(|r| r % 3 != 2 && r % 12 != 0 && r % 4 != 3).take(7).collect();
+    // The first write of the run warms what a first write builds.
+    write(&mut cx, roots[0], 0);
+    for _ in 0..20 {
+        display_tick(window, &mut cx);
+    }
+    // Per write: (frames its dispatch drew, the rail's renders in them,
+    // new chat views), then the frames over the display ticks after it
+    // (a row's own transition is a real animation, not the write's).
+    let mut per_write = Vec::new();
+    let mut after = Vec::new();
+    for (k, &r) in roots[1..].iter().enumerate() {
+        spans.reset();
+        let at_frames = frames(&spans);
+        let views = crate::session_data::ROOT_CHAT_VIEWS_NEW.with(std::cell::Cell::get);
+        write(&mut cx, r, k + 1);
+        drain(&mut cx);
+        per_write.push((
+            frames(&spans) - at_frames,
+            spans.entries("render(RailView)"),
+            crate::session_data::ROOT_CHAT_VIEWS_NEW.with(std::cell::Cell::get) - views,
+        ));
+        let dispatched = frames(&spans);
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+        after.push(frames(&spans) - dispatched);
+        if std::env::var_os("EXP_LAG_DEBUG").is_some() {
+            println!("[lag] write {k}: {}", spans.watched(WATCH));
+        }
+    }
+    println!("[lag] (frames, rail renders, new chat views) per session write: {per_write:?}, frames after: {after:?}");
+    assert_eq!(per_write, vec![(1, 1, 0); 6], "(frames, rail renders, new Assistant chat views) per unrelated session write");
     std::mem::forget(cx);
     std::mem::forget(_dir);
 }

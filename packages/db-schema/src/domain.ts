@@ -995,6 +995,11 @@ export type AgentTriggerState = Record<
      *  `sponsorStates`), since `pausedAt`; the app's owners are told once. */
     paused?: string | null
     pausedAt?: string | null
+    /** #FEED-365 (agent-settings.json `triggerFailures`): the last failure's
+     *  reason, how many identical ones in a row, and when. */
+    failReason?: string | null
+    failCount?: number | null
+    failedAt?: string | null
   }
 >
 
@@ -1501,8 +1506,11 @@ export type MessageCard =
       /** EXP-1610 `pr_checks`: success | failure (CI left pending) or
        *  queued (a check sat queued too long). */
       checksState?: string | null
-      /** EXP-1709 `pr_merge`: merged | conflict | failing | held. */
+      /** EXP-1709 `pr_merge`: merged | conflict | failing | held;
+       *  #EXP-2631: pictures (the train waits for a picture per platform). */
       mergeOutcome?: string | null
+      /** #EXP-2631 `pr_merge` pictures: the UI platforms without one. */
+      missingPictures?: string[] | null
       /** #NEW-49 `watch_fired`: the (first) watch that fired. */
       watchId?: string | null
       sessionId?: string | null
@@ -1684,6 +1692,8 @@ export const agentFacetsSchema = z.object({
   cli: z.string().min(1).max(16).optional(),
   account: z.string().min(1).max(64).nullable().optional(),
   model: z.string().min(1).max(64).nullable().optional(),
+  // #FEED-365 (agent-settings.json `repository`): a team agent's repository.
+  repositoryId: z.string().uuid().nullable().optional(),
 })
 export type AgentFacetsInput = z.infer<typeof agentFacetsSchema>
 

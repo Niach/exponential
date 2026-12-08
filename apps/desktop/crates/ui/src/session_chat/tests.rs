@@ -2145,6 +2145,8 @@ struct TickCount {
     max_shift: f32,
     card_dh: f32,
     misfits: usize,
+    /// Bubble bodies the tick prepared (a whole push of the document).
+    bodies: usize,
 }
 
 struct WorkflowRig<'a> {
@@ -2173,6 +2175,7 @@ impl WorkflowRig<'_> {
         let mut before = painted_tops(&document, self.cx);
         let inner = chat_inner(&self.view, self.cx);
         let misfits_before = self.cx.update(|_, cx| inner.read(cx).chat_transcript().misfits().len());
+        crate::chat_tab_transcript::counters::reset();
         if let Some(k) = k {
             self.seq += 1;
             apply_events(&self.view, vec![steer::ViewerEvent::Activity(self.seq, steer::ActivityEvent::workflow(workflow_of(k, self.announced)))], self.cx);
@@ -2206,6 +2209,7 @@ impl WorkflowRig<'_> {
         }
         count.card_dh = before.get(&card).map(|(_, h)| *h).zip(card_h0).map_or(0., |(h, h0)| h - h0);
         count.misfits = self.cx.update(|_, cx| inner.read(cx).chat_transcript().misfits().len()) - misfits_before;
+        count.bodies = crate::chat_tab_transcript::counters::take().2;
         count
     }
 }
@@ -2286,6 +2290,9 @@ fn a_running_workflow_card_moves_no_row_above_it_per_tick(cx: &mut gpui::TestApp
         assert!(count.frames <= 1, "tick {k}: {count:?}");
         assert_eq!(count.misfits, 0, "tick {k}: {count:?}");
         assert!(count.card_dh >= -0.5, "tick {k}: the card shrank mid-run: {count:?}");
+        // #EXP-2630: the card's (and the working row's) progress lays out
+        // those rows alone: no whole push (every bubble's prose prepared).
+        assert_eq!(count.bodies, 0, "tick {k}: a progress event pushed the whole document: {count:?}");
         if count.card_dh > 0.5 {
             grew += 1;
         } else {
@@ -2312,6 +2319,9 @@ fn workflow_tick_headless() {
     use std::time::{Duration, Instant};
     use sync::ShapeRow as _;
     let (spans, _guard) = crate::span_clock::SpanClock::install();
+    // `EXP_LAG_STRESS`: busy threads beside the bench (lag-stress.sh).
+    println!("[2630] stress: {} busy threads", crate::lag_bench::stress());
+    let history: u64 = std::env::var("EXP_2630_HISTORY").ok().and_then(|n| n.parse().ok()).unwrap_or(20);
     let mut cx = gpui::HeadlessAppContext::with_platform(crate::test_text_system(), Arc::new(gpui_component_assets::Assets), gpui_platform::current_headless_renderer);
     cx.update(|cx| {
         gpui_component::init(cx);
@@ -2355,7 +2365,7 @@ fn workflow_tick_headless() {
         events.push(steer::ViewerEvent::Activity(seq, event));
     };
     push(steer::ActivityEvent::user_message("Review the npm dependencies for security issues."), &mut events);
-    for n in 0..20u64 {
+    for n in 0..history {
         push(steer::ActivityEvent::tool("Bash", Some(format!("npm ls --depth {n}"))), &mut events);
         push(steer::ActivityEvent::narration(&line.repeat(1 + (n % 3) as usize)), &mut events);
     }
@@ -2371,7 +2381,8 @@ fn workflow_tick_headless() {
     spans.reset();
     let shots = std::env::var("EXP_CHAT_SHOTS").ok();
     let mut ms = Vec::new();
-    for k in 1..=24usize {
+    let ticks: usize = std::env::var("EXP_2630_TICKS").ok().and_then(|n| n.parse().ok()).unwrap_or(24);
+    for k in 1..=ticks {
         let t = Instant::now();
         if k % 3 != 0 {
             seq += 1;
@@ -2387,6 +2398,7 @@ fn workflow_tick_headless() {
     let mut sorted = ms.clone();
     sorted.sort_by(f64::total_cmp);
     println!("[2630] headless tick (event + frame): p50 {:.2} ms · p95 {:.2} ms · max {:.2} ms", sorted[sorted.len() / 2], sorted[(sorted.len() * 95) / 100], sorted[sorted.len() - 1]);
-    println!("[2630] spans per 24 ticks: {}", spans.watched(&["steer.", "chat.", "render(", "eui."]));
+    crate::lag_bench::summary("workflow tick (event + frame)", &ms);
+    println!("[2630] spans per {ticks} ticks: {}", spans.watched(&["steer.", "chat.", "render(", "eui."]));
     std::mem::forget(cx);
 }

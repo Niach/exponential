@@ -999,6 +999,11 @@ pub(crate) fn root_chat_view(root_id: &str, now_ms: i64, cx: &App) -> Option<Rc<
         let mut memo = memo.borrow_mut();
         let entry = memo.get_mut(root_id)?;
         let stamp = at(messages_at(&entry.groups));
+        // #EXP-2555: a sessions write the view never read (another chat of
+        // the team: an agent turn lands one per turn) keeps it.
+        if entry.stamp.0[0] != stamp.0[0] && entry.reads.untouched_by(root_id, entry.stamp.0[0], collections.sessions.read(cx)) {
+            entry.stamp.0[0] = stamp.0[0];
+        }
         if entry.stamp == stamp {
             entry.held = false;
             return Some(entry.view.clone());
@@ -1026,15 +1031,27 @@ pub(crate) fn root_chat_view(root_id: &str, now_ms: i64, cx: &App) -> Option<Rc<
     }
     let started = std::time::Instant::now();
     let view = chat_view(root_id, None, now_ms, false, false, cx).map(|(view, _)| Rc::new(view));
+    // #EXP-2555: the same view as before (the clock's second moved, a row
+    // it reads was written to the same) keeps its identity: what reads it
+    // by pointer (the chat's model, the steer view's cards and
+    // suggestions) keeps its own derive, and nothing re-renders.
+    let view = match (view, stale.and_then(|entry| entry.view)) {
+        (Some(view), Some(kept)) if *view == *kept => Some(kept),
+        (view, _) => {
+            note_root_chat_view_new();
+            view
+        }
+    };
     let groups = origin_groups(&page.rows, &messages);
     let stamp = at(messages_at(&groups));
     let next_at = crate::duty_cycle::next_run(started.elapsed(), cx.background_executor().now());
+    let reads = SessionReads::of(root_id, &page.rows, collections.sessions.read(cx));
     MEMO.with(|memo| {
         let mut memo = memo.borrow_mut();
         if memo.len() > 64 {
             memo.clear();
         }
-        memo.insert(root_id.to_string(), ChatViewMemo { stamp, groups, view: view.clone(), next_at, held: false });
+        memo.insert(root_id.to_string(), ChatViewMemo { stamp, groups, view: view.clone(), next_at, held: false, reads });
     });
     view
 }
@@ -1057,7 +1074,80 @@ struct ChatViewMemo {
     next_at: Option<std::time::Instant>,
     /// The last answer was the held view.
     held: bool,
+    /// #EXP-2555: the sessions the view read.
+    reads: SessionReads,
 }
+
+/// #EXP-2555: the sessions a root's chat view reads ([`chat_view`] scans
+/// the team, but its rows name only these): the tree, every session its
+/// page's messages name (an author, a card's `sessionId`, a suggestion's,
+/// a superset: every string in a card) and their roots, and the root's
+/// starting agent's conversations (its origin). A write to any other
+/// session leaves the view as it was.
+#[derive(Clone, Default)]
+struct SessionReads {
+    ids: HashSet<String>,
+    starter_agent: Option<String>,
+}
+
+impl SessionReads {
+    fn of(root_id: &str, page: &[MessageRow], sessions: &sync::Collection<SessionRow>) -> Self {
+        fn strings(value: &serde_json::Value, ids: &mut HashSet<String>) {
+            match value {
+                serde_json::Value::String(text) => {
+                    ids.insert(text.clone());
+                }
+                serde_json::Value::Array(items) => items.iter().for_each(|item| strings(item, ids)),
+                serde_json::Value::Object(map) => map.values().for_each(|item| strings(item, ids)),
+                _ => {}
+            }
+        }
+        let mut ids: HashSet<String> = HashSet::from([root_id.to_string()]);
+        for message in page {
+            ids.insert(message.session_id.clone());
+            ids.extend(message.author_session_id.clone());
+            if let Some(card) = message.card.as_ref() {
+                strings(card, &mut ids);
+            }
+        }
+        let tops: Vec<String> = ids.iter().filter_map(|id| sessions.get(id)).map(|session| session.root_id_or_self().to_string()).collect();
+        ids.extend(tops);
+        ids.extend(sessions.iter().filter(|session| session.root_id_or_self() == root_id).map(|session| session.id.clone()));
+        let starter_agent = sessions.get(root_id).and_then(|root| root.started_by_agent_id.clone()).filter(|agent| !agent.is_empty());
+        Self { ids, starter_agent }
+    }
+
+    /// No session the view read was written since `revision` (nor one
+    /// that now joins the tree or the starter's conversations).
+    fn untouched_by(&self, root_id: &str, revision: u64, sessions: &sync::Collection<SessionRow>) -> bool {
+        let Some(keys) = sessions.changed_since(revision) else { return false };
+        keys.into_iter().all(|key| match key {
+            sync::protocol::RowKey::Single(id) => {
+                !self.ids.contains(id)
+                    && sessions.get(id).is_none_or(|session| {
+                        session.root_id_or_self() != root_id
+                            && (self.starter_agent.is_none() || session.agent_id != self.starter_agent)
+                    })
+            }
+            sync::protocol::RowKey::Pair(..) => false,
+        })
+    }
+}
+
+/// #EXP-2555: the new views [`root_chat_view`] answered (the gate: an
+/// unrelated session write makes none, so nothing reading it derives).
+#[cfg(test)]
+thread_local! {
+    pub(crate) static ROOT_CHAT_VIEWS_NEW: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn note_root_chat_view_new() {
+    ROOT_CHAT_VIEWS_NEW.with(|n| n.set(n.get() + 1));
+}
+
+#[cfg(not(test))]
+fn note_root_chat_view_new() {}
 
 /// [`origin_groups`]' stand-in for every group: an origin not synced yet
 /// may arrive in any.

@@ -67,6 +67,7 @@ import {
 } from "@/lib/sessions/answer"
 import { BUS_COPY, busAsk, busLine, busListenerTrees, busRelayTurn, REPORT_REASONS, type ReportEndReason } from "@/lib/sessions/bus"
 import { lockBusRows } from "@/lib/sessions/locks"
+import { holdsWork } from "@/lib/sessions/park"
 import { isSealedBody, isSealedCard, validSealedBody, validSealedCard } from "@/lib/sessions/sealed"
 import {
   issueIdentifiers,
@@ -928,7 +929,13 @@ export const sessionsRouter = router({
       // person if it does not), said once to its parent. Not a merge-train edge.
       // The device's explicit `midTurn` wins over the row's state.
       const midTurn = input.midTurn ?? (session.busy || session.status === `running`)
-      const lost = input.lost
+      // #FEED-359 (tree.json): a child's `ended` report with no `endReason`
+      // (its process went away) while it holds work (an open PR it opened,
+      // a live child) never ends it: it idles like a lost process. Older
+      // devices (≤ 0.14.197) report a run they tore down unasked this way.
+      const lost =
+        input.lost ??
+        (input.status === `ended` && !input.endReason && (await holdsWork(ctx.db, session)) ? (`process_lost` as const) : undefined)
       if (lost) {
         const now = new Date()
         // A usage wall the device wrote stays (it names the real blocker).
