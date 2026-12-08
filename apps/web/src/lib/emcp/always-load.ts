@@ -8,8 +8,9 @@
 // dynamic tool loading, reading this very flag off `tools/list`.
 //
 // What matters is that the handful of tools a session needs on its FIRST
-// turn are present without a search: read the issue, talk on it, the one
-// session verb (EXP-1291 `sessions_send`), open and merge the PR, close out.
+// turn are present without a search: read the issue (comments included), the
+// session tree and the one session verb (EXP-1291 `sessions_send`), open and
+// merge the PR, close out.
 // Everything else is discovered through search, which the instructions tell
 // the agent to do.
 //
@@ -18,8 +19,10 @@ export const ALWAYS_LOAD_TOOLS = [
   `exponential_issues`,
   // #VAPP-293: a noun's writes are its `_write` twin, loaded with it.
   `exponential_issues_write`,
-  `exponential_comments`,
-  `exponential_comments_write`,
+  // #EXP-2631: the session tree's reads (get, end: ~2.7k ToolSearch
+  // round-trips loaded it while deferred) in, comments out (`issues get`
+  // returns an issue's comments; writing one is searched for).
+  `exponential_sessions`,
   `exponential_sessions_send`,
   `exponential_pr`,
   `exponential_pr_write`,

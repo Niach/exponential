@@ -56264,6 +56264,66 @@
     },
     {
       "component": "Select",
+      "part": "root",
+      "props": {
+        "multiple": false,
+        "searchable": false,
+        "disabled": false,
+        "triggerVariant": "field"
+      },
+      "visuals": {
+        "neutral": {
+          "light": {
+            "default": {
+              "maxWidth": "100%"
+            }
+          },
+          "dark": {
+            "default": {
+              "maxWidth": "100%"
+            }
+          }
+        },
+        "exponential": {
+          "light": {
+            "default": {
+              "maxWidth": "100%"
+            }
+          },
+          "dark": {
+            "default": {
+              "maxWidth": "100%"
+            }
+          }
+        },
+        "playful": {
+          "light": {
+            "default": {
+              "maxWidth": "100%"
+            }
+          },
+          "dark": {
+            "default": {
+              "maxWidth": "100%"
+            }
+          }
+        },
+        "orange": {
+          "light": {
+            "default": {
+              "maxWidth": "100%"
+            }
+          },
+          "dark": {
+            "default": {
+              "maxWidth": "100%"
+            }
+          }
+        }
+      }
+    },
+    {
+      "component": "Select",
       "part": "label",
       "props": {
         "multiple": false,

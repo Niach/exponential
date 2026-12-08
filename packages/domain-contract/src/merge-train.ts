@@ -29,7 +29,7 @@ const HOUR = 3_600_000
 
 /** `forge` (#FEED-314): never readiness's; the worker's, on a queued PR the
  *  forge refused to land. */
-export type MergeWait = `draft` | `failing` | `checks` | `session` | `approval` | `stack` | `forge`
+export type MergeWait = `draft` | `failing` | `checks` | `session` | `pictures` | `approval` | `stack` | `forge`
 
 export interface ReadinessInput {
   draft: boolean
@@ -44,6 +44,8 @@ export interface ReadinessInput {
   stacked?: boolean
   /** #FEED-307: its stack was asked for (`stack: true`). */
   withStack?: boolean
+  /** #EXP-2631: the UI platforms its diff touches without a result picture. */
+  missingPictures?: readonly string[]
 }
 
 /** What a PR still waits for, first blocker wins; null = ready. */
@@ -52,6 +54,7 @@ export function mergeWait(input: ReadinessInput): MergeWait | null {
   if (input.checksState === `failure`) return `failing`
   if (input.checksState === `pending`) return `checks`
   if (!input.subtreeIdle) return `session`
+  if ((input.missingPictures?.length ?? 0) > 0) return `pictures`
   if (input.mode === `approval` && !input.approved) return `approval`
   if (input.stacked && !input.withStack) return `stack`
   return null
@@ -473,7 +476,7 @@ export function trainRun(input: {
 
 // ── RESOLVER POLICY (generated files) ──────────────────────────────────────
 
-export type ResolveStrategy = `prepend-union` | `renumber` | `regenerate` | `json-union` | `take-later`
+export type ResolveStrategy = `prepend-union` | `renumber` | `regenerate` | `json-union` | `json-sum` | `take-later`
 
 export interface ResolveRule {
   name: string
@@ -874,6 +877,13 @@ export function heldText(number: number, reason: HoldReason): string {
       ? ` after ${MERGE_TRAIN_LIMITS.bounces} bounces`
       : `: not merged within ${MERGE_TRAIN_LIMITS.hours} hours`
   return `Auto-merge of #${number} stopped${why}. It waits for a person (Needs you); do not retry.`
+}
+
+/** #EXP-2631 (`texts` pictures): the waking line of a PR entering the
+ *  `pictures` wait, naming the platforms and the call that releases it. */
+export function picturesText(number: number, missing: readonly string[]): string {
+  const labels = missing.map((platform) => `{label: '${platform}-<screen>'}`).join(`, `)
+  return `Auto-merge of #${number} waits for pictures: it changes UI on ${missing.join(`, `)} and no result shows them. Capture each screen, then exponential_show {surface, pictures: [${labels}]} and run the returned curl: it queues by itself once every platform has one.`
 }
 
 /** #FEED-293: the PR's merged line for a Merge now: who forced it and the

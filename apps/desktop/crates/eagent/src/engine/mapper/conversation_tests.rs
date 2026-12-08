@@ -207,6 +207,21 @@ fn prose_after_quiet_is_no_reply() {
     assert_eq!(texts(&out.replies), vec!["PR #12 is open.".to_string()]);
 }
 
+/// #EXP-2631 (bus.json): a turn that ends with no text after its last
+/// tool call is quiet without the call: no reply, nothing reaches or wakes
+/// a listener, no empty-turn line.
+#[test]
+fn a_silent_turn_end_is_quiet() {
+    let mut mapper = live();
+    let mut out = MapOut::default();
+    mapper.set_turn(wire::frames::TurnState::Started, false, &mut out);
+    say(&mut mapper, "Checking CI.", "m-1", &mut out);
+    read_call(&mut mapper, "tc-read", &mut out);
+    mapper.on_stop(StopReason::EndTurn, &mut out);
+    assert!(texts(&out.replies).is_empty(), "{:?}", out.replies);
+    assert!(!format!("{:?}", out.wire).contains("without a reply"), "{:?}", out.wire);
+}
+
 fn tool_result(mapper: &mut Mapper, id: &str, title: &str, text: &str, out: &mut MapOut) {
     mapper.on_update(
         &notify(SessionUpdate::ToolCall(ToolCall::new(ToolCallId::new(id), title).kind(ToolKind::Other))),
@@ -360,7 +375,8 @@ fn narrations(out: &MapOut) -> Vec<String> {
 
 /// S-3: a turn that said, thought and did nothing leaves ONE neutral
 /// line naming its stopReason (session-chat.json `copy.emptyTurn`);
-/// a turn that only worked (a tool call) or was Stopped leaves none.
+/// a turn that only worked (a tool call), was Stopped or (#EXP-2631)
+/// ended plainly (`end_turn`) leaves none.
 #[test]
 fn an_empty_turn_leaves_the_empty_turn_notice() {
     let mut mapper = live();
@@ -378,6 +394,14 @@ fn an_empty_turn_leaves_the_empty_turn_notice() {
     read_call(&mut mapper, "tc-1", &mut out);
     mapper.on_stop(StopReason::EndTurn, &mut out);
     assert!(narrations(&out).is_empty(), "{:?}", out.wire);
+
+    // #EXP-2631: a plain `end_turn` with nothing in it is the quiet answer:
+    // no line, no reply.
+    let mut out = MapOut::default();
+    mapper.set_turn(wire::frames::TurnState::Started, false, &mut out);
+    mapper.on_stop(StopReason::EndTurn, &mut out);
+    assert!(narrations(&out).is_empty(), "{:?}", out.wire);
+    assert!(out.replies.is_empty(), "{:?}", out.replies);
 
     let mut out = MapOut::default();
     mapper.set_turn(wire::frames::TurnState::Started, false, &mut out);

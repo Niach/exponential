@@ -16,6 +16,7 @@ import { closePullRequestTx, openPullRequest, pullRequestFiles, resolvePullReque
 import { err, ok } from "../helpers"
 import { ALWAYS_LOAD_META } from "../always-load"
 import { trainEdge } from "@/lib/merge-train/edge"
+import { missingPicturesMessage } from "@/lib/pr-ui-guard"
 import { assertBoardGranted, assertTeamFullyGranted } from "../scope"
 import { isRecord, READ_ONLY, resolveIssueId, strictInput, uuidString } from "./shared"
 import type { ToolScope } from "./scope"
@@ -109,7 +110,7 @@ export function registerPullRequestTools(scope: ToolScope) {
   server.registerTool(
     `exponential_pr_open`,
     {
-      description: `Open a GitHub PR (via the GitHub App, never 'gh') from head (default your session's branch) into base (default: the open PR below head, else the default branch; a PR on another open PR's branch stacks on it). issueIds (UUIDs or identifiers) = the issues it closes; [] = none (a PR needs no issue, never file one for it). Omitted = your session's SHARE of the tree, not the root's whole list: the issues your session or its children linked plus the root issues your start message names as #IDENT (the root's own PR takes them all; no share links none; issues a merged PR closed are left out). repositoryId when there are none. Body = a server summary + your result pictures. A UI diff needs a result picture per platform (exponential_show pictures, label starts web/web-mobile/ios/android/desktop) or notRun naming the screen you could not run. Linked issues (the result's issues) take the team's PR-open status.`,
+      description: `Open a GitHub PR (via the GitHub App, never 'gh') from head (default your session's branch) into base (default: the open PR below head, else the default branch; a PR on another open PR's branch stacks on it). issueIds (UUIDs or identifiers) = the issues it closes; [] = none (a PR needs no issue, never file one for it). Omitted = your session's SHARE of the tree, not the root's whole list: the issues your session or its children linked plus the root issues your start message names as #IDENT (the root's own PR takes them all; no share links none; issues a merged PR closed are left out). repositoryId when there are none. Body = a server summary + your result pictures. A UI diff merges only with a result picture per touched platform (exponential_show pictures, label starts web/web-mobile/ios/android/desktop): without one it opens with a warning and the merge train holds it; notRun only notes a screen in the body. Linked issues (the result's issues) take the team's PR-open status.`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         title: z.string().min(1).max(255),
@@ -161,11 +162,13 @@ export function registerPullRequestTools(scope: ToolScope) {
         trainEdge(own?.rootId)
         // #EXP-2580: a stacked PR is warned that it lands after the PR below
         // and that CI gated on PRs into the default branch may not run yet.
-        const { stackedOn, ...opened } = result
+        const { stackedOn, missingPictures, ...opened } = result
         const stackNote = stackedOn
           ? { stacked: `Stacked on #${stackedOn.number}: it lands only after #${stackedOn.number}, then is retargeted onto ${stackedOn.defaultBranch}. CI that runs only on PRs into ${stackedOn.defaultBranch} may not run on it before then; open it against ${stackedOn.defaultBranch} (base) to get CI now.` }
           : {}
-        return ok({ ...opened, ...stackNote, checks: await prChecks(result.pullRequestId) })
+        // #EXP-2631: a UI diff without its pictures opens; the train holds it.
+        const pictureNote = missingPictures ? { warning: missingPicturesMessage(missingPictures) } : {}
+        return ok({ ...opened, ...stackNote, ...pictureNote, checks: await prChecks(result.pullRequestId) })
       } catch (e) {
         return err(e)
       }

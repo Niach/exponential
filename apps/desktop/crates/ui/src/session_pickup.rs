@@ -528,6 +528,9 @@ struct PassSnapshot {
     stalled: HashMap<String, String>,
     /// #EXP-1412: this pass notes the stranded rows (once per app run).
     boot_sweep: bool,
+    /// #FEED-359: the `sessions` shape is caught up: a row missing from it
+    /// is gone (`PickupInput::sessions_complete`).
+    sessions_complete: bool,
 }
 
 /// #PERF-21: what the background half of a pass hands back.
@@ -633,6 +636,8 @@ fn snapshot_pass(cx: &mut App) -> Option<PassSnapshot> {
     // that died before its spawn left no registry entry to name it.
     drop(rest_span);
     let boot_sweep = !cx.global::<PickupHost>().boot_swept && collections.sessions.read(cx).is_ready();
+    // #FEED-359: mid-refetch the collection holds only the pages that came.
+    let sessions_complete = collections.sessions.read(cx).phase() == sync::ShapeSyncPhase::Live;
     let host = cx.global_mut::<PickupHost>();
     host.boot_swept |= boot_sweep;
     let (in_flight, stalled) = (host.in_flight.clone(), host.stalled.clone());
@@ -650,6 +655,7 @@ fn snapshot_pass(cx: &mut App) -> Option<PassSnapshot> {
         in_flight,
         stalled,
         boot_sweep,
+        sessions_complete,
     })
 }
 
@@ -775,6 +781,7 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
         in_flight,
         stalled,
         boot_sweep,
+        sessions_complete,
     } = snapshot;
     let sessions: Vec<SessionRow> = sessions.iter().map(|row| SessionRow::clone(row)).collect();
     let mut messages: Vec<MessageRow> = messages.iter().flat_map(|share| share.iter().cloned()).chain(extra_messages).collect();
@@ -821,6 +828,7 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
         wall_due: &wall_due,
         moves: &moves,
         member_inputs: &member_inputs,
+        sessions_complete,
     });
     // Rows this host claimed whose launch failed transiently read `running`
     // — the plan only launches `queued` ones.

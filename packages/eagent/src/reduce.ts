@@ -962,6 +962,17 @@ interface ReportData {
   midTurn?: boolean
   /** #FEED-253: why the device ended the run itself (`rules.report.reasons`). */
   endReason?: keyof typeof rules.report.reasons
+  /** #FEED-359: the pull requests the session opened that are still open (the host names them). */
+  openPullRequests?: OpenPullRequest[]
+}
+
+/** #FEED-359: a child whose process went away (a device `ended` report with no `endReason`) while it still holds
+ *  work, a pull request it opened still open or a live child of its own (not a subagent), is never ended by it:
+ *  its run is gone, its work is not. */
+function holdsWork(state: HubState, row: HubSession, data: ReportData): boolean {
+  if (data.status !== `ended` || data.endReason || row.parentId === null || row.agentId !== null || isSubagent(row)) return false
+  if ((data.openPullRequests ?? []).some((pr) => pr.id)) return true
+  return Object.values(state.sessions).some((kid) => kid.parentId === row.id && isLive(kid) && !isSubagent(kid))
 }
 
 function report(ctx: Ctx, data: ReportData): StepResult {
@@ -969,9 +980,10 @@ function report(ctx: Ctx, data: ReportData): StepResult {
   // An ended row stays ended; a device the session moved away from is ignored.
   if (!row || !isLive(row) || (data.deviceId !== undefined && data.deviceId !== row.deviceId)) return {}
   const midTurn = data.midTurn ?? (row.busy || row.status === `running`)
-  if (data.lost) {
+  if (data.lost || holdsWork(ctx.state, row, data)) {
     // The process went away without the agent finishing: never "done", never ended. Mid-turn = the silent
     // `restarted` interruption (its device continues it; the watchdog's resume rule catches one it does not).
+    // #FEED-359: so does a child's `ended` report while it holds work (`holdsWork`): idle, resumable in place.
     const flaggable = row.blocked === null || row.blocked.kind === `stuck` || INTERRUPTIONS.includes(row.blocked.kind)
     if (row.blocked?.kind === `stuck`) clearBlocked(ctx, row, `stuck`)
     Object.assign(row, {

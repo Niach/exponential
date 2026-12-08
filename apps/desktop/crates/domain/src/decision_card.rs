@@ -213,10 +213,31 @@ fn fill(template: &str, values: &[(&str, String)]) -> String {
     out
 }
 
-/// A step's label: the page's title, else its question's prompt, else `Page n`.
+/// #EXP-2627: a title opening with its own step number (`1 · Idee` on
+/// step 1) reads without it: digits, optional spaces, one of `·.):-`, then
+/// whitespace and the rest.
+fn without_own_ordinal(title: &str, index: usize) -> &str {
+    let digits = title.len() - title.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    if digits == 0 || title[..digits].parse::<usize>().ok() != Some(index + 1) {
+        return title;
+    }
+    let rest = title[digits..].trim_start();
+    let Some(sep) = rest.chars().next().filter(|c| matches!(c, '·' | '.' | ')' | ':' | '-')) else {
+        return title;
+    };
+    let after = &rest[sep.len_utf8()..];
+    let body = after.trim_start();
+    if body.len() == after.len() || body.is_empty() {
+        return title;
+    }
+    body
+}
+
+/// A step's label: the page's title (without its own ordinal), else its
+/// question's prompt, else `Page n`.
 pub fn page_label(page: &DecisionPage, index: usize) -> String {
     if let Some(title) = page.title.as_deref().map(str::trim).filter(|title| !title.is_empty()) {
-        return title.to_string();
+        return without_own_ordinal(title, index).to_string();
     }
     if let Some(prompt) = page.question.as_ref().map(|question| question.prompt.trim()).filter(|prompt| !prompt.is_empty()) {
         return prompt.to_string();

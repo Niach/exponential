@@ -424,6 +424,8 @@ fn foreground_pass(
         // #EXP-1990: a foreground session is never an agent's group chat
         // (this store syncs no `agents`).
         member_inputs: &coding::pickup::MemberInputs::default(),
+        // #FEED-359: a row missing mid-refetch is not gone.
+        sessions_complete: crate::commands::daemon::sessions_complete(store),
     });
     for action in actions {
         let ours = match &action {

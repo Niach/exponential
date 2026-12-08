@@ -26,6 +26,7 @@ import { attachmentsRouter } from "@/lib/trpc/attachments"
 import { repositoriesRouter } from "@/lib/trpc/repositories"
 import { promptsRouter } from "@/lib/trpc/prompts"
 import { skillsRouter } from "@/lib/trpc/skills"
+import { memoriesRouter } from "@/lib/trpc/memories"
 import { designSystemsRouter } from "@/lib/trpc/design-systems"
 import { appsRouter } from "@/lib/trpc/apps"
 import { agentsRouter } from "@/lib/trpc/agents"
@@ -72,6 +73,7 @@ export const appRouter = router({
   ci: ciRouter,
   prompts: promptsRouter,
   skills: skillsRouter,
+  memories: memoriesRouter,
   designSystems: designSystemsRouter,
   apps: appsRouter,
   agents: agentsRouter,

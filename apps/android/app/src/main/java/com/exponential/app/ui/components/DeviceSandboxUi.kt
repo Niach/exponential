@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.exponential.app.domain.DeviceSandbox
+import com.exponential.app.domain.DevicesList
 import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.ci.CiSurfaceHandle
 import com.exponential.app.ui.icons.ExpIcons
@@ -88,7 +89,7 @@ fun DeviceTag(text: String, modifier: Modifier = Modifier, warning: Boolean = fa
  *  own, [icon] before the text (`shield-check` / `ui-warning`), one line
  *  that never shrinks (web `sandboxBadgeNode`, desktop `catalog_badge`). The
  *  Badge node's id is `$id-badge`. */
-fun catalogBadgeTree(id: String, text: String, icon: String): JsonObject = buildJsonObject {
+fun catalogBadgeTree(id: String, text: String, icon: String, variant: String = "outline"): JsonObject = buildJsonObject {
     // A horizontal Stack, so the Badge hugs its text.
     put("id", id)
     put("component", "Stack")
@@ -102,7 +103,7 @@ fun catalogBadgeTree(id: String, text: String, icon: String): JsonObject = build
             put("component", "Badge")
             putJsonObject("props") {
                 put("text", text)
-                put("variant", "outline")
+                put("variant", variant)
                 put("icon", icon)
             }
             putJsonObject("style") { put("flexShrink", 0) }
@@ -118,13 +119,13 @@ private val badgeWidths = mutableMapOf<String, Float>()
 /** THE catalog Badge (`outline` + [icon]), painted by the core catalog,
  *  sized to its own laid-out width. */
 @Composable
-fun CatalogBadge(id: String, text: String, icon: String, modifier: Modifier = Modifier) {
-    val tree = remember(id, text, icon) { catalogBadgeTree(id, text, icon) }
+fun CatalogBadge(id: String, text: String, icon: String, modifier: Modifier = Modifier, variant: String = "outline") {
+    val tree = remember(id, text, icon, variant) { catalogBadgeTree(id, text, icon, variant) }
     val handle = remember(id) { CiSurfaceHandle() }
     // `passCount` first: the node index exists only after a layout pass, and
     // reading it subscribes this composable to the passes.
     val laid = handle.model?.let { m -> m.passCount.let { m.indexOf("$id-badge") }?.let { m.frame(it).width } } ?: 0f
-    val key = "$icon|$text"
+    val key = "$variant|$icon|$text"
     if (laid > 0f) badgeWidths[key] = laid
     val width = if (laid > 0f) laid else badgeWidths[key] ?: BADGE_GUESS_DP
     Box(modifier.width(width.dp)) {
@@ -141,6 +142,21 @@ fun DeviceSandboxBadge(badge: DeviceSandbox.Badge?, modifier: Modifier = Modifie
     if (badge == null) return
     val id = "device-sandbox-badge-${badge.kind}"
     CatalogBadge(id = "$id-${currentCompositeKeyHash.toString(36)}", text = badge.text, icon = sandboxBadgeIcon(badge.warning), modifier = modifier.testTag(id))
+}
+
+/** #EXP-2582 THE Saturated badge (devices-list.json `saturated`): the
+ *  catalog Badge, `destructive` + `triangle-alert`; nothing when null. */
+@Composable
+fun DeviceSaturatedBadge(badge: DevicesList.Badge?, modifier: Modifier = Modifier) {
+    if (badge == null) return
+    val id = "device-saturated-badge"
+    CatalogBadge(
+        id = "$id-${currentCompositeKeyHash.toString(36)}",
+        text = badge.text,
+        icon = badge.icon ?: DevicesList.Saturated.ICON,
+        variant = badge.variant,
+        modifier = modifier.testTag(id),
+    )
 }
 
 /** THE session's chip: the same outline Badge (the shield, then

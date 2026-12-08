@@ -8,7 +8,7 @@
 // the theme, the sheets, the layout facts; the context is an object of
 // getters over them, so a node re-binds only on what it reads.
 
-import { For, Show, batch, createComputed, createEffect, createMemo, createSignal, createUniqueId, mergeProps, on, onCleanup, onMount, untrack, type JSX } from "solid-js"
+import { For, Show, batch, createComputed, createContext, useContext, createEffect, createMemo, createSignal, createUniqueId, mergeProps, on, onCleanup, onMount, untrack, type JSX } from "solid-js"
 import {
   activeBreakpoint,
   formFactorOf,
@@ -273,7 +273,14 @@ function usesLiveClock(value: unknown): boolean {
   return Object.values(v).some(usesLiveClock)
 }
 
+/** #EXP-2427: the APP's form factor for every surface under it (`phone` on a
+ *  phone-sized viewport, `wide` on a desktop one), so a narrow pane on a
+ *  desktop never matches `@media (form-factor: phone)`. A surface's own
+ *  `formFactor` prop wins; neither = derived from the surface width. */
+export const HostFormFactorContext = createContext<FormFactor | undefined>(undefined)
+
 export function ExponentialSurface(input: ExponentialSurfaceProps): JSX.Element {
+  const hostFormFactor = useContext(HostFormFactorContext)
   const props = mergeProps({ mode: `system` as const, density: `default` as const, contrast: `system` as const, locale: DEFAULT_LOCALE }, input)
   const uid = createUniqueId()
   const surfaceId = createMemo(() => props.id ?? props.surface?.surfaceId ?? uid.replace(/[^a-zA-Z0-9]/g, ``))
@@ -418,7 +425,7 @@ export function ExponentialSurface(input: ExponentialSurfaceProps): JSX.Element 
   // neither the breakpoint nor `data-xq` re-binds nothing.
   const [box, setBox] = createSignal<SurfaceBox>({ width: typeof untrack(() => props.width) === `number` ? (untrack(() => props.width) as number) : 0, height: undefined, measured: false })
   const layout = createMemo(
-    () => surfaceLayout(box(), { breakpoints: theme().tokens.breakpoint ?? {}, queries: sheet().queries, viewportHeight: props.viewportHeight, formFactor: props.formFactor, hover: hover(), reducedMotion: reducedMotion() }),
+    () => surfaceLayout(box(), { breakpoints: theme().tokens.breakpoint ?? {}, queries: sheet().queries, viewportHeight: props.viewportHeight, formFactor: props.formFactor ?? hostFormFactor, hover: hover(), reducedMotion: reducedMotion() }),
     undefined,
     { equals: (a, b) => a.breakpoint === b.breakpoint && a.xq === b.xq && a.touch === b.touch }
   )

@@ -191,6 +191,10 @@
       "phone": [],
       "wide": []
     },
+    "board-flow": {
+      "phone": [],
+      "wide": []
+    },
     "agent": {
       "phone": [
         "call",

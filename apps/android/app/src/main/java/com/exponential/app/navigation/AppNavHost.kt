@@ -834,6 +834,7 @@ private fun AuthenticatedNav(
                 onOpenComposer = { navController.navigateDeepLink(AGENT_ROUTE) },
                 // #EXP-2171: the repository rows and New › Repository.
                 onOpenRepository = { teamId, id, tab -> navController.navigate(Routes.repo(teamId, id, tab)) },
+                onOpenBoardFlow = { id -> navController.navigate(Routes.boardFlow(id)) },
                 onNewRepoChat = { teamId, id ->
                     navController.navigateDeepLink(agentRoute(AgentComposerSeed(teamId = teamId, repositoryId = id)))
                 },
@@ -1232,6 +1233,7 @@ private fun AuthenticatedNav(
                 onOpenComposer = { navController.navigateDeepLink(AGENT_ROUTE) },
                 onNewIssue = { navController.openIssueDraft(boardId) },
                 onOpenTeamSettings = openReadinessTeamSettings,
+                onOpenFlow = { id -> navController.navigate(Routes.boardFlow(id)) },
                 // Session 58cb32df: the board's Drafts chip reopens a draft.
                 onOpenDraft = { draftBoard, draftId -> navController.openIssueDraft(draftBoard, draftId = draftId) },
                 // #EXP-1830: the My issues widget's header.
@@ -1442,6 +1444,10 @@ private fun AuthenticatedNav(
                 onBack = { navController.popBackStack() },
                 onOpenSession = { id -> navController.navigate(Routes.session(id)) },
             )
+        }
+        // #EXP-2583 (board-flow.json): a board's Flow page.
+        composable(Routes.BOARD_FLOW_PATTERN) {
+            com.exponential.app.ui.boards.BoardFlowScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.SKILL_SETTINGS_PATTERN) {
             SkillSettingsScreen(onBack = { navController.popBackStack() })
