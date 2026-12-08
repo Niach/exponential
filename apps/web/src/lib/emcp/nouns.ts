@@ -157,7 +157,7 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `pr`,
     label: `pull requests`,
     group: `work`,
-    blurb: `Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files. Replies carry checks (the PR's CI); CI finishing wakes the PR's session: never poll GitHub.`,
+    blurb: `Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files, get (CI logs). Replies carry checks; CI finishing wakes the PR's session: never poll GitHub or use gh.`,
     alwaysLoad: true,
     ops: {
       open: `pr_open`,
@@ -167,6 +167,7 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
       update: `pr_update`,
       unlink: `pr_unlink`,
       files: `pr_files`,
+      get: `pr_get`,
     },
   },
   { name: `sessions_send`, label: `Message or start a session`, group: `work`, blurb: ``, verb: `sessions_send`, alwaysLoad: true },
@@ -367,7 +368,10 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `session_self`,
     label: `your own session`,
     group: `sessions`,
-    blurb: `Your own session: suggest replies or tasks, compact your context, quiet (nothing to say: then end your turn with no text), report_bug when Exponential itself misbehaves (cards, questions and plans: exponential_show).`,
+    // #EXP-2579: quiet ends most turns: always loaded (1,900 ToolSearch
+    // calls in the 2026-12 flow analysis loaded it).
+    alwaysLoad: true,
+    blurb: `Your own session: suggest replies or tasks, compact your context, quiet (nothing to say: then end your turn with no text), report_bug when Exponential itself misbehaves.`,
     ops: {
       suggest: `sessions_suggest`,
       compact: `sessions_compact`,
@@ -634,10 +638,17 @@ function unavailable(spec: NounSpec, op: string): string {
   return `${spec.name}.${op} is not available on this instance.`
 }
 
-function unknownOp(spec: NounSpec, op: string, ops: readonly string[], twin?: { name: string; ops: readonly string[] }): string {
+function unknownOp(spec: NounSpec, op: string, ops: readonly string[], twin?: { name: string; ops: readonly string[] }, hint = ``): string {
   // #VAPP-293: an op that lives on the other half names its tool.
   if (twin?.ops.includes(op)) return `${spec.name}.${op} is on ${twin.name}: call ${twin.name} {op: "${op}"}.`
-  return `Unknown op "${op}" for ${spec.name}; one of ${ops.join(`, `)}.`
+  return `Unknown op "${op}" for ${spec.name}; one of ${ops.join(`, `)}.${hint}`
+}
+
+/** #EXP-2579: a deferred tool called without its schema loaded (a session's
+ *  agent guessing parameters) is told the ONE ToolSearch line that loads
+ *  it. Empty for an always-loaded tool or a caller outside a session. */
+export function schemaHint(tool: string, alwaysLoaded: boolean, inSession: boolean): string {
+  return alwaysLoaded || !inSession ? `` : ` Load its parameters with one ToolSearch call: query "select:mcp__exponential__${tool}".`
 }
 
 // #VAPP-293 (Claude's connector directory): a tool that mixes reads and
@@ -811,9 +822,10 @@ export function registerNounTools(
       // searches mentions without an `op`; a session never does.
       const openOp = sessionId === null && half.read && spec.name === `issues` ? `show` : null
       const twinRef = twin ? { name: twin.name, ops: twin.ops } : undefined
+      const hint = schemaHint(half.name, Boolean(spec.alwaysLoad), sessionId !== null)
       const opSchema = z.enum(accepted as [string, ...string[]], {
         error: (issue) =>
-          typeof issue.input === `string` ? unknownOp(spec, issue.input, half.ops, twinRef) : undefined,
+          typeof issue.input === `string` ? unknownOp(spec, issue.input, half.ops, twinRef, hint) : undefined,
       })
       server.registerTool(
         half.name,
@@ -833,9 +845,9 @@ export function registerNounTools(
           const { op = openOp, ...rest } = args
           const query = openOp && args.op === undefined ? mentionQuery(rest) : null
           if (query !== null) return mentionIssues(legacy, query, extra)
-          if (!accepted.includes(String(op))) return err(new Error(unknownOp(spec, String(op), half.ops, twinRef)))
+          if (!accepted.includes(String(op))) return err(new Error(unknownOp(spec, String(op), half.ops, twinRef, hint)))
           const tool = routes.get(String(op))
-          if (tool === undefined) return err(new Error(unknownOp(spec, String(op), half.ops, twinRef)))
+          if (tool === undefined) return err(new Error(unknownOp(spec, String(op), half.ops, twinRef, hint)))
           if (tool === null) return err(new Error(unavailable(spec, String(op))))
           // #NEW-149 (files.json): a file argument becomes the op's inline or
           // signed shape, or answers on its own (a refused file, upload_required's retry checks).
@@ -862,7 +874,7 @@ export function registerNounTools(
             const issues = parsed.error.issues
               .map((issue) => `${issue.path.join(`.`) || `(root)`}: ${issue.message}`)
               .join(`; `)
-            return err(new Error(`Invalid arguments for ${spec.name}.${String(op)}: ${issues}`))
+            return err(new Error(`Invalid arguments for ${spec.name}.${String(op)}: ${issues}${hint}`))
           }
           const parsedData = parsed.data as Record<string, unknown>
           // #NEW-147 (elicitation.json): a destructive op asks its confirm

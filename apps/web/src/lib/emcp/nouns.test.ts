@@ -84,6 +84,7 @@ import {
   registerNounTools,
   RETIRED_ROW_ALIASES,
   scalarKinds,
+  schemaHint,
 } from "./nouns"
 import { ALL_MCP_TOOL_GATES } from "./gates"
 import { FULL_ACCESS, NO_ACCESS, type McpAccess } from "./scope"
@@ -298,8 +299,21 @@ describe(`registerNounTools`, () => {
       `skills_update`,
       `skills_delete`,
     ])
-    expect(contract.expToolDisplay.groups.find((group) => group.id === `work`)?.tools).toEqual(
+    // #EXP-2579: the Work group is always loaded, and so is session_self.
+    expect([...(contract.expToolDisplay.groups.find((group) => group.id === `work`)?.tools ?? []), `session_self`]).toEqual(
       NOUN_TOOLS.filter((spec) => spec.alwaysLoad).map((spec) => spec.name)
     )
+  })
+})
+
+// #EXP-2579: a deferred tool's refusal names the one ToolSearch line that
+// loads its schema (a session's agent only; never an always-loaded tool).
+describe(`schemaHint`, () => {
+  it(`names the select line for a deferred tool in a session`, () => {
+    expect(schemaHint(`exponential_sessions`, false, true)).toBe(
+      ` Load its parameters with one ToolSearch call: query "select:mcp__exponential__exponential_sessions".`
+    )
+    expect(schemaHint(`exponential_pr`, true, true)).toBe(``)
+    expect(schemaHint(`exponential_sessions`, false, false)).toBe(``)
   })
 })
