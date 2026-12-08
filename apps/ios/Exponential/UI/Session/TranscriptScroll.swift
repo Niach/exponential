@@ -49,8 +49,19 @@ struct LoadEarlierNearTop: ViewModifier {
     }
 }
 
+/// #EXP-2520: the feed's latest distance from the bottom (px between the
+/// visible rect's bottom and the content's end), the FOLLOW rule's
+/// `distance`. A reference box the scroll observer writes without
+/// invalidating the view: the arrival handlers read it as it stood before
+/// their rows lay out.
+final class FeedDistance {
+    var value: Double = 0
+}
+
 struct FollowPinTracker: ViewModifier {
     @Binding var atBottom: Bool
+    /// #EXP-2520: written on every geometry sample (iOS 18+).
+    var distance: FeedDistance?
     /// Within this many points of the bottom still counts as pinned.
     let slack: CGFloat
     /// waiting-cards.json DEEP LINKS: a pending link holds the pin off — no
@@ -192,6 +203,7 @@ struct FollowPinTracker: ViewModifier {
                         below: geometry.contentSize.height - geometry.visibleRect.maxY
                     )
                 } action: { old, new in
+                    distance?.value = Double(max(0, new.below))
                     // NOTHING re-arms the budget here: `below <= 0` is what a
                     // repin PRODUCES, so re-arming on it handed the storm its
                     // own escape hatch (EXP-943). The rate window in
@@ -223,6 +235,7 @@ struct FollowPinTracker: ViewModifier {
                 // Points of content extending below the viewport; ≤ slack
                 // counts as pinned. Only the flip writes state.
                 let pinned = overflow <= slack
+                distance?.value = Double(max(0, overflow))
                 if atBottom.wrappedValue != pinned {
                     atBottom.wrappedValue = pinned
                 }

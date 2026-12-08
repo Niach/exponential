@@ -7,13 +7,15 @@ import {
   type DeviceModelRow,
   type DeviceModelsView,
 } from "@exp/domain-contract/device-models"
+import { runnerInlineNotice } from "@/lib/ci-run-view"
 
 // #EXP-2248 (fixtures/device-models.json LAYOUT): the Models section of a
 // device's settings as a genUI tree, built from `deviceModelsView`. Web is
-// never the device itself, so no reveal Toolbar: a Section titled
-// copy.title (hardware as its caption), the notice Alert, the Meter, then a
-// Section per group of Rows (badge or button, then the ⋯ Menu; progress and
-// the failure Alert as the row's open children).
+// never the device itself, so no reveal: top-level Sections (#EXP-2519): one
+// titled copy.title (hardware as its caption) holding the inline notice row
+// and the storage SettingsRow (the Meter trailing), then a Section per group
+// of Rows (badge or button, then the ⋯ Menu; progress and the failure Alert
+// as the row's open children).
 
 /** The one event every row control fires: context {modelId}, plus
  *  {action} on a button; a menu pick carries the action as `value`. */
@@ -69,37 +71,47 @@ function rowNode(row: DeviceModelRow): NestedNode {
   }
 }
 
-export function deviceModelsTree(view: DeviceModelsView): NestedNode {
-  const children: NestedNode[] = []
-  if (view.notice) {
-    children.push({ id: `device-models-notice`, component: `Alert`, props: { type: view.notice.type, title: view.notice.title, message: view.notice.message } })
-  }
-  if (view.meter) {
-    children.push({
-      id: `device-models-meter`,
-      component: `Meter`,
-      props: {
-        label: view.meter.label,
-        value: view.meter.value,
-        max: view.meter.max,
-        segments: view.meter.segments.map((segment) => ({ value: segment.value, tone: segment.tone, label: segment.label })),
+/** The storage line (#EXP-2519): a SettingsRow, the size over the folder
+ *  on the left, the usage bar as its trailing compact control. */
+function meterRow(meter: NonNullable<DeviceModelsView[`meter`]>): NestedNode {
+  return {
+    id: `device-models-meter-row`,
+    component: `SettingsRow`,
+    props: { label: meter.label, description: meter.value, stackBelow: `never` },
+    children: [
+      {
+        id: `device-models-meter`,
+        component: `Meter`,
+        props: { max: meter.max, segments: meter.segments.map((segment) => ({ value: segment.value, tone: segment.tone, label: segment.label })) },
       },
-    })
+    ],
   }
+}
+
+/** The block as top-level Sections (#EXP-2519): Models (hardware as its
+ *  caption) holding the notice and the storage row, then one Section per
+ *  group (Voice, Runtimes, …), never nested inside Models. */
+export function deviceModelsTree(view: DeviceModelsView): NestedNode {
+  const rows: NestedNode[] = []
+  if (view.notice) rows.push(runnerInlineNotice(`device-models-notice`, view.notice))
+  if (view.meter) rows.push(meterRow(view.meter))
+  const sections: NestedNode[] = [
+    {
+      id: ids.section,
+      component: `Section`,
+      props: { title: DEVICE_MODELS_COPY.title, ...(view.hardware ? { caption: view.hardware } : {}) },
+      children: rows,
+    },
+  ]
   for (const group of view.groups) {
-    children.push({
+    sections.push({
       id: `device-models-group-${group.kind}`,
       component: `Section`,
       props: { title: group.title, icon: group.icon, count: group.rows.length },
       children: group.rows.map(rowNode),
     })
   }
-  return {
-    id: ids.section,
-    component: `Section`,
-    props: { title: DEVICE_MODELS_COPY.title, ...(view.hardware ? { caption: view.hardware } : {}) },
-    children,
-  }
+  return { id: `device-models-sections`, component: `Stack`, props: { direction: `vertical`, gap: `lg`, align: `stretch` }, children: sections }
 }
 
 const REMOTE: readonly DeviceModelRemoteAction[] = [`download`, `retry`, `remove`, `activate`]

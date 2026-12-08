@@ -35,7 +35,7 @@ use eui_gpui::view::SurfaceView;
 
 use crate::icons::registry;
 use crate::native_dialog::{self, AlertSpec};
-use crate::navigation::{screen_team_id, navigate, Navigation, Screen};
+use crate::navigation::{settings_team_id, navigate, Navigation, Screen};
 use crate::queries;
 use crate::sidebar::select_settings_section;
 
@@ -138,7 +138,7 @@ impl AllBoardsPane {
         if let Some(team) = &self.shot_team {
             return Some(team.clone());
         }
-        screen_team_id(&self.nav, cx)
+        settings_team_id(&self.nav, cx)
     }
 
     /// Whether the viewer owns `team_id` (the pictures draw an owner's page:

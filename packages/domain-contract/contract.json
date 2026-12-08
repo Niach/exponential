@@ -1188,7 +1188,7 @@
       {
         "name": "teams_get",
         "title": "Read team",
-        "blurb": "Reads one team with its settings.",
+        "blurb": "Reads one team with its settings and instructions.",
         "progressive": "Reading team",
         "done": "Read team",
         "progressiveMany": "Reading {n} teams",
@@ -1210,7 +1210,7 @@
       {
         "name": "teams_update",
         "title": "Update team",
-        "blurb": "Edits a team's name, slug or feature settings.",
+        "blurb": "Edits a team's name, icon, instructions or settings.",
         "progressive": "Updating team",
         "done": "Updated team",
         "progressiveMany": "Updating {n} teams",

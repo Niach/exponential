@@ -52,6 +52,15 @@ public final class NotificationsApi: Sendable {
         )
     }
 
+    /// #EXP-2549: the email card's writes (one field per call, like web).
+    public func updateEmailPrefs(accountId: String, _ input: UpdateEmailPrefsInput) async throws {
+        let _: NotificationEmailPrefs = try await trpc.mutation(
+            accountId: accountId,
+            path: "notifications.updateEmailPrefs",
+            input: input
+        )
+    }
+
     /// EXP-1373: `teamId` = only that team's rows (the phone inbox shows ONE
     /// active team); nil = every team (the input-less call).
     public func markAllRead(accountId: String, teamId: String? = nil) async throws {
@@ -87,9 +96,61 @@ public struct NotificationSourcePrefs: Codable, Equatable, Sendable {
     }
 }
 
-/// The part of `notifications.emailPrefs` the phones read.
+/// `notifications.emailPrefs`: the source switches and the email card
+/// (#EXP-2549: the digest switch, per-type switches, Delivery, Send time).
 public struct NotificationEmailPrefs: Decodable, Equatable, Sendable {
-    public let sourcePrefs: NotificationSourcePrefs?
+    public var sourcePrefs: NotificationSourcePrefs?
+    public var emailEnabled: Bool?
+    /// Per notification type, false = opted out (absent = on).
+    public var typePrefs: [String: Bool]?
+    /// `off` = the hourly digest, `daily` = once a day at `digestHour`.
+    public var digest: String?
+    public var digestHour: Int?
+    /// EXP-801: absent = allowed.
+    public var allowAgentMessages: Bool?
+    /// The server can send mail at all.
+    public var transportConfigured: Bool?
+
+    public init(
+        sourcePrefs: NotificationSourcePrefs? = nil,
+        emailEnabled: Bool? = nil,
+        typePrefs: [String: Bool]? = nil,
+        digest: String? = nil,
+        digestHour: Int? = nil,
+        allowAgentMessages: Bool? = nil,
+        transportConfigured: Bool? = nil
+    ) {
+        self.sourcePrefs = sourcePrefs
+        self.emailEnabled = emailEnabled
+        self.typePrefs = typePrefs
+        self.digest = digest
+        self.digestHour = digestHour
+        self.allowAgentMessages = allowAgentMessages
+        self.transportConfigured = transportConfigured
+    }
+}
+
+/// `notifications.updateEmailPrefs`: only the fields set are written.
+public struct UpdateEmailPrefsInput: Encodable, Equatable, Sendable {
+    public var emailEnabled: Bool?
+    public var typePrefs: [String: Bool]?
+    public var digest: String?
+    public var digestHour: Int?
+    public var allowAgentMessages: Bool?
+
+    public init(
+        emailEnabled: Bool? = nil,
+        typePrefs: [String: Bool]? = nil,
+        digest: String? = nil,
+        digestHour: Int? = nil,
+        allowAgentMessages: Bool? = nil
+    ) {
+        self.emailEnabled = emailEnabled
+        self.typePrefs = typePrefs
+        self.digest = digest
+        self.digestHour = digestHour
+        self.allowAgentMessages = allowAgentMessages
+    }
 }
 
 /// `notifications.updateEmailPrefs({ sourcePrefs })`: the WHOLE object.
