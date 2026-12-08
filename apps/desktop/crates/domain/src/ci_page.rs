@@ -269,6 +269,19 @@ pub struct CiPageInput {
     /// The viewer's clock offset from UTC in minutes (Today / Yesterday).
     #[serde(default)]
     pub utc_offset_minutes: i64,
+    /// #EXP-2580: the flake registry (`ci_flakes`, read on open; absent = none).
+    #[serde(default)]
+    pub flakes: Vec<CiPageFlake>,
+}
+
+/// #EXP-2580: one registry row: a train check that passed on its retry.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CiPageFlake {
+    pub repository_id: String,
+    pub name: String,
+    pub flakes: i64,
+    pub last_seen_at: String,
 }
 
 fn ms_of(value: Option<&str>) -> Option<i64> {
@@ -1560,6 +1573,40 @@ pub fn ci_runner_rows(input: &CiPageInput) -> Vec<CiRunnerRow> {
     rows
 }
 
+/// #EXP-2580 (ci-page.json FLAKY CHECKS): a registry row of the merge queue tab.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CiFlakeRow {
+    pub id: String,
+    pub title: String,
+    /// The repository's last segment; None on the repo page (one repository).
+    pub repo: Option<String>,
+    /// copy.flakes.one | copy.flakes.other with {count}.
+    pub badge: String,
+    pub last_seen_at: String,
+}
+
+/// `ciFlakeRows`: the flaky checks, most flakes first (then the newest, then
+/// by name), at most `limits.flakes`; one repository's on the repo page.
+pub fn ci_flake_rows(input: &CiPageInput, repository_id: Option<&str>) -> Vec<CiFlakeRow> {
+    let mut flakes: Vec<&CiPageFlake> = input.flakes.iter().filter(|flake| repository_id.is_none_or(|id| flake.repository_id == id)).collect();
+    flakes.sort_by(|a, b| b.flakes.cmp(&a.flakes).then_with(|| b.last_seen_at.cmp(&a.last_seen_at)).then_with(|| a.name.cmp(&b.name)));
+    flakes
+        .into_iter()
+        .take(limit("flakes").max(0) as usize)
+        .map(|flake| {
+            let full = repo_name(&input.repos, &flake.repository_id);
+            CiFlakeRow {
+                id: format!("{}:{}", flake.repository_id, flake.name),
+                title: flake.name.clone(),
+                repo: repository_id.is_none().then(|| full.rsplit('/').next().unwrap_or(&full).to_string()),
+                badge: if flake.flakes == 1 { copy("flakes.one").to_string() } else { copy("flakes.other").replace("{count}", &flake.flakes.to_string()) },
+                last_seen_at: flake.last_seen_at.clone(),
+            }
+        })
+        .collect()
+}
+
 /// `ciTabCounts` (#EXP-2247; after each label, muted; 0 = none): the Needs
 /// you rows, the merge queue's PRs (testing + up next), the runners.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -1688,6 +1735,12 @@ pub fn scenario() -> CiPageInput {
     serde_json::from_value(CI_PAGE["scenario"].clone()).expect("the scenario hydrates")
 }
 
+/// #EXP-2580: ci-page.json `specimenFlakes`, the registry the CI specimen's
+/// Merge queue draws over [`scenario`].
+pub fn specimen_flakes() -> Vec<CiPageFlake> {
+    serde_json::from_value(CI_PAGE["specimenFlakes"].clone()).expect("specimenFlakes hydrates")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1713,6 +1766,17 @@ mod tests {
         for case in cases {
             let kinds: Option<Vec<CiRunKind>> = serde_json::from_value(case["kinds"].clone()).unwrap();
             assert_eq!(json!(ci_run_groups(&input, &filter_of(case), kinds.as_deref())), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn flake_rows_match_the_fixture() {
+        let cases = fixture()["flakeCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let mut input = scenario();
+            input.flakes = serde_json::from_value(case["flakes"].clone()).unwrap();
+            assert_eq!(json!(ci_flake_rows(&input, case["repositoryId"].as_str())), case["expected"], "{}", case["name"]);
         }
     }
 
