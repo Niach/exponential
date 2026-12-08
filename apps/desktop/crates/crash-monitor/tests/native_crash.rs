@@ -17,8 +17,19 @@ fn main() {
             release: "crash-test@1.2.3".into(),
             component: "test".into(),
         });
-        if std::env::var_os("CRASH_TEST_EXIT").is_some() {
-            std::process::exit(0);
+        match std::env::var("CRASH_TEST_EXIT").as_deref() {
+            // Exit the moment the monitor is forked: before it can read
+            // its parent id, as a loaded runner once timed it (release-suite
+            // run 47941489662).
+            Ok("spawned") => {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                while !has_child() && std::time::Instant::now() < deadline {
+                    std::hint::spin_loop();
+                }
+                std::process::exit(0);
+            }
+            Ok(_) => std::process::exit(0),
+            Err(_) => {}
         }
         // The install thread crashes the process (`EXP_FORCE_CRASH`).
         std::thread::sleep(std::time::Duration::from_secs(30));
@@ -69,14 +80,28 @@ fn tempdir(kind: &str) -> std::path::PathBuf {
     dir
 }
 
+/// Any of this process's threads has a child (Linux `children`).
+fn has_child() -> bool {
+    std::fs::read_dir("/proc/self/task").is_ok_and(|tasks| {
+        tasks.flatten().any(|t| std::fs::read_to_string(t.path().join("children")).is_ok_and(|c| !c.trim().is_empty()))
+    })
+}
+
 /// A parent that exits right after `install` (before or after the monitor
-/// connected) leaves no monitor behind.
+/// connected, or right as it is forked) leaves no monitor behind.
 fn no_monitor_outlives_its_parent() {
     if !cfg!(unix) {
         return;
     }
-    let dir = tempdir("exit");
-    let status = Command::new(std::env::current_exe().unwrap()).env("CRASH_TEST_DIR", &dir).env("CRASH_TEST_EXIT", "1").status().unwrap();
+    no_monitor_outlives("exit", "1");
+    if cfg!(target_os = "linux") {
+        no_monitor_outlives("exit-spawned", "spawned");
+    }
+}
+
+fn no_monitor_outlives(kind: &str, exit: &str) {
+    let dir = tempdir(kind);
+    let status = Command::new(std::env::current_exe().unwrap()).env("CRASH_TEST_DIR", &dir).env("CRASH_TEST_EXIT", exit).status().unwrap();
     assert!(status.success());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let tag = dir.to_string_lossy().into_owned();
@@ -89,9 +114,9 @@ fn no_monitor_outlives_its_parent() {
         if !alive {
             break;
         }
-        assert!(std::time::Instant::now() < deadline, "a monitor outlived its parent");
+        assert!(std::time::Instant::now() < deadline, "{kind}: a monitor outlived its parent");
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    println!("exit: no monitor left");
+    println!("{kind}: no monitor left");
     let _ = std::fs::remove_dir_all(&dir);
 }
