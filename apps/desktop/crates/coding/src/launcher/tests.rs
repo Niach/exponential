@@ -2608,7 +2608,7 @@ fn a_start_pick_on_a_signed_out_login_moves_to_the_next_working_one() {
 
     let probed = std::cell::RefCell::new(Vec::new());
     let mut account = Some(walled.id.clone());
-    let pick = pick_verified_account(&mut account, &dir.0, true, CodingAgent::Claude, None, |id| {
+    let pick = pick_verified_account(&mut account, &dir.0, true, CodingAgent::Claude, None, &[], |id| {
         probed.borrow_mut().push(id.to_string());
         id == stale.id
     })
@@ -2623,7 +2623,7 @@ fn a_start_pick_on_a_signed_out_login_moves_to_the_next_working_one() {
 
     // A PINNED login that is signed out moves too, rotation off or on.
     let mut account = Some(stale.id.clone());
-    let pick = pick_verified_account(&mut account, &dir.0, false, CodingAgent::Claude, None, |_| false)
+    let pick = pick_verified_account(&mut account, &dir.0, false, CodingAgent::Claude, None, &[], |_| false)
         .expect("moved off the signed-out pin");
     assert_eq!(account.as_deref(), Some(working.id.as_str()));
     assert!(pick.message.ends_with("is signed out"), "{}", pick.message);
