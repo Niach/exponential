@@ -1,3 +1,7 @@
+- Settings is one full-screen list with search
+- Apps write sealed, like your own messages
+- Chats follow the bottom only when you are there
+- Search ranks issues like the other apps
 - Answer a question or plan right in its card
 - Chats keep your place when new messages arrive
 - Calls open in your voice language
@@ -51,6 +55,3 @@
 - Type a sentence in English or German into the search and pick the Search: row to turn it into filters
 - The @ list orders people the same way as on your other devices
 - An agent's views draw in the chat, in subagent tabs and in calls
-- An open question or plan card sits after the chat's last message
-- A subagent's reply no longer shows twice after reopening the app
-- A teammate's message the agent has not picked up yet shows as waiting

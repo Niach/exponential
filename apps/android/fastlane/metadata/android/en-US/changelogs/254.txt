@@ -1,0 +1,4 @@
+- Settings is one full-screen list with search
+- Apps write sealed, like your own messages
+- Issue search ranks like the other apps
+- Steadier issue lists
