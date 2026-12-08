@@ -639,6 +639,8 @@ fn snapshot_for(account_id: &str, cx: &mut App) -> Result<BeatSnapshot, Snapshot
     let held_branches: HashSet<String> =
         sessions.held_branches().map(str::to_string).collect();
     let live_session_ids = sessions.session_ids();
+    // #FEED-363: the login guard counts only engines still running.
+    let running_session_ids = sessions.running_session_ids();
     let active_sessions = live_session_ids.len() as u32;
     let heartbeat_live_ids = {
         let mut ids: std::collections::BTreeSet<String> = live_session_ids.iter().cloned().collect();
@@ -676,7 +678,7 @@ fn snapshot_for(account_id: &str, cx: &mut App) -> Result<BeatSnapshot, Snapshot
         settings_path,
         held_branches,
         active_sessions,
-        live_session_ids,
+        live_session_ids: running_session_ids,
         heartbeat_live_ids,
         session_activity,
         report_requested: false,
@@ -1571,13 +1573,13 @@ fn change_agent_profile(
 fn live_run_accounts(
     data_dir: &std::path::Path,
     session_ids: &[String],
-) -> Vec<(coding::CodingAgent, String)> {
+) -> Vec<(coding::CodingAgent, String, String)> {
     let records = coding::run_registry::all(data_dir);
     session_ids
         .iter()
         .filter_map(|id| records.iter().find(|record| record.session_id == *id))
         // A legacy run on the retired ambient login holds no profile.
-        .filter_map(|record| Some((record.agent, record.account()?)))
+        .filter_map(|record| Some((record.agent, record.account()?, record.session_id.clone())))
         .collect()
 }
 
@@ -1681,7 +1683,7 @@ fn change_agent_profile_here(
         None => coding::run_doctor(&settings, &data_dir),
     };
     let live = LocalSessions::global(cx);
-    let live_session_ids = live.read(cx).session_ids();
+    let live_session_ids = live.read(cx).running_session_ids();
     let live_accounts = live_run_accounts(&data_dir, &live_session_ids);
     let body = if remove {
         coding::agent_usage::remove_profile
@@ -2100,11 +2102,11 @@ mod tests {
         coding::run_registry::record(&dir, run_record(&dir, "sess-a", Some("shadow")));
 
         let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
-        let pair = |account: &str| (coding::CodingAgent::Claude, account.to_string());
+        let pair = |account: &str, session: &str| (coding::CodingAgent::Claude, account.to_string(), session.to_string());
         // A legacy ambient run holds no profile: skipped.
         assert_eq!(
             live_run_accounts(&dir, &ids(&["sess-c", "sess-b", "sess-a", "sess-missing"])),
-            vec![pair("personal"), pair("shadow")]
+            vec![pair("personal", "sess-c"), pair("shadow", "sess-a")]
         );
         assert!(live_run_accounts(&dir, &[]).is_empty());
         assert!(live_run_accounts(&dir, &ids(&["sess-b"])).is_empty());
