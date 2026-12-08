@@ -31,7 +31,7 @@
     {
       "name": "exponential_teams_get",
       "title": null,
-      "description": "Get a single team by id.",
+      "description": "Get a single team by id with its settings and its instructions (the markdown every session of the team gets; owners edit them with teams update).",
       "annotations": {
         "readOnlyHint": true
       },
@@ -5207,7 +5207,7 @@
     {
       "name": "exponential_agents_update",
       "title": null,
-      "description": "Update an agent by UUID (owners only; your own Assistant is yours, its prompt fixed). Pass only what changes. triggers REPLACES the whole list: keep each kept trigger's id from get, or its firing history resets (a kept one keeps prompt/run unless named); enabled: false switches one off. An app's automations are its agent's triggers (apps catalog, section automations). A new deviceId moves its conversations there. New instructions apply from its next conversation: exponential_sessions_send {agentId, text: \"/new\"} starts it. Returns the agent.",
+      "description": "Update an agent by UUID (owners only; your own Assistant is yours: its prompt is built in, get lists what is editable). Pass only what changes. triggers REPLACES the whole list: keep each kept trigger's id from get, or its firing history resets (a kept one keeps prompt/run unless named); enabled: false switches one off. An app's automations are its agent's triggers (apps catalog, section automations). A new deviceId moves its conversations there. New instructions apply from its next conversation: exponential_sessions_send {agentId, text: \"/new\"} starts it. Returns the agent.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -5820,7 +5820,7 @@
     {
       "name": "exponential_teams_update",
       "title": null,
-      "description": "Update a team's name, icon, estimate scale, merge mode (auto = the merge train lands ready PRs by itself; approval = a person approves first) or time zone (IANA; null = each device's; apps read dates in it) by its UUID. Team owner only.",
+      "description": "Update a team's name, icon, estimate scale, merge mode (auto = the merge train lands ready PRs by itself; approval = a person approves first), time zone (IANA; null = each device's; apps read dates in it), instructions (markdown every session of the team gets, replaced whole; \"\" clears; see teams get for the current text and byte cap) or lead Assistant (a member's Assistant id; null = none) by its UUID. Team owner only.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -5873,6 +5873,15 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "leadAssistantId": {
+            "type": [
+              "string",
+              "null"
             ]
           }
         },
@@ -7887,7 +7896,7 @@
     {
       "name": "exponential_teams_write",
       "title": "Change teams",
-      "description": "Teams you are a member of: list, get, create, update. Reads: exponential_teams. op = create{name, iconUrl?} | update{id, name?, iconUrl?, estimationType?, mergeMode?, timeZone?}",
+      "description": "Teams you are a member of: list, get, create, update. Reads: exponential_teams. op = create{name, iconUrl?} | update{id, name?, iconUrl?, estimationType?, mergeMode?, timeZone?, instructions?, leadAssistantId?}",
       "annotations": {
         "title": "Change teams",
         "readOnlyHint": false,

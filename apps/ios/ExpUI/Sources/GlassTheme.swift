@@ -115,9 +115,16 @@ public struct GlassSection: ViewModifier {
 /// The ONE hairline rule between rows of a group — `strokeRow` at the same
 /// physical thickness as every glass stroke.
 public struct GlassDivider: View {
+    /// #EXP-2549: a settings search draws its matching rows without rules.
+    @Environment(\.settingsFilter) private var settingsFilter
+
     public init() {}
 
     public var body: some View {
+        if settingsFilter == nil { rule }
+    }
+
+    private var rule: some View {
         Rectangle()
             .fill(GlassTokens.strokeRow)
             .frame(height: GlassTokens.hairline)

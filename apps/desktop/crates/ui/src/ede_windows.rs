@@ -116,7 +116,8 @@ pub(crate) fn screen_of_key(key: &str) -> Option<Screen> {
         "chats" => Some(Screen::Chats),
         "drafts" => Some(Screen::Drafts),
         "ci-page" => Some(Screen::Ci),
-        "settings" => Some(Screen::Settings),
+        // #EXP-2549: Settings is a dialog, never a page window of its own.
+        "settings" => None,
         "files" => Some(Screen::Files),
         "source-control" => Some(Screen::SourceControl),
         _ => None,
@@ -219,11 +220,6 @@ impl Global for PageWindows {}
 struct SettingsSectionHandoff(Option<crate::settings::SettingsSection>);
 
 impl Global for SettingsSectionHandoff {}
-
-/// A link's settings section, for the window that will show Settings.
-pub(crate) fn hand_settings_section(section: crate::settings::SettingsSection, cx: &mut App) {
-    cx.set_global(SettingsSectionHandoff(Some(section)));
-}
 
 /// `window` shows Settings: it takes the section a link handed over.
 pub(crate) fn take_settings_section(window: &mut Window, cx: &mut App) {
@@ -619,7 +615,6 @@ mod tests {
             Screen::Chats,
             Screen::Drafts,
             Screen::Ci,
-            Screen::Settings,
         ] {
             let key = window_key(&screen, no_chat).unwrap();
             assert_eq!(screen_of_key(&key), Some(screen), "{key}");
@@ -629,6 +624,8 @@ mod tests {
         assert_eq!(screen_of_key("new-board:t1"), None);
         assert_eq!(screen_of_key("issue:"), None);
         assert_eq!(screen_of_key("nonsense"), None);
+        // #EXP-2549: Settings is the dialog: a stored settings window never reopens.
+        assert_eq!(screen_of_key("settings"), None);
         let keys = vec!["issue:i1".to_string(), "issue:i1".into(), "junk".into(), "home".into()];
         assert_eq!(restorable(&keys), vec![Screen::IssueDetail { issue_id: "i1".into() }, Screen::Home]);
         let many: Vec<String> = (0..40).map(|i| format!("issue:{i}")).collect();

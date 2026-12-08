@@ -29,7 +29,7 @@ const h = vi.hoisted(() => {
       move: vi.fn(),
     },
     boards: { delete: vi.fn(), setRepository: vi.fn() },
-    teams: { create: vi.fn(), update: vi.fn() },
+    teams: { create: vi.fn(), update: vi.fn(), getAgentPrompt: vi.fn() },
     teamInvites: { create: vi.fn(), list: vi.fn(), revoke: vi.fn() },
     // FEED-108: the by-hand placeholder member.
     teamMembers: { addPlaceholder: vi.fn() },
@@ -658,6 +658,15 @@ const descriptors: Array<Descriptor> = [
     expected: { id: WS, name: `Renamed` },
     calledWith: { teamId: WS, name: `Renamed` },
   },
+  // #EXP-2583: the team instructions ride teams update as the web's agentPrompt.
+  {
+    tool: `exponential_teams_update`,
+    pick: () => caller.teams.update,
+    args: { id: WS, instructions: `Ship small PRs.\n\n`, leadAssistantId: null },
+    resolved: { team: { id: WS, name: `Acme` } },
+    expected: { id: WS, name: `Acme`, instructions: `Ship small PRs.` },
+    calledWith: { teamId: WS, agentPrompt: `Ship small PRs.\n\n`, leadAssistantId: null },
+  },
   {
     tool: `exponential_invites_create`,
     pick: () => caller.teamInvites.create,
@@ -845,6 +854,38 @@ describe(`exponential_agents_get`, () => {
     const result = await scoped.get(`exponential_agents_get`)!({ id: UUID })
     expect(result.isError).toBe(true)
     expect(result.content[0].text).toContain(`not granted access`)
+  })
+
+  // #EXP-2583: the built-in Assistant says what an agent may change.
+  const assistantRow = { ...agentRow, role: `assistant`, ownerId: USER.id, instructions: `stale` }
+  it(`reads an Assistant with what is editable, never its stored instructions`, async () => {
+    dbRows.current = [assistantRow]
+    const out = parseOk(await tool(`exponential_agents_get`)({ id: UUID })) as Record<string, unknown>
+    expect(out.instructions).toBeNull()
+    expect(out.editable).toEqual([`name`, `deviceId`, `cli`, `account`, `model`, `skillIds`, `mcpServerIds`, `triggers`])
+    expect(out.note).toContain(`exponential_teams_write`)
+  })
+
+  it(`tells a session outside the Assistant's personal team where it is edited`, async () => {
+    const scoped = collectTools(USER, null, ALL_MCP_TOOL_GATES, SCOPED_TO_WS)
+    dbRows.current = [{ ...assistantRow, teamId: OTHER_TEAM }]
+    for (const [name, args] of [
+      [`exponential_agents_get`, { id: UUID }],
+      [`exponential_agents_update`, { id: UUID, name: `A` }],
+    ] as const) {
+      const result = await scoped.get(name)!(args)
+      expect(result.isError).toBe(true)
+      expect(result.content[0].text).toContain(`your own Assistant conversation`)
+      expect(result.content[0].text).toContain(`Editable: name, deviceId`)
+    }
+  })
+
+  it(`spells out the Assistant's prompt refusal`, async () => {
+    caller.agents.update.mockRejectedValue(new TRPCError({ code: `BAD_REQUEST`, message: `The Assistant's prompt is built in` }))
+    const result = await tool(`exponential_agents_update`)({ id: UUID, instructions: `new` })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain(`Editable: name, deviceId`)
+    expect(result.content[0].text).toContain(`team instructions`)
   })
 })
 
@@ -1172,6 +1213,15 @@ describe(`exponential_teams_get`, () => {
       `updatedAt`,
       `yoloMode`,
     ])
+  })
+
+  // #EXP-2583: the team instructions come from the web's member read path.
+  it(`adds the team instructions`, async () => {
+    dbRows.current = [{ id: WS, name: `Acme`, slug: `acme` }]
+    caller.teams.getAgentPrompt.mockResolvedValue({ agentPrompt: `Be brief.`, agentPromptUpdatedAt: null, maxBytes: 12288 })
+    const out = parseOk(await tool(`exponential_teams_get`)({ id: WS }))
+    expect(caller.teams.getAgentPrompt).toHaveBeenCalledWith({ teamId: WS })
+    expect(out).toEqual({ id: WS, name: `Acme`, slug: `acme`, instructions: `Be brief.`, instructionsUpdatedAt: null, instructionsMaxBytes: 12288 })
   })
 })
 

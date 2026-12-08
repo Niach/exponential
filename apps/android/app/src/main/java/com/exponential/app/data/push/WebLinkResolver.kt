@@ -9,6 +9,8 @@ import com.exponential.app.domain.InboxRoute
 import com.exponential.app.domain.IssueMove
 import com.exponential.app.domain.PlanPage
 import com.exponential.app.domain.SessionTree
+import com.exponential.app.domain.SettingsDialog
+import com.exponential.app.domain.SettingsDialogTables
 import com.exponential.app.domain.SettingsNav
 import com.exponential.app.domain.WireTimestamps
 import com.exponential.app.domain.appLinkTeam
@@ -41,6 +43,10 @@ sealed interface LinkDestination {
     data class TeamHome(val teamId: String) : LinkDestination
     /** A team's settings page. */
     data class TeamSettings(val teamId: String) : LinkDestination
+
+    /** #EXP-2549 (settings-nav.json `dialog.links`): a settings page by its
+     *  dialog id ([SettingsDialog.linkTarget]); null [page] = the list. */
+    data class SettingsPage(val teamId: String?, val page: String?, val sub: String?, val accountId: String?) : LinkDestination
     data class AppRun(val appId: String) : LinkDestination
     data class AppScreen(val appId: String, val screen: String, val params: Map<String, String>) : LinkDestination
 
@@ -89,6 +95,17 @@ class WebLinkResolver @Inject constructor(
             val account = accountsOn(host).firstOrNull() ?: return browserOnly
             return LinkResolution(true, found = true, webOnly = false, accountId = account.id, destination = LinkDestination.CiPage)
         }
+        // #EXP-2549: `/settings[/<id>]` and `/devices/<id>/settings` (no team
+        // in the path) open the settings layer in the first team.
+        if (link is AppLink.App && appLinkTeam(link) == null && SettingsDialog.linkTarget(link.path, isOwner = false, currentTeam = null) != null) {
+            val account = accountsOn(host).firstOrNull() ?: return browserOnly
+            val db = runCatching { dbHolder.database(account.id) }.getOrNull() ?: return browserOnly
+            val team = runCatching { com.exponential.app.data.crossTeamOrder(db.teamDao().observeAll().first()).firstOrNull() }.getOrNull()
+            val destination = runCatching { settingsDestination(db, team?.id, team?.slug, link.path, account.userId, account.id) }.getOrNull()
+                ?: return browserOnly
+            if (destination is LinkDestination.SettingsPage && destination.page in SettingsDialogTables.PHONE_WEB_ONLY) return browserOnly
+            return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = team?.id, destination = destination)
+        }
         val slug = appLinkTeam(link) ?: return browserOnly
         val accounts = accountsOn(host)
         if (accounts.isEmpty()) return browserOnly
@@ -114,14 +131,14 @@ class WebLinkResolver @Inject constructor(
                     memberAccountId = account.id
                     memberTeamId = team.id
                 }
-                if (isWebOnly(link)) {
+                if (runCatching { isWebOnly(link, db, team.id, account.userId) }.getOrDefault(true)) {
                     return LinkResolution(true, found = true, webOnly = true, accountId = account.id, teamId = team.id)
                 }
                 // #EXP-2282: a session or plan link lands in the session's own synced team.
                 runCatching { sessionLinkTarget(db, team.id, link, account.userId) }.getOrNull()?.let { (teamId, destination) ->
                     return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = teamId, destination = destination)
                 }
-                val destination = runCatching { linkDestination(db, team.id, link, account.userId) }.getOrNull()
+                val destination = runCatching { linkDestination(db, team.id, link, account.userId, account.id) }.getOrNull()
                     ?: movedIssue(db, link, team.id)?.let { (issueId, _) -> LinkDestination.Issue(issueId) }
                 if (destination != null) {
                     return LinkResolution(true, found = true, webOnly = false, accountId = account.id, teamId = team.id, destination = destination)
@@ -159,12 +176,52 @@ class WebLinkResolver @Inject constructor(
 
     /** A page this client has no screen for: any `app` path but the apps list,
      *  a settings section with no phone page. */
-    private fun isWebOnly(link: AppLink): Boolean = when (link) {
-        // #EXP-1804: our own CI's run page has a screen here.
-        is AppLink.App -> !isAppsListPath(link.path) && com.exponential.app.domain.CiRun.parsePath(link.path) == null
-        is AppLink.Settings -> link.section.isNotEmpty() && link.section !in SettingsNav.PHONE_ROWS &&
-            link.section != com.exponential.app.domain.SettingsNavGroups.ASSISTANT
+    private suspend fun isWebOnly(
+        link: AppLink,
+        db: com.exponential.app.data.db.ExponentialDatabase,
+        teamId: String,
+        userId: String?,
+    ): Boolean = when (link) {
+        // #EXP-2549: a settings path deeper than AppLink parses (a sub-page)
+        // resolves through the dialog's links like every settings link.
+        is AppLink.App -> when (val target = settingsTarget(link.path, db, teamId, userId)) {
+            null -> !isAppsListPath(link.path) && com.exponential.app.domain.CiRun.parsePath(link.path) == null
+            else -> target.page in SettingsDialogTables.PHONE_WEB_ONLY
+        }
+        // #EXP-2549: only the dialog's web-only pages (Issues, Statuses,
+        // Widget, Storage, Import) have no page here.
+        is AppLink.Settings -> link.section != SettingsNav.DEVICES &&
+            settingsTarget(settingsPath(link), db, teamId, userId)?.page in SettingsDialogTables.PHONE_WEB_ONLY
         else -> false
+    }
+
+    private fun settingsPath(link: AppLink.Settings): String =
+        "/t/${link.teamSlug}/settings" + if (link.section.isEmpty()) "" else "/${link.section}"
+
+    private suspend fun settingsTarget(
+        path: String,
+        db: com.exponential.app.data.db.ExponentialDatabase,
+        teamId: String?,
+        userId: String?,
+    ): SettingsDialog.Target? {
+        if (SettingsDialog.linkTarget(path, isOwner = false, currentTeam = null) == null) return null
+        val owner = teamId != null && isOwner(db, teamId, userId)
+        return SettingsDialog.linkTarget(path, isOwner = owner, currentTeam = null)
+    }
+
+    /** #EXP-2549 (`linkCases`): a settings path → the page the settings
+     *  layer opens on (null page = the list with [teamId] switched in). */
+    private suspend fun settingsDestination(
+        db: com.exponential.app.data.db.ExponentialDatabase,
+        teamId: String?,
+        teamSlug: String?,
+        path: String,
+        userId: String?,
+        accountId: String?,
+    ): LinkDestination? {
+        val target = settingsTarget(path, db, teamId, userId) ?: return null
+        if (target.page == null && teamId != null) return LinkDestination.TeamSettings(teamId)
+        return LinkDestination.SettingsPage(teamId, target.page, target.sub, accountId)
     }
 
     private suspend fun isOwner(db: com.exponential.app.data.db.ExponentialDatabase, teamId: String, userId: String?): Boolean =
@@ -178,6 +235,7 @@ class WebLinkResolver @Inject constructor(
         teamId: String,
         link: AppLink,
         userId: String?,
+        accountId: String? = null,
     ): LinkDestination? = when (link) {
         is AppLink.Issue -> db.issueDao().findIdByTeamRef(teamId, link.identifier)?.let { LinkDestination.Issue(it) }
         is AppLink.IssueRef -> db.issueDao().findIdByTeamRef(teamId, link.identifier)?.let { LinkDestination.Issue(it) }
@@ -196,20 +254,19 @@ class WebLinkResolver @Inject constructor(
         is AppLink.AgentHome -> LinkDestination.AgentHome
         is AppLink.Inbox -> LinkDestination.Inbox
         is AppLink.Devices -> LinkDestination.Devices
-        is AppLink.Settings -> when {
-            link.section.isEmpty() -> LinkDestination.TeamSettings(teamId)
-            // #EXP-1987 (settings-nav.json): the account's Assistant page.
-            link.section == com.exponential.app.domain.SettingsNavGroups.ASSISTANT -> LinkDestination.AssistantSettings
-            // `settings-nav.json` `visible`: a row this viewer does not see reads as missing.
-            link.section !in SettingsNav.visiblePhoneRows(isOwner(db, teamId, userId)) -> null
-            link.section == SettingsNav.DEVICES -> LinkDestination.Devices
-            else -> LinkDestination.Settings(teamId, link.section)
+        // #EXP-2549 (settings-nav.json `dialog.links`): every settings link
+        // opens the settings layer on its page (an alias renamed, a page the
+        // viewer may not see = its group's first visible one).
+        is AppLink.Settings -> when (link.section) {
+            SettingsNav.DEVICES -> LinkDestination.Devices
+            else -> settingsDestination(db, teamId, link.teamSlug, settingsPath(link), userId, accountId)
         }
         is AppLink.AppHome -> appIdBySlug(db, teamId, link.appSlug)?.let { LinkDestination.AppRun(it) }
         is AppLink.AppScreen -> appIdBySlug(db, teamId, link.appSlug)?.let { LinkDestination.AppScreen(it, link.screen, link.params) }
-        // #EXP-1804: a synced run of this team; every other `app` path is
-        // web-only ([isWebOnly]).
-        is AppLink.App -> when (val ci = com.exponential.app.domain.CiRun.parsePath(link.path)) {
+        // #EXP-2549: a settings sub-page path (`/t/<team>/settings/<id>/<sub>`).
+        is AppLink.App -> if (settingsTarget(link.path, db, teamId, userId) != null) {
+            settingsDestination(db, teamId, appLinkTeam(link), link.path, userId, accountId)
+        } else when (val ci = com.exponential.app.domain.CiRun.parsePath(link.path)) {
             // The team's apps stand in its list.
             null -> LinkDestination.TeamHome(teamId)
             else -> db.ciRunDao().getById(ci.second)?.takeIf { it.teamId == teamId }?.let { LinkDestination.CiRun(it.id) }

@@ -30,12 +30,14 @@ struct TeamPromptsSection: View {
                         onOpen(nil)
                     })
                     .accessibilityIdentifier("prompts-new")
+                    .settingsRow(Self.newPrompt)
                 }
             }
 
             if prompts.isEmpty {
                 EmptyState(title: "No prompts yet", icon: AppIcons.navActions, size: .list)
                     .padding(.vertical, 8)
+                    .settingsChrome()
             }
             ForEach(prompts) { prompt in
                 Button {
@@ -57,10 +59,13 @@ struct TeamPromptsSection: View {
                 .buttonStyle(.plain)
                 .flatRow()
                 .accessibilityIdentifier("prompts-list-row-\(prompt.id)")
+                .settingsRow(prompt.name)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("prompts-list")
+        // #EXP-2549: the page's one band (a search hides it without a match).
+        .settingsBand()
     }
 }
 

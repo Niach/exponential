@@ -225,6 +225,14 @@ fun NavHostController.openLinkDestination(destination: LinkDestination, uri: Uri
         LinkDestination.AssistantSettings -> navigateDeepLink(Routes.ASSISTANT_SETTINGS)
         is LinkDestination.TeamHome -> openTeam(destination.teamId, tabSwitch)
         is LinkDestination.TeamSettings -> navigateDeepLink(Routes.teamSettingsRoot(destination.teamId))
+        // #EXP-2549: the settings layer on its page (null = the list).
+        is LinkDestination.SettingsPage -> when (
+            val route = destination.page?.let { Routes.settingsPage(it, destination.teamId, destination.accountId, destination.sub) }
+        ) {
+            null -> destination.teamId?.let { navigateDeepLink(Routes.teamSettingsRoot(it)) }
+                ?: selectTab(MainTabs.SETTINGS, tabSwitch, restore = false)
+            else -> navigateDeepLink(route)
+        }
         is LinkDestination.AppRun -> navigate(Routes.appRun(destination.appId))
         is LinkDestination.AppScreen -> navigate(Routes.appScreen(destination.appId, destination.screen, destination.params))
         is LinkDestination.CiRun -> navigate(Routes.ciRun(destination.runId, query("job")))

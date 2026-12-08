@@ -85,6 +85,52 @@ object Routes {
     const val DEVICES = "devices"
     fun deviceSettings(deviceRowId: String): String = "devices?device=$deviceRowId"
 
+    /** #EXP-2549 (settings-nav.json `dialog.devices`): one of the viewer's
+     *  own devices' settings as a page of the settings list. */
+    const val DEVICE_SETTINGS_PAGE_PATTERN = "device/{deviceId}/settings"
+    fun deviceSettingsPage(deviceId: String): String = "device/$deviceId/settings"
+
+    /**
+     * #EXP-2549: the route of a settings dialog page on phones
+     * (`SettingsDialog` ids; `device:<id>` = an own device's page, a team page
+     * = its team's category page, [sub] = a page's own sub-page). Null =
+     * the list itself (`account` opens the active server's page).
+     */
+    fun settingsPage(page: String, teamId: String?, accountId: String?, sub: String? = null): String? {
+        com.exponential.app.domain.SettingsDialog.devicePageDevice(page)?.let { return deviceSettingsPage(it) }
+        return when (page) {
+            "account" -> accountId?.let { "server/$it" }
+            "assistant" -> ASSISTANT_SETTINGS
+            "notifications" -> NOTIFICATION_SETTINGS
+            "security" -> SECURITY
+            "about" -> ABOUT
+            else -> {
+                if (teamId == null) return null
+                val section = if (page == "all-boards") "boards" else page
+                when {
+                    sub == null -> teamSettings(teamId, section)
+                    section == "prompts" -> if (sub == "new") promptNew(teamId) else promptSettings(sub)
+                    section == "agents" -> if (sub == "new") agentNew(teamId) else agentSettings(sub)
+                    section == "skills" && sub != "new" -> skillSettings(sub)
+                    section == "design-systems" && sub != "new" -> designSystem(sub)
+                    section == "mcp" && sub == "activity" -> mcpActivity(teamId)
+                    else -> teamSettings(teamId, section)
+                }
+            }
+        }
+    }
+
+    /**
+     * #EXP-2549 OPENING (phones): the page the Settings entry (More ›
+     * Settings) pushes over the list — the page last open in this app run
+     * ([com.exponential.app.domain.SettingsDialog.PageMemory]); null = the
+     * list alone (the first open in a run).
+     */
+    fun settingsEntry(
+        accountId: String?,
+        memory: com.exponential.app.domain.SettingsDialog.PageMemory = com.exponential.app.domain.SettingsDialog.lastPage,
+    ): String? = memory.entryPage()?.let { last -> settingsPage(last.page, last.teamId, accountId) }
+
     const val SERVER_PATTERN = "server/{accountId}"
     const val SERVER_VOICE_PATTERN = "server/{accountId}/voice"
     const val ABOUT = "about"

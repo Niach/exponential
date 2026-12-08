@@ -296,10 +296,17 @@ fn parse_dev_settings_section(spec: &str) -> Option<crate::settings::SettingsSec
         "mcp" => Some(S::Mcp),
         "mcp-activity" => Some(S::McpActivity),
         "about" => Some(S::About),
+        // #EXP-2549: the dialog's page ids (settings-nav.json `dialog`).
+        "device" | "this-device" => Some(S::ThisDevice),
+        "ci-runner" => Some(S::CiRunner),
+        "coding-clis" => Some(S::AgentClis),
+        "worktrees" => Some(S::LocalRepos),
+        "security" => Some(S::ApiKeys),
         _ => spec
             .strip_prefix("board:")
             .map(|id| S::Board(id.to_string()))
             .or_else(|| spec.strip_prefix("agent:").map(|id| S::Agent(id.to_string())))
+            .or_else(|| spec.strip_prefix("device:").map(|id| S::Device(id.to_string())))
             .or_else(|| spec.strip_prefix("prompt:").map(|id| S::Prompt(id.to_string())))
             .or_else(|| spec.strip_prefix("skill:").map(|id| S::Skill(id.to_string())))
             .or_else(|| spec.strip_prefix("design-system-editor:").map(|id| S::DesignSystemEditor(id.to_string())))
@@ -1081,10 +1088,7 @@ impl Render for RailView {
         // animates into Settings the rows are clipped instead of reflowing
         // frame by frame.
         v_flex()
-            .w(px(crate::shell::left_column_width_for(
-                crate::shell::LeftOccupant::Rail,
-                crate::shell::window_extent(window),
-            )))
+            .w(px(crate::shell::left_column_width(crate::shell::window_extent(window))))
             .flex_shrink_0()
             .h_full()
             .pb_2()

@@ -59,6 +59,14 @@ public enum DevicesList {
         "\(base.hasSuffix("/") ? String(base.dropLast()) : base)/devices/\(deviceId)"
     }
 
+    /// #EXP-2519 (`fixture.dangerZone`): the device settings page's Danger
+    /// zone, ×4: the band, the row's muted sentence, its destructive button.
+    public enum DangerZone {
+        public static let band = "Danger zone"
+        public static let text = "Remove this device until Exponential starts on it again."
+        public static let button = "Remove device"
+    }
+
     /// EXP-1560: the card grid's geometry (`fixture.card`), ×4.
     public enum Card {
         public static let minWidth: CGFloat = 320

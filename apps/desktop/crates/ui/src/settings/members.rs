@@ -58,7 +58,7 @@ use eui_gpui::host::HostPlugin;
 use eui_gpui::view::SurfaceView;
 
 use crate::native_dialog::{self, AlertSpec};
-use crate::navigation::{screen_team_id, Navigation};
+use crate::navigation::{settings_team_id, Navigation};
 use crate::queries;
 
 use super::doc::{and, empty_state, hex, mount_with, not, path, IdeToasts, Ink, SM, VALUE_ALPHA, XS};
@@ -261,7 +261,7 @@ impl MembersPane {
         if let Some(shot) = &self.shot {
             return shot.team.clone();
         }
-        screen_team_id(&self.nav, cx)
+        settings_team_id(&self.nav, cx)
     }
 
     fn pane_owner(&self, team_id: &str, cx: &App) -> bool {
@@ -944,12 +944,10 @@ fn leave_team(member_id: String, team_id: String, window: &mut Window, cx: &mut 
 /// settings goes Home (and forgets the team as its settings scope).
 fn close_left_team_settings(team_id: &str, window: &mut Window, cx: &mut App) {
     let nav = crate::navigation::nav_for_window(window, cx);
+    // #EXP-2549: Settings is the window's dialog.
     let (on_settings, scoped) = {
         let nav = nav.read(cx);
-        (
-            matches!(nav.screen(), Some(crate::navigation::Screen::Settings)),
-            nav.settings_team.as_deref() == Some(team_id),
-        )
+        (nav.settings_open, nav.settings_team.as_deref() == Some(team_id))
     };
     if !scoped {
         return;
@@ -959,6 +957,7 @@ fn close_left_team_settings(team_id: &str, window: &mut Window, cx: &mut App) {
         cx.notify();
     });
     if on_settings {
+        crate::navigation::close_settings_dialog(window, cx);
         crate::navigation::navigate(window, cx, crate::navigation::Screen::Home);
     }
 }
