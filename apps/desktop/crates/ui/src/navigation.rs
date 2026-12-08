@@ -175,6 +175,10 @@ pub enum Screen {
     /// [`crate::ci_run::CiRunView`]). `job` = the job asked for. Tab-less
     /// full-page mode like Devices.
     CiRun { run_id: String, job: Option<String> },
+    /// #EXP-2583 (board-flow.json): a board's Flow page, the board `…`'s
+    /// Flow ([`crate::board_flow::BoardFlowView`]). Tab-less full page like
+    /// a CI run.
+    BoardFlow { board_id: String },
     /// #EXP-2172 (ci-page.json): THE CI page ([`crate::ci_page::CiPageView`]),
     /// the sidebar's root row after Devices, across every member team. A
     /// work-tab page like Chats and Drafts.
@@ -451,6 +455,7 @@ pub(crate) fn screen_title(screen: &Screen, cx: &App) -> gpui::SharedString {
             .and_then(|run| run.number)
             .map(|number| gpui::SharedString::from(domain::ci_run::run_title(number)))
             .unwrap_or_else(|| "CI".into()),
+        Screen::BoardFlow { .. } => domain::board_flow::TITLE.into(),
     }
 }
 
