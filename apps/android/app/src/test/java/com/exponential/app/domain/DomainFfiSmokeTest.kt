@@ -132,6 +132,10 @@ import at.exponential.domain.ffi.DcFast.runnerSettings
 import at.exponential.domain.ffi.DcFast.runnerTestId
 import at.exponential.domain.ffi.DcFast.runnerTimeoutOptions
 import at.exponential.domain.ffi.DcFast.runnerUnsupported
+import at.exponential.domain.ffi.DcFast.issueIndexApply
+import at.exponential.domain.ffi.DcFast.issueIndexDrop
+import at.exponential.domain.ffi.DcFast.issueIndexNew
+import at.exponential.domain.ffi.DcFast.issueIndexRank
 import at.exponential.domain.ffi.DcFast.sessionIndexApply
 import at.exponential.domain.ffi.DcFast.sessionIndexBadges
 import at.exponential.domain.ffi.DcFast.sessionIndexChats
@@ -646,6 +650,22 @@ class DomainFfiSmokeTest {
             assertEquals(0L, tree.single().children.single().index)
         },
         "diff_render_tree" to { assertTrue(diffRenderTree(diffFileTree(listOf(file), "")).isNotEmpty()) },
+        // ── issue_index (#EXP-2562) ──
+        "issue_index_new" to { withIssueIndex { assertTrue(it != 0L) } },
+        "issue_index_drop" to {
+            val handle = issueIndexNew()
+            assertTrue(issueIndexDrop(handle))
+            assertFalse(issueIndexDrop(handle))
+        },
+        "issue_index_apply" to { withIssueIndex { h -> assertEquals(2L, issueIndexApply(h, issuesPatch)) } },
+        "issue_index_rank" to {
+            withIssueIndex { h ->
+                issueIndexApply(h, issuesPatch)
+                assertEquals(listOf(7, 3), issueIndexRank(h, DcIssueRankQuery("café", 0, emptyList(), nowMs)))
+                assertEquals(listOf(3), issueIndexRank(h, DcIssueRankQuery("by:ann", 30, emptyList(), nowMs)))
+                assertEquals(listOf(7), issueIndexRank(h, DcIssueRankQuery("", 30, listOf("i1"), nowMs)))
+            }
+        },
         // ── session_index (#EXP-2547) ──
         "session_index_new" to { withIndex { assertTrue(it != 0L) } },
         "session_index_drop" to {
@@ -699,6 +719,24 @@ class DomainFfiSmokeTest {
         members = null,
         devices = null,
     )
+    // #EXP-2562: the issue index (two issues; tags 3 and 7).
+    private val issuesPatch = DcSearchIssuesPatch(
+        reset = true,
+        rows = listOf(
+            DcSearchIssue(3, "i1", "EXP-1", "Theme", "The café menu ü", "2026-11-01T10:00:00.000Z", null, "done", "Done", "Ann Lee", "ann@x.at", null),
+            DcSearchIssue(7, "i2", "EXP-2", "Café thumbnails", null, "2026-11-02T10:00:00.000Z", null, "backlog", "Backlog", null, null, "Coder"),
+        ),
+        removed = emptyList(),
+    )
+    private fun <T> withIssueIndex(body: (Long) -> T): T {
+        val handle = issueIndexNew()
+        try {
+            return body(handle)
+        } finally {
+            issueIndexDrop(handle)
+        }
+    }
+
     private fun <T> withIndex(body: (Long) -> T): T {
         val handle = sessionIndexNew()
         try {

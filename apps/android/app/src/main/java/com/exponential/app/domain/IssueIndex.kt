@@ -19,6 +19,11 @@ import at.exponential.domain.ffi.DcSearchIssuesPatch
  * Same answer as [IssueSearch.rank] over the synced rows (issue-search.json
  * replays through the index: domain-ffi `tests_issue.rs`, `IssueIndexTest`).
  * Thread-safe; call it off the main thread and [close] it with its owner.
+ *
+ * Filling it costs more than one Kotlin rank (5,000 issues: ~36 ms vs
+ * ~27 ms on the emulator), so the owner syncs in the background and
+ * [rank] answers in Kotlin until the index holds exactly the rows asked
+ * about: a keystroke is never slower than the port (domain-ffi README).
  */
 class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
     /** 0 = not made yet (the first call makes it, on its caller's
@@ -39,6 +44,9 @@ class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
     private val free = ArrayDeque<Int>()
     private var synced = false
 
+    /** The list the core holds exactly (by identity), once a [sync] of it finished. */
+    @Volatile private var syncedRows: List<T>? = null
+
     /** Makes the core's pool exactly [rows] (only the changed ones cross). */
     @Synchronized
     fun sync(rows: List<T>) {
@@ -50,6 +58,7 @@ class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
             patch(rows, true)?.let { issueIndexApply(handle(), it) }
         }
         synced = true
+        syncedRows = rows
     }
 
     private fun patch(rows: List<T>, whole: Boolean): DcSearchIssuesPatch? {
@@ -82,6 +91,23 @@ class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
         return DcSearchIssuesPatch(whole, changed, removed)
     }
 
+    /**
+     * [IssueSearch.rank] over [rows]: the core's answer when it holds exactly
+     * [rows] (the list last [sync]ed), else the Kotlin port's.
+     */
+    fun rank(
+        rows: List<T>,
+        query: String,
+        limit: Int = IssueSearch.DEFAULT_LIMIT,
+        exclude: Set<String> = emptySet(),
+        now: Long = System.currentTimeMillis(),
+    ): List<T> =
+        if (rows.isNotEmpty() && syncedRows === rows) {
+            runCatching { rank(query, limit, exclude, now) }.getOrElse { IssueSearch.rank(rows, query, limit, exclude, now) }
+        } else {
+            IssueSearch.rank(rows, query, limit, exclude, now)
+        }
+
     /** [IssueSearch.rank] over the synced rows (call [sync] first). */
     @Synchronized
     fun rank(
@@ -100,6 +126,7 @@ class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
     }
 
     override fun close() {
+        syncedRows = null
         val held = handle.getAndSet(-1)
         if (held > 0) runCatching { issueIndexDrop(held) }
     }
