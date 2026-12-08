@@ -495,5 +495,17 @@
       "ios": "0.14.144",
       "cli": "0.14.177"
     }
+  },
+  "rotationAccounts": {
+    "copy": {
+      "label": "Rotation accounts",
+      "any": "Any login",
+      "refusedOwner": "Only the team's owners set its rotation accounts"
+    },
+    "testIds": {
+      "row": "settings-agents-rotation-accounts"
+    },
+    "max": 20,
+    "maxLength": 200
   }
 }

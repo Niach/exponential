@@ -2431,5 +2431,145 @@
         "expected": []
       }
     ]
+  },
+  "rotationAccounts": {
+    "$comment": "#EXP-2593 (plan approved 2026-12-08 on #EXP-2582): THE TEAM'S ROTATION ACCOUNTS ×4. `teams.rotation_accounts` (text[], NOT NULL default '{}', synced on the teams shape; owners write it) = the agent logins, by NAME (the devices' `agentAccounts` email, the name every surface shows), a run of this team may be MOVED onto by its device's account rotation: the start pick of an unpinned launch and the switch at a usage wall (coding `account_rotation`). EMPTY = any login, as before. A launch that NAMES its login keeps it whatever the list (EXP-1107: the composer's pick, a trigger's, `sessions configure {account}`); a broken or spent named login moves only to an allowed one, and a walled run whose team allows no other login with room waits for its reset. Names compare trimmed and case-insensitively. THE ROW: Team settings › Agents, ONE settings Picker row right UNDER the Lead Assistant row (the Lead row's look, multi-select), label `copy.label`, value = `rotationAccountsValue(names)` (`valueCases`: `copy.any` when empty, else the names through the picker summary `a` / `a, b` / `a, b +N`); options = `rotationAccountOptions(reported, picked)` (`optionCases`): every login name the team's devices report (the synced devices' `agentAccounts[*].profiles[*].email`, else the account's `email`), deduped case-insensitively (first spelling wins), sorted, then every picked name no device reports any more (kept, so a pick never drops silently); members see the row read-only. A pick = `teams.update {teamId, rotationAccounts}` (owners only: `copy.refusedOwner`; at most `max` names, each at most `maxLength` chars, trimmed, empties and case-duplicates dropped). THE DEVICE: `rotationCandidates(profiles, allowed, own)` (`candidateCases`, replayed in Rust `coding::account_rotation`): the profiles a pick may land on = all when `allowed` is empty, else those whose name is allowed plus the run's own login (`own`, so staying put is always possible). The device reads the run's team row from its synced teams. FLOOR: a device older than this ignores the list and rotates as before; the column is additive (no client breaks on it), and rotation honours it from the desktop and CLI build that carries it (`CLIENT_MIN_VERSION_DESKTOP` / `_CLI` raised to it with the release).",
+    "copy": {
+      "label": "Rotation accounts",
+      "any": "Any login",
+      "refusedOwner": "Only the team's owners set its rotation accounts"
+    },
+    "testIds": {
+      "row": "settings-agents-rotation-accounts"
+    },
+    "max": 20,
+    "maxLength": 200,
+    "valueCases": [
+      {
+        "name": "empty reads Any login",
+        "names": [],
+        "expected": "Any login"
+      },
+      {
+        "name": "one name",
+        "names": [
+          "claude@yourev.at"
+        ],
+        "expected": "claude@yourev.at"
+      },
+      {
+        "name": "two names",
+        "names": [
+          "a@x.at",
+          "b@x.at"
+        ],
+        "expected": "a@x.at, b@x.at"
+      },
+      {
+        "name": "more than two: the first two and +N",
+        "names": [
+          "a@x.at",
+          "b@x.at",
+          "c@x.at",
+          "d@x.at"
+        ],
+        "expected": "a@x.at, b@x.at +2"
+      }
+    ],
+    "optionCases": [
+      {
+        "name": "reported names deduped case-insensitively and sorted",
+        "reported": [
+          "b@x.at",
+          "A@x.at",
+          "a@x.at"
+        ],
+        "picked": [],
+        "expected": [
+          "A@x.at",
+          "b@x.at"
+        ]
+      },
+      {
+        "name": "a picked name no device reports stays, after the reported ones",
+        "reported": [
+          "b@x.at"
+        ],
+        "picked": [
+          "gone@x.at",
+          "B@x.at"
+        ],
+        "expected": [
+          "b@x.at",
+          "gone@x.at"
+        ]
+      },
+      {
+        "name": "nothing reported, nothing picked",
+        "reported": [],
+        "picked": [],
+        "expected": []
+      }
+    ],
+    "candidateCases": [
+      {
+        "name": "an empty list allows every login",
+        "profiles": [
+          "p1:a@x.at",
+          "p2:b@x.at"
+        ],
+        "allowed": [],
+        "own": "p1",
+        "expected": [
+          "p1",
+          "p2"
+        ]
+      },
+      {
+        "name": "only allowed logins, compared case-insensitively and trimmed",
+        "profiles": [
+          "p1:a@x.at",
+          "p2:B@x.at",
+          "p3:c@x.at"
+        ],
+        "allowed": [
+          " b@x.at "
+        ],
+        "own": null,
+        "expected": [
+          "p2"
+        ]
+      },
+      {
+        "name": "the run's own login stays a candidate",
+        "profiles": [
+          "p1:a@x.at",
+          "p2:b@x.at",
+          "p3:c@x.at"
+        ],
+        "allowed": [
+          "b@x.at"
+        ],
+        "own": "p1",
+        "expected": [
+          "p1",
+          "p2"
+        ]
+      },
+      {
+        "name": "nothing allowed on this device leaves the own login alone",
+        "profiles": [
+          "p1:a@x.at",
+          "p2:c@x.at"
+        ],
+        "allowed": [
+          "z@x.at"
+        ],
+        "own": "p1",
+        "expected": [
+          "p1"
+        ]
+      }
+    ]
   }
 }
