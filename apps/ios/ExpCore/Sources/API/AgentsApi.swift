@@ -277,6 +277,18 @@ struct SetLeadAssistantInput: Encodable {
     }
 }
 
+/// #EXP-2593 `teams.getRotationAccounts`: the team's rotation accounts
+/// (agent login names; empty = any login).
+struct RotationAccountsResult: Decodable {
+    let rotationAccounts: [String]
+}
+
+/// #EXP-2593 `teams.update {teamId, rotationAccounts}`: owner-only.
+struct SetRotationAccountsInput: Encodable {
+    let teamId: String
+    let rotationAccounts: [String]
+}
+
 public final class AgentsApi: Sendable {
     private let trpc: TrpcClient
 
@@ -347,6 +359,23 @@ public final class AgentsApi: Sendable {
         try await trpc.mutationVoid(
             accountId: accountId, path: "agents.setLeadAssistant",
             input: SetLeadAssistantInput(teamId: teamId, userId: userId)
+        )
+    }
+
+    /// #EXP-2593 (agent-settings.json `rotationAccounts`): the logins the
+    /// team's runs may rotate onto (server-only, read by members).
+    public func rotationAccounts(accountId: String, teamId: String) async throws -> [String] {
+        let result: RotationAccountsResult = try await trpc.query(
+            accountId: accountId, path: "teams.getRotationAccounts", input: TeamIdInput(teamId: teamId)
+        )
+        return result.rotationAccounts
+    }
+
+    /// #EXP-2593: replace the team's rotation accounts (owners only).
+    public func setRotationAccounts(accountId: String, teamId: String, names: [String]) async throws {
+        try await trpc.mutationVoid(
+            accountId: accountId, path: "teams.update",
+            input: SetRotationAccountsInput(teamId: teamId, rotationAccounts: names)
         )
     }
 

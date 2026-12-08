@@ -116,6 +116,8 @@ fn walled_run(
             .and_then(coding::agent_accounts::unix_millis_from_iso),
         idle,
         unrecorded: record.is_none(),
+        team_id: record.map(|record| record.team_id.clone()).unwrap_or_default(),
+        allowed: Vec::new(),
     })
 }
 
@@ -294,26 +296,36 @@ fn spawn_probe(
         batch.runs.len(),
         batch.agent.id()
     );
+    // #EXP-2593: the runs' team rotation accounts are read beside the probe.
+    let trpc = crate::queries::trpc_client(cx);
     cx.spawn(async move |cx| {
         // Releases the agent however this task ends (a dropped task, a
         // panicking probe), not only on the normal path below.
         let _claim = claim;
         let agent = batch.agent;
         let probe_dir = data_dir.clone();
-        let profiles = cx
+        let walled = batch.runs.clone();
+        let (profiles, runs) = cx
             .background_executor()
             .spawn(async move {
                 let now_secs = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|elapsed| elapsed.as_secs())
                     .unwrap_or(0);
-                coding::agent_usage::collect_now(agent, &probe_dir, &settings, &report, now_secs)
+                let profiles = coding::agent_usage::collect_now(agent, &probe_dir, &settings, &report, now_secs);
+                let runs = coding::account_rotation::with_team_allowlists(&walled, |team| {
+                    let trpc = trpc.as_ref()?;
+                    api::teams::teams_get_rotation_accounts(trpc, team)
+                        .map_err(|err| log::warn!("account rotation: rotation accounts for {team} unavailable: {err}"))
+                        .ok()
+                });
+                (profiles, runs)
             })
             .await;
         let now_ms = chrono::Utc::now().timestamp_millis();
         let (decisions, chains) = {
             let mut tracker = lock(&state.tracker);
-            let decisions = tracker.decide_batch(&batch.runs, &profiles, now_ms);
+            let decisions = tracker.decide_batch(&runs, &profiles, now_ms);
             (decisions, tracker.clone())
         };
         // The decisions counted: persisted before they act, off the

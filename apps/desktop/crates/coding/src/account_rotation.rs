@@ -608,6 +608,29 @@ pub struct WalledRun {
     /// switch suspends it (EXP-1292) and resumes it in the same scratch dir,
     /// which a suspended run's exit never purges.
     pub unrecorded: bool,
+    /// #EXP-2593: the run's team (its run record's), and that team's
+    /// rotation accounts, read once per probe ([`with_team_allowlists`]);
+    /// empty = any login.
+    pub team_id: String,
+    pub allowed: Vec<String>,
+}
+
+/// #EXP-2593: `runs` with each one's team rotation accounts filled in,
+/// `fetch` called once per team (`None` = unknown: any login, as before).
+pub fn with_team_allowlists(runs: &[WalledRun], fetch: impl Fn(&str) -> Option<Vec<String>>) -> Vec<WalledRun> {
+    let mut teams: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    runs.iter()
+        .map(|run| {
+            let mut run = run.clone();
+            if !run.team_id.is_empty() {
+                run.allowed = teams
+                    .entry(run.team_id.clone())
+                    .or_insert_with(|| fetch(&run.team_id).unwrap_or_default())
+                    .clone();
+            }
+            run
+        })
+        .collect()
 }
 
 /// Why a walled run is NOT being rotated right now — logged once per change
@@ -910,6 +933,9 @@ impl RotationTracker {
         now_ms: i64,
         claimed: &BTreeMap<String, u32>,
     ) -> Decision {
+        // #EXP-2593: only the team's rotation accounts (and the run's own).
+        let allowed = rotation_candidates(profiles.to_vec(), &run.allowed, Some(run.account.as_str()));
+        let profiles = allowed.as_slice();
         let guard = self.guard(&run.chain_key, now_ms);
         let state = self.chains.entry(run.chain_key.clone()).or_default();
         state.last_live_ms = now_ms;
@@ -1102,6 +1128,24 @@ pub fn rotation_wall(kind: &str) -> bool {
     kind == "rate_limit" || kind == SIGNED_OUT_KIND
 }
 
+/// #EXP-2593 (agent-settings.json `rotationAccounts.candidateCases`): the
+/// profiles a rotation of a run of a team may land on. `allowed` = the
+/// team's rotation accounts (by name); empty = every profile. Otherwise
+/// only the allowed names, plus the run's `own` login, so staying put is
+/// always possible. Names compare trimmed and case-insensitively.
+pub fn rotation_candidates(profiles: Vec<ProfileUsage>, allowed: &[String], own: Option<&str>) -> Vec<ProfileUsage> {
+    let key = |name: &str| name.trim().to_lowercase();
+    let keys: std::collections::HashSet<String> =
+        allowed.iter().map(|name| key(name)).filter(|name| !name.is_empty()).collect();
+    if keys.is_empty() {
+        return profiles;
+    }
+    profiles
+        .into_iter()
+        .filter(|profile| Some(profile.profile_id.as_str()) == own || keys.contains(&key(&profile.name)))
+        .collect()
+}
+
 /// EXP-1281: what the switch line calls a login it cannot name.
 const UNNAMED_ACCOUNT: &str = "another account";
 
@@ -1110,6 +1154,67 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_000_000;
+
+    /// #EXP-2593: a walled run of a team moves only onto its team's
+    /// rotation accounts, however much room another login has; with none
+    /// of them free it waits for its reset.
+    #[test]
+    fn a_wall_rotation_keeps_to_the_team_allowlist() {
+        let profiles = vec![profile("p1", 100, 10), profile("p2", 0, 0), profile("p3", 40, 40)];
+        let mut run = walled("p1", "session", true);
+        run.allowed = vec!["P3@example.com".to_string()];
+        match RotationTracker::new().decide(&run, &profiles, NOW) {
+            Decision::Switch { target, .. } => assert_eq!(target, "p3", "never p2: the team excluded it"),
+            other => panic!("expected a switch to p3, got {other:?}"),
+        }
+        run.allowed = vec!["nobody@example.com".to_string()];
+        assert!(matches!(RotationTracker::new().decide(&run, &profiles, NOW), Decision::Wait { .. }));
+        // The list comes once per team; unknown = any login.
+        let runs = vec![
+            WalledRun { team_id: "t1".into(), ..walled("p1", "session", true) },
+            WalledRun { team_id: "t1".into(), session_id: "s2".into(), ..walled("p1", "session", true) },
+            WalledRun { team_id: "t2".into(), session_id: "s3".into(), ..walled("p1", "session", true) },
+        ];
+        let calls = std::cell::Cell::new(0);
+        let filled = with_team_allowlists(&runs, |team| {
+            calls.set(calls.get() + 1);
+            (team == "t1").then(|| vec!["p3@example.com".to_string()])
+        });
+        assert_eq!(calls.get(), 2);
+        assert_eq!(filled[1].allowed, vec!["p3@example.com".to_string()]);
+        assert!(filled[2].allowed.is_empty());
+    }
+
+    /// #EXP-2593: the team allowlist rule, replayed from the fixture.
+    #[test]
+    fn rotation_candidates_replay_the_fixture() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../packages/domain-contract/fixtures/agent-settings.json"
+        ))
+        .unwrap();
+        let cases = fixture["rotationAccounts"]["candidateCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let profiles: Vec<ProfileUsage> = case["profiles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|entry| {
+                    let (id, name) = entry.as_str().unwrap().split_once(':').unwrap();
+                    ProfileUsage { name: name.to_string(), ..profile(id, 0, 0) }
+                })
+                .collect();
+            let allowed: Vec<String> =
+                case["allowed"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_string()).collect();
+            let got: Vec<String> = rotation_candidates(profiles, &allowed, case["own"].as_str())
+                .into_iter()
+                .map(|p| p.profile_id)
+                .collect();
+            let expected: Vec<String> =
+                case["expected"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_string()).collect();
+            assert_eq!(got, expected, "{}", case["name"]);
+        }
+    }
 
     fn profile(id: &str, session: u8, weekly: u8) -> ProfileUsage {
         ProfileUsage {
@@ -1143,6 +1248,8 @@ mod tests {
             resets_at_ms: Some(NOW + 3_600_000),
             idle,
             unrecorded: false,
+            team_id: String::new(),
+            allowed: Vec::new(),
         }
     }
 
