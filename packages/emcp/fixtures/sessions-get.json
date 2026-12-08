@@ -1,0 +1,490 @@
+{
+  "$comment": "#EXP-2588 / #EXP-2579 (2026-12-08): WHAT `exponential_sessions {op: \"get\"}` ANSWERS. On busy trees the old answer (every column of the root and of every child, every PR row with its body, the whole Guide, 20 messages with their cards) passed the agent's tool-result limit on half of the MacBook's calls (median 158k chars, max 2.09M; `{messages: 0}` on one tree still 432,377). ARGUMENTS: `id` (any session of the tree; omitted = your own root), `view` (`digest` = the DEFAULT for a call from a session (the X-Exp-Session-Id header: an agent reading into its context), `full` = the old shape and the default for every other caller (an app's action, the CLI, a connector), so no shipped client reads a new shape), `fields` (`full` only: the top-level keys to keep, each one of `fullKeys`; omitted = all), `messages` (how many of the tree's newest messages, default `defaultMessages` in the digest and `fullDefaultMessages` in `full`, at most `maxMessages`; 0 = none), `before` (a message id: the page of messages OLDER than it; the answer's `messagesBefore` names the next page's `before` when the page was full). THE DIGEST (`digestKeys`, in this order): `root` and each of `children` keep only `sessionKeys` (`children` also `childKeys`), `issues` keep `issueKeys`, `pullRequests` keep `pullRequestKeys` (never the body), `results` = the number of the Guide's entries (the Guide itself is `view: full, fields: [\"guide\"]`), `messages` keep `messageKeys` with `card` reduced to `{kind}` (null without one) unless its kind is one of `wholeCardKinds` (an answerable card: the desktop gateway, the phones' app hosts and an `answer` read the open question or plan out of this very answer, sealed parts included), and a body clipped to `bodyMax` characters plus `…` — except a SEALED body (`sealedPrefix`), which is kept whole: the device opens it for the agent and a clipped one could not be opened. A key absent from a row stays absent (never null-filled). THE SIZE CAP (both views of a call from a session; another caller's answer is never cut): an answer whose JSON passes `maxChars` drops its OLDEST messages one by one, then (still over) the children past the first `minChildren` from the END of the list (the newest), until it fits; `omitted` = `{messages, children}` counts of what went (absent when nothing did) and `note` = `copy.trimmed`. `url` (the tree's page) rides on the answer as before. The digest keeps every child's `id`, `parentId`, `rootId`: the desktop gateway learns a tree's session -> root map from it (mcp_gateway.rs `learn`). `cases` lock `sessionTreeView` (the pure shaping, packages/emcp/src/sessions-get.ts): input tree + options -> answer.",
+  "defaultMessages": 10,
+  "fullDefaultMessages": 20,
+  "maxMessages": 100,
+  "bodyMax": 600,
+  "maxChars": 60000,
+  "minChildren": 20,
+  "sealedPrefix": "exp-sealed:",
+  "views": [
+    "digest",
+    "full"
+  ],
+  "fullKeys": [
+    "root",
+    "issues",
+    "pullRequests",
+    "guide",
+    "children",
+    "messages"
+  ],
+  "digestKeys": [
+    "root",
+    "issues",
+    "pullRequests",
+    "results",
+    "children",
+    "messages"
+  ],
+  "sessionKeys": [
+    "id",
+    "title",
+    "displayTitle",
+    "status",
+    "busy",
+    "needsInput",
+    "blocked",
+    "teamId",
+    "agentId",
+    "userId",
+    "deviceId",
+    "cli",
+    "account",
+    "model",
+    "repositoryId",
+    "branch",
+    "lastActivityAt",
+    "endedAt"
+  ],
+  "childKeys": [
+    "parentId",
+    "rootId",
+    "depth"
+  ],
+  "issueKeys": [
+    "issueId",
+    "identifier",
+    "title",
+    "status",
+    "sessionId"
+  ],
+  "pullRequestKeys": [
+    "id",
+    "number",
+    "url",
+    "title",
+    "state",
+    "head",
+    "base",
+    "checksState",
+    "mergeState",
+    "sessionId"
+  ],
+  "messageKeys": [
+    "id",
+    "sessionId",
+    "authorKind",
+    "createdAt",
+    "body",
+    "card",
+    "answeredAt"
+  ],
+  "wholeCardKinds": [
+    "question",
+    "plan"
+  ],
+  "copy": {
+    "trimmed": "Trimmed to fit: page older messages with before: <messagesBefore>, or read one child with id: <its id>."
+  },
+  "cases": [
+    {
+      "name": "the digest keeps the listed keys, counts the Guide, reduces a card unless it is answerable",
+      "options": {
+        "view": "digest"
+      },
+      "tree": {
+        "root": {
+          "id": "r",
+          "rootId": "r",
+          "parentId": null,
+          "displayTitle": "Lead",
+          "title": null,
+          "status": "running",
+          "busy": true,
+          "needsInput": false,
+          "blocked": null,
+          "teamId": "t",
+          "deviceId": "d",
+          "cli": "claude",
+          "model": "opus",
+          "guide": [
+            1
+          ],
+          "sealPublicKey": "k"
+        },
+        "issues": [
+          {
+            "issueId": "i",
+            "identifier": "EXP-1",
+            "title": "One",
+            "status": "in_progress",
+            "source": "user",
+            "sessionId": "r",
+            "addedBySessionId": null
+          }
+        ],
+        "pullRequests": [
+          {
+            "id": "p",
+            "number": 7,
+            "url": "u",
+            "title": "T",
+            "state": "open",
+            "head": "h",
+            "base": "master",
+            "body": "a long body",
+            "checksState": "passed",
+            "mergeState": "queued",
+            "sessionId": "c",
+            "mergeAttempts": 2
+          }
+        ],
+        "guide": [
+          {
+            "label": "web-chats"
+          },
+          {
+            "label": "ios-chats"
+          }
+        ],
+        "children": [
+          {
+            "id": "c",
+            "rootId": "r",
+            "parentId": "r",
+            "depth": 1,
+            "displayTitle": "Child",
+            "title": "Child",
+            "status": "idle",
+            "busy": false,
+            "branch": "b",
+            "model": "opus"
+          }
+        ],
+        "messages": [
+          {
+            "id": "m1",
+            "sessionId": "r",
+            "authorKind": "user",
+            "authorId": "u1",
+            "body": "hello",
+            "card": null,
+            "answeredAt": null,
+            "consumedAt": "x",
+            "createdAt": "2026-12-08T00:00:00Z"
+          },
+          {
+            "id": "m2",
+            "sessionId": "c",
+            "authorKind": "agent",
+            "authorId": null,
+            "body": null,
+            "card": {
+              "kind": "surface",
+              "surface": {
+                "root": {}
+              }
+            },
+            "answeredAt": null,
+            "consumedAt": null,
+            "createdAt": "2026-12-08T00:00:01Z"
+          },
+          {
+            "id": "m3",
+            "sessionId": "c",
+            "authorKind": "agent",
+            "authorId": null,
+            "body": null,
+            "card": {
+              "kind": "question",
+              "question": "Which?",
+              "options": [
+                "A"
+              ]
+            },
+            "answeredAt": null,
+            "consumedAt": null,
+            "createdAt": "2026-12-08T00:00:02Z"
+          }
+        ]
+      },
+      "expected": {
+        "root": {
+          "id": "r",
+          "displayTitle": "Lead",
+          "title": null,
+          "status": "running",
+          "busy": true,
+          "needsInput": false,
+          "blocked": null,
+          "teamId": "t",
+          "deviceId": "d",
+          "cli": "claude",
+          "model": "opus"
+        },
+        "issues": [
+          {
+            "issueId": "i",
+            "identifier": "EXP-1",
+            "title": "One",
+            "status": "in_progress",
+            "sessionId": "r"
+          }
+        ],
+        "pullRequests": [
+          {
+            "id": "p",
+            "number": 7,
+            "url": "u",
+            "title": "T",
+            "state": "open",
+            "head": "h",
+            "base": "master",
+            "checksState": "passed",
+            "mergeState": "queued",
+            "sessionId": "c"
+          }
+        ],
+        "results": 2,
+        "children": [
+          {
+            "id": "c",
+            "displayTitle": "Child",
+            "title": "Child",
+            "status": "idle",
+            "busy": false,
+            "branch": "b",
+            "model": "opus",
+            "parentId": "r",
+            "rootId": "r",
+            "depth": 1
+          }
+        ],
+        "messages": [
+          {
+            "id": "m1",
+            "sessionId": "r",
+            "authorKind": "user",
+            "createdAt": "2026-12-08T00:00:00Z",
+            "body": "hello",
+            "card": null,
+            "answeredAt": null
+          },
+          {
+            "id": "m2",
+            "sessionId": "c",
+            "authorKind": "agent",
+            "createdAt": "2026-12-08T00:00:01Z",
+            "body": null,
+            "card": {
+              "kind": "surface"
+            },
+            "answeredAt": null
+          },
+          {
+            "id": "m3",
+            "sessionId": "c",
+            "authorKind": "agent",
+            "createdAt": "2026-12-08T00:00:02Z",
+            "body": null,
+            "card": {
+              "kind": "question",
+              "question": "Which?",
+              "options": [
+                "A"
+              ]
+            },
+            "answeredAt": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "a plain body is clipped, a sealed one is kept whole",
+      "options": {
+        "view": "digest",
+        "bodyMax": 5
+      },
+      "tree": {
+        "root": {
+          "id": "r",
+          "displayTitle": "R"
+        },
+        "issues": [],
+        "pullRequests": [],
+        "guide": [],
+        "children": [],
+        "messages": [
+          {
+            "id": "m1",
+            "sessionId": "r",
+            "authorKind": "agent",
+            "body": "abcdefghij",
+            "createdAt": "1"
+          },
+          {
+            "id": "m2",
+            "sessionId": "r",
+            "authorKind": "agent",
+            "body": "exp-sealed:0123456789",
+            "createdAt": "2"
+          }
+        ]
+      },
+      "expected": {
+        "root": {
+          "id": "r",
+          "displayTitle": "R"
+        },
+        "issues": [],
+        "pullRequests": [],
+        "results": 0,
+        "children": [],
+        "messages": [
+          {
+            "id": "m1",
+            "sessionId": "r",
+            "authorKind": "agent",
+            "createdAt": "1",
+            "body": "abcde…"
+          },
+          {
+            "id": "m2",
+            "sessionId": "r",
+            "authorKind": "agent",
+            "createdAt": "2",
+            "body": "exp-sealed:0123456789"
+          }
+        ]
+      }
+    },
+    {
+      "name": "full with fields keeps only those keys",
+      "options": {
+        "view": "full",
+        "fields": [
+          "children"
+        ]
+      },
+      "tree": {
+        "root": {
+          "id": "r",
+          "displayTitle": "R",
+          "cli": "claude"
+        },
+        "issues": [],
+        "pullRequests": [],
+        "guide": [
+          {
+            "label": "x"
+          }
+        ],
+        "children": [
+          {
+            "id": "c",
+            "rootId": "r",
+            "model": "opus"
+          }
+        ],
+        "messages": []
+      },
+      "expected": {
+        "children": [
+          {
+            "id": "c",
+            "rootId": "r",
+            "model": "opus"
+          }
+        ]
+      }
+    },
+    {
+      "name": "over the cap: oldest messages go first, then the newest children past minChildren",
+      "options": {
+        "view": "digest",
+        "maxChars": 450,
+        "minChildren": 1
+      },
+      "tree": {
+        "root": {
+          "id": "r",
+          "displayTitle": "R"
+        },
+        "issues": [],
+        "pullRequests": [],
+        "guide": [],
+        "children": [
+          {
+            "id": "c1",
+            "rootId": "r",
+            "parentId": "r",
+            "depth": 1,
+            "displayTitle": "first child with a title"
+          },
+          {
+            "id": "c2",
+            "rootId": "r",
+            "parentId": "r",
+            "depth": 1,
+            "displayTitle": "second child with a title"
+          },
+          {
+            "id": "c3",
+            "rootId": "r",
+            "parentId": "r",
+            "depth": 1,
+            "displayTitle": "third child with a title"
+          }
+        ],
+        "messages": [
+          {
+            "id": "m1",
+            "sessionId": "r",
+            "authorKind": "agent",
+            "body": "an old message body",
+            "createdAt": "1"
+          },
+          {
+            "id": "m2",
+            "sessionId": "r",
+            "authorKind": "agent",
+            "body": "a newer message body",
+            "createdAt": "2"
+          }
+        ]
+      },
+      "expected": {
+        "root": {
+          "id": "r",
+          "displayTitle": "R"
+        },
+        "issues": [],
+        "pullRequests": [],
+        "results": 0,
+        "children": [
+          {
+            "id": "c1",
+            "parentId": "r",
+            "rootId": "r",
+            "depth": 1,
+            "displayTitle": "first child with a title"
+          },
+          {
+            "id": "c2",
+            "parentId": "r",
+            "rootId": "r",
+            "depth": 1,
+            "displayTitle": "second child with a title"
+          }
+        ],
+        "messages": [],
+        "omitted": {
+          "messages": 2,
+          "children": 1
+        },
+        "note": "Trimmed to fit: page older messages with before: <messagesBefore>, or read one child with id: <its id>."
+      }
+    }
+  ]
+}

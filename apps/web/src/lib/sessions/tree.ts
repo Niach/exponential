@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db/connection"
 import {
@@ -93,7 +93,7 @@ const MAX_TREE_MESSAGES = 200
 export async function getSessionTree(
   userId: string,
   rootId: string,
-  opts: { messages?: number } = {}
+  opts: { messages?: number; before?: string } = {}
 ) {
   // Any session of the tree resolves to its root.
   const named = await loadSessionForUser(userId, rootId)
@@ -149,7 +149,21 @@ export async function getSessionTree(
             createdAt: messages.createdAt,
           })
           .from(messages)
-          .where(eq(messages.rootId, root.id))
+          .where(
+            and(
+              eq(messages.rootId, root.id),
+              // #EXP-2588: a page of messages older than `before` (a message of this tree).
+              opts.before
+                ? lt(
+                    messages.createdAt,
+                    db
+                      .select({ at: messages.createdAt })
+                      .from(messages)
+                      .where(and(eq(messages.id, opts.before), eq(messages.rootId, root.id)))
+                  )
+                : undefined
+            )
+          )
           .orderBy(desc(messages.createdAt))
           .limit(limit),
   ])

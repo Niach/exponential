@@ -38,6 +38,7 @@ import { ALWAYS_LOAD_META } from "../always-load"
 import { mcpAppToolMeta } from "../apps"
 import { inlineShowResult } from "@exp/mcp-apps/genui-result"
 import { assertBoardGranted, assertTeamFullyGranted } from "../scope"
+import { sessionTreeView, SESSIONS_GET_DEFAULT_MESSAGES, SESSIONS_GET_FULL_DEFAULT_MESSAGES, SESSIONS_GET_FULL_KEYS, SESSIONS_GET_MAX_MESSAGES, SESSIONS_GET_VIEWS, type TreeView } from "@exp/emcp/sessions-get"
 import { cardOptionInput, cardPicturesInput, cardSurfaceInput, isRecord, noSessionMessage, pageInput, QUIET_RESULT, READ_ONLY, resolveIssueId, SHOW_INLINE_ONLY_ERROR, SHOW_TOOL_DESCRIPTION, showMessageId, showSurfaceLinkProblem, showSurfaceProblem, strictInput, strictPlan, uuidString, cappedArray, cappedString, idRef } from "./shared"
 import type { ToolScope } from "./scope"
 
@@ -248,13 +249,21 @@ export function registerSessionTools(scope: ToolScope) {
     `exponential_sessions_get`,
     {
       annotations: READ_ONLY,
-      description: `Read a session tree: the root (a root session or an agent) with its facets (title, issues, PRs), its child sessions and the last messages (count = messages, default 20). id = any session in the tree; omitted = your own session's root.`,
+      description: `Read a session tree (id = any session in it; omitted = your own root). In a session the default view is digest: root, children, issues, PRs (no bodies), results count, the last ${SESSIONS_GET_DEFAULT_MESSAGES} messages (messages = count; before = a message id pages older ones, see messagesBefore). view: full (+ fields: ${SESSIONS_GET_FULL_KEYS.join(`, `)}) = every column. Over the size cap the oldest messages go first (omitted says).`,
       inputSchema: strictInput({
         id: uuidString.optional(),
-        messages: z.number().int().min(0).max(100).default(20),
+        view: z.enum(SESSIONS_GET_VIEWS as [TreeView, ...TreeView[]]).optional(),
+        fields: z.array(z.string()).optional(),
+        messages: z.number().int().min(0).max(SESSIONS_GET_MAX_MESSAGES).optional(),
+        before: uuidString.optional(),
       }),
     },
-    async ({ id, messages }) => {
+    async ({ id, view, fields, messages: count, before }) => {
+      // #EXP-2588: the digest (and the cap) is for a session's agent; every
+      // other caller (an app action, the CLI, a connector) keeps the full shape.
+      const inSession = sessionId !== null
+      const shape: TreeView = view ?? (inSession ? `digest` : `full`)
+      const messages = count ?? (shape === `digest` ? SESSIONS_GET_DEFAULT_MESSAGES : SESSIONS_GET_FULL_DEFAULT_MESSAGES)
       try {
         // Any session of a tree resolves to its root (the core's rule).
         let target: string
@@ -266,13 +275,25 @@ export function registerSessionTools(scope: ToolScope) {
           if (!own) throw new Error(noSessionMessage(`exponential_sessions_get`, `id`))
           target = own.rootId
         }
-        const tree = await getSessionTree(user.id, target, { messages: messages ?? 20 })
+        const unknown = (fields ?? []).filter((field) => !SESSIONS_GET_FULL_KEYS.includes(field))
+        if (unknown.length > 0) throw new Error(`fields: ${unknown.join(`, `)} unknown (${SESSIONS_GET_FULL_KEYS.join(`, `)})`)
+        const tree = await getSessionTree(user.id, target, { messages, ...(before ? { before } : {}) })
         // #EXP-1452: an agent reading ANOTHER chat's messages read it for
         // its member.
-        if ((messages ?? 20) > 0 && tree.root.id !== own?.rootId) {
+        if (messages > 0 && tree.root.id !== own?.rootId) {
           await markTreesReadBy(db, own?.userId ?? user.id, tree.root.teamId, [tree.root.id], new Date())
         }
-        return ok({ ...tree, url: await teamPageUrl(tree.root.teamId, `sessions/${tree.root.id}`) })
+        // #EXP-2588 (emcp sessions-get.json): the digest by default, the
+        // size cap always; a full page names the next page's `before`.
+        const shaped = sessionTreeView(tree as never, { view: shape, cap: inSession, ...(fields ? { fields } : {}) })
+        const kept = Array.isArray(shaped.messages) ? (shaped.messages as { id?: string }[]) : []
+        const trimmed = kept.length < (tree.messages?.length ?? 0)
+        const oldest = kept[0]?.id
+        return ok({
+          ...shaped,
+          ...(oldest && (trimmed || (messages > 0 && tree.messages?.length === messages)) ? { messagesBefore: oldest } : {}),
+          url: await teamPageUrl(tree.root.teamId, `sessions/${tree.root.id}`),
+        })
       } catch (e) {
         return err(e)
       }
@@ -409,6 +430,7 @@ export function registerSessionTools(scope: ToolScope) {
           sessionId: target,
           summary: summary ?? null,
           endedBy: caller ? { kind: `session`, id: caller.id, title: callerRow?.title ?? null } : null,
+          caller: caller?.id ?? null,
           ...(sealedReport
             ? {
                 sealedReport,
@@ -421,6 +443,8 @@ export function registerSessionTools(scope: ToolScope) {
         return ok({
           ok: true,
           id: target,
+          // #EXP-2587: the caller's own end is final; nothing more runs.
+          ...(caller?.id === target ? { next: `Ended. Stop now: no more tool calls, no text.` } : {}),
           // #FEED-192: it ended; only the words stayed out of the encrypted chat.
           ...(ended.summaryDropped ? { warning: SUMMARY_DROPPED_WARNING } : {}),
           // #EXP-2335: working sessions below it keep running, told to finish, push and end.

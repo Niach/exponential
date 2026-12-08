@@ -532,6 +532,8 @@ struct PassSnapshot {
 
 /// #PERF-21: what the background half of a pass hands back.
 struct PlannedPass {
+    /// #EXP-2589: when the earliest held bus burst is due.
+    bus_wait: Option<Duration>,
     /// The rows the steps act on.
     sessions: Vec<SessionRow>,
     /// The fingerprints of those and of the sessions stalled at the
@@ -827,6 +829,9 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
     pickup::drop_held_turns(&mut actions);
     // #EXP-2354: no new engine while the machine is short of memory.
     let memory_told = pickup::drop_memory_held(&mut actions);
+    // #EXP-2589 (eagent coalesce.json): an idle reader's bus-only queue
+    // waits for its burst to settle; a timer runs the pass it waits for.
+    let bus_wait = pickup::drop_bus_bursts(&mut actions, &sessions);
     let (blocking, quick): (Vec<PickupAction>, Vec<PickupAction>) = actions
         .into_iter()
         .filter(|action| !(is_blocking(action, &live) && stalled.contains_key(action_session_id(action))))
@@ -846,14 +851,17 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
         .filter(|(id, _)| acting.contains(id.as_str()) || stalled.contains_key(id))
         .collect();
     let checked: HashSet<String> = stalled.into_keys().collect();
-    PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick, memory_told }
+    PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick, memory_told, bus_wait }
 }
 
 /// #PERF-21: back on the main thread: the stalls, the re-claim's reports,
 /// the blocking steps put in flight. Returns the quick steps (with their
 /// deps) for the background executor.
 fn dispatch_pass(planned: PlannedPass, cx: &mut App) -> Option<(Vec<PickupAction>, Arc<PickupDeps>)> {
-    let PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick, memory_told } = planned;
+    let PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick, memory_told, bus_wait } = planned;
+    if let Some(wait) = bus_wait {
+        retry_bus_burst(cx, wait);
+    }
     // A stall lasts only while nothing about the session moved (one parked
     // since the snapshot waits for the next pass).
     cx.global_mut::<PickupHost>()
@@ -1177,6 +1185,22 @@ fn finish_reclaim(
 
 /// #EXP-1492: one pass [`RECLAIM_RETRY`] from now for the left-behind
 /// sessions a sibling process still held (armed once at a time).
+/// #EXP-2589: the pass a held bus burst waits for (a row moving runs one
+/// sooner; the pass then holds or delivers again).
+fn retry_bus_burst(cx: &mut App, wait: Duration) {
+    static TIMER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    // One timer at a time: its pass arms the next one.
+    if TIMER.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(wait + Duration::from_millis(50)).await;
+        TIMER.store(false, std::sync::atomic::Ordering::SeqCst);
+        let _ = cx.update(schedule);
+    })
+    .detach();
+}
+
 fn retry_reclaim(cx: &mut App) {
     let host = cx.global_mut::<PickupHost>();
     if host.reclaim_retry {

@@ -2993,10 +2993,21 @@ describe(`exponential_sessions_get / list`, () => {
     dbRows.current = [callerRow()]
     sessionsCore.getSessionTree.mockResolvedValue({ root: { id: ROOT } })
     const result = await collectTools(USER, SESSION).get(`exponential_sessions_get`)!({})
-    expect(parseOk(result)).toMatchObject({ root: { id: ROOT } })
+    // #EXP-2588: a session reads the digest, 10 messages by default.
+    expect(parseOk(result)).toMatchObject({ root: { id: ROOT }, results: 0, children: [] })
     expect(sessionsCore.getSessionTree).toHaveBeenCalledWith(USER.id, ROOT, {
-      messages: 20,
+      messages: 10,
     })
+  })
+
+  it(`#EXP-2588: view full with fields, and a page before a message`, async () => {
+    dbRows.current = [callerRow()]
+    sessionsCore.getSessionTree.mockResolvedValue({ root: { id: ROOT, cli: `claude` }, guide: [{ label: `web-chats` }], children: [], messages: [{ id: `m1` }, { id: `m2` }] })
+    const get = collectTools(USER, SESSION).get(`exponential_sessions_get`)!
+    expect(parseOk(await get({ view: `full`, fields: [`root`, `guide`] }))).toEqual({ root: { id: ROOT, cli: `claude` }, guide: [{ label: `web-chats` }], url: expect.any(String) })
+    expect(parseOk(await get({ messages: 2, before: UUID }))).toMatchObject({ messagesBefore: `m1` })
+    expect(sessionsCore.getSessionTree).toHaveBeenLastCalledWith(USER.id, ROOT, { messages: 2, before: UUID })
+    expect((await get({ view: `full`, fields: [`bogus`] })).isError).toBe(true)
   })
 
   it(`reads the tree of a named session (the core resolves its root)`, async () => {
@@ -3069,7 +3080,7 @@ describe(`exponential_sessions_send stop / sessions_end`, () => {
     dbRows.current = [callerRow()]
     sessionsCore.endSession.mockResolvedValue({ txid: 1, endedIds: [SESSION], summaryDropped: true })
     const result = await collectTools(USER, SESSION).get(`exponential_sessions_end`)!({ summary: `Done` })
-    expect(parseOk(result)).toEqual({ ok: true, id: SESSION, warning: `summary dropped` })
+    expect(parseOk(result)).toEqual({ ok: true, id: SESSION, next: `Ended. Stop now: no more tool calls, no text.`, warning: `summary dropped` })
   })
 
   it(`ends the caller's own session with its summary by default`, async () => {
@@ -3078,9 +3089,10 @@ describe(`exponential_sessions_send stop / sessions_end`, () => {
     const result = await collectTools(USER, SESSION).get(`exponential_sessions_end`)!({
       summary: `Shipped the fix.`,
     })
-    expect(parseOk(result)).toEqual({ ok: true, id: SESSION })
+    expect(parseOk(result)).toEqual({ ok: true, id: SESSION, next: `Ended. Stop now: no more tool calls, no text.` })
     expect(sessionsCore.endSession).toHaveBeenCalledWith({
       endedBy: { kind: `session`, id: SESSION, title: null },
+      caller: SESSION,
       userId: USER.id,
       sessionId: SESSION,
       summary: `Shipped the fix.`,
@@ -3101,9 +3113,10 @@ describe(`exponential_sessions_send stop / sessions_end`, () => {
     const report = sealCard(tree.publicKey, 1, { kind: `report`, sessionId: SESSION, final: true, summary: `Shipped.` })
     const copy = sealCard(generateTreeKey().publicKey, 1, { kind: `report`, sessionId: SESSION, summary: `Shipped.` })
     const end = collectTools(USER, SESSION).get(`exponential_sessions_end`)!
-    expect(parseOk(await end({ sealedReport: report, copies: [{ rootId: CHILD, sealedReport: copy }] }))).toEqual({ ok: true, id: SESSION })
+    expect(parseOk(await end({ sealedReport: report, copies: [{ rootId: CHILD, sealedReport: copy }] }))).toMatchObject({ ok: true, id: SESSION })
     expect(sessionsCore.endSession).toHaveBeenCalledWith({
       endedBy: { kind: `session`, id: SESSION, title: null },
+      caller: SESSION,
       userId: USER.id,
       sessionId: SESSION,
       summary: null,
@@ -3124,6 +3137,7 @@ describe(`exponential_sessions_send stop / sessions_end`, () => {
       sessionId: CHILD,
       summary: null,
       endedBy: null,
+      caller: null,
     })
   })
 })
