@@ -482,16 +482,33 @@ impl Builder<'_, '_> {
         // layout's `selectButtonPopupMinWidth`.
         let min_width = min_width.or_else(|| button.then_some(crate::layout::SELECT_BUTTON_POPUP_MIN_WIDTH as f64));
         let width = owner.props.get("popupWidth").and_then(Value::as_f64).filter(|w| w.is_finite() && *w > 0.0).or_else(|| ((row || pill) && min_width.is_none()).then_some(crate::layout::SELECT_ROW_POPUP_WIDTH as f64));
+        // #EXP-2625 (select-picker.json): on a touch phone the popup is the
+        // bottom sheet, exactly where a press Menu is (the Drawer chrome).
+        let sheet = self.ctx.menu_sheet;
         // The IDE picker: 4 under the search field, eight rows before the list scrolls.
-        let mut style = json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.xs", "padding": "$spacing.xs", "borderRadius": "$radius.md", "maxHeight": 320});
-        if let Some(w) = width {
+        let mut style = if sheet {
+            json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.md", "padding": "$spacing.lg", "width": "100%"})
+        } else {
+            json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.xs", "padding": "$spacing.xs", "borderRadius": "$radius.md", "maxHeight": 320})
+        };
+        if sheet {
+        } else if let Some(w) = width {
             style["width"] = json!(w);
         } else if let Some(w) = min_width {
             style["minWidth"] = json!(w);
         }
         let (layer, root) = self.popup(&owner, "content", trigger, style);
+        if sheet {
+            let props = self.ctx.recipes.native_recipe_props("Drawer", &super::obj(json!({"side": "bottom", "dismissible": true})));
+            self.nodes[root as usize].part_query = Some(RecipeQuery::new("Drawer", "content", props, vec!["open".into()]));
+            self.nodes[root as usize].macro_query = None;
+            let h = self.part_in(root, &owner, "handle", "Box", NodeKind::Container, json!({"width": 40, "height": 4, "borderRadius": "$radius.full", "alignSelf": "center", "flexShrink": 0}), json!({}), "");
+            self.nodes[h as usize].part_query = Some(RecipeQuery::new("Drawer", "handle", crate::types::Props::new(), Vec::new()));
+            self.nodes[h as usize].macro_query = None;
+        }
         let query = self.ctx.local.query.get(&owner.id).cloned().unwrap_or_default();
-        if bool_prop(&owner.props, "searchable") {
+        // #EXP-2625: the field shows past `SELECT_SEARCH_AFTER` options too.
+        if crate::select_picker::shows_search(bool_prop(&owner.props, "searchable"), options.len()) {
             // #EXP-1765: `searchPlaceholder` (else the built-in "Search…").
             let hint = str_prop(&owner.props, "searchPlaceholder").filter(|h| !h.is_empty()).map(str::to_string).unwrap_or_else(|| self.string("search"));
             let search = self.part_in(root, &owner, "search", "Select", NodeKind::Leaf, json!({"alignSelf": "stretch", "flexShrink": 0}), json!({"placeholder": hint, "value": query, "icon": super::builtin_icon("Select.search")}), "");
@@ -501,15 +518,14 @@ impl Builder<'_, '_> {
         // bottom `fade` while more options sit below (SearchList's).
         let body = self.part_in(root, &owner, "body", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "column", "position": "relative", "flexShrink": 1, "minHeight": 0}), json!({}), "");
         self.nodes[body as usize].part_query = None;
-        let list = self.part_in(body, &owner, "list", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "column", "flexShrink": 1, "minHeight": 0, "overflowY": "scroll", "maxHeight": 256, "gap": if button { crate::layout::SELECT_BUTTON_ITEM_GAP } else { 0.0 }}), json!({}), "");
+        let list = self.part_in(body, &owner, "list", "Box", NodeKind::Container, if sheet { json!({"display": "flex", "flexDirection": "column", "flexShrink": 1, "minHeight": 0, "overflowY": "scroll", "gap": 0.0}) } else { json!({"display": "flex", "flexDirection": "column", "flexShrink": 1, "minHeight": 0, "overflowY": "scroll", "maxHeight": 256, "gap": if button { crate::layout::SELECT_BUTTON_ITEM_GAP } else { 0.0 }}) }, json!({}), "");
         self.nodes[list as usize].part_query = None;
         // #EXP-1765: while `loading` the list holds the Skeleton's rows (its
         // own recipe, the item row's height) in place of the options.
         if bool_prop(&owner.props, "loading") {
             let skeleton = self.part_in(list, &owner, "skeleton", "Skeleton", NodeKind::Leaf, json!({"alignSelf": "stretch", "flexShrink": 0}), json!({"rows": crate::layout::SELECT_LOADING_ROWS}), "");
             self.skeleton_rows(skeleton);
-            self.push_layer(layer, root, &owner, LayerPlacement::Anchored { anchor: value_node.unwrap_or(trigger), side: OverlaySide::Bottom, align }, false, true, width.is_none() && min_width.is_none(), Some(list));
-            self.place_select_popup(pill, button, value_node.is_some());
+            self.finish_select_popup(&owner, layer, root, sheet, multiple, value_node.unwrap_or(trigger), align, width.is_none() && min_width.is_none(), list, pill, button, value_node.is_some());
             return;
         }
         let needle = query.to_lowercase();
@@ -524,6 +540,59 @@ impl Builder<'_, '_> {
             (!section.is_empty() && (position == 0 || option_section(shown[position - 1].1) != section)).then_some(section)
         }).collect();
         let shown_any = !shown.is_empty();
+        // #EXP-2625: a multiple Select's presets: radio rows over the
+        // options (All / Only <team>), then the Menu's hairline.
+        let picker_options: Vec<crate::select_picker::PickerOption> = options
+            .iter()
+            .map(|o| crate::select_picker::PickerOption {
+                value: o.get("value").map(js).unwrap_or_default(),
+                label: o.get("label").map(js),
+                disabled: o.get("disabled").and_then(Value::as_bool).unwrap_or(false),
+                image: o.get("image").map(js),
+            })
+            .collect();
+        let presets: Vec<crate::select_picker::SelectPreset> = if multiple {
+            owner.props.get("presets").and_then(Value::as_array).map(|a| {
+                a.iter()
+                    .filter(|p| p.is_object())
+                    .map(|p| crate::select_picker::SelectPreset {
+                        label: p.get("label").map(js).unwrap_or_default(),
+                        values: p.get("values").and_then(Value::as_array).map(|v| v.iter().map(js).collect()),
+                        disabled: p.get("disabled").and_then(Value::as_bool).unwrap_or(false),
+                    })
+                    .collect()
+            }).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        if !presets.is_empty() && needle.is_empty() {
+            let states = crate::select_picker::preset_states(&presets, &picker_options, &chosen);
+            let raw = owner.props.get("presets").and_then(Value::as_array).cloned().unwrap_or_default();
+            for (k, (preset, (checked, disabled))) in presets.iter().zip(states).enumerate() {
+                let set = crate::select_picker::preset_set(preset, &picker_options).join(",");
+                let mut props = json!({"text": preset.label, "value": set, "preset": true, "lines": 1, "selected": checked, "disabled": disabled});
+                if let Some(icon) = raw.get(k).and_then(|p| p.get("icon")).filter(|i| i.as_str().is_some_and(|i| !i.is_empty())) {
+                    props["icon"] = icon.clone();
+                }
+                if checked {
+                    props["check"] = json!(super::builtin_icon("Select.check"));
+                }
+                let item = self.part_in(list, &owner, "item", "Text", NodeKind::Leaf, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 0}), props, &format!(".preset{k}"));
+                self.nodes[item as usize].pressable = !disabled;
+                self.default_a11y(item, "role", json!("menuitemradio"));
+                if checked {
+                    self.add_state(item, "selected");
+                }
+                if disabled {
+                    self.add_state(item, "disabled");
+                }
+            }
+            let sep = self.part_in(list, &owner, "separator", "Box", NodeKind::Container, json!({"height": 1, "marginVertical": "$spacing.xs", "flexShrink": 0}), json!({}), "");
+            self.nodes[sep as usize].part_query = Some(RecipeQuery::new("Menu", "separator", crate::types::Props::new(), Vec::new()));
+            self.nodes[sep as usize].macro_query = None;
+        }
+        // #EXP-2625: any option with `image` = every row leads with an avatar.
+        let avatars = crate::select_picker::avatars(&picker_options);
         let mut heading_count = 0;
         for (position, &(i, option)) in shown.iter().enumerate() {
             if let Some(section) = &headed[position] {
@@ -561,7 +630,8 @@ impl Builder<'_, '_> {
             let icon = option.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string);
             let description = option.get("description").map(js).filter(|d| !d.is_empty());
             let hint = option.get("hint").map(js).filter(|h| !h.is_empty());
-            let item = if icon.is_some() || description.is_some() || hint.is_some() {
+            let avatar = avatars.get(i).cloned().flatten();
+            let item = if icon.is_some() || description.is_some() || hint.is_some() || avatar.is_some() {
                 // #EXP-1629: an option with a glyph or a `description` is a
                 // row of parts (the IDE picker's row): the `itemIcon`, the
                 // `itemText` column (`itemLabel` over the muted
@@ -573,7 +643,13 @@ impl Builder<'_, '_> {
                     style["fontFamily"] = json!("$type.family.mono");
                 }
                 let item = self.part_in(list, &owner, "item", "Box", NodeKind::Container, style, json!({"text": text, "value": v, "selected": selected, "disabled": disabled}), &suffix);
-                if let Some(icon) = icon {
+                if let Some((src, _)) = &avatar {
+                    let mut props = json!({"name": option.get("label").map(js).unwrap_or_default(), "size": "sm"});
+                    if let Some(src) = src {
+                        props["src"] = json!(src);
+                    }
+                    self.part_in(item, &owner, "itemAvatar", "Avatar", NodeKind::Leaf, json!({"flexShrink": 0, "width": 20.0, "height": 20.0}), props, &suffix);
+                } else if let Some(icon) = icon {
                     let glyph = self.part_in(item, &owner, "itemIcon", "Icon", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"name": icon}), &suffix);
                     self.tint(glyph, option.get("iconColor"));
                 }
@@ -638,8 +714,28 @@ impl Builder<'_, '_> {
         }
         // #EXP-1629: a row's popup hangs off its VALUE (the IDE's picker
         // popover: under the value, starting with it, fitted to the view).
-        self.push_layer(layer, root, &owner, LayerPlacement::Anchored { anchor: value_node.unwrap_or(trigger), side: OverlaySide::Bottom, align }, false, true, width.is_none() && min_width.is_none(), Some(list));
-        self.place_select_popup(pill, button, value_node.is_some());
+        self.finish_select_popup(&owner, layer, root, sheet, multiple, value_node.unwrap_or(trigger), align, width.is_none() && min_width.is_none(), list, pill, button, value_node.is_some());
+    }
+
+    /// Push the Select's popup layer: anchored at the trigger (its value on
+    /// a `row`), or #EXP-2625 the bottom sheet on a touch phone (Drawer
+    /// chrome; a `multiple` pins `$string.done` at its bottom).
+    #[allow(clippy::too_many_arguments)]
+    fn finish_select_popup(&mut self, owner: &LNode, layer: u32, root: u32, sheet: bool, multiple: bool, anchor: u32, align: OverlayAlign, fit: bool, list: u32, pill: bool, button: bool, row: bool) {
+        if sheet {
+            if multiple {
+                let label = self.string("done");
+                let done = self.part_in(root, owner, "done", "Button", NodeKind::Leaf, json!({"alignSelf": "stretch", "flexShrink": 0}), json!({"label": label}), "");
+                self.nodes[done as usize].pressable = true;
+            }
+            self.push_layer(layer, root, owner, LayerPlacement::Edge(OverlaySide::Bottom), true, true, false, Some(list));
+            if let Some(spec) = self.layers.last_mut() {
+                spec.kind = "Drawer".into();
+            }
+            return;
+        }
+        self.push_layer(layer, root, owner, LayerPlacement::Anchored { anchor, side: OverlaySide::Bottom, align }, false, true, fit, Some(list));
+        self.place_select_popup(pill, button, row);
     }
 
     /// The just-pushed Select popup's placement: a `row`'s hangs off its

@@ -75,3 +75,87 @@ fn the_select_picker_cases_replay() {
         assert_eq!(got, c["expected"].as_bool().unwrap(), "{}", c["name"]);
     }
 }
+
+mod surface {
+    //! The painted picker: presets over the options, the hairline, the
+    //! avatar column, a preset press, the search past 8, the phone sheet.
+    use std::collections::HashMap;
+
+    use eui_core::measure::FixedMeasure;
+    use eui_core::surface::{Surface, SurfaceOptions, SurfaceSettings};
+    use eui_core::theme::Mode;
+    use eui_core::themes::builtin_theme;
+    use eui_core::types::NestedNode;
+    use serde_json::{json, Value};
+
+    fn fixed() -> FixedMeasure {
+        FixedMeasure { sizes: HashMap::new(), wrap: true }
+    }
+
+    fn teams(n: usize) -> Vec<Value> {
+        let mut out = vec![json!({"label": "Exponential", "value": "t1", "image": "https://example.com/e.png", "section": "Teams"}), json!({"label": "Acme", "value": "t2", "image": "", "section": "Teams"})];
+        for i in 3..=n {
+            out.push(json!({"label": format!("Team {i}"), "value": format!("t{i}"), "image": "", "section": "Teams"}));
+        }
+        out
+    }
+
+    fn open(options: Vec<Value>, value: &str, phone: bool) -> Surface {
+        let tree: NestedNode = serde_json::from_value(json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%"}, "children": [
+            {"id": "sel", "component": "Select", "props": {"label": "Teams", "name": "teams", "triggerVariant": "pill", "multiple": true, "value": value,
+                "presets": [{"label": "All teams"}, {"label": "Only Exponential", "values": ["t1"]}], "options": options}},
+        ]}))
+        .expect("tree");
+        let mut s = Surface::new("t", SurfaceOptions { theme: Some(builtin_theme("exponential").expect("theme")), mode: Mode::Dark, ..SurfaceOptions::default() });
+        assert!(s.set_nested(tree).issues.is_empty());
+        if phone {
+            s.set_settings(SurfaceSettings { hover: false, ..SurfaceSettings::default() });
+            s.set_viewport(440.0, 956.0, None);
+        } else {
+            s.set_viewport(760.0, 900.0, None);
+        }
+        s.layout(&mut fixed());
+        let t = s.index_of("sel.trigger").expect("the trigger");
+        s.event(t, "press", None);
+        s.layout(&mut fixed());
+        s
+    }
+
+    #[test]
+    fn presets_lead_the_list_then_the_hairline_then_the_options_with_avatars() {
+        let mut s = open(teams(3), "t1,t2,t3", false);
+        let list = s.index_of("sel.list").expect("the list");
+        let ids: Vec<String> = s.nodes().into_iter().filter(|n| n.parent == Some(list)).map(|n| n.id).collect();
+        assert_eq!(ids, ["sel.item.preset0", "sel.item.preset1", "sel.separator", "sel.sectionHeading.0", "sel.item.0", "sel.item.1", "sel.item.2"]);
+        let all = s.nodes().into_iter().find(|n| n.id == "sel.item.preset0").unwrap();
+        assert_eq!(all.props.get("selected"), Some(&json!(true)), "All reads checked");
+        assert!(s.index_of("sel.itemAvatar.0").is_some() && s.index_of("sel.itemAvatar.1").is_some(), "every row an avatar");
+        assert!(s.index_of("sel.search").is_none(), "three options: no field");
+    }
+
+    #[test]
+    fn a_preset_press_sets_its_set_and_stays_open() {
+        let mut s = open(teams(3), "t1,t2,t3", false);
+        let only = s.index_of("sel.item.preset1").expect("Only");
+        s.event(only, "press", None);
+        s.layout(&mut fixed());
+        assert!(s.index_of("sel.list").is_some(), "still open");
+        let mut selected = |id: &str| s.nodes().into_iter().find(|n| n.id == id).and_then(|n| n.props.get("selected").cloned());
+        assert_eq!(selected("sel.item.preset1"), Some(json!(true)), "Only now reads checked");
+        assert_eq!(selected("sel.item.preset0"), Some(json!(false)), "All no longer");
+        assert_eq!(selected("sel.item.1"), Some(json!(false)), "Acme unticked");
+    }
+
+    #[test]
+    fn nine_options_show_the_search_field() {
+        let s = open(teams(9), "t1", false);
+        assert!(s.index_of("sel.search").is_some());
+    }
+
+    #[test]
+    fn on_a_touch_phone_it_is_the_bottom_sheet_with_done() {
+        let s = open(teams(3), "t1", true);
+        assert!(s.index_of("sel.handle").is_some(), "the Drawer handle");
+        assert!(s.index_of("sel.done").is_some(), "Done on a multiple");
+    }
+}
