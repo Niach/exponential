@@ -908,6 +908,8 @@ fn beat(
                 &snapshot.settings.repos_root_path(),
                 &snapshot.device_id,
             );
+            // #EXP-2582: the machine queue's grants wake their sessions.
+            coding::lane_queue::report_wakes(&snapshot.trpc);
             // #FEED-164 TWINS UPGRADE: an old twin pick becomes its
             // connector id first, so the reconcile below pushes it (the hub
             // adopts the file as `settings_moved`).

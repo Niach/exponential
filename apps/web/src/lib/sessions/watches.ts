@@ -58,6 +58,8 @@ export const WATCH_COPY = {
   prClosed: (number: number) => `#${number} was closed without merging.`,
   issueMoved: (identifier: string, status: string) => `${identifier} moved to ${status}.`,
   issueGone: (identifier: string) => `${identifier} was deleted; its watches are gone.`,
+  // #EXP-2582: the device queue granted the watcher's job (lanes.json).
+  laneGranted: (lane: string) => `Your ${lane} lane job was granted: it holds the slot now.`,
 } as const
 
 const LABEL_MAX = 32
@@ -120,6 +122,9 @@ export async function syncWatching(tx: Tx, ids: Iterable<string>): Promise<void>
   const bySession = new Map<string, SessionWatchingJson[]>(unique.map((id) => [id, []]))
   for (const row of rows) {
     if (!row.sessionId) continue
+    // #EXP-2582: a lane wait is the device queue's to show (devices.lanes);
+    // the "Waiting on" view ×4 knows no such kind (waits.json).
+    if (row.kind === `lane`) continue
     bySession.get(row.sessionId)!.push({
       id: row.id,
       kind: row.kind,
@@ -345,7 +350,7 @@ async function settledAtHead(
  *  fires at once. */
 export async function resolveWatchSpecs(
   tx: Tx,
-  watcher: Pick<Session, `rootId` | `repositoryId`>,
+  watcher: Pick<Session, `id` | `rootId` | `repositoryId`>,
   specs: readonly SessionWatchSpec[],
   now: Date = new Date(),
   /** #NEW-147: an external host's task resolves against the teams its grant reaches. */
@@ -379,6 +384,9 @@ export async function resolveWatchSpecs(
         const now = await settledAtHead(tx, pr)
         if (now) immediate.push({ watch, text: now.text, settled: now.settled })
       }
+    } else if (spec.kind === `lane`) {
+      // #EXP-2582: its own grant: the watcher is the subject, the class the status.
+      watches.push({ kind: `lane`, subjectId: watcher.id, status: spec.lane, at: null, label: `${spec.lane} lane` })
     } else if (spec.kind === `issue`) {
       const issue = await resolveIssue(tx, teams, spec.ref)
       watches.push({
@@ -493,6 +501,28 @@ export async function fireWatches(
     await fireTaskWatches(tx, { kinds: firedKinds(args.kind), subjectId: args.subjectId, text: args.text, statuses: args.kind === `issue_status` ? statuses : undefined })
   }
   return postFired(tx, rows, () => args.text, settled)
+}
+
+/** #EXP-2582 (eagent lanes.json WAKE ON GRANT): the device granted
+ *  `sessionId`'s job the `lane` class: its `lane` watch on that class fires
+ *  (one line, the watch gone). Returns whether it woke. */
+export async function fireLaneGrant(tx: Tx, sessionId: string, lane: string): Promise<boolean> {
+  const rows = await tx
+    .select({ watch: sessionWatches, session: sessions })
+    .from(sessionWatches)
+    .innerJoin(sessions, eq(sessions.id, sessionWatches.sessionId))
+    .where(
+      and(
+        eq(sessionWatches.kind, `lane`),
+        eq(sessionWatches.sessionId, sessionId),
+        eq(sessionWatches.subjectId, sessionId),
+        eq(sessionWatches.status, lane),
+        ne(sessions.status, `ended`)
+      )
+    )
+    .orderBy(asc(sessionWatches.createdAt), asc(sessionWatches.id))
+  const woken = await postFired(tx, rows, () => WATCH_COPY.laneGranted(lane))
+  return woken.length > 0
 }
 
 async function postFired(
