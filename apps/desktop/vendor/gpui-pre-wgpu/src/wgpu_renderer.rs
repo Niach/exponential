@@ -1342,7 +1342,9 @@ impl WgpuRenderer {
                 }));
             }
             let kept_texture = self.kept_texture.as_ref().expect("just made");
-            let (damage, signature) = self.kept.plan(scene, size, self.atlas.epoch(), fits);
+            // Under CPU load, whole frames (`damage::LoadSwitch`).
+            let kept = fits && !crate::damage::under_load();
+            let (damage, signature) = self.kept.plan(scene, size, self.atlas.epoch(), kept);
             if let Some(damage) = damage {
                 let kept_view = kept_texture.create_view(&wgpu::TextureViewDescriptor::default());
                 let clear = self.kept.clear_pipeline(&core.resources.device, frame.texture.format());

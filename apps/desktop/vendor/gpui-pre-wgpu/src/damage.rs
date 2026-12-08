@@ -630,3 +630,192 @@ pub(crate) fn check_redraw(device: &wgpu::Device, queue: &wgpu::Queue, kept: &wg
         eprintln!("EXP_REDRAW_CHECK: {frames} frames checked, {} differed", BAD.load(Relaxed));
     }
 }
+
+/// Exponential patch (#EXP-2629): partial redraw is off while the CPUs this
+/// process may run on are busy. A frame that redraws only a spinner leaves
+/// the GPU idle, and an integrated GPU that shares its package with busy
+/// cores then wakes and clocks up too slowly for the next input's frame (a
+/// stressed wheel tick landed a refresh later on mint's iGPU, 11 → 41 ms);
+/// redrawing whole frames keeps it awake. The switch needs the load past
+/// [`LoadSwitch::ENTER`] for [`LoadSwitch::ENTER_AFTER`] to turn full
+/// redraw on and under [`LoadSwitch::LEAVE`] for [`LoadSwitch::LEAVE_AFTER`]
+/// to turn it off, and keeps either mode at least [`LoadSwitch::MIN_DWELL`],
+/// so a fluctuating load doesn't flap it.
+#[derive(Clone, Debug)]
+pub struct LoadSwitch {
+    full: bool,
+    since: std::time::Instant,
+    /// When the load first crossed the threshold that would switch.
+    crossed: Option<std::time::Instant>,
+    switches: u64,
+}
+
+impl LoadSwitch {
+    /// Busy share of the usable CPUs that turns full redraw on.
+    pub const ENTER: f32 = 0.75;
+    /// …and that turns it off again.
+    pub const LEAVE: f32 = 0.50;
+    pub const ENTER_AFTER: std::time::Duration = std::time::Duration::from_millis(750);
+    pub const LEAVE_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
+    pub const MIN_DWELL: std::time::Duration = std::time::Duration::from_secs(5);
+
+    pub fn new(now: std::time::Instant) -> Self {
+        Self { full: false, since: now - Self::MIN_DWELL, crossed: None, switches: 0 }
+    }
+
+    /// Feeds one load sample (busy share 0..=1 at `now`); true = full redraw.
+    pub fn update(&mut self, now: std::time::Instant, load: f32) -> bool {
+        let (beyond, after) = if self.full {
+            (load < Self::LEAVE, Self::LEAVE_AFTER)
+        } else {
+            (load > Self::ENTER, Self::ENTER_AFTER)
+        };
+        if !beyond {
+            self.crossed = None;
+            return self.full;
+        }
+        let crossed = *self.crossed.get_or_insert(now);
+        if now.duration_since(crossed) >= after && now.duration_since(self.since) >= Self::MIN_DWELL {
+            self.full = !self.full;
+            self.since = now;
+            self.crossed = None;
+            self.switches += 1;
+            log::info!(
+                "partial redraw {} (CPUs {:.0} % busy)",
+                if self.full { "off: under load, whole frames" } else { "on again" },
+                load * 100.0
+            );
+        }
+        self.full
+    }
+
+    pub fn full(&self) -> bool {
+        self.full
+    }
+
+    pub fn switches(&self) -> u64 {
+        self.switches
+    }
+}
+
+/// The busy share of the CPUs this process may run on, between two reads of
+/// `/proc/stat` at least [`LoadProbe::EVERY`] apart (Linux; elsewhere none,
+/// and partial redraw stays on).
+pub(crate) struct LoadProbe {
+    last: Option<(std::time::Instant, u64, u64)>,
+    cpus: Vec<usize>,
+    load: Option<f32>,
+}
+
+impl LoadProbe {
+    const EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
+    pub fn new() -> Self {
+        Self { last: None, cpus: usable_cpus(), load: None }
+    }
+
+    /// The latest busy share, refreshed when due.
+    pub fn sample(&mut self, now: std::time::Instant) -> Option<f32> {
+        if self.last.is_some_and(|(at, _, _)| now.duration_since(at) < Self::EVERY) {
+            return self.load;
+        }
+        let (total, idle) = read_cpu_times(&self.cpus)?;
+        if let Some((_, t0, i0)) = self.last {
+            let dt = total.saturating_sub(t0);
+            if dt > 0 {
+                self.load = Some(1.0 - idle.saturating_sub(i0) as f32 / dt as f32);
+            }
+        }
+        self.last = Some((now, total, idle));
+        self.load
+    }
+}
+
+/// The CPUs in `Cpus_allowed_list` (`/proc/self/status`), e.g. `0-3,8`.
+#[cfg(target_os = "linux")]
+fn usable_cpus() -> Vec<usize> {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let list = status.lines().find_map(|l| l.strip_prefix("Cpus_allowed_list:")).unwrap_or("");
+    parse_cpu_list(list)
+}
+
+#[doc(hidden)]
+pub fn parse_cpu_list(list: &str) -> Vec<usize> {
+    let mut cpus = Vec::new();
+    for part in list.trim().split(',').filter(|p| !p.is_empty()) {
+        let mut ends = part.splitn(2, '-').map(|n| n.trim().parse::<usize>());
+        match (ends.next(), ends.next()) {
+            (Some(Ok(a)), Some(Ok(b))) if a <= b => cpus.extend(a..=b),
+            (Some(Ok(a)), None) => cpus.push(a),
+            _ => {}
+        }
+    }
+    cpus
+}
+
+#[cfg(not(target_os = "linux"))]
+fn usable_cpus() -> Vec<usize> {
+    Vec::new()
+}
+
+/// Summed (total, idle + iowait) jiffies of `cpus` (all when empty).
+#[cfg(target_os = "linux")]
+fn read_cpu_times(cpus: &[usize]) -> Option<(u64, u64)> {
+    let stat = std::fs::read_to_string("/proc/stat").ok()?;
+    let (mut total, mut idle) = (0u64, 0u64);
+    for line in stat.lines() {
+        let Some(rest) = line.strip_prefix("cpu") else { break };
+        let mut fields = rest.split_ascii_whitespace();
+        let Some(Ok(n)) = fields.next().map(str::parse::<usize>) else { continue };
+        if !cpus.is_empty() && !cpus.contains(&n) {
+            continue;
+        }
+        let v: Vec<u64> = fields.take(8).filter_map(|f| f.parse().ok()).collect();
+        if v.len() < 5 {
+            continue;
+        }
+        total += v.iter().sum::<u64>();
+        idle += v[3] + v[4];
+    }
+    (total > 0).then_some((total, idle))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn read_cpu_times(_: &[usize]) -> Option<(u64, u64)> {
+    None
+}
+
+thread_local! {
+    static LOAD: std::cell::RefCell<(LoadProbe, LoadSwitch, std::time::Instant)> =
+        std::cell::RefCell::new((LoadProbe::new(), LoadSwitch::new(std::time::Instant::now()), std::time::Instant::now()));
+}
+
+/// Whether window frames redraw whole now because the CPUs are busy
+/// ([`LoadSwitch`]; `EXP_REDRAW_LOAD_SWITCH=0` keeps partial redraw on
+/// regardless). With `EXP_FRAME_STATS=1` the mode joins the frame stats.
+pub(crate) fn under_load() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *OFF.get_or_init(|| std::env::var("EXP_REDRAW_LOAD_SWITCH").is_ok_and(|v| v == "0")) {
+        return false;
+    }
+    static STATS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let stats = *STATS.get_or_init(|| std::env::var("EXP_FRAME_STATS").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")));
+    LOAD.with(|state| {
+        let (probe, switch, printed) = &mut *state.borrow_mut();
+        let now = std::time::Instant::now();
+        let full = match probe.sample(now) {
+            Some(load) => switch.update(now, load),
+            None => switch.full(),
+        };
+        if stats && now.duration_since(*printed) >= std::time::Duration::from_secs(10) {
+            *printed = now;
+            eprintln!(
+                "[frame-stats]   redraw: {} · CPUs {} busy · {} mode switches",
+                if full { "whole frames (under load)" } else { "partial" },
+                probe.load.map_or("?".to_string(), |l| format!("{:.0} %", l * 100.0)),
+                switch.switches(),
+            );
+        }
+        full
+    })
+}
