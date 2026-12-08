@@ -110,6 +110,10 @@ function TextFieldNative({ node, props, rootProps, emit, scope, domId, multiline
   // label (the field inside a Group row): it stays the accessible name.
   const unlabelled = !row && str(props.variant, `field`) !== `field`
   const named = unlabelled && label ? { "aria-label": label } : {}
+  // #EXP-2549: a `search` Input's `field` part is the box (the core's field
+  // leaf): the `Input.search` glyph (its `icon` part) leads, then the bare
+  // input; a press in the box focuses the input.
+  const search = !multiline && !row && str(props.variant) !== `code` && str(props.type) === `search`
   void ctx
   const input = (attrs: Record<string, unknown>) => (
     <input
@@ -137,6 +141,18 @@ function TextFieldNative({ node, props, rootProps, emit, scope, domId, multiline
           <TextPart part={part(`label`)} text={label} id={`${id}-l`} />
           {input({ className: `xui-Input-rowfield`, "aria-labelledby": label ? `${id}-l` : undefined })}
         </label>
+      ) : search ? (
+        <div
+          {...(part(`field`, ...fieldStates) as Record<string, string>)}
+          onMouseDown={(e) => {
+            if (e.target === focusRef.current) return
+            e.preventDefault()
+            focusRef.current?.focus()
+          }}
+        >
+          <BuiltinIcon slot="Input.search" part={part(`icon`)} />
+          {input({ className: `xui-Input-searchfield`, ...named })}
+        </div>
       ) : (
         input({ ...(part(`field`, ...fieldStates) as Record<string, unknown>), ...named })
       )}

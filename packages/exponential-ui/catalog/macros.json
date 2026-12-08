@@ -463,13 +463,16 @@
               },
               {
                 "part": "action",
-                "component": "Link",
+                "component": "Button",
                 "$if": "props.actionLabel",
                 "props": {
-                  "label": "{props.actionLabel}"
+                  "label": "{props.actionLabel}",
+                  "variant": "link",
+                  "size": "sm"
                 },
                 "style": {
-                  "flexShrink": 0
+                  "flexShrink": 0,
+                  "paddingHorizontal": 0
                 },
                 "$on": {
                   "press": "action"
@@ -597,13 +600,16 @@
               },
               {
                 "part": "action",
-                "component": "Link",
+                "component": "Button",
                 "$if": "props.actionLabel",
                 "props": {
-                  "label": "{props.actionLabel}"
+                  "label": "{props.actionLabel}",
+                  "variant": "link",
+                  "size": "sm"
                 },
                 "style": {
-                  "flexShrink": 0
+                  "flexShrink": 0,
+                  "paddingHorizontal": 0
                 },
                 "$on": {
                   "press": "action"

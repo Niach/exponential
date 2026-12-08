@@ -1714,6 +1714,7 @@
     "Select.dropdown": "ui-chevron-down",
     "Select.clear": "ui-clear",
     "SearchList.search": "search",
+    "Input.search": "search",
     "SearchList.check": "ui-check",
     "Table.sortIcon.asc": "ui-chevron-up",
     "Table.sortIcon.desc": "ui-chevron-down",
@@ -2299,7 +2300,7 @@
         "actionLabel": {
           "type": "string",
           "bindable": true,
-          "description": "Header-end link firing `action`."
+          "description": "Header-end text action firing `action`."
         },
         "style": {
           "type": "style",
@@ -5392,7 +5393,7 @@
           "type": "enum",
           "enum": "inputType",
           "default": "text",
-          "description": "Keyboard and masking."
+          "description": "Keyboard and masking; `search` leads with a magnifier."
         },
         "placeholder": {
           "type": "string",
