@@ -393,6 +393,15 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
         let mut renderer = u.gpus.single_renderer(&primary).map_err(|e| e.to_string())?;
         super::capture_on_gles(renderer.as_mut(), state, what)
     }));
+    // #PERF-24: and lent for the asynchronous ones.
+    let lender = udev.clone();
+    state.capture_gles = Some(Box::new(move |state, f| {
+        let mut u = lender.borrow_mut();
+        let primary = u.primary_gpu;
+        let mut renderer = u.gpus.single_renderer(&primary).map_err(|e| e.to_string())?;
+        f(renderer.as_mut(), state);
+        Ok(())
+    }));
     let u = udev.clone();
     event_loop.handle().insert_source(udev_backend, move |event, _, state| match event {
         UdevEvent::Added { device_id, path } => {

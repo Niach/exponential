@@ -211,7 +211,7 @@ impl Ede {
                 Ok(frame) => {
                     let info = CaptureInfo { width: frame.width, height: frame.height, stride: frame.width * 4, format: "argb8888".into(), serial, unchanged: false, notice: None };
                     let info = serde_json::to_value(info).unwrap();
-                    let bytes: Vec<u8> = frame.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+                    let bytes = frame.wire_bytes();
                     let notice = draw.iter().any(|j| j.own).then(|| self.space_take_notice(desk)).flatten();
                     for job in draw {
                         let info = with_notice(info.clone(), notice.as_ref().filter(|_| job.own));
