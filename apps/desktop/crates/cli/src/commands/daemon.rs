@@ -1238,6 +1238,8 @@ fn run_daemon(args: &[String]) -> CommandResult {
                     let repos = coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir)).repos_root_path();
                     if !space {
                         coding::disk_alert::beat(&ctx.trpc, &ctx.data_dir, &repos, &device_id);
+                        // #EXP-2582: the machine queue's grants wake their sessions.
+                        coding::lane_queue::report_wakes(&ctx.trpc);
                     }
                     // EXP-641: a beat the server ACCEPTS means the gate is
                     // gone (a rolled-back floor, or we already updated past

@@ -83,6 +83,8 @@ pub mod inventory;
 pub mod launch_defaults_sync;
 pub mod launch_gate;
 pub mod launcher;
+/// #EXP-2582: the device job queue on this machine (lanes.json).
+pub mod lane_queue;
 pub mod leftover;
 pub use eagent::lockfile;
 pub mod managed_codex;
