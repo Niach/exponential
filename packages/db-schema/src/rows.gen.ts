@@ -576,6 +576,8 @@ export const mergeTrainsColumns = {
   runRef: z.string().nullable(),
   conflicts: json.nullable() as unknown as z.ZodType<Row<typeof S.mergeTrains>["conflicts"]>,
   error: z.string().nullable(),
+  retriedAt: z.date().nullable(),
+  retryFailing: json.nullable() as unknown as z.ZodType<Row<typeof S.mergeTrains>["retryFailing"]>,
   finishedAt: z.date().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),

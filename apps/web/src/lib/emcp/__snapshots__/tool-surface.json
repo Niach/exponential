@@ -3190,7 +3190,7 @@
     {
       "name": "exponential_repositories_runs",
       "title": null,
-      "description": "CI runs, newest first (ours and GitHub Actions; source = provider), with their jobs.",
+      "description": "CI runs, newest first (ours and GitHub Actions; source = provider), with their jobs. flakes: true = the flake registry instead (checks that passed on the merge train's retry, most first).",
       "annotations": {
         "readOnlyHint": true
       },
@@ -3212,6 +3212,9 @@
               "success",
               "failure"
             ]
+          },
+          "flakes": {
+            "type": "boolean"
           },
           "limit": {
             "default": 50,
@@ -8062,7 +8065,7 @@
     {
       "name": "exponential_repositories",
       "title": "Read repositories",
-      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup. Writes: exponential_repositories_write. op = list{teamId, limit?, offset?} | runs{repositoryId?, teamId?, state?, limit?, offset?} | run_log{runId?, jobId?, offset?}",
+      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup. Writes: exponential_repositories_write. op = list{teamId, limit?, offset?} | runs{repositoryId?, teamId?, state?, flakes?, limit?, offset?} | run_log{runId?, jobId?, offset?}",
       "annotations": {
         "title": "Read repositories",
         "readOnlyHint": true

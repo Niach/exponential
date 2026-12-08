@@ -3935,6 +3935,78 @@
         "expected": "none"
       }
     ],
+    "retry": {
+      "settleMs": 120000,
+      "flakes": [
+        {
+          "name": "a check red, then green: one flake",
+          "failing": [
+            "gate"
+          ],
+          "checks": [
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ],
+          "expected": [
+            "gate"
+          ]
+        },
+        {
+          "name": "red twice: no flake",
+          "failing": [
+            "gate"
+          ],
+          "checks": [
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "failure"
+            }
+          ],
+          "expected": []
+        },
+        {
+          "name": "only the checks that were red count; still running is none",
+          "failing": [
+            "web / unit (2/4)",
+            "desktop"
+          ],
+          "checks": [
+            {
+              "name": "web / unit (2/4)",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "desktop",
+              "status": "in_progress",
+              "conclusion": null
+            },
+            {
+              "name": "ios",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ],
+          "expected": [
+            "web / unit (2/4)"
+          ]
+        }
+      ]
+    },
     "mirrorBridge": {
       "required": [
         {

@@ -3663,6 +3663,151 @@
         "expected": "none"
       }
     ],
+    "retry": {
+      "$comment": "#EXP-2580 (server-only, `trainRetry` + `passedOnRetry`; flow analysis: 23% of train runs red, about half flakes or drift, a flake in a bisect half bounced an innocent PR as failing): A RED RUN RETRIES ONCE ON THE SAME HEAD. A dispatched run whose verdict is red and that has not retried re-runs its failed jobs at that head (GitHub: the workflow run's rerun-failed-jobs; our CI: a failed-only re-run of the run), every run alike (a batch, a re-run, a bisect half, a lone unit); the gated checks that were red (`failing`) are recorded on the run with the retry's time, and their rows at the head read as queued again. For `settleMs` after the retry a red verdict waits (the forge has not reported the new attempt yet); after it the verdict decides. Green = it lands as before. Red again = really red: the batch-level re-run is spent (the run counts as attempt 1), so it bisects or bounces at once. Untested runs, proven or skipped checks never retry; a run with nothing the forge can re-run decides at once. FLAKE REGISTRY (`ci_flakes`, server-only, one row per repository + check name): every check of `failing` that the decisive read shows passing (newest run per name: success, neutral or skipped) counts one flake (count, first + last seen, the last run and head); `repositories runs {flakes: true}` lists them (most flakes first), the CI page's view follows.",
+      "settleMs": 120000,
+      "cases": [
+        {
+          "name": "green decides",
+          "input": {
+            "verdict": "green",
+            "checks": "dispatched",
+            "retriedAt": null,
+            "now": 0
+          },
+          "expected": "decide"
+        },
+        {
+          "name": "a first red retries",
+          "input": {
+            "verdict": "red",
+            "checks": "dispatched",
+            "retriedAt": null,
+            "now": 0
+          },
+          "expected": "retry"
+        },
+        {
+          "name": "red right after the retry waits for the new attempt",
+          "input": {
+            "verdict": "red",
+            "checks": "dispatched",
+            "retriedAt": 0,
+            "now": 60000
+          },
+          "expected": "wait"
+        },
+        {
+          "name": "red again once settled decides (really red)",
+          "input": {
+            "verdict": "red",
+            "checks": "dispatched",
+            "retriedAt": 0,
+            "now": 120000
+          },
+          "expected": "decide"
+        },
+        {
+          "name": "green after the retry decides at once",
+          "input": {
+            "verdict": "green",
+            "checks": "dispatched",
+            "retriedAt": 0,
+            "now": 1000
+          },
+          "expected": "decide"
+        },
+        {
+          "name": "pending decides nothing new (the caller waits anyway)",
+          "input": {
+            "verdict": "pending",
+            "checks": "dispatched",
+            "retriedAt": null,
+            "now": 0
+          },
+          "expected": "decide"
+        },
+        {
+          "name": "a red that is no dispatched run never retries",
+          "input": {
+            "verdict": "red",
+            "checks": "proven",
+            "retriedAt": null,
+            "now": 0
+          },
+          "expected": "decide"
+        }
+      ],
+      "flakes": [
+        {
+          "name": "a check red, then green: one flake",
+          "failing": [
+            "gate"
+          ],
+          "checks": [
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ],
+          "expected": [
+            "gate"
+          ]
+        },
+        {
+          "name": "red twice: no flake",
+          "failing": [
+            "gate"
+          ],
+          "checks": [
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "failure"
+            }
+          ],
+          "expected": []
+        },
+        {
+          "name": "only the checks that were red count; still running is none",
+          "failing": [
+            "web / unit (2/4)",
+            "desktop"
+          ],
+          "checks": [
+            {
+              "name": "web / unit (2/4)",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "desktop",
+              "status": "in_progress",
+              "conclusion": null
+            },
+            {
+              "name": "ios",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ],
+          "expected": [
+            "web / unit (2/4)"
+          ]
+        }
+      ]
+    },
     "mirrorBridge": {
       "$comment": "#EXP-2534 (server-only, `mirrorBridge`): a HOSTED repo (provider ecode) whose sync is `mirror` to a github.com URL runs its train on BOTH sides, so moving a repo's home to Exponential keeps GitHub's Actions as a gate. Such a repo NEVER sends a lone unit's `tested_sha` (no `proven`): its PR checks are only ours, the target's (`gate`) never ran on the PR head (2026-12-08 rehearsal: a lone PR on the base tip carrying a gate-failing marker landed `proven`, GitHub never ran). COMPOSE answers `dispatch` (the base's `.exponential/merge-train.json` `ci.workflows`, checks = dispatched); every entry but our own pipeline file (`.exponential/ci.json`, our CI's merge_train run) is a GitHub workflow. With ≥ 1 of them and a github.com mirror target (`owner/name`, `.git` and a trailing slash dropped; any other host, mode or URL = no bridge): after the server publishes `exp-train/<train_id>` (its CAS), a device job `push_train` forces that ONE ref to the target (the mirror's credentials: the App installation token, else the repo's deploy token; the mirror itself never carries `exp-train/*`), then each workflow is dispatched there on that ref with the inputs `{base_sha}` (as train.yml starts them). A failed push or dispatch = the outcome's `error` (the run errors and backs off, never lands untested). The run's record names the target (`bridge`). THE VERDICT of a bridged run gates on the union of the hosted repo's required names (its ci_config + provider requiredChecks) and the TARGET's required names for the base (GitHub branch rules, e.g. `gate`; unreadable = no verdict until the run timeout), read at the train head: the hosted row's commit_checks, where GitHub's check_run/status deliveries for the target's full name land too (every hosted row mirroring to it, beside a GitHub row of that name), else the target's own read; a required name with no row = pending, so a lost delivery re-reads GitHub. PR readiness never takes the target's names (hosted PRs run no GitHub CI). When the run is over (landed, red, conflict, cancelled, error) the target's `exp-train/<train_id>` is deleted (gone = fine). The mirror's `prune` (default true): false pushes every branch and tag forced WITHOUT deleting the target's own (GitHub-only branches survive a hand-over); `repositories.setSync` and the MCP `repositories sync` op set it.",
       "cases": [

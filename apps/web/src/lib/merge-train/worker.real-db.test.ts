@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import type { TrainCheck, TrainPipelineInputs, TrainPipelineOutcome, TrainPipelineUnit } from "@exp/domain-contract/merge-train"
 import { db } from "@/db/connection"
-import { agents, boards, ciJobs, ciRuns, commitChecks, devices, mergeTrainEvents, mergeTrains, messages, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
+import { agents, boards, ciFlakes, ciJobs, ciRuns, commitChecks, devices, mergeTrainEvents, mergeTrains, messages, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb, retryingConflict } from "@/test/real-db"
 import { inSession } from "@/lib/sessions/messages"
 import { partialForgeForTests, type Forge } from "@/lib/ecode/forge"
@@ -33,6 +33,23 @@ vi.mock(`@/lib/integrations/github-app`, async (importOriginal) => ({
   resolveRepoInstallationToken: async () => null,
   // #EXP-2534: the GitHub mirror of a bridged train is covered by the App.
   resolveRepoInstallationTokenInfo: async (fullName: string) => (fullName.startsWith(`gh/`) ? { token: `ghs_bridge`, installationId: 1 } : null),
+}))
+// #EXP-2580: the same-head retry re-runs CI runs this in-memory world has
+// none of: a case decides what the retry does (`retried`).
+const retried = { calls: [] as Array<{ sha: string; names: readonly string[] }>, then: null as ((sha: string) => void) | null }
+vi.mock(`@/lib/merge-train/retry`, async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/merge-train/retry")>()),
+  retryFailedAt: async (repositoryId: string, sha: string, names: readonly string[]) => {
+    if (!retried.then) return 0
+    retried.calls.push({ sha, names })
+    retried.then(sha)
+    // As the real one: the retried checks read as queued again.
+    const { db: conn } = await import(`@/db/connection`)
+    const { commitChecks: rows } = await import(`@/db/schema`)
+    const orm = await import(`drizzle-orm`)
+    await conn.update(rows).set({ status: `queued`, conclusion: null }).where(orm.and(orm.eq(rows.repositoryId, repositoryId), orm.eq(rows.sha, sha)))
+    return 1
+  },
 }))
 vi.mock(`@/lib/integrations/github-client`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/integrations/github-client")>()),
@@ -509,6 +526,51 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     const d = fake.dispatches.at(-1)!
     expect(fake.branch.get(`main`)).toBe(`train-${d.inputs.train_id.slice(0, 8)}`)
     expect((await prRow(b)).state).toBe(`merged`)
+  })
+
+  // #EXP-2580 (merge-train.json `pipeline.retry`): a red run retries its
+  // failed jobs once on the same head before any re-run or bisect.
+  it(`#EXP-2580: a red that passes on the same-head retry lands and counts a flake`, async () => {
+    const w = await world()
+    fake.judge = () => ({ red: true })
+    retried.calls = []
+    retried.then = (sha) => fake.checks.set(sha, [{ name: `gate`, status: `completed`, conclusion: `success` }])
+    try {
+      const a = await w.pr(2581)
+      await w.idle()
+      await pass(w.repoId, 3)
+      const head = `train-${fake.dispatches[0]!.inputs.train_id.slice(0, 8)}`
+      expect(fake.dispatches).toHaveLength(1)
+      expect(retried.calls).toEqual([{ sha: head, names: [`gate`] }])
+      expect(fake.branch.get(`main`)).toBe(head)
+      expect((await prRow(a)).state).toBe(`merged`)
+      const [flake] = await db.select().from(ciFlakes).where(eq(ciFlakes.repositoryId, w.repoId))
+      expect(flake).toMatchObject({ name: `gate`, flakes: 1, lastSha: head })
+    } finally {
+      retried.then = null
+    }
+  })
+
+  it(`#EXP-2580: red again after the retry settles bounces a lone PR at once: no recompose, no flake`, async () => {
+    const w = await world()
+    fake.judge = () => ({ red: true })
+    retried.calls = []
+    retried.then = () => {}
+    try {
+      const a = await w.pr(2582)
+      await w.idle()
+      await pass(w.repoId, 2)
+      expect(retried.calls).toHaveLength(1)
+      expect((await prRow(a)).mergeState).toBe(`testing`)
+      await worker.runRepository(w.repoId, new Date(Date.now() + 3 * 60_000))
+      expect(fake.dispatches).toHaveLength(1)
+      expect(retried.calls).toHaveLength(1)
+      expect(fake.branch.get(`main`)).toBe(`base0`)
+      expect((await prRow(a)).mergeState).toBe(`failing`)
+      expect(await db.select().from(ciFlakes).where(eq(ciFlakes.repositoryId, w.repoId))).toEqual([])
+    } finally {
+      retried.then = null
+    }
   })
 
   it(`a pipeline error keeps its message and backs off: no re-run every pass (#EXP-1711)`, async () => {
