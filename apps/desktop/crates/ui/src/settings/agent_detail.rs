@@ -47,7 +47,7 @@ use crate::queries;
 use crate::sidebar::RailShared;
 use crate::trigger_editor;
 
-use super::agent_doc::{account_rows, agent_mark_icon, device_row, divided, field_error, identity, instructions_caption, instructions_field, select_row, value_row, voice_rows, Chrome};
+use super::agent_doc::{account_rows, agent_mark_icon, device_row, divided, field_error, identity, instructions_caption, instructions_field, picked_repository, repository_projection, repository_row, select_row, value_row, voice_rows, Chrome, REPOSITORY};
 use super::agent_triggers::{self, AgentTriggers};
 use super::doc::{failed_state, path, Ink, SM};
 use super::SettingsSection;
@@ -582,11 +582,6 @@ pub struct AgentDetailPane {
 
 /// The data-model path the pane's projection is written at.
 const PATH: &str = "/pane";
-
-/// #FEED-365: the Repository row's action and its `None` option's value
-/// (never a repository id: those are UUIDs).
-const REPOSITORY: &str = "repository";
-const REPOSITORY_NONE: &str = "__none__";
 
 impl AgentDetailPane {
     pub fn new(nav: Entity<Navigation>, shared: Entity<RailShared>, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
@@ -1583,8 +1578,7 @@ impl AgentDetailPane {
             // #FEED-365: team agents only (never the Assistant, never an
             // app's agent slot).
             REPOSITORY if picked && !agent.is_assistant() && self.slot.is_none() => {
-                let next = (value != REPOSITORY_NONE && !value.is_empty()).then_some(value);
-                self.pick_repository(agent_id, next, cx);
+                self.pick_repository(agent_id, picked_repository(&value), cx);
             }
             "model" if !value.is_empty() && agent.model.as_deref() != Some(value.as_str()) => {
                 update_agent(cx, "change", "the agent's model", api::agents::UpdateInput { model: Some(Some(value)), ..api::agents::UpdateInput::new(agent_id) })
@@ -1710,12 +1704,7 @@ impl AgentDetailPane {
         // reads `agentRepositoryValue` (an unknown or unset id = `None` muted,
         // the placeholder).
         let repository = if !assistant && !slot {
-            let mut repositories = Store::try_global(cx).map(|store| store.collections().repositories_in_team(team_id, cx)).unwrap_or_default();
-            repositories.sort_by(|a, b| a.full_name.to_lowercase().cmp(&b.full_name.to_lowercase()).then_with(|| a.id.cmp(&b.id)));
-            let (_, muted) = domain::agent_settings::agent_repository_value(self.repository_id.as_deref(), repositories.iter().map(|repo| (repo.id.as_str(), repo.full_name.as_str())));
-            let mut options = vec![json!({"label": domain::agent_settings::AGENT_REPOSITORY.copy.none, "value": REPOSITORY_NONE})];
-            options.extend(repositories.iter().map(|repo| json!({"label": repo.full_name, "value": repo.id, "icon": "ui-github"})));
-            json!({"value": if muted { String::new() } else { self.repository_id.clone().unwrap_or_default() }, "options": options})
+            repository_projection(team_id, self.repository_id.as_deref(), cx)
         } else {
             json!({"value": "", "options": []})
         };
@@ -2077,8 +2066,7 @@ fn runs_on_rows(ink: &Ink) -> Vec<Value> {
     model["visible"] = path("/pane/hasDevice");
     // #FEED-365 (agent-settings.json `repository`): right after Model, team
     // agents only; THE board form's repository row (`row` Select).
-    let repository_copy = &domain::agent_settings::AGENT_REPOSITORY.copy;
-    let mut repository = read_only(select_row("repository", &repository_copy.label, "repository", REPOSITORY, json!({"placeholder": repository_copy.none.clone()})));
+    let mut repository = read_only(repository_row());
     repository["visible"] = path("/pane/repositoryShown");
     // #EXP-2161: the Assistant's Device row reads `copy.noDevice` while it
     // has none (its space ended), then `copy.waiting` muted under it while
