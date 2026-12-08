@@ -2407,12 +2407,12 @@ fn lock_or_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 fn live_run_accounts(
     data_dir: &Path,
     session_ids: &[String],
-) -> Vec<(coding::CodingAgent, String)> {
+) -> Vec<(coding::CodingAgent, String, String)> {
     let records = coding::run_registry::all(data_dir);
     session_ids
         .iter()
         .filter_map(|id| records.iter().find(|record| record.session_id == *id))
-        .filter_map(|record| Some((record.agent, record.account()?)))
+        .filter_map(|record| Some((record.agent, record.account()?, record.session_id.clone())))
         .collect()
 }
 
@@ -5126,11 +5126,11 @@ mod tests {
         coding::run_registry::record(&dir, with_account("sess-a", Some("shadow")));
 
         let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
-        let pair = |account: &str| (coding::CodingAgent::Claude, account.to_string());
+        let pair = |account: &str, session: &str| (coding::CodingAgent::Claude, account.to_string(), session.to_string());
         // A legacy ambient run holds no profile: skipped.
         assert_eq!(
             live_run_accounts(&dir, &ids(&["sess-c", "sess-b", "sess-a", "sess-missing"])),
-            vec![pair("personal"), pair("shadow")]
+            vec![pair("personal", "sess-c"), pair("shadow", "sess-a")]
         );
         assert!(live_run_accounts(&dir, &[]).is_empty());
         assert!(live_run_accounts(&dir, &ids(&["sess-b"])).is_empty());

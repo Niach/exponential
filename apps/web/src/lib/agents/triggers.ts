@@ -29,7 +29,8 @@ import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 // back (#FEED-124: caught up, never lost) and a tick never fires twice. A
 // schedule never stacks: while its last firing is still unread the tick is
 // skipped (S-3: the due schedules of a tick fold into ONE edited tick card;
-// a tick with nothing moved in the agent's trees is skipped). Event
+// a tick with nothing moved in the agent's trees is skipped, unless a due
+// schedule carries a prompt: #EXP-2585). Event
 // triggers fire as the `events` row lands (`lib/events.ts`),
 // never for the agent whose own session emitted it. #EXP-1409: an event
 // about a private session (`EventPrivateDetail`) posts its full payload
@@ -63,7 +64,8 @@ export interface EventPrivateDetail {
   payload: Record<string, unknown>
 }
 
-/** Posts a firing into the owner's conversation (pending input). */
+/** Posts a firing into the owner's conversation (pending input).
+ *  #EXP-2583: and says so on the team stream (`trigger.fired`). */
 async function postFiring(
   tx: Tx,
   agent: Agent,
@@ -71,12 +73,72 @@ async function postFiring(
   body: string | ((conversation: Session) => string),
   event: Event | null
 ): Promise<{ ownerId: string; deviceId: string } | null> {
-  return postAgentInputInTx(tx, agent, agent.ownerId, body, {
-    triggerId: trigger.id,
-    eventId: event?.id ?? null,
-    name: event?.name ?? null,
+  let sessionId: string | null = null
+  const host = await postAgentInputInTx(
+    tx,
+    agent,
+    agent.ownerId,
+    (conversation) => {
+      sessionId = conversation.id
+      return typeof body === `function` ? body(conversation) : body
+    },
+    { triggerId: trigger.id, eventId: event?.id ?? null, name: event?.name ?? null }
+  )
+  await emitTriggerFiredInTx(tx, agent, trigger, sessionId, event)
+  return host
+}
+
+/** #EXP-2583 (contract events.observabilityNames): the stream's names. */
+export const TRIGGER_EVENT = { fired: `trigger.fired`, failed: `trigger.failed` } as const
+const isTriggerEvent = (name: string) => name === TRIGGER_EVENT.fired || name === TRIGGER_EVENT.failed
+
+/** `trigger.fired` for a firing the server posted; never for one a
+ *  `trigger.*` event caused (no loops). */
+async function emitTriggerFiredInTx(
+  tx: Tx,
+  agent: Pick<Agent, `id` | `teamId`>,
+  trigger: Pick<AgentTrigger, `id` | `kind`>,
+  sessionId: string | null,
+  event: Pick<Event, `name`> | null
+): Promise<void> {
+  if (event && isTriggerEvent(event.name)) return
+  const { emitEventInTx } = await import(`@/lib/events`)
+  await emitEventInTx(tx, {
+    teamId: agent.teamId,
+    name: TRIGGER_EVENT.fired,
+    payload: { agentId: agent.id, triggerId: trigger.id, kind: trigger.kind, sessionId, name: event?.name ?? null },
+    emittedBy: { server: true },
   })
 }
+
+export interface TriggerFailure {
+  agentId: string
+  teamId: string
+  triggerId: string
+  kind: string
+  reason: string
+}
+
+/** `trigger.failed` for due firings that could not be posted, each in its
+ *  own transaction after the failed one (best-effort). */
+export async function emitTriggerFailures(failures: readonly TriggerFailure[]): Promise<void> {
+  if (failures.length === 0) return
+  const { emitEventInTx } = await import(`@/lib/events`)
+  for (const f of failures) {
+    await db
+      .transaction((tx) =>
+        emitEventInTx(tx, {
+          teamId: f.teamId,
+          name: TRIGGER_EVENT.failed,
+          payload: { agentId: f.agentId, triggerId: f.triggerId, kind: f.kind, reason: f.reason.slice(0, 500) },
+          emittedBy: { server: true },
+        })
+      )
+      .catch((err) => console.warn(`[agent-triggers] trigger.failed not emitted:`, err))
+  }
+}
+
+const failureReason = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** A `trigger_fired` card + its line as pending input in `userId`'s
  *  conversation with the agent (created when missing), authored by that
@@ -93,6 +155,7 @@ export async function postAgentInputInTx(
   // #EXP-2161: a space's write wakes no agent in its member's name.
   if (deviceRestrictedUser() === userId) throw new TRPCError({ code: `FORBIDDEN`, message: SPACE_KEY_MESSAGE })
   const { session, created } = await conversationInTx(tx, agent, userId)
+  await noteAgentRun(tx, agent.id)
   const text = typeof body === `function` ? body(session) : body
   // #EXP-1849: a fresh app root opens with the app brief, like the editor's.
   const brief = created && session.appId ? await appBriefOf(tx, session.appId) : null
@@ -112,6 +175,15 @@ export async function postAgentInputInTx(
   })
   // #EXP-1849: the row's own device (an app agent's slot may be empty).
   return created ?? { ownerId: agent.ownerId, deviceId: session.deviceId ?? agent.deviceId }
+}
+
+/** #EXP-2583: a wake the server posts into an agent counts as its run
+ *  (`agents.last_run_at`, `run_count`; server-only). */
+export async function noteAgentRun(tx: Tx, agentId: string, at: Date = new Date()): Promise<void> {
+  await tx
+    .update(agents)
+    .set({ lastRunAt: at, runCount: sql`${agents.runCount} + 1` })
+    .where(eq(agents.id, agentId))
 }
 
 /** The app brief of a fresh app root (`editorBrief`). */
@@ -134,9 +206,9 @@ export function nudgeAgentHost(host: { ownerId: string; deviceId: string } | nul
 /** S-3: the owner's schedule TICK card the next firing folds into: the
  *  unread one, else the newest one when no person message came after it
  *  (then it is re-armed: unread again). Null = post a new card. */
-async function foldableTick(tx: Tx, agent: Agent): Promise<{ id: string; pending: boolean } | null> {
+async function foldableTick(tx: Tx, agent: Agent): Promise<{ id: string; pending: boolean; sessionId: string } | null> {
   const [row] = await tx
-    .select({ id: messages.id, consumedAt: messages.consumedAt, conversationId: messages.conversationId, createdAt: messages.createdAt })
+    .select({ id: messages.id, consumedAt: messages.consumedAt, conversationId: messages.conversationId, createdAt: messages.createdAt, sessionId: sessions.id })
     .from(messages)
     .innerJoin(conversations, eq(conversations.id, messages.conversationId))
     .innerJoin(sessions, eq(sessions.id, conversations.sessionId))
@@ -153,7 +225,7 @@ async function foldableTick(tx: Tx, agent: Agent): Promise<{ id: string; pending
     .orderBy(desc(messages.createdAt))
     .limit(1)
   if (!row) return null
-  if (row.consumedAt === null) return { id: row.id, pending: true }
+  if (row.consumedAt === null) return { id: row.id, pending: true, sessionId: row.sessionId }
   const [later] = await tx
     .select({ id: messages.id })
     .from(messages)
@@ -166,7 +238,7 @@ async function foldableTick(tx: Tx, agent: Agent): Promise<{ id: string; pending
       )
     )
     .limit(1)
-  return later ? null : { id: row.id, pending: false }
+  return later ? null : { id: row.id, pending: false, sessionId: row.sessionId }
 }
 
 /** S-3: whether anything moved in the agent's watched trees (the chats
@@ -202,6 +274,7 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
   const catchUpSince = new Date(now.getTime() - contract.agentTrigger.catchUpHours * HOUR)
   const hosts: Array<{ ownerId: string; deviceId: string } | null> = []
   const runs: Array<{ agentId: string; triggerId: string; at: Date }> = []
+  const failures: TriggerFailure[] = []
   const fired = await db.transaction(async (tx) => {
     const rows = await tx
       .select()
@@ -233,7 +306,10 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
         const at = latestCronMatch(fields, after, now, trigger.tz ?? null)
         if (!at) continue
         // #EXP-2161: an Assistant without a device: the tick is spent.
-        if (assistantWithoutDevice(agent)) continue
+        if (assistantWithoutDevice(agent)) {
+          failures.push({ agentId: agent.id, teamId: agent.teamId, triggerId: trigger.id, kind: `schedule`, reason: `The Assistant has no device` })
+          continue
+        }
         // #EXP-1829: a `run` trigger runs its app binding (no card, no fold,
         // never skipped as quiet), after the tick's transaction.
         if (trigger.run) {
@@ -246,7 +322,11 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
       // #EXP-1439: an Assistant watches ALL its member's chats in the team.
       const moved = (since: Date) =>
         agent.role === `assistant` ? memberChatsChanged(tx, agent, since) : treesChanged(tx, agent, since)
-      if (due.length > 0 && (!lastFired || (await moved(lastFired)))) {
+      // #EXP-2585: a prompted schedule is its own work (a daily triage of an
+      // outside system): never skipped as quiet, or it stops for good once
+      // the agent's old trees went still.
+      const prompted = due.some((d) => !!d.trigger.prompt?.trim())
+      if (due.length > 0 && (prompted || !lastFired || (await moved(lastFired)))) {
         const body = due
           .map((d) => {
             const line = TRIGGER_COPY.schedule(d.cron, d.tz, d.caughtUp)
@@ -260,7 +340,14 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
               .update(messages)
               .set({ body, updatedAt: now, ...(tick.pending ? {} : { consumedAt: null }) })
               .where(eq(messages.id, tick.id))
-            if (!tick.pending) hosts.push({ ownerId: agent.ownerId, deviceId: agent.deviceId })
+            if (!tick.pending) {
+              hosts.push({ ownerId: agent.ownerId, deviceId: agent.deviceId })
+              // #EXP-2583: a re-armed tick is a run (an unread one is the same run).
+              await noteAgentRun(tx, agent.id, now)
+              // #EXP-2583: a re-armed card is a firing (an unread one taking
+              // new text is the same firing).
+              await emitTriggerFiredInTx(tx, agent, due[0]!.trigger, tick.sessionId, null)
+            }
           } else {
             hosts.push(await postFiring(tx, agent, due[0]!.trigger, body, null))
           }
@@ -270,6 +357,9 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
           // The agent's device is gone for its owner: nothing can run the
           // firing; the tick moves on (the owner fixes the device).
           console.warn(`[agent-triggers] schedules of agent ${agent.id} not fired:`, error)
+          for (const d of due) {
+            failures.push({ agentId: agent.id, teamId: agent.teamId, triggerId: d.trigger.id, kind: `schedule`, reason: failureReason(error) })
+          }
         }
       }
       // Entries of triggers that no longer exist are dropped.
@@ -287,11 +377,16 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
     return count
   })
   for (const host of hosts) nudge(host)
+  await emitTriggerFailures(failures)
   if (runs.length > 0) {
     // Loaded lazily: the executor pulls in the broker and the MCP server.
     const { runScheduledTrigger } = await import(`@/lib/apps/automations`)
     for (const run of runs) {
-      await runScheduledTrigger(run.agentId, run.triggerId, run.at).catch((err) => console.error(`[agent-triggers] scheduled run failed:`, err))
+      await runScheduledTrigger(run.agentId, run.triggerId, run.at).catch(async (err) => {
+        console.error(`[agent-triggers] scheduled run failed:`, err)
+        const [row] = await db.select({ teamId: agents.teamId }).from(agents).where(eq(agents.id, run.agentId)).limit(1)
+        if (row) await emitTriggerFailures([{ agentId: run.agentId, teamId: row.teamId, triggerId: run.triggerId, kind: `schedule`, reason: failureReason(err) }])
+      })
     }
   }
   return fired + runs.length
@@ -332,7 +427,11 @@ export async function fireEventTriggersInTx(
   let count = 0
   const hosts: Array<{ ownerId: string; deviceId: string } | null> = []
   const runAgents: string[] = []
+  // #EXP-2583: a `trigger.*` event never fires the agent it is about.
+  const aboutAgent = isTriggerEvent(event.name) ? ((event.payload as { agentId?: unknown } | null)?.agentId ?? null) : null
+  const failures: TriggerFailure[] = []
   for (const agent of rows) {
+    if (agent.id === aboutAgent) continue
     if (assistantWithoutDevice(agent)) continue
     const listening = enabledTriggers(agent).filter((trigger) => trigger.kind === `event` && trigger.name === event.name)
     // #EXP-1829: an app agent's `run` event triggers run after the commit.
@@ -356,10 +455,15 @@ export async function fireEventTriggersInTx(
         count += 1
       } catch (error) {
         console.warn(`[agent-triggers] event trigger ${trigger.id} of agent ${agent.id} not fired:`, error)
+        if (!isTriggerEvent(event.name)) {
+          failures.push({ agentId: agent.id, teamId: agent.teamId, triggerId: trigger.id, kind: `event`, reason: failureReason(error) })
+        }
       }
     }
   }
   for (const host of hosts) nudge(host)
+  // After the emitting transaction: a failed post may have aborted it.
+  if (failures.length > 0) setImmediate(() => void emitTriggerFailures(failures))
   // The loop guard: what an automation run emits runs nothing.
   if (runAgents.length > 0 && !inAutomation()) {
     const causing = causingSessionId()

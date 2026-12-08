@@ -454,6 +454,22 @@ final class AgentUsagePresentationTests: XCTestCase {
         }
     }
 
+    // #FEED-350: the Dock banner over a watchdog flag never reads Usage limit.
+    func testTheBannerOverAWatchdogFlagIsNoUsageLimit() {
+        func head(_ kind: String?) -> String {
+            let head = AgentUsagePresentation.blockedBannerHead(
+                SessionBlocked(kind: kind, agent: nil, window: nil, resetsAt: nil)
+            )
+            return "\(head.label)|\(head.icon)"
+        }
+        for kind in ["unclaimed", "stuck", "start_failed"] {
+            XCTAssertEqual(head(kind), "Needs you|ui-warning", kind)
+        }
+        XCTAssertEqual(head("rate_limit"), "Usage limit|ui-usage")
+        XCTAssertEqual(head(nil), "Usage limit|ui-usage")
+        XCTAssertEqual(head("quota"), "Usage limit|ui-usage")
+    }
+
     // The column is a TOLERANT decode for the same reason the server's zod
     // mirror is `.nullish()` throughout: an unreadable field must degrade,
     // never blank the wall and render a walled run healthy.

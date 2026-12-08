@@ -6,6 +6,8 @@ import { hexColorSchema } from "@exp/db-schema/domain"
 import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { boards, teamMembers, teams } from "@/db/schema"
+import { BOARD_FLOW } from "@exp/domain-contract/board-flow"
+import { clampFlowWeeks, loadBoardFlows } from "@/lib/board-flow"
 import { teamColumns } from "@/lib/team-columns"
 import { getBoardTeamId, getUserTeamIds, resolveTeamAccess } from "@/lib/team-membership"
 import { boardVisible } from "@/lib/board-visibility"
@@ -157,6 +159,59 @@ export function registerTeamBoardTools(scope: ToolScope) {
           .where(eq(boards.id, id))
           .limit(1)
         return ok(row)
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  // #EXP-2583 (domain-contract fixtures/board-flow.json): weekly inflow,
+  // closure and open count, one board or every board of a team in ONE call.
+  server.registerTool(
+    `exponential_boards_flow`,
+    {
+      annotations: READ_ONLY,
+      description: `Weekly issue flow (created, closed, open) of a board (id) or of every board in a team (teamId); weeks 1-52, default 12.`,
+      inputSchema: strictInput({
+        id: uuidString.optional(),
+        teamId: uuidString.optional(),
+        weeks: z.number().int().min(1).max(BOARD_FLOW.maxWeeks).optional(),
+      }),
+    },
+    async ({ id, teamId, weeks }) => {
+      try {
+        if (!id === !teamId) throw new Error(`Pass id (a board) or teamId (every board of a team).`)
+        let picked: Array<{ id: string; teamId: string; name: string; prefix: string }>
+        if (id) {
+          const board = await getBoardTeamId(id)
+          assertBoardGranted(access, board.id, board.teamId)
+          await resolveTeamAccess(user.id, board.teamId)
+          picked = await db
+            .select({ id: boards.id, teamId: boards.teamId, name: boards.name, prefix: boards.prefix })
+            .from(boards)
+            .where(eq(boards.id, id))
+        } else {
+          assertTeamVisible(access, teamId!)
+          await resolveTeamAccess(user.id, teamId!)
+          picked = (
+            await db
+              .select({ id: boards.id, teamId: boards.teamId, name: boards.name, prefix: boards.prefix })
+              .from(boards)
+              .where(and(eq(boards.teamId, teamId!), boardVisible()))
+              .orderBy(asc(boards.sortOrder), asc(boards.name))
+          ).filter((row) => isBoardGranted(access, row.id, row.teamId))
+        }
+        const span = clampFlowWeeks(weeks)
+        const flows = await loadBoardFlows(picked.map((board) => board.id), span)
+        return ok({
+          weeks: span,
+          boards: picked.map((board) => ({
+            boardId: board.id,
+            name: board.name,
+            prefix: board.prefix,
+            flow: flows.get(board.id) ?? [],
+          })),
+        })
       } catch (e) {
         return err(e)
       }

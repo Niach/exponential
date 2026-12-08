@@ -402,24 +402,43 @@ export interface TrainRunResult {
  *  ceil(n/2) units): each half is tested on the base as it is then (a
  *  landed left half moves it); a green half lands; a red half of one unit
  *  is failing (no re-run); a red half of more units bisects again. A batch
- *  of ONE unit red twice = failing. Units of a half land together. */
-export function trainRun(input: { batch: number[][]; culprits: number[]; flaky?: number }): TrainRunResult {
+ *  of ONE unit red twice = failing. Units of a half land together.
+ *  #EXP-2580: a red on drift alone (`pipeline.drift`) is never re-run: its
+ *  units run one per run in queue order, a lone one is failing at once. */
+export function trainRun(input: {
+  batch: number[][]
+  culprits: number[]
+  flaky?: number
+  /** #EXP-2580 (`pipeline.drift`): [a, b] = b is red on drift with a: in
+   *  one run with a, or after a landed (`landedBefore`: landed earlier). */
+  drift?: number[]
+  landedBefore?: number[]
+}): TrainRunResult {
   const runs: number[][] = []
   const landed: number[] = []
   const failing: number[] = []
   let flaky = input.flaky ?? 0
   const culprits = new Set(input.culprits)
-  const green = (units: number[][]): boolean => {
+  const [early, late] = input.drift ?? []
+  const before = new Set(input.landedBefore ?? [])
+  const run = (units: number[][]): `green` | `red` | `drift` => {
     const prs = units.flat()
     runs.push(prs)
     if (flaky > 0) {
       flaky -= 1
-      return false
+      return `red`
     }
-    return !prs.some((n) => culprits.has(n))
+    if (prs.some((n) => culprits.has(n))) return `red`
+    const drifted = late !== undefined && prs.includes(late) && (prs.includes(early!) || landed.includes(early!) || before.has(early!))
+    return drifted ? `drift` : `green`
+  }
+  // Drift: one unit per run, in queue order; red alone = failing.
+  const singly = (units: number[][]): void => {
+    for (const unit of units) (run([unit]) === `green` ? landed : failing).push(...unit)
   }
   const resolve = (units: number[][]): void => {
-    if (green(units)) {
+    const verdict = run(units)
+    if (verdict === `green`) {
       landed.push(...units.flat())
       return
     }
@@ -427,6 +446,7 @@ export function trainRun(input: { batch: number[][]; culprits: number[]; flaky?:
       failing.push(...units[0])
       return
     }
+    if (verdict === `drift`) return singly(units)
     split(units)
   }
   const split = (units: number[][]): void => {
@@ -435,7 +455,13 @@ export function trainRun(input: { batch: number[][]; culprits: number[]; flaky?:
     resolve(units.slice(half))
   }
   if (input.batch.length === 0) return { runs, landed, failing }
-  if (green(input.batch) || green(input.batch)) {
+  const first = run(input.batch)
+  if (first === `green`) {
+    landed.push(...input.batch.flat())
+  } else if (first === `drift`) {
+    if (input.batch.length === 1) failing.push(...input.batch[0])
+    else singly(input.batch)
+  } else if (run(input.batch) === `green`) {
     landed.push(...input.batch.flat())
   } else if (input.batch.length === 1) {
     failing.push(...input.batch[0])
@@ -538,6 +564,25 @@ export interface TrainRepoConfig {
    *  it changed sits under a paired lock (`lock` = the file name, in the
    *  manifest's dir or an ancestor) the train moved. */
   lockfiles?: { paths: string[]; manifests?: Array<{ paths: string[]; lock: string }> }
+  /** #EXP-2580 (`pipeline.drift`): the checks comparing a committed output
+   *  the compose cannot regenerate (rendered goldens); server-only. */
+  drift?: TrainDriftPolicy
+}
+
+/** #EXP-2580 (`pipeline.drift`): one drift check: its check name, how a
+ *  bounce names it, the paths that change what it compares, the command
+ *  that re-records it. */
+export interface TrainDriftCheck {
+  check: string
+  label: string
+  paths: string[]
+  command: string
+}
+
+export interface TrainDriftPolicy {
+  /** Checks that only roll others up (a `gate` job): never a reason. */
+  aggregates?: string[]
+  checks: TrainDriftCheck[]
 }
 
 export const TRAIN_PIPELINE_CHECK = fixture.pipeline.check
@@ -683,10 +728,32 @@ export function trainRetry(input: {
   /** When the run retried (ms), null = not yet. */
   retriedAt: number | null
   now: number
+  /** #EXP-2580 (`pipeline.drift`): red on drift alone (`trainDriftRed`). */
+  drift?: boolean
 }): `retry` | `wait` | `decide` {
-  if (input.verdict !== `red` || input.checks !== `dispatched`) return `decide`
+  if (input.verdict !== `red` || input.checks !== `dispatched` || input.drift) return `decide`
   if (input.retriedAt === null) return `retry`
   return input.now - input.retriedAt < TRAIN_RETRY_SETTLE_MS ? `wait` : `decide`
+}
+
+/** #EXP-2580 (`pipeline.drift`): a red run's failing check names (every
+ *  completed check at the head, newest per name, not passing) → the drift
+ *  checks they are when every one but the aggregates and the pipeline's own
+ *  result is one; null = a real red (or no policy). */
+export function trainDriftRed(failing: readonly string[], policy: TrainDriftPolicy | null | undefined): TrainDriftCheck[] | null {
+  if (!policy) return null
+  const skip = new Set([...(policy.aggregates ?? []), TRAIN_PIPELINE_CHECK])
+  const named = [...new Set(failing)].filter((name) => !skip.has(name))
+  if (named.length === 0) return null
+  const checks = named.map((name) => policy.checks.find((c) => c.check === name))
+  return checks.every((c) => c !== undefined) ? (checks as TrainDriftCheck[]) : null
+}
+
+/** #EXP-2580 (`pipeline.drift.culprits`): the landed PRs (landing order)
+ *  that changed a path of any of these drift checks. */
+export function driftCulprits(drift: readonly TrainDriftCheck[], landed: ReadonlyArray<{ number: number; files: readonly string[] }>): number[] {
+  const globs = drift.flatMap((c) => c.paths)
+  return landed.filter((pr) => pr.files.some((path) => globs.some((glob) => globMatch(glob, path)))).map((pr) => pr.number)
 }
 
 /** #EXP-2580 (`pipeline.retry.flakes`): the checks that were red before the
@@ -785,6 +852,17 @@ export function failingText(
 ): string {
   const named = list(failing.map((c) => (c.detailsUrl ? `${c.name} (${c.detailsUrl})` : c.name)))
   return `Auto-merge of #${number} failed in the merge train: ${named}. Fix and push: it re-queues by itself (bounce ${attempts} of ${MERGE_TRAIN_LIMITS.bounces}).`
+}
+
+/** #EXP-2580 (`pipeline.drift`, texts `drift`): a unit red on drift alone:
+ *  what drifted, the landed PRs that change it, the re-record command. */
+export function driftText(number: number, base: string, drift: readonly string[], command: string, culprits: readonly number[], attempts: number): string {
+  const what = list(drift)
+  const by =
+    culprits.length === 0
+      ? `drift with what landed on ${base} since this branch`
+      : `drift with ${prs(culprits)}, which landed first and ${culprits.length === 1 ? `changes` : `change`} them`
+  return `Auto-merge of #${number} failed in the merge train on ${what} only: ${by}. Merge ${base}, re-record them with \`${command}\` and push: it re-queues by itself (bounce ${attempts} of ${MERGE_TRAIN_LIMITS.bounces}).`
 }
 
 export function heldText(number: number, reason: HoldReason): string {

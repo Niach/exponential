@@ -94,6 +94,7 @@ pub mod history_stats;
 pub mod mcp_gateway;
 pub mod mcp_json;
 pub mod mcp_servers;
+pub mod memory_index;
 pub mod memory_pressure;
 pub mod process;
 pub mod prompt;

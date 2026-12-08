@@ -632,6 +632,23 @@ class StyleguideScreenshotsTest {
             flow.settle()
         }
 
+        // --- #EXP-2583 sg_board-flow (board-flow.json): the board's `…` › Flow,
+        // gated on the page tag, which replaces the skeleton only once the
+        // read landed (the genUI surface paints its text, no semantics).
+        if (ScreenshotFlow.isShotWanted("sg_board-flow")) {
+            step("board-flow") {
+                openBoardRoot()
+                composeRule.onNode(hasTestTag("board-more")).performClick()
+                flow.waitFor(hasText(SidebarMenus.COPY.getValue("flow")), NAV_TIMEOUT)
+                composeRule.onNode(hasText(SidebarMenus.COPY.getValue("flow"))).performClick()
+                flow.waitFor(hasTestTag("board-flow-page"), NETWORK_TIMEOUT)
+                flow.settle(longer = true)
+                flow.screenshot("sg_board-flow")
+                Espresso.pressBack()
+                flow.waitForGone(hasTestTag("board-flow-page"), NAV_TIMEOUT)
+            }
+        }
+
         // --- Bulk edit: a long press enters multi-select, a plain tap on a
         // second row adds it. Both rows sit in the backlog group at the bottom
         // of a LAZY list, so scroll the list to each by row tag first — an

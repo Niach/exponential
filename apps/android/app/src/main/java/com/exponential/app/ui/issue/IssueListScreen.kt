@@ -198,6 +198,8 @@ fun IssueListScreen(
     onOpenComposer: () -> Unit = {},
     onNewIssue: () -> Unit = {},
     onOpenTeamSettings: (teamId: String, section: String) -> Unit = { _, _ -> },
+    /** #EXP-2583: the board's Flow page (its `…`). */
+    onOpenFlow: (boardId: String) -> Unit = {},
     /** Session 58cb32df: a Drafts chip row reopens the New issue page. */
     onOpenDraft: (boardId: String, draftId: String) -> Unit = { _, _ -> },
     /** #EXP-1830: a My issues widget asked for the My issues chip. */
@@ -314,6 +316,7 @@ fun IssueListScreen(
                         onNewIssue = onNewIssue,
                         onOpenTeamSettings = onOpenTeamSettings,
                         onArchived = onBack,
+                        onOpenFlow = onOpenFlow,
                     )
                 },
             )

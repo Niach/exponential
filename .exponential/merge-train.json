@@ -99,6 +99,18 @@
       "command": "bun install --lockfile-only --ignore-scripts && cargo update --workspace --manifest-path apps/desktop/Cargo.toml && cargo update --workspace --manifest-path apps/ede/Cargo.toml"
     },
     {
+      "name": "eUI size budget",
+      "paths": [],
+      "strategy": "regenerate",
+      "command": "bun packages/exponential-ui/release/size.ts npm --absorb",
+      "inputs": [
+        "packages/exponential-ui/**",
+        "packages/exponential-ui-react/**",
+        "packages/exponential-ui-solid/**",
+        "packages/exponential-ui-element/**"
+      ]
+    },
+    {
       "name": "shots index",
       "paths": [
         "shots/index.json"
@@ -195,6 +207,37 @@
           "**/build.gradle.kts"
         ],
         "lock": "libs.versions.toml"
+      }
+    ]
+  },
+  "drift": {
+    "aggregates": [
+      "gate"
+    ],
+    "checks": [
+      {
+        "check": "ede-goldens-lite",
+        "label": "the eDE goldens",
+        "paths": [
+          "apps/ede/**",
+          "packages/ede/**",
+          "packages/uicore/**",
+          "packages/design-tokens/**",
+          "packages/icons/**",
+          "packages/exponential-ui/**",
+          "packages/shots/**",
+          "apps/desktop/crates/ede-shell/**",
+          "apps/desktop/crates/ede-protocol/**",
+          "apps/desktop/crates/uicore-*/**",
+          "apps/desktop/crates/eui-*/**",
+          "apps/desktop/crates/ecore/**",
+          "apps/desktop/vendor/gpui-pre-wgpu/**",
+          "apps/desktop/vendor/gpui-pre-linux/**",
+          "apps/desktop/vendor/gpui-component/**",
+          "apps/desktop/Cargo.lock",
+          "shots/ede-*/**"
+        ],
+        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
       }
     ]
   }

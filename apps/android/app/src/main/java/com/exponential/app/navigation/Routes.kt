@@ -222,6 +222,10 @@ object Routes {
     /** #EXP-1804 (ci-run.json): THE run page of our own CI; `job` = the job
      *  it opens on (absent = the rule's pick, `CiRun.defaultJob`). */
     const val CI_RUN_PATTERN = "ci-run/{runId}?job={job}"
+
+    /** #EXP-2583 (board-flow.json): a board's Flow page. */
+    const val BOARD_FLOW_PATTERN = "board-flow/{boardId}"
+    fun boardFlow(boardId: String): String = "board-flow/$boardId"
     fun ciRun(runId: String, job: String? = null): String =
         if (job.isNullOrEmpty()) "ci-run/$runId" else "ci-run/$runId?job=${com.exponential.app.domain.encodeRouteValue(job)}"
 }

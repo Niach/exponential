@@ -94,7 +94,9 @@ function popPending<K>(pending: K[][][]): PlanRun<K> | null {
 export function decideRun<K>(
   run: PlanRun<K>,
   verdict: Pick<TrainVerdict, `state` | `composed` | `conflicts`>,
-  unitOf: (numbers: number[]) => K[] | null
+  unitOf: (numbers: number[]) => K[] | null,
+  /** #EXP-2580 (merge-train.json `pipeline.drift`): red on drift alone. */
+  drift = false
 ): RunDecision<K> | null {
   const empty: RunDecision<K> = { land: [], conflicts: [], failing: [], requeue: [], next: null }
   if (verdict.state === `pending`) return null
@@ -113,6 +115,11 @@ export function decideRun<K>(
   if (verdict.state === `green`) return { ...empty, land: composed, conflicts, next: popPending(run.pending) }
   // red
   if (composed.length === 0) return { ...empty, conflicts, next: popPending(run.pending) }
+  // Drift is deterministic: no re-run; one unit per run, in queue order.
+  if (drift && composed.length > 1) {
+    return { ...empty, conflicts, next: { units: [composed[0]!], attempt: 1, bisect: true, pending: [...composed.slice(1).map((u) => [u]), ...run.pending] } }
+  }
+  if (drift) return { ...empty, conflicts, failing: composed, next: popPending(run.pending) }
   if (!run.bisect && run.attempt === 0) {
     return { ...empty, conflicts, next: { units: composed, attempt: 1, bisect: false, pending: run.pending } }
   }

@@ -955,6 +955,11 @@ internal fun DeviceCard(
                     com.exponential.app.ui.components.DeviceSandboxBadge(
                         com.exponential.app.domain.DeviceSandbox.badge(device),
                     )
+                    // #EXP-2582: THE Saturated badge (an online device
+                    // whose doctor holds the `saturated` row).
+                    com.exponential.app.ui.components.DeviceSaturatedBadge(
+                        DevicesList.saturatedBadge(online, device.doctor?.items.orEmpty().map { it.key }),
+                    )
                 }
             }
             if (hasMenu) {

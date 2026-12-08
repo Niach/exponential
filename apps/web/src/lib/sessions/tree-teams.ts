@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm"
-import { treeScope, type TreeRootKind } from "@exp/emcp/access"
+import { ownAssistant, treeScope, type OwnAssistantOp, type OwnAssistantVerdict, type TreeRootKind } from "@exp/emcp/access"
 import { db } from "@/db/connection"
 import { agents, sessions, teams } from "@/db/schema"
 import { getMemberTeamIds } from "@/lib/auth/membership"
@@ -85,6 +85,16 @@ export async function treeReach(rootId: string, exec: Exec = db): Promise<{ kind
   return root ? treeReachOfRoot(root, exec) : null
 }
 
+/** #EXP-2586: the member's personal team (their Assistant's), else null. */
+export async function personalTeamOf(userId: string, exec: Exec = db): Promise<string | null> {
+  const [row] = await exec
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.ownerId, userId), eq(teams.kind, `personal`)))
+    .limit(1)
+  return row?.id ?? null
+}
+
 /** #EXP-2107 (emcp access.json `treeScope`, `ownAssistant`): a plain chat's
  *  session may still ADDRESS its member's own Assistant conversation (message
  *  or answer it, stop it, read its tree, watch it) though that sits in the
@@ -99,10 +109,49 @@ export async function ownAssistantTeam(
 ): Promise<string | null> {
   if (caller.userId !== requesterId) return null
   if ((await treeReach(caller.rootId, exec))?.kind !== `chat`) return null
-  const [row] = await exec
-    .select({ id: teams.id })
-    .from(teams)
-    .where(and(eq(teams.ownerId, caller.userId), eq(teams.kind, `personal`)))
+  return personalTeamOf(caller.userId, exec)
+}
+
+/** #EXP-2107 + #EXP-2586 (emcp access.json `ownAssistant`): the verdict for
+ *  `caller`'s tree doing `op` to the session tree `target` when that sits in
+ *  the caller's member's personal team (their Assistant's conversation);
+ *  null = `target` is not there (the rule does not apply). A team agent's
+ *  tree may MESSAGE it only when its acting agent is the requesting member's
+ *  and its team is in the Assistant's scope. */
+export async function ownAssistantVerdict(
+  caller: { rootId: string; userId: string },
+  requesterId: string,
+  target: { teamId: string; rootId: string },
+  op: OwnAssistantOp,
+  exec: Exec = db
+): Promise<OwnAssistantVerdict | null> {
+  if ((await personalTeamOf(caller.userId, exec)) !== target.teamId) return null
+  const [root] = await exec
+    .select({
+      teamId: sessions.teamId,
+      userId: sessions.userId,
+      agentId: sessions.agentId,
+      startedByAgentId: sessions.startedByAgentId,
+      scopeTeamIds: sessions.scopeTeamIds,
+      deviceId: sessions.deviceId,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, caller.rootId))
     .limit(1)
-  return row?.id ?? null
+  if (!root) return `refuse`
+  const kind = await treeRootKind(root, exec)
+  let agentOwnedByMember = false
+  let agentTeamInScope = false
+  if (kind === `agent`) {
+    const acting = root.agentId ?? root.startedByAgentId ?? null
+    const [agent] = acting
+      ? await exec.select({ teamId: agents.teamId, ownerId: agents.ownerId }).from(agents).where(eq(agents.id, acting)).limit(1)
+      : []
+    agentOwnedByMember = !!agent && agent.ownerId === requesterId
+    if (agentOwnedByMember) {
+      const assistant = await treeReach(target.rootId, exec)
+      agentTeamInScope = assistant?.kind === `assistant` && assistant.teams.includes(agent!.teamId)
+    }
+  }
+  return ownAssistant({ root: kind, sameMember: caller.userId === requesterId, op, agentOwnedByMember, agentTeamInScope })
 }
