@@ -1672,7 +1672,7 @@
     ]
   },
   "Board\/example" : {
-    "height" : 170,
+    "height" : 178,
     "nodes" : [
       {
         "component" : "Box",
@@ -1680,7 +1680,7 @@
           0,
           0,
           390,
-          170
+          178
         ],
         "id" : "board"
       },
@@ -1690,7 +1690,7 @@
           0,
           0,
           280,
-          170
+          178
         ],
         "id" : "board.column.0"
       },
@@ -1701,7 +1701,7 @@
           0,
           0,
           280,
-          170
+          178
         ],
         "id" : "board.column.0.tint",
         "radius" : 12
@@ -1742,7 +1742,7 @@
           8,
           40,
           264,
-          122
+          130
         ],
         "id" : "board.column.0.cards"
       },
@@ -1754,7 +1754,7 @@
           8,
           40,
           264,
-          68
+          72
         ],
         "id" : "board.column.0.cards.card.0",
         "radius" : 12
@@ -1762,29 +1762,29 @@
       {
         "component" : "Box",
         "frame" : [
-          21,
+          25,
           41,
-          238,
-          66
+          230,
+          70
         ],
         "id" : "board.column.0.cards.card.0.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          21,
+          25,
           53,
-          238,
-          20
+          230,
+          24
         ],
         "id" : "board.column.0.cards.card.0.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          21,
-          75,
-          238,
+          25,
+          79,
+          230,
           20
         ],
         "id" : "board.column.0.cards.card.0.body.subtitle"
@@ -1795,9 +1795,9 @@
         "component" : "Box",
         "frame" : [
           8,
-          116,
+          120,
           264,
-          46
+          50
         ],
         "id" : "board.column.0.cards.card.1",
         "radius" : 12
@@ -1805,28 +1805,28 @@
       {
         "component" : "Box",
         "frame" : [
-          21,
-          117,
-          214,
-          44
+          25,
+          121,
+          206,
+          48
         ],
         "id" : "board.column.0.cards.card.1.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          21,
-          129,
-          214,
-          20
+          25,
+          133,
+          206,
+          24
         ],
         "id" : "board.column.0.cards.card.1.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          243,
-          129,
+          239,
+          135,
           16,
           20
         ],
@@ -1838,7 +1838,7 @@
           292,
           0,
           280,
-          170
+          178
         ],
         "id" : "board.column.1"
       },
@@ -1849,7 +1849,7 @@
           292,
           0,
           280,
-          170
+          178
         ],
         "id" : "board.column.1.tint",
         "radius" : 12
@@ -1890,7 +1890,7 @@
           300,
           40,
           264,
-          122
+          130
         ],
         "id" : "board.column.1.cards"
       },
@@ -1902,7 +1902,7 @@
           300,
           40,
           264,
-          46
+          50
         ],
         "id" : "board.column.1.cards.card.0",
         "radius" : 12
@@ -1910,8 +1910,8 @@
       {
         "component" : "Icon",
         "frame" : [
-          313,
-          55,
+          317,
+          57,
           16,
           16
         ],
@@ -1920,20 +1920,20 @@
       {
         "component" : "Box",
         "frame" : [
-          337,
+          341,
           41,
-          214,
-          44
+          206,
+          48
         ],
         "id" : "board.column.1.cards.card.0.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          337,
+          341,
           53,
-          214,
-          20
+          206,
+          24
         ],
         "id" : "board.column.1.cards.card.0.body.title"
       },
@@ -1943,7 +1943,7 @@
           584,
           0,
           280,
-          170
+          178
         ],
         "id" : "board.column.2"
       },
@@ -1954,7 +1954,7 @@
           584,
           0,
           280,
-          170
+          178
         ],
         "id" : "board.column.2.tint",
         "radius" : 12
@@ -1995,7 +1995,7 @@
           592,
           40,
           264,
-          122
+          130
         ],
         "id" : "board.column.2.cards"
       }
@@ -33569,27 +33569,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          286,
-          28
+          16,
+          6,
+          278,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          286,
-          20
+          16,
+          10,
+          278,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          306,
+          302,
           12,
           72,
           20
@@ -33615,27 +33615,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          262,
-          28
+          16,
+          6,
+          254,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          262,
-          20
+          16,
+          10,
+          254,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          282,
+          278,
           12,
           72,
           20
@@ -33645,7 +33645,7 @@
       {
         "component" : "Icon",
         "frame" : [
-          362,
+          358,
           14,
           16,
           16
@@ -33671,27 +33671,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          262,
-          28
+          16,
+          6,
+          254,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          262,
-          20
+          16,
+          10,
+          254,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          282,
+          278,
           12,
           72,
           20
@@ -33701,7 +33701,7 @@
       {
         "component" : "Icon",
         "frame" : [
-          362,
+          358,
           14,
           16,
           16
@@ -33773,27 +33773,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          286,
-          28
+          16,
+          6,
+          278,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          286,
-          20
+          16,
+          10,
+          278,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          306,
+          302,
           12,
           72,
           20
@@ -33819,27 +33819,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          286,
-          28
+          16,
+          6,
+          278,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          286,
-          20
+          16,
+          10,
+          278,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          306,
+          302,
           12,
           72,
           20
@@ -33865,27 +33865,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          286,
-          28
+          16,
+          6,
+          278,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          286,
-          20
+          16,
+          10,
+          278,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          306,
+          302,
           12,
           72,
           20
@@ -33911,27 +33911,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          286,
-          28
+          16,
+          6,
+          278,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          286,
-          20
+          16,
+          10,
+          278,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          306,
+          302,
           12,
           72,
           20
@@ -33957,27 +33957,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          286,
-          28
+          16,
+          6,
+          278,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          286,
-          20
+          16,
+          10,
+          278,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          306,
+          302,
           12,
           72,
           20
@@ -34003,27 +34003,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          286,
-          28
+          16,
+          6,
+          278,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          286,
-          20
+          16,
+          10,
+          278,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          306,
+          302,
           12,
           72,
           20
@@ -34049,27 +34049,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          286,
-          28
+          16,
+          6,
+          278,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          286,
-          20
+          16,
+          10,
+          278,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          306,
+          302,
           12,
           72,
           20
@@ -34095,27 +34095,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          286,
-          28
+          16,
+          6,
+          278,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          286,
-          20
+          16,
+          10,
+          278,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          306,
+          302,
           12,
           72,
           20
@@ -34142,27 +34142,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          286,
-          28
+          16,
+          6,
+          278,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          286,
-          20
+          16,
+          10,
+          278,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          306,
+          302,
           12,
           72,
           20
@@ -34172,7 +34172,7 @@
     ]
   },
   "Row\/surface=card" : {
-    "height" : 46,
+    "height" : 50,
     "nodes" : [
       {
         "bg" : "#ffffff0f",
@@ -34182,7 +34182,7 @@
           0,
           0,
           390,
-          46
+          50
         ],
         "id" : "row",
         "radius" : 12
@@ -34190,28 +34190,28 @@
       {
         "component" : "Box",
         "frame" : [
-          13,
+          17,
           1,
-          284,
-          44
+          276,
+          48
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
+          17,
           13,
-          13,
-          284,
-          20
+          276,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          305,
-          13,
+          301,
+          15,
           72,
           20
         ],
@@ -34236,27 +34236,27 @@
       {
         "component" : "Box",
         "frame" : [
-          12,
-          8,
-          286,
-          28
+          16,
+          6,
+          278,
+          32
         ],
         "id" : "row.body"
       },
       {
         "component" : "Text",
         "frame" : [
-          12,
-          12,
-          286,
-          20
+          16,
+          10,
+          278,
+          24
         ],
         "id" : "row.body.title"
       },
       {
         "component" : "Text",
         "frame" : [
-          306,
+          302,
           12,
           72,
           20
@@ -37244,7 +37244,7 @@
     ]
   },
   "SettingsRow\/example" : {
-    "height" : 76,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Box",
@@ -37252,7 +37252,7 @@
           0,
           0,
           390,
-          76
+          80
         ],
         "id" : "settings_row"
       },
@@ -37262,7 +37262,7 @@
           16,
           16,
           302,
-          44
+          48
         ],
         "id" : "settings_row.text"
       },
@@ -37272,7 +37272,7 @@
           16,
           16,
           302,
-          20
+          24
         ],
         "id" : "settings_row.text.label"
       },
@@ -37280,7 +37280,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          40,
+          44,
           302,
           20
         ],
@@ -37290,7 +37290,7 @@
         "component" : "Box",
         "frame" : [
           334,
-          28,
+          30,
           40,
           20
         ],
@@ -37300,7 +37300,7 @@
         "component" : "Text",
         "frame" : [
           334,
-          28,
+          30,
           40,
           20
         ],
@@ -37309,7 +37309,7 @@
     ]
   },
   "SettingsRow\/stackBelow=lg" : {
-    "height" : 104,
+    "height" : 108,
     "nodes" : [
       {
         "component" : "Box",
@@ -37317,7 +37317,7 @@
           0,
           0,
           390,
-          104
+          108
         ],
         "id" : "settings_row"
       },
@@ -37327,7 +37327,7 @@
           16,
           16,
           358,
-          44
+          48
         ],
         "id" : "settings_row.text"
       },
@@ -37337,7 +37337,7 @@
           16,
           16,
           358,
-          20
+          24
         ],
         "id" : "settings_row.text.label"
       },
@@ -37345,7 +37345,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          40,
+          44,
           358,
           20
         ],
@@ -37355,7 +37355,7 @@
         "component" : "Box",
         "frame" : [
           16,
-          68,
+          72,
           358,
           20
         ],
@@ -37365,7 +37365,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          68,
+          72,
           358,
           20
         ],
@@ -37374,7 +37374,7 @@
     ]
   },
   "SettingsRow\/stackBelow=md" : {
-    "height" : 104,
+    "height" : 108,
     "nodes" : [
       {
         "component" : "Box",
@@ -37382,7 +37382,7 @@
           0,
           0,
           390,
-          104
+          108
         ],
         "id" : "settings_row"
       },
@@ -37392,7 +37392,7 @@
           16,
           16,
           358,
-          44
+          48
         ],
         "id" : "settings_row.text"
       },
@@ -37402,7 +37402,7 @@
           16,
           16,
           358,
-          20
+          24
         ],
         "id" : "settings_row.text.label"
       },
@@ -37410,7 +37410,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          40,
+          44,
           358,
           20
         ],
@@ -37420,7 +37420,7 @@
         "component" : "Box",
         "frame" : [
           16,
-          68,
+          72,
           358,
           20
         ],
@@ -37430,7 +37430,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          68,
+          72,
           358,
           20
         ],
@@ -37439,7 +37439,7 @@
     ]
   },
   "SettingsRow\/stackBelow=never" : {
-    "height" : 76,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Box",
@@ -37447,7 +37447,7 @@
           0,
           0,
           390,
-          76
+          80
         ],
         "id" : "settings_row"
       },
@@ -37457,7 +37457,7 @@
           16,
           16,
           302,
-          44
+          48
         ],
         "id" : "settings_row.text"
       },
@@ -37467,7 +37467,7 @@
           16,
           16,
           302,
-          20
+          24
         ],
         "id" : "settings_row.text.label"
       },
@@ -37475,7 +37475,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          40,
+          44,
           302,
           20
         ],
@@ -37485,7 +37485,7 @@
         "component" : "Box",
         "frame" : [
           334,
-          28,
+          30,
           40,
           20
         ],
@@ -37495,7 +37495,7 @@
         "component" : "Text",
         "frame" : [
           334,
-          28,
+          30,
           40,
           20
         ],
@@ -37504,7 +37504,7 @@
     ]
   },
   "SettingsRow\/stackBelow=sm" : {
-    "height" : 104,
+    "height" : 108,
     "nodes" : [
       {
         "component" : "Box",
@@ -37512,7 +37512,7 @@
           0,
           0,
           390,
-          104
+          108
         ],
         "id" : "settings_row"
       },
@@ -37522,7 +37522,7 @@
           16,
           16,
           358,
-          44
+          48
         ],
         "id" : "settings_row.text"
       },
@@ -37532,7 +37532,7 @@
           16,
           16,
           358,
-          20
+          24
         ],
         "id" : "settings_row.text.label"
       },
@@ -37540,7 +37540,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          40,
+          44,
           358,
           20
         ],
@@ -37550,7 +37550,7 @@
         "component" : "Box",
         "frame" : [
           16,
-          68,
+          72,
           358,
           20
         ],
@@ -37560,7 +37560,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          68,
+          72,
           358,
           20
         ],
@@ -37569,7 +37569,7 @@
     ]
   },
   "SettingsRow\/stackBelow=xl" : {
-    "height" : 104,
+    "height" : 108,
     "nodes" : [
       {
         "component" : "Box",
@@ -37577,7 +37577,7 @@
           0,
           0,
           390,
-          104
+          108
         ],
         "id" : "settings_row"
       },
@@ -37587,7 +37587,7 @@
           16,
           16,
           358,
-          44
+          48
         ],
         "id" : "settings_row.text"
       },
@@ -37597,7 +37597,7 @@
           16,
           16,
           358,
-          20
+          24
         ],
         "id" : "settings_row.text.label"
       },
@@ -37605,7 +37605,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          40,
+          44,
           358,
           20
         ],
@@ -37615,7 +37615,7 @@
         "component" : "Box",
         "frame" : [
           16,
-          68,
+          72,
           358,
           20
         ],
@@ -37625,7 +37625,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          68,
+          72,
           358,
           20
         ],

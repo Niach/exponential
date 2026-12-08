@@ -1,4 +1,26 @@
 {
   "$comment": "SnapshotTest.matchesTheSwiftSnapshot: shared cases whose Compose snapshot differs from the Swift one until the Swift snapshot re-records on a Mac (EXPONENTIAL_UI_RECORD=1 rewrites this list; empty it after the re-record).",
-  "cases": []
+  "cases": [
+    "Board/example",
+    "Row/chevron=none",
+    "Row/chevron=right",
+    "Row/chevron=selector",
+    "Row/density=default",
+    "Row/example",
+    "Row/href",
+    "Row/open=false",
+    "Row/open=true",
+    "Row/pressable=false",
+    "Row/pressable=true",
+    "Row/selected=false",
+    "Row/selected=true",
+    "Row/surface=card",
+    "Row/surface=flat",
+    "SettingsRow/example",
+    "SettingsRow/stackBelow=lg",
+    "SettingsRow/stackBelow=md",
+    "SettingsRow/stackBelow=never",
+    "SettingsRow/stackBelow=sm",
+    "SettingsRow/stackBelow=xl"
+  ]
 }
