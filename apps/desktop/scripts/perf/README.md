@@ -1,11 +1,12 @@
 # Lag under load: the IDE vs Chrome (#EXP-2561, epic #EXP-2555)
 
-Two rigs measure input-to-paint (scroll, type, hover, click) on the desktop IDE, idle and with every core busy, on the bench's account size (~820 roots, ~4,100 sessions, ~410 PRs, 1,600 CI runs with 41,600 jobs; `crates/ui/src/lag_bench.rs`).
+Three rigs measure input-to-paint (scroll, type, hover, click) on the desktop IDE, idle and with every core busy, on the bench's account size (~820 roots, ~4,100 sessions, ~410 PRs, 1,600 CI runs with 41,600 jobs; `crates/ui/src/lag_bench.rs`).
 
 | rig | what it measures | misses |
 |---|---|---|
 | `lag-stress.sh` (headless `lag_bench`) | the main thread: input dispatch + the frame it asks for, with per-span self time (where the frame goes) | the GPU raster, present, X/Wayland, the frame clock |
 | `lag-window.sh` (real window) | XTEST input → the first X DAMAGE that changed the target's pixels, on a private Xvfb; the release IDE next to Chromium on `chrome-page.html` | a real GPU: both apps render in software here (Mesa lavapipe/llvmpipe for the IDE, Chrome's own software path), so use it as a comparison, not as absolute numbers |
+| `lag-gpu.sh` (real window, real GPU) | input through eDE's person path → the first presented output frame whose pixels changed in the target's region; the release IDE as a Wayland client of a private headless eDE that draws with GLES on the iGPU (the IDE on Vulkan, Chromium on GL, same GPU) | eDE's headless frame clock (no vblank); the detecting capture adds up to one readback (≈ 7–9 ms) of jitter |
 
 ## Machine rules (mint)
 
@@ -36,6 +37,40 @@ BIN=$(ls -t target/release/deps/ui-* | grep -v '\.d$' | head -1)
 You can also run the headless bench alone: `EXP_LAG_STRESS=<threads|all> cargo test -p ui --release --lib lag_bench -- --ignored --nocapture`. It prints `[lag-summary]` lines with p50/p95/p99/max per scenario. `EXP_LAG_BUDGET=1` makes the session-delta p95 budget (16.7 ms) fail the run.
 
 `lag-window.sh` seeds an isolated data dir with `lag_seed_db`, which writes the bench's account into `accounts/<id>/sync-v2.sqlite`. The IDE opens that account offline, because its server `127.0.0.1:9` refuses connections; the app shows "Can't reach the server, showing cached data". The script then starts `Xvfb -nocursor` at 1600x1000 and runs `x_input_latency.py` per scenario. A sample ends at the first damage that changed the scenario's region (the sidebar, or the composer). The `noise` row counts paints with no input, so it should show all timeouts.
+
+## GPU real window: `lag-gpu.sh` (#EXP-2611)
+
+On Xvfb every IDE frame is a ~45 ms software redraw of the whole window, so `lag-window.sh` can't tell one frame from two. `lag-gpu.sh` runs one arm per call: one app, idle or stressed. It needs the bench client `ede-latency-bench` (`apps/ede`, `cargo build --release -p ede-bench`) and the installed `exponential-compositor`.
+
+- **Compositor:** a PRIVATE headless one at 1920x1200 with `EDE_HEADLESS_GLES=/dev/dri/renderD128`, so the Intel iGPU draws it. It has its own `XDG_RUNTIME_DIR`, HOME and session bus, and no `DISPLAY`.
+- **Apps:** the IDE runs on Vulkan (`intel_icd.json`), on a fresh copy of a `lag_seed_db` data dir (`--seed`), offline. Chromium runs with `--ozone-platform=wayland` and its GPU process on the same render node. Each arm records the render node per process (`<tag>.gpu.txt`) and a picture (`<tag>.png`).
+- **Input:** `ede-latency-bench probe-*` injects through ede-protocol `Input { bindings: true }`, the path a real mouse or keyboard takes. It then polls `Capture { since }`. A sample ends at the first presented frame whose pixels changed inside `--region`, so the IDE's offline spinners don't count; `skipped_frames` counts the frames that didn't change it. `net` is input → that frame minus one capture (a lower bound); `to_paint` keeps the capture (an upper bound).
+- **Scenarios:** the same points as `lag-window.sh`, relative to the window. Hover and click alternate Board 0 and Board 1 of Team 0. Wheel ticks ±30 on the rail. Type alternates `a` and backspace in the Home composer, because the Assistant widget doesn't open on Wayland. Each sample waits 150 ms + a random 0..1 refresh first.
+- **Isolation:** each arm is ONE `systemd-run --user --wait` unit (app.slice, MemoryMax 6G, no swap, CPUQuota 100 % per CPU) pinned to `--cpus` (default 8-15). Stressed adds one same-weight busy loop per CPU. The unit ends with the arm, and processes are killed by their recorded group only. The script refuses to start while a game runs.
+
+```sh
+cd apps/ede && CARGO_TARGET_DIR=~/.cache/exp-<session>/target-ede \
+  ../../scripts/lanes/lane.sh heavy <owner> -- cargo build --release -p ede-bench
+export EDE_BENCH_BIN=~/.cache/exp-<session>/target-ede/release/ede-latency-bench
+P=apps/desktop/scripts/perf/lag-gpu.sh
+../../scripts/lanes/lane.sh heavy <owner> -- $P --app ide --bin target/release/exp-desktop --seed <data dir> --mode idle|stressed --out runs --label master/idle/r1
+../../scripts/lanes/lane.sh heavy <owner> -- $P --app chrome --mode idle|stressed --out runs --label chrome/idle/r1
+$P --table runs   # net p50 / p95 per scenario × arm (labels <arm>/r<N>, medians over rounds)
+```
+
+### Master vs #4221 (#EXP-2569), 2026-12-08, mint
+
+Net p50 / p95 in ms, medians of 3 interleaved rounds per mode, all on the Intel iGPU, pinned to CPUs 8-15 (stressed: 8 same-weight busy loops there). Chrome stressed has 2 rounds, because the game guard stopped one arm.
+
+| scenario | master idle | #4221 idle | Chrome idle | master stressed | #4221 stressed | Chrome stressed |
+|---|---|---|---|---|---|---|
+| hover (Board 0 ↔ 1) | 43.0 / 50.1 | 42.6 / 46.8 | 19.4 / 22.0 | 49.7 / 67.5 | 47.3 / 70.8 | 29.3 / 37.0 |
+| wheel tick (rail) | 43.4 / 50.4 | **8.4 / 23.6** | 39.6 / 56.1 | 41.2 / 59.4 | **6.6 / 20.0** | 41.9 / 72.7 |
+| type (Home composer) | 34.7 / 48.6 | 32.8 / 58.0 | 4.2 / 20.5 | 47.1 / 60.7 | 48.0 / 60.6 | 28.2 / 34.5 |
+| click (row → board) | 45.9 / 59.1 | 43.8 / 61.0 | 18.3 / 24.1 | 58.2 / 87.9 | 59.1 / 81.1 | 27.0 / 37.5 |
+
+No sample was lost. On master, hover, wheel and click each skip exactly one presented frame per sample: the IDE's first frame after the input leaves the region unchanged, and the change lands one frame later, at about 2.5 refreshes. #4221 removes that frame for the wheel only (`skipped_frames` drops from ≈ 60 to 1–4 per 60). Chrome's wheel is slow here because of its smooth-scroll animation on Wayland; on Xvfb it takes 14 ms.
+
 
 ## Baseline (2026-12-07, mint, 32 cores, host load ~17–23 from other sessions)
 
