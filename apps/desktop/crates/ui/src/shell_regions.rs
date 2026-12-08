@@ -298,6 +298,44 @@ pub(crate) fn sidebar_input(cx: &mut App) -> IdeSidebarInput {
     gather_at(None, None, false, &mut TeamMarks::new(), cx).0
 }
 
+/// #EXP-2555: the rail's per-root rows kept across derives: a placed
+/// session's glyph and row (its tree, title and badge), an Active row's
+/// agent and Delete entry. A sessions write re-gathers the roots it touched
+/// only ([`crate::session_data::roots_written_since`]); a move of anything
+/// else a row reads (its issues' titles, the read marks, the viewer, their
+/// memberships) re-gathers them all.
+#[derive(Default)]
+struct RailRoots {
+    at: Option<((gpui::EntityId, u64), RailRootsStamp)>,
+    placed: HashMap<String, (Glyph, IdeItemInput)>,
+    active: HashMap<String, (Vec<String>, Option<coding::CodingAgent>, bool)>,
+}
+
+/// What a kept row reads besides its tree: session_issues, issues,
+/// session_reads and team_members revisions, and the viewer.
+type RailRootsStamp = ([u64; 4], Option<String>);
+
+thread_local! {
+    static RAIL_ROOTS: RefCell<RailRoots> = RefCell::default();
+}
+
+/// #EXP-2555 (tests): a gather off the kept rows equals a whole one (the
+/// input, every glyph, the Delete entries); `None` = equal, else both.
+#[cfg(test)]
+pub(crate) fn kept_rail_rows_differ(cx: &mut App) -> Option<String> {
+    let kept = gather_at(None, None, false, &mut TeamMarks::new(), cx);
+    RAIL_ROOTS.with(|kept| *kept.borrow_mut() = RailRoots::default());
+    let whole = gather_at(None, None, false, &mut TeamMarks::new(), cx);
+    if kept.0 != whole.0 {
+        return Some(format!("input: kept {:?}\nwhole {:?}", kept.0, whole.0));
+    }
+    let moved: Vec<&String> = whole.1.iter().filter(|(icon, glyph)| kept.1.get(*icon) != Some(*glyph)).map(|(icon, _)| icon).collect();
+    if !moved.is_empty() || kept.1.len() != whole.1.len() {
+        return Some(format!("glyphs differ: {moved:?}"));
+    }
+    (kept.2.deletable != whole.2.deletable).then(|| format!("deletable: kept {:?} whole {:?}", kept.2.deletable, whole.2.deletable))
+}
+
 /// [`gather`] for an open `screen` (and the window's active `board`).
 fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: bool, marks: &mut TeamMarks, cx: &mut App) -> (IdeSidebarInput, HashMap<String, Glyph>, RowExtras) {
     let mut extras = RowExtras { getting_started, ..Default::default() };
@@ -363,6 +401,28 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
         all_teams.iter().map(|team| (team.id.clone(), crate::session_data::live_roots_for_rail(&team.id, cx))).collect()
     };
     let cx: &App = cx;
+    // #EXP-2555: the per-root rows the last gather kept, and the roots a
+    // sessions write since moved (`None`: every root).
+    let rail_stamp: RailRootsStamp = (
+        [
+            collections.session_issues.read(cx).revision(),
+            collections.issues.read(cx).revision(),
+            collections.session_reads.read(cx).revision(),
+            collections.team_members.read(cx).revision(),
+        ],
+        crate::session_data::signed_in_user(cx),
+    );
+    let rail_at = (collections.sessions.entity_id(), collections.sessions.read(cx).revision());
+    let mut kept = RAIL_ROOTS.with(|kept| std::mem::take(&mut *kept.borrow_mut()));
+    let moved = match kept.at.take() {
+        Some((at, stamp)) if stamp == rail_stamp => crate::session_data::roots_written_since(Some(at), cx),
+        _ => None,
+    };
+    // A root stands when no write touched it nor a row of its kept tree (a
+    // row that left the tree).
+    let still = |root: &str, tree: &[String]| moved.as_ref().is_some_and(|moved| !moved.contains(root) && !tree.iter().any(|id| moved.contains(id)));
+    let mut placed_rows: HashMap<String, (Glyph, IdeItemInput)> = HashMap::new();
+    let mut active_rows: HashMap<String, (Vec<String>, Option<coding::CodingAgent>, bool)> = HashMap::new();
     let session_rows = collections.sessions.read(cx);
     let sessions: Vec<&domain::rows::SessionRow> = session_rows.iter().filter(|s| s.parent_id.is_none()).collect();
     // ONE pass for every team (was per team, and every placed session's tree
@@ -458,15 +518,23 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
         for item in placed {
             let Some(session) = root_by_id.get(item.id.as_str()).copied() else { continue };
             let icon = format!("ide:run:{}", session.id);
-            let agent = crate::run_rows::run_agent(session.cli.as_deref());
-            let state = crate::sidebar::running_row_state(crate::session_data::session_is_working(session), false);
-            glyphs.insert(icon.clone(), Glyph::Run(agent, state));
-            let tree: Vec<String> = trees.get(session.id.as_str()).into_iter().flatten().map(|id| id.to_string()).collect();
-            let name = crate::session_data::session_title_of(&session.id, cx).unwrap_or_else(|| domain::session_tree::SESSION_CHAT.copy.untitled.clone());
-            // A placed session wears its chat row's badge.
-            let badge = tracing::trace_span!("rail.root_badge").in_scope(|| crate::session_data::root_badge(session, &tree, cx));
-            let needs_you = badge.tone == domain::nav_badges::CountBadgeTone::Attention;
-            items.push(IdeItemInput { kind: "session".into(), id: session.id.clone(), name, icon, session_ids: tree, needs_you, unread: badge.count, ..Default::default() });
+            let row = match kept.placed.remove(&session.id).filter(|(_, row)| still(&session.id, &row.session_ids)) {
+                Some(row) => row,
+                None => {
+                    crate::session_data::note_rail_root_gathered(&session.id);
+                    let agent = crate::run_rows::run_agent(session.cli.as_deref());
+                    let state = crate::sidebar::running_row_state(crate::session_data::session_is_working(session), false);
+                    let tree: Vec<String> = trees.get(session.id.as_str()).into_iter().flatten().map(|id| id.to_string()).collect();
+                    let name = crate::session_data::session_title_of(&session.id, cx).unwrap_or_else(|| domain::session_tree::SESSION_CHAT.copy.untitled.clone());
+                    // A placed session wears its chat row's badge.
+                    let badge = tracing::trace_span!("rail.root_badge").in_scope(|| crate::session_data::root_badge(session, &tree, cx));
+                    let needs_you = badge.tone == domain::nav_badges::CountBadgeTone::Attention;
+                    (Glyph::Run(agent, state), IdeItemInput { kind: "session".into(), id: session.id.clone(), name, icon: icon.clone(), session_ids: tree, needs_you, unread: badge.count, ..Default::default() })
+                }
+            };
+            glyphs.insert(icon, row.0.clone());
+            items.push(row.1.clone());
+            placed_rows.insert(session.id.clone(), row);
         }
         input.closed.extend(entries.iter().filter(|e| e.kind == SidebarEntryKind::Folder && !crate::ui_prefs::sidebar_folder_open(&sidebar_folder_open_key(team_id, &e.id))).map(|e| e.id.clone()));
         input.teams.push(IdeTeamInput {
@@ -491,29 +559,39 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
     for (team, rows) in all_teams.iter().zip(live_roots) {
         debug_assert_eq!(team.id, rows.0);
         for row in rows.1 {
-            // #PERF-31: the rows by reference (a clone per tree member
-            // copied every digest).
-            let agent = row
-                .session_ids
-                .iter()
-                .rev()
-                .filter_map(|id| session_rows.get(id))
-                .find(|session| crate::session_data::session_is_working(session))
-                .or_else(|| session_rows.get(&row.root_id))
-                .and_then(|session| crate::run_rows::run_agent(session.cli.as_deref()));
+            let (agent, deletable) = match kept.active.remove(&row.root_id).filter(|(tree, ..)| *tree == row.session_ids && still(&row.root_id, tree)) {
+                Some((_, agent, deletable)) => (agent, deletable),
+                None => {
+                    crate::session_data::note_rail_root_gathered(&row.root_id);
+                    // #PERF-31: the rows by reference (a clone per tree
+                    // member copied every digest).
+                    let agent = row
+                        .session_ids
+                        .iter()
+                        .rev()
+                        .filter_map(|id| session_rows.get(id))
+                        .find(|session| crate::session_data::session_is_working(session))
+                        .or_else(|| session_rows.get(&row.root_id))
+                        .and_then(|session| crate::run_rows::run_agent(session.cli.as_deref()));
+                    let deletable = session_rows.get(&row.root_id).is_some_and(|root| crate::chat_actions::chat_entries_of(root, cx).contains(&domain::chats::ChatMenuEntry::Delete));
+                    (agent, deletable)
+                }
+            };
+            active_rows.insert(row.root_id.clone(), (row.session_ids.clone(), agent.clone(), deletable));
             let icon = format!("ide:run:{}", row.root_id);
             glyphs.insert(icon.clone(), Glyph::Run(agent, crate::sidebar::running_row_state(row.busy, row.needs_you)));
             if let Some(device) = &row.device_id {
                 glyphs.insert(format!("ide:device:{}", row.root_id), Glyph::Device { device: device.clone(), row: row.root_id.clone() });
             }
             let team_mark = shown.contains(&team.id).then(|| team_mark_icon(&team.id));
-            if session_rows.get(&row.root_id).is_some_and(|root| crate::chat_actions::chat_entries_of(root, cx).contains(&domain::chats::ChatMenuEntry::Delete)) {
+            if deletable {
                 extras.deletable.insert(row.root_id.clone());
             }
 
             input.active.push(IdeActiveInput { id: row.root_id, title: row.title, icon, session_ids: row.session_ids, team_mark, team: Some(team.id.clone()) });
         }
     }
+    RAIL_ROOTS.with(|kept| *kept.borrow_mut() = RailRoots { at: Some((rail_at, rail_stamp)), placed: placed_rows, active: active_rows });
     (input, glyphs, extras)
 }
 

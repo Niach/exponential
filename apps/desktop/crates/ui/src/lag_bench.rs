@@ -208,6 +208,7 @@ fn seed(shapes: Vec<(&'static str, Vec<Value>)>, cx: &mut gpui::App) -> usize {
             "repositories" => seed_rows(&c.repositories, rows, cx),
             "ci_runs" => seed_rows(&c.ci_runs, rows, cx),
             "ci_jobs" => seed_rows(&c.ci_jobs, rows, cx),
+            "sidebar_layout" => seed_rows(&c.sidebar_layout, rows, cx),
             other => unreachable!("an unseeded shape {other}"),
         }
     }
@@ -782,6 +783,78 @@ fn one_frame_per_session_write() {
     }
     println!("[lag] (frames, rail renders, new chat views) per session write: {per_write:?}, frames after: {after:?}");
     assert_eq!(per_write, vec![(1, 1, 0); 6], "(frames, rail renders, new Assistant chat views) per unrelated session write");
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// #EXP-2555 (the PR gate, machine-independent): a session write gathers
+/// the rail's rows of ITS root only. An agent turn lands a session row; the
+/// rail's derive re-gathered every row of every team for it (each live
+/// row's tree, each Active row's glyph and menu, each placed row's tree,
+/// title and badge: ~3.5 ms of the write's frame). And what it keeps is
+/// what a whole gather answers.
+#[test]
+fn one_session_write_gathers_its_own_root() {
+    if !gpu_or_skip("one_session_write_gathers_its_own_root") {
+        return;
+    }
+    let mut shapes = seed_shapes_of(120, 20);
+    // The viewer placed a dozen of team t0's roots in its sidebar.
+    shapes.push((
+        "sidebar_layout",
+        (0..12).map(|r| json!({"id": format!("lay{r}"), "user_id": ME, "team_id": "t0", "section": "team", "kind": "item", "target_id": format!("s0-{r}"), "sort_order": r})).collect(),
+    ));
+    let (mut cx, window, _dir) = open_shell(shapes);
+    let write = |cx: &mut HeadlessAppContext, r: usize, k: usize| {
+        let root = format!("s0-{r}");
+        cx.update(|cx| {
+            let c = sync::Store::global(cx).collections().clone();
+            seed_rows(&c.sessions, vec![json!({
+                "id": root, "team_id": "t0", "root_id": root, "user_id": ME, "status": "running", "busy": true,
+                "shared": true, "cli": "claude", "device_id": "d0", "created_at": at(1), "updated_at": at(70_000 + k),
+                "title": format!("Turn {k}"), "digest": digest(&root, 70_000 + k, false),
+            })], cx);
+        });
+    };
+    // The first write of the run warms what a first write builds.
+    write(&mut cx, 1, 0);
+    for _ in 0..20 {
+        display_tick(window, &mut cx);
+    }
+    // Placed roots (0..12), live ones (r % 12 == 0 runs), plain ones.
+    let mut per_write = Vec::new();
+    for (k, r) in [3usize, 12, 5, 24, 30, 7, 41].into_iter().enumerate() {
+        crate::session_data::RAIL_ROOTS_GATHERED.with(|roots| roots.borrow_mut().clear());
+        let derives = crate::sidebar::RAIL_DERIVES.with(std::cell::Cell::get);
+        write(&mut cx, r, k + 1);
+        drain(&mut cx);
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+        assert!(crate::sidebar::RAIL_DERIVES.with(std::cell::Cell::get) > derives, "the write derived the rail");
+        let gathered: Vec<String> = crate::session_data::RAIL_ROOTS_GATHERED.with(|roots| roots.borrow().iter().cloned().collect());
+        per_write.push((format!("s0-{r}"), gathered.len(), gathered.into_iter().filter(|id| *id != format!("s0-{r}")).take(3).collect::<Vec<_>>()));
+    }
+    println!("[lag] (written root, roots gathered, others) per session write: {per_write:?}");
+    assert!(per_write.iter().all(|(_, n, others)| *n == 1 && others.is_empty()), "one session write gathers its own root alone: {per_write:?}");
+    // Children leave their trees (a live root's running child, a placed
+    // root's ended one): both old roots re-gather too.
+    cx.update(|cx| {
+        let c = sync::Store::global(cx).collections().clone();
+        let child = |id: &str, root: &str, running: bool| json!({
+            "id": id, "team_id": "t0", "root_id": root, "parent_id": root, "depth": 1, "user_id": ME,
+            "status": if running { "running" } else { "ended" }, "busy": running, "shared": true, "cli": "codex",
+            "created_at": at(1), "updated_at": at(80_000), "title": format!("Moved {id}"),
+        });
+        seed_rows(&c.sessions, vec![child("s0-12-c0", "s0-24", true), child("s0-3-c1", "s0-5", false)], cx);
+    });
+    drain(&mut cx);
+    for _ in 0..20 {
+        display_tick(window, &mut cx);
+    }
+    // What the rail keeps is what a whole gather answers.
+    let differ = cx.update(|cx| crate::shell_regions::kept_rail_rows_differ(cx));
+    assert!(differ.is_none(), "the kept rows = a whole gather's: {}", differ.unwrap_or_default());
     std::mem::forget(cx);
     std::mem::forget(_dir);
 }

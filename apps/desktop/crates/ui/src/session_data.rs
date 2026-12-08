@@ -2256,16 +2256,18 @@ pub(crate) fn live_roots_from(
     sessions: &[&SessionRow],
     team_pulls: &[PullRequestRow],
 ) -> Vec<LiveRootRow> {
-    live_roots_with(groups, sessions, &crate::chats_view::ChatWords::new(team_pulls))
+    live_roots_with(groups, sessions, &crate::chats_view::ChatWords::new(team_pulls), |_| None)
 }
 
 /// [`live_roots_from`] over the team's words read once.
-fn live_roots_with(groups: &[ChatsListGroup], sessions: &[&SessionRow], words: &crate::chats_view::ChatWords) -> Vec<LiveRootRow> {
+fn live_roots_with(groups: &[ChatsListGroup], sessions: &[&SessionRow], words: &crate::chats_view::ChatWords, keep: impl Fn(&str) -> Option<Vec<String>>) -> Vec<LiveRootRow> {
     let rows = domain::session_tree::rail_chats(groups, |row| words.word(&row.session_id, row.busy, row.needs_you, row.wall.is_some()));
     // #LOGS-11 / #PERF-3: the trees of the rail's rows only, in one pass.
-    let wanted: HashSet<&str> = rows.iter().map(|row| row.session_id.as_str()).collect();
+    let kept: HashMap<String, Vec<String>> = rows.iter().filter_map(|row| keep(&row.session_id).map(|ids| (row.session_id.clone(), ids))).collect();
+    let wanted: HashSet<&str> = rows.iter().map(|row| row.session_id.as_str()).filter(|id| !kept.contains_key(*id)).collect();
     let trees = rail_trees(&wanted, sessions);
-    live_rows(rows, |id| trees.get(id).cloned().unwrap_or_default())
+    drop(wanted);
+    live_rows_keeping(rows, |id| kept.get(id).cloned(), |id| trees.get(id).cloned().unwrap_or_default())
 }
 
 /// The sessions of each `wanted` row's tree: the sessions it roots, and a
@@ -2286,13 +2288,18 @@ fn rail_trees<'a>(wanted: &HashSet<&str>, sessions: &[&'a SessionRow]) -> HashMa
     trees
 }
 
-/// The rail's rows as live roots, each with its tree (`tree_of`).
-fn live_rows<'a>(rows: Vec<domain::session_tree::ChatsListRow>, tree_of: impl Fn(&str) -> Vec<&'a SessionRow>) -> Vec<LiveRootRow> {
+/// The rail's rows as live roots, each with its tree: as `kept` answers it
+/// (#EXP-2555: a root no sessions write touched keeps its ordered tree),
+/// else ordered from `tree_of`.
+fn live_rows_keeping<'a>(rows: Vec<domain::session_tree::ChatsListRow>, kept: impl Fn(&str) -> Option<Vec<String>>, tree_of: impl Fn(&str) -> Vec<&'a SessionRow>) -> Vec<LiveRootRow> {
     rows.into_iter()
         .map(|row| {
-            let tree = tree_of(row.session_id.as_str());
+            let session_ids = kept(row.session_id.as_str()).unwrap_or_else(|| {
+                note_rail_root_gathered(&row.session_id);
+                tree_order(&tree_of(row.session_id.as_str())).iter().map(|session| session.id.clone()).collect()
+            });
             LiveRootRow {
-                session_ids: tree_order(&tree).iter().map(|session| session.id.clone()).collect(),
+                session_ids,
                 root_id: row.session_id,
                 unread: row.unread,
                 team_id: row.team_id,
@@ -2341,6 +2348,45 @@ pub(crate) fn team_pulls(team_id: &str, cx: &App) -> Rc<Vec<PullRequestRow>> {
     rows
 }
 
+/// #EXP-2555: the rail rows whose per-root work ran (a live row's tree, an
+/// Active row's glyph and menu, a placed row's tree, title and badge): the
+/// gate's budget, one session write = its own root.
+/// #EXP-2555: the roots whose tree the sessions writes since `since` (the
+/// collection's entity and revision) touched: each written row's root and
+/// the row itself (a reader also drops a kept tree holding a written row:
+/// the row may have left it). `None` = not told (another store, a wholesale write, a
+/// log overrun, a row gone): every root moved.
+pub(crate) fn roots_written_since(since: Option<(gpui::EntityId, u64)>, cx: &App) -> Option<HashSet<String>> {
+    let store = Store::try_global(cx)?;
+    let collection = &store.collections().sessions;
+    let (entity, revision) = since?;
+    if entity != collection.entity_id() {
+        return None;
+    }
+    let sessions = collection.read(cx);
+    let mut roots = HashSet::new();
+    for key in sessions.changed_since(revision)? {
+        let sync::protocol::RowKey::Single(id) = key else { return None };
+        let row = sessions.get(id)?;
+        roots.insert(row.root_id_or_self().to_string());
+        roots.insert(id.clone());
+    }
+    Some(roots)
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static RAIL_ROOTS_GATHERED: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
+}
+
+#[cfg(test)]
+pub(crate) fn note_rail_root_gathered(root: &str) {
+    RAIL_ROOTS_GATHERED.with(|roots| roots.borrow_mut().insert(root.to_string()));
+}
+
+#[cfg(not(test))]
+pub(crate) fn note_rail_root_gathered(_root: &str) {}
+
 /// The rail's Active band for `team_id` ([`live_roots_from`]).
 pub(crate) fn live_roots_for_rail(team_id: &str, cx: &mut App) -> Vec<LiveRootRow> {
     // Per team (#EXP-2027: the rail asks for every team per refresh).
@@ -2357,26 +2403,39 @@ pub(crate) fn live_roots_for_rail(team_id: &str, cx: &mut App) -> Vec<LiveRootRo
     // #PERF-10: the bands, the words and the trees as they were: the rows
     // stand (an agent, a team or a read mark write moved none of them).
     let stamp = (sessions.entity_id(), sessions.read(cx).revision());
-    let hit = MEMO.with(|memo| {
-        memo.borrow()
-            .get(team_id)
-            .filter(|((at_groups, at_words, store, revision), _)| Rc::ptr_eq(at_groups, &groups) && Rc::ptr_eq(at_words, &words) && (*store, *revision) == stamp)
-            .map(|(_, rows)| rows.clone())
+    let (hit, before) = MEMO.with(|memo| {
+        let memo = memo.borrow();
+        let Some(((at_groups, at_words, store, revision), rows)) = memo.get(team_id) else { return (None, None) };
+        if Rc::ptr_eq(at_groups, &groups) && Rc::ptr_eq(at_words, &words) && (*store, *revision) == stamp {
+            return (Some(rows.clone()), None);
+        }
+        // #EXP-2555: the trees as they were, for the roots no write touched.
+        let trees: HashMap<String, Vec<String>> = rows.iter().map(|row| (row.root_id.clone(), row.session_ids.clone())).collect();
+        (None, Some(((*store, *revision), trees)))
     });
     if let Some(rows) = hit {
         return rows;
     }
+    let (moved, kept) = match before {
+        Some((at, trees)) => (roots_written_since(Some(at), cx), trees),
+        None => (None, HashMap::new()),
+    };
+    // A tree a written row left (a child moved to another root) moved too.
+    let keep = |root: &str| {
+        let moved = moved.as_ref().filter(|moved| !moved.contains(root))?;
+        kept.get(root).filter(|ids| !ids.iter().any(|id| moved.contains(id))).cloned()
+    };
     let sessions = sessions.read(cx);
     // #PERF-31: the trees as the team's chat rows keep them (by root, per
     // sessions write), not a pass over every synced session per team.
     let live = match cx.try_global::<IncrementalChatRows>().and_then(|kept| kept.0.get(team_id)) {
         Some(kept) => {
             let rows = domain::session_tree::rail_chats(&groups, |row| words.word(&row.session_id, row.busy, row.needs_you, row.wall.is_some()));
-            live_rows(rows, |id| kept.tree(id, team_id, &sessions))
+            live_rows_keeping(rows, keep, |id| kept.tree(id, team_id, &sessions))
         }
         None => {
             let rows: Vec<&SessionRow> = sessions.iter().filter(|session| session.team_id.as_deref() == Some(team_id)).collect();
-            live_roots_with(&groups, &rows, &words)
+            live_roots_with(&groups, &rows, &words, keep)
         }
     };
     MEMO.with(|memo| memo.borrow_mut().insert(team_id.to_string(), ((groups, words, stamp.0, stamp.1), live.clone())));
