@@ -166,7 +166,6 @@ struct AgentComposerCard: View {
             if let teamsPick = model.teamsPick {
                 ComposerScopePill(
                     binding: teamsPick,
-                    recents: model.chatRecents,
                     resolved: model.scopeDefault,
                     flash: model.scopeFlash,
                     flashUntil: model.scopeFlashUntil,

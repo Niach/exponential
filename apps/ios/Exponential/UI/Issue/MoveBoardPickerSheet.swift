@@ -42,10 +42,6 @@ struct MoveBoardPicker: View {
                 teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
                 uniquingKeysWith: { first, _ in first }
             ),
-            boardColors: Dictionary(
-                boards.compactMap { board in board.color.map { (board.id, $0) } },
-                uniquingKeysWith: { first, _ in first }
-            ),
             open: open,
             hideTrigger: true,
             onDismiss: onDismiss
