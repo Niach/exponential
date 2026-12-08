@@ -1,6 +1,6 @@
 # genUI — round 5 contract (VAPP-162)
 
-Round 5 adds the low-level pieces the spezl drafts (a chat app with voice
+Round 5 adds the low-level pieces chat drafts (a chat app with voice
 calls, push-to-talk, computer-use plans and QR pairing) kept rebuilding: a
 chat bubble, a call screen, a plan card, a QR code and a QR scanner, plus
 five extensions of existing components. This file is the CONTRACT half:

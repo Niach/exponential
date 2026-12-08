@@ -127,7 +127,7 @@ module_column = Box(style={display: "flex", flexDirection: "column", gap: "$spac
 themes_main = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[themes_main_t, themes_main_f])
 themes_main_t = Text(text="Themes", variant="title")
 themes_main_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.background", overflow: "hidden"}, children=[theme_desktop, themes_main_s1, theme_gtk, themes_main_s2, theme_icons, themes_main_s3, theme_cursor])
-theme_desktop = Row(title="Desktop", value="Rerusted", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52})
+theme_desktop = Row(title="Desktop", value="Exponential", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52})
 themes_main_s1 = Separator()
 theme_gtk = SettingsRow(label="Applications", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[theme_gtk_c])
 theme_gtk_c = Select(name="theme_gtk_c", options=$/config/theme/options/gtk, value=$/config/theme/gtk, style={width: 240}, on={change: ede_config(theme={gtk: $/config/theme/gtk})})

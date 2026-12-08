@@ -27325,10 +27325,10 @@ archive (apt-get source gcc-12), from https://gcc.gnu.org/ and from the
 CrispASR maintainers as their notices below state; it is fetched by the
 member's machine, not redistributed by Exponential.
 
-EXP-1424: when the wake phrase has a model of its own (spezl's "Hey spezl"),
-the worker downloads, on first use, openWakeWord v0.5.1's melspectrogram and
-speech-embedding models (https://github.com/dscripka/openWakeWord, Apache-2.0,
-David Scripka; the embedding re-implements Google's speech_embedding,
+EXP-1424: when the wake phrase has a model of its own, the worker downloads,
+on first use, openWakeWord v0.5.1's melspectrogram and speech-embedding models
+(https://github.com/dscripka/openWakeWord, Apache-2.0, David Scripka; the
+embedding re-implements Google's speech_embedding,
 https://www.kaggle.com/models/google/speech-embedding, Apache-2.0; not
 modified by Exponential) and the phrase's classifier, trained by Exponential
 with livekit-wakeword (https://github.com/livekit/livekit-wakeword,

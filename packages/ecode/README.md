@@ -6,7 +6,7 @@ eCode's contract (#EXP-1612, spec #EXP-1613). eCode puts git and CI in one libra
 - own git: refs on the host, packs in the team bucket;
 - own CI: a pipeline file, runners on team devices.
 
-It is built server-free first, so a host without any server (Rerusted, #RUST-9) uses it as is. The Exponential server is one optional provider and sync layer.
+It is built server-free first, so a host without any server uses it as is. The Exponential server is one optional provider and sync layer.
 
 `contract.json` generates the enums and small rules into four places with `bun run --filter @exp/ecode generate`:
 

@@ -28,7 +28,7 @@ with `bun packages/exponential-ui/release/check-gpui-revs.ts`):
 | gpui-component | `0.9.0` | `gpui-component`, `gpui-base`, `gpui-kit-assets`, `gpui-component-macros` (longbridge/gpui-kit) |
 | rust | `1.98.1` | `rust-toolchain.toml` |
 
-### Consuming it (Exponential desktop, spezl desktop, any gpui app)
+### Consuming it (Exponential desktop, any gpui app)
 
 Take the SDK from the release tag and copy the gpui lines from the table,
 all from the SAME tag:
