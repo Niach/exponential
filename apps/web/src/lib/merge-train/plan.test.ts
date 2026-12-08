@@ -8,7 +8,7 @@ import { buildUnits, decideRun, queuePositions, subtreeIdle, subtreeWorking, typ
 
 interface BisectCase {
   name: string
-  input: { batch: number[][]; culprits: number[]; flaky?: number }
+  input: { batch: number[][]; culprits: number[]; flaky?: number; drift?: number[]; landedBefore?: number[] }
   expected: { runs: number[][]; landed: number[]; failing: number[] }
 }
 
@@ -27,13 +27,18 @@ function replay(input: BisectCase[`input`]) {
       flaky -= 1
       red = true
     }
+    // #EXP-2580: drift = the later of the pair red with the earlier in the run or landed.
+    const [early, late] = input.drift ?? []
+    const drift =
+      !red && late !== undefined && prs.includes(late) && (prs.includes(early!) || landed.includes(early!) || (input.landedBefore ?? []).includes(early!))
+    red ||= drift
     const verdict: Pick<TrainVerdict, `state` | `composed` | `conflicts`> = {
       state: red ? `red` : `green`,
       composed: run.units,
       conflicts: [],
     }
     const unitOf = (numbers: number[]) => numbers
-    const decision: RunDecision<number> = decideRun(run, verdict, unitOf)!
+    const decision: RunDecision<number> = decideRun(run, verdict, unitOf, drift)!
     landed.push(...decision.land.flat())
     failing.push(...decision.failing.flat())
     run = decision.next
