@@ -504,6 +504,8 @@ fn watch_events(ctx: &mut Ctx, watcher_id: &str, watches: &[Watch]) -> Step<()> 
     for watch in watches {
         let invalid = match watch.kind {
             WatchKind::At => watch.at.is_none(),
+            // #EXP-2582: a lane watch names a lane class (lanes.json `rules.classes`).
+            WatchKind::Lane => !matches!(watch.subject_id.as_deref(), Some("ios" | "android" | "heavy" | "light")),
             _ => watch.subject_id.as_deref().is_none_or(str::is_empty),
         };
         if invalid {
@@ -512,7 +514,12 @@ fn watch_events(ctx: &mut Ctx, watcher_id: &str, watches: &[Watch]) -> Step<()> 
         let normal = Watch {
             id: watch.id.clone(),
             kind: watch.kind,
-            subject_id: if watch.kind == WatchKind::At { None } else { watch.subject_id.clone() },
+            subject_id: match watch.kind {
+                WatchKind::At => None,
+                // It waits for the watcher's OWN grant.
+                WatchKind::Lane => watch.subject_id.as_deref().map(|class| format!("{watcher_id}:{class}")),
+                _ => watch.subject_id.clone(),
+            },
             status: if watch.kind == WatchKind::IssueStatus { watch.status.clone() } else { None },
             at: if watch.kind == WatchKind::At { watch.at } else { None },
             label: watch.label.clone(),
@@ -541,6 +548,7 @@ fn fires(watch: &Watch, kind: &str, subject_id: &str, status: Option<&str>) -> b
         "pr_closed" => matches!(watch.kind, WatchKind::PrChecks | WatchKind::PrClosed),
         "issue_status" => watch.kind == WatchKind::IssueStatus && (watch.status.is_none() || watch.status.as_deref() == status),
         "pr_checks" => watch.kind == WatchKind::PrChecks,
+        "lane" => watch.kind == WatchKind::Lane,
         _ => false,
     }
 }

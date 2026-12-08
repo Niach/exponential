@@ -975,7 +975,7 @@
           "required": false,
           "bindable": true,
           "responsive": false,
-          "description": "Header-end link firing `action`."
+          "description": "Header-end text action firing `action`."
         },
         {
           "name": "style",
@@ -5947,7 +5947,7 @@
           "bindable": false,
           "responsive": false,
           "default": "text",
-          "description": "Keyboard and masking."
+          "description": "Keyboard and masking; `search` leads with a magnifier."
         },
         {
           "name": "placeholder",

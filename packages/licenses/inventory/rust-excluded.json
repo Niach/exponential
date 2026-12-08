@@ -568,6 +568,10 @@
       "reason": "workspace member — Exponential's own Apache-2.0 code, covered by the repository LICENSE"
     },
     {
+      "package": "thread-priority@0.14.198",
+      "reason": "workspace member — Exponential's own Apache-2.0 code, covered by the repository LICENSE"
+    },
+    {
       "package": "tiny_http@0.12.0",
       "reason": "dev-dependency only — compiled for tests and benchmarks, never linked into a distributed artifact"
     },

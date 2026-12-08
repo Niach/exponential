@@ -5,6 +5,7 @@
 // pure function: no I/O, no clock (the envelope's `at` is now). The Rust
 // `eagent-hub-core` (#EXP-1509) replays the same fixtures.
 
+import { LANE_CLASSES, type LaneClass } from "./lanes"
 import { failure, isValidId, type Failure } from "@exp/ecore"
 import {
   askHiddenText,
@@ -413,10 +414,12 @@ function watchEvents(ctx: Ctx, watcher: HubSession, watches: readonly Watch[]) {
   const added: Watch[] = []
   for (const watch of watches) {
     if (watch.kind === `at` ? watch.at == null : !watch.subjectId) refuse(`invalid`, copy.watchInvalid)
+    // #EXP-2582: a lane watch names a lane class and waits for the watcher's OWN grant.
+    if (watch.kind === `lane` && !LANE_CLASSES.includes(watch.subjectId as LaneClass)) refuse(`invalid`, copy.watchInvalid)
     const normal: Watch = {
       id: watch.id,
       kind: watch.kind,
-      subjectId: watch.kind === `at` ? null : watch.subjectId,
+      subjectId: watch.kind === `at` ? null : watch.kind === `lane` ? `${watcher.id}:${watch.subjectId}` : watch.subjectId,
       status: watch.kind === `issue_status` ? (watch.status ?? null) : null,
       at: watch.kind === `at` ? watch.at : null,
       label: watch.label,
@@ -437,6 +440,7 @@ function fires(watch: Watch, kind: string, subjectId: string, status: string | n
   if (kind === `gone`) return true
   if (kind === `pr_closed`) return watch.kind === `pr_checks` || watch.kind === `pr_closed`
   if (kind === `issue_status`) return watch.kind === `issue_status` && (watch.status === null || watch.status === status)
+  if (kind === `lane`) return watch.kind === `lane`
   return watch.kind === kind
 }
 

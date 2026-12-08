@@ -4450,6 +4450,9 @@ fn main() {
         voice_tray::follow(voice_tx);
     }
 
+    // #EXP-2555: the panel's UI thread above same-weight work in its scope
+    // (rtkit; threads it spawns from here on start at nice 0).
+    thread_priority::ui();
     gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
         // #EDE-172 (P4): gpui's Wayland connection did its first roundtrip.
         control::refuse_ptrace();

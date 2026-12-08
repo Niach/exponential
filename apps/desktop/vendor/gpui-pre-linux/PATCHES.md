@@ -237,6 +237,21 @@ went away while the app ran turned into a stream of error reports
 - **Test:** `x11_connection_tests` (`platform.rs`, child processes on a
   private Xvfb), in the gate's vendored patch test step.
 
+## Background threads below the main thread (#EXP-2555)
+
+Marked `Exponential patch (#EXP-2555)` in the source.
+
+- **`src/linux/dispatcher.rs`:** the background executor's `Worker-N`
+  threads call `background_priority()` first (not the `Timer` thread,
+  whose wake-ups resume foreground tasks the UI waits on): nice
+  10 (never raising a thread that already runs lower). Upstream ran them at
+  the main thread's nice, so 32 workers busy with the app's own background
+  work (sync, DB, indexing) took cores from the thread that paints. Inside
+  one cgroup nice 10 weighs 110 against the main thread's 1024. Threads a
+  worker spawns inherit it.
+- **Test:** `background_priority_tests` (`dispatcher.rs`), in the gate's
+  vendored patch test step.
+
 ## Packaging
 
 `Cargo.toml` stays the crates.io-normalised manifest. Dropped from the

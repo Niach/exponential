@@ -145,3 +145,19 @@ fn the_row_is_a_group_named_by_its_label() {
     assert_eq!(a11y["label"], "Digest");
     assert_eq!(a11y["description"], "How often the summary goes out.");
 }
+
+#[test]
+fn a_search_input_never_overflows_the_control_column() {
+    // #EXP-2549: a search Input (the magnifier ahead of a long placeholder) at
+    // a phone's widths and a desktop pane's stays inside the control column,
+    // and the column inside its 60% cap.
+    for width in [320.0, 390.0, 900.0] {
+        let input = json!({"id": "q", "component": "Input", "props": {"label": "", "name": "q", "type": "search", "variant": "box", "placeholder": "Search every setting, board, member and key"}});
+        let (s, out) = lay(tree("ltr", None, input), width);
+        let (control, root, field) = (frame(&s, &out, "r.control"), frame(&s, &out, "q"), frame(&s, &out, "q.field"));
+        assert!(control.w <= 0.6 * (width - 32.0) + 0.01, "{width}: at most 60% of the inner width: {control:?}");
+        for f in [root, field] {
+            assert!(f.x >= control.x - 0.01 && f.x + f.w <= control.x + control.w + 0.01, "{width}: {f:?} inside {control:?}");
+        }
+    }
+}

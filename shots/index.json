@@ -2472,8 +2472,8 @@
         "file": "shots/ede-panel-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 20750,
-        "sha256": "6e499ca48e90ae2748bb761bc50e5b8579f2be12bf4aed8ec989efcda0857ba9"
+        "bytes": 20818,
+        "sha256": "6883e8a3abfaa2650355f5ca9693b4d2c1a65dab6874890b9d61525a7dfa41c0"
       }
     },
     "ede-scale": {
@@ -2490,8 +2490,8 @@
         "file": "shots/ede-settings/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 28902,
-        "sha256": "00b72e43f17ea47712e26235175b280ff82b5593d3b6a7012c27f28108c75ef0"
+        "bytes": 28950,
+        "sha256": "3d9cc2d3ca9b33cabc405a7bd37b92a41da13471b3a5ee2de7290bd8079d3eb9"
       }
     },
     "ede-settings-module": {
@@ -3939,8 +3939,8 @@
         "file": "shots/exponential-ui-input/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 35836,
-        "sha256": "2e8b9083f5f4d38e08b1d2a0cbec478dd9b53dd31403988feaa1b966b7b8a343"
+        "bytes": 36922,
+        "sha256": "5b273829299c07dc4e0c9aa0f6575329c14e29cb8ce97101d3b82b2bde072eb2"
       },
       "web": {
         "file": "shots/exponential-ui-input/web.webp",
@@ -4874,8 +4874,8 @@
         "file": "shots/exponential-ui-section/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 21550,
-        "sha256": "ba017fa5b22c68fd010e542b46cdf1adca43fdbbdb93748d203fc520fb489303"
+        "bytes": 21524,
+        "sha256": "30db9926ba80fdcd8b897464dc57a902639844046386fa11525b960b7805a21a"
       },
       "web": {
         "file": "shots/exponential-ui-section/web.webp",

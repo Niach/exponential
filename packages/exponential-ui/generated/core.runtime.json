@@ -1517,6 +1517,7 @@
     "Select.dropdown": "ui-chevron-down",
     "Select.clear": "ui-clear",
     "SearchList.search": "search",
+    "Input.search": "search",
     "SearchList.check": "ui-check",
     "Table.sortIcon.asc": "ui-chevron-up",
     "Table.sortIcon.desc": "ui-chevron-down",
