@@ -25,8 +25,9 @@ name: test
 # exactly as they take a PR's files, so a batch runs only what it touches.
 
 on:
+  # #EXP-2580: every base, not only master: a PR stacked on another PR's
+  # branch gets its gate too (52 sessions waited on CI that never came).
   pull_request:
-    branches: [master]
   workflow_dispatch:
     inputs:
       base_sha:

@@ -278,6 +278,8 @@ describe(`openPullRequest`, () => {
       expect.objectContaining({ head: `exp/chat-abcd1234`, candidates: [{ number: 5, branch: `exp/EXP-0` }] })
     )
     expect(result.base).toBe(`exp/EXP-0`)
+    // #EXP-2580: the reply names the PR below (pr open warns about CI).
+    expect(result.stackedOn).toMatchObject({ number: 5 })
   })
 
   it(`refuses an explicit issue of another team before any GitHub call`, async () => {

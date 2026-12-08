@@ -121,13 +121,20 @@ export function registerPullRequestTools(scope: ToolScope) {
           userId: user.id,
           callerSessionId: own?.id ?? null,
           ...rest,
-          ...(issueIds.length > 0 ? { issueIds } : {}),
+          // #FEED-358: an explicit [] links none; omitted = the session's share.
+          ...(refs !== undefined ? { issueIds } : {}),
         })
         for (const id of issueIds) noteAgentIssueActivity(id, user.id)
         // EXP-1709: `pr_open` is a merge-train edge (readiness waits while
         // the opener works).
         trainEdge(own?.rootId)
-        return ok({ ...result, checks: await prChecks(result.pullRequestId) })
+        // #EXP-2580: a stacked PR is warned that it lands after the PR below
+        // and that CI gated on PRs into the default branch may not run yet.
+        const { stackedOn, ...opened } = result
+        const stackNote = stackedOn
+          ? { stacked: `Stacked on #${stackedOn.number}: it lands only after #${stackedOn.number}, then is retargeted onto ${stackedOn.defaultBranch}. CI that runs only on PRs into ${stackedOn.defaultBranch} may not run on it before then; open it against ${stackedOn.defaultBranch} (base) to get CI now.` }
+          : {}
+        return ok({ ...opened, ...stackNote, checks: await prChecks(result.pullRequestId) })
       } catch (e) {
         return err(e)
       }
