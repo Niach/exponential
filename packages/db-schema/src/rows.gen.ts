@@ -812,6 +812,7 @@ export const sessionsColumns = {
   lastActivityAt: z.date().nullable(),
   stoppedAt: z.date().nullable(),
   endedAt: z.date().nullable(),
+  endReason: z.string().max(16).nullable(),
   shared: z.boolean(),
   sandboxed: z.boolean(),
   title: z.string().max(255).nullable(),
