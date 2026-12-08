@@ -158,6 +158,13 @@ struct AgentSessionView: View {
     /// auto-scroll only while pinned; scrolling up pauses follow and surfaces
     /// the "Jump to bottom" pill.
     @State var atBottom = true
+    /// #EXP-2520 FOLLOW: rows that landed while the reader was up in the
+    /// history (the jump circle's CountBadge), and the feed's distance from
+    /// its bottom as last measured.
+    @State var followUnseen = 0
+    @State var feedDistance = FeedDistance()
+    /// The newest transcript row's id as the last arrival left it.
+    @State var followTailId: Int?
     /// #EXP-1976: a send from a reader scrolled up is settling at the bottom.
     @State var sendSettling = false
     /// #EXP-1976: the transcript's bottom anchor is realised.

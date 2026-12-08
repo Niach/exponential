@@ -463,10 +463,7 @@ pub(crate) fn render<V: Render>(
         recorded
     } else {
         crate::shell::window_extent(window)
-            - crate::shell::left_column_width_for(
-                crate::shell::LeftOccupant::Rail,
-                crate::shell::window_extent(window),
-            )
+            - crate::shell::left_column_width(crate::shell::window_extent(window))
             - 2. * crate::shell::PANEL_MARGIN
     };
     let shows_tree = fits_tree(available);

@@ -411,11 +411,11 @@
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.title": {
+        "resp_card_1.header.title": {
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.description": {
+        "resp_card_1.header.description": {
           "w": 96,
           "h": 20
         },
@@ -423,11 +423,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-2.header.title": {
+        "resp_card_2.header.title": {
           "w": 56,
           "h": 28
         },
-        "resp-card-2.header.description": {
+        "resp_card_2.header.description": {
           "w": 72,
           "h": 20
         },
@@ -435,11 +435,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-3.header.title": {
+        "resp_card_3.header.title": {
           "w": 48,
           "h": 28
         },
-        "resp-card-3.header.description": {
+        "resp_card_3.header.description": {
           "w": 72,
           "h": 20
         },
@@ -447,23 +447,23 @@
           "w": 8,
           "h": 28
         },
-        "resp-nav-inbox.icon": {
+        "resp_nav_inbox.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-inbox.body.title": {
+        "resp_nav_inbox.body.title": {
           "w": 40,
           "h": 20
         },
-        "resp-nav-inbox-count.label": {
+        "resp_nav_inbox_count.label": {
           "w": 8,
           "h": 20
         },
-        "resp-nav-issues.icon": {
+        "resp_nav_issues.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-issues.body.title": {
+        "resp_nav_issues.body.title": {
           "w": 48,
           "h": 20
         },
@@ -471,11 +471,11 @@
           "w": 488,
           "h": 20
         },
-        "resp-only-wide.label": {
+        "resp_only_wide.label": {
           "w": 32,
           "h": 20
         },
-        "resp-only-narrow.label": {
+        "resp_only_narrow.label": {
           "w": 48,
           "h": 20
         },
@@ -491,31 +491,31 @@
           "w": 80,
           "h": 36
         },
-        "resp-chip-0.label": {
+        "resp_chip_0.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-1.label": {
+        "resp_chip_1.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-2.label": {
+        "resp_chip_2.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-3.label": {
+        "resp_chip_3.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-4.label": {
+        "resp_chip_4.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-5.label": {
+        "resp_chip_5.label": {
           "w": 40,
           "h": 20
         },
-        "resp-chip-6.label": {
+        "resp_chip_6.label": {
           "w": 32,
           "h": 20
         }
@@ -733,6 +733,13 @@
         },
         {
           "id": "resp_nav_inbox.body.title",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox.trailing",
           "x": 33,
           "y": 489,
           "w": 0,
@@ -971,2871 +978,6 @@
         }
       ]
     },
-    "600": {
-      "width": 600,
-      "direction": "ltr",
-      "context": {
-        "hover": false,
-        "reducedMotion": false,
-        "height": null
-      },
-      "measures": {
-        "responsive.header.title": {
-          "w": 80,
-          "h": 28
-        },
-        "resp-card-1.header.title": {
-          "w": 80,
-          "h": 28
-        },
-        "resp-card-1.header.description": {
-          "w": 96,
-          "h": 20
-        },
-        "resp_value_1": {
-          "w": 24,
-          "h": 28
-        },
-        "resp-card-2.header.title": {
-          "w": 56,
-          "h": 28
-        },
-        "resp-card-2.header.description": {
-          "w": 72,
-          "h": 20
-        },
-        "resp_value_2": {
-          "w": 24,
-          "h": 28
-        },
-        "resp-card-3.header.title": {
-          "w": 48,
-          "h": 28
-        },
-        "resp-card-3.header.description": {
-          "w": 72,
-          "h": 20
-        },
-        "resp_value_3": {
-          "w": 8,
-          "h": 28
-        },
-        "resp-nav-inbox.icon": {
-          "w": 16,
-          "h": 16
-        },
-        "resp-nav-inbox.body.title": {
-          "w": 40,
-          "h": 20
-        },
-        "resp-nav-inbox-count.label": {
-          "w": 8,
-          "h": 20
-        },
-        "resp-nav-issues.icon": {
-          "w": 16,
-          "h": 16
-        },
-        "resp-nav-issues.body.title": {
-          "w": 48,
-          "h": 20
-        },
-        "resp_main_text": {
-          "w": 488,
-          "h": 20
-        },
-        "resp-only-wide.label": {
-          "w": 32,
-          "h": 20
-        },
-        "resp-only-narrow.label": {
-          "w": 48,
-          "h": 20
-        },
-        "resp_states_icon": {
-          "w": 20,
-          "h": 20
-        },
-        "resp_states_text": {
-          "w": 552,
-          "h": 20
-        },
-        "resp_drawer_trigger": {
-          "w": 80,
-          "h": 36
-        },
-        "resp-chip-0.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-1.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-2.label": {
-          "w": 56,
-          "h": 20
-        },
-        "resp-chip-3.label": {
-          "w": 56,
-          "h": 20
-        },
-        "resp-chip-4.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-5.label": {
-          "w": 40,
-          "h": 20
-        },
-        "resp-chip-6.label": {
-          "w": 32,
-          "h": 20
-        }
-      },
-      "frames": [
-        {
-          "id": "root",
-          "x": 0,
-          "y": 0,
-          "w": 600,
-          "h": 852
-        },
-        {
-          "id": "responsive",
-          "x": 16,
-          "y": 16,
-          "w": 568,
-          "h": 820
-        },
-        {
-          "id": "responsive.header",
-          "x": 17,
-          "y": 17,
-          "w": 566,
-          "h": 44
-        },
-        {
-          "id": "responsive.header.title",
-          "x": 33,
-          "y": 33,
-          "w": 534,
-          "h": 28
-        },
-        {
-          "id": "responsive.body",
-          "x": 17,
-          "y": 61,
-          "w": 566,
-          "h": 774
-        },
-        {
-          "id": "resp_grid",
-          "x": 33,
-          "y": 77,
-          "w": 534,
-          "h": 400
-        },
-        {
-          "id": "resp_card_1",
-          "x": 33,
-          "y": 77,
-          "w": 534,
-          "h": 128
-        },
-        {
-          "id": "resp_card_1.header",
-          "x": 34,
-          "y": 78,
-          "w": 532,
-          "h": 66
-        },
-        {
-          "id": "resp_card_1.header.title",
-          "x": 50,
-          "y": 94,
-          "w": 500,
-          "h": 28
-        },
-        {
-          "id": "resp_card_1.header.description",
-          "x": 50,
-          "y": 124,
-          "w": 500,
-          "h": 20
-        },
-        {
-          "id": "resp_card_1.body",
-          "x": 34,
-          "y": 144,
-          "w": 532,
-          "h": 60
-        },
-        {
-          "id": "resp_value_1",
-          "x": 50,
-          "y": 160,
-          "w": 500,
-          "h": 28
-        },
-        {
-          "id": "resp_card_2",
-          "x": 33,
-          "y": 213,
-          "w": 534,
-          "h": 128
-        },
-        {
-          "id": "resp_card_2.header",
-          "x": 34,
-          "y": 214,
-          "w": 532,
-          "h": 66
-        },
-        {
-          "id": "resp_card_2.header.title",
-          "x": 50,
-          "y": 230,
-          "w": 500,
-          "h": 28
-        },
-        {
-          "id": "resp_card_2.header.description",
-          "x": 50,
-          "y": 260,
-          "w": 500,
-          "h": 20
-        },
-        {
-          "id": "resp_card_2.body",
-          "x": 34,
-          "y": 280,
-          "w": 532,
-          "h": 60
-        },
-        {
-          "id": "resp_value_2",
-          "x": 50,
-          "y": 296,
-          "w": 500,
-          "h": 28
-        },
-        {
-          "id": "resp_card_3",
-          "x": 33,
-          "y": 349,
-          "w": 534,
-          "h": 128
-        },
-        {
-          "id": "resp_card_3.header",
-          "x": 34,
-          "y": 350,
-          "w": 532,
-          "h": 66
-        },
-        {
-          "id": "resp_card_3.header.title",
-          "x": 50,
-          "y": 366,
-          "w": 500,
-          "h": 28
-        },
-        {
-          "id": "resp_card_3.header.description",
-          "x": 50,
-          "y": 396,
-          "w": 500,
-          "h": 20
-        },
-        {
-          "id": "resp_card_3.body",
-          "x": 34,
-          "y": 416,
-          "w": 532,
-          "h": 60
-        },
-        {
-          "id": "resp_value_3",
-          "x": 50,
-          "y": 432,
-          "w": 500,
-          "h": 28
-        },
-        {
-          "id": "resp_shell",
-          "x": 33,
-          "y": 489,
-          "w": 534,
-          "h": 160
-        },
-        {
-          "id": "resp_shell.sidebar",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_inbox",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_inbox.icon",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_inbox.body",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_inbox.body.title",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_inbox_count",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_inbox_count.label",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_issues",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_issues.icon",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_issues.body",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_issues.body.title",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_shell.main",
-          "x": 33,
-          "y": 489,
-          "w": 534,
-          "h": 160
-        },
-        {
-          "id": "resp_main",
-          "x": 33,
-          "y": 489,
-          "w": 534,
-          "h": 76
-        },
-        {
-          "id": "resp_main_text",
-          "x": 45,
-          "y": 501,
-          "w": 510,
-          "h": 20
-        },
-        {
-          "id": "resp_only_wide",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_only_wide.label",
-          "x": 33,
-          "y": 489,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_only_narrow",
-          "x": 45,
-          "y": 533,
-          "w": 66,
-          "h": 20
-        },
-        {
-          "id": "resp_only_narrow.label",
-          "x": 54,
-          "y": 533,
-          "w": 48,
-          "h": 20
-        },
-        {
-          "id": "resp_states",
-          "x": 33,
-          "y": 661,
-          "w": 534,
-          "h": 74
-        },
-        {
-          "id": "resp_states_icon",
-          "x": 46,
-          "y": 674,
-          "w": 20,
-          "h": 20
-        },
-        {
-          "id": "resp_states_text",
-          "x": 46,
-          "y": 702,
-          "w": 552,
-          "h": 20
-        },
-        {
-          "id": "resp_drawer",
-          "x": 33,
-          "y": 747,
-          "w": 534,
-          "h": 36
-        },
-        {
-          "id": "resp_drawer_trigger",
-          "x": 33,
-          "y": 747,
-          "w": 80,
-          "h": 36
-        },
-        {
-          "id": "resp_scroll",
-          "x": 33,
-          "y": 795,
-          "w": 534,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_0",
-          "x": 33,
-          "y": 795,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_0.label",
-          "x": 42,
-          "y": 797,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_1",
-          "x": 75,
-          "y": 795,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_1.label",
-          "x": 84,
-          "y": 797,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_2",
-          "x": 117,
-          "y": 795,
-          "w": 74,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_2.label",
-          "x": 126,
-          "y": 797,
-          "w": 56,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_3",
-          "x": 191,
-          "y": 795,
-          "w": 74,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_3.label",
-          "x": 200,
-          "y": 797,
-          "w": 56,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_4",
-          "x": 265,
-          "y": 795,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_4.label",
-          "x": 274,
-          "y": 797,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_5",
-          "x": 307,
-          "y": 795,
-          "w": 58,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_5.label",
-          "x": 316,
-          "y": 797,
-          "w": 40,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_6",
-          "x": 365,
-          "y": 795,
-          "w": 50,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_6.label",
-          "x": 374,
-          "y": 797,
-          "w": 32,
-          "h": 20
-        }
-      ]
-    },
-    "700": {
-      "width": 700,
-      "direction": "ltr",
-      "context": {
-        "hover": false,
-        "reducedMotion": false,
-        "height": null
-      },
-      "measures": {
-        "responsive.header.title": {
-          "w": 80,
-          "h": 28
-        },
-        "resp-card-1.header.title": {
-          "w": 80,
-          "h": 28
-        },
-        "resp-card-1.header.description": {
-          "w": 96,
-          "h": 20
-        },
-        "resp_value_1": {
-          "w": 24,
-          "h": 28
-        },
-        "resp-card-2.header.title": {
-          "w": 56,
-          "h": 28
-        },
-        "resp-card-2.header.description": {
-          "w": 72,
-          "h": 20
-        },
-        "resp_value_2": {
-          "w": 24,
-          "h": 28
-        },
-        "resp-card-3.header.title": {
-          "w": 48,
-          "h": 28
-        },
-        "resp-card-3.header.description": {
-          "w": 72,
-          "h": 20
-        },
-        "resp_value_3": {
-          "w": 8,
-          "h": 28
-        },
-        "resp-nav-inbox.icon": {
-          "w": 16,
-          "h": 16
-        },
-        "resp-nav-inbox.body.title": {
-          "w": 40,
-          "h": 20
-        },
-        "resp-nav-inbox-count.label": {
-          "w": 8,
-          "h": 20
-        },
-        "resp-nav-issues.icon": {
-          "w": 16,
-          "h": 16
-        },
-        "resp-nav-issues.body.title": {
-          "w": 48,
-          "h": 20
-        },
-        "resp_main_text": {
-          "w": 488,
-          "h": 20
-        },
-        "resp-only-wide.label": {
-          "w": 32,
-          "h": 20
-        },
-        "resp-only-narrow.label": {
-          "w": 48,
-          "h": 20
-        },
-        "resp_states_icon": {
-          "w": 20,
-          "h": 20
-        },
-        "resp_states_text": {
-          "w": 552,
-          "h": 20
-        },
-        "resp_drawer_trigger": {
-          "w": 80,
-          "h": 36
-        },
-        "resp-chip-0.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-1.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-2.label": {
-          "w": 56,
-          "h": 20
-        },
-        "resp-chip-3.label": {
-          "w": 56,
-          "h": 20
-        },
-        "resp-chip-4.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-5.label": {
-          "w": 40,
-          "h": 20
-        },
-        "resp-chip-6.label": {
-          "w": 32,
-          "h": 20
-        }
-      },
-      "frames": [
-        {
-          "id": "root",
-          "x": 0,
-          "y": 0,
-          "w": 700,
-          "h": 688
-        },
-        {
-          "id": "responsive",
-          "x": 16,
-          "y": 16,
-          "w": 668,
-          "h": 656
-        },
-        {
-          "id": "responsive.header",
-          "x": 17,
-          "y": 17,
-          "w": 666,
-          "h": 44
-        },
-        {
-          "id": "responsive.header.title",
-          "x": 33,
-          "y": 33,
-          "w": 634,
-          "h": 28
-        },
-        {
-          "id": "responsive.body",
-          "x": 17,
-          "y": 61,
-          "w": 666,
-          "h": 610
-        },
-        {
-          "id": "resp_grid",
-          "x": 33,
-          "y": 77,
-          "w": 634,
-          "h": 264
-        },
-        {
-          "id": "resp_card_1",
-          "x": 33,
-          "y": 77,
-          "w": 313,
-          "h": 128
-        },
-        {
-          "id": "resp_card_1.header",
-          "x": 34,
-          "y": 78,
-          "w": 311,
-          "h": 66
-        },
-        {
-          "id": "resp_card_1.header.title",
-          "x": 50,
-          "y": 94,
-          "w": 279,
-          "h": 28
-        },
-        {
-          "id": "resp_card_1.header.description",
-          "x": 50,
-          "y": 124,
-          "w": 279,
-          "h": 20
-        },
-        {
-          "id": "resp_card_1.body",
-          "x": 34,
-          "y": 144,
-          "w": 311,
-          "h": 60
-        },
-        {
-          "id": "resp_value_1",
-          "x": 50,
-          "y": 160,
-          "w": 279,
-          "h": 28
-        },
-        {
-          "id": "resp_card_2",
-          "x": 354,
-          "y": 77,
-          "w": 313,
-          "h": 128
-        },
-        {
-          "id": "resp_card_2.header",
-          "x": 355,
-          "y": 78,
-          "w": 311,
-          "h": 66
-        },
-        {
-          "id": "resp_card_2.header.title",
-          "x": 371,
-          "y": 94,
-          "w": 279,
-          "h": 28
-        },
-        {
-          "id": "resp_card_2.header.description",
-          "x": 371,
-          "y": 124,
-          "w": 279,
-          "h": 20
-        },
-        {
-          "id": "resp_card_2.body",
-          "x": 355,
-          "y": 144,
-          "w": 311,
-          "h": 60
-        },
-        {
-          "id": "resp_value_2",
-          "x": 371,
-          "y": 160,
-          "w": 279,
-          "h": 28
-        },
-        {
-          "id": "resp_card_3",
-          "x": 33,
-          "y": 213,
-          "w": 313,
-          "h": 128
-        },
-        {
-          "id": "resp_card_3.header",
-          "x": 34,
-          "y": 214,
-          "w": 311,
-          "h": 66
-        },
-        {
-          "id": "resp_card_3.header.title",
-          "x": 50,
-          "y": 230,
-          "w": 279,
-          "h": 28
-        },
-        {
-          "id": "resp_card_3.header.description",
-          "x": 50,
-          "y": 260,
-          "w": 279,
-          "h": 20
-        },
-        {
-          "id": "resp_card_3.body",
-          "x": 34,
-          "y": 280,
-          "w": 311,
-          "h": 60
-        },
-        {
-          "id": "resp_value_3",
-          "x": 50,
-          "y": 296,
-          "w": 279,
-          "h": 28
-        },
-        {
-          "id": "resp_shell",
-          "x": 33,
-          "y": 353,
-          "w": 634,
-          "h": 160
-        },
-        {
-          "id": "resp_shell.sidebar",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_inbox",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_inbox.icon",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_inbox.body",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_inbox.body.title",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_inbox_count",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_inbox_count.label",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_issues",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_issues.icon",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_issues.body",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_nav_issues.body.title",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_shell.main",
-          "x": 33,
-          "y": 353,
-          "w": 634,
-          "h": 160
-        },
-        {
-          "id": "resp_main",
-          "x": 33,
-          "y": 353,
-          "w": 634,
-          "h": 76
-        },
-        {
-          "id": "resp_main_text",
-          "x": 45,
-          "y": 365,
-          "w": 610,
-          "h": 20
-        },
-        {
-          "id": "resp_only_wide",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_only_wide.label",
-          "x": 33,
-          "y": 353,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_only_narrow",
-          "x": 45,
-          "y": 397,
-          "w": 66,
-          "h": 20
-        },
-        {
-          "id": "resp_only_narrow.label",
-          "x": 54,
-          "y": 397,
-          "w": 48,
-          "h": 20
-        },
-        {
-          "id": "resp_states",
-          "x": 33,
-          "y": 525,
-          "w": 634,
-          "h": 46
-        },
-        {
-          "id": "resp_states_icon",
-          "x": 46,
-          "y": 538,
-          "w": 20,
-          "h": 20
-        },
-        {
-          "id": "resp_states_text",
-          "x": 74,
-          "y": 538,
-          "w": 552,
-          "h": 20
-        },
-        {
-          "id": "resp_drawer",
-          "x": 33,
-          "y": 583,
-          "w": 634,
-          "h": 36
-        },
-        {
-          "id": "resp_drawer_trigger",
-          "x": 33,
-          "y": 583,
-          "w": 80,
-          "h": 36
-        },
-        {
-          "id": "resp_scroll",
-          "x": 33,
-          "y": 631,
-          "w": 634,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_0",
-          "x": 33,
-          "y": 631,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_0.label",
-          "x": 42,
-          "y": 633,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_1",
-          "x": 75,
-          "y": 631,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_1.label",
-          "x": 84,
-          "y": 633,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_2",
-          "x": 117,
-          "y": 631,
-          "w": 74,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_2.label",
-          "x": 126,
-          "y": 633,
-          "w": 56,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_3",
-          "x": 191,
-          "y": 631,
-          "w": 74,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_3.label",
-          "x": 200,
-          "y": 633,
-          "w": 56,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_4",
-          "x": 265,
-          "y": 631,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_4.label",
-          "x": 274,
-          "y": 633,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_5",
-          "x": 307,
-          "y": 631,
-          "w": 58,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_5.label",
-          "x": 316,
-          "y": 633,
-          "w": 40,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_6",
-          "x": 365,
-          "y": 631,
-          "w": 50,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_6.label",
-          "x": 374,
-          "y": 633,
-          "w": 32,
-          "h": 20
-        }
-      ]
-    },
-    "768": {
-      "width": 768,
-      "direction": "ltr",
-      "context": {
-        "hover": false,
-        "reducedMotion": false,
-        "height": null
-      },
-      "measures": {
-        "responsive.header.title": {
-          "w": 80,
-          "h": 28
-        },
-        "resp-card-1.header.title": {
-          "w": 80,
-          "h": 28
-        },
-        "resp-card-1.header.description": {
-          "w": 96,
-          "h": 20
-        },
-        "resp_value_1": {
-          "w": 24,
-          "h": 28
-        },
-        "resp-card-2.header.title": {
-          "w": 56,
-          "h": 28
-        },
-        "resp-card-2.header.description": {
-          "w": 72,
-          "h": 20
-        },
-        "resp_value_2": {
-          "w": 24,
-          "h": 28
-        },
-        "resp-card-3.header.title": {
-          "w": 48,
-          "h": 28
-        },
-        "resp-card-3.header.description": {
-          "w": 72,
-          "h": 20
-        },
-        "resp_value_3": {
-          "w": 8,
-          "h": 28
-        },
-        "resp-nav-inbox.icon": {
-          "w": 16,
-          "h": 16
-        },
-        "resp-nav-inbox.body.title": {
-          "w": 40,
-          "h": 20
-        },
-        "resp-nav-inbox-count.label": {
-          "w": 8,
-          "h": 20
-        },
-        "resp-nav-issues.icon": {
-          "w": 16,
-          "h": 16
-        },
-        "resp-nav-issues.body.title": {
-          "w": 48,
-          "h": 20
-        },
-        "resp_main_text": {
-          "w": 488,
-          "h": 20
-        },
-        "resp-only-wide.label": {
-          "w": 32,
-          "h": 20
-        },
-        "resp-only-narrow.label": {
-          "w": 48,
-          "h": 20
-        },
-        "resp_states_icon": {
-          "w": 20,
-          "h": 20
-        },
-        "resp_states_text": {
-          "w": 552,
-          "h": 20
-        },
-        "resp_drawer_trigger": {
-          "w": 80,
-          "h": 36
-        },
-        "resp-chip-0.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-1.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-2.label": {
-          "w": 56,
-          "h": 20
-        },
-        "resp-chip-3.label": {
-          "w": 56,
-          "h": 20
-        },
-        "resp-chip-4.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-5.label": {
-          "w": 40,
-          "h": 20
-        },
-        "resp-chip-6.label": {
-          "w": 32,
-          "h": 20
-        }
-      },
-      "frames": [
-        {
-          "id": "root",
-          "x": 0,
-          "y": 0,
-          "w": 768,
-          "h": 692
-        },
-        {
-          "id": "responsive",
-          "x": 16,
-          "y": 16,
-          "w": 736,
-          "h": 660
-        },
-        {
-          "id": "responsive.header",
-          "x": 17,
-          "y": 17,
-          "w": 734,
-          "h": 44
-        },
-        {
-          "id": "responsive.header.title",
-          "x": 33,
-          "y": 33,
-          "w": 702,
-          "h": 28
-        },
-        {
-          "id": "responsive.body",
-          "x": 17,
-          "y": 61,
-          "w": 734,
-          "h": 614
-        },
-        {
-          "id": "resp_grid",
-          "x": 33,
-          "y": 77,
-          "w": 702,
-          "h": 268
-        },
-        {
-          "id": "resp_card_1",
-          "x": 33,
-          "y": 77,
-          "w": 345,
-          "h": 128
-        },
-        {
-          "id": "resp_card_1.header",
-          "x": 34,
-          "y": 78,
-          "w": 343,
-          "h": 66
-        },
-        {
-          "id": "resp_card_1.header.title",
-          "x": 50,
-          "y": 94,
-          "w": 311,
-          "h": 28
-        },
-        {
-          "id": "resp_card_1.header.description",
-          "x": 50,
-          "y": 124,
-          "w": 311,
-          "h": 20
-        },
-        {
-          "id": "resp_card_1.body",
-          "x": 34,
-          "y": 144,
-          "w": 343,
-          "h": 60
-        },
-        {
-          "id": "resp_value_1",
-          "x": 50,
-          "y": 160,
-          "w": 311,
-          "h": 28
-        },
-        {
-          "id": "resp_card_2",
-          "x": 390,
-          "y": 77,
-          "w": 345,
-          "h": 128
-        },
-        {
-          "id": "resp_card_2.header",
-          "x": 391,
-          "y": 78,
-          "w": 343,
-          "h": 66
-        },
-        {
-          "id": "resp_card_2.header.title",
-          "x": 407,
-          "y": 94,
-          "w": 311,
-          "h": 28
-        },
-        {
-          "id": "resp_card_2.header.description",
-          "x": 407,
-          "y": 124,
-          "w": 311,
-          "h": 20
-        },
-        {
-          "id": "resp_card_2.body",
-          "x": 391,
-          "y": 144,
-          "w": 343,
-          "h": 60
-        },
-        {
-          "id": "resp_value_2",
-          "x": 407,
-          "y": 160,
-          "w": 311,
-          "h": 28
-        },
-        {
-          "id": "resp_card_3",
-          "x": 33,
-          "y": 217,
-          "w": 345,
-          "h": 128
-        },
-        {
-          "id": "resp_card_3.header",
-          "x": 34,
-          "y": 218,
-          "w": 343,
-          "h": 66
-        },
-        {
-          "id": "resp_card_3.header.title",
-          "x": 50,
-          "y": 234,
-          "w": 311,
-          "h": 28
-        },
-        {
-          "id": "resp_card_3.header.description",
-          "x": 50,
-          "y": 264,
-          "w": 311,
-          "h": 20
-        },
-        {
-          "id": "resp_card_3.body",
-          "x": 34,
-          "y": 284,
-          "w": 343,
-          "h": 60
-        },
-        {
-          "id": "resp_value_3",
-          "x": 50,
-          "y": 300,
-          "w": 311,
-          "h": 28
-        },
-        {
-          "id": "resp_shell",
-          "x": 33,
-          "y": 357,
-          "w": 702,
-          "h": 160
-        },
-        {
-          "id": "resp_shell.sidebar",
-          "x": 33,
-          "y": 357,
-          "w": 200,
-          "h": 160
-        },
-        {
-          "id": "resp_nav",
-          "x": 33,
-          "y": 357,
-          "w": 199,
-          "h": 90
-        },
-        {
-          "id": "resp_nav_inbox",
-          "x": 37,
-          "y": 361,
-          "w": 191,
-          "h": 40
-        },
-        {
-          "id": "resp_nav_inbox.icon",
-          "x": 49,
-          "y": 373,
-          "w": 16,
-          "h": 16
-        },
-        {
-          "id": "resp_nav_inbox.body",
-          "x": 73,
-          "y": 367,
-          "w": 111,
-          "h": 28
-        },
-        {
-          "id": "resp_nav_inbox.body.title",
-          "x": 73,
-          "y": 371,
-          "w": 111,
-          "h": 20
-        },
-        {
-          "id": "resp_nav_inbox_count",
-          "x": 192,
-          "y": 361,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_nav_inbox_count.label",
-          "x": 200,
-          "y": 361,
-          "w": 8,
-          "h": 20
-        },
-        {
-          "id": "resp_nav_issues",
-          "x": 37,
-          "y": 403,
-          "w": 191,
-          "h": 40
-        },
-        {
-          "id": "resp_nav_issues.icon",
-          "x": 49,
-          "y": 415,
-          "w": 16,
-          "h": 16
-        },
-        {
-          "id": "resp_nav_issues.body",
-          "x": 73,
-          "y": 409,
-          "w": 143,
-          "h": 28
-        },
-        {
-          "id": "resp_nav_issues.body.title",
-          "x": 73,
-          "y": 413,
-          "w": 143,
-          "h": 20
-        },
-        {
-          "id": "resp_shell.main",
-          "x": 249,
-          "y": 357,
-          "w": 486,
-          "h": 160
-        },
-        {
-          "id": "resp_main",
-          "x": 249,
-          "y": 357,
-          "w": 486,
-          "h": 44
-        },
-        {
-          "id": "resp_main_text",
-          "x": 261,
-          "y": 369,
-          "w": 488,
-          "h": 20
-        },
-        {
-          "id": "resp_only_wide",
-          "x": 761,
-          "y": 369,
-          "w": 48,
-          "h": 20
-        },
-        {
-          "id": "resp_only_wide.label",
-          "x": 769,
-          "y": 369,
-          "w": 32,
-          "h": 20
-        },
-        {
-          "id": "resp_only_narrow",
-          "x": 249,
-          "y": 357,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_only_narrow.label",
-          "x": 249,
-          "y": 357,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_states",
-          "x": 33,
-          "y": 529,
-          "w": 702,
-          "h": 46
-        },
-        {
-          "id": "resp_states_icon",
-          "x": 46,
-          "y": 542,
-          "w": 20,
-          "h": 20
-        },
-        {
-          "id": "resp_states_text",
-          "x": 74,
-          "y": 542,
-          "w": 552,
-          "h": 20
-        },
-        {
-          "id": "resp_drawer",
-          "x": 33,
-          "y": 587,
-          "w": 702,
-          "h": 36
-        },
-        {
-          "id": "resp_drawer_trigger",
-          "x": 33,
-          "y": 587,
-          "w": 80,
-          "h": 36
-        },
-        {
-          "id": "resp_scroll",
-          "x": 33,
-          "y": 635,
-          "w": 702,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_0",
-          "x": 33,
-          "y": 635,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_0.label",
-          "x": 42,
-          "y": 637,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_1",
-          "x": 75,
-          "y": 635,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_1.label",
-          "x": 84,
-          "y": 637,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_2",
-          "x": 117,
-          "y": 635,
-          "w": 74,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_2.label",
-          "x": 126,
-          "y": 637,
-          "w": 56,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_3",
-          "x": 191,
-          "y": 635,
-          "w": 74,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_3.label",
-          "x": 200,
-          "y": 637,
-          "w": 56,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_4",
-          "x": 265,
-          "y": 635,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_4.label",
-          "x": 274,
-          "y": 637,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_5",
-          "x": 307,
-          "y": 635,
-          "w": 58,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_5.label",
-          "x": 316,
-          "y": 637,
-          "w": 40,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_6",
-          "x": 365,
-          "y": 635,
-          "w": 50,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_6.label",
-          "x": 374,
-          "y": 637,
-          "w": 32,
-          "h": 20
-        }
-      ]
-    },
-    "900": {
-      "width": 900,
-      "direction": "ltr",
-      "context": {
-        "hover": true,
-        "reducedMotion": false,
-        "height": null
-      },
-      "measures": {
-        "responsive.header.title": {
-          "w": 80,
-          "h": 28
-        },
-        "resp-card-1.header.title": {
-          "w": 80,
-          "h": 28
-        },
-        "resp-card-1.header.description": {
-          "w": 96,
-          "h": 20
-        },
-        "resp_value_1": {
-          "w": 24,
-          "h": 28
-        },
-        "resp-card-2.header.title": {
-          "w": 56,
-          "h": 28
-        },
-        "resp-card-2.header.description": {
-          "w": 72,
-          "h": 20
-        },
-        "resp_value_2": {
-          "w": 24,
-          "h": 28
-        },
-        "resp-card-3.header.title": {
-          "w": 48,
-          "h": 28
-        },
-        "resp-card-3.header.description": {
-          "w": 72,
-          "h": 20
-        },
-        "resp_value_3": {
-          "w": 8,
-          "h": 28
-        },
-        "resp-nav-inbox.icon": {
-          "w": 16,
-          "h": 16
-        },
-        "resp-nav-inbox.body.title": {
-          "w": 40,
-          "h": 20
-        },
-        "resp-nav-inbox-count.label": {
-          "w": 8,
-          "h": 20
-        },
-        "resp-nav-issues.icon": {
-          "w": 16,
-          "h": 16
-        },
-        "resp-nav-issues.body.title": {
-          "w": 48,
-          "h": 20
-        },
-        "resp_main_text": {
-          "w": 488,
-          "h": 20
-        },
-        "resp-only-wide.label": {
-          "w": 32,
-          "h": 20
-        },
-        "resp-only-narrow.label": {
-          "w": 48,
-          "h": 20
-        },
-        "resp_states_icon": {
-          "w": 20,
-          "h": 20
-        },
-        "resp_states_text": {
-          "w": 552,
-          "h": 20
-        },
-        "resp_drawer_trigger": {
-          "w": 80,
-          "h": 36
-        },
-        "resp-chip-0.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-1.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-2.label": {
-          "w": 56,
-          "h": 20
-        },
-        "resp-chip-3.label": {
-          "w": 56,
-          "h": 20
-        },
-        "resp-chip-4.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-5.label": {
-          "w": 40,
-          "h": 20
-        },
-        "resp-chip-6.label": {
-          "w": 32,
-          "h": 20
-        }
-      },
-      "frames": [
-        {
-          "id": "root",
-          "x": 0,
-          "y": 0,
-          "w": 900,
-          "h": 692
-        },
-        {
-          "id": "responsive",
-          "x": 16,
-          "y": 16,
-          "w": 868,
-          "h": 660
-        },
-        {
-          "id": "responsive.header",
-          "x": 17,
-          "y": 17,
-          "w": 866,
-          "h": 44
-        },
-        {
-          "id": "responsive.header.title",
-          "x": 33,
-          "y": 33,
-          "w": 834,
-          "h": 28
-        },
-        {
-          "id": "responsive.body",
-          "x": 17,
-          "y": 61,
-          "w": 866,
-          "h": 614
-        },
-        {
-          "id": "resp_grid",
-          "x": 33,
-          "y": 77,
-          "w": 834,
-          "h": 268
-        },
-        {
-          "id": "resp_card_1",
-          "x": 33,
-          "y": 77,
-          "w": 411,
-          "h": 128
-        },
-        {
-          "id": "resp_card_1.header",
-          "x": 34,
-          "y": 78,
-          "w": 409,
-          "h": 66
-        },
-        {
-          "id": "resp_card_1.header.title",
-          "x": 50,
-          "y": 94,
-          "w": 377,
-          "h": 28
-        },
-        {
-          "id": "resp_card_1.header.description",
-          "x": 50,
-          "y": 124,
-          "w": 377,
-          "h": 20
-        },
-        {
-          "id": "resp_card_1.body",
-          "x": 34,
-          "y": 144,
-          "w": 409,
-          "h": 60
-        },
-        {
-          "id": "resp_value_1",
-          "x": 50,
-          "y": 160,
-          "w": 377,
-          "h": 28
-        },
-        {
-          "id": "resp_card_2",
-          "x": 456,
-          "y": 77,
-          "w": 411,
-          "h": 128
-        },
-        {
-          "id": "resp_card_2.header",
-          "x": 457,
-          "y": 78,
-          "w": 409,
-          "h": 66
-        },
-        {
-          "id": "resp_card_2.header.title",
-          "x": 473,
-          "y": 94,
-          "w": 377,
-          "h": 28
-        },
-        {
-          "id": "resp_card_2.header.description",
-          "x": 473,
-          "y": 124,
-          "w": 377,
-          "h": 20
-        },
-        {
-          "id": "resp_card_2.body",
-          "x": 457,
-          "y": 144,
-          "w": 409,
-          "h": 60
-        },
-        {
-          "id": "resp_value_2",
-          "x": 473,
-          "y": 160,
-          "w": 377,
-          "h": 28
-        },
-        {
-          "id": "resp_card_3",
-          "x": 33,
-          "y": 217,
-          "w": 411,
-          "h": 128
-        },
-        {
-          "id": "resp_card_3.header",
-          "x": 34,
-          "y": 218,
-          "w": 409,
-          "h": 66
-        },
-        {
-          "id": "resp_card_3.header.title",
-          "x": 50,
-          "y": 234,
-          "w": 377,
-          "h": 28
-        },
-        {
-          "id": "resp_card_3.header.description",
-          "x": 50,
-          "y": 264,
-          "w": 377,
-          "h": 20
-        },
-        {
-          "id": "resp_card_3.body",
-          "x": 34,
-          "y": 284,
-          "w": 409,
-          "h": 60
-        },
-        {
-          "id": "resp_value_3",
-          "x": 50,
-          "y": 300,
-          "w": 377,
-          "h": 28
-        },
-        {
-          "id": "resp_shell",
-          "x": 33,
-          "y": 357,
-          "w": 834,
-          "h": 160
-        },
-        {
-          "id": "resp_shell.sidebar",
-          "x": 33,
-          "y": 357,
-          "w": 200,
-          "h": 160
-        },
-        {
-          "id": "resp_nav",
-          "x": 33,
-          "y": 357,
-          "w": 199,
-          "h": 90
-        },
-        {
-          "id": "resp_nav_inbox",
-          "x": 37,
-          "y": 361,
-          "w": 191,
-          "h": 40
-        },
-        {
-          "id": "resp_nav_inbox.icon",
-          "x": 49,
-          "y": 373,
-          "w": 16,
-          "h": 16
-        },
-        {
-          "id": "resp_nav_inbox.body",
-          "x": 73,
-          "y": 367,
-          "w": 111,
-          "h": 28
-        },
-        {
-          "id": "resp_nav_inbox.body.title",
-          "x": 73,
-          "y": 371,
-          "w": 111,
-          "h": 20
-        },
-        {
-          "id": "resp_nav_inbox_count",
-          "x": 192,
-          "y": 361,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_nav_inbox_count.label",
-          "x": 200,
-          "y": 361,
-          "w": 8,
-          "h": 20
-        },
-        {
-          "id": "resp_nav_issues",
-          "x": 37,
-          "y": 403,
-          "w": 191,
-          "h": 40
-        },
-        {
-          "id": "resp_nav_issues.icon",
-          "x": 49,
-          "y": 415,
-          "w": 16,
-          "h": 16
-        },
-        {
-          "id": "resp_nav_issues.body",
-          "x": 73,
-          "y": 409,
-          "w": 143,
-          "h": 28
-        },
-        {
-          "id": "resp_nav_issues.body.title",
-          "x": 73,
-          "y": 413,
-          "w": 143,
-          "h": 20
-        },
-        {
-          "id": "resp_shell.main",
-          "x": 249,
-          "y": 357,
-          "w": 618,
-          "h": 160
-        },
-        {
-          "id": "resp_main",
-          "x": 249,
-          "y": 357,
-          "w": 618,
-          "h": 44
-        },
-        {
-          "id": "resp_main_text",
-          "x": 261,
-          "y": 369,
-          "w": 488,
-          "h": 20
-        },
-        {
-          "id": "resp_only_wide",
-          "x": 761,
-          "y": 369,
-          "w": 48,
-          "h": 20
-        },
-        {
-          "id": "resp_only_wide.label",
-          "x": 769,
-          "y": 369,
-          "w": 32,
-          "h": 20
-        },
-        {
-          "id": "resp_only_narrow",
-          "x": 249,
-          "y": 357,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_only_narrow.label",
-          "x": 249,
-          "y": 357,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_states",
-          "x": 33,
-          "y": 529,
-          "w": 834,
-          "h": 46
-        },
-        {
-          "id": "resp_states_icon",
-          "x": 46,
-          "y": 542,
-          "w": 20,
-          "h": 20
-        },
-        {
-          "id": "resp_states_text",
-          "x": 74,
-          "y": 542,
-          "w": 552,
-          "h": 20
-        },
-        {
-          "id": "resp_drawer",
-          "x": 33,
-          "y": 587,
-          "w": 834,
-          "h": 36
-        },
-        {
-          "id": "resp_drawer_trigger",
-          "x": 33,
-          "y": 587,
-          "w": 80,
-          "h": 36
-        },
-        {
-          "id": "resp_scroll",
-          "x": 33,
-          "y": 635,
-          "w": 834,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_0",
-          "x": 33,
-          "y": 635,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_0.label",
-          "x": 42,
-          "y": 637,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_1",
-          "x": 75,
-          "y": 635,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_1.label",
-          "x": 84,
-          "y": 637,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_2",
-          "x": 117,
-          "y": 635,
-          "w": 74,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_2.label",
-          "x": 126,
-          "y": 637,
-          "w": 56,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_3",
-          "x": 191,
-          "y": 635,
-          "w": 74,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_3.label",
-          "x": 200,
-          "y": 637,
-          "w": 56,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_4",
-          "x": 265,
-          "y": 635,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_4.label",
-          "x": 274,
-          "y": 637,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_5",
-          "x": 307,
-          "y": 635,
-          "w": 58,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_5.label",
-          "x": 316,
-          "y": 637,
-          "w": 40,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_6",
-          "x": 365,
-          "y": 635,
-          "w": 50,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_6.label",
-          "x": 374,
-          "y": 637,
-          "w": 32,
-          "h": 20
-        }
-      ]
-    },
-    "1280": {
-      "width": 1280,
-      "direction": "ltr",
-      "context": {
-        "hover": true,
-        "reducedMotion": false,
-        "height": null
-      },
-      "measures": {
-        "responsive.header.title": {
-          "w": 80,
-          "h": 28
-        },
-        "resp-card-1.header.title": {
-          "w": 80,
-          "h": 28
-        },
-        "resp-card-1.header.description": {
-          "w": 96,
-          "h": 20
-        },
-        "resp_value_1": {
-          "w": 24,
-          "h": 28
-        },
-        "resp-card-2.header.title": {
-          "w": 56,
-          "h": 28
-        },
-        "resp-card-2.header.description": {
-          "w": 72,
-          "h": 20
-        },
-        "resp_value_2": {
-          "w": 24,
-          "h": 28
-        },
-        "resp-card-3.header.title": {
-          "w": 48,
-          "h": 28
-        },
-        "resp-card-3.header.description": {
-          "w": 72,
-          "h": 20
-        },
-        "resp_value_3": {
-          "w": 8,
-          "h": 28
-        },
-        "resp-nav-inbox.icon": {
-          "w": 16,
-          "h": 16
-        },
-        "resp-nav-inbox.body.title": {
-          "w": 40,
-          "h": 20
-        },
-        "resp-nav-inbox-count.label": {
-          "w": 8,
-          "h": 20
-        },
-        "resp-nav-issues.icon": {
-          "w": 16,
-          "h": 16
-        },
-        "resp-nav-issues.body.title": {
-          "w": 48,
-          "h": 20
-        },
-        "resp_main_text": {
-          "w": 488,
-          "h": 20
-        },
-        "resp-only-wide.label": {
-          "w": 32,
-          "h": 20
-        },
-        "resp-only-narrow.label": {
-          "w": 48,
-          "h": 20
-        },
-        "resp_states_icon": {
-          "w": 20,
-          "h": 20
-        },
-        "resp_states_text": {
-          "w": 552,
-          "h": 20
-        },
-        "resp_drawer_trigger": {
-          "w": 80,
-          "h": 36
-        },
-        "resp-chip-0.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-1.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-2.label": {
-          "w": 56,
-          "h": 20
-        },
-        "resp-chip-3.label": {
-          "w": 56,
-          "h": 20
-        },
-        "resp-chip-4.label": {
-          "w": 24,
-          "h": 20
-        },
-        "resp-chip-5.label": {
-          "w": 40,
-          "h": 20
-        },
-        "resp-chip-6.label": {
-          "w": 32,
-          "h": 20
-        }
-      },
-      "frames": [
-        {
-          "id": "root",
-          "x": 0,
-          "y": 0,
-          "w": 1280,
-          "h": 552
-        },
-        {
-          "id": "responsive",
-          "x": 16,
-          "y": 16,
-          "w": 1248,
-          "h": 520
-        },
-        {
-          "id": "responsive.header",
-          "x": 17,
-          "y": 17,
-          "w": 1246,
-          "h": 44
-        },
-        {
-          "id": "responsive.header.title",
-          "x": 33,
-          "y": 33,
-          "w": 1214,
-          "h": 28
-        },
-        {
-          "id": "responsive.body",
-          "x": 17,
-          "y": 61,
-          "w": 1246,
-          "h": 474
-        },
-        {
-          "id": "resp_grid",
-          "x": 33,
-          "y": 77,
-          "w": 1214,
-          "h": 128
-        },
-        {
-          "id": "resp_card_1",
-          "x": 33,
-          "y": 77,
-          "w": 396.667,
-          "h": 128
-        },
-        {
-          "id": "resp_card_1.header",
-          "x": 34,
-          "y": 78,
-          "w": 394.667,
-          "h": 66
-        },
-        {
-          "id": "resp_card_1.header.title",
-          "x": 50,
-          "y": 94,
-          "w": 362.667,
-          "h": 28
-        },
-        {
-          "id": "resp_card_1.header.description",
-          "x": 50,
-          "y": 124,
-          "w": 362.667,
-          "h": 20
-        },
-        {
-          "id": "resp_card_1.body",
-          "x": 34,
-          "y": 144,
-          "w": 394.667,
-          "h": 60
-        },
-        {
-          "id": "resp_value_1",
-          "x": 50,
-          "y": 160,
-          "w": 362.667,
-          "h": 28
-        },
-        {
-          "id": "resp_card_2",
-          "x": 441.667,
-          "y": 77,
-          "w": 396.667,
-          "h": 128
-        },
-        {
-          "id": "resp_card_2.header",
-          "x": 442.667,
-          "y": 78,
-          "w": 394.667,
-          "h": 66
-        },
-        {
-          "id": "resp_card_2.header.title",
-          "x": 458.667,
-          "y": 94,
-          "w": 362.667,
-          "h": 28
-        },
-        {
-          "id": "resp_card_2.header.description",
-          "x": 458.667,
-          "y": 124,
-          "w": 362.667,
-          "h": 20
-        },
-        {
-          "id": "resp_card_2.body",
-          "x": 442.667,
-          "y": 144,
-          "w": 394.667,
-          "h": 60
-        },
-        {
-          "id": "resp_value_2",
-          "x": 458.667,
-          "y": 160,
-          "w": 362.667,
-          "h": 28
-        },
-        {
-          "id": "resp_card_3",
-          "x": 850.333,
-          "y": 77,
-          "w": 396.667,
-          "h": 128
-        },
-        {
-          "id": "resp_card_3.header",
-          "x": 851.333,
-          "y": 78,
-          "w": 394.667,
-          "h": 66
-        },
-        {
-          "id": "resp_card_3.header.title",
-          "x": 867.333,
-          "y": 94,
-          "w": 362.667,
-          "h": 28
-        },
-        {
-          "id": "resp_card_3.header.description",
-          "x": 867.333,
-          "y": 124,
-          "w": 362.667,
-          "h": 20
-        },
-        {
-          "id": "resp_card_3.body",
-          "x": 851.333,
-          "y": 144,
-          "w": 394.667,
-          "h": 60
-        },
-        {
-          "id": "resp_value_3",
-          "x": 867.333,
-          "y": 160,
-          "w": 362.667,
-          "h": 28
-        },
-        {
-          "id": "resp_shell",
-          "x": 33,
-          "y": 217,
-          "w": 1214,
-          "h": 160
-        },
-        {
-          "id": "resp_shell.sidebar",
-          "x": 33,
-          "y": 217,
-          "w": 200,
-          "h": 160
-        },
-        {
-          "id": "resp_nav",
-          "x": 33,
-          "y": 217,
-          "w": 199,
-          "h": 90
-        },
-        {
-          "id": "resp_nav_inbox",
-          "x": 37,
-          "y": 221,
-          "w": 191,
-          "h": 40
-        },
-        {
-          "id": "resp_nav_inbox.icon",
-          "x": 49,
-          "y": 233,
-          "w": 16,
-          "h": 16
-        },
-        {
-          "id": "resp_nav_inbox.body",
-          "x": 73,
-          "y": 227,
-          "w": 111,
-          "h": 28
-        },
-        {
-          "id": "resp_nav_inbox.body.title",
-          "x": 73,
-          "y": 231,
-          "w": 111,
-          "h": 20
-        },
-        {
-          "id": "resp_nav_inbox_count",
-          "x": 192,
-          "y": 221,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_nav_inbox_count.label",
-          "x": 200,
-          "y": 221,
-          "w": 8,
-          "h": 20
-        },
-        {
-          "id": "resp_nav_issues",
-          "x": 37,
-          "y": 263,
-          "w": 191,
-          "h": 40
-        },
-        {
-          "id": "resp_nav_issues.icon",
-          "x": 49,
-          "y": 275,
-          "w": 16,
-          "h": 16
-        },
-        {
-          "id": "resp_nav_issues.body",
-          "x": 73,
-          "y": 269,
-          "w": 143,
-          "h": 28
-        },
-        {
-          "id": "resp_nav_issues.body.title",
-          "x": 73,
-          "y": 273,
-          "w": 143,
-          "h": 20
-        },
-        {
-          "id": "resp_shell.main",
-          "x": 249,
-          "y": 217,
-          "w": 998,
-          "h": 160
-        },
-        {
-          "id": "resp_main",
-          "x": 249,
-          "y": 217,
-          "w": 998,
-          "h": 44
-        },
-        {
-          "id": "resp_main_text",
-          "x": 261,
-          "y": 229,
-          "w": 488,
-          "h": 20
-        },
-        {
-          "id": "resp_only_wide",
-          "x": 761,
-          "y": 229,
-          "w": 48,
-          "h": 20
-        },
-        {
-          "id": "resp_only_wide.label",
-          "x": 769,
-          "y": 229,
-          "w": 32,
-          "h": 20
-        },
-        {
-          "id": "resp_only_narrow",
-          "x": 249,
-          "y": 217,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_only_narrow.label",
-          "x": 249,
-          "y": 217,
-          "w": 0,
-          "h": 0
-        },
-        {
-          "id": "resp_states",
-          "x": 33,
-          "y": 389,
-          "w": 1214,
-          "h": 46
-        },
-        {
-          "id": "resp_states_icon",
-          "x": 46,
-          "y": 402,
-          "w": 20,
-          "h": 20
-        },
-        {
-          "id": "resp_states_text",
-          "x": 74,
-          "y": 402,
-          "w": 552,
-          "h": 20
-        },
-        {
-          "id": "resp_drawer",
-          "x": 33,
-          "y": 447,
-          "w": 1214,
-          "h": 36
-        },
-        {
-          "id": "resp_drawer_trigger",
-          "x": 33,
-          "y": 447,
-          "w": 80,
-          "h": 36
-        },
-        {
-          "id": "resp_scroll",
-          "x": 33,
-          "y": 495,
-          "w": 1214,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_0",
-          "x": 33,
-          "y": 495,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_0.label",
-          "x": 42,
-          "y": 497,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_1",
-          "x": 75,
-          "y": 495,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_1.label",
-          "x": 84,
-          "y": 497,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_2",
-          "x": 117,
-          "y": 495,
-          "w": 74,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_2.label",
-          "x": 126,
-          "y": 497,
-          "w": 56,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_3",
-          "x": 191,
-          "y": 495,
-          "w": 74,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_3.label",
-          "x": 200,
-          "y": 497,
-          "w": 56,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_4",
-          "x": 265,
-          "y": 495,
-          "w": 42,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_4.label",
-          "x": 274,
-          "y": 497,
-          "w": 24,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_5",
-          "x": 307,
-          "y": 495,
-          "w": 58,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_5.label",
-          "x": 316,
-          "y": 497,
-          "w": 40,
-          "h": 20
-        },
-        {
-          "id": "resp_chip_6",
-          "x": 365,
-          "y": 495,
-          "w": 50,
-          "h": 24
-        },
-        {
-          "id": "resp_chip_6.label",
-          "x": 374,
-          "y": 497,
-          "w": 32,
-          "h": 20
-        }
-      ]
-    },
     "390-rtl": {
       "width": 390,
       "direction": "rtl",
@@ -3849,11 +991,11 @@
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.title": {
+        "resp_card_1.header.title": {
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.description": {
+        "resp_card_1.header.description": {
           "w": 96,
           "h": 20
         },
@@ -3861,11 +1003,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-2.header.title": {
+        "resp_card_2.header.title": {
           "w": 56,
           "h": 28
         },
-        "resp-card-2.header.description": {
+        "resp_card_2.header.description": {
           "w": 72,
           "h": 20
         },
@@ -3873,11 +1015,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-3.header.title": {
+        "resp_card_3.header.title": {
           "w": 48,
           "h": 28
         },
-        "resp-card-3.header.description": {
+        "resp_card_3.header.description": {
           "w": 72,
           "h": 20
         },
@@ -3885,23 +1027,23 @@
           "w": 8,
           "h": 28
         },
-        "resp-nav-inbox.icon": {
+        "resp_nav_inbox.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-inbox.body.title": {
+        "resp_nav_inbox.body.title": {
           "w": 40,
           "h": 20
         },
-        "resp-nav-inbox-count.label": {
+        "resp_nav_inbox_count.label": {
           "w": 8,
           "h": 20
         },
-        "resp-nav-issues.icon": {
+        "resp_nav_issues.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-issues.body.title": {
+        "resp_nav_issues.body.title": {
           "w": 48,
           "h": 20
         },
@@ -3909,11 +1051,11 @@
           "w": 488,
           "h": 20
         },
-        "resp-only-wide.label": {
+        "resp_only_wide.label": {
           "w": 32,
           "h": 20
         },
-        "resp-only-narrow.label": {
+        "resp_only_narrow.label": {
           "w": 48,
           "h": 20
         },
@@ -3929,31 +1071,31 @@
           "w": 80,
           "h": 36
         },
-        "resp-chip-0.label": {
+        "resp_chip_0.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-1.label": {
+        "resp_chip_1.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-2.label": {
+        "resp_chip_2.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-3.label": {
+        "resp_chip_3.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-4.label": {
+        "resp_chip_4.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-5.label": {
+        "resp_chip_5.label": {
           "w": 40,
           "h": 20
         },
-        "resp-chip-6.label": {
+        "resp_chip_6.label": {
           "w": 32,
           "h": 20
         }
@@ -4171,6 +1313,13 @@
         },
         {
           "id": "resp_nav_inbox.body.title",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox.trailing",
           "x": 33,
           "y": 489,
           "w": 0,
@@ -4409,9 +1558,9 @@
         }
       ]
     },
-    "600-rtl": {
+    "600": {
       "width": 600,
-      "direction": "rtl",
+      "direction": "ltr",
       "context": {
         "hover": false,
         "reducedMotion": false,
@@ -4422,11 +1571,11 @@
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.title": {
+        "resp_card_1.header.title": {
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.description": {
+        "resp_card_1.header.description": {
           "w": 96,
           "h": 20
         },
@@ -4434,11 +1583,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-2.header.title": {
+        "resp_card_2.header.title": {
           "w": 56,
           "h": 28
         },
-        "resp-card-2.header.description": {
+        "resp_card_2.header.description": {
           "w": 72,
           "h": 20
         },
@@ -4446,11 +1595,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-3.header.title": {
+        "resp_card_3.header.title": {
           "w": 48,
           "h": 28
         },
-        "resp-card-3.header.description": {
+        "resp_card_3.header.description": {
           "w": 72,
           "h": 20
         },
@@ -4458,23 +1607,23 @@
           "w": 8,
           "h": 28
         },
-        "resp-nav-inbox.icon": {
+        "resp_nav_inbox.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-inbox.body.title": {
+        "resp_nav_inbox.body.title": {
           "w": 40,
           "h": 20
         },
-        "resp-nav-inbox-count.label": {
+        "resp_nav_inbox_count.label": {
           "w": 8,
           "h": 20
         },
-        "resp-nav-issues.icon": {
+        "resp_nav_issues.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-issues.body.title": {
+        "resp_nav_issues.body.title": {
           "w": 48,
           "h": 20
         },
@@ -4482,11 +1631,11 @@
           "w": 488,
           "h": 20
         },
-        "resp-only-wide.label": {
+        "resp_only_wide.label": {
           "w": 32,
           "h": 20
         },
-        "resp-only-narrow.label": {
+        "resp_only_narrow.label": {
           "w": 48,
           "h": 20
         },
@@ -4502,31 +1651,31 @@
           "w": 80,
           "h": 36
         },
-        "resp-chip-0.label": {
+        "resp_chip_0.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-1.label": {
+        "resp_chip_1.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-2.label": {
+        "resp_chip_2.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-3.label": {
+        "resp_chip_3.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-4.label": {
+        "resp_chip_4.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-5.label": {
+        "resp_chip_5.label": {
           "w": 40,
           "h": 20
         },
-        "resp-chip-6.label": {
+        "resp_chip_6.label": {
           "w": 32,
           "h": 20
         }
@@ -4744,6 +1893,593 @@
         },
         {
           "id": "resp_nav_inbox.body.title",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox.trailing",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox_count",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox_count.label",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_issues",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_issues.icon",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_issues.body",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_issues.body.title",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_shell.main",
+          "x": 33,
+          "y": 489,
+          "w": 534,
+          "h": 160
+        },
+        {
+          "id": "resp_main",
+          "x": 33,
+          "y": 489,
+          "w": 534,
+          "h": 76
+        },
+        {
+          "id": "resp_main_text",
+          "x": 45,
+          "y": 501,
+          "w": 510,
+          "h": 20
+        },
+        {
+          "id": "resp_only_wide",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_only_wide.label",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_only_narrow",
+          "x": 45,
+          "y": 533,
+          "w": 66,
+          "h": 20
+        },
+        {
+          "id": "resp_only_narrow.label",
+          "x": 54,
+          "y": 533,
+          "w": 48,
+          "h": 20
+        },
+        {
+          "id": "resp_states",
+          "x": 33,
+          "y": 661,
+          "w": 534,
+          "h": 74
+        },
+        {
+          "id": "resp_states_icon",
+          "x": 46,
+          "y": 674,
+          "w": 20,
+          "h": 20
+        },
+        {
+          "id": "resp_states_text",
+          "x": 46,
+          "y": 702,
+          "w": 552,
+          "h": 20
+        },
+        {
+          "id": "resp_drawer",
+          "x": 33,
+          "y": 747,
+          "w": 534,
+          "h": 36
+        },
+        {
+          "id": "resp_drawer_trigger",
+          "x": 33,
+          "y": 747,
+          "w": 80,
+          "h": 36
+        },
+        {
+          "id": "resp_scroll",
+          "x": 33,
+          "y": 795,
+          "w": 534,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_0",
+          "x": 33,
+          "y": 795,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_0.label",
+          "x": 42,
+          "y": 797,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_1",
+          "x": 75,
+          "y": 795,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_1.label",
+          "x": 84,
+          "y": 797,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_2",
+          "x": 117,
+          "y": 795,
+          "w": 74,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_2.label",
+          "x": 126,
+          "y": 797,
+          "w": 56,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_3",
+          "x": 191,
+          "y": 795,
+          "w": 74,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_3.label",
+          "x": 200,
+          "y": 797,
+          "w": 56,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_4",
+          "x": 265,
+          "y": 795,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_4.label",
+          "x": 274,
+          "y": 797,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_5",
+          "x": 307,
+          "y": 795,
+          "w": 58,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_5.label",
+          "x": 316,
+          "y": 797,
+          "w": 40,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_6",
+          "x": 365,
+          "y": 795,
+          "w": 50,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_6.label",
+          "x": 374,
+          "y": 797,
+          "w": 32,
+          "h": 20
+        }
+      ]
+    },
+    "600-rtl": {
+      "width": 600,
+      "direction": "rtl",
+      "context": {
+        "hover": false,
+        "reducedMotion": false,
+        "height": null
+      },
+      "measures": {
+        "responsive.header.title": {
+          "w": 80,
+          "h": 28
+        },
+        "resp_card_1.header.title": {
+          "w": 80,
+          "h": 28
+        },
+        "resp_card_1.header.description": {
+          "w": 96,
+          "h": 20
+        },
+        "resp_value_1": {
+          "w": 24,
+          "h": 28
+        },
+        "resp_card_2.header.title": {
+          "w": 56,
+          "h": 28
+        },
+        "resp_card_2.header.description": {
+          "w": 72,
+          "h": 20
+        },
+        "resp_value_2": {
+          "w": 24,
+          "h": 28
+        },
+        "resp_card_3.header.title": {
+          "w": 48,
+          "h": 28
+        },
+        "resp_card_3.header.description": {
+          "w": 72,
+          "h": 20
+        },
+        "resp_value_3": {
+          "w": 8,
+          "h": 28
+        },
+        "resp_nav_inbox.icon": {
+          "w": 16,
+          "h": 16
+        },
+        "resp_nav_inbox.body.title": {
+          "w": 40,
+          "h": 20
+        },
+        "resp_nav_inbox_count.label": {
+          "w": 8,
+          "h": 20
+        },
+        "resp_nav_issues.icon": {
+          "w": 16,
+          "h": 16
+        },
+        "resp_nav_issues.body.title": {
+          "w": 48,
+          "h": 20
+        },
+        "resp_main_text": {
+          "w": 488,
+          "h": 20
+        },
+        "resp_only_wide.label": {
+          "w": 32,
+          "h": 20
+        },
+        "resp_only_narrow.label": {
+          "w": 48,
+          "h": 20
+        },
+        "resp_states_icon": {
+          "w": 20,
+          "h": 20
+        },
+        "resp_states_text": {
+          "w": 552,
+          "h": 20
+        },
+        "resp_drawer_trigger": {
+          "w": 80,
+          "h": 36
+        },
+        "resp_chip_0.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_1.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_2.label": {
+          "w": 56,
+          "h": 20
+        },
+        "resp_chip_3.label": {
+          "w": 56,
+          "h": 20
+        },
+        "resp_chip_4.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_5.label": {
+          "w": 40,
+          "h": 20
+        },
+        "resp_chip_6.label": {
+          "w": 32,
+          "h": 20
+        }
+      },
+      "frames": [
+        {
+          "id": "root",
+          "x": 0,
+          "y": 0,
+          "w": 600,
+          "h": 852
+        },
+        {
+          "id": "responsive",
+          "x": 16,
+          "y": 16,
+          "w": 568,
+          "h": 820
+        },
+        {
+          "id": "responsive.header",
+          "x": 17,
+          "y": 17,
+          "w": 566,
+          "h": 44
+        },
+        {
+          "id": "responsive.header.title",
+          "x": 33,
+          "y": 33,
+          "w": 534,
+          "h": 28
+        },
+        {
+          "id": "responsive.body",
+          "x": 17,
+          "y": 61,
+          "w": 566,
+          "h": 774
+        },
+        {
+          "id": "resp_grid",
+          "x": 33,
+          "y": 77,
+          "w": 534,
+          "h": 400
+        },
+        {
+          "id": "resp_card_1",
+          "x": 33,
+          "y": 77,
+          "w": 534,
+          "h": 128
+        },
+        {
+          "id": "resp_card_1.header",
+          "x": 34,
+          "y": 78,
+          "w": 532,
+          "h": 66
+        },
+        {
+          "id": "resp_card_1.header.title",
+          "x": 50,
+          "y": 94,
+          "w": 500,
+          "h": 28
+        },
+        {
+          "id": "resp_card_1.header.description",
+          "x": 50,
+          "y": 124,
+          "w": 500,
+          "h": 20
+        },
+        {
+          "id": "resp_card_1.body",
+          "x": 34,
+          "y": 144,
+          "w": 532,
+          "h": 60
+        },
+        {
+          "id": "resp_value_1",
+          "x": 50,
+          "y": 160,
+          "w": 500,
+          "h": 28
+        },
+        {
+          "id": "resp_card_2",
+          "x": 33,
+          "y": 213,
+          "w": 534,
+          "h": 128
+        },
+        {
+          "id": "resp_card_2.header",
+          "x": 34,
+          "y": 214,
+          "w": 532,
+          "h": 66
+        },
+        {
+          "id": "resp_card_2.header.title",
+          "x": 50,
+          "y": 230,
+          "w": 500,
+          "h": 28
+        },
+        {
+          "id": "resp_card_2.header.description",
+          "x": 50,
+          "y": 260,
+          "w": 500,
+          "h": 20
+        },
+        {
+          "id": "resp_card_2.body",
+          "x": 34,
+          "y": 280,
+          "w": 532,
+          "h": 60
+        },
+        {
+          "id": "resp_value_2",
+          "x": 50,
+          "y": 296,
+          "w": 500,
+          "h": 28
+        },
+        {
+          "id": "resp_card_3",
+          "x": 33,
+          "y": 349,
+          "w": 534,
+          "h": 128
+        },
+        {
+          "id": "resp_card_3.header",
+          "x": 34,
+          "y": 350,
+          "w": 532,
+          "h": 66
+        },
+        {
+          "id": "resp_card_3.header.title",
+          "x": 50,
+          "y": 366,
+          "w": 500,
+          "h": 28
+        },
+        {
+          "id": "resp_card_3.header.description",
+          "x": 50,
+          "y": 396,
+          "w": 500,
+          "h": 20
+        },
+        {
+          "id": "resp_card_3.body",
+          "x": 34,
+          "y": 416,
+          "w": 532,
+          "h": 60
+        },
+        {
+          "id": "resp_value_3",
+          "x": 50,
+          "y": 432,
+          "w": 500,
+          "h": 28
+        },
+        {
+          "id": "resp_shell",
+          "x": 33,
+          "y": 489,
+          "w": 534,
+          "h": 160
+        },
+        {
+          "id": "resp_shell.sidebar",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox.icon",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox.body",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox.body.title",
+          "x": 33,
+          "y": 489,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox.trailing",
           "x": 33,
           "y": 489,
           "w": 0,
@@ -4982,9 +2718,9 @@
         }
       ]
     },
-    "700-rtl": {
+    "700": {
       "width": 700,
-      "direction": "rtl",
+      "direction": "ltr",
       "context": {
         "hover": false,
         "reducedMotion": false,
@@ -4995,11 +2731,11 @@
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.title": {
+        "resp_card_1.header.title": {
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.description": {
+        "resp_card_1.header.description": {
           "w": 96,
           "h": 20
         },
@@ -5007,11 +2743,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-2.header.title": {
+        "resp_card_2.header.title": {
           "w": 56,
           "h": 28
         },
-        "resp-card-2.header.description": {
+        "resp_card_2.header.description": {
           "w": 72,
           "h": 20
         },
@@ -5019,11 +2755,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-3.header.title": {
+        "resp_card_3.header.title": {
           "w": 48,
           "h": 28
         },
-        "resp-card-3.header.description": {
+        "resp_card_3.header.description": {
           "w": 72,
           "h": 20
         },
@@ -5031,23 +2767,23 @@
           "w": 8,
           "h": 28
         },
-        "resp-nav-inbox.icon": {
+        "resp_nav_inbox.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-inbox.body.title": {
+        "resp_nav_inbox.body.title": {
           "w": 40,
           "h": 20
         },
-        "resp-nav-inbox-count.label": {
+        "resp_nav_inbox_count.label": {
           "w": 8,
           "h": 20
         },
-        "resp-nav-issues.icon": {
+        "resp_nav_issues.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-issues.body.title": {
+        "resp_nav_issues.body.title": {
           "w": 48,
           "h": 20
         },
@@ -5055,11 +2791,11 @@
           "w": 488,
           "h": 20
         },
-        "resp-only-wide.label": {
+        "resp_only_wide.label": {
           "w": 32,
           "h": 20
         },
-        "resp-only-narrow.label": {
+        "resp_only_narrow.label": {
           "w": 48,
           "h": 20
         },
@@ -5075,31 +2811,611 @@
           "w": 80,
           "h": 36
         },
-        "resp-chip-0.label": {
+        "resp_chip_0.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-1.label": {
+        "resp_chip_1.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-2.label": {
+        "resp_chip_2.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-3.label": {
+        "resp_chip_3.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-4.label": {
+        "resp_chip_4.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-5.label": {
+        "resp_chip_5.label": {
           "w": 40,
           "h": 20
         },
-        "resp-chip-6.label": {
+        "resp_chip_6.label": {
+          "w": 32,
+          "h": 20
+        }
+      },
+      "frames": [
+        {
+          "id": "root",
+          "x": 0,
+          "y": 0,
+          "w": 700,
+          "h": 688
+        },
+        {
+          "id": "responsive",
+          "x": 16,
+          "y": 16,
+          "w": 668,
+          "h": 656
+        },
+        {
+          "id": "responsive.header",
+          "x": 17,
+          "y": 17,
+          "w": 666,
+          "h": 44
+        },
+        {
+          "id": "responsive.header.title",
+          "x": 33,
+          "y": 33,
+          "w": 634,
+          "h": 28
+        },
+        {
+          "id": "responsive.body",
+          "x": 17,
+          "y": 61,
+          "w": 666,
+          "h": 610
+        },
+        {
+          "id": "resp_grid",
+          "x": 33,
+          "y": 77,
+          "w": 634,
+          "h": 264
+        },
+        {
+          "id": "resp_card_1",
+          "x": 33,
+          "y": 77,
+          "w": 313,
+          "h": 128
+        },
+        {
+          "id": "resp_card_1.header",
+          "x": 34,
+          "y": 78,
+          "w": 311,
+          "h": 66
+        },
+        {
+          "id": "resp_card_1.header.title",
+          "x": 50,
+          "y": 94,
+          "w": 279,
+          "h": 28
+        },
+        {
+          "id": "resp_card_1.header.description",
+          "x": 50,
+          "y": 124,
+          "w": 279,
+          "h": 20
+        },
+        {
+          "id": "resp_card_1.body",
+          "x": 34,
+          "y": 144,
+          "w": 311,
+          "h": 60
+        },
+        {
+          "id": "resp_value_1",
+          "x": 50,
+          "y": 160,
+          "w": 279,
+          "h": 28
+        },
+        {
+          "id": "resp_card_2",
+          "x": 354,
+          "y": 77,
+          "w": 313,
+          "h": 128
+        },
+        {
+          "id": "resp_card_2.header",
+          "x": 355,
+          "y": 78,
+          "w": 311,
+          "h": 66
+        },
+        {
+          "id": "resp_card_2.header.title",
+          "x": 371,
+          "y": 94,
+          "w": 279,
+          "h": 28
+        },
+        {
+          "id": "resp_card_2.header.description",
+          "x": 371,
+          "y": 124,
+          "w": 279,
+          "h": 20
+        },
+        {
+          "id": "resp_card_2.body",
+          "x": 355,
+          "y": 144,
+          "w": 311,
+          "h": 60
+        },
+        {
+          "id": "resp_value_2",
+          "x": 371,
+          "y": 160,
+          "w": 279,
+          "h": 28
+        },
+        {
+          "id": "resp_card_3",
+          "x": 33,
+          "y": 213,
+          "w": 313,
+          "h": 128
+        },
+        {
+          "id": "resp_card_3.header",
+          "x": 34,
+          "y": 214,
+          "w": 311,
+          "h": 66
+        },
+        {
+          "id": "resp_card_3.header.title",
+          "x": 50,
+          "y": 230,
+          "w": 279,
+          "h": 28
+        },
+        {
+          "id": "resp_card_3.header.description",
+          "x": 50,
+          "y": 260,
+          "w": 279,
+          "h": 20
+        },
+        {
+          "id": "resp_card_3.body",
+          "x": 34,
+          "y": 280,
+          "w": 311,
+          "h": 60
+        },
+        {
+          "id": "resp_value_3",
+          "x": 50,
+          "y": 296,
+          "w": 279,
+          "h": 28
+        },
+        {
+          "id": "resp_shell",
+          "x": 33,
+          "y": 353,
+          "w": 634,
+          "h": 160
+        },
+        {
+          "id": "resp_shell.sidebar",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox.icon",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox.body",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox.body.title",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox.trailing",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox_count",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox_count.label",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_issues",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_issues.icon",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_issues.body",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_issues.body.title",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_shell.main",
+          "x": 33,
+          "y": 353,
+          "w": 634,
+          "h": 160
+        },
+        {
+          "id": "resp_main",
+          "x": 33,
+          "y": 353,
+          "w": 634,
+          "h": 76
+        },
+        {
+          "id": "resp_main_text",
+          "x": 45,
+          "y": 365,
+          "w": 610,
+          "h": 20
+        },
+        {
+          "id": "resp_only_wide",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_only_wide.label",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_only_narrow",
+          "x": 45,
+          "y": 397,
+          "w": 66,
+          "h": 20
+        },
+        {
+          "id": "resp_only_narrow.label",
+          "x": 54,
+          "y": 397,
+          "w": 48,
+          "h": 20
+        },
+        {
+          "id": "resp_states",
+          "x": 33,
+          "y": 525,
+          "w": 634,
+          "h": 46
+        },
+        {
+          "id": "resp_states_icon",
+          "x": 46,
+          "y": 538,
+          "w": 20,
+          "h": 20
+        },
+        {
+          "id": "resp_states_text",
+          "x": 74,
+          "y": 538,
+          "w": 552,
+          "h": 20
+        },
+        {
+          "id": "resp_drawer",
+          "x": 33,
+          "y": 583,
+          "w": 634,
+          "h": 36
+        },
+        {
+          "id": "resp_drawer_trigger",
+          "x": 33,
+          "y": 583,
+          "w": 80,
+          "h": 36
+        },
+        {
+          "id": "resp_scroll",
+          "x": 33,
+          "y": 631,
+          "w": 634,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_0",
+          "x": 33,
+          "y": 631,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_0.label",
+          "x": 42,
+          "y": 633,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_1",
+          "x": 75,
+          "y": 631,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_1.label",
+          "x": 84,
+          "y": 633,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_2",
+          "x": 117,
+          "y": 631,
+          "w": 74,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_2.label",
+          "x": 126,
+          "y": 633,
+          "w": 56,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_3",
+          "x": 191,
+          "y": 631,
+          "w": 74,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_3.label",
+          "x": 200,
+          "y": 633,
+          "w": 56,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_4",
+          "x": 265,
+          "y": 631,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_4.label",
+          "x": 274,
+          "y": 633,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_5",
+          "x": 307,
+          "y": 631,
+          "w": 58,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_5.label",
+          "x": 316,
+          "y": 633,
+          "w": 40,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_6",
+          "x": 365,
+          "y": 631,
+          "w": 50,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_6.label",
+          "x": 374,
+          "y": 633,
+          "w": 32,
+          "h": 20
+        }
+      ]
+    },
+    "700-rtl": {
+      "width": 700,
+      "direction": "rtl",
+      "context": {
+        "hover": false,
+        "reducedMotion": false,
+        "height": null
+      },
+      "measures": {
+        "responsive.header.title": {
+          "w": 80,
+          "h": 28
+        },
+        "resp_card_1.header.title": {
+          "w": 80,
+          "h": 28
+        },
+        "resp_card_1.header.description": {
+          "w": 96,
+          "h": 20
+        },
+        "resp_value_1": {
+          "w": 24,
+          "h": 28
+        },
+        "resp_card_2.header.title": {
+          "w": 56,
+          "h": 28
+        },
+        "resp_card_2.header.description": {
+          "w": 72,
+          "h": 20
+        },
+        "resp_value_2": {
+          "w": 24,
+          "h": 28
+        },
+        "resp_card_3.header.title": {
+          "w": 48,
+          "h": 28
+        },
+        "resp_card_3.header.description": {
+          "w": 72,
+          "h": 20
+        },
+        "resp_value_3": {
+          "w": 8,
+          "h": 28
+        },
+        "resp_nav_inbox.icon": {
+          "w": 16,
+          "h": 16
+        },
+        "resp_nav_inbox.body.title": {
+          "w": 40,
+          "h": 20
+        },
+        "resp_nav_inbox_count.label": {
+          "w": 8,
+          "h": 20
+        },
+        "resp_nav_issues.icon": {
+          "w": 16,
+          "h": 16
+        },
+        "resp_nav_issues.body.title": {
+          "w": 48,
+          "h": 20
+        },
+        "resp_main_text": {
+          "w": 488,
+          "h": 20
+        },
+        "resp_only_wide.label": {
+          "w": 32,
+          "h": 20
+        },
+        "resp_only_narrow.label": {
+          "w": 48,
+          "h": 20
+        },
+        "resp_states_icon": {
+          "w": 20,
+          "h": 20
+        },
+        "resp_states_text": {
+          "w": 552,
+          "h": 20
+        },
+        "resp_drawer_trigger": {
+          "w": 80,
+          "h": 36
+        },
+        "resp_chip_0.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_1.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_2.label": {
+          "w": 56,
+          "h": 20
+        },
+        "resp_chip_3.label": {
+          "w": 56,
+          "h": 20
+        },
+        "resp_chip_4.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_5.label": {
+          "w": 40,
+          "h": 20
+        },
+        "resp_chip_6.label": {
           "w": 32,
           "h": 20
         }
@@ -5317,6 +3633,13 @@
         },
         {
           "id": "resp_nav_inbox.body.title",
+          "x": 33,
+          "y": 353,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_nav_inbox.trailing",
           "x": 33,
           "y": 353,
           "w": 0,
@@ -5555,9 +3878,9 @@
         }
       ]
     },
-    "768-rtl": {
+    "768": {
       "width": 768,
-      "direction": "rtl",
+      "direction": "ltr",
       "context": {
         "hover": false,
         "reducedMotion": false,
@@ -5568,11 +3891,11 @@
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.title": {
+        "resp_card_1.header.title": {
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.description": {
+        "resp_card_1.header.description": {
           "w": 96,
           "h": 20
         },
@@ -5580,11 +3903,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-2.header.title": {
+        "resp_card_2.header.title": {
           "w": 56,
           "h": 28
         },
-        "resp-card-2.header.description": {
+        "resp_card_2.header.description": {
           "w": 72,
           "h": 20
         },
@@ -5592,11 +3915,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-3.header.title": {
+        "resp_card_3.header.title": {
           "w": 48,
           "h": 28
         },
-        "resp-card-3.header.description": {
+        "resp_card_3.header.description": {
           "w": 72,
           "h": 20
         },
@@ -5604,23 +3927,23 @@
           "w": 8,
           "h": 28
         },
-        "resp-nav-inbox.icon": {
+        "resp_nav_inbox.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-inbox.body.title": {
+        "resp_nav_inbox.body.title": {
           "w": 40,
           "h": 20
         },
-        "resp-nav-inbox-count.label": {
+        "resp_nav_inbox_count.label": {
           "w": 8,
           "h": 20
         },
-        "resp-nav-issues.icon": {
+        "resp_nav_issues.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-issues.body.title": {
+        "resp_nav_issues.body.title": {
           "w": 48,
           "h": 20
         },
@@ -5628,11 +3951,11 @@
           "w": 488,
           "h": 20
         },
-        "resp-only-wide.label": {
+        "resp_only_wide.label": {
           "w": 32,
           "h": 20
         },
-        "resp-only-narrow.label": {
+        "resp_only_narrow.label": {
           "w": 48,
           "h": 20
         },
@@ -5648,31 +3971,611 @@
           "w": 80,
           "h": 36
         },
-        "resp-chip-0.label": {
+        "resp_chip_0.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-1.label": {
+        "resp_chip_1.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-2.label": {
+        "resp_chip_2.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-3.label": {
+        "resp_chip_3.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-4.label": {
+        "resp_chip_4.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-5.label": {
+        "resp_chip_5.label": {
           "w": 40,
           "h": 20
         },
-        "resp-chip-6.label": {
+        "resp_chip_6.label": {
+          "w": 32,
+          "h": 20
+        }
+      },
+      "frames": [
+        {
+          "id": "root",
+          "x": 0,
+          "y": 0,
+          "w": 768,
+          "h": 692
+        },
+        {
+          "id": "responsive",
+          "x": 16,
+          "y": 16,
+          "w": 736,
+          "h": 660
+        },
+        {
+          "id": "responsive.header",
+          "x": 17,
+          "y": 17,
+          "w": 734,
+          "h": 44
+        },
+        {
+          "id": "responsive.header.title",
+          "x": 33,
+          "y": 33,
+          "w": 702,
+          "h": 28
+        },
+        {
+          "id": "responsive.body",
+          "x": 17,
+          "y": 61,
+          "w": 734,
+          "h": 614
+        },
+        {
+          "id": "resp_grid",
+          "x": 33,
+          "y": 77,
+          "w": 702,
+          "h": 268
+        },
+        {
+          "id": "resp_card_1",
+          "x": 33,
+          "y": 77,
+          "w": 345,
+          "h": 128
+        },
+        {
+          "id": "resp_card_1.header",
+          "x": 34,
+          "y": 78,
+          "w": 343,
+          "h": 66
+        },
+        {
+          "id": "resp_card_1.header.title",
+          "x": 50,
+          "y": 94,
+          "w": 311,
+          "h": 28
+        },
+        {
+          "id": "resp_card_1.header.description",
+          "x": 50,
+          "y": 124,
+          "w": 311,
+          "h": 20
+        },
+        {
+          "id": "resp_card_1.body",
+          "x": 34,
+          "y": 144,
+          "w": 343,
+          "h": 60
+        },
+        {
+          "id": "resp_value_1",
+          "x": 50,
+          "y": 160,
+          "w": 311,
+          "h": 28
+        },
+        {
+          "id": "resp_card_2",
+          "x": 390,
+          "y": 77,
+          "w": 345,
+          "h": 128
+        },
+        {
+          "id": "resp_card_2.header",
+          "x": 391,
+          "y": 78,
+          "w": 343,
+          "h": 66
+        },
+        {
+          "id": "resp_card_2.header.title",
+          "x": 407,
+          "y": 94,
+          "w": 311,
+          "h": 28
+        },
+        {
+          "id": "resp_card_2.header.description",
+          "x": 407,
+          "y": 124,
+          "w": 311,
+          "h": 20
+        },
+        {
+          "id": "resp_card_2.body",
+          "x": 391,
+          "y": 144,
+          "w": 343,
+          "h": 60
+        },
+        {
+          "id": "resp_value_2",
+          "x": 407,
+          "y": 160,
+          "w": 311,
+          "h": 28
+        },
+        {
+          "id": "resp_card_3",
+          "x": 33,
+          "y": 217,
+          "w": 345,
+          "h": 128
+        },
+        {
+          "id": "resp_card_3.header",
+          "x": 34,
+          "y": 218,
+          "w": 343,
+          "h": 66
+        },
+        {
+          "id": "resp_card_3.header.title",
+          "x": 50,
+          "y": 234,
+          "w": 311,
+          "h": 28
+        },
+        {
+          "id": "resp_card_3.header.description",
+          "x": 50,
+          "y": 264,
+          "w": 311,
+          "h": 20
+        },
+        {
+          "id": "resp_card_3.body",
+          "x": 34,
+          "y": 284,
+          "w": 343,
+          "h": 60
+        },
+        {
+          "id": "resp_value_3",
+          "x": 50,
+          "y": 300,
+          "w": 311,
+          "h": 28
+        },
+        {
+          "id": "resp_shell",
+          "x": 33,
+          "y": 357,
+          "w": 702,
+          "h": 160
+        },
+        {
+          "id": "resp_shell.sidebar",
+          "x": 33,
+          "y": 357,
+          "w": 200,
+          "h": 160
+        },
+        {
+          "id": "resp_nav",
+          "x": 33,
+          "y": 357,
+          "w": 199,
+          "h": 90
+        },
+        {
+          "id": "resp_nav_inbox",
+          "x": 37,
+          "y": 361,
+          "w": 191,
+          "h": 40
+        },
+        {
+          "id": "resp_nav_inbox.icon",
+          "x": 49,
+          "y": 373,
+          "w": 16,
+          "h": 16
+        },
+        {
+          "id": "resp_nav_inbox.body",
+          "x": 73,
+          "y": 367,
+          "w": 111,
+          "h": 28
+        },
+        {
+          "id": "resp_nav_inbox.body.title",
+          "x": 73,
+          "y": 371,
+          "w": 111,
+          "h": 20
+        },
+        {
+          "id": "resp_nav_inbox.trailing",
+          "x": 192,
+          "y": 371,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_nav_inbox_count",
+          "x": 192,
+          "y": 371,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_nav_inbox_count.label",
+          "x": 200,
+          "y": 371,
+          "w": 8,
+          "h": 20
+        },
+        {
+          "id": "resp_nav_issues",
+          "x": 37,
+          "y": 403,
+          "w": 191,
+          "h": 40
+        },
+        {
+          "id": "resp_nav_issues.icon",
+          "x": 49,
+          "y": 415,
+          "w": 16,
+          "h": 16
+        },
+        {
+          "id": "resp_nav_issues.body",
+          "x": 73,
+          "y": 409,
+          "w": 143,
+          "h": 28
+        },
+        {
+          "id": "resp_nav_issues.body.title",
+          "x": 73,
+          "y": 413,
+          "w": 143,
+          "h": 20
+        },
+        {
+          "id": "resp_shell.main",
+          "x": 249,
+          "y": 357,
+          "w": 486,
+          "h": 160
+        },
+        {
+          "id": "resp_main",
+          "x": 249,
+          "y": 357,
+          "w": 486,
+          "h": 44
+        },
+        {
+          "id": "resp_main_text",
+          "x": 261,
+          "y": 369,
+          "w": 488,
+          "h": 20
+        },
+        {
+          "id": "resp_only_wide",
+          "x": 761,
+          "y": 369,
+          "w": 48,
+          "h": 20
+        },
+        {
+          "id": "resp_only_wide.label",
+          "x": 769,
+          "y": 369,
+          "w": 32,
+          "h": 20
+        },
+        {
+          "id": "resp_only_narrow",
+          "x": 249,
+          "y": 357,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_only_narrow.label",
+          "x": 249,
+          "y": 357,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_states",
+          "x": 33,
+          "y": 529,
+          "w": 702,
+          "h": 46
+        },
+        {
+          "id": "resp_states_icon",
+          "x": 46,
+          "y": 542,
+          "w": 20,
+          "h": 20
+        },
+        {
+          "id": "resp_states_text",
+          "x": 74,
+          "y": 542,
+          "w": 552,
+          "h": 20
+        },
+        {
+          "id": "resp_drawer",
+          "x": 33,
+          "y": 587,
+          "w": 702,
+          "h": 36
+        },
+        {
+          "id": "resp_drawer_trigger",
+          "x": 33,
+          "y": 587,
+          "w": 80,
+          "h": 36
+        },
+        {
+          "id": "resp_scroll",
+          "x": 33,
+          "y": 635,
+          "w": 702,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_0",
+          "x": 33,
+          "y": 635,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_0.label",
+          "x": 42,
+          "y": 637,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_1",
+          "x": 75,
+          "y": 635,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_1.label",
+          "x": 84,
+          "y": 637,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_2",
+          "x": 117,
+          "y": 635,
+          "w": 74,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_2.label",
+          "x": 126,
+          "y": 637,
+          "w": 56,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_3",
+          "x": 191,
+          "y": 635,
+          "w": 74,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_3.label",
+          "x": 200,
+          "y": 637,
+          "w": 56,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_4",
+          "x": 265,
+          "y": 635,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_4.label",
+          "x": 274,
+          "y": 637,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_5",
+          "x": 307,
+          "y": 635,
+          "w": 58,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_5.label",
+          "x": 316,
+          "y": 637,
+          "w": 40,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_6",
+          "x": 365,
+          "y": 635,
+          "w": 50,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_6.label",
+          "x": 374,
+          "y": 637,
+          "w": 32,
+          "h": 20
+        }
+      ]
+    },
+    "768-rtl": {
+      "width": 768,
+      "direction": "rtl",
+      "context": {
+        "hover": false,
+        "reducedMotion": false,
+        "height": null
+      },
+      "measures": {
+        "responsive.header.title": {
+          "w": 80,
+          "h": 28
+        },
+        "resp_card_1.header.title": {
+          "w": 80,
+          "h": 28
+        },
+        "resp_card_1.header.description": {
+          "w": 96,
+          "h": 20
+        },
+        "resp_value_1": {
+          "w": 24,
+          "h": 28
+        },
+        "resp_card_2.header.title": {
+          "w": 56,
+          "h": 28
+        },
+        "resp_card_2.header.description": {
+          "w": 72,
+          "h": 20
+        },
+        "resp_value_2": {
+          "w": 24,
+          "h": 28
+        },
+        "resp_card_3.header.title": {
+          "w": 48,
+          "h": 28
+        },
+        "resp_card_3.header.description": {
+          "w": 72,
+          "h": 20
+        },
+        "resp_value_3": {
+          "w": 8,
+          "h": 28
+        },
+        "resp_nav_inbox.icon": {
+          "w": 16,
+          "h": 16
+        },
+        "resp_nav_inbox.body.title": {
+          "w": 40,
+          "h": 20
+        },
+        "resp_nav_inbox_count.label": {
+          "w": 8,
+          "h": 20
+        },
+        "resp_nav_issues.icon": {
+          "w": 16,
+          "h": 16
+        },
+        "resp_nav_issues.body.title": {
+          "w": 48,
+          "h": 20
+        },
+        "resp_main_text": {
+          "w": 488,
+          "h": 20
+        },
+        "resp_only_wide.label": {
+          "w": 32,
+          "h": 20
+        },
+        "resp_only_narrow.label": {
+          "w": 48,
+          "h": 20
+        },
+        "resp_states_icon": {
+          "w": 20,
+          "h": 20
+        },
+        "resp_states_text": {
+          "w": 552,
+          "h": 20
+        },
+        "resp_drawer_trigger": {
+          "w": 80,
+          "h": 36
+        },
+        "resp_chip_0.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_1.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_2.label": {
+          "w": 56,
+          "h": 20
+        },
+        "resp_chip_3.label": {
+          "w": 56,
+          "h": 20
+        },
+        "resp_chip_4.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_5.label": {
+          "w": 40,
+          "h": 20
+        },
+        "resp_chip_6.label": {
           "w": 32,
           "h": 20
         }
@@ -5896,16 +4799,23 @@
           "h": 20
         },
         {
+          "id": "resp_nav_inbox.trailing",
+          "x": 551,
+          "y": 371,
+          "w": 24,
+          "h": 20
+        },
+        {
           "id": "resp_nav_inbox_count",
           "x": 551,
-          "y": 361,
+          "y": 371,
           "w": 24,
           "h": 20
         },
         {
           "id": "resp_nav_inbox_count.label",
           "x": 559,
-          "y": 361,
+          "y": 371,
           "w": 8,
           "h": 20
         },
@@ -6128,9 +5038,9 @@
         }
       ]
     },
-    "900-rtl": {
+    "900": {
       "width": 900,
-      "direction": "rtl",
+      "direction": "ltr",
       "context": {
         "hover": true,
         "reducedMotion": false,
@@ -6141,11 +5051,11 @@
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.title": {
+        "resp_card_1.header.title": {
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.description": {
+        "resp_card_1.header.description": {
           "w": 96,
           "h": 20
         },
@@ -6153,11 +5063,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-2.header.title": {
+        "resp_card_2.header.title": {
           "w": 56,
           "h": 28
         },
-        "resp-card-2.header.description": {
+        "resp_card_2.header.description": {
           "w": 72,
           "h": 20
         },
@@ -6165,11 +5075,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-3.header.title": {
+        "resp_card_3.header.title": {
           "w": 48,
           "h": 28
         },
-        "resp-card-3.header.description": {
+        "resp_card_3.header.description": {
           "w": 72,
           "h": 20
         },
@@ -6177,23 +5087,23 @@
           "w": 8,
           "h": 28
         },
-        "resp-nav-inbox.icon": {
+        "resp_nav_inbox.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-inbox.body.title": {
+        "resp_nav_inbox.body.title": {
           "w": 40,
           "h": 20
         },
-        "resp-nav-inbox-count.label": {
+        "resp_nav_inbox_count.label": {
           "w": 8,
           "h": 20
         },
-        "resp-nav-issues.icon": {
+        "resp_nav_issues.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-issues.body.title": {
+        "resp_nav_issues.body.title": {
           "w": 48,
           "h": 20
         },
@@ -6201,11 +5111,11 @@
           "w": 488,
           "h": 20
         },
-        "resp-only-wide.label": {
+        "resp_only_wide.label": {
           "w": 32,
           "h": 20
         },
-        "resp-only-narrow.label": {
+        "resp_only_narrow.label": {
           "w": 48,
           "h": 20
         },
@@ -6221,31 +5131,611 @@
           "w": 80,
           "h": 36
         },
-        "resp-chip-0.label": {
+        "resp_chip_0.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-1.label": {
+        "resp_chip_1.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-2.label": {
+        "resp_chip_2.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-3.label": {
+        "resp_chip_3.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-4.label": {
+        "resp_chip_4.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-5.label": {
+        "resp_chip_5.label": {
           "w": 40,
           "h": 20
         },
-        "resp-chip-6.label": {
+        "resp_chip_6.label": {
+          "w": 32,
+          "h": 20
+        }
+      },
+      "frames": [
+        {
+          "id": "root",
+          "x": 0,
+          "y": 0,
+          "w": 900,
+          "h": 692
+        },
+        {
+          "id": "responsive",
+          "x": 16,
+          "y": 16,
+          "w": 868,
+          "h": 660
+        },
+        {
+          "id": "responsive.header",
+          "x": 17,
+          "y": 17,
+          "w": 866,
+          "h": 44
+        },
+        {
+          "id": "responsive.header.title",
+          "x": 33,
+          "y": 33,
+          "w": 834,
+          "h": 28
+        },
+        {
+          "id": "responsive.body",
+          "x": 17,
+          "y": 61,
+          "w": 866,
+          "h": 614
+        },
+        {
+          "id": "resp_grid",
+          "x": 33,
+          "y": 77,
+          "w": 834,
+          "h": 268
+        },
+        {
+          "id": "resp_card_1",
+          "x": 33,
+          "y": 77,
+          "w": 411,
+          "h": 128
+        },
+        {
+          "id": "resp_card_1.header",
+          "x": 34,
+          "y": 78,
+          "w": 409,
+          "h": 66
+        },
+        {
+          "id": "resp_card_1.header.title",
+          "x": 50,
+          "y": 94,
+          "w": 377,
+          "h": 28
+        },
+        {
+          "id": "resp_card_1.header.description",
+          "x": 50,
+          "y": 124,
+          "w": 377,
+          "h": 20
+        },
+        {
+          "id": "resp_card_1.body",
+          "x": 34,
+          "y": 144,
+          "w": 409,
+          "h": 60
+        },
+        {
+          "id": "resp_value_1",
+          "x": 50,
+          "y": 160,
+          "w": 377,
+          "h": 28
+        },
+        {
+          "id": "resp_card_2",
+          "x": 456,
+          "y": 77,
+          "w": 411,
+          "h": 128
+        },
+        {
+          "id": "resp_card_2.header",
+          "x": 457,
+          "y": 78,
+          "w": 409,
+          "h": 66
+        },
+        {
+          "id": "resp_card_2.header.title",
+          "x": 473,
+          "y": 94,
+          "w": 377,
+          "h": 28
+        },
+        {
+          "id": "resp_card_2.header.description",
+          "x": 473,
+          "y": 124,
+          "w": 377,
+          "h": 20
+        },
+        {
+          "id": "resp_card_2.body",
+          "x": 457,
+          "y": 144,
+          "w": 409,
+          "h": 60
+        },
+        {
+          "id": "resp_value_2",
+          "x": 473,
+          "y": 160,
+          "w": 377,
+          "h": 28
+        },
+        {
+          "id": "resp_card_3",
+          "x": 33,
+          "y": 217,
+          "w": 411,
+          "h": 128
+        },
+        {
+          "id": "resp_card_3.header",
+          "x": 34,
+          "y": 218,
+          "w": 409,
+          "h": 66
+        },
+        {
+          "id": "resp_card_3.header.title",
+          "x": 50,
+          "y": 234,
+          "w": 377,
+          "h": 28
+        },
+        {
+          "id": "resp_card_3.header.description",
+          "x": 50,
+          "y": 264,
+          "w": 377,
+          "h": 20
+        },
+        {
+          "id": "resp_card_3.body",
+          "x": 34,
+          "y": 284,
+          "w": 409,
+          "h": 60
+        },
+        {
+          "id": "resp_value_3",
+          "x": 50,
+          "y": 300,
+          "w": 377,
+          "h": 28
+        },
+        {
+          "id": "resp_shell",
+          "x": 33,
+          "y": 357,
+          "w": 834,
+          "h": 160
+        },
+        {
+          "id": "resp_shell.sidebar",
+          "x": 33,
+          "y": 357,
+          "w": 200,
+          "h": 160
+        },
+        {
+          "id": "resp_nav",
+          "x": 33,
+          "y": 357,
+          "w": 199,
+          "h": 90
+        },
+        {
+          "id": "resp_nav_inbox",
+          "x": 37,
+          "y": 361,
+          "w": 191,
+          "h": 40
+        },
+        {
+          "id": "resp_nav_inbox.icon",
+          "x": 49,
+          "y": 373,
+          "w": 16,
+          "h": 16
+        },
+        {
+          "id": "resp_nav_inbox.body",
+          "x": 73,
+          "y": 367,
+          "w": 111,
+          "h": 28
+        },
+        {
+          "id": "resp_nav_inbox.body.title",
+          "x": 73,
+          "y": 371,
+          "w": 111,
+          "h": 20
+        },
+        {
+          "id": "resp_nav_inbox.trailing",
+          "x": 192,
+          "y": 371,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_nav_inbox_count",
+          "x": 192,
+          "y": 371,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_nav_inbox_count.label",
+          "x": 200,
+          "y": 371,
+          "w": 8,
+          "h": 20
+        },
+        {
+          "id": "resp_nav_issues",
+          "x": 37,
+          "y": 403,
+          "w": 191,
+          "h": 40
+        },
+        {
+          "id": "resp_nav_issues.icon",
+          "x": 49,
+          "y": 415,
+          "w": 16,
+          "h": 16
+        },
+        {
+          "id": "resp_nav_issues.body",
+          "x": 73,
+          "y": 409,
+          "w": 143,
+          "h": 28
+        },
+        {
+          "id": "resp_nav_issues.body.title",
+          "x": 73,
+          "y": 413,
+          "w": 143,
+          "h": 20
+        },
+        {
+          "id": "resp_shell.main",
+          "x": 249,
+          "y": 357,
+          "w": 618,
+          "h": 160
+        },
+        {
+          "id": "resp_main",
+          "x": 249,
+          "y": 357,
+          "w": 618,
+          "h": 44
+        },
+        {
+          "id": "resp_main_text",
+          "x": 261,
+          "y": 369,
+          "w": 488,
+          "h": 20
+        },
+        {
+          "id": "resp_only_wide",
+          "x": 761,
+          "y": 369,
+          "w": 48,
+          "h": 20
+        },
+        {
+          "id": "resp_only_wide.label",
+          "x": 769,
+          "y": 369,
+          "w": 32,
+          "h": 20
+        },
+        {
+          "id": "resp_only_narrow",
+          "x": 249,
+          "y": 357,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_only_narrow.label",
+          "x": 249,
+          "y": 357,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_states",
+          "x": 33,
+          "y": 529,
+          "w": 834,
+          "h": 46
+        },
+        {
+          "id": "resp_states_icon",
+          "x": 46,
+          "y": 542,
+          "w": 20,
+          "h": 20
+        },
+        {
+          "id": "resp_states_text",
+          "x": 74,
+          "y": 542,
+          "w": 552,
+          "h": 20
+        },
+        {
+          "id": "resp_drawer",
+          "x": 33,
+          "y": 587,
+          "w": 834,
+          "h": 36
+        },
+        {
+          "id": "resp_drawer_trigger",
+          "x": 33,
+          "y": 587,
+          "w": 80,
+          "h": 36
+        },
+        {
+          "id": "resp_scroll",
+          "x": 33,
+          "y": 635,
+          "w": 834,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_0",
+          "x": 33,
+          "y": 635,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_0.label",
+          "x": 42,
+          "y": 637,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_1",
+          "x": 75,
+          "y": 635,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_1.label",
+          "x": 84,
+          "y": 637,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_2",
+          "x": 117,
+          "y": 635,
+          "w": 74,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_2.label",
+          "x": 126,
+          "y": 637,
+          "w": 56,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_3",
+          "x": 191,
+          "y": 635,
+          "w": 74,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_3.label",
+          "x": 200,
+          "y": 637,
+          "w": 56,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_4",
+          "x": 265,
+          "y": 635,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_4.label",
+          "x": 274,
+          "y": 637,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_5",
+          "x": 307,
+          "y": 635,
+          "w": 58,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_5.label",
+          "x": 316,
+          "y": 637,
+          "w": 40,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_6",
+          "x": 365,
+          "y": 635,
+          "w": 50,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_6.label",
+          "x": 374,
+          "y": 637,
+          "w": 32,
+          "h": 20
+        }
+      ]
+    },
+    "900-rtl": {
+      "width": 900,
+      "direction": "rtl",
+      "context": {
+        "hover": true,
+        "reducedMotion": false,
+        "height": null
+      },
+      "measures": {
+        "responsive.header.title": {
+          "w": 80,
+          "h": 28
+        },
+        "resp_card_1.header.title": {
+          "w": 80,
+          "h": 28
+        },
+        "resp_card_1.header.description": {
+          "w": 96,
+          "h": 20
+        },
+        "resp_value_1": {
+          "w": 24,
+          "h": 28
+        },
+        "resp_card_2.header.title": {
+          "w": 56,
+          "h": 28
+        },
+        "resp_card_2.header.description": {
+          "w": 72,
+          "h": 20
+        },
+        "resp_value_2": {
+          "w": 24,
+          "h": 28
+        },
+        "resp_card_3.header.title": {
+          "w": 48,
+          "h": 28
+        },
+        "resp_card_3.header.description": {
+          "w": 72,
+          "h": 20
+        },
+        "resp_value_3": {
+          "w": 8,
+          "h": 28
+        },
+        "resp_nav_inbox.icon": {
+          "w": 16,
+          "h": 16
+        },
+        "resp_nav_inbox.body.title": {
+          "w": 40,
+          "h": 20
+        },
+        "resp_nav_inbox_count.label": {
+          "w": 8,
+          "h": 20
+        },
+        "resp_nav_issues.icon": {
+          "w": 16,
+          "h": 16
+        },
+        "resp_nav_issues.body.title": {
+          "w": 48,
+          "h": 20
+        },
+        "resp_main_text": {
+          "w": 488,
+          "h": 20
+        },
+        "resp_only_wide.label": {
+          "w": 32,
+          "h": 20
+        },
+        "resp_only_narrow.label": {
+          "w": 48,
+          "h": 20
+        },
+        "resp_states_icon": {
+          "w": 20,
+          "h": 20
+        },
+        "resp_states_text": {
+          "w": 552,
+          "h": 20
+        },
+        "resp_drawer_trigger": {
+          "w": 80,
+          "h": 36
+        },
+        "resp_chip_0.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_1.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_2.label": {
+          "w": 56,
+          "h": 20
+        },
+        "resp_chip_3.label": {
+          "w": 56,
+          "h": 20
+        },
+        "resp_chip_4.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_5.label": {
+          "w": 40,
+          "h": 20
+        },
+        "resp_chip_6.label": {
           "w": 32,
           "h": 20
         }
@@ -6469,16 +5959,23 @@
           "h": 20
         },
         {
+          "id": "resp_nav_inbox.trailing",
+          "x": 683,
+          "y": 371,
+          "w": 24,
+          "h": 20
+        },
+        {
           "id": "resp_nav_inbox_count",
           "x": 683,
-          "y": 361,
+          "y": 371,
           "w": 24,
           "h": 20
         },
         {
           "id": "resp_nav_inbox_count.label",
           "x": 691,
-          "y": 361,
+          "y": 371,
           "w": 8,
           "h": 20
         },
@@ -6701,9 +6198,9 @@
         }
       ]
     },
-    "1280-rtl": {
+    "1280": {
       "width": 1280,
-      "direction": "rtl",
+      "direction": "ltr",
       "context": {
         "hover": true,
         "reducedMotion": false,
@@ -6714,11 +6211,11 @@
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.title": {
+        "resp_card_1.header.title": {
           "w": 80,
           "h": 28
         },
-        "resp-card-1.header.description": {
+        "resp_card_1.header.description": {
           "w": 96,
           "h": 20
         },
@@ -6726,11 +6223,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-2.header.title": {
+        "resp_card_2.header.title": {
           "w": 56,
           "h": 28
         },
-        "resp-card-2.header.description": {
+        "resp_card_2.header.description": {
           "w": 72,
           "h": 20
         },
@@ -6738,11 +6235,11 @@
           "w": 24,
           "h": 28
         },
-        "resp-card-3.header.title": {
+        "resp_card_3.header.title": {
           "w": 48,
           "h": 28
         },
-        "resp-card-3.header.description": {
+        "resp_card_3.header.description": {
           "w": 72,
           "h": 20
         },
@@ -6750,23 +6247,23 @@
           "w": 8,
           "h": 28
         },
-        "resp-nav-inbox.icon": {
+        "resp_nav_inbox.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-inbox.body.title": {
+        "resp_nav_inbox.body.title": {
           "w": 40,
           "h": 20
         },
-        "resp-nav-inbox-count.label": {
+        "resp_nav_inbox_count.label": {
           "w": 8,
           "h": 20
         },
-        "resp-nav-issues.icon": {
+        "resp_nav_issues.icon": {
           "w": 16,
           "h": 16
         },
-        "resp-nav-issues.body.title": {
+        "resp_nav_issues.body.title": {
           "w": 48,
           "h": 20
         },
@@ -6774,11 +6271,11 @@
           "w": 488,
           "h": 20
         },
-        "resp-only-wide.label": {
+        "resp_only_wide.label": {
           "w": 32,
           "h": 20
         },
-        "resp-only-narrow.label": {
+        "resp_only_narrow.label": {
           "w": 48,
           "h": 20
         },
@@ -6794,31 +6291,611 @@
           "w": 80,
           "h": 36
         },
-        "resp-chip-0.label": {
+        "resp_chip_0.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-1.label": {
+        "resp_chip_1.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-2.label": {
+        "resp_chip_2.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-3.label": {
+        "resp_chip_3.label": {
           "w": 56,
           "h": 20
         },
-        "resp-chip-4.label": {
+        "resp_chip_4.label": {
           "w": 24,
           "h": 20
         },
-        "resp-chip-5.label": {
+        "resp_chip_5.label": {
           "w": 40,
           "h": 20
         },
-        "resp-chip-6.label": {
+        "resp_chip_6.label": {
+          "w": 32,
+          "h": 20
+        }
+      },
+      "frames": [
+        {
+          "id": "root",
+          "x": 0,
+          "y": 0,
+          "w": 1280,
+          "h": 552
+        },
+        {
+          "id": "responsive",
+          "x": 16,
+          "y": 16,
+          "w": 1248,
+          "h": 520
+        },
+        {
+          "id": "responsive.header",
+          "x": 17,
+          "y": 17,
+          "w": 1246,
+          "h": 44
+        },
+        {
+          "id": "responsive.header.title",
+          "x": 33,
+          "y": 33,
+          "w": 1214,
+          "h": 28
+        },
+        {
+          "id": "responsive.body",
+          "x": 17,
+          "y": 61,
+          "w": 1246,
+          "h": 474
+        },
+        {
+          "id": "resp_grid",
+          "x": 33,
+          "y": 77,
+          "w": 1214,
+          "h": 128
+        },
+        {
+          "id": "resp_card_1",
+          "x": 33,
+          "y": 77,
+          "w": 396.667,
+          "h": 128
+        },
+        {
+          "id": "resp_card_1.header",
+          "x": 34,
+          "y": 78,
+          "w": 394.667,
+          "h": 66
+        },
+        {
+          "id": "resp_card_1.header.title",
+          "x": 50,
+          "y": 94,
+          "w": 362.667,
+          "h": 28
+        },
+        {
+          "id": "resp_card_1.header.description",
+          "x": 50,
+          "y": 124,
+          "w": 362.667,
+          "h": 20
+        },
+        {
+          "id": "resp_card_1.body",
+          "x": 34,
+          "y": 144,
+          "w": 394.667,
+          "h": 60
+        },
+        {
+          "id": "resp_value_1",
+          "x": 50,
+          "y": 160,
+          "w": 362.667,
+          "h": 28
+        },
+        {
+          "id": "resp_card_2",
+          "x": 441.667,
+          "y": 77,
+          "w": 396.667,
+          "h": 128
+        },
+        {
+          "id": "resp_card_2.header",
+          "x": 442.667,
+          "y": 78,
+          "w": 394.667,
+          "h": 66
+        },
+        {
+          "id": "resp_card_2.header.title",
+          "x": 458.667,
+          "y": 94,
+          "w": 362.667,
+          "h": 28
+        },
+        {
+          "id": "resp_card_2.header.description",
+          "x": 458.667,
+          "y": 124,
+          "w": 362.667,
+          "h": 20
+        },
+        {
+          "id": "resp_card_2.body",
+          "x": 442.667,
+          "y": 144,
+          "w": 394.667,
+          "h": 60
+        },
+        {
+          "id": "resp_value_2",
+          "x": 458.667,
+          "y": 160,
+          "w": 362.667,
+          "h": 28
+        },
+        {
+          "id": "resp_card_3",
+          "x": 850.333,
+          "y": 77,
+          "w": 396.667,
+          "h": 128
+        },
+        {
+          "id": "resp_card_3.header",
+          "x": 851.333,
+          "y": 78,
+          "w": 394.667,
+          "h": 66
+        },
+        {
+          "id": "resp_card_3.header.title",
+          "x": 867.333,
+          "y": 94,
+          "w": 362.667,
+          "h": 28
+        },
+        {
+          "id": "resp_card_3.header.description",
+          "x": 867.333,
+          "y": 124,
+          "w": 362.667,
+          "h": 20
+        },
+        {
+          "id": "resp_card_3.body",
+          "x": 851.333,
+          "y": 144,
+          "w": 394.667,
+          "h": 60
+        },
+        {
+          "id": "resp_value_3",
+          "x": 867.333,
+          "y": 160,
+          "w": 362.667,
+          "h": 28
+        },
+        {
+          "id": "resp_shell",
+          "x": 33,
+          "y": 217,
+          "w": 1214,
+          "h": 160
+        },
+        {
+          "id": "resp_shell.sidebar",
+          "x": 33,
+          "y": 217,
+          "w": 200,
+          "h": 160
+        },
+        {
+          "id": "resp_nav",
+          "x": 33,
+          "y": 217,
+          "w": 199,
+          "h": 90
+        },
+        {
+          "id": "resp_nav_inbox",
+          "x": 37,
+          "y": 221,
+          "w": 191,
+          "h": 40
+        },
+        {
+          "id": "resp_nav_inbox.icon",
+          "x": 49,
+          "y": 233,
+          "w": 16,
+          "h": 16
+        },
+        {
+          "id": "resp_nav_inbox.body",
+          "x": 73,
+          "y": 227,
+          "w": 111,
+          "h": 28
+        },
+        {
+          "id": "resp_nav_inbox.body.title",
+          "x": 73,
+          "y": 231,
+          "w": 111,
+          "h": 20
+        },
+        {
+          "id": "resp_nav_inbox.trailing",
+          "x": 192,
+          "y": 231,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_nav_inbox_count",
+          "x": 192,
+          "y": 231,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_nav_inbox_count.label",
+          "x": 200,
+          "y": 231,
+          "w": 8,
+          "h": 20
+        },
+        {
+          "id": "resp_nav_issues",
+          "x": 37,
+          "y": 263,
+          "w": 191,
+          "h": 40
+        },
+        {
+          "id": "resp_nav_issues.icon",
+          "x": 49,
+          "y": 275,
+          "w": 16,
+          "h": 16
+        },
+        {
+          "id": "resp_nav_issues.body",
+          "x": 73,
+          "y": 269,
+          "w": 143,
+          "h": 28
+        },
+        {
+          "id": "resp_nav_issues.body.title",
+          "x": 73,
+          "y": 273,
+          "w": 143,
+          "h": 20
+        },
+        {
+          "id": "resp_shell.main",
+          "x": 249,
+          "y": 217,
+          "w": 998,
+          "h": 160
+        },
+        {
+          "id": "resp_main",
+          "x": 249,
+          "y": 217,
+          "w": 998,
+          "h": 44
+        },
+        {
+          "id": "resp_main_text",
+          "x": 261,
+          "y": 229,
+          "w": 488,
+          "h": 20
+        },
+        {
+          "id": "resp_only_wide",
+          "x": 761,
+          "y": 229,
+          "w": 48,
+          "h": 20
+        },
+        {
+          "id": "resp_only_wide.label",
+          "x": 769,
+          "y": 229,
+          "w": 32,
+          "h": 20
+        },
+        {
+          "id": "resp_only_narrow",
+          "x": 249,
+          "y": 217,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_only_narrow.label",
+          "x": 249,
+          "y": 217,
+          "w": 0,
+          "h": 0
+        },
+        {
+          "id": "resp_states",
+          "x": 33,
+          "y": 389,
+          "w": 1214,
+          "h": 46
+        },
+        {
+          "id": "resp_states_icon",
+          "x": 46,
+          "y": 402,
+          "w": 20,
+          "h": 20
+        },
+        {
+          "id": "resp_states_text",
+          "x": 74,
+          "y": 402,
+          "w": 552,
+          "h": 20
+        },
+        {
+          "id": "resp_drawer",
+          "x": 33,
+          "y": 447,
+          "w": 1214,
+          "h": 36
+        },
+        {
+          "id": "resp_drawer_trigger",
+          "x": 33,
+          "y": 447,
+          "w": 80,
+          "h": 36
+        },
+        {
+          "id": "resp_scroll",
+          "x": 33,
+          "y": 495,
+          "w": 1214,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_0",
+          "x": 33,
+          "y": 495,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_0.label",
+          "x": 42,
+          "y": 497,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_1",
+          "x": 75,
+          "y": 495,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_1.label",
+          "x": 84,
+          "y": 497,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_2",
+          "x": 117,
+          "y": 495,
+          "w": 74,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_2.label",
+          "x": 126,
+          "y": 497,
+          "w": 56,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_3",
+          "x": 191,
+          "y": 495,
+          "w": 74,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_3.label",
+          "x": 200,
+          "y": 497,
+          "w": 56,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_4",
+          "x": 265,
+          "y": 495,
+          "w": 42,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_4.label",
+          "x": 274,
+          "y": 497,
+          "w": 24,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_5",
+          "x": 307,
+          "y": 495,
+          "w": 58,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_5.label",
+          "x": 316,
+          "y": 497,
+          "w": 40,
+          "h": 20
+        },
+        {
+          "id": "resp_chip_6",
+          "x": 365,
+          "y": 495,
+          "w": 50,
+          "h": 24
+        },
+        {
+          "id": "resp_chip_6.label",
+          "x": 374,
+          "y": 497,
+          "w": 32,
+          "h": 20
+        }
+      ]
+    },
+    "1280-rtl": {
+      "width": 1280,
+      "direction": "rtl",
+      "context": {
+        "hover": true,
+        "reducedMotion": false,
+        "height": null
+      },
+      "measures": {
+        "responsive.header.title": {
+          "w": 80,
+          "h": 28
+        },
+        "resp_card_1.header.title": {
+          "w": 80,
+          "h": 28
+        },
+        "resp_card_1.header.description": {
+          "w": 96,
+          "h": 20
+        },
+        "resp_value_1": {
+          "w": 24,
+          "h": 28
+        },
+        "resp_card_2.header.title": {
+          "w": 56,
+          "h": 28
+        },
+        "resp_card_2.header.description": {
+          "w": 72,
+          "h": 20
+        },
+        "resp_value_2": {
+          "w": 24,
+          "h": 28
+        },
+        "resp_card_3.header.title": {
+          "w": 48,
+          "h": 28
+        },
+        "resp_card_3.header.description": {
+          "w": 72,
+          "h": 20
+        },
+        "resp_value_3": {
+          "w": 8,
+          "h": 28
+        },
+        "resp_nav_inbox.icon": {
+          "w": 16,
+          "h": 16
+        },
+        "resp_nav_inbox.body.title": {
+          "w": 40,
+          "h": 20
+        },
+        "resp_nav_inbox_count.label": {
+          "w": 8,
+          "h": 20
+        },
+        "resp_nav_issues.icon": {
+          "w": 16,
+          "h": 16
+        },
+        "resp_nav_issues.body.title": {
+          "w": 48,
+          "h": 20
+        },
+        "resp_main_text": {
+          "w": 488,
+          "h": 20
+        },
+        "resp_only_wide.label": {
+          "w": 32,
+          "h": 20
+        },
+        "resp_only_narrow.label": {
+          "w": 48,
+          "h": 20
+        },
+        "resp_states_icon": {
+          "w": 20,
+          "h": 20
+        },
+        "resp_states_text": {
+          "w": 552,
+          "h": 20
+        },
+        "resp_drawer_trigger": {
+          "w": 80,
+          "h": 36
+        },
+        "resp_chip_0.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_1.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_2.label": {
+          "w": 56,
+          "h": 20
+        },
+        "resp_chip_3.label": {
+          "w": 56,
+          "h": 20
+        },
+        "resp_chip_4.label": {
+          "w": 24,
+          "h": 20
+        },
+        "resp_chip_5.label": {
+          "w": 40,
+          "h": 20
+        },
+        "resp_chip_6.label": {
           "w": 32,
           "h": 20
         }
@@ -7042,16 +7119,23 @@
           "h": 20
         },
         {
+          "id": "resp_nav_inbox.trailing",
+          "x": 1063,
+          "y": 231,
+          "w": 24,
+          "h": 20
+        },
+        {
           "id": "resp_nav_inbox_count",
           "x": 1063,
-          "y": 221,
+          "y": 231,
           "w": 24,
           "h": 20
         },
         {
           "id": "resp_nav_inbox_count.label",
           "x": 1071,
-          "y": 221,
+          "y": 231,
           "w": 8,
           "h": 20
         },

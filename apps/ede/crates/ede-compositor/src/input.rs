@@ -76,6 +76,8 @@ pub enum Action {
 
 impl Ede {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        // #EXP-2567: what it changes is drawn at once on an idle output.
+        self.render_hint = true;
         match event {
             InputEvent::Keyboard { .. }
             | InputEvent::PointerMotion { .. }

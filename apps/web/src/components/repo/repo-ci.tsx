@@ -196,6 +196,12 @@ export function RepoCiSection({ repositoryId, provider, manager }: { repositoryI
         void act(`save`, `the CI settings`, () => trpc.ci.setRepoConfig.mutate({ repositoryId, ...patch }, SKIP_ERROR_TOAST))
         return
       }
+      case REPO_CI_EVENTS.addSecret:
+        if (!manager || busy) return
+        set(REPO_CI_PATHS.secretName, ``)
+        set(REPO_CI_PATHS.secretValue, ``)
+        set(REPO_CI_PATHS.secretOpen, true)
+        return
       case REPO_CI_EVENTS.saveSecret: {
         const secret = secretFromSubmit(event.payload)
         if (!secret) return

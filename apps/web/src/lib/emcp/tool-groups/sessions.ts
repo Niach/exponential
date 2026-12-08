@@ -39,7 +39,7 @@ import { mcpAppToolMeta } from "../apps"
 import { inlineShowResult } from "@exp/mcp-apps/genui-result"
 import { assertBoardGranted, assertTeamFullyGranted } from "../scope"
 import { sessionTreeView, SESSIONS_GET_DEFAULT_MESSAGES, SESSIONS_GET_FULL_DEFAULT_MESSAGES, SESSIONS_GET_FULL_KEYS, SESSIONS_GET_MAX_MESSAGES, SESSIONS_GET_VIEWS, type TreeView } from "@exp/emcp/sessions-get"
-import { cardOptionInput, cardPicturesInput, cardSurfaceInput, isRecord, noSessionMessage, pageInput, QUIET_RESULT, READ_ONLY, resolveIssueId, SHOW_INLINE_ONLY_ERROR, SHOW_TOOL_DESCRIPTION, showMessageId, showSurfaceLinkProblem, showSurfaceProblem, strictInput, strictPlan, uuidString } from "./shared"
+import { cardOptionInput, cardPicturesInput, cardSurfaceInput, isRecord, noSessionMessage, pageInput, QUIET_RESULT, READ_ONLY, resolveIssueId, SHOW_INLINE_ONLY_ERROR, SHOW_TOOL_DESCRIPTION, showMessageId, showSurfaceLinkProblem, showSurfaceProblem, strictInput, strictPlan, uuidString, idRef } from "./shared"
 import type { ToolScope } from "./scope"
 
 export function registerSessionTools(scope: ToolScope) {
@@ -110,14 +110,14 @@ export function registerSessionTools(scope: ToolScope) {
   server.registerTool(
     `exponential_sessions_send`,
     {
-      description: `sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
+      description: `sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         teamId: uuidString.optional(),
-        sessionId: uuidString.optional(),
-        agentId: uuidString.optional(),
+        sessionId: idRef.optional(),
+        agentId: idRef.optional(),
         appId: uuidString.optional(),
-        parentId: uuidString.optional(),
+        parentId: idRef.optional(),
         deviceId: z.string().optional(),
         cli: z.string().optional(),
         account: z.string().optional(),
@@ -133,8 +133,8 @@ export function registerSessionTools(scope: ToolScope) {
         // caller's session (the one it is answering), merged in.
         forwardAttachments: z.boolean().optional(),
         issueIds: z.array(z.string().min(1)).min(1).max(30).optional(),
-        promptId: uuidString.optional(),
-        repositoryId: uuidString.optional(),
+        promptId: idRef.optional(),
+        repositoryId: idRef.optional(),
         // Loose for the context budget; sessionsSendInputSchema validates all.
         answer: z.record(z.string(), z.unknown()).optional(),
         // #NEW-49: a session id, an event watch or `-<id>` (sessionWatchSpecSchema validates each).

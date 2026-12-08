@@ -155,6 +155,10 @@
           {
             "name": "project",
             "type": "Text?"
+          },
+          {
+            "name": "entry",
+            "type": "Ref<Entry>?"
           }
         ],
         "uses": [
@@ -177,14 +181,32 @@
             "else": "\"Keep the note under 500 characters\""
           },
           {
-            "op": "insert",
-            "kind": "Entry",
-            "fields": {
-              "date": "date",
-              "hours": "hours",
-              "note": "note",
-              "project": "project"
-            }
+            "op": "if",
+            "cond": "entry != null",
+            "then": [
+              {
+                "op": "update",
+                "target": "entry",
+                "fields": {
+                  "date": "date",
+                  "hours": "hours",
+                  "note": "note",
+                  "project": "project"
+                }
+              }
+            ],
+            "else": [
+              {
+                "op": "insert",
+                "kind": "Entry",
+                "fields": {
+                  "date": "date",
+                  "hours": "hours",
+                  "note": "note",
+                  "project": "project"
+                }
+              }
+            ]
           },
           {
             "op": "port",
@@ -1146,6 +1168,9 @@
                 "functionCall": {
                   "@call": "actions_log",
                   "args": {
+                    "entry": {
+                      "@path": "/draft/entry"
+                    },
                     "date": {
                       "@path": "/draft/date"
                     },
@@ -1260,8 +1285,7 @@
             "submit": "Save",
             "cancel": true,
             "children": [
-              "deleteBtn",
-              "saveEditBtn"
+              "deleteBtn"
             ],
             "on": {
               "cancel": {
@@ -1307,55 +1331,6 @@
                   "args": {
                     "entry": {
                       "@path": "/draft/entry"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          {
-            "id": "saveEditBtn",
-            "component": "Button",
-            "label": "Save changes",
-            "variant": "secondary",
-            "visible": {
-              "@call": "cond",
-              "args": {
-                "if": {
-                  "@call": "expr",
-                  "args": {
-                    "expr": "e != ''",
-                    "default": false,
-                    "vars": {
-                      "e": {
-                        "@path": "/draft/entry"
-                      }
-                    }
-                  }
-                },
-                "then": true,
-                "else": false
-              }
-            },
-            "on": {
-              "press": {
-                "functionCall": {
-                  "@call": "actions_edit",
-                  "args": {
-                    "entry": {
-                      "@path": "/draft/entry"
-                    },
-                    "date": {
-                      "@path": "/draft/date"
-                    },
-                    "hours": {
-                      "@path": "/draft/hours"
-                    },
-                    "note": {
-                      "@path": "/draft/note"
-                    },
-                    "project": {
-                      "@path": "/draft/project"
                     }
                   }
                 }
@@ -1622,6 +1597,76 @@
         },
         "run": {
           "action": "edit",
+          "args": {
+            "date": "2026-11-02",
+            "hours": "1.5",
+            "entry": "3d1bfaf5b4b12ae6d47e1f0b47d3696b"
+          },
+          "origin": "gesture",
+          "now": "2026-11-12T09:00:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "committed",
+          "records": {
+            "Entry": [
+              {
+                "id": "bef06f49318d1eeac4819bad589eb654"
+              },
+              {
+                "id": "3d1bfaf5b4b12ae6d47e1f0b47d3696b",
+                "hours": "1.5"
+              },
+              {
+                "id": "6d8fd2b6f79ca1929c78a25d1570df75"
+              },
+              {
+                "id": "af96f704177bf9ad47555a5b7cc9332f"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "saving the open entry patches it, no second entry",
+        "given": {
+          "state": {
+            "Entry": [
+              {
+                "id": "3d1bfaf5b4b12ae6d47e1f0b47d3696b",
+                "date": "2026-11-02",
+                "hours": "1"
+              },
+              {
+                "id": "6d8fd2b6f79ca1929c78a25d1570df75",
+                "date": "2026-11-03",
+                "hours": "8",
+                "project": "ios"
+              },
+              {
+                "id": "af96f704177bf9ad47555a5b7cc9332f",
+                "date": "2026-10-30",
+                "hours": "6"
+              },
+              {
+                "id": "bef06f49318d1eeac4819bad589eb654",
+                "date": "2026-11-02",
+                "hours": "7.5",
+                "note": "Sprint planning",
+                "project": "web"
+              }
+            ],
+            "Settings": [
+              {
+                "hours_per_month": "120",
+                "id": "60f923c55742546b4f3051a91bb62d1f"
+              }
+            ]
+          }
+        },
+        "run": {
+          "action": "log",
           "args": {
             "date": "2026-11-02",
             "hours": "1.5",
@@ -2287,10 +2332,10 @@
       }
     ]
   },
-  "hash": "blake3:7189fa58d2494b55cc0526ed95544078bd36fe62d9cb4136c3090b7f21bebc5d",
+  "hash": "blake3:0f9bb772b20663950775304326d02e1ae216771d669649c6a611416d5d4ecb8e",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "ya-PdoP8BFxXB-GhQWipdfRpTW04b0io6QV5XYE6yOsNDWeE93Fl8ss8Uq7n9x8W_CHo3ZG0ycBrIp_-mLfJCw"
+    "sig": "wS_pJCCCb1pVB5qwwvBLYgBs3ZNW1pksivKpU6D9I6oqxjavzhyI2koihGyXrUphEILkIiwmA5tlQQUTGeT6BA"
   }
 }

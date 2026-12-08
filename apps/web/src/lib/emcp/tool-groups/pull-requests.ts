@@ -4,6 +4,9 @@
 import { mergeNowQueuedText } from "@exp/domain-contract/merge-train"
 import { pullRequestChecksBrief } from "@/lib/integrations/pr-checks"
 import { z } from "zod"
+import { and, eq, inArray, isNull } from "drizzle-orm"
+import { db } from "@/db/connection"
+import { repositories, sessions } from "@/db/schema"
 import { getIssueTeamContext, getTeamMember } from "@/lib/team-membership"
 import { noteAgentIssueActivity } from "@/lib/integrations/pr-actor-claims"
 import { loadRepositoryForTeam } from "@/lib/trpc/repositories"
@@ -48,10 +51,14 @@ export function registerPullRequestTools(scope: ToolScope) {
     repositoryId?: string
     prNumber?: number
   }) {
-    if (args.prNumber !== undefined && !args.repositoryId) {
-      throw new Error(`prNumber needs repositoryId`)
-    }
     const own = await loadCallerSession()
+    if (args.prNumber !== undefined && !args.repositoryId) {
+      // #EXP-2579: inferred: the session's (or its root's) repository, else
+      // the team's only one.
+      const repositoryId = own ? await inferRepositoryId(own.id, own.rootId, own.teamId) : null
+      if (!repositoryId) throw new Error(`prNumber needs repositoryId (a UUID or owner/name): your session names no repository and its team has several.`)
+      args = { ...args, repositoryId }
+    }
     const issueId = args.issueId
       ? await resolveIssueId(args.issueId, user.id, access)
       : undefined
@@ -65,6 +72,21 @@ export function registerPullRequestTools(scope: ToolScope) {
     })
     if (!access.full) assertTeamFullyGranted(access, pr.teamId)
     return { pr, callerSessionId: own?.id ?? null }
+  }
+
+  async function inferRepositoryId(id: string, rootId: string, teamId: string): Promise<string | null> {
+    const rows = await db
+      .select({ id: sessions.id, repositoryId: sessions.repositoryId })
+      .from(sessions)
+      .where(inArray(sessions.id, [id, rootId]))
+    const named = rows.find((row) => row.id === id)?.repositoryId ?? rows.find((row) => row.id === rootId)?.repositoryId
+    if (named) return named
+    const repos = await db
+      .select({ id: repositories.id })
+      .from(repositories)
+      .where(and(eq(repositories.teamId, teamId), isNull(repositories.archivedAt)))
+      .limit(2)
+    return repos.length === 1 ? repos[0]!.id : null
   }
 
   const prRef = (pr: { id: string; number: number; url: string }) => ({
@@ -85,7 +107,7 @@ export function registerPullRequestTools(scope: ToolScope) {
   server.registerTool(
     `exponential_pr_open`,
     {
-      description: `Open a GitHub PR (via the GitHub App, never 'gh') from head (default your session's branch) into base (default: the open PR below head, else the default branch; a PR on another open PR's branch stacks on it). issueIds (UUIDs or identifiers) = the issues it closes. Omitted = your session's SHARE of the tree, not the root's whole list: the issues your session or its children linked plus the root issues your start message names as #IDENT (the root's own PR takes them all; no share links none; issues a merged PR closed are left out). repositoryId when there are none. Body = a server summary + your result pictures. A UI diff needs a result picture per platform (exponential_show pictures, label starts web/web-mobile/ios/android/desktop) or notRun naming the screen you could not run. Linked issues (the result's issues) take the team's PR-open status.`,
+      description: `Open a GitHub PR (via the GitHub App, never 'gh') from head (default your session's branch) into base (default: the open PR below head, else the default branch; a PR on another open PR's branch stacks on it). issueIds (UUIDs or identifiers) = the issues it closes; [] = none (a PR needs no issue, never file one for it). Omitted = your session's SHARE of the tree, not the root's whole list: the issues your session or its children linked plus the root issues your start message names as #IDENT (the root's own PR takes them all; no share links none; issues a merged PR closed are left out). repositoryId when there are none. Body = a server summary + your result pictures. A UI diff needs a result picture per platform (exponential_show pictures, label starts web/web-mobile/ios/android/desktop) or notRun naming the screen you could not run. Linked issues (the result's issues) take the team's PR-open status.`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         title: z.string().min(1).max(255),
@@ -94,7 +116,7 @@ export function registerPullRequestTools(scope: ToolScope) {
         base: z.string().min(1).max(255).optional(),
         draft: z.boolean().optional(),
         repositoryId: uuidString.optional(),
-        issueIds: z.array(z.string().min(1)).min(1).max(30).optional(),
+        issueIds: z.array(z.string().min(1)).max(30).optional(),
         notRun: z.string().trim().min(1).max(300).optional(),
       }),
     },
@@ -102,14 +124,21 @@ export function registerPullRequestTools(scope: ToolScope) {
       try {
         const own = await loadCallerSession()
         const issueIds: string[] = []
+        // #EXP-2579: every issueId that fails, in ONE refusal (not one per call).
+        const refused: string[] = []
         for (const ref of refs ?? []) {
-          const id = await resolveIssueId(ref, user.id, access)
-          if (!access.full) {
-            const ctxIssue = await getIssueTeamContext(id)
-            assertBoardGranted(access, ctxIssue.boardId, ctxIssue.teamId)
+          try {
+            const id = await resolveIssueId(ref, user.id, access)
+            if (!access.full) {
+              const ctxIssue = await getIssueTeamContext(id)
+              assertBoardGranted(access, ctxIssue.boardId, ctxIssue.teamId)
+            }
+            if (!issueIds.includes(id)) issueIds.push(id)
+          } catch (e) {
+            refused.push(`${ref} (${e instanceof Error ? e.message : String(e)})`)
           }
-          if (!issueIds.includes(id)) issueIds.push(id)
         }
+        if (refused.length > 0) throw new Error(`issueIds: ${refused.join(`; `)}. Fix them all, then call again.`)
         if (!access.full && issueIds.length === 0) {
           const teamId = rest.repositoryId
             ? (await loadRepositoryForTeam(rest.repositoryId)).teamId

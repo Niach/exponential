@@ -24,6 +24,10 @@ interface ActionShape {
   updates: string[]
 }
 
+/** Steps with the ones nested in `if` branches and loops, in order. */
+const deep = (steps: Record<string, unknown>[]): Record<string, unknown>[] =>
+  steps.flatMap((s) => [s, ...[`then`, `else`, `steps`].flatMap((k) => (Array.isArray(s[k]) ? deep((s[k] as unknown[]).filter(isObject)) : []))])
+
 function shapes(body: unknown): ActionShape[] {
   const actions = isObject(body) && isObject(body.actions) ? body.actions : {}
   return Object.entries(actions).flatMap(([name, a]) => {
@@ -34,7 +38,8 @@ function shapes(body: unknown): ActionShape[] {
       {
         name,
         params,
-        inserts: steps.filter((s) => s.op === `insert` && typeof s.kind === `string`).map((s) => s.kind as string),
+        // #VAPP-334: a create-or-patch action inserts in an `if` branch (the time tracker's log).
+        inserts: deep(steps).filter((s) => s.op === `insert` && typeof s.kind === `string`).map((s) => s.kind as string),
         updates: steps.filter((s) => s.op === `update` && typeof s.target === `string`).map((s) => s.target as string),
       },
     ]

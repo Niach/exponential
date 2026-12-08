@@ -301,7 +301,15 @@ async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
     roots.length === 0
       ? []
       : await db
-          .select({ id: sessions.id, parentId: sessions.parentId, status: sessions.status, busy: sessions.busy, rootId: sessions.rootId })
+          .select({
+            id: sessions.id,
+            parentId: sessions.parentId,
+            status: sessions.status,
+            busy: sessions.busy,
+            rootId: sessions.rootId,
+            branch: sessions.branch,
+            baseBranch: sessions.baseBranch,
+          })
           .from(sessions)
           .where(inArray(sessions.rootId, roots))
   const modes = new Map<string, TeamMergeMode>()
@@ -404,6 +412,7 @@ function waitOf(pr: PrRow, { tree, modes, checks, stacked, required, information
       rows.length > 0 || names.length > 0 ? trainChecksState(rows, names, informational.get(pr.id) ?? []) : pr.checksState,
     subtreeIdle: subtreeIdle(
       pr.sessionId,
+      pr.head,
       tree.filter((s) => s.rootId === pr.rootSessionId)
     ),
     mode: modes.get(pr.teamId) ?? `auto`,
@@ -949,6 +958,14 @@ async function stillLandable(id: string, runId: string, live: { draft: boolean }
   return !!row && row.mergeState === `testing` && row.mergeTrainId === runId && row.state === `open` && row.mergeHold === null
 }
 
+/** A hosted repo mirrored to GitHub (`pipeline.mirrorBridge`): its PR
+ *  checks are only ours, so a lone unit is never `proven` there. */
+async function bridgedRepo(repo: RepoRow): Promise<boolean> {
+  if (repo.provider !== `ecode`) return false
+  const { mirrorTargetOf } = await import(`@/lib/ci/train-bridge`)
+  return (await mirrorTargetOf(repo.id)) !== null
+}
+
 /** The required checks of a PR's head all green, on the base it has now
  *  (a lone unit's tested_sha). */
 async function provenHead(pr: PrRow, head: string): Promise<boolean> {
@@ -1008,7 +1025,9 @@ async function startRun(
       }
     })
     const lone = plan.units.length === 1 && members.length === 1
-    const tested = lone && (await provenHead(members[0]!, pipelinePrs[0]!.head_sha)) ? pipelinePrs[0]!.head_sha : null
+    // #EXP-2534: a repo mirrored to GitHub may gate on the mirror's checks
+    // (`gate`), which never ran on the PR head: nothing is proven there.
+    const tested = lone && !(await bridgedRepo(repo)) && (await provenHead(members[0]!, pipelinePrs[0]!.head_sha)) ? pipelinePrs[0]!.head_sha : null
     pipelineUnits.push({ prs: pipelinePrs, ...(tested ? { tested_sha: tested } : {}) })
   }
   if (units.length === 0) {
@@ -1593,7 +1612,8 @@ export interface QueueReport {
    *  pipeline error), while it waits again; null = none. */
   error: string | null
   /** #FEED-348: while it waits `session`, the sessions of its opener's
-   *  subtree it waits on (queued or busy), opener first; else empty. */
+   *  subtree it waits on (queued or busy, feeding its head: `holders`),
+   *  opener first; else empty. */
   waitingOn: Array<{ sessionId: string; title: string | null; branch: string | null; status: string }>
 }
 
@@ -1639,11 +1659,12 @@ export async function queueReport(pullRequestId: string): Promise<QueueReport | 
             busy: sessions.busy,
             title: sessions.title,
             branch: sessions.branch,
+            baseBranch: sessions.baseBranch,
           })
           .from(sessions)
           .where(eq(sessions.rootId, pr.rootSessionId))
       : []
-  const waitingOn = subtreeWorking(pr.sessionId, tree).map((s) => ({ sessionId: s.id, title: s.title, branch: s.branch, status: s.status }))
+  const waitingOn = subtreeWorking(pr.sessionId, pr.head, tree).map((s) => ({ sessionId: s.id, title: s.title, branch: s.branch, status: s.status }))
   return {
     state: pr.mergeState as PrMergeState,
     wait: pr.mergeWait,

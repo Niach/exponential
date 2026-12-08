@@ -1,0 +1,100 @@
+{
+  "$comment": "#EXP-2592 / #EXP-2579 (2026-12-08, from 337k tool calls on mint + the MacBook): THE IDS AN AGENT ACTUALLY HAS. Agents name rows by what they read: the 8-character short id of a title or message (`d634c614`), a repository's `owner/name`, a board's prefix (`EXP`), an issue's identifier (`EXP-123`). Every argument of Exponential's MCP surface (`/api/mcp`) that requires a UUID (`fields`: argument name -> kind, for every noun; `nounIds`: the `id` argument of that noun's ops; `toolFields`: an argument whose kind depends on the tool, `<noun>` or `<verb>` -> argument -> kind) ALSO takes the friendly forms of its kind (`forms`: kind -> the forms it accepts, each a `patterns` entry). The server RESOLVES the value BEFORE it validates the call (`nouns.ts`, and `sessions_send` before its handler), so the op sees a full UUID and nothing else changes: an access check, an audit row and a destructive guard read the resolved id. A value of a string array argument (`boardIds`) resolves element by element; a nested argument (`copies[].rootId`) never does. RESOLUTION is within the caller's teams only (rows of a team the caller is not a member of are never matched, so a prefix never reveals another team's row): `short` = the one row whose UUID starts with the 8 lowercase hex digits (case-insensitive input; an index range scan of the primary key, `lo`..`hi` = the prefix padded with `0`/`f` to a UUID); `repoName` = the repository whose `full_name` equals it (case-insensitive); `boardPrefix` = the board with that `prefix` (uppercased); `issueRef` = the shared issue resolver (`lib/issue-resolver.ts`, newest wins, the same as every `issueId` already). ONE match = the full id. NONE or SEVERAL = the call is refused with `errors.none` / `errors.several` (`{value}`, `{arg}`, `{count}`, `{thing}` = `things[kind]`), never a retry hint: these replace the old 'could not be encrypted (unknown session root)… try again in a moment' that 20 agents retried 118 times. A full UUID and any value matching no form of its kind are left as given (the op's own validation answers). DESTRUCTIVE ARGUMENTS (deletes.json `destructiveOps`: the one argument naming what goes) are NEVER resolved: a delete names its row by the full id. The desktop gateway (crate `coding`, `mcp_gateway.rs` `full_session_id`) resolves a short session id it does not know through the server (`sessions get {id, messages: 0}`) instead of refusing it. `cases` lock `idForm` (the pure classification, packages/emcp/src/ids.ts): `kind` + `value` -> the form, or null = left as given.",
+  "patterns": {
+    "uuid": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "short": "^[0-9a-fA-F]{8}$",
+    "repoName": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+    "boardPrefix": "^[A-Za-z][A-Za-z0-9]{0,3}$",
+    "issueRef": "^[A-Za-z][A-Za-z0-9]{0,3}-[0-9]+$"
+  },
+  "forms": {
+    "session": ["short"],
+    "agent": ["short"],
+    "repository": ["short", "repoName"],
+    "board": ["short", "boardPrefix"],
+    "pullRequest": ["short"],
+    "label": ["short"],
+    "status": ["short"],
+    "prompt": ["short"],
+    "skill": ["short"],
+    "issue": ["short", "issueRef"]
+  },
+  "things": {
+    "session": "session",
+    "agent": "agent",
+    "repository": "repository",
+    "board": "board",
+    "pullRequest": "pull request",
+    "label": "label",
+    "status": "status",
+    "prompt": "prompt",
+    "skill": "skill",
+    "issue": "issue"
+  },
+  "fields": {
+    "sessionId": "session",
+    "rootId": "session",
+    "agentId": "agent",
+    "repositoryId": "repository",
+    "boardId": "board",
+    "boardIds": "board",
+    "pullRequestId": "pullRequest",
+    "labelId": "label",
+    "labelIds": "label",
+    "statusId": "status",
+    "promptId": "prompt",
+    "skillIds": "skill"
+  },
+  "nounIds": {
+    "sessions": "session",
+    "agents": "agent",
+    "repositories": "repository",
+    "boards": "board",
+    "labels": "label",
+    "statuses": "status",
+    "prompts": "prompt",
+    "skills": "skill"
+  },
+  "toolFields": {
+    "sessions_send": { "parentId": "session" },
+    "issues": { "parentId": "issue" }
+  },
+  "errors": {
+    "none": "{arg}: \"{value}\" names no {thing} in your teams. Pass its full id (a UUID); retrying the same value cannot help.",
+    "several": "{arg}: \"{value}\" matches {count} {thing}s in your teams. Pass the full id (a UUID)."
+  },
+  "cases": [
+    { "kind": "session", "value": "d634c614", "expected": "short" },
+    { "kind": "session", "value": "D634C614", "expected": "short" },
+    { "kind": "session", "value": "d634c614-0dd8-4dd9-8c39-0b54eed585ea", "expected": null },
+    { "kind": "session", "value": "d634c61", "expected": null },
+    { "kind": "session", "value": "d634c614-0dd8", "expected": null },
+    { "kind": "session", "value": "EXP-12", "expected": null },
+    { "kind": "repository", "value": "Niach/exponential", "expected": "repoName" },
+    { "kind": "repository", "value": "b52d5808", "expected": "short" },
+    { "kind": "repository", "value": "exponential", "expected": null },
+    { "kind": "repository", "value": "a/b/c", "expected": null },
+    { "kind": "board", "value": "EXP", "expected": "boardPrefix" },
+    { "kind": "board", "value": "exp", "expected": "boardPrefix" },
+    { "kind": "board", "value": "BOARDS", "expected": null },
+    { "kind": "board", "value": "deadbeef", "expected": "short" },
+    { "kind": "issue", "value": "EXP-123", "expected": "issueRef" },
+    { "kind": "issue", "value": "exp-7", "expected": "issueRef" },
+    { "kind": "issue", "value": "0e85e497", "expected": "short" },
+    { "kind": "agent", "value": "EXP-123", "expected": null },
+    { "kind": "label", "value": "", "expected": null }
+  ],
+  "argCases": [
+    { "tool": "sessions", "op": "get", "arg": "id", "expected": "session" },
+    { "tool": "sessions_send", "op": null, "arg": "sessionId", "expected": "session" },
+    { "tool": "sessions_send", "op": null, "arg": "parentId", "expected": "session" },
+    { "tool": "issues", "op": "create", "arg": "parentId", "expected": "issue" },
+    { "tool": "issues", "op": "create", "arg": "boardId", "expected": "board" },
+    { "tool": "pr", "op": "merge", "arg": "repositoryId", "expected": "repository" },
+    { "tool": "boards", "op": "update", "arg": "id", "expected": "board" },
+    { "tool": "boards", "op": "delete", "arg": "id", "expected": null },
+    { "tool": "labels", "op": "delete", "arg": "id", "expected": null },
+    { "tool": "issues", "op": "get", "arg": "id", "expected": null },
+    { "tool": "comments", "op": "update", "arg": "id", "expected": null }
+  ]
+}

@@ -24,6 +24,7 @@
     "./automations": "./src/automations.ts",
     "./webhooks": "./src/webhooks.ts",
     "./deletes": "./src/deletes.ts",
+    "./duplicates": "./src/duplicates.ts",
     "./protocol": "./src/protocol.ts",
     "./skills": "./src/skills.ts",
     "./elicitation": "./src/elicitation.ts",
@@ -31,6 +32,7 @@
     "./files": "./src/files.ts",
     "./hub-client": "./src/hub-client.ts",
     "./sessions-get": "./src/sessions-get.ts",
+    "./ids": "./src/ids.ts",
     "./request-state": "./src/request-state.ts",
     "./fixtures/*": "./fixtures/*"
   },

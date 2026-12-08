@@ -1262,7 +1262,7 @@ export const pictureLabelSchema = z
   .string()
   .min(1)
   .max(PLAN_CARD_LABEL_KEY_MAX)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, `a picture label is letters, digits, '.', '_' or '-'`)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, `a picture label is letters, digits, '.', '_' or '-', no spaces (web-chats, not 'web chats')`)
 
 /** `pictures[]`: the upload namespace; null = not uploaded yet. */
 export const planCardPictureSchema = z.object({

@@ -384,5 +384,1092 @@
         "skills"
       ]
     }
+  },
+  "dialog": {
+    "frame": {
+      "width": 860,
+      "height": 600,
+      "sidebar": 256
+    },
+    "pages": {
+      "account": {
+        "label": "Account",
+        "icon": "settings-account",
+        "description": "Your name, email, sign-in methods and timezone.",
+        "visible": "all"
+      },
+      "assistant": {
+        "label": "Assistant",
+        "icon": "settings-agents",
+        "description": "Your Assistant: where it runs, its model and its voice.",
+        "visible": "all"
+      },
+      "notifications": {
+        "label": "Notifications",
+        "icon": "settings-notifications",
+        "description": "What reaches you, and how often.",
+        "visible": "all"
+      },
+      "security": {
+        "label": "Security",
+        "icon": "settings-api",
+        "description": "API keys that act as you.",
+        "visible": "all"
+      },
+      "device": {
+        "label": "General",
+        "icon": "ui-device",
+        "description": "{device}'s name, sharing and defaults.",
+        "platforms": [
+          "desktop"
+        ],
+        "visible": "all"
+      },
+      "ci-runner": {
+        "label": "CI runner",
+        "icon": "nav-ci",
+        "description": "Run your team's pipelines on {device}.",
+        "platforms": [
+          "desktop"
+        ],
+        "visible": "all"
+      },
+      "models": {
+        "label": "Models & voice",
+        "icon": "settings-models",
+        "description": "Local models and voice on {device}.",
+        "platforms": [
+          "desktop"
+        ],
+        "visible": "all"
+      },
+      "coding-clis": {
+        "label": "Coding CLIs",
+        "icon": "settings-agents",
+        "description": "The coding agents {device} runs sessions with.",
+        "platforms": [
+          "desktop"
+        ],
+        "visible": "all"
+      },
+      "tools": {
+        "label": "Tools",
+        "icon": "settings-tools",
+        "description": "The tools sessions on {device} may use.",
+        "platforms": [
+          "desktop"
+        ],
+        "visible": "all"
+      },
+      "worktrees": {
+        "label": "Worktrees",
+        "icon": "settings-local-repos",
+        "description": "Where {device} keeps repositories and session worktrees.",
+        "platforms": [
+          "desktop"
+        ],
+        "visible": "all"
+      },
+      "sessions": {
+        "label": "Sessions",
+        "icon": "settings-sessions",
+        "description": "How sessions start and run on {device}.",
+        "platforms": [
+          "desktop"
+        ],
+        "visible": "all"
+      },
+      "general": {
+        "label": "General",
+        "icon": "settings-general",
+        "description": "{team}'s name, avatar and Danger zone.",
+        "visible": "owner"
+      },
+      "members": {
+        "label": "Members",
+        "icon": "settings-members",
+        "description": "Who is in {team}, and their roles.",
+        "visible": "all"
+      },
+      "issues": {
+        "label": "Issues",
+        "icon": "settings-issues",
+        "description": "Estimates and pull request automation in {team}.",
+        "visible": "all"
+      },
+      "labels": {
+        "label": "Labels",
+        "icon": "settings-labels",
+        "description": "The labels {team}'s issues can carry.",
+        "visible": "all"
+      },
+      "statuses": {
+        "label": "Statuses",
+        "icon": "settings-statuses",
+        "description": "The statuses {team}'s issues move through.",
+        "visible": "all"
+      },
+      "repositories": {
+        "label": "Repositories",
+        "icon": "settings-repositories",
+        "description": "The repositories {team} works in.",
+        "visible": "all"
+      },
+      "prompts": {
+        "label": "Prompts",
+        "icon": "nav-actions",
+        "description": "Saved prompts anyone in {team} can start.",
+        "visible": "all"
+      },
+      "design-systems": {
+        "label": "Design systems",
+        "icon": "settings-design-systems",
+        "description": "{team}'s design systems for generated UI.",
+        "visible": "all"
+      },
+      "mcp": {
+        "label": "MCP",
+        "icon": "settings-mcp",
+        "description": "{team}'s MCP endpoint, servers and clients.",
+        "visible": "all"
+      },
+      "skills": {
+        "label": "Skills",
+        "icon": "ui-docs",
+        "description": "{team}'s skill library for agents.",
+        "visible": "all"
+      },
+      "widget": {
+        "label": "Widget",
+        "icon": "settings-widget",
+        "description": "The feedback widget for {team}'s sites.",
+        "visible": "owner"
+      },
+      "storage": {
+        "label": "Storage",
+        "icon": "settings-storage",
+        "description": "What {team} stores, against its limit.",
+        "visible": "owner"
+      },
+      "import": {
+        "label": "Import",
+        "icon": "settings-import",
+        "description": "Bring issues into {team}.",
+        "visible": "owner",
+        "platforms": [
+          "web",
+          "web-mobile"
+        ]
+      },
+      "all-boards": {
+        "label": "All boards",
+        "icon": "settings-boards",
+        "description": "{team}'s boards, archived boards and trash.",
+        "visible": "all"
+      },
+      "boards": {
+        "label": "Boards",
+        "icon": "settings-boards",
+        "description": "{team}'s boards, archived boards and trash.",
+        "platforms": [
+          "ios",
+          "android",
+          "web-mobile"
+        ],
+        "visible": "all"
+      },
+      "agents": {
+        "label": "Agents",
+        "icon": "settings-agents",
+        "description": "{team}'s agents.",
+        "visible": "all"
+      },
+      "about": {
+        "label": "About",
+        "icon": "settings-about",
+        "description": "Version, licences and links.",
+        "platforms": [
+          "desktop",
+          "ios",
+          "android"
+        ],
+        "visible": "all"
+      }
+    },
+    "groups": [
+      {
+        "id": "personal",
+        "label": null,
+        "items": [
+          "account",
+          "assistant",
+          "notifications",
+          "security"
+        ]
+      },
+      {
+        "id": "this-device",
+        "label": "This device · {device}",
+        "platforms": [
+          "desktop"
+        ],
+        "items": [
+          "device",
+          "ci-runner",
+          "models",
+          "coding-clis",
+          "tools",
+          "worktrees",
+          "sessions"
+        ]
+      },
+      {
+        "id": "devices",
+        "label": "Devices",
+        "items": [
+          "@devices"
+        ]
+      },
+      {
+        "id": "team",
+        "label": "Team",
+        "switcher": true,
+        "items": [
+          "general",
+          "members",
+          "issues",
+          "labels",
+          "statuses",
+          "repositories",
+          "prompts",
+          "design-systems",
+          "mcp",
+          "skills",
+          "widget",
+          "storage",
+          "import",
+          "all-boards"
+        ]
+      },
+      {
+        "id": "about",
+        "label": null,
+        "items": [
+          "about"
+        ]
+      }
+    ],
+    "phone": {
+      "title": "Settings",
+      "groups": [
+        {
+          "id": "personal",
+          "label": null,
+          "items": [
+            "account",
+            "assistant",
+            "notifications",
+            "security"
+          ]
+        },
+        {
+          "id": "devices",
+          "label": "Devices",
+          "items": [
+            "@devices"
+          ]
+        },
+        {
+          "id": "team",
+          "label": "Team",
+          "switcher": true,
+          "items": [
+            "general",
+            "members",
+            "labels",
+            "repositories",
+            "prompts",
+            "design-systems",
+            "boards",
+            "agents",
+            "mcp",
+            "skills",
+            "issues",
+            "statuses",
+            "widget",
+            "storage",
+            "import"
+          ]
+        },
+        {
+          "id": "about",
+          "label": null,
+          "items": [
+            "about"
+          ]
+        }
+      ],
+      "webOnly": [
+        "issues",
+        "statuses",
+        "widget",
+        "storage",
+        "import"
+      ]
+    },
+    "devices": {
+      "description": "Settings of {device}."
+    },
+    "links": {
+      "aliases": {
+        "boards": "all-boards",
+        "voice": "assistant",
+        "billing": "storage",
+        "mcp-servers": "mcp",
+        "this-device": "device"
+      },
+      "phoneAliases": {
+        "all-boards": "boards"
+      },
+      "subs": {
+        "all-boards": "board",
+        "prompts": "prompt",
+        "skills": "skill",
+        "design-systems": "design-system",
+        "agents": "agent",
+        "mcp": "activity"
+      }
+    },
+    "search": {
+      "placeholder": "Search settings",
+      "title": "Results for “{query}”",
+      "caption": "{rows} {rowsWord} on {pages} {pagesWord}",
+      "rowsWord": {
+        "one": "setting",
+        "other": "settings"
+      },
+      "pagesWord": {
+        "one": "page",
+        "other": "pages"
+      },
+      "empty": "No settings match “{query}”",
+      "open": "Open",
+      "render": "page"
+    },
+    "testIds": {
+      "dialog": "settings-dialog",
+      "nav": "settings-dialog-nav",
+      "navRow": "settings-nav-row",
+      "search": "settings-search",
+      "page": "settings-dialog-page",
+      "results": "settings-search-results",
+      "resultGroup": "settings-search-group",
+      "switcher": "settings-team-switcher",
+      "close": "settings-dialog-close"
+    },
+    "index": {
+      "account": {
+        "sections": [
+          "Sign-in methods",
+          "Passkeys",
+          "Privacy",
+          "Danger zone"
+        ],
+        "rows": [
+          {
+            "label": "Name"
+          },
+          {
+            "label": "Email"
+          },
+          {
+            "label": "Timezone"
+          },
+          {
+            "label": "Sign-in methods"
+          },
+          {
+            "label": "Email code"
+          },
+          {
+            "label": "Change email"
+          },
+          {
+            "label": "Add passkey",
+            "description": "Passkeys need an https instance address."
+          },
+          {
+            "label": "Send diagnostics"
+          },
+          {
+            "label": "Delete account",
+            "description": "Permanently delete your account and every team where you are the only member."
+          }
+        ]
+      },
+      "assistant": {
+        "sections": [
+          "Runs on",
+          "Triggers",
+          "Voice"
+        ],
+        "rows": [
+          {
+            "label": "Name"
+          },
+          {
+            "label": "Device"
+          },
+          {
+            "label": "Account"
+          },
+          {
+            "label": "Model"
+          },
+          {
+            "label": "Skills"
+          },
+          {
+            "label": "MCP servers"
+          },
+          {
+            "label": "Check in",
+            "description": "Off · Every 15 minutes · Every 30 minutes · Every hour · Every day"
+          },
+          {
+            "label": "Language"
+          },
+          {
+            "label": "Voice",
+            "description": "Upload a voice clip"
+          },
+          {
+            "label": "Transcript",
+            "description": "What the clip says"
+          },
+          {
+            "label": "Wake phrase",
+            "description": "Hey {agent}"
+          },
+          {
+            "label": "Wake word"
+          },
+          {
+            "label": "Push to talk"
+          }
+        ]
+      },
+      "notifications": {
+        "sections": [
+          "Sessions",
+          "Team agents",
+          "Email"
+        ],
+        "rows": [
+          {
+            "label": "Personal Assistant"
+          },
+          {
+            "label": "Temporary sessions"
+          },
+          {
+            "label": "Email notifications",
+            "description": "Notifications still unread are bundled into one digest email."
+          },
+          {
+            "label": "Delivery",
+            "description": "Hourly digest · Daily digest"
+          },
+          {
+            "label": "Send time"
+          },
+          {
+            "label": "New feedback",
+            "description": "A new issue is filed in your team via the feedback widget."
+          },
+          {
+            "label": "Assigned to you",
+            "description": "Someone assigns an issue to you."
+          },
+          {
+            "label": "Comments",
+            "description": "New comments on issues you're subscribed to."
+          },
+          {
+            "label": "Mentions",
+            "description": "Someone @mentions you in a description or comment."
+          },
+          {
+            "label": "Status changes",
+            "description": "An issue you're subscribed to changes status."
+          },
+          {
+            "label": "Pull request opened",
+            "description": "A PR is opened for an issue you follow."
+          },
+          {
+            "label": "Pull request merged",
+            "description": "A PR for an issue you follow is merged."
+          },
+          {
+            "label": "Reporter replies",
+            "description": "A widget reporter answered on an issue in your teams."
+          },
+          {
+            "label": "Messages from teammates' agents",
+            "description": "Let other members' agents send you a notification over MCP."
+          }
+        ]
+      },
+      "security": {
+        "sections": [
+          "Login sessions",
+          "API keys"
+        ],
+        "rows": [
+          {
+            "label": "Login sessions",
+            "description": "Signed in · last active"
+          },
+          {
+            "label": "API keys"
+          },
+          {
+            "label": "Create key"
+          }
+        ]
+      },
+      "device": {
+        "sections": [
+          "Sharing",
+          "Computer use",
+          "genUI",
+          "Update",
+          "Danger zone"
+        ],
+        "rows": [
+          {
+            "label": "Machine name"
+          },
+          {
+            "label": "Default device"
+          },
+          {
+            "label": "Share with team",
+            "description": "Teammates of a shared team can start sessions on this device."
+          },
+          {
+            "label": "Members' Assistants",
+            "description": "Let members run their Assistant here."
+          },
+          {
+            "label": "Sandbox",
+            "description": "Teammates' sessions see only their own worktree."
+          },
+          {
+            "label": "Allowed hosts",
+            "description": "host:port"
+          },
+          {
+            "label": "Auto-rotate accounts",
+            "description": "Applies when the device comes online."
+          },
+          {
+            "label": "Computer use"
+          },
+          {
+            "label": "Computer use model"
+          },
+          {
+            "label": "Work screen",
+            "description": "Auto · Primary · Display {number}"
+          },
+          {
+            "label": "genUI model",
+            "description": "Off"
+          },
+          {
+            "label": "If it's unavailable",
+            "description": "Model busy, not loaded, or a screen fails the checks twice"
+          },
+          {
+            "label": "Update",
+            "description": "Ask the daemon to self-update (it restarts when idle)"
+          },
+          {
+            "label": "Remove device",
+            "description": "Remove this device until Exponential starts on it again."
+          }
+        ]
+      },
+      "ci-runner": {
+        "sections": [
+          "CI runner"
+        ],
+        "rows": [
+          {
+            "label": "Run CI jobs",
+            "description": "Runs your team's pipelines on this device."
+          },
+          {
+            "label": "Labels",
+            "description": "Jobs that ask for these run here."
+          },
+          {
+            "label": "Parallel jobs"
+          },
+          {
+            "label": "Job timeout"
+          },
+          {
+            "label": "Memory per job"
+          },
+          {
+            "label": "Pause for games",
+            "description": "Waits while a full-screen app runs."
+          }
+        ]
+      },
+      "models": {
+        "sections": [
+          "Models",
+          "Voice",
+          "UI generation",
+          "Local LLM",
+          "Runtimes"
+        ],
+        "rows": [
+          {
+            "label": "Models folder",
+            "description": "Open folder"
+          },
+          {
+            "label": "Speech to text"
+          },
+          {
+            "label": "Voice activity"
+          },
+          {
+            "label": "Speech"
+          },
+          {
+            "label": "Wake word"
+          },
+          {
+            "label": "Speech runtime"
+          }
+        ]
+      },
+      "coding-clis": {
+        "sections": [
+          "Coding CLIs"
+        ],
+        "rows": [
+          {
+            "label": "Claude Code"
+          },
+          {
+            "label": "Codex"
+          },
+          {
+            "label": "CLI path"
+          },
+          {
+            "label": "Model"
+          },
+          {
+            "label": "Effort"
+          },
+          {
+            "label": "Reasoning"
+          }
+        ]
+      },
+      "tools": {
+        "sections": [
+          "Required",
+          "Coding agents",
+          "Computer use",
+          "Voice",
+          "Storage",
+          "Danger zone"
+        ],
+        "rows": [
+          {
+            "label": "Repos & worktrees root"
+          },
+          {
+            "label": "Branch prefix"
+          },
+          {
+            "label": "Terminal shell"
+          },
+          {
+            "label": "Git"
+          },
+          {
+            "label": "Claude Code"
+          },
+          {
+            "label": "Codex"
+          },
+          {
+            "label": "Screen Recording"
+          },
+          {
+            "label": "Accessibility"
+          },
+          {
+            "label": "Microphone"
+          },
+          {
+            "label": "Disk"
+          },
+          {
+            "label": "Sandbox support"
+          },
+          {
+            "label": "Reset IDE data",
+            "description": "Sign out and delete all local settings, accounts, caches, and cloned repositories."
+          }
+        ]
+      },
+      "worktrees": {
+        "sections": [
+          "Worktrees",
+          "Local repositories"
+        ],
+        "rows": [
+          {
+            "label": "Prune merged worktrees",
+            "description": "Pruning merged worktrees frees what the agents left behind."
+          },
+          {
+            "label": "Remove worktree",
+            "description": "Remove this worktree from disk."
+          },
+          {
+            "label": "Remove local copy",
+            "description": "Delete the local clone and its worktrees from disk."
+          }
+        ]
+      },
+      "sessions": {
+        "sections": [
+          "Sessions"
+        ],
+        "rows": [
+          {
+            "label": "Keep session history",
+            "description": "Unlimited"
+          }
+        ]
+      },
+      "general": {
+        "sections": [
+          "General",
+          "Team prompt",
+          "Danger zone"
+        ],
+        "rows": [
+          {
+            "label": "Name"
+          },
+          {
+            "label": "Team image"
+          },
+          {
+            "label": "Time zone",
+            "description": "Device time zone"
+          },
+          {
+            "label": "Merge",
+            "description": "Automatic · After approval"
+          },
+          {
+            "label": "Team prompt"
+          },
+          {
+            "label": "Delete team",
+            "description": "Permanently delete this team and all its data."
+          }
+        ]
+      },
+      "members": {
+        "sections": [
+          "Members",
+          "Invite members",
+          "Pending invites"
+        ],
+        "rows": [
+          {
+            "label": "Send invite"
+          },
+          {
+            "label": "Add without inviting"
+          },
+          {
+            "label": "Generate invite link"
+          }
+        ]
+      },
+      "issues": {
+        "sections": [
+          "Estimates",
+          "PR automation"
+        ],
+        "rows": [
+          {
+            "label": "Estimate scale",
+            "description": "Not in use"
+          },
+          {
+            "label": "When a PR opens, move issues to"
+          },
+          {
+            "label": "When a PR merges, move issues to"
+          }
+        ]
+      },
+      "labels": {
+        "sections": [
+          "Labels"
+        ],
+        "rows": [
+          {
+            "label": "New label"
+          }
+        ]
+      },
+      "statuses": {
+        "sections": [
+          "Backlog",
+          "Unstarted",
+          "Started",
+          "Completed",
+          "Cancelled",
+          "Duplicate"
+        ],
+        "rows": [
+          {
+            "label": "Add status",
+            "description": "A team can have at most a few started statuses."
+          }
+        ]
+      },
+      "repositories": {
+        "sections": [
+          "Repositories",
+          "GitHub accounts with the app installed"
+        ],
+        "rows": [
+          {
+            "label": "Add repository"
+          },
+          {
+            "label": "Connect GitHub",
+            "description": "No GitHub account connected"
+          },
+          {
+            "label": "Install the app",
+            "description": "The Exponential app isn't installed on any of your GitHub accounts yet."
+          },
+          {
+            "label": "Configure",
+            "description": "Repositories come from these accounts. Configure one to grant more."
+          },
+          {
+            "label": "Disconnect GitHub",
+            "description": "This unlinks GitHub from your account."
+          },
+          {
+            "label": "Default branch"
+          }
+        ]
+      },
+      "prompts": {
+        "sections": [
+          "Prompts"
+        ],
+        "rows": [
+          {
+            "label": "New prompt"
+          }
+        ]
+      },
+      "design-systems": {
+        "sections": [
+          "Design systems"
+        ],
+        "rows": [
+          {
+            "label": "New design system"
+          },
+          {
+            "label": "Import CSS variables"
+          },
+          {
+            "label": "Import Tailwind config"
+          },
+          {
+            "label": "Import from an app"
+          },
+          {
+            "label": "Import App Express package"
+          },
+          {
+            "label": "Import a screenshot"
+          }
+        ]
+      },
+      "mcp": {
+        "sections": [
+          "Servers",
+          "Access",
+          "Clients"
+        ],
+        "rows": [
+          {
+            "label": "Endpoint",
+            "description": "MCP servers your team's sessions, agents and apps can call."
+          },
+          {
+            "label": "Add server"
+          },
+          {
+            "label": "Exponential",
+            "description": "Built-in"
+          },
+          {
+            "label": "Team apps",
+            "description": "Built-in"
+          },
+          {
+            "label": "Everyone else",
+            "description": "None · Read only · Full"
+          },
+          {
+            "label": "Clients",
+            "description": "Mine · Everyone"
+          },
+          {
+            "label": "Activity"
+          }
+        ]
+      },
+      "skills": {
+        "sections": [
+          "Skills"
+        ],
+        "rows": [
+          {
+            "label": "New skill"
+          },
+          {
+            "label": "Pre-select in new sessions"
+          }
+        ]
+      },
+      "widget": {
+        "sections": [
+          "Widget"
+        ],
+        "rows": [
+          {
+            "label": "New widget"
+          }
+        ]
+      },
+      "storage": {
+        "sections": [
+          "Storage"
+        ],
+        "rows": [
+          {
+            "label": "Storage used",
+            "description": "Need more storage? Coming soon."
+          },
+          {
+            "label": "Sweep unreferenced images"
+          }
+        ]
+      },
+      "import": {
+        "sections": [
+          "Linear",
+          "Recent imports",
+          "Boards",
+          "Statuses",
+          "Labels",
+          "Members",
+          "Options",
+          "Dry run"
+        ],
+        "rows": [
+          {
+            "label": "Linear API key",
+            "description": "Personal API key from Linear → Settings → Security & access."
+          },
+          {
+            "label": "Clear import history"
+          },
+          {
+            "label": "Route issues by"
+          },
+          {
+            "label": "Import activity history"
+          },
+          {
+            "label": "Import archived issues"
+          }
+        ]
+      },
+      "all-boards": {
+        "sections": [
+          "Boards",
+          "Archived",
+          "Trash"
+        ],
+        "rows": [
+          {
+            "label": "New board"
+          },
+          {
+            "label": "Unarchive"
+          },
+          {
+            "label": "Restore"
+          }
+        ]
+      },
+      "boards": {
+        "sections": [
+          "Boards",
+          "Archived",
+          "Trash"
+        ],
+        "rows": [
+          {
+            "label": "New board"
+          },
+          {
+            "label": "Unarchive"
+          },
+          {
+            "label": "Restore"
+          }
+        ]
+      },
+      "agents": {
+        "sections": [
+          "Agents"
+        ],
+        "rows": [
+          {
+            "label": "New agent"
+          }
+        ]
+      }
+    }
   }
 }

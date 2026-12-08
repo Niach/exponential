@@ -4,10 +4,11 @@
 // inputs, then the own tail), and each paints its own marks.
 import { cleanup, render } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { findInChatStops } from "@exp/domain-contract/find-in-chat"
+import { findInChatOlder, findInChatStops } from "@exp/domain-contract/find-in-chat"
 import type { SessionChatRow } from "@exp/domain-contract/session-tree"
 import { ChatConversation, TooltipProvider } from "@exp/ui"
-import { chatScreenFindRows, widenedIds, wrapFindRow } from "@/components/agent-session"
+import { chatScreenFindRows, findOwnMessageHits, widenedIds, wrapFindRow } from "@/components/agent-session"
+import { withOwnHits } from "@/components/chat/use-transcript-find"
 import { renderChatText } from "@/components/chat/chat-markdown"
 import { FindPaintContext, FindRow, type FindPaint } from "@/components/chat/find-in-chat"
 import type { FeedItem } from "@/lib/steer-session-store"
@@ -127,5 +128,44 @@ describe(`widenedIds`, () => {
   it(`a shown or unknown one keeps the cap`, () => {
     expect([...widenedIds(all, 2, `m5`)]).toEqual([`m4`, `m5`])
     expect([...widenedIds(all, 2, `x`)]).toEqual([`m4`, `m5`])
+  })
+})
+
+describe(`#EXP-2062 the placeholder's older sent inputs count without the store`, () => {
+  // 150 messages, the word in inputs 4, 30, 90, 120 (older than the drawn
+  // newest ones) and in an agent line the placeholder never draws.
+  const word = [4, 30, 90, 120]
+  const messages = Array.from({ length: 150 }, (_, i) => ({
+    id: `m${i + 1}`,
+    authorKind: word.includes(i + 1) || (i + 1 !== 61 && i % 2 === 0) ? `user` : `agent`,
+    body: word.includes(i + 1) || i + 1 === 61 ? `the cache again` : `line ${i + 1}`,
+    createdAt: new Date(Date.UTC(2026, 10, 1, 0, i)).toISOString(),
+  }))
+  const inputs = messages.filter((m) => m.authorKind === `user`).map((m) => m.id)
+  const drawn = inputs.slice(-10)
+  const synced = { loaded: messages.map((m) => m.id), drawable: inputs, more: false }
+
+  it(`no store answer: the loaded drawable inputs are older hits, the agent line is not`, () => {
+    const own = findOwnMessageHits({ sessionId: `s1`, messages, drawable: inputs, query: `cache` })
+    const older = findInChatOlder({ sessionId: `s1`, lowestSeq: undefined, store: withOwnHits([], own), device: [], synced })
+    expect(older.map((hit) => hit.key)).toEqual([`m:m120`, `m:m90`, `m:m30`, `m:m4`])
+    const rows = chatScreenFindRows({
+      ...base,
+      query: `cache`,
+      placeholder: true,
+      sent: drawn.map((id) => message(id, `user`, messages.find((m) => m.id === id)!.body)),
+      ownTail: [message(`q1`, `user`, `cache one`, { queued: true }), message(`q2`, `user`, `cache two`, { queued: true })],
+    })
+    expect(findInChatStops(rows, older).map((stop) => stop.key)).toEqual([`m:m4`, `m:m30`, `m:m90`, `m:m120`, `m:q1`, `m:q2`])
+  })
+
+  it(`the store's hits and the own ones merge newest first, a repeated key once`, () => {
+    const own = [{ sessionId: `s1`, messageId: `a`, kind: `message`, at: 5 }]
+    const store = [
+      { sessionId: `s1`, messageId: `b`, kind: `message`, at: 9 },
+      { sessionId: `s1`, messageId: `a`, kind: `message`, at: 5 },
+      { sessionId: `s1`, seq: 3, kind: `narration`, at: 1 },
+    ]
+    expect(withOwnHits(store, own).map((hit) => hit.messageId ?? hit.seq)).toEqual([`b`, `a`, `a`, 3])
   })
 })

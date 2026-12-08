@@ -70,6 +70,7 @@
     "./chats": "./src/chats.ts",
     "./chat-express": "./src/chat-express.ts",
     "./settings-nav": "./src/settings-nav.ts",
+    "./settings-dialog": "./src/settings-dialog.ts",
     "./session-brief": "./src/session-brief.ts",
     "./issue-lifecycle": "./src/issue-lifecycle.ts",
     "./issue-move": "./src/issue-move.ts",

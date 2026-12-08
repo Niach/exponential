@@ -26,7 +26,7 @@ use domain::rows::EventRow;
 use domain::session_tree::AgentRow;
 
 use crate::icons::registry;
-use crate::navigation::{screen_team_id, navigate, Navigation, Screen};
+use crate::navigation::{settings_team_id, navigate, Navigation, Screen};
 use crate::sidebar::select_settings_section;
 
 use super::doc::{empty_state, hex, path, IdeToasts, Ink, SM};
@@ -231,7 +231,7 @@ impl AgentsIndexPane {
         if let Some(shot) = &self.shot {
             return shot.team.clone();
         }
-        screen_team_id(&self.nav, cx)
+        settings_team_id(&self.nav, cx)
     }
 
     fn owner(&self, team_id: &str, cx: &App) -> bool {

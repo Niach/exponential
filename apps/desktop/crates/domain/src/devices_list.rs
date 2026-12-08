@@ -9,6 +9,13 @@ pub const CARD_DEVICE_ICON_SIZE: f32 = 20.;
 /// `card.panelGap`: above and below the panel's hairline.
 pub const CARD_PANEL_GAP: f32 = 12.;
 
+/// #EXP-2519 `dangerZone`: the device settings page's Danger zone band.
+pub const DANGER_ZONE_BAND: &str = "Danger zone";
+/// `dangerZone.text`: its row's muted sentence.
+pub const DANGER_ZONE_TEXT: &str = "Remove this device until Exponential starts on it again.";
+/// `dangerZone.button`: the row's destructive button.
+pub const DANGER_ZONE_BUTTON: &str = "Remove device";
+
 /// The login a card's panel shows. `remembered`: `None` = this device was never
 /// touched on this client, `Some(None)` = closed by hand, `Some(Some(key))` =
 /// the login opened last.
@@ -70,5 +77,14 @@ mod tests {
         let card = &fixture["card"];
         assert_eq!(card["deviceIconSize"].as_f64(), Some(CARD_DEVICE_ICON_SIZE as f64));
         assert_eq!(card["panelGap"].as_f64(), Some(CARD_PANEL_GAP as f64));
+    }
+
+    #[test]
+    fn devices_list_danger_zone_copy_matches_the_fixture() {
+        let fixture = fixture();
+        let zone = &fixture["dangerZone"];
+        assert_eq!(zone["band"].as_str(), Some(DANGER_ZONE_BAND));
+        assert_eq!(zone["text"].as_str(), Some(DANGER_ZONE_TEXT));
+        assert_eq!(zone["button"].as_str(), Some(DANGER_ZONE_BUTTON));
     }
 }

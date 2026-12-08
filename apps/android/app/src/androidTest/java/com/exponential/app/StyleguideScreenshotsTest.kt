@@ -1830,7 +1830,7 @@ class StyleguideScreenshotsTest {
         // below, so the email addresses it; "Sign out" only exists there.
         step("settings-account") {
             openSettingsRoot()
-            tapClearOfBar(hasTestTag("settings-viewer"))
+            tapClearOfBar(hasTestTag("settings-account"))
             flow.waitFor(hasText("Sign out"), NAV_TIMEOUT)
             flow.waitFor(hasText("Delete account", substring = true), NAV_TIMEOUT)
             flow.settle()
@@ -2129,6 +2129,10 @@ class StyleguideScreenshotsTest {
         show(RepoRunsSpecimenTestId) { RepoRunsSpecimenScreen() }
         flow.screenshot("sg_repo-runs")
         show(RepoCiSpecimenTestId) { RepoCiSpecimenScreen() }
+        // #EXP-2532: the Sync section sits above CI now; scroll to the end so
+        // the CI rows AND the Secrets Section (its own header) share the frame.
+        repeat(2) { composeRule.onNode(hasTestTag(RepoCiSpecimenTestId)).performTouchInput { swipeUp() } }
+        composeRule.waitForIdle()
         flow.screenshot("sg_repo-ci")
 
         // --- Session 58cb32df (fixtures/chats.json): the Chats screen over

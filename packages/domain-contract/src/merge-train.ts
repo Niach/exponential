@@ -35,7 +35,7 @@ export interface ReadinessInput {
   draft: boolean
   /** contract prChecksState of the PR's own head. */
   checksState: string | null
-  /** The opener and every descendant of it are idle (not queued, not busy). */
+  /** Nothing of the opener's subtree holds it (`subtreeHolders`). */
   subtreeIdle: boolean
   mode: TeamMergeMode
   /** A person pressed Needs approval (approval mode only). */
@@ -55,6 +55,68 @@ export function mergeWait(input: ReadinessInput): MergeWait | null {
   if (input.mode === `approval` && !input.approved) return `approval`
   if (input.stacked && !input.withStack) return `stack`
   return null
+}
+
+export interface HolderSession {
+  id: string
+  parentId: string | null
+  status: string
+  busy: boolean
+  branch: string | null
+  /** #FEED-348: the branch its device cut the worktree from; null = not
+   *  recorded (queued, or a client below the floor). */
+  baseBranch: string | null
+}
+
+/** merge-train.json `holders` (#FEED-348 option C): the sessions of the
+ *  opener's subtree that hold a PR whose head is `head` at `session`,
+ *  opener first, then by depth. A descendant holds only when it works and
+ *  feeds the head (its recorded base or its own branch is a feeding
+ *  branch); an unrecorded base holds and feeds, as before. */
+export function subtreeHolders<T extends HolderSession>(input: {
+  openerId: string | null
+  head: string | null
+  sessions: readonly T[]
+}): T[] {
+  const { openerId, head, sessions } = input
+  if (!openerId) return []
+  const opener = sessions.find((s) => s.id === openerId)
+  if (!opener) return []
+  const kids = new Map<string, T[]>()
+  for (const s of sessions) if (s.parentId) kids.set(s.parentId, [...(kids.get(s.parentId) ?? []), s])
+  const order: T[] = []
+  const seen = new Set<string>()
+  let frontier = [opener]
+  while (frontier.length > 0) {
+    const next: T[] = []
+    for (const s of frontier) {
+      if (seen.has(s.id)) continue
+      seen.add(s.id)
+      order.push(s)
+      next.push(...(kids.get(s.id) ?? []))
+    }
+    frontier = next
+  }
+  const descendants = order.slice(1)
+  const feeding = new Set<string>(head ? [head] : [])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const s of descendants) {
+      if (!s.branch || feeding.has(s.branch)) continue
+      if (s.baseBranch === null || feeding.has(s.baseBranch)) {
+        feeding.add(s.branch)
+        grew = true
+      }
+    }
+  }
+  const works = (s: T) => s.status === `queued` || (s.status !== `ended` && s.busy)
+  const feeds = (s: T) =>
+    head === null ||
+    s.baseBranch === null ||
+    feeding.has(s.baseBranch) ||
+    (s.branch !== null && feeding.has(s.branch))
+  return order.filter((s) => works(s) && (s === opener || feeds(s)))
 }
 
 /** The pre-train state a readiness verdict maps to. */

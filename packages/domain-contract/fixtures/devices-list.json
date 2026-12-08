@@ -992,5 +992,11 @@
         ]
       }
     ]
+  },
+  "dangerZone": {
+    "$comment": "#EXP-2519 (4/4) REMOVE DEVICE on the device SETTINGS page ×4 (web `device-settings-dialog.tsx` incl. web-mobile's dialog, desktop `device_settings.rs` `render_remove_section`, iOS `DeviceSettingsSheet.swift` `removeSection`, Android `DeviceSettingsSheet.kt` via `DangerZoneSection`): the page's LAST section, the app's ONE Danger zone look (team General's Delete team, Account's Delete account): the section band `band` with its label in the danger red, then ONE row of its group = the muted sentence `text` (flex, wraps) + THE small destructive button `button` trailing (the `destructive` fill, white label, leading `ui-delete` glyph, hugging its label; web `Button variant=destructive size=xs`). Never a full-width red text row. Pressing it opens the `remove-device` prompt (prompts.json) unchanged; while the remove runs the button is disabled.",
+    "band": "Danger zone",
+    "text": "Remove this device until Exponential starts on it again.",
+    "button": "Remove device"
   }
 }
