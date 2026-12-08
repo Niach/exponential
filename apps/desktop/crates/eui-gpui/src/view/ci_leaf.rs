@@ -278,7 +278,7 @@ pub(crate) fn status_glyph(host: Rc<dyn HostPlugin>, id: SharedString, status: &
     let entry = ci_log::ci_status_entry(Some(&Value::String(status.to_string())));
     if entry.spin && !reduced {
         let icon = entry.icon;
-        return crate::controls::stepped_glyph(id, gpui::size(px(size), px(size)), Animation::new(Duration::from_millis(ci_log::CI_STATUS_SPIN_MS as u64)).repeat(), crate::controls::SMOOTH_STEP, move |delta, _, _| {
+        return crate::controls::stepped_glyph(id, gpui::size(px(size), px(size)), Animation::new(Duration::from_millis(ci_log::CI_STATUS_SPIN_MS as u64)).repeat(), crate::controls::LOOP_STEP, move |delta, _, _| {
             icons::concept_rotated(host.as_ref(), icon, size, color, delta * TAU)
         })
         .into_any_element();

@@ -694,3 +694,42 @@ fn one_frame_per_input() {
     std::mem::forget(cx);
     std::mem::forget(_dir);
 }
+
+/// #EXP-2619 (the PR gate's idle frame count, machine-independent): an
+/// idle IDE with sessions working draws at most [`IDLE_FPS`] frames a
+/// second. Every long-lived loop (working marks, spinners, pulses) steps on
+/// the shared [`LOOP_STEP`](eui_gpui::controls::LOOP_STEP) lines. At 30 a
+/// second (the old step) a real Wayland window spent ~95 % of its time
+/// waiting for the compositor's frame callback, and every input waited
+/// with it (hover 30 ms to the first draw instead of 3–10).
+#[test]
+fn idle_frames_per_second() {
+    if !gpu_or_skip("idle_frames_per_second") {
+        return;
+    }
+    const IDLE_FPS: i64 = 10;
+    const SECONDS: i64 = 3;
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    // The bench's account, small: a twelfth of the roots works, and Chats
+    // lists them with their working marks.
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    cx.update_window(window, |_, window, cx| crate::navigation::navigate_from_rail(window, cx, crate::navigation::Screen::Chats)).unwrap();
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    spans.reset();
+    let still = frames(&spans);
+    for _ in 0..60 * SECONDS {
+        display_tick(window, &mut cx);
+    }
+    let drawn = frames(&spans) - still;
+    // At least one frame a second: the working marks do animate (else the
+    // count proves nothing); +1: a step line on each end of the stretch.
+    assert!(
+        (SECONDS..=IDLE_FPS * SECONDS + 1).contains(&drawn),
+        "an idle window with working sessions drew {drawn} frames in {SECONDS} s ({SECONDS}..={} expected)",
+        IDLE_FPS * SECONDS + 1
+    );
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}

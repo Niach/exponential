@@ -8,7 +8,7 @@ use gpui::{
 };
 use gpui_component::ActiveTheme as _;
 
-use super::animation::{SteppedAnimationExt as _, SMOOTH_STEP};
+use super::animation::{SteppedAnimationExt as _, LOOP_STEP};
 use super::buttons::custom_variant_fill;
 use super::sizing::{WebControl as _, CTL_LG_H, CTL_MD_H, CTL_SM_H};
 use crate::chrome::{ease, Chrome, EASE_DECELERATE};
@@ -252,7 +252,7 @@ pub fn live_dot(tone: Hsla, ping: bool) -> AnyElement {
                 Animation::new(LIVE_DOT_PING)
                     .repeat()
                     .with_easing(ease(EASE_DECELERATE)),
-                SMOOTH_STEP,
+                LOOP_STEP,
                 |halo, delta| {
                     let grow = LIVE_DOT_PX * delta;
                     halo.left(px(-grow / 2.))

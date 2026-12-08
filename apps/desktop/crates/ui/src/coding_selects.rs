@@ -170,7 +170,7 @@ const CLAUDE_WRITING_FRAMES: [crate::icons::ExpIcon; 8] = [
 /// One frame of the spark lasts 90 ms; the loop is 8 of them.
 pub(crate) const CLAUDE_WRITING_FRAME: std::time::Duration = std::time::Duration::from_millis(90);
 pub(crate) const CLAUDE_WRITING_LOOP: std::time::Duration =
-    std::time::Duration::from_millis(90 * CLAUDE_WRITING_FRAMES.len() as u64);
+    std::time::Duration::from_millis(CLAUDE_WRITING_FRAME.as_millis() as u64 * CLAUDE_WRITING_FRAMES.len() as u64);
 
 /// The frame the spark shows `delta` (0..=1) of the way through its loop:
 /// `floor(delta * 8)`, clamped (the loop's own end lands on the last frame,
@@ -189,10 +189,10 @@ pub(crate) fn claude_writing_frame(delta: f32) -> usize {
 /// EXP-1325: this mark lives in the sidebar, the tabs and the chat rows
 /// for as long as a session works, and gpui repaints the WHOLE window for
 /// every animation frame, at the monitor's rate while focused — so both
-/// faces are STEPPED (`with_stepped_animation`): the spark repaints only
-/// when its 90 ms frame changes, the pulse at the pulse step (#LOGS-3).
+/// faces are STEPPED (`with_stepped_animation`) on the shared loop step
+/// (#LOGS-3, #EXP-2619), the spark's 90 ms frames included.
 pub(crate) fn agent_working_mark(agent: Option<coding::CodingAgent>, size: f32) -> gpui::Div {
-    use eui_gpui::controls::{stepped_glyph, PULSE_STEP};
+    use eui_gpui::controls::{stepped_glyph, LOOP_STEP};
     use gpui::IntoElement as _;
     // #LOGS-4: a stepped GLYPH: inside a cached region the window's glyph
     // layer repaints it, not the region around it.
@@ -203,7 +203,7 @@ pub(crate) fn agent_working_mark(agent: Option<coding::CodingAgent>, size: f32) 
             "agent-working-claude",
             square,
             gpui::Animation::new(CLAUDE_WRITING_LOOP).repeat(),
-            CLAUDE_WRITING_FRAME,
+            LOOP_STEP,
             move |delta, _, _| {
                 Icon::from(CLAUDE_WRITING_FRAMES[claude_writing_frame(delta)].clone())
                     .text_color(theme::CLAUDE_BRAND)
@@ -222,7 +222,7 @@ pub(crate) fn agent_working_mark(agent: Option<coding::CodingAgent>, size: f32) 
                 gpui::Animation::new(crate::steer_viewer::WORKING_PULSE)
                     .repeat()
                     .with_easing(gpui::bounce(gpui::ease_in_out)),
-                PULSE_STEP,
+                LOOP_STEP,
                 move |delta, _, _| div().child(mark.clone().with_size(px(size))).opacity(0.4 + 0.6 * delta).into_any_element(),
             ))
         }

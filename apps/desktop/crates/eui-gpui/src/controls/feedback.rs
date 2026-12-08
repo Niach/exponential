@@ -8,7 +8,7 @@ use gpui::{
 };
 use gpui_component::{v_flex, ActiveTheme as _, Icon};
 
-use super::animation::{SteppedAnimationExt as _, SMOOTH_STEP};
+use super::animation::{SteppedAnimationExt as _, LOOP_STEP};
 use crate::chrome::{ease, Chrome};
 
 /// EXP-1274 — ONE empty state, two sizes (the web `EmptyState size`; the ×4
@@ -157,7 +157,7 @@ impl gpui::RenderOnce for Skeleton {
                 Animation::new(SKELETON_PULSE)
                     .repeat()
                     .with_easing(bounce(ease(curve))),
-                SMOOTH_STEP,
+                LOOP_STEP,
                 |block, delta| block.opacity(1. - 0.5 * delta),
             )
     }

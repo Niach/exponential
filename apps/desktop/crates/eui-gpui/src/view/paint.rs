@@ -535,7 +535,7 @@ impl SurfaceView {
             // A finite run (an entrance) keeps every frame.
             if total.is_infinite() {
                 let _span = tracing::trace_span!("anim.step", id = "eui.loop").entered();
-                crate::controls::repaint_on_next_step(&self.loop_armed_until, crate::controls::SMOOTH_STEP, window, cx);
+                crate::controls::repaint_on_next_step(&self.loop_armed_until, crate::controls::LOOP_STEP, window, cx);
             } else {
                 window.request_animation_frame();
             }
@@ -1457,7 +1457,7 @@ impl SurfaceView {
         let start = *self.anim_start.borrow_mut().entry(id).or_insert(now);
         let elapsed = now.saturating_duration_since(start).as_secs_f64() * 1000.0;
         let _span = tracing::trace_span!("anim.step", id = "eui.shimmer").entered();
-        crate::controls::repaint_on_next_step(&self.shimmer_armed_until, crate::controls::SMOOTH_STEP, window, cx);
+        crate::controls::repaint_on_next_step(&self.shimmer_armed_until, crate::controls::LOOP_STEP, window, cx);
         Some(natives::ShimmerPaint::new(ink, self.surface.mode() == eui_core::theme::Mode::Dark, natives::ShimmerPaint::progress_at(elapsed), style.rtl.unwrap_or(self.rtl)))
     }
 

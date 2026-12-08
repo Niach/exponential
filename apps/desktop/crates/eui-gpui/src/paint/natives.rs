@@ -18,7 +18,7 @@ use gpui::{
 };
 use gpui_component::Icon;
 
-use crate::controls::{SteppedAnimationExt as _, SMOOTH_STEP};
+use crate::controls::{SteppedAnimationExt as _, LOOP_STEP};
 use serde_json::{Map, Value};
 
 use super::color::color_of;
@@ -513,7 +513,7 @@ fn line_highlights(cx: &LeafCx, lines: &[String]) -> Option<Vec<Vec<crate::paint
 pub fn spinner_glyph(id: impl Into<gpui::ElementId>, size: f32, color: Hsla) -> AnyElement {
     // EXP-1325: a loader may spin for a long while — stepped; #LOGS-4: a
     // glyph, so inside a host's cached region only the glyph repaints.
-    crate::controls::stepped_glyph(id, gpui::size(px(size), px(size)), Animation::new(Duration::from_millis(800)).repeat(), SMOOTH_STEP, move |delta, _, _| {
+    crate::controls::stepped_glyph(id, gpui::size(px(size), px(size)), Animation::new(Duration::from_millis(800)).repeat(), LOOP_STEP, move |delta, _, _| {
         Icon::new(gpui_component::IconName::LoaderCircle)
             .size(px(size))
             .text_color(color)
@@ -1833,7 +1833,7 @@ pub fn skeleton(cx: &LeafCx) -> AnyElement {
     }
     let (low, high) = (SKELETON_OPACITY_LOW as f32, SKELETON_OPACITY_HIGH as f32);
     block
-        .with_stepped_animation(SharedString::from(format!("{}.pulse", cx.node.id)), Animation::new(Duration::from_millis(SKELETON_PULSE_MS as u64)).repeat(), SMOOTH_STEP, move |d, t| {
+        .with_stepped_animation(SharedString::from(format!("{}.pulse", cx.node.id)), Animation::new(Duration::from_millis(SKELETON_PULSE_MS as u64)).repeat(), LOOP_STEP, move |d, t| {
             let phase = if t < 0.5 { t * 2.0 } else { (1.0 - t) * 2.0 };
             d.opacity(low + (high - low) * super::cubic_bezier([0.42, 0.0, 0.58, 1.0], phase))
         })

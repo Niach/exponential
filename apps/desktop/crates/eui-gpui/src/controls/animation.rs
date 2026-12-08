@@ -12,12 +12,11 @@
 //! [`SteppedAnimationExt::with_stepped_animation`] is gpui's element with
 //! ONE difference: instead of the next frame it schedules its next repaint
 //! on a timer, when its own next `step` has passed — snapped up to the next
-//! tick of ONE [`SMOOTH_STEP`] grid the whole app shares (#LOGS-3). A
-//! hard-cut sprite (Claude's spark, 90 ms frames) repaints on the first tick
-//! after each of its frames; a smooth loop at [`SMOOTH_STEP`] (30 fps, the
-//! rate an unfocused window already ran at) on every tick — the same look at
-//! a fraction of the draws, focused or not, and however many animations run
-//! at whatever steps, the window redraws at most 30 times a second. Everything else matches gpui's element: the
+//! tick of ONE [`SMOOTH_STEP`] grid the whole app shares (#LOGS-3). Every
+//! long-lived loop (a spinner, a working mark, a pulse) steps at
+//! [`LOOP_STEP`], every third tick, so an idle window with anything working
+//! redraws 10 times a second (#EXP-2619); however many animations run at
+//! whatever steps, it never redraws more than 30 times a second. Everything else matches gpui's element: the
 //! animation's clock, easing and `repeat`, and `reduce_motion` (a static
 //! frame, nothing scheduled). The clock is gpui's executor, so a
 //! `#[gpui::test]` drives it.
@@ -34,13 +33,18 @@ use gpui::{
     IntoElement, LayoutId, ParentElement, Window,
 };
 
-/// The step of a smooth loop (a spinner, a sweep): 30 fps, and the tick of
-/// the shared grid every stepped animation repaints on.
+/// The tick of the shared grid every stepped animation repaints on (30 a
+/// second). Only a loop someone watches live keeps it (the voice wave of a
+/// call); everything else that loops steps at [`LOOP_STEP`].
 pub const SMOOTH_STEP: Duration = Duration::from_micros(33_333);
 
-/// #LOGS-3: the step of a slow opacity PULSE that lives as long as what it
-/// marks (an agent's working pulse): every second tick of the grid, 15 fps.
-pub const PULSE_STEP: Duration = Duration::from_micros(66_666);
+/// #EXP-2619: the step of every loop that lives as long as what it marks
+/// (a spinner, a working mark or pulse, a skeleton, a shimmer, a ping): 10
+/// a second, every third tick of the grid, so all of them share one frame
+/// per line. At 30 a second a real Wayland window drew so often that it
+/// spent ~95 % of its time waiting for the compositor's frame callback,
+/// and every hover, click and key waited with it.
+pub const LOOP_STEP: Duration = Duration::from_micros(99_999);
 
 /// An extension trait adding the stepped animation wrapper to elements.
 pub trait SteppedAnimationExt {
@@ -466,6 +470,37 @@ mod tests {
         ticks.dedup();
         assert!(ticks.len() <= 31, "at most one redraw per tick, {} ticks", ticks.len());
         assert!(ticks.len() >= 29, "the pulse still repaints every tick, {} ticks", ticks.len());
+    }
+
+    /// #EXP-2619: loops at [`LOOP_STEP`] (a spinner, a working mark, a
+    /// skeleton), started at different moments, share ONE redraw per line:
+    /// the window redraws 10 times a second, not 30.
+    #[gpui::test]
+    async fn loops_at_the_loop_step_redraw_ten_times_a_second(cx: &mut TestAppContext) {
+        let draws = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let window = cx.open_window(size(px(100.), px(100.)), {
+            let draws = draws.clone();
+            move |_, _| Staggered { draws, steps: vec![LOOP_STEP] }
+        });
+        window.update(cx, |_, window, _| window.activate_window()).unwrap();
+        cx.run_until_parked();
+        for _ in 0..2 {
+            cx.executor().advance_clock(Duration::from_millis(37));
+            window
+                .update(cx, |view, _, cx| {
+                    view.steps.push(LOOP_STEP);
+                    cx.notify();
+                })
+                .unwrap();
+            cx.run_until_parked();
+        }
+        draws.borrow_mut().clear();
+
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        let mut at: Vec<Instant> = draws.borrow().clone();
+        at.dedup();
+        assert!((9..=11).contains(&at.len()), "{} redraws in a second (10 expected)", at.len());
     }
 
     /// Reduce motion: the start frame, nothing scheduled — as gpui's element.

@@ -36,7 +36,7 @@ use gpui::{
     ContentMask, Div, ElementId, Global, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, SharedString, Styled, Window,
 };
-use eui_gpui::controls::{SteppedAnimationExt as _, SMOOTH_STEP};
+use eui_gpui::controls::{SteppedAnimationExt as _, LOOP_STEP};
 use gpui_component::button::Button;
 use gpui_component::{h_flex, v_flex, ActiveTheme as _, ElementExt as _, Icon};
 
@@ -258,7 +258,7 @@ impl gpui::RenderOnce for Spinner {
             "circle",
             gpui::size(side, side),
             Animation::new(Duration::from_millis(800)).repeat(),
-            SMOOTH_STEP,
+            LOOP_STEP,
             move |delta, _, _| {
                 icon.clone()
                     .with_size(size)
@@ -412,7 +412,7 @@ pub(crate) fn placeholder_bar(width: f32, cx: &App) -> Div {
 /// [`placeholder_bar`], pulsing like the skeleton rows.
 pub(crate) fn skeleton_value(id: impl Into<ElementId>, width: f32, cx: &App) -> AnyElement {
     placeholder_bar(width, cx)
-        .with_stepped_animation(id, Animation::new(SKELETON_PULSE).repeat(), SMOOTH_STEP, |bar, delta| {
+        .with_stepped_animation(id, Animation::new(SKELETON_PULSE).repeat(), LOOP_STEP, |bar, delta| {
             bar.opacity(skeleton_opacity(delta))
         })
         .into_any_element()
@@ -426,7 +426,7 @@ pub(crate) fn skeleton_block(id: impl Into<ElementId>, height: f32, cx: &App) ->
         .h(px(height))
         .rounded(px(SKELETON_RADIUS))
         .bg(skeleton_fill(cx))
-        .with_stepped_animation(id, Animation::new(SKELETON_PULSE).repeat(), SMOOTH_STEP, |block, delta| {
+        .with_stepped_animation(id, Animation::new(SKELETON_PULSE).repeat(), LOOP_STEP, |block, delta| {
             block.opacity(skeleton_opacity(delta))
         })
         .into_any_element()
@@ -441,7 +441,7 @@ pub(crate) fn skeleton_text(id: impl Into<ElementId>, cx: &App) -> AnyElement {
         .w_full()
         .gap_3()
         .children(LINES.iter().map(|width| skeleton_bar(*width, fill)))
-        .with_stepped_animation(id, Animation::new(SKELETON_PULSE).repeat(), SMOOTH_STEP, |block, delta| {
+        .with_stepped_animation(id, Animation::new(SKELETON_PULSE).repeat(), LOOP_STEP, |block, delta| {
             block.opacity(skeleton_opacity(delta))
         })
         .into_any_element()
@@ -483,7 +483,7 @@ pub(crate) fn skeleton_rows(
     list.with_stepped_animation(
         id,
         Animation::new(SKELETON_PULSE).repeat(),
-        SMOOTH_STEP,
+        LOOP_STEP,
         |list, delta| list.opacity(skeleton_opacity(delta)),
     )
     .into_any_element()
@@ -608,7 +608,7 @@ pub(crate) fn mark(id: impl Into<ElementId>, size: f32, ground: Hsla, cx: &App) 
     div()
         .flex_none()
         .size(px(size))
-        .child(eui_gpui::controls::stepped_glyph(id, gpui::size(px(size), px(size)), Animation::new(MARK_LOOP).repeat(), SMOOTH_STEP, move |delta, _, _| {
+        .child(eui_gpui::controls::stepped_glyph(id, gpui::size(px(size), px(size)), Animation::new(MARK_LOOP).repeat(), LOOP_STEP, move |delta, _, _| {
             mark_canvas(size, ink, ground, Some(delta as f64)).into_any_element()
         }))
         .into_any_element()

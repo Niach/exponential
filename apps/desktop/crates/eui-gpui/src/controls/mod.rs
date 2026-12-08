@@ -39,7 +39,7 @@ mod zoomable_image;
 
 pub use glyph_layer::{animation_paused, glyph_scope, stepped_glyph, GlyphLayer, GlyphPaint, GlyphRegion, GlyphScope, SteppedGlyph};
 pub use animation::{
-    repaint_on_next_step, until_next_step, until_shared_tick, SteppedAnimationElement, SteppedAnimationExt, PULSE_STEP, SMOOTH_STEP,
+    repaint_on_next_step, until_next_step, until_shared_tick, SteppedAnimationElement, SteppedAnimationExt, LOOP_STEP, SMOOTH_STEP,
 };
 pub use buttons::{
     call_button, custom_variant_fill, ghost_icon_button, CallSize, CallTone, glass_icon_button, text_button, web_switch, WebSwitch,
