@@ -1345,6 +1345,26 @@ impl WgpuRenderer {
                 }
             }
             self.kept.drawn(signature);
+            // `EXP_REDRAW_CHECK=1`: compare the kept frame with a full redraw.
+            if crate::damage::redraw_check_enabled() {
+                let full = core.resources.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("redraw_check"),
+                    size: kept_texture.size(),
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: kept_texture.format(),
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                });
+                let full_view = full.create_view(&wgpu::TextureViewDescriptor::default());
+                if core
+                    .render_frame(scene, &full_view, size, premultiplied_alpha, wgpu::Color::TRANSPARENT)
+                    .is_ok()
+                {
+                    crate::damage::check_redraw(&core.resources.device, &core.resources.queue, kept_texture, &full);
+                }
+            }
             let mut encoder = core
                 .resources
                 .device

@@ -469,3 +469,79 @@ impl KeptFrame {
         &self.clear.as_ref().expect("just made").1
     }
 }
+
+/// `EXP_REDRAW_CHECK=1` (a diagnostic for a driver the gate never saw):
+/// every window frame is also drawn whole and read back, and a kept frame
+/// that differs from it is logged.
+pub(crate) fn redraw_check_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("EXP_REDRAW_CHECK").is_ok_and(|v| v == "1"))
+}
+
+fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Option<Vec<u8>> {
+    let (width, height) = (texture.width(), texture.height());
+    let row = width * 4;
+    let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("redraw_check_readback"),
+        size: padded as u64 * height as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("redraw_check") });
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(height) },
+        },
+        texture.size(),
+    );
+    let submission = queue.submit(std::iter::once(encoder.finish()));
+    let (tx, rx) = std::sync::mpsc::channel();
+    buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+        let _ = tx.send(r);
+    });
+    device
+        .poll(wgpu::PollType::Wait { submission_index: Some(submission), timeout: Some(std::time::Duration::from_secs(10)) })
+        .ok()?;
+    rx.recv_timeout(std::time::Duration::from_secs(10)).ok()?.ok()?;
+    let mapped = buffer.slice(..).get_mapped_range().ok()?;
+    let mut pixels = Vec::with_capacity((row * height) as usize);
+    for chunk in mapped.chunks_exact(padded as usize).take(height as usize) {
+        pixels.extend_from_slice(&chunk[..row as usize]);
+    }
+    drop(mapped);
+    buffer.unmap();
+    Some(pixels)
+}
+
+pub(crate) fn check_redraw(device: &wgpu::Device, queue: &wgpu::Queue, kept: &wgpu::Texture, full: &wgpu::Texture) {
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    static FRAMES: AtomicU64 = AtomicU64::new(0);
+    static BAD: AtomicU64 = AtomicU64::new(0);
+    let (Some(a), Some(b)) = (read_texture(device, queue, kept), read_texture(device, queue, full)) else {
+        log::warn!("EXP_REDRAW_CHECK: readback failed");
+        return;
+    };
+    let width = kept.width() as usize;
+    let (mut differing, mut x0, mut y0, mut x1, mut y1) = (0usize, usize::MAX, usize::MAX, 0usize, 0usize);
+    for (i, (p, q)) in a.chunks_exact(4).zip(b.chunks_exact(4)).enumerate() {
+        if p != q {
+            differing += 1;
+            let (x, y) = (i % width, i / width);
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+    }
+    let frames = FRAMES.fetch_add(1, Relaxed) + 1;
+    if differing > 0 {
+        let bad = BAD.fetch_add(1, Relaxed) + 1;
+        log::warn!("EXP_REDRAW_CHECK: frame {frames}: {differing} pixels differ from a full redraw in ({x0},{y0})-({x1},{y1}); {bad} bad frames so far");
+    }
+    if frames % 100 == 0 {
+        log::warn!("EXP_REDRAW_CHECK: {frames} frames checked, {} differed", BAD.load(Relaxed));
+    }
+}
