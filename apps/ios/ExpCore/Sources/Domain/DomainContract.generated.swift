@@ -48,6 +48,7 @@ public enum DomainContract {
     public static let messageAuthorKindValues: [String] = ["user", "agent", "system"]
     public static let conversationKindValues: [String] = ["dm", "channel", "session"]
     public static let agentRoleValues: [String] = ["assistant", "agent", "coordinator"]
+    public static let agentMemoryTypeValues: [String] = ["user", "feedback", "project", "reference"]
     public static let messageCardKindValues: [String] = ["question", "plan", "subagent", "session", "picture", "event", "thread_started", "report", "suggestions", "replies", "ask", "surface", "action"]
     public static let messageEventKindValues: [String] = ["issue_linked", "issue_filed", "issue_unlinked", "pr_opened", "pr_merged", "pr_closed", "session_ended", "session_claimed", "session_blocked", "session_unclaimed", "session_stuck", "device_offline", "trigger_fired", "session_interrupted", "pr_merge_refused", "pr_checks", "pr_merge", "watch_fired"]
     public static let codingAgentValues: [String] = ["claude", "codex"]
@@ -290,6 +291,10 @@ public enum DomainContract {
     public static let agentRoleAssistant: String = "assistant"
     public static let agentRoleAgent: String = "agent"
     public static let agentRoleCoordinator: String = "coordinator"
+    public static let agentMemoryTypeUser: String = "user"
+    public static let agentMemoryTypeFeedback: String = "feedback"
+    public static let agentMemoryTypeProject: String = "project"
+    public static let agentMemoryTypeReference: String = "reference"
     public static let messageCardKindQuestion: String = "question"
     public static let messageCardKindPlan: String = "plan"
     public static let messageCardKindSubagent: String = "subagent"
