@@ -61,7 +61,7 @@ use state::NodeCache;
 
 pub(crate) use input::Field;
 pub use composer_paste::{clipboard_has_files, clipboard_images, PastedImage};
-pub use events::ListExternalPhase;
+pub use events::{ListExternalPhase, HOVER_GRACE, TOOLTIP_DELAY};
 pub use motion::NodeEntrance;
 pub use state::{focus_order, is_focusable, next_focus, NodeFlags};
 pub use tree_filter::{current_tree_filter, with_tree_filter, TreeFilter};
@@ -181,6 +181,12 @@ pub(crate) struct Interaction {
     /// Focus that arrived from the keyboard (`:focus-visible`).
     pub focus_visible: bool,
     pub dragover: bool,
+    /// #EXP-2555: a hover trigger's open delay runs (`hover-pending`: it
+    /// looks hovered at once, its overlay waits).
+    pub hover_pending: bool,
+    /// #EXP-2555: the pointer left an open hover trigger; its overlay holds
+    /// through the grace (`hover-hold`, never styled).
+    pub hover_hold: bool,
 }
 
 impl Interaction {
@@ -188,6 +194,12 @@ impl Interaction {
         let mut out = Vec::new();
         if self.hover {
             out.push("hover".to_string());
+        }
+        if self.hover_pending {
+            out.push("hover-pending".to_string());
+        }
+        if self.hover_hold {
+            out.push("hover-hold".to_string());
         }
         if self.pressed {
             out.push("pressed".to_string());
@@ -427,7 +439,10 @@ pub struct SurfaceView {
     /// EXP-1604: Motions show their posters while the window is inactive.
     motion_background_pause: bool,
     revisions: HashMap<String, u64>,
-    hover_timer: Option<(String, Task<()>)>,
+    /// #EXP-2555: a hover trigger's open delay or leave grace, per
+    /// trigger (moving from one trigger onto the next never cancels the
+    /// other's).
+    hover_timers: HashMap<String, Task<()>>,
     /// The core's hover-overlay close delays (`OutEvent::HoverTimer`).
     hover_close_timers: HashMap<String, Task<()>>,
     open_layers: Vec<String>,
@@ -717,7 +732,7 @@ impl SurfaceView {
             ci_leaves: Default::default(),
             motion_background_pause: true,
             revisions: HashMap::new(),
-            hover_timer: None,
+            hover_timers: HashMap::new(),
             hover_close_timers: HashMap::new(),
             open_layers: Vec::new(),
             layer_return: HashMap::new(),
