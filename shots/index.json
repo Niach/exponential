@@ -2373,8 +2373,8 @@
         "file": "shots/ede-applet-network/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 13054,
-        "sha256": "19e5d6bc0588d6d380169850692fe60e0ae33a6ce2b01430df1d5022970f3b95"
+        "bytes": 13276,
+        "sha256": "ca9a30f86894f361d3d86295733f49cccf4f85fd8cf38777c685081a2dad3749"
       }
     },
     "ede-applet-printers": {

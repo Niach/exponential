@@ -153,6 +153,8 @@ pub(crate) struct DeviceCard {
     /// #EXP-2231 (device-sandbox.json): THE sandbox badge of a shared
     /// device, mine or a teammate's (`None` = unshared).
     pub(crate) sandbox: Option<domain::device_sandbox::SandboxBadge>,
+    /// #EXP-2582 (devices-list.json `saturated`): THE Saturated badge.
+    pub(crate) saturated: Option<domain::devices_list::CardBadge>,
     pub(crate) is_default: bool,
     pub(crate) version: Option<String>,
     pub(crate) update_requested: bool,
@@ -867,6 +869,10 @@ impl MachinesSection {
                 // section is shared by definition.
                 shared: owned && !row.shared_team_ids.is_empty(),
                 sandbox: domain::device_sandbox::device_badge(row, &me),
+                saturated: domain::devices_list::saturated_badge(
+                    presence.online,
+                    &domain::devices_list::doctor_keys(row.doctor.as_ref()),
+                ),
                 // EXP-622: a teammate's flag is THEIR preference, never ours.
                 is_default: owned && row.is_default.unwrap_or(false),
                 agents: row.agent_ids(),
@@ -1293,7 +1299,12 @@ pub(crate) fn device_card(props: DeviceCardProps, cx: &App) -> gpui::AnyElement 
         // EXP-642 (web parity): an own device shared with a team.
         .when(device.shared, |this| this.child(row_tag("Shared", cx)))
         // #EXP-2231: THE sandbox badge of a shared device, beside the Shared tag.
-        .children(device.sandbox.map(|badge| crate::device_sandbox::sandbox_tag(badge, cx)));
+        .children(device.sandbox.map(|badge| crate::device_sandbox::sandbox_tag(badge, cx)))
+        // #EXP-2582: THE Saturated badge (new session starts are held).
+        .children(device.saturated.as_ref().map(|badge| {
+            let icon = badge.icon.and_then(registry::icon_by_name).unwrap_or(crate::icons::ExpIcon::TriangleAlert);
+            crate::device_sandbox::catalog_badge_variant(badge.text, icon, badge.variant, cx)
+        }));
 
     let overflow = device_menu(index, &device, update_line, on_drop_share, inert, cx);
     let top = gpui_component::h_flex()
@@ -1911,6 +1922,7 @@ mod tests {
             shared_team_ids: Vec::new(),
             shared: false,
             sandbox: None,
+            saturated: None,
             is_default: false,
             version: None,
             update_requested: false,

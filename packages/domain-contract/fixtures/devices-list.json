@@ -998,5 +998,314 @@
     "band": "Danger zone",
     "text": "Remove this device until Exponential starts on it again.",
     "button": "Remove device"
+  },
+  "saturated": {
+    "$comment": "#EXP-2582 THE SATURATED BADGE ×4: a device whose doctor (device-doctor.json) carries the storage row `doctorKey` takes no new session start (lanes.json SATURATED: its runs' slice at memory.high, or its build disk under the lanes' minFreeGb); its CARD says so with ONE genUI Badge after the status line's tags (`This device` / `Shared`): variant `destructive`, icon `triangle-alert`, text `copy.label`. Where a client draws no device cards (web md+ and the desktop IDE: their sidebar device rows open the device page), the device page's header wears the same badge beside the sandbox badge. Only an ONLINE device shows it (an offline device's doctor is stale). The badge carries no action; the reason is the row's detail in the device's settings (its Storage band). `cases` lock it: {online, doctorKeys} → badge (null = none).",
+    "doctorKey": "saturated",
+    "copy": {
+      "label": "Saturated"
+    },
+    "badge": {
+      "variant": "destructive",
+      "icon": "triangle-alert"
+    },
+    "cases": [
+      {
+        "name": "online and saturated",
+        "input": {
+          "online": true,
+          "doctorKeys": [
+            "git",
+            "saturated"
+          ]
+        },
+        "badge": {
+          "text": "Saturated",
+          "variant": "destructive",
+          "icon": "triangle-alert"
+        }
+      },
+      {
+        "name": "online, not saturated",
+        "input": {
+          "online": true,
+          "doctorKeys": [
+            "git",
+            "memory"
+          ]
+        },
+        "badge": null
+      },
+      {
+        "name": "offline: a stale doctor says nothing",
+        "input": {
+          "online": false,
+          "doctorKeys": [
+            "saturated"
+          ]
+        },
+        "badge": null
+      },
+      {
+        "name": "no doctor",
+        "input": {
+          "online": true,
+          "doctorKeys": []
+        },
+        "badge": null
+      }
+    ]
+  },
+  "lanes": {
+    "$comment": "#EXP-2582 THE LANES SECTION ×4: in a device's settings page (settings-nav.json `this-device` General and `device:<id>`), after the readiness block and the genUI model block that follows it (genui-model.json), ONE genUI Section titled `copy.title` with `count` = the jobs (running + waiting rows) over hairline-divided Rows, drawn from the device's `doctor.lanes` (device-doctor.json: the device writes every class of its job queue, lanes.json, on each heartbeat: per class its holders by slot, then its waiters by place, a class with neither one `free` entry). No `lanes` (a device that hosts no queue, an older build) = no section. ROW per entry, in the device's order with every `free` row moved after the jobs: title = the class; subtitle = the job's `owner` (`copy.free` on a free row); icon = `icons.running` / `icons.waiting` / `icons.free[class]`; meta = the elapsed time since `since` in `duration` form (running) or `copy.waiting` with {duration} (waiting), none on a free row; trailing = a genUI Badge: running `copy.running` variant secondary, waiting the ORDINAL of `place` (1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st) variant outline, none on a free row. DURATION: under a minute `{s}s`, under an hour `{m}m`, else `{h}h` plus ` {m}m` when m > 0 (floored). Clients compute the times against their own clock (a `since` ahead of it reads `0s`); the device never writes them. `cases` lock it: {lanes, now} → {count, rows}.",
+    "copy": {
+      "title": "Lanes",
+      "running": "Running",
+      "waiting": "waiting {duration}",
+      "free": "Free"
+    },
+    "icons": {
+      "running": "cpu",
+      "waiting": "hourglass",
+      "free": {
+        "ios": "smartphone",
+        "android": "smartphone",
+        "heavy": "cpu",
+        "light": "cpu"
+      }
+    },
+    "cases": [
+      {
+        "name": "busy heavy lane with two waiters, light running, android free",
+        "input": {
+          "now": "2026-12-08T12:00:00.000Z",
+          "lanes": [
+            {
+              "class": "ios",
+              "state": "free"
+            },
+            {
+              "class": "android",
+              "state": "free"
+            },
+            {
+              "class": "heavy",
+              "state": "running",
+              "owner": "d4ef444c",
+              "since": "2026-12-08T11:48:00.000Z"
+            },
+            {
+              "class": "heavy",
+              "state": "waiting",
+              "owner": "e9738662",
+              "since": "2026-12-08T11:52:00.000Z",
+              "place": 1
+            },
+            {
+              "class": "heavy",
+              "state": "waiting",
+              "owner": "306f1d50",
+              "since": "2026-12-08T11:57:00.000Z",
+              "place": 2
+            },
+            {
+              "class": "light",
+              "state": "running",
+              "owner": "25981acd",
+              "since": "2026-12-08T11:59:20.000Z"
+            }
+          ]
+        },
+        "expect": {
+          "count": 4,
+          "rows": [
+            {
+              "title": "heavy",
+              "subtitle": "d4ef444c",
+              "icon": "cpu",
+              "meta": "12m",
+              "badge": {
+                "text": "Running",
+                "variant": "secondary"
+              }
+            },
+            {
+              "title": "heavy",
+              "subtitle": "e9738662",
+              "icon": "hourglass",
+              "meta": "waiting 8m",
+              "badge": {
+                "text": "1st",
+                "variant": "outline"
+              }
+            },
+            {
+              "title": "heavy",
+              "subtitle": "306f1d50",
+              "icon": "hourglass",
+              "meta": "waiting 3m",
+              "badge": {
+                "text": "2nd",
+                "variant": "outline"
+              }
+            },
+            {
+              "title": "light",
+              "subtitle": "25981acd",
+              "icon": "cpu",
+              "meta": "40s",
+              "badge": {
+                "text": "Running",
+                "variant": "secondary"
+              }
+            },
+            {
+              "title": "ios",
+              "subtitle": "Free",
+              "icon": "smartphone",
+              "meta": null,
+              "badge": null
+            },
+            {
+              "title": "android",
+              "subtitle": "Free",
+              "icon": "smartphone",
+              "meta": null,
+              "badge": null
+            }
+          ]
+        }
+      },
+      {
+        "name": "hours, ordinals past ten",
+        "input": {
+          "now": "2026-12-08T12:00:00.000Z",
+          "lanes": [
+            {
+              "class": "heavy",
+              "state": "running",
+              "owner": "a",
+              "since": "2026-12-08T10:00:30.000Z"
+            },
+            {
+              "class": "heavy",
+              "state": "waiting",
+              "owner": "b",
+              "since": "2026-12-08T10:45:00.000Z",
+              "place": 11
+            },
+            {
+              "class": "heavy",
+              "state": "waiting",
+              "owner": "c",
+              "since": "2026-12-08T11:59:59.000Z",
+              "place": 23
+            }
+          ]
+        },
+        "expect": {
+          "count": 3,
+          "rows": [
+            {
+              "title": "heavy",
+              "subtitle": "a",
+              "icon": "cpu",
+              "meta": "1h 59m",
+              "badge": {
+                "text": "Running",
+                "variant": "secondary"
+              }
+            },
+            {
+              "title": "heavy",
+              "subtitle": "b",
+              "icon": "hourglass",
+              "meta": "waiting 1h 15m",
+              "badge": {
+                "text": "11th",
+                "variant": "outline"
+              }
+            },
+            {
+              "title": "heavy",
+              "subtitle": "c",
+              "icon": "hourglass",
+              "meta": "waiting 1s",
+              "badge": {
+                "text": "23rd",
+                "variant": "outline"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "all free, a whole hour, clock behind the device",
+        "input": {
+          "now": "2026-12-08T12:00:00.000Z",
+          "lanes": [
+            {
+              "class": "light",
+              "state": "running",
+              "owner": "x",
+              "since": "2026-12-08T11:00:00.000Z"
+            },
+            {
+              "class": "heavy",
+              "state": "running",
+              "owner": "y",
+              "since": "2026-12-08T12:00:05.000Z"
+            },
+            {
+              "class": "ios",
+              "state": "free"
+            }
+          ]
+        },
+        "expect": {
+          "count": 2,
+          "rows": [
+            {
+              "title": "light",
+              "subtitle": "x",
+              "icon": "cpu",
+              "meta": "1h",
+              "badge": {
+                "text": "Running",
+                "variant": "secondary"
+              }
+            },
+            {
+              "title": "heavy",
+              "subtitle": "y",
+              "icon": "cpu",
+              "meta": "0s",
+              "badge": {
+                "text": "Running",
+                "variant": "secondary"
+              }
+            },
+            {
+              "title": "ios",
+              "subtitle": "Free",
+              "icon": "smartphone",
+              "meta": null,
+              "badge": null
+            }
+          ]
+        }
+      },
+      {
+        "name": "no queue",
+        "input": {
+          "now": "2026-12-08T12:00:00.000Z",
+          "lanes": null
+        },
+        "expect": {
+          "count": 0,
+          "rows": []
+        }
+      }
+    ]
   }
 }

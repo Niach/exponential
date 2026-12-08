@@ -32,6 +32,7 @@ fn card(index: usize, label: &str, mine: bool, shared: bool, sandbox: Option<San
         shared_team_ids: Vec::new(),
         shared,
         sandbox,
+        saturated: None,
         is_default: false,
         version: Some("0.14.171".into()),
         update_requested: false,

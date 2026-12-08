@@ -23,7 +23,8 @@ import { createEventTask, createSessionTask, plannedTaskWatch, type TaskCallSpec
 import type { EmcpToolContext } from "@/lib/emcp/request-context"
 import { assertCanSteer, loadSessionForUser } from "@/lib/sessions/access"
 import { getSessionTree, listSessions } from "@/lib/sessions/tree"
-import { ownAssistantTeam, personalTeamOf } from "@/lib/sessions/tree-teams"
+import { ownAssistantVerdict } from "@/lib/sessions/tree-teams"
+import { ownAssistantSendOp, type OwnAssistantOp } from "@exp/emcp/access"
 import { markTreesReadBy } from "@/lib/sessions/reads"
 import { endSession, stopSession, SUMMARY_DROPPED_WARNING } from "@/lib/sessions/lifecycle"
 import { linkIssues, unlinkIssue } from "@/lib/sessions/issues"
@@ -57,24 +58,25 @@ export function registerSessionTools(scope: ToolScope) {
   /** The confined-grant check for a session the caller names: the whole
    * team must be granted (sessions are team-level operational data, like
    * actions). Visibility itself is `loadSessionForUser`'s. */
-  async function loadGrantedSession(id: string) {
+  async function loadGrantedSession(id: string, op: OwnAssistantOp = `read`) {
     const session = await loadSessionForUser(user.id, id)
-    if (!access.full && !(await ownAssistantSession(session.teamId))) assertTeamFullyGranted(access, session.teamId)
+    if (!access.full && !(await ownAssistantSession(session, op))) assertTeamFullyGranted(access, session.teamId)
     return session
   }
 
   /** #EXP-2107: a plain chat's session addresses its member's own
-   *  Assistant conversation (personal team) past its tree clamp. */
-  async function ownAssistantSession(teamId: string): Promise<boolean> {
-    if (access.origin === `agent`) {
-      // #EXP-2586: a team agent's tree stays out, but hears where to answer.
-      const own = await loadCallerSession()
-      if (own && own.userId === user.id && (await personalTeamOf(user.id)) === teamId) throw new Error(AGENT_TO_ASSISTANT_MESSAGE)
-      return false
-    }
-    if (access.origin !== `session`) return false
+   *  Assistant conversation (personal team) past its tree clamp. #EXP-2586:
+   *  a team agent's tree only MESSAGES it (its agent the member's, its team
+   *  in the Assistant's scope); anything else from it hears where to answer
+   *  (emcp access.json `ownAssistant`). */
+  async function ownAssistantSession(target: { teamId: string; rootId: string }, op: OwnAssistantOp): Promise<boolean> {
+    if (access.origin !== `agent` && access.origin !== `session`) return false
     const own = await loadCallerSession()
-    return !!own && (await ownAssistantTeam(own, user.id)) === teamId
+    if (!own) return false
+    const verdict = await ownAssistantVerdict(own, user.id, target, op)
+    if (verdict === `answerInOwn`) throw new Error(AGENT_TO_ASSISTANT_MESSAGE)
+    // An agent key crosses only to message (a chat's bound key: every op).
+    return verdict === `allow` && (access.origin === `session` || op === `message`)
   }
 
   /** The session a link tool writes on (NEW-1: the row sits on the session
@@ -85,7 +87,7 @@ export function registerSessionTools(scope: ToolScope) {
     tool: string
   ): Promise<{ rootId: string; teamId: string }> {
     if (sessionIdArg) {
-      const session = await loadGrantedSession(sessionIdArg)
+      const session = await loadGrantedSession(sessionIdArg, `stop`)
       await assertCanSteer(user.id, session)
       return { rootId: session.id, teamId: session.teamId }
     }
@@ -184,7 +186,7 @@ export function registerSessionTools(scope: ToolScope) {
         }
         if (stop) {
           if (!rest.sessionId) throw new Error(`stop needs sessionId.`)
-          if (!access.full) await loadGrantedSession(rest.sessionId)
+          if (!access.full) await loadGrantedSession(rest.sessionId, `stop`)
           const { delivered } = await stopSession({ userId: user.id, sessionId: rest.sessionId })
           if (!delivered) {
             return ok({
@@ -218,15 +220,23 @@ export function registerSessionTools(scope: ToolScope) {
         // else the caller's (the default the core applies).
         if (!access.full) {
           const target = rest.sessionId ?? rest.parentId
+          // #EXP-2586: text (and files) is a message; an answer, a forward
+          // or any pick asks more of the session than that.
+          const op: OwnAssistantOp = !rest.sessionId ? `start` : ownAssistantSendOp({ ...rest, issueIds })
+          let crossed = false
           const teamId = target
-            ? (await loadGrantedSession(target)).teamId
+            ? await (async () => {
+                const session = await loadSessionForUser(user.id, target)
+                crossed = await ownAssistantSession(session, op)
+                return session.teamId
+              })()
             : rest.agentId
               ? (await loadAgentForUser(user.id, rest.agentId)).teamId
               : rest.appId
                 ? (await loadAppForUser(user.id, rest.appId)).teamId
                 : (rest.teamId ?? own?.teamId)
           if (!teamId) throw new Error(`Pass teamId: this connection is confined to chosen teams.`)
-          if (!(rest.sessionId && (await ownAssistantSession(teamId)))) assertTeamFullyGranted(access, teamId)
+          if (!crossed) assertTeamFullyGranted(access, teamId)
         }
         const input = sessionsSendInputSchema.parse({
           ...rest,
@@ -413,7 +423,7 @@ export function registerSessionTools(scope: ToolScope) {
         let target = id ?? null
         const caller = await loadCallerSession()
         if (target) {
-          if (!access.full) await loadGrantedSession(target)
+          if (!access.full) await loadGrantedSession(target, `stop`)
         } else {
           target = caller?.id ?? null
           if (!target) throw new Error(noSessionMessage(`exponential_sessions_end`, `id`))
@@ -482,7 +492,7 @@ export function registerSessionTools(scope: ToolScope) {
         const own = await loadCallerSession()
         const target = sessionIdArg ?? own?.id
         if (!target) throw new Error(noSessionMessage(`exponential_sessions_configure`, `sessionId`))
-        if (!access.full) await loadGrantedSession(target)
+        if (!access.full) await loadGrantedSession(target, `answer`)
         if (Object.values(picks).every((value) => value === undefined)) {
           throw new Error(`Nothing to configure: pass model, account, effort or computerUse.`)
         }

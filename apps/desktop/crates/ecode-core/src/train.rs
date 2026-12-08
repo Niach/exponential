@@ -73,6 +73,10 @@ pub struct TrainRepoConfig {
     pub generated: Vec<ResolveRule>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lockfiles: Option<LockfilePolicy>,
+    /// #EXP-2580 (`pipeline.drift`): the checks of a committed output the
+    /// compose cannot regenerate; only the server's worker reads them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift: Option<Value>,
 }
 
 fn null_as_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<ResolveRule>, D::Error> {

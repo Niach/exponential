@@ -229,6 +229,7 @@ mod ci_page;
 mod ci_run;
 // #EXP-2248: a device's Models block (device-models.json; the pure view is
 // `domain::device_models`).
+pub mod device_lanes;
 pub mod device_models;
 // EXP-1248: THE pull-request row + the stack rail (web pr-row.tsx).
 mod pr_rows;

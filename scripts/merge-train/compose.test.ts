@@ -471,6 +471,40 @@ describe(`compose: a textually merged lockfile listing an entry twice bounces (#
   })
 })
 
+describe(`compose: two eUI units re-measure the composed SDK against its size budget (#EXP-2580)`, () => {
+  // THIS repo's `eUI size budget` rule, its command stubbed by what it does:
+  // the composed size = the sum of what each unit added, the budget raised
+  // to it when over (size.ts --absorb).
+  const REPO = JSON.parse(readFileSync(join(import.meta.dirname, `../../.exponential/merge-train.json`), `utf8`)) as TrainRepoConfig
+  const RULE = REPO.generated.find((r) => r.name === `eUI size budget`)!
+  const BUDGET = `packages/exponential-ui/release/size-budget.json`
+  const measure = (dir: string) => [`packages/exponential-ui/src/a.ts`, `packages/exponential-ui-react/src/b.tsx`].reduce((n, p) => n + readFileSync(join(dir, p), `utf8`).length, 0)
+  const ran: string[] = []
+  const runCommand = (command: string, dir: string): boolean => {
+    ran.push(command)
+    if (command !== RULE.command) return command === REPO.setup
+    const size = measure(dir)
+    const budget = JSON.parse(readFileSync(join(dir, BUDGET), `utf8`)) as { bytes: number }
+    if (size > budget.bytes) writeFileSync(join(dir, BUDGET), `${JSON.stringify({ bytes: size })}\n`)
+    return true
+  }
+
+  it(`each unit fits alone, the composed tree's growth is absorbed`, () => {
+    const files = { "packages/exponential-ui/src/a.ts": `aaaa`, "packages/exponential-ui-react/src/b.tsx": `bbbb`, [BUDGET]: `{"bytes":10}\n` }
+    const r = repo(files, REPO)
+    const one = r.branch({ "packages/exponential-ui/src/a.ts": `aaaaaa` })
+    const two = r.branch({ "packages/exponential-ui-react/src/b.tsx": `bbbbbb` })
+    ran.length = 0
+    const { outcome } = compose({ dir: r.dir, trainId: `t`, baseSha: r.base, mode: `test`, units: [{ prs: [pr(1, one)] }, { prs: [pr(2, two)] }], runCommand })
+    expect(outcome.units.map((u) => [u.outcome, u.resolved])).toEqual([
+      [`composed`, []],
+      [`composed`, [`eUI size budget`]],
+    ])
+    expect(ran).toEqual([REPO.setup, RULE.command])
+    expect(r.read(BUDGET)).toBe(`{"bytes":12}\n`)
+  })
+})
+
 describe(`compose: two raises of the eUI size budget sum (#EXP-2580, json-sum)`, () => {
   const REPO = JSON.parse(readFileSync(join(import.meta.dirname, `../../.exponential/merge-train.json`), `utf8`)) as TrainRepoConfig
   const BUDGET = `packages/exponential-ui/release/size-budget.json`
@@ -483,7 +517,7 @@ describe(`compose: two raises of the eUI size budget sum (#EXP-2580, json-sum)`,
     const { outcome } = compose({ dir: r.dir, trainId: `t`, baseSha: r.base, mode: `test`, units: [{ prs: [pr(1, one)] }, { prs: [pr(2, two)] }], runCommand: () => true })
     expect(outcome.units.map((u) => [u.outcome, u.files, u.resolved])).toEqual([
       [`composed`, [], []],
-      [`composed`, [], [`eUI size budget file`]],
+      [`composed`, [], [`eUI size budget file`, `eUI size budget`]],
     ])
     expect(r.read(BUDGET)).toBe(budget(`Budgets. A +200. B +100.`, 1300))
   })
