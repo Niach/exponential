@@ -2983,7 +2983,8 @@ public enum SessionTree {
         if prStates.contains(DomainContract.prStateMerged) { return .merged }
         if needsYou { return .question }
         if wall { return .wall }
-        if let waiting, !waiting.isEmpty { return .waiting }
+        // #EXP-2556: a working row (any session of its tree) never waits.
+        if let waiting, !waiting.isEmpty, !busy { return .waiting }
         return nil
     }
 

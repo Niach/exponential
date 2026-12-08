@@ -3426,15 +3426,15 @@
         "file": "shots/exponential-ui-dialog/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 34918,
-        "sha256": "2b03922c52cb52a2001d30582915e9f7e52f32a67b0143d584a15d9d0e8402ce"
+        "bytes": 40008,
+        "sha256": "4c46a2996c8ec00c24092f58bec3602de80fa37fd2d712a1cae5f8397a09db58"
       },
       "ios": {
         "file": "shots/exponential-ui-dialog/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 15890,
-        "sha256": "01370b317d0d4f54530167d99ca8a857e16684007791928d2bb0a33e77178bed"
+        "bytes": 15586,
+        "sha256": "11023f1d5d57b64ab844f22043074e03fb57acdc4d28b51fad7a7880e54dea4f"
       },
       "web": {
         "file": "shots/exponential-ui-dialog/web.webp",

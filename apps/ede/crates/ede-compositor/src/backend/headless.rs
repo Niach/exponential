@@ -44,6 +44,20 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// The wire's `argb8888`: each pixel's bytes little-endian (B, G, R, A).
+    pub fn wire_bytes(&self) -> Vec<u8> {
+        #[cfg(target_endian = "little")]
+        {
+            // Safety: `u32`s are initialised bytes; a `u8` slice over them
+            // needs no alignment. Little-endian, they are the wire's bytes.
+            unsafe { std::slice::from_raw_parts(self.pixels.as_ptr().cast::<u8>(), self.pixels.len() * 4) }.to_vec()
+        }
+        #[cfg(not(target_endian = "little"))]
+        {
+            self.pixels.iter().flat_map(|p| p.to_le_bytes()).collect()
+        }
+    }
+
     pub fn at(&self, x: i32, y: i32) -> u32 {
         self.pixels[(y * self.width + x) as usize]
     }
@@ -318,6 +332,12 @@ impl GlesClock {
         state.dmabuf_importer = Some(Box::new(move |dmabuf| importer.borrow_mut().renderer.import_dmabuf(dmabuf, None).is_ok()));
         let capturer = clock.clone();
         state.capture_renderer = Some(Box::new(move |state, what| super::capture_on_gles(&mut capturer.borrow_mut().renderer, state, what)));
+        // #PERF-24: and lent for the asynchronous ones.
+        let lender = clock.clone();
+        state.capture_gles = Some(Box::new(move |state, f| {
+            f(&mut lender.borrow_mut().renderer, state);
+            Ok(())
+        }));
         tracing::warn!("EDE_HEADLESS_GLES: the person's headless outputs draw on {} (a measuring rig)", node.display());
         Ok(clock)
     }

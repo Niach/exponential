@@ -26,7 +26,7 @@ export LANE_SWEEP_CLI="$root/no-sweep"
 # #EXP-2150: nor does the machine's own free disk decide a check.
 export LANE_MIN_FREE_GB=0
 # #EXP-2354: nor its own free memory (the memory checks below set their own).
-export LANE_MEMORY_WAIT=0 LANE_MEMORY_MAX=0
+export LANE_MEMORY_WAIT=0 LANE_MEMORY_MAX=0 LANE_LIGHT_MEMORY_MAX=0
 fails=0
 ok() { echo "ok - $1"; }
 no() { echo "not ok - $1"; fails=$((fails + 1)); }
@@ -180,12 +180,38 @@ wait "$slowpid" 2>/dev/null
 if running "$slowpid" || running "$slowchild"; then no "the overdue holder and its job are ended before the handover"; else ok "the overdue holder and its job are ended before the handover"; fi
 grep -q "exp-perf-heavy-1 end owner=slow session=sess0001 pid=$slowpid held=[0-9]*s reason=overdue to=fast" "$log" && ok "ending the overdue job is logged" || no "ending the overdue job is logged"
 grep -q "exp-perf-heavy-1 handover owner=slow session=sess0001 pid=$slowpid held=[0-9]*s reason=overdue to=fast" "$log" && ok "a handover is logged with the old holder's hold" || no "a handover is logged with the old holder's hold"
-# A holder that is no lane.sh (a person's shell that took the lock by hand)
-# is never killed: the handover is refused, the slot stays.
+# #EXP-2570: a holder that took the lock by hand (no lane.sh) is held to the
+# cap too: what runs under its pid is ended, the pid itself (a person's
+# shell) never, and the lock is revoked.
+mkdir -p "$root/hand"
+printf 'sleep 300 &\necho $! > "$1"\nwhile :; do sleep 1; done\n' > "$root/hand/holder.sh"
+rm -f "$root/hand.child"
+sh "$root/hand/holder.sh" "$root/hand.child" &
+handpid=$!
+i=0; while [ ! -s "$root/hand.child" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+handchild=$(cat "$root/hand.child")
+mkdir "$root/exp-perf-heavy-1" && echo "hand $((now - 100)) $handpid $host sess0010" > "$root/exp-perf-heavy-1/owner"
+(LANE_MAX_HOLD_SECONDS=60; LANE_KILL_GRACE_SECONDS=5; LANE_LOCK_PID=$$; try_take_lock "$root/exp-perf-heavy-1" fast 2>/dev/null) && [ "$(lock_owner "$root/exp-perf-heavy-1")" = fast ] && ok "an overdue hand-held lock is revoked and taken" || no "an overdue hand-held lock is revoked and taken"
+i=0; while running "$handchild" && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+running "$handchild" && no "the hand-held holder's job is ended" || ok "the hand-held holder's job is ended"
+running "$handpid" && ok "the hand-held holder's own process is never ended" || no "the hand-held holder's own process is never ended"
+grep -q "exp-perf-heavy-1 end owner=hand session=sess0010 pid=$handpid held=[0-9]*s reason=overdue to=fast scope=children" "$log" && ok "ending a hand-held job is logged" || no "ending a hand-held job is logged"
+grep -q "exp-perf-heavy-1 revoke owner=hand .* why=hand-held" "$log" && ok "a revoked hand-held lock is logged" || no "a revoked hand-held lock is logged"
+kill "$handpid" 2>/dev/null; wait "$handpid" 2>/dev/null
+rm -rf "$root/exp-perf-heavy-1"
+# One taken without a pid has nothing to end: revoked past the cap.
+mkdir "$root/exp-perf-heavy-1" && echo "nopid $((now - 100)) - $host sess0011" > "$root/exp-perf-heavy-1/owner"
+(LANE_MAX_HOLD_SECONDS=60; LANE_LOCK_PID=$$; try_take_lock "$root/exp-perf-heavy-1" fast 2>/dev/null) && [ "$(lock_owner "$root/exp-perf-heavy-1")" = fast ] && ok "an overdue pid-less lock is revoked" || no "an overdue pid-less lock is revoked"
+grep -q "exp-perf-heavy-1 revoke owner=nopid .* why=no-pid" "$log" && ok "a revoked pid-less lock is logged" || no "a revoked pid-less lock is logged"
+rm -rf "$root/exp-perf-heavy-1"
+(LANE_MAX_HOLD_SECONDS=600; mkdir "$root/exp-perf-heavy-1" && echo "nopid $((now - 100)) - $host sess0011" > "$root/exp-perf-heavy-1/owner"; try_take_lock "$root/exp-perf-heavy-1" fast 2>/dev/null) && no "a pid-less lock within the cap stays" || ok "a pid-less lock within the cap stays"
+rm -rf "$root/exp-perf-heavy-1"
+# A holder pid the waiter itself runs under (here: this test's shell) is
+# never touched: the handover is refused, the slot stays.
 mkdir "$root/exp-perf-heavy-1" && echo "slow $((now - 100)) $$ $host sess0001" > "$root/exp-perf-heavy-1/owner"
-if (LANE_MAX_HOLD_SECONDS=60; try_take_lock "$root/exp-perf-heavy-1" fast 2>/dev/null); then no "an overdue holder that is no lane.sh keeps its slot"; else ok "an overdue holder that is no lane.sh keeps its slot"; fi
+if (LANE_MAX_HOLD_SECONDS=60; try_take_lock "$root/exp-perf-heavy-1" fast 2>/dev/null); then no "an overdue holder the waiter runs under keeps its slot"; else ok "an overdue holder the waiter runs under keeps its slot"; fi
 [ "$(lock_owner "$root/exp-perf-heavy-1")" = slow ] && ok "the refused handover leaves the lock" || no "the refused handover leaves the lock"
-grep -q "exp-perf-heavy-1 handover-refused owner=slow .* why=not-a-lane-job" "$log" && ok "a refused handover is logged" || no "a refused handover is logged"
+grep -q "exp-perf-heavy-1 handover-refused owner=slow .* why=waiter-inside" "$log" && ok "a refused handover is logged" || no "a refused handover is logged"
 # One that survives TERM and KILL (KILL refused: another user's) keeps it too.
 fake_holder "$root/stuck.pid"
 stuckpid=$(cat "$root/stuck.pid")
@@ -399,6 +425,44 @@ done
 m=$(cat "$root/manifests/tgt" 2>/dev/null)
 case "$m" in *"dir	$root/home/.cache/exp-abcd1234/target"*) ok "a private target is listed in the session's manifest" ;; *) no "a private target is listed in the session's manifest ($m)" ;; esac
 case "$m" in *target-there*) no "an existing target is not listed" ;; *) ok "an existing target is not listed" ;; esac
+
+# #EXP-2570: the light lane: 3 slots by default, a 5 s poll, the 45 min cap,
+# short jobs only.
+(unset LANE_LOCK_POLL_SECONDS; . "$here/lock.sh"; [ "$LANE_LOCK_POLL_SECONDS" = 5 ]) && ok "waiters poll every 5 s by default" || no "waiters poll every 5 s by default"
+EXP_LANE_LOCK_ROOT="$root/light"
+mkdir -p "$EXP_LANE_LOCK_ROOT"
+[ "$(lane_slots light)" = 3 ] && ok "the light lane has 3 slots by default" || no "the light lane has 3 slots by default"
+[ "$(lane_slots heavy)" = 1 ] && ok "the heavy lane keeps 1 slot" || no "the heavy lane keeps 1 slot"
+printf 'light=2\n' > "$EXP_LANE_LOCK_ROOT/exp-lane-slots"
+[ "$(lane_slots light)" = 2 ] && ok "exp-lane-slots sets the light slots" || no "exp-lane-slots sets the light slots"
+rm -f "$EXP_LANE_LOCK_ROOT/exp-lane-slots"
+[ "$(lane_max_hold "$EXP_LANE_LOCK_ROOT/exp-light-2")" = "$LANE_MAX_HOLD_SECONDS" ] && ok "the light lane has the max hold" || no "the light lane has the max hold"
+held=$(LANE_LOCK_POLL_SECONDS=30 "$here/lane.sh" light me -- sh -c 'ls "$EXP_LANE_LOCK_ROOT"' 2>/dev/null | grep -c '^exp-light-')
+[ "$held" = 1 ] && ok "lane.sh light runs with a light slot held" || no "lane.sh light runs with a light slot held (got '$held')"
+for n in 1 2 3; do
+  "$here/lane.sh" light "l$n" -- sh -c "touch \"\$EXP_LANE_LOCK_ROOT/in$n\"; sleep 3" 2>/dev/null &
+done
+i=0; while [ "$(ls "$EXP_LANE_LOCK_ROOT" | grep -c '^in')" -lt 3 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+[ "$(ls "$EXP_LANE_LOCK_ROOT" | grep -c '^in')" = 3 ] && ok "three light jobs run at once" || no "three light jobs run at once"
+[ -d "$EXP_LANE_LOCK_ROOT/exp-light-3" ] && [ ! -e "$EXP_LANE_LOCK_ROOT/exp-light-4" ] && ok "each in its own slot" || no "each in its own slot"
+wait
+[ -z "$(ls -d "$EXP_LANE_LOCK_ROOT"/exp-light-* 2>/dev/null)" ] && ok "the light jobs release their slots" || no "the light jobs release their slots"
+for c in "cargo test -p ui" "sh -c ./gradlew" "bun run android" "bun run shots -- --platform ios" "/usr/bin/xcodebuild build"; do
+  # shellcheck disable=SC2086
+  "$here/lane.sh" light me -- $c 2>"$root/light.err"; rc=$?
+  [ "$rc" -eq 2 ] && grep -q "is a heavy job: run it on the heavy lane" "$root/light.err" && ok "light refuses '$c'" || no "light refuses '$c' (rc $rc)"
+done
+out=$("$here/lane.sh" light me -- sh -c 'echo apps/android/x' 2>/dev/null)
+[ "$out" = apps/android/x ] && ok "a path naming android stays light" || no "a path naming android stays light (got '$out')"
+out=$(LANE_LIGHT_CHECK=0 "$here/lane.sh" light me -- sh -c 'echo cargo' 2>/dev/null)
+[ "$out" = cargo ] && ok "LANE_LIGHT_CHECK=0 skips the check" || no "LANE_LIGHT_CHECK=0 skips the check"
+meminfo 3145728
+rm -f "$root/mem.ran"; mem_lane 1 light &
+mem_pid=$!
+sleep 2
+[ ! -e "$root/mem.ran" ] && grep -q "waiting for memory: 3.0 GB available, below 4 GB (LANE_LIGHT_MIN_AVAILABLE_GB" "$root/mem.err" && ok "light: waits below 4 GB" || no "light: waits below 4 GB ($(cat "$root/mem.err"))"
+meminfo 5452595
+wait "$mem_pid" && [ -e "$root/mem.ran" ] && ok "light: runs from 4 GB on (where heavy waits)" || no "light: runs from 4 GB on"
 
 # Gradle daemons don't outlive their session (#EXP-1844): an idle timeout
 # well under the 3 h default.

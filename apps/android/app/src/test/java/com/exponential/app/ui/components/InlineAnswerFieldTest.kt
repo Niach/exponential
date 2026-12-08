@@ -151,6 +151,16 @@ class InlineAnswerFieldTest {
             return true
         }
 
+        /** Presses the tagged node, then lets [sleepMs] of WALL-CLOCK time pass
+         *  mid-animation (a slow runner) before pumping. */
+        fun clickSleeping(tag: String, sleepMs: Long) {
+            val node = tagged(tag).first { it.config.getOrNull(SemanticsActions.OnClick) != null }
+            node.config[SemanticsActions.OnClick].action?.invoke()
+            ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS)
+            Thread.sleep(sleepMs)
+            pump()
+        }
+
         fun editable(tag: String) = tagged(tag).any { it.config.getOrNull(SemanticsActions.SetText) != null }
 
         fun focused(tag: String) = tagged(tag).any { it.config.getOrNull(SemanticsProperties.Focused) == true }
@@ -378,5 +388,21 @@ class InlineAnswerFieldTest {
         val next = rig.bounds(DecisionCard.TestIds.NEXT)!!
         assertTrue("the field is over the keyboard ($field)", field.bottom <= screen - keyboard + 1 && field.top >= 0)
         assertTrue("the footer stays ($next)", next.bottom <= screen - keyboard + 1 && next.height > 0)
+    }
+
+    // #EXP-2559: the field's scroll into view waits on the frame clock. On
+    // the wall clock (`delay`), it landed during Next's page animation on a
+    // slow runner and pulled the pager back off Review.
+    @Test
+    fun `wall-clock time passing during Next never pulls the card back`() {
+        val p = plan("inline-plan-slow")
+        val rig = rig(listOf(DecisionAsk(p)), actions())
+        assertTrue(rig.click(DecisionCard.TestIds.NEXT))
+        assertTrue(rig.click(DecisionCard.TestIds.NEXT))
+        assertTrue(rig.click(other))
+        assertTrue(rig.type(other, "A sidebar"))
+        rig.clickSleeping(DecisionCard.TestIds.NEXT, sleepMs = 400)
+        assertTrue("Review", rig.texts().contains("4 / 4"))
+        assertTrue("Review's notes are drawn", rig.click(DecisionCard.TestIds.NOTES))
     }
 }

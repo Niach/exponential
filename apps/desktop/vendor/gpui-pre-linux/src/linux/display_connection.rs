@@ -13,32 +13,44 @@ use super::{HeadlessConnection, LinuxKeyboardLayout};
 
 /// Returns the display server `environment` selects among the windowed modes in `modes`:
 /// Wayland, then X11.
-#[cfg_attr(
-    not(any(feature = "wayland", feature = "x11")),
-    allow(
-        unused_variables,
-        reason = "no windowed modes without a display backend"
-    )
-)]
 pub(crate) fn select_backend(
     modes: WindowingModes,
     environment: &GraphicalEnvironment,
 ) -> Option<Backend> {
+    select_backends(modes, environment).into_iter().next()
+}
+
+/// Exponential patch (#ERR-38): every display server `environment` names among the windowed
+/// modes in `modes`, in the order to try them: Wayland, then X11. Starting up falls through to
+/// the next when one can't be reached (an X server gone while `WAYLAND_DISPLAY` still works).
+#[cfg_attr(
+    not(any(feature = "wayland", feature = "x11")),
+    allow(
+        unused_variables,
+        unused_mut,
+        reason = "no windowed modes without a display backend"
+    )
+)]
+pub(crate) fn select_backends(
+    modes: WindowingModes,
+    environment: &GraphicalEnvironment,
+) -> Vec<Backend> {
     let is_set =
         |value: &Option<std::ffi::OsString>| value.as_ref().is_some_and(|value| !value.is_empty());
+    let mut backends = Vec::new();
     #[cfg(feature = "wayland")]
     if modes.contains(WindowingModes::WAYLAND) && is_set(&environment.wayland_display) {
-        return Some(Backend::Wayland);
+        backends.push(Backend::Wayland);
     }
     #[cfg(feature = "x11")]
     if modes.contains(WindowingModes::X11) && is_set(&environment.x11_display) {
-        return Some(Backend::X11);
+        backends.push(Backend::X11);
     }
-    None
+    backends
 }
 
 /// A display server that [`DisplayConnection`] can connect to.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Backend {
     #[cfg(feature = "wayland")]
     Wayland,

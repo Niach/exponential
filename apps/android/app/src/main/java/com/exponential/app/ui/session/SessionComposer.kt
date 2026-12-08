@@ -305,6 +305,9 @@ internal fun SessionComposer(
     // #FEED-316: an agent chat's Computer use = the next send's pick.
     val agentComputerUse by viewModel.agentComputerUse.collectAsStateWithLifecycle()
     val menuSurface = if (agentChat) com.exponential.app.domain.ComposerMenuSurface.Agent else surface
+    // #ERR-45: one option per issue of the chat teams, built once per synced
+    // read, never per recomposition (every keystroke recomposes the composer).
+    val issueOptions = remember(issueRefCandidates) { issueRefCandidates.map(::issueOption) }
     val plusMenu = SessionComposerMenu(
         agent = composerAgent,
         effort = picks.effort ?: session?.effort.orEmpty(),
@@ -314,7 +317,7 @@ internal fun SessionComposer(
         // Until `sessions.mcpPicks` lands the row reads empty (web parity),
         // never the team defaults. #EXP-1793: an agent chat's = its pick.
         mcpServerIds = if (agentChat) agentMcpServerIds else picks.mcpServerIds ?: emptyList(),
-        issues = issueRefCandidates.map(::issueOption),
+        issues = issueOptions,
         // An ENDED session takes no configure: the rows read-only (the server
         // refuses `This session has ended`). S-3: no Plan switch.
         readOnly = sessionEnded,

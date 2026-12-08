@@ -246,12 +246,17 @@ function ModalNative({ node, props, rootProps, emit, children, slots, scope, kin
   const side = str(props.side, `bottom`)
   const title = str(props.title)
   const description = str(props.description)
+  // #EXP-2549: a `panel` Dialog = the settings frame its children fill: no
+  // head (the title stays its accessible name), no bottom hold, and below
+  // `sm` a full-screen sheet (`data-xui-sheet`, base-css.ts).
+  const panel = kind === `Dialog` && props.size === `panel`
+  const sheet = panel && ctx.breakpoint === null
   const drag = useDragToDismiss(side, kind === `Drawer` && props.dragToDismiss !== false && dismissible, () => setOpen(false), ctx.reducedMotion)
   const close = useCallback(() => setOpen(false), [setOpen])
   // EXP-1676: an open Dialog holds its bottom edge (`holdDialogBottom`, the
   // core's rule); an inline (static) render stays in flow.
   const unhold = useRef<(() => void) | null>(null)
-  const holds = kind === `Dialog` && !ctx.inlineOverlays
+  const holds = kind === `Dialog` && !panel && !ctx.inlineOverlays
   const panelRef = useCallback(
     (el: HTMLDivElement | null) => {
       drag.panel.current = el
@@ -275,6 +280,7 @@ function ModalNative({ node, props, rootProps, emit, children, slots, scope, kin
           ref={panelRef}
           {...(part(`content`, open && `open`) as Record<string, string>)}
           data-side={kind === `Drawer` ? side : undefined}
+          data-xui-sheet={sheet ? `` : undefined}
           data-xui-overlay={kind}
           dir={ctx.direction}
           role={kind === `Dialog` && !dismissible ? `alertdialog` : `dialog`}
@@ -282,10 +288,12 @@ function ModalNative({ node, props, rootProps, emit, children, slots, scope, kin
           onPointerDownOutside={dismissible ? undefined : (e) => e.preventDefault()}
           onInteractOutside={dismissible ? undefined : (e) => e.preventDefault()}
           onOpenAutoFocus={overlayOpenFocus}
-          {...(description ? {} : { "aria-describedby": undefined })}
+          {...(description && !panel ? {} : { "aria-describedby": undefined })}
         >
           {kind === `Drawer` && (side === `bottom` || side === `top`) ? <div {...(part(`handle`) as Record<string, string>)} aria-hidden="true" {...drag.handlers} /> : null}
-          {title || description ? (
+          {panel ? (
+            <DialogPrimitive.Title className="xui-sr-only">{title || ctx.t(`dialog`)}</DialogPrimitive.Title>
+          ) : title || description ? (
             <div className="xui-overlay-head" {...(kind === `Drawer` ? drag.handlers : {})}>
               {title ? <DialogPrimitive.Title {...(part(`title`) as Record<string, string>)}>{title}</DialogPrimitive.Title> : <DialogPrimitive.Title className="xui-sr-only">{ctx.t(`dialog`)}</DialogPrimitive.Title>}
               {description ? <DialogPrimitive.Description {...(part(`description`) as Record<string, string>)}>{description}</DialogPrimitive.Description> : null}
