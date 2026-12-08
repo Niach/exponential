@@ -30,6 +30,9 @@ import {
   prMergeRoute,
   resolveConflicts,
   staleRules,
+  trainDriftRed,
+  driftCulprits,
+  driftText,
   statusPill,
   stuckRow,
   offlineSince,
@@ -100,6 +103,13 @@ describe(`merge-train fixture`, () => {
   it.each(fixture.pipeline.retry.flakes)(`retry flakes: $name`, ({ failing, checks, expected }) => {
     expect(passedOnRetry(failing, checks as never)).toEqual(expected)
   })
+  it.each(fixture.pipeline.drift.cases)(`drift: $name`, ({ failing, expected }) => {
+    const got = trainDriftRed(failing, fixture.pipeline.drift.policy)
+    expect(got?.map((c) => c.check) ?? null).toEqual(expected)
+  })
+  it.each(fixture.pipeline.drift.culprits)(`drift culprits: $name`, ({ landed, expected }) => {
+    expect(driftCulprits(fixture.pipeline.drift.policy.checks, landed)).toEqual(expected)
+  })
   it.each(fixture.pipeline.landGuard.cases)(`land guard: $name`, ({ input, expected }) => {
     expect(landRefusal(input as never)).toBe(expected)
   })
@@ -127,7 +137,9 @@ describe(`merge-train fixture`, () => {
                   ? mergedSideText(i.numbers, i.base, i.target)
                 : kind === `merge_now_queued`
                   ? mergeNowQueuedText(i.number, i.red, i.behind)
-                  : stuckText(i.number, i.reason)
+                  : kind === `drift`
+                    ? driftText(i.number, i.base, i.drift, i.command, i.culprits, i.attempts)
+                    : stuckText(i.number, i.reason)
     expect(text).toBe(expected)
   })
   it.each(fixture.mergeNowRules.refusals)(`merge now refusal: $name`, ({ input, expected }) => {
