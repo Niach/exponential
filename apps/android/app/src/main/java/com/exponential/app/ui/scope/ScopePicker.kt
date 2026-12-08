@@ -1,68 +1,121 @@
 package com.exponential.app.ui.scope
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import at.exponential.ui.model.press
 import com.exponential.app.data.scope.ScopeSource
 import com.exponential.app.domain.ScopePicker
-import com.exponential.app.ui.components.BoardIcon
-import com.exponential.app.ui.components.GlassPill
-import com.exponential.app.ui.components.PillMode
-import com.exponential.app.ui.components.PillSize
-import com.exponential.app.ui.components.SheetPrimaryAction
-import com.exponential.app.ui.components.TeamAvatar
-import com.exponential.app.ui.components.picker.Picker
-import com.exponential.app.ui.components.picker.PickerDefaults
-import com.exponential.app.ui.components.picker.PickerItem
-import com.exponential.app.ui.components.picker.PickerItemBody
-import com.exponential.app.ui.components.picker.PickerMode
-import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.ci.CiSurface
+import com.exponential.app.ui.ci.CiSurfaceHandle
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.Motion
 import com.exponential.app.ui.theme.TextEmphasis
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
-// #EXP-2249 (scope-picker.json): THE ScopePicker, one pill + one sheet for
-// every place a team, or a team › board, is chosen. The model is the pure
-// `domain/ScopePicker`; the sheet is THE Picker.
+// #EXP-2249 (scope-picker.json): THE ScopePicker, one control for every place
+// a team, or a team › board, is chosen. #EXP-2625 (`select`): it IS the genUI
+// Select ×4: ONE surface holding the node `ScopePicker.selectProps` builds
+// (its button trigger, the phone bottom sheet with presets, avatars, search
+// past 8 and Done painted by the core); its `change {value}` maps through
+// `ScopePicker.selectChange`. The model (recents, default resolution) stays
+// the pure `domain/ScopePicker`.
 
-/** The pill: the value, always; opens the sheet. [flash] counts the cues that
- *  moved the value: each paints it in the accent for a moment. */
+private const val NODE = "scope"
+private const val TRIGGER = "$NODE.trigger"
+private const val CHANGE = "scope-change"
+
+/**
+ * The scope pick. [flash] counts the cues that moved the value: each rings
+ * the trigger in the accent for a moment; [hint] (the resolved default's
+ * reason, [ScopePicker.REASON_HINTS]) reads muted beside it. Multi
+ * ([multi], #EXP-2321) = the Assistant's teams: [locked] never unchecks,
+ * [current] is the `Only <team>` preset's team. [open] opens it from the
+ * host (a row, a menu entry); [hidden] = no trigger of its own (the sheet
+ * alone, a menu's Move). [onOpenChange] reports the sheet opening / closing.
+ */
 @Composable
-fun ScopePill(
-    label: String,
-    onClick: () -> Unit,
+fun ScopeSelect(
+    source: ScopeSource,
+    mode: ScopePicker.Mode,
+    value: ScopePicker.Value,
+    onChange: (ScopePicker.Value) -> Unit,
     modifier: Modifier = Modifier,
+    multi: Boolean = false,
+    locked: String? = null,
+    current: String? = null,
     enabled: Boolean = true,
-    leading: (@Composable () -> Unit)? = null,
     flash: Int = 0,
-    /** #EXP-2321: the accessibility label (multi: the checked teams' names). */
+    hint: String? = null,
     description: String? = null,
+    open: Boolean = false,
+    hidden: Boolean = false,
+    onOpenChange: (Boolean) -> Unit = {},
 ) {
+    val tree = remember(source, mode, value, multi, current, enabled) {
+        val props = ScopePicker.selectProps(source.world, mode, value, multi, current, source.teamIcons)
+        buildJsonObject {
+            put("id", NODE)
+            put("component", "Select")
+            put("props", JsonObject(props + listOfNotNull(if (enabled) null else "disabled" to JsonPrimitive(true))))
+            putJsonObject("on") { putJsonObject("change") { putJsonObject("event") { put("name", CHANGE) } } }
+        }
+    }
+    val latest = rememberUpdatedState(onChange)
+    val opened = rememberUpdatedState(onOpenChange)
+    val handle = remember { CiSurfaceHandle() }
+    // The trigger hugs its value: the surface takes the trigger's width once laid out.
+    var hug by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(handle) {
+        val model = handle.model ?: return@LaunchedEffect
+        launchHug(model) { hug = it }
+    }
+    LaunchedEffect(handle) {
+        val model = handle.model ?: return@LaunchedEffect
+        snapshotFlow { model.layers.any { it.owner == NODE } }
+            .distinctUntilChanged()
+            .drop(1) // the closed start is no change
+            .collect { opened.value(it) }
+    }
+    LaunchedEffect(open) {
+        val model = handle.model ?: return@LaunchedEffect
+        if (open && model.layers.none { it.owner == NODE }) model.press(TRIGGER)
+    }
     var flashing by remember { mutableStateOf(false) }
     var flashed by remember { mutableIntStateOf(flash) }
     LaunchedEffect(flash) {
@@ -76,201 +129,70 @@ fun ScopePill(
         }
     }
     val accent by animateFloatAsState(if (flashing) 1f else 0f, Motion.slow(), label = "scope-flash")
-    GlassPill(
-        label,
-        size = PillSize.Sm,
-        mode = PillMode.Action,
-        enabled = enabled,
-        onClick = onClick,
-        leading = leading,
-        trailing = {
-            Icon(
-                ExpIcons.uiChevronDown,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = lerp(Color.White.copy(alpha = TextEmphasis.Tertiary), DesignTokens.Palette.PrimaryForeground, accent),
-            )
-        },
-        shrinkLabel = true,
-        flash = accent,
-        modifier = modifier
-            .testTag(ScopePicker.TEST_ID_PILL)
-            .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
-    )
-}
-
-/** A row's lead: the board's glyph in its colour, else THE team avatar. */
-@Composable
-private fun ScopeLead(source: ScopeSource, teamId: String, boardId: String?) {
-    val board = boardId?.let { source.boards[it] }
-    Box(Modifier.size(PickerDefaults.IconSize)) {
-        if (board != null) {
-            BoardIcon(board, size = PickerDefaults.IconSize)
-        } else {
-            TeamAvatar(source.teamIcons[teamId], size = PickerDefaults.IconSize)
-        }
-    }
-}
-
-@Composable
-private fun RowScope.ScopeRowBody(source: ScopeSource, item: PickerItem<String>, option: ScopePicker.Option, check: Boolean) {
-    ScopeLead(source, option.team, option.board)
-    Spacer(Modifier.width(PickerDefaults.LeadingGap))
-    androidx.compose.foundation.layout.Row(
-        modifier = Modifier.weight(1f).testTag(ScopePicker.optionTestId(option.id)),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        PickerItemBody(item)
-        option.prefix?.let { prefix ->
-            Spacer(Modifier.width(PickerDefaults.LeadingGap))
-            Text(
-                prefix,
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-                maxLines = 1,
-            )
-        }
-    }
-    if (check) {
-        // #EXP-2321: a checked multi row wears the row's highlight (the
-        // primitive's) PLUS the trailing check, the single arm's glyph.
-        Spacer(Modifier.width(PickerDefaults.LeadingGap))
-        Icon(
-            ExpIcons.uiCheck,
-            contentDescription = "Selected",
-            modifier = Modifier.size(PickerDefaults.CheckSize),
-            tint = Color.White.copy(alpha = TextEmphasis.Secondary),
+    val surface = @Composable { m: Modifier ->
+        CiSurface(
+            surfaceId = "scope-select",
+            tree = tree,
+            handle = handle,
+            modifier = m,
+            onAction = { name, _, payload ->
+                if (name != CHANGE) return@CiSurface
+                val raw = when (val v = payload?.get("value")) {
+                    is JsonArray -> v.joinToString(",") { it.jsonPrimitive.content }
+                    is JsonPrimitive -> v.content
+                    else -> ""
+                }
+                latest.value(ScopePicker.selectChange(source.world, mode, raw, multi, locked))
+            },
         )
     }
-}
-
-/** #EXP-2321 (`multiPick`): the two shortcut chips over the rows. */
-@Composable
-private fun ScopeShortcuts(shortcuts: List<ScopePicker.MultiShortcut>, onSet: (List<String>?) -> Unit) {
-    androidx.compose.foundation.layout.Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+    if (hidden) {
+        // The sheet is a window of its own: the host keeps a 1 dp phone-width anchor.
+        Box(modifier.size(1.dp).alpha(0f).clipToBounds()) { surface(Modifier) }
+        return
+    }
+    Row(
+        modifier = modifier.testTag(ScopePicker.TEST_ID_PILL),
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        shortcuts.forEach { shortcut ->
-            GlassPill(
-                shortcut.label,
-                size = PillSize.Sm,
-                mode = PillMode.Select,
-                selected = shortcut.active,
-                enabled = shortcut.enabled,
-                onClick = { if (shortcut.enabled) onSet(shortcut.teamIds) },
-                modifier = Modifier.testTag(
-                    if (shortcut.id == "all") ScopePicker.TEST_ID_SHORTCUT_ALL else ScopePicker.TEST_ID_SHORTCUT_ONLY,
-                ),
+        surface(
+            (if (hug > 0f) Modifier.width(hug.dp) else Modifier)
+                .border(1.dp, DesignTokens.Palette.PrimaryForeground.copy(alpha = accent), RoundedCornerShape(8.dp))
+                .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
+        )
+        hint?.let { text ->
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
-/**
- * The sheet: search, Suggested, then the sections. Single picks report the
- * option and close. Multi ([onToggle] set, #EXP-2321 `multiPick`) STAYS OPEN:
- * the shortcut chips under the search, every row press applies at once
- * ([ScopePicker.multiToggle]: the new set, null = every team), Done closes.
- */
-@Composable
-fun ScopePickerSheet(
-    source: ScopeSource,
-    mode: ScopePicker.Mode,
-    value: ScopePicker.Value,
-    onPick: (ScopePicker.Option) -> Unit,
-    onDismiss: () -> Unit,
-    recents: List<ScopePicker.Entry> = emptyList(),
-    /** The default this draft opened on: it leads Suggested and, while it is
-     *  still the value, says why under the rows ([ScopePicker.REASON_HINTS]). */
-    resolved: ScopePicker.Default? = null,
-    /** Multi: the checked team ids, null = every team. */
-    checked: List<String>? = null,
-    onToggle: ((List<String>?) -> Unit)? = null,
-    /** Multi: the team that never unchecks (a plain chat's own). */
-    locked: String? = null,
-    /** Multi: the `Only this team` shortcut's team; null = disabled. */
-    current: String? = null,
-    /** The sheet's headline (a move must not read as a plain board switch). */
-    title: String = if (mode == ScopePicker.Mode.TEAM_BOARD) "Board" else "Team",
-) {
-    val multi = onToggle != null
-    var query by remember { mutableStateOf("") }
-    val sections = remember(source, mode, multi, recents, resolved, query) {
-        ScopePicker.options(source.world, mode, multi, recents, resolved, query)
-    }
-    // A Suggested row repeats a section's: the key says which one it is.
-    val options = remember(sections) {
-        sections.flatMap { section -> section.options.map { "${section.id}/${it.id}" to it } }.toMap()
-    }
-    val items = remember(sections) {
-        sections.flatMap { section ->
-            section.options.map { option ->
-                PickerItem("${section.id}/${option.id}", option.label, description = option.hint, section = section.title)
-            }
-        }
-    }
-    val selected = if (mode == ScopePicker.Mode.TEAM_BOARD) value.boardId else value.teamId
-    // null, or none of the viewer's teams left, = every team checked.
-    val checkedTeams = source.world.teams.map { it.id }.let { all ->
-        all.filter { checked?.contains(it) == true }.ifEmpty { all }
-    }
-    val picked = options.filterValues { if (multi) it.team in checkedTeams else it.id == selected }.keys
-    val hint = resolved?.reason
-        ?.takeIf { !multi && resolved.teamId == value.teamId && resolved.boardId == value.boardId }
-        ?.let { ScopePicker.REASON_HINTS[it] }
-    Picker(
-        items = items,
-        mode = if (multi) PickerMode.Multi else PickerMode.Single,
-        // Multi = the row's highlight (+ the body's trailing check).
-        checkMarks = !multi,
-        value = picked,
-        onChange = { next ->
-            if (onToggle != null) {
-                // The pressed row is the one the set gained or lost.
-                val pressed = ((next - picked) + (picked - next)).firstOrNull()?.let { options[it] }
-                if (pressed != null) onToggle(ScopePicker.multiToggle(source.world.teams, checked, pressed.team, locked))
-            } else {
-                next.firstOrNull()?.let { options[it] }?.let(onPick)
-            }
-        },
-        search = true,
-        query = query,
-        onQueryChange = { query = it },
-        filter = false,
-        title = title,
-        emptyText = if (mode == ScopePicker.Mode.TEAM_BOARD) "No boards" else "No teams",
-        open = true,
-        onOpenChange = { open -> if (!open) onDismiss() },
-        header = if (onToggle == null) null else {
-            { ScopeShortcuts(ScopePicker.multiShortcuts(source.world.teams, checked, current), onToggle) }
-        },
-        primaryAction = if (multi) {
-            SheetPrimaryAction(ScopePicker.MULTI_COPY_DONE, onClick = onDismiss, testTag = ScopePicker.TEST_ID_DONE)
-        } else {
-            null
-        },
-        caption = hint?.let { text ->
-            {
-                Text(
-                    text,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-            }
-        },
-        renderItem = { item -> options[item.value]?.let { ScopeRowBody(source, item, it, check = multi && item.value in picked) } },
-    )
+/** Reports the trigger's laid-out width (dp) whenever it changes. */
+private suspend fun launchHug(model: at.exponential.ui.model.SurfaceModel, set: (Float) -> Unit) {
+    snapshotFlow {
+        val index = model.indexOf(TRIGGER)
+        if (index == null) 0f else model.frame(index).width
+    }.distinctUntilChanged().collect { if (it > 0f) set(it) }
 }
+
+/** The reason hint of a resolved default while it is still the value (single picks). */
+fun scopeHint(resolved: ScopePicker.Default?, value: ScopePicker.Value): String? =
+    resolved?.reason
+        ?.takeIf { resolved.teamId == value.teamId && resolved.boardId == value.boardId }
+        ?.let { ScopePicker.REASON_HINTS[it] }
 
 /** A value's lead for a pill or row: the board's glyph, else the team's mark. */
 @Composable
 fun ScopeValueLead(source: ScopeSource, teamId: String?, boardId: String?, size: androidx.compose.ui.unit.Dp) {
     val board = boardId?.let { source.boards[it] }
     when {
-        board != null -> BoardIcon(board, size = size)
-        else -> TeamAvatar(teamId?.let { source.teamIcons[it] }, size = size)
+        board != null -> com.exponential.app.ui.components.BoardIcon(board, size = size)
+        else -> com.exponential.app.ui.components.TeamAvatar(teamId?.let { source.teamIcons[it] }, size = size)
     }
 }

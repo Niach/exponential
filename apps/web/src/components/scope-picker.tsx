@@ -1,5 +1,5 @@
 import type * as React from "react"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   SCOPE_FLASH_MS,
   SCOPE_MULTI_COPY,
@@ -13,6 +13,8 @@ import {
   scopeMultiToggle,
   scopeOptions,
   scopePillLabel,
+  scopeSelectChange,
+  scopeSelectProps,
   type ScopeDefault,
   type ScopeEntry,
   type ScopeMode,
@@ -40,6 +42,9 @@ import {
   useIsMobile,
   type PickerItem,
 } from "@exp/ui"
+import { DEFAULT_THEME_ID, type NestedNode } from "@exponential_app/eui"
+import { ExponentialSurface, useSurface, type HostPlugin } from "@exponential_app/eui-react"
+import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
 import { registerScopeShortcut } from "@/lib/scope-shortcut"
 import { scopeWorld, type ScopeBoardRow, type ScopeTeamRow } from "@/lib/scope-world"
 
@@ -287,6 +292,42 @@ export function ScopePicker({
     })
   }, [shortcut])
 
+  // #EXP-2625 (scope-picker.json `select`): the pill + popup ARE the genUI
+  // Select ×4 (presets All / Only <team>, `{count} teams`, avatars, search
+  // past 8, the phone sheet). A host trigger or a menu-driven picker keeps
+  // the rows below until they fold in too.
+  if (!trigger && !hideTrigger) {
+    const select = (
+      <ScopeSelect
+        mode={mode}
+        multi={multi}
+        teams={teams}
+        boards={boards}
+        value={value}
+        current={current}
+        locked={locked}
+        disabled={disabled}
+        onPick={(next) => {
+          if (multi) onToggle?.(next.teamIds)
+          else onPick?.(scopeOptionOf(next, mode))
+        }}
+      />
+    )
+    const hintNow = scopeReasonHint(reason)
+    return (
+      <TooltipProvider>
+        <Tooltip open={flashing && hintNow !== null && !isMobile}>
+          <TooltipTrigger asChild>
+            <span ref={pillRef} className={cn(`inline-flex min-w-0 shrink`, className)} data-testid={SCOPE_PICKER_TEST_IDS.pill} data-flash={flashing || undefined}>
+              {select}
+            </span>
+          </TooltipTrigger>
+          <TooltipContent data-testid="scope-flash">{hintNow}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    )
+  }
+
   const label = scopePillLabel({ ...world, mode, multi, value })
   const hint = scopeReasonHint(reason)
   // #EXP-2321: the pill is the one place the multi pick shows; its tooltip
@@ -403,4 +444,73 @@ export function ScopePicker({
       </Tooltip>
     </TooltipProvider>
   )
+}
+
+/** The picked value as the option the single-pick callers take. */
+function scopeOptionOf(value: ScopeValue, mode: ScopeMode): ScopeOption {
+  const id = (mode === `teamBoard` ? value.boardId : value.teamId) ?? ``
+  return { id, team: value.teamId ?? ``, board: value.boardId, label: ``, prefix: null, icon: null, hint: null }
+}
+
+/** #EXP-2625: the scope pick as ONE genUI Select in its own surface. */
+function ScopeSelect({
+  mode,
+  multi,
+  teams,
+  boards,
+  value,
+  current,
+  locked,
+  disabled,
+  onPick,
+}: {
+  mode: ScopeMode
+  multi: boolean
+  teams: readonly ScopeTeamRow[]
+  boards: readonly ScopeBoardRow[]
+  value: ScopeValue
+  current: string | null
+  locked: string | null
+  disabled?: boolean
+  onPick: (next: ScopeValue) => void
+}) {
+  const world = scopeWorld(teams, boards)
+  const images = Object.fromEntries(teams.map((team) => [team.id, team.iconUrl ?? null]))
+  const props = scopeSelectProps({ ...world, mode, multi, value, current, images })
+  const tree = useMemo<NestedNode>(
+    () => ({
+      id: `scope-root`,
+      component: `Box`,
+      style: { display: `flex`, flexDirection: `row`, minWidth: 0 },
+      children: [{ id: `scope`, component: `Select`, props: { ...props, ...(disabled ? { disabled: true } : {}) }, on: { change: { event: { name: `scope-change` } } } }],
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [JSON.stringify(props), disabled]
+  )
+  const surface = useSurface({ surfaceId: `scope-${mode}-${multi ? `multi` : `one`}`, initial: tree })
+  const { setNested } = surface
+  const painted = useRef(tree)
+  useEffect(() => {
+    if (painted.current === tree) return
+    painted.current = tree
+    setNested(tree)
+  }, [setNested, tree])
+  const pickRef = useRef(onPick)
+  pickRef.current = onPick
+  const worldRef = useRef({ world, mode, multi, locked })
+  worldRef.current = { world, mode, multi, locked }
+  const host = useMemo<HostPlugin>(
+    () => ({
+      icons: exponentialUiIcons,
+      onAction: (event) => {
+        if (event.name !== `scope-change`) return
+        const raw = (event.payload as { value?: unknown } | undefined)?.value
+        const next = Array.isArray(raw) ? raw.join(`,`) : typeof raw === `string` ? raw : ``
+        const { world, mode, multi, locked } = worldRef.current
+        pickRef.current(scopeSelectChange({ ...world, mode, multi, value: next, locked }))
+      },
+    }),
+    []
+  )
+  return <ExponentialSurface surface={surface} host={host} theme={DEFAULT_THEME_ID} mode="dark" width="auto" />
 }
