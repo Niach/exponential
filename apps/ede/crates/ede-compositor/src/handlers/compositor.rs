@@ -75,21 +75,21 @@ fn carries_content(surface: &WlSurface) -> bool {
     if is_sync_subsurface(surface) {
         return false;
     }
-    let mut content = false;
+    let content = std::cell::Cell::new(false);
     with_surface_tree_upward(
         surface,
         (),
         |_, _, _| TraversalAction::DoChildren(()),
         |_, states, _| {
-            if !content {
+            if !content.get() {
                 let mut attrs = states.cached_state.get::<SurfaceAttributes>();
                 let current = attrs.current();
-                content = current.buffer.is_some() || !current.damage.is_empty();
+                content.set(current.buffer.is_some() || !current.damage.is_empty());
             }
         },
-        |_, _, _| !content,
+        |_, _, _| !content.get(),
     );
-    content
+    content.get()
 }
 
 impl BufferHandler for Ede {
