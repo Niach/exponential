@@ -528,6 +528,7 @@ const CASES: Record<string, Case> = {
   [`pr.update by repo`]: wr(`pr.update`, (w) => ({ op: `update`, repositoryId: w.b.repositoryId, prNumber: 7, title: `hijacked` })),
   [`pr.unlink`]: wr(`pr.unlink`, (w) => ({ op: `unlink`, issueId: w.b.issueId, pullRequestId: w.b.pullRequestId })),
   [`pr.files`]: r(`pr.files`, (w) => ({ op: `files`, pullRequestId: w.b.pullRequestId })),
+  [`pr.get`]: r(`pr.get`, (w) => ({ op: `get`, pullRequestId: w.b.pullRequestId })),
   // devices
   [`devices.list unfiltered`]: r(`devices.list`, () => ({ op: `list` })),
   [`devices.list teamId`]: r(`devices.list`, (w) => ({ op: `list`, teamId: w.b.teamId })),

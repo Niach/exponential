@@ -10,6 +10,7 @@ import { join } from "node:path"
 import {
   globMatch,
   resolveConflicts,
+  staleRules,
   trainChecksMode,
   type ResolveStrategy,
   type TrainChecksMode,
@@ -184,26 +185,21 @@ function squash(
   const merge = git.run(`merge`, `--squash`, `--no-commit`, head)
   const conflicted = git.lines(`diff`, `--name-only`, `--diff-filter=U`)
   if (!merge.ok && conflicted.length === 0) throw new Error(`git merge --squash ${head}: ${merge.err.trim() || merge.out.trim()}`)
-  // A regenerate/renumber rule whose paths BOTH the train and this unit
-  // changed is stale even when git merged it cleanly: it runs too.
+  // A regenerate/renumber rule BOTH the train and this unit touched (a
+  // claimed path or one of its `inputs`, #EXP-2580) is stale even when git
+  // merged it cleanly: it runs too, with or without a path of the unit's.
   const mergeBase = git.must(`merge-base`, tip, head)
   const ourChanges = git.lines(`diff`, `--name-only`, mergeBase, tip)
   const theirChanges = git.lines(`diff`, `--name-only`, mergeBase, head)
   const ruleOf = (p: string) => config.generated.find((r) => r.paths.some((g) => globMatch(g, p)))
-  const stale = theirChanges.filter((p) => {
-    const rule = ruleOf(p)
-    return (
-      !conflicted.includes(p) &&
-      (rule?.strategy === `regenerate` || rule?.strategy === `renumber`) &&
-      ourChanges.some((q) => ruleOf(q) === rule)
-    )
-  })
-  if (conflicted.length === 0 && stale.length === 0) {
+  const rules = staleRules(config.generated, ourChanges, theirChanges)
+  const stale = theirChanges.filter((p) => !conflicted.includes(p) && rules.includes(ruleOf(p)?.name ?? ``))
+  if (conflicted.length === 0 && rules.length === 0) {
     brokenLocks(git, ourChanges, theirChanges)
     return { resolved: [], drifted: lockDrift(git, head, config, ourChanges, theirChanges) }
   }
 
-  const verdict = resolveConflicts([...conflicted, ...stale], config.generated)
+  const verdict = resolveConflicts([...conflicted, ...stale], config.generated, rules)
   if (!verdict.ok) throw new UnitConflict(verdict.files)
 
   // 1. Every rule's file picks, so a later command sees no conflict markers.

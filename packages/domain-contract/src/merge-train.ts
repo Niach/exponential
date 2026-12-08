@@ -454,6 +454,10 @@ export interface ResolveRule {
   paths: string[]
   strategy: ResolveStrategy
   command?: string
+  /** #EXP-2580: what the command derives its paths from (a regenerate or
+   *  renumber rule's lockfiles, manifests, sources): touching one counts
+   *  as touching the rule (`staleRules`). */
+  inputs?: string[]
 }
 
 export type ResolveVerdict =
@@ -481,11 +485,26 @@ export function globMatch(glob: string, path: string): boolean {
   return new RegExp(`^${re}$`).test(path)
 }
 
+/** #EXP-2580 (`staleRules`): the regenerate/renumber rules BOTH the train
+ *  (`ours`) and the unit (`theirs`) touched since their merge base, in
+ *  policy order: a side touches a rule by changing a path the rule claims
+ *  (first rule wins) or one of its `inputs`. Each output is stale on the
+ *  composed tree even when git merged everything cleanly. */
+export function staleRules(policy: readonly ResolveRule[], ours: readonly string[], theirs: readonly string[]): string[] {
+  const claim = (path: string) => policy.find((rule) => rule.paths.some((glob) => globMatch(glob, path)))
+  const touches = (rule: ResolveRule, changes: readonly string[]) =>
+    changes.some((path) => claim(path) === rule || (rule.inputs ?? []).some((glob) => globMatch(glob, path)))
+  return policy
+    .filter((rule) => (rule.strategy === `regenerate` || rule.strategy === `renumber`) && touches(rule, ours) && touches(rule, theirs))
+    .map((rule) => rule.name)
+}
+
 /** The conflicted paths of one unit against the train under the repo's
  *  policy: every path matched (first rule wins) = resolved, one step per
  *  rule in policy order with its paths in input order; ANY unmatched path
- *  = `conflict`, naming only the unmatched files (the unit bounces). */
-export function resolveConflicts(paths: readonly string[], policy: readonly ResolveRule[]): ResolveVerdict {
+ *  = `conflict`, naming only the unmatched files (the unit bounces).
+ *  `rules` (#EXP-2580, `staleRules`) run too, with no path of their own. */
+export function resolveConflicts(paths: readonly string[], policy: readonly ResolveRule[], rules: readonly string[] = []): ResolveVerdict {
   const unmatched: string[] = []
   const byRule = new Map<number, string[]>()
   for (const path of paths) {
@@ -497,8 +516,8 @@ export function resolveConflicts(paths: readonly string[], policy: readonly Reso
   return {
     ok: true,
     steps: policy.flatMap((rule, index) =>
-      byRule.has(index)
-        ? [{ name: rule.name, strategy: rule.strategy, paths: byRule.get(index)!, command: rule.command ?? null }]
+      byRule.has(index) || rules.includes(rule.name)
+        ? [{ name: rule.name, strategy: rule.strategy, paths: byRule.get(index) ?? [], command: rule.command ?? null }]
         : []
     ),
   }
@@ -650,6 +669,25 @@ export function trainVerdict(input: {
     else if (!PASSING.has(c.conclusion ?? ``)) return { state: `red`, ...base }
   }
   return { state: pending ? `pending` : `green`, ...base }
+}
+
+/** #EXP-2595 (`pipeline.landGuard`): the landing invariant, the last read
+ *  before a fast-forward: never land without a green run on the composed
+ *  head. Null = it may land, else why not. */
+export function landRefusal(input: {
+  verdict: TrainVerdict[`state`]
+  verdictHead: string | null
+  head: string
+  checks: TrainChecksMode
+  mode: `test` | `untested`
+  /** The worker proved the lone unit's head (its required checks green). */
+  proven: boolean
+}): string | null {
+  if (input.verdict !== `green`) return `the run is ${input.verdict}, not green`
+  if (input.verdictHead !== input.head) return `the verdict is for ${input.verdictHead ?? `no head`}, not ${input.head}`
+  if (input.checks === `proven` && !input.proven) return `the pipeline said proven, nothing proves ${input.head}`
+  if (input.checks === `skipped` && input.mode !== `untested`) return `a test run skipped CI`
+  return null
 }
 
 // ── the GitHub mirror bridge (#EXP-2534, `pipeline.mirrorBridge`) ─────────

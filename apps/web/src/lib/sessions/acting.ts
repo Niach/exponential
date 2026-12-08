@@ -6,7 +6,7 @@ import { sessions, teams } from "@/db/schema"
 import type { ApiKeyKind, ApiKeyScope } from "@/lib/auth/api-key-kind"
 import { getMemberTeamIds, getUserTeamIds } from "@/lib/auth/membership"
 import { isSessionPrincipal } from "@/lib/sessions/host"
-import { resolveMcpAccessClampedToTeams, type McpAccess } from "@/lib/emcp/scope"
+import { markOwnChatAccess, resolveMcpAccessClampedToTeams, type McpAccess } from "@/lib/emcp/scope"
 import { treeReach } from "@/lib/sessions/tree-teams"
 
 // #EXP-1383: the session a request SPEAKS FOR (the launcher's
@@ -108,12 +108,15 @@ export async function confineMcpAccessToActingSession(
   access: McpAccess,
   request: Request,
   userId: string,
-  sessionId: string | null
+  sessionId: string | null,
+  /** #FEED-347: the credential is the member's own (`markOwnChatAccess`). */
+  ownCredential = false
 ): Promise<McpAccess> {
   const acting = await actingSessionForRequest(request, userId, sessionId)
   if (!acting) return access
   const reach = await treeReach(acting.rootId)
-  return resolveMcpAccessClampedToTeams(access, reach?.teams ?? [], reach?.kind === `agent` ? `agent` : `session`)
+  const clamped = await resolveMcpAccessClampedToTeams(access, reach?.teams ?? [], reach?.kind === `agent` ? `agent` : `session`)
+  return markOwnChatAccess(clamped, access, acting.rootAgentId, ownCredential)
 }
 
 /** #EXP-2079: THE KEY A MOVED ASSISTANT CONVERSATION STILL RUNS ON. Before

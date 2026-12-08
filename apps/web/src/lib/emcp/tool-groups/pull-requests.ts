@@ -10,6 +10,8 @@ import { repositories, sessions } from "@/db/schema"
 import { getIssueTeamContext, getTeamMember } from "@/lib/team-membership"
 import { noteAgentIssueActivity } from "@/lib/integrations/pr-actor-claims"
 import { loadRepositoryForTeam } from "@/lib/trpc/repositories"
+import { PR_GET_KEYS } from "@exp/emcp/pr-get"
+import { pullRequestFailingLogs } from "@/lib/integrations/github-pr-logs"
 import { closePullRequestTx, openPullRequest, pullRequestFiles, resolvePullRequest, retargetPullRequest, unlinkPullRequestIssue, updatePullRequest } from "@/lib/pull-requests"
 import { err, ok } from "../helpers"
 import { ALWAYS_LOAD_META } from "../always-load"
@@ -150,13 +152,20 @@ export function registerPullRequestTools(scope: ToolScope) {
           userId: user.id,
           callerSessionId: own?.id ?? null,
           ...rest,
-          ...(issueIds.length > 0 ? { issueIds } : {}),
+          // #FEED-358: an explicit [] links none; omitted = the session's share.
+          ...(refs !== undefined ? { issueIds } : {}),
         })
         for (const id of issueIds) noteAgentIssueActivity(id, user.id)
         // EXP-1709: `pr_open` is a merge-train edge (readiness waits while
         // the opener works).
         trainEdge(own?.rootId)
-        return ok({ ...result, checks: await prChecks(result.pullRequestId) })
+        // #EXP-2580: a stacked PR is warned that it lands after the PR below
+        // and that CI gated on PRs into the default branch may not run yet.
+        const { stackedOn, ...opened } = result
+        const stackNote = stackedOn
+          ? { stacked: `Stacked on #${stackedOn.number}: it lands only after #${stackedOn.number}, then is retargeted onto ${stackedOn.defaultBranch}. CI that runs only on PRs into ${stackedOn.defaultBranch} may not run on it before then; open it against ${stackedOn.defaultBranch} (base) to get CI now.` }
+          : {}
+        return ok({ ...opened, ...stackNote, checks: await prChecks(result.pullRequestId) })
       } catch (e) {
         return err(e)
       }
@@ -324,6 +333,29 @@ export function registerPullRequestTools(scope: ToolScope) {
         const { pr } = await selectPr(selector)
         const result = await pullRequestFiles({ userId: user.id, pullRequestId: pr.id })
         return ok({ ...prRef(pr), ...result, checks: await prChecks(pr.id) })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  // #EXP-2579 (emcp pr-get.json): the PR, its checks and its failing jobs'
+  // log excerpts, so an agent never reads CI with gh.
+  server.registerTool(
+    `exponential_pr_get`,
+    {
+      annotations: READ_ONLY,
+      description: `Read a PR: its state, merge queue place, checks and the failing jobs' log excerpts. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR.`,
+      inputSchema: strictInput({ ...prSelector }),
+    },
+    async (selector) => {
+      try {
+        const { pr } = await selectPr(selector)
+        const checks = await prChecks(pr.id)
+        const row: Record<string, unknown> = { ...pr, pullRequestId: pr.id }
+        const out: Record<string, unknown> = {}
+        for (const key of PR_GET_KEYS) if (key in row) out[key] = row[key]
+        return ok({ ...out, checks, logs: await pullRequestFailingLogs(pr, checks.failing) })
       } catch (e) {
         return err(e)
       }

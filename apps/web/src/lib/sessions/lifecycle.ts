@@ -22,6 +22,7 @@ import { contract } from "@exp/domain-contract"
 import { endLine, endProcessGoneText, endSparedText, type EndActor, type EndCause } from "@exp/eagent/copy"
 import { sparedOnEnd } from "@exp/eagent/spare"
 import { trainEdge } from "@/lib/merge-train/edge"
+import { parkOnOpenPullRequests, type Parked } from "@/lib/sessions/park"
 import { hostedKillReason, KILL_REASON_MAX, KILL_REASONS } from "@/lib/sessions/end-reasons"
 
 // EXP-1291/NEW-1: the session lifecycle — queued → running ⇄ idle → ended.
@@ -384,7 +385,7 @@ export async function endSession(args: {
    *  kill waits `SELF_END_KILL_GRACE_MS`, so its end call answers before
    *  its run is torn down. */
   caller?: string | null
-}): Promise<{ txid: number; endedIds: string[]; sparedIds: string[]; summaryDropped: boolean }> {
+}): Promise<{ txid: number; endedIds: string[]; sparedIds: string[]; summaryDropped: boolean; parked?: Parked }> {
   const sealedReport = args.sealedReport ? checkSealedReport(args.sealedReport, args.reportCopies) : null
   const session = await loadSessionForUser(args.userId, args.sessionId)
   await assertCanSteer(args.userId, session)
@@ -426,6 +427,13 @@ export async function endSession(args: {
     // device sends the summary sealed as a body too, so the session's own
     // chat says why it ended (a plaintext one never joins a sealed report).
     const closingLine = sealedReport && closing && !isSealedBody(closing) ? null : closing
+    // #EXP-2581 (eagent tree.json PARK): its OWN End with pull requests it
+    // opened still open parks it instead: nothing ends, CI and the merge wake it.
+    const self = args.endedBy?.kind === `session` && args.endedBy.id === session.id
+    if (live && self && session.subagentKey === null) {
+      const parked = await parkOnOpenPullRequests(tx, session, closingLine && !summaryDropped ? closingLine : null)
+      if (parked) return { txid, endedIds: [] as string[], sparedIds: [] as string[], summaryDropped, parked }
+    }
     if (live && closingLine && !summaryDropped) await postAgentMessage(tx, session, closingLine)
     // #EXP-2335 (eagent tree.json END): what works below it keeps running
     // (an ended parent is a supported state: `endDeadSessionInTx`), told

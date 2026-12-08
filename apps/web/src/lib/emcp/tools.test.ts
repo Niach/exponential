@@ -316,6 +316,9 @@ vi.mock(`@/lib/sessions/issues`, () => ({
 }))
 vi.mock(`@/lib/sessions/guide`, () => ({ writeGuide: h.sessionsCore.writeGuide }))
 vi.mock(`@/lib/pull-requests`, () => h.prs)
+// #EXP-2579: pr get's log excerpts.
+const prLogs = vi.hoisted(() => ({ pullRequestFailingLogs: vi.fn(async () => [] as unknown[]) }))
+vi.mock(`@/lib/integrations/github-pr-logs`, () => prLogs)
 // EXP-1610: the PR's CI, as every `pr` op reports it.
 const prChecks = vi.hoisted(() => ({
   pullRequestChecksBrief: vi.fn(async () => ({ state: `none`, total: 0, failing: [], pending: [] }) as unknown),
@@ -3394,6 +3397,25 @@ describe(`pull request tools (EXP-1291)`, () => {
     expect(trainEdge).toHaveBeenCalledWith(ROOT)
   })
 
+  it(`#FEED-358: pr_open issueIds [] links none; #EXP-2580: a stacked PR is warned`, async () => {
+    dbRows.current = [callerRow()]
+    prs.openPullRequest.mockResolvedValue({
+      pullRequestId: PR_ID,
+      url: PR.url,
+      number: 7,
+      base: `exp/EXP-11`,
+      head: `exp/EXP-12`,
+      issues: [],
+      stackedOn: { number: 6, defaultBranch: `master` },
+    })
+    const tools = collectTools(USER, SESSION)
+    dbRows.current = [callerRow()]
+    const result = parseOk(await tools.get(`exponential_pr_open`)!({ title: `Step`, issueIds: [] }))
+    expect(prs.openPullRequest).toHaveBeenCalledWith(expect.objectContaining({ issueIds: [] }))
+    expect(result).not.toHaveProperty(`stackedOn`)
+    expect((result as { stacked: string }).stacked).toMatch(/^Stacked on #6: it lands only after #6, then is retargeted onto master\./)
+  })
+
   it(`pr_open holds a confined grant to the repository's team`, async () => {
     vi.mocked(loadRepositoryForTeam).mockResolvedValue({ teamId: WS } as never)
     prs.openPullRequest.mockResolvedValue({ pullRequestId: PR_ID })
@@ -3528,6 +3550,21 @@ describe(`pull request tools (EXP-1291)`, () => {
       number: 7,
       callerSessionId: null,
     })
+  })
+
+  it(`#EXP-2579: pr_get answers the PR, its checks and the failing jobs' log excerpts`, async () => {
+    const red = { state: `failure`, total: 1, failing: [{ name: `gate`, url: `https://github.com/acme/app/actions/runs/1/job/2`, required: true }], pending: [] }
+    prChecks.pullRequestChecksBrief.mockResolvedValue(red)
+    prLogs.pullRequestFailingLogs.mockResolvedValueOnce([{ name: `gate`, url: red.failing[0]!.url, excerpt: `##[error]boom` }])
+    const result = await tool(`exponential_pr_get`)({ pullRequestId: PR_ID })
+    expect(parseOk(result)).toEqual({
+      pullRequestId: PR_ID,
+      number: 7,
+      url: PR.url,
+      checks: red,
+      logs: [{ name: `gate`, url: red.failing[0]!.url, excerpt: `##[error]boom` }],
+    })
+    expect(prLogs.pullRequestFailingLogs).toHaveBeenCalledWith(expect.objectContaining({ id: PR_ID }), red.failing)
   })
 
   it(`refuses prNumber without repositoryId and an empty update`, async () => {
