@@ -633,13 +633,6 @@ fun DeviceSettingsSheet(
                         }
                     }
                 }
-                // ── Lanes (#EXP-2582, devices-list.json `lanes`) ─────────
-                // Right after the readiness block: the device's job queue
-                // off `doctor.lanes`; none reported = no section.
-                device.doctor?.lanes?.let { lanes ->
-                    Spacer(Modifier.height(8.dp))
-                    DeviceLanesSection(lanes, Modifier.padding(horizontal = 16.dp))
-                }
                 // ── genUI (#EXP-2524, genui-model.json) ──────────────────
                 // Directly after Computer use. A phone is never the device
                 // (local = false); offline still edits (it applies later).
@@ -669,6 +662,13 @@ fun DeviceSettingsSheet(
                     },
                 )
                 Spacer(Modifier.height(8.dp))
+                // ── Lanes (#EXP-2582, devices-list.json `lanes`) ─────────
+                // After readiness + the genUI model block: the device's job
+                // queue off `doctor.lanes`; none reported = no section.
+                device.doctor?.lanes?.let { lanes ->
+                    DeviceLanesSection(lanes, Modifier.padding(horizontal = 16.dp))
+                    Spacer(Modifier.height(8.dp))
+                }
 
                 // ── Agent defaults (server-authoritative, EXP-481) ───────
                 if (!device.online) {
