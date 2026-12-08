@@ -1,0 +1,30 @@
+{
+  "$comment": "#EXP-2578 (team flow analysis on #EXP-2565: ~45% of issue inflow existed only so a PR could link something, much of the rest re-filed what was already open): THE DUPLICATE GUARD on the two MCP ops that FILE an issue, `exponential_issues_write {op: \"create\"}` and `exponential_session_self {op: \"report_bug\"}`. Before filing, the server embeds the new issue's passage (title + description, the stored embedding's own input without comments, lib/issue-embeddings) and asks for its nearest OPEN issues (`openOnly`: not done, cancelled or duplicate; never trashed, never on a trashed or archived board) in the caller's scope: create = the board's team (a board-scoped key: that board only), report_bug = the feedback board (only when the reporter is a member of that board's team: a non-member never sees another reporter's report, and files as before). A sub-issue's own parent is never a candidate. NEIGHBOURS (`neighbours`) = at most `similarMax` hits within `similarMaxDistance` (cosine distance), nearest first. VERDICT (`duplicateVerdict`, `verdictCases`): no embedder (`ISSUE_EMBEDDINGS=off`, no model, `ISSUE_EMBEDDER_URL` unreachable, no pgvector, no answer within `embedBudgetMs`) = `neighbours: null` = file exactly as before, no `similar` in the result; `duplicateOf` = do not file: the new text becomes a comment on that issue (`commentBody`), which the session links instead when the create named one; else `force: true` or no neighbour within `duplicateMaxDistance` = file, the result carries `similar` (the neighbours, maybe empty); else REFUSE before anything is written, the error naming every neighbour (`refusal`, one `refusalLine` each) so the caller comments there, passes duplicateOf or force. `duplicateMaxDistance` measured 2026-12-08 on this team's 76 issues closed as duplicate (multilingual-e5-small int8, passage to passage): a duplicate sits at 0.021 to 0.164 from its canonical (median 0.066), and 0.08 catches 46 of them; the nearest OTHER open issue was under 0.08 for 20 of 76, nearly all of them the same family (compat-cleanup rounds, one test's flakes), so a refusal costs at worst one more call with force.",
+  "similarMax": 3,
+  "similarMaxDistance": 0.2,
+  "duplicateMaxDistance": 0.08,
+  "embedBudgetMs": 3000,
+  "refusal": "Likely a duplicate, nothing filed:\n{lines}\nComment there instead, pass duplicateOf: <id> to add this as a comment on it, or force: true to file it anyway.",
+  "refusalLine": "- {identifier} {title} (distance {distance})",
+  "commentBody": "**{title}**\n\n{description}",
+  "verdictCases": [
+    { "name": "no embedder: file as before", "neighbours": null, "force": false, "duplicateOf": null, "expected": { "action": "file", "similar": null } },
+    { "name": "no embedder: duplicateOf still comments", "neighbours": null, "force": false, "duplicateOf": "EXP-12", "expected": { "action": "comment", "similar": null } },
+    { "name": "nothing near: file, similar empty", "neighbours": [], "force": false, "duplicateOf": null, "expected": { "action": "file", "similar": [] } },
+    { "name": "neighbours past the cutoff: file and show them", "neighbours": [{ "identifier": "EXP-3", "distance": 0.12 }, { "identifier": "EXP-4", "distance": 0.15 }], "force": false, "duplicateOf": null, "expected": { "action": "file", "similar": ["EXP-3", "EXP-4"] } },
+    { "name": "a likely duplicate refuses", "neighbours": [{ "identifier": "EXP-7", "distance": 0.05 }, { "identifier": "EXP-3", "distance": 0.12 }], "force": false, "duplicateOf": null, "expected": { "action": "refuse", "similar": ["EXP-7", "EXP-3"] } },
+    { "name": "the cutoff itself refuses", "neighbours": [{ "identifier": "EXP-7", "distance": 0.08 }], "force": false, "duplicateOf": null, "expected": { "action": "refuse", "similar": ["EXP-7"] } },
+    { "name": "force files anyway", "neighbours": [{ "identifier": "EXP-7", "distance": 0.05 }], "force": true, "duplicateOf": null, "expected": { "action": "file", "similar": ["EXP-7"] } },
+    { "name": "duplicateOf comments instead of filing", "neighbours": [{ "identifier": "EXP-7", "distance": 0.05 }], "force": false, "duplicateOf": "EXP-7", "expected": { "action": "comment", "similar": ["EXP-7"] } },
+    { "name": "duplicateOf wins over force", "neighbours": [], "force": true, "duplicateOf": "EXP-9", "expected": { "action": "comment", "similar": [] } },
+    { "name": "at most similarMax, nearest first, past similarMaxDistance dropped", "neighbours": [{ "identifier": "EXP-5", "distance": 0.14 }, { "identifier": "EXP-1", "distance": 0.09 }, { "identifier": "EXP-2", "distance": 0.1 }, { "identifier": "EXP-6", "distance": 0.21 }, { "identifier": "EXP-8", "distance": 0.11 }], "force": false, "duplicateOf": null, "expected": { "action": "file", "similar": ["EXP-1", "EXP-2", "EXP-8"] } }
+  ],
+  "refusalCases": [
+    { "neighbours": [{ "identifier": "EXP-7", "title": "Login fails on Safari", "distance": 0.0512 }, { "identifier": "EXP-3", "title": "Safari: sign-in button", "distance": 0.1234 }], "expected": "Likely a duplicate, nothing filed:\n- EXP-7 Login fails on Safari (distance 0.05)\n- EXP-3 Safari: sign-in button (distance 0.12)\nComment there instead, pass duplicateOf: <id> to add this as a comment on it, or force: true to file it anyway." }
+  ],
+  "commentCases": [
+    { "title": "Login fails", "description": "Safari 18, nothing happens.", "expected": "**Login fails**\n\nSafari 18, nothing happens." },
+    { "title": "Login fails", "description": null, "expected": "**Login fails**" },
+    { "title": "Login fails", "description": "  ", "expected": "**Login fails**" }
+  ]
+}
