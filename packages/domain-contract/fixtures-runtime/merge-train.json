@@ -249,6 +249,7 @@
       "expected": "failing"
     }
   ],
+  "holders": {},
   "baseChecks": [
     {
       "name": "never retargeted: every row counts",

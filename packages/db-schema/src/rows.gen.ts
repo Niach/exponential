@@ -799,6 +799,7 @@ export const sessionsColumns = {
   designSystemId: z.string().uuid().nullable(),
   repositoryId: z.string().uuid().nullable(),
   branch: z.string().max(255).nullable(),
+  baseBranch: z.string().max(255).nullable(),
   status: z.enum(["queued","running","idle","ended"]),
   busy: z.boolean(),
   background: z.boolean(),

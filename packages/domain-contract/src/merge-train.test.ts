@@ -23,6 +23,7 @@ import {
   mergeStep,
   noChecksVerdict,
   mergeWait,
+  subtreeHolders,
   prMergeRoute,
   resolveConflicts,
   statusPill,
@@ -42,6 +43,9 @@ import { trainChecksState } from "./pr-checks"
 describe(`merge-train fixture`, () => {
   it.each(fixture.readiness)(`readiness: $name`, ({ input, expected }) => {
     expect(mergeWait(input as never)).toBe(expected as never)
+  })
+  it.each(fixture.holders.cases)(`holders: $name`, ({ input, expected }) => {
+    expect(subtreeHolders(input as never).map((s: { id: string }) => s.id)).toEqual(expected)
   })
   it.each(fixture.baseChecks)(`base checks: $name`, ({ input, expected }) => {
     const { counted, reported } = baseChecks(input as never)

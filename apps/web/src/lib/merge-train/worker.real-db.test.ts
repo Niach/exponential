@@ -334,6 +334,44 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(await prRow(a)).toMatchObject({ mergeState: `testing`, mergeWait: null })
   })
 
+  it(`#FEED-348 option C: a root's PR waits only for a busy child that feeds its head`, async () => {
+    const w = await world()
+    const kid = (await sendSession({ userId: w.owner, input: { parentId: w.chat, text: `android` } })).sessionId
+    const { pullRequest } = await recordPullRequestOpened({
+      teamId: w.teamId,
+      rootSessionId: w.chat,
+      sessionId: w.chat,
+      repositoryId: w.repoId,
+      repoFullName: w.fullName,
+      number: 348,
+      url: `https://github.com/${w.fullName}/pull/348`,
+      title: `Root part`,
+      head: `exp/root`,
+      base: `main`,
+      issueIds: [],
+      actorUserId: w.owner,
+    })
+    const a = pullRequest.id
+    fake.prs.set(348, { headSha: `head-348`, title: `Root part`, state: `open`, draft: false })
+    await db.insert(pullRequestChecks).values({ teamId: w.teamId, pullRequestId: a, headSha: `head-348`, name: `gate`, status: `completed`, conclusion: `success`, required: true })
+    await db.update(sessions).set({ status: `idle`, busy: false }).where(eq(sessions.id, w.chat))
+    // An older client's busy child (no recorded base): it holds, as before.
+    await db.update(sessions).set({ status: `running`, busy: true, branch: `exp/EXP-2382-android`, baseBranch: null }).where(eq(sessions.id, kid))
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeWait).toBe(`session`)
+    expect((await worker.queueReport(a))?.waitingOn.map((s) => s.sessionId)).toEqual([kid])
+    // Cut from the root's head: it feeds the PR and holds it.
+    await db.update(sessions).set({ baseBranch: `exp/root` }).where(eq(sessions.id, kid))
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeWait).toBe(`session`)
+    // Cut from main on its own branch: the root's green PR goes.
+    await db.update(sessions).set({ baseBranch: `main` }).where(eq(sessions.id, kid))
+    expect((await worker.queueReport(a))?.waitingOn).toEqual([])
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeWait).toBeNull()
+    expect(fake.dispatches.map((d) => d.units.map((u) => u.prs.map((p) => p.number)))).toEqual([[[348]]])
+  })
+
   it(`waits for the opener's subtree, then batches ready PRs, lands them on green and tells each opener`, async () => {
     const w = await world()
     const a = await w.pr(101)
