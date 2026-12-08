@@ -381,8 +381,6 @@ mod accessible_names;
 #[cfg(test)]
 mod picker_bench;
 #[cfg(test)]
-mod scope_menu_draft;
-#[cfg(test)]
 mod ci_bench;
 #[cfg(test)]
 mod composer_bench;
