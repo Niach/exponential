@@ -116,7 +116,16 @@ impl Desk {
         let mut command = Command::new(program);
         command.args(args).args(["--exact", "role_type", "--ignored", "--nocapture", "--test-threads=1"]);
         command.env(ROLE, "type").env(SOCKET, &self.socket).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
-        let mut child = Killed(command.spawn().unwrap());
+        // #EXP-2546/#EDE-280: a copy written just now can still be open
+        // for writing in a child a sibling test forked meanwhile, until that
+        // child execs; `exec` says "Text file busy" (ETXTBSY) until then.
+        let busy_until = Instant::now() + Duration::from_secs(5);
+        let mut child = Killed(loop {
+            match command.spawn() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && Instant::now() < busy_until => std::thread::sleep(Duration::from_millis(10)),
+                spawned => break spawned.unwrap(),
+            }
+        });
         let deadline = Instant::now() + Duration::from_secs(10);
         let stream = loop {
             match self.listener.accept() {

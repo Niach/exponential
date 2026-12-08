@@ -14,6 +14,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { HOST_PORT_KINDS, HOST_SERVED_KINDS, hostView, screenCalls } from "@exp/eengine/express-host"
 import { expressEngine, type ExpressEngine, type ExpressWasm } from "@exp/eengine/express"
+import { sealedWrites } from "@exp/domain-contract/app-actions"
 import ports from "@exp/eengine/fixtures/ports.json" with { type: "json" }
 import checkFixture from "@exp/eengine/fixtures/express-check.json" with { type: "json" }
 
@@ -121,6 +122,29 @@ export function screenCallsLine(body: Json): string | null {
   return calls.length ? calls.map((c) => `${c.name} ${c.served ? `served` : `UNSERVED`}`).join(`, `) : null
 }
 
+/** #VAPP-342 (app-actions.json `sealedWrites`): the writes into a session
+ *  an app makes (its screens' calls and its `exponential` ports' ops) as a
+ *  status line (`name sealed`: every host seals it like the composer's send;
+ *  `name UNSEALED`: refused in an end-to-end encrypted chat), null when none. */
+export function sealedWritesLine(body: Json): string | null {
+  const writes = bodySealedWrites(body)
+  return writes.length ? writes.map((w) => `${w.name} ${w.sealed ? `sealed` : `UNSEALED`}`).join(`, `) : null
+}
+
+/** #VAPP-342: the writes into a session no host seals: the gate holds the
+ *  app (`sealedWriteUnsealed <name>`), sorted. */
+export function unsealedWrites(body: Json): string[] {
+  return bodySealedWrites(body)
+    .filter((w) => !w.sealed)
+    .map((w) => `sealedWriteUnsealed ${w.name}`)
+}
+
+function bodySealedWrites(body: Json) {
+  const ports = isObject(body.ports) ? Object.values(body.ports) : []
+  const ops = ports.flatMap((p) => (isObject(p) && p.kind === `exponential` && Array.isArray(p.ops) ? p.ops.filter((o): o is string => typeof o === `string`) : []))
+  return sealedWrites(screenCalls(body).map((c) => c.name), ops)
+}
+
 /** #VAPP-340: the screens' host calls no format 7 view runs (a press would
  *  do nothing): `screenCallUnserved <name>`, sorted. */
 export function unservedScreenCalls(body: Json): string[] {
@@ -135,7 +159,7 @@ export async function engineFindings(envelope: Json): Promise<string[]> {
   const view = hostView(envelope)
   if (!(`ok` in view)) return [`view: ${view.refused}`]
   const e = await serverEngine()
-  const unserved = [...unservedPorts(view.engineBody), ...unservedScreenCalls(envelope.body as Json)]
+  const unserved = [...unservedPorts(view.engineBody), ...unservedScreenCalls(envelope.body as Json), ...unsealedWrites(envelope.body as Json)]
   if (unserved.length > 0) return unserved
   // An upstream the screens or the broker serve is the host's, not the
   // engine's: checked without it and without the exposes that use it.

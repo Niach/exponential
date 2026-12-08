@@ -36,24 +36,8 @@ public enum NavBadges {
     /// the CI page's Needs you rows, attention; live runs never badge).
     public static func ciBadge(_ input: CiPage.Input) -> Value { CiPage.ciBadge(input) }
 
-    /// The Chats destination (`chatsCases`): distinct depth-0 chats that need
-    /// the viewer or hold an unread reply; an archived root counts only while
-    /// it needs the viewer. Attention when one of them needs the viewer.
-    public static func chatsBadge(_ groups: [ChatsListGroup], reads: [TreeSessionRead] = []) -> Value {
-        let archived = Set(reads.filter { $0.archivedAt != nil }.map(\.sessionId))
-        var counted = Set<String>()
-        var attention = false
-        for group in groups {
-            for row in group.rows where row.depth == 0 {
-                let lit = row.needsYou || (row.unread && !archived.contains(row.sessionId))
-                guard lit else { continue }
-                counted.insert(row.sessionId)
-                if row.needsYou { attention = true }
-            }
-        }
-        if counted.isEmpty { return .none }
-        return Value(count: counted.count, tone: attention ? .attention : .muted)
-    }
+    // #EXP-2553: the Chats destination (`chatsCases`) and every row's badge
+    // are the shared core's: `ChatsIndex.badges`.
 
     /// An agent row, an app row or a chat-list row (`rowCases`): its unread
     /// agent messages, at least 1 while it waits on the viewer.

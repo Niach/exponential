@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { engineFindings, portLines, portsLine, screenCallsLine } from "./engine-check"
+import { engineFindings, portLines, portsLine, screenCallsLine, sealedWritesLine, unsealedWrites } from "./engine-check"
 
 const ROOT = join(__dirname, `..`, `..`, `..`, `..`, `..`, `..`)
 const v7 = (id: string) => JSON.parse(readFileSync(join(ROOT, `samples/apps/v7/${id}/package.json`), `utf8`))
@@ -105,5 +105,14 @@ describe(`the port-kind gate`, () => {
     const env = await converted(screenPkg([`exponential_sessions_send`]))
     expect(screenCallsLine(env.body as never)).toBe(`exponential_attachments_delete UNSERVED, exponential_sessions_send served`)
     expect(await engineFindings(env)).toEqual([`screenCallUnserved exponential_attachments_delete`])
+  })
+  it(`#VAPP-342: the gate names the writes into a session and holds one no host seals`, async () => {
+    const env = await converted(screenPkg([`exponential_sessions_send`, `exponential_attachments_delete`]))
+    expect(sealedWritesLine(env.body as never)).toBe(`exponential_sessions_send sealed`)
+    const ended = { ...(env.body as Record<string, unknown>), ports: { exponential: { kind: `exponential`, ops: [`sessions.end`, `sessions.send`] } } }
+    expect(sealedWritesLine(ended)).toBe(`exponential_sessions_end UNSEALED, exponential_sessions_send sealed`)
+    expect(sealedWritesLine({ ports: {}, templates: {} })).toBeNull()
+    expect(unsealedWrites(ended)).toEqual([`sealedWriteUnsealed exponential_sessions_end`])
+    expect(unsealedWrites(env.body as never)).toEqual([])
   })
 })

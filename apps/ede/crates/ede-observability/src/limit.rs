@@ -103,9 +103,12 @@ fn allow_across(path: &Path, key: &str, once: Option<&str>, now: u64) -> bool {
 
 /// The event's identity: its first exception, else its message.
 fn key(e: &Event<'_>) -> String {
-    let text = match e.exception.values.first() {
-        Some(ex) => format!("{}: {}", ex.ty, ex.value.as_deref().unwrap_or("")),
-        None => e.message.clone().or_else(|| e.logentry.as_ref().map(|l| l.message.clone())).unwrap_or_default(),
+    // #PERF-24: a line with its own fingerprint (libinput's, numbers left
+    // out) is one message however its numbers read.
+    let text = match (crate::group::custom(e), e.exception.values.first()) {
+        (Some(fingerprint), _) => fingerprint,
+        (None, Some(ex)) => format!("{}: {}", ex.ty, ex.value.as_deref().unwrap_or("")),
+        (None, None) => e.message.clone().or_else(|| e.logentry.as_ref().map(|l| l.message.clone())).unwrap_or_default(),
     };
     text.chars().take(160).collect()
 }

@@ -58,6 +58,17 @@ fresh row, so a minute tick or a one-row change crosses that row alone. The
 index is a HANDLE (`i64`), not a UniFFI object: an object's methods ride
 UniFFI's JNA path on Android, the top-level exports ride `DcFast`.
 
+#EXP-2553 (P6b): iOS too. ExpCore's `ChatsIndex` replaces `Chats.chatList`,
+`NavBadges.chatsBadge`, the row badges and the Chats rows' wait and wall
+(`SessionListsModel`, off the main thread; a sealed digest entry is opened on
+the Swift side first, `ChatsIndex.digestText`). Release on the simulator
+(`ChatsIndexPerfTests`, median µs, port → core): 1× (200 sessions / 1,000
+messages) cold 7,752 → 944, a message 4,080 → 445, a status 3,551 → 431, a
+minute tick 3,068 → 27, badges 751 → 193; 5× cold 58,158 → 4,706, a message
+12,434 → 2,841, a status 12,581 → 2,605, a tick 8,447 → 97, badges 3,723 →
+1,157. `SessionTree.partitionChats` stays Swift (the iPad rail, Home's
+Running band and the sidebar read its groups).
+
 **The Android transport (#EXP-2500).** UniFFI's Kotlin calls cost ~4 µs
 empty and ~1 µs per string argument: a `RustBuffer` struct crosses JNA per
 argument and its string writer builds a `CharsetEncoder` per string (a
