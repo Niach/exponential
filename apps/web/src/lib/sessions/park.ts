@@ -1,10 +1,10 @@
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, isNull, ne } from "drizzle-orm"
 import { endSessionLabel } from "@exp/eagent/copy"
 import { pullRequests, sessions, sessionWatches, type Session } from "@/db/schema"
 import { LIVE_PR_STATES } from "@/lib/pr-merge-guard"
 import { lockSessionRows } from "@/lib/sessions/locks"
 import { insertMessage, postAgentMessage } from "@/lib/sessions/messages"
-import type { Tx } from "@/lib/sessions/tx"
+import type { Db, Tx } from "@/lib/sessions/tx"
 import { syncWatching } from "@/lib/sessions/watches"
 
 // #EXP-2581 (packages/eagent fixtures/tree.json PARK): a session's OWN End
@@ -72,4 +72,27 @@ export async function parkOnOpenPullRequests(tx: Tx, session: Session, closing: 
     }
   }
   return { numbers: open.map((pr) => pr.number), warning: PARK_COPY.parkedSelf(prs) }
+}
+
+/** #FEED-359 (eagent tree.json): a CHILD whose process went away (a device
+ *  `ended` report with no `endReason`) while it still holds work, a pull
+ *  request it opened still open or a live child of its own (not a
+ *  subagent), is never ended by that report: it idles like a lost process,
+ *  resumable in place. Its parked state (#EXP-2581) is one such case: a
+ *  device that tears the run down after the park (or drops a row it briefly
+ *  could not see) no longer ends it for real. */
+export async function holdsWork(db: Db, session: Pick<Session, `id` | `parentId` | `agentId` | `subagentKey`>): Promise<boolean> {
+  if (session.parentId === null || session.agentId !== null || session.subagentKey !== null) return false
+  const [pr] = await db
+    .select({ id: pullRequests.id })
+    .from(pullRequests)
+    .where(and(eq(pullRequests.sessionId, session.id), inArray(pullRequests.state, [...LIVE_PR_STATES])))
+    .limit(1)
+  if (pr) return true
+  const [kid] = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.parentId, session.id), ne(sessions.status, `ended`), isNull(sessions.subagentKey)))
+    .limit(1)
+  return !!kid
 }

@@ -35,6 +35,7 @@ export const agentsColumns = {
   role: z.enum(["assistant","agent","coordinator"]),
   groupChatId: z.string().uuid().nullable(),
   sortOrder: z.number().min(-140737488355328).max(140737488355327),
+  repositoryId: z.string().uuid().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
 }

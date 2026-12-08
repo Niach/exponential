@@ -136,7 +136,8 @@ afterAll(async () => {
 // Named: a later migration's teams columns are not there before it.
 const TEAM_COLUMNS = { id: teams.id, name: teams.name, slug: teams.slug, kind: teams.kind, ownerId: teams.ownerId }
 // #EXP-2583: nor its agents run counters.
-const { lastRunAt: _lastRunAt, runCount: _runCount, ...AGENT_COLUMNS } = getTableColumns(agents)
+// #FEED-365: `repository_id` (0339) came after this migration too.
+const { lastRunAt: _lastRunAt, runCount: _runCount, repositoryId: _repositoryId, ...AGENT_COLUMNS } = getTableColumns(agents)
 
 describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzle's migrator (#EXP-1989)`, () => {
   it(`moves an install that never set the switch, leaves who already moved, then holds one Assistant per owner`, async () => {

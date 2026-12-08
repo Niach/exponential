@@ -247,6 +247,75 @@
         "withStack": false
       },
       "expected": "failing"
+    },
+    {
+      "name": "#EXP-2631: green and idle, a touched UI platform without its picture: waits for pictures",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false,
+        "missingPictures": [
+          "web",
+          "ios"
+        ]
+      },
+      "expected": "pictures"
+    },
+    {
+      "name": "#EXP-2631: the opener still works: session comes first (it may still take the pictures)",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": false,
+        "mode": "auto",
+        "approved": false,
+        "missingPictures": [
+          "web"
+        ]
+      },
+      "expected": "session"
+    },
+    {
+      "name": "#EXP-2631: red checks come first",
+      "input": {
+        "draft": false,
+        "checksState": "failure",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false,
+        "missingPictures": [
+          "android"
+        ]
+      },
+      "expected": "failing"
+    },
+    {
+      "name": "#EXP-2631: pictures come before a person's approval",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "approval",
+        "approved": false,
+        "missingPictures": [
+          "desktop"
+        ]
+      },
+      "expected": "pictures"
+    },
+    {
+      "name": "#EXP-2631: every platform pictured: ready",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false,
+        "missingPictures": []
+      },
+      "expected": null
     }
   ],
   "holders": {},
@@ -4531,6 +4600,17 @@
         "reason": "person"
       },
       "expected": "A person put #12 on hold. It does not merge until they resume it."
+    },
+    {
+      "kind": "pictures",
+      "input": {
+        "number": 12,
+        "missing": [
+          "web",
+          "ios"
+        ]
+      },
+      "expected": "Auto-merge of #12 waits for pictures: it changes UI on web, ios and no result shows them. Capture each screen, then exponential_show {surface, pictures: [{label: 'web-<screen>'}, {label: 'ios-<screen>'}]} and run the returned curl: it queues by itself once every platform has one."
     },
     {
       "kind": "stuck",

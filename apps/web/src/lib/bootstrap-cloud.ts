@@ -117,6 +117,8 @@ export async function runBootstrapPass(): Promise<void> {
   await reconcileBuiltinSkills()
   // #EXP-1829: package automations move onto their app agents' triggers.
   await import(`@/lib/apps/automations-migrate`).then((m) => m.migrateAppAutomations())
+  // #FEED-364: an app made before #EXP-1829 gets its agent.
+  await import(`@/lib/apps/app-agent`).then((m) => m.backfillAppAgents())
   // #EXP-1990: team agents' private conversations end, only once the group
   // chats' switch is on (idempotent).
   if (agentGroupChatsOn()) await import(`@/lib/agents/group-chat`).then((m) => m.runGroupChatMove())

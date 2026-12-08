@@ -3005,6 +3005,13 @@ export const agents = pgTable(
       onDelete: `set null`,
     }),
     sortOrder: doublePrecision(`sort_order`).notNull().default(0),
+    // #FEED-365 (agent-settings.json `repository`): the team repository every
+    // conversation of this team agent starts in (a root with
+    // `repository_id`: its own worktree); NULL = the scratch dir.
+    // SERVER-ONLY (tRPC `agents.get`, MCP agents get): no client floor.
+    repositoryId: uuid(`repository_id`).references((): AnyPgColumn => repositories.id, {
+      onDelete: `set null`,
+    }),
     ...timestamps,
   },
   (table) => [

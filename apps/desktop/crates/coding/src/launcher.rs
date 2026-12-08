@@ -336,6 +336,13 @@ pub fn is_child_session(row: &SessionRow) -> bool {
     row.parent_id.as_deref().is_some_and(|parent| !parent.trim().is_empty())
 }
 
+/// #EXP-2631 (`chat-express.json`): nobody reads the session in person: the
+/// server says so (`sessions.brief` `unattended`: a child, or a root another
+/// live session watches), or the row is a child (an older server).
+fn unattended(row: &SessionRow, brief: &SessionBrief) -> bool {
+    brief.unattended || is_child_session(row)
+}
+
 /// EXP-1292 — the session's OWN branch, `exp/session-<id8>`
 /// ([`SESSION_BRANCH_PREFIX`]): nobody else's, so the session owns (and may
 /// reclaim) its worktree.
@@ -1943,6 +1950,7 @@ fn run_extras(
     dispatch: bool,
     voice_call: bool,
     genui: bool,
+    unattended: bool,
 ) -> crate::skill::Extras {
     use crate::computer_place::Placed;
     use crate::skill::ComputerUse;
@@ -1958,6 +1966,7 @@ fn run_extras(
         dispatch,
         voice_call,
         genui,
+        unattended,
     }
 }
 
@@ -2721,7 +2730,7 @@ fn prepare_session(
     let system_append = crate::skill::system_append_layers(
         req.brief.team_prompt.as_deref(),
         req.brief.agent_instructions.as_deref(),
-        &run_extras(deps, &computer_use, code_mode, dispatches(row), req.brief.call, genui),
+        &run_extras(deps, &computer_use, code_mode, dispatches(row), req.brief.call, genui, unattended(row, &req.brief)),
     );
     // EXP-1051: a fresh session carries no base from anywhere — every layer
     // is one this launch just built.
@@ -2736,12 +2745,15 @@ fn prepare_session(
     // FEED-73: the team-MCP delegation note rides AFTER the measured
     // layers (the team layer stays the server layers' bytes).
     let system_append = with_delegation_note(system_append, &team_mcp);
-    // #EXP-2584: a claude run over its memory index's limit is told to compact it.
+    // #EXP-2584: a claude run over its memory index's limit is told to compact it
+    // (a synced dir's index is the launcher's own, never over it).
     let repo_root = workspace.as_ref().map(|workspace| workspace.clone.as_path()).unwrap_or(&cwd);
+    let memory = launch_memories(deps, agent, profile_dir.as_deref(), repo_root, &session_id, req.brief.memories.as_deref());
     let system_append = crate::memory_index::with_memory_note(
         system_append,
-        claude_memory_index(deps, agent, profile_dir.as_deref(), repo_root).as_deref(),
+        claude_memory_index(deps, agent, profile_dir.as_deref(), repo_root).filter(|_| !memory.synced).as_deref(),
     );
+    let system_append = with_memory_layer(system_append, memory.layer);
     // EXP-637: a session with no issue of its own owns its worktree (its
     // `exp/session-<id8>` branch is nobody else's), so it also owns cleaning
     // it up when it ends clean and empty. An issue's worktree is the prune's
@@ -3577,7 +3589,15 @@ fn prepare_resume(
     let system_append = crate::skill::system_append_layers(
         req.brief.team_prompt.as_deref(),
         req.brief.agent_instructions.as_deref(),
-        &run_extras(deps, &computer_use, code_mode, record.kind.is_persistent() || dispatches(row), req.brief.call, genui),
+        &run_extras(
+            deps,
+            &computer_use,
+            code_mode,
+            record.kind.is_persistent() || dispatches(row),
+            req.brief.call,
+            genui,
+            unattended(row, &req.brief),
+        ),
     );
     // EXP-1051: a NATIVE resume re-enters a transcript whose base context
     // this launch never built, so the recorded measured number is the only
@@ -3594,10 +3614,13 @@ fn prepare_resume(
     // FEED-73: the team-MCP delegation note rides AFTER the measured layers.
     let system_append = with_delegation_note(system_append, &team_mcp);
     // #EXP-2584: as on a fresh launch.
+    let repo_root = record.clone.as_deref().unwrap_or(&cwd);
+    let memory = launch_memories(deps, agent, profile_dir.as_deref(), repo_root, &session_id, req.brief.memories.as_deref());
     let system_append = crate::memory_index::with_memory_note(
         system_append,
-        claude_memory_index(deps, agent, profile_dir.as_deref(), record.clone.as_deref().unwrap_or(&cwd)).as_deref(),
+        claude_memory_index(deps, agent, profile_dir.as_deref(), repo_root).filter(|_| !memory.synced).as_deref(),
     );
+    let system_append = with_memory_layer(system_append, memory.layer);
     Ok(Prepared::Ready(PreparedLaunch {
         session_id: session_id.clone(),
         account_pick: None,
@@ -3769,6 +3792,79 @@ fn claude_memory_index(deps: &CodingDeps, agent: CodingAgent, profile_dir: Optio
         return None;
     }
     claude_projects_root_in(deps, profile_dir).map(|root| crate::memory_index::index_path(&root, repo_root))
+}
+
+/// Team-shared agent memory (part of #EXP-2584) at a launch.
+struct LaunchMemory {
+    /// The dir is written and syncs at every turn end from now on.
+    synced: bool,
+    /// Codex only: the append layer naming its memory dir and index.
+    layer: Option<String>,
+}
+
+/// A brief that brought memories (a server that has them) writes them into
+/// the run's memory dir ([`crate::memory_sync::write_launch`]) and registers
+/// the run to sync it. Claude: its own per-project memory dir for
+/// `repo_root`; codex: a dir under the device's data dir, handed to it with
+/// the same index as one append layer. Best effort: a failure launches
+/// without (logged).
+fn launch_memories(
+    deps: &CodingDeps,
+    agent: CodingAgent,
+    profile_dir: Option<&Path>,
+    repo_root: &Path,
+    session_id: &str,
+    memories: Option<&[api::session_device::LaunchMemory]>,
+) -> LaunchMemory {
+    let none = LaunchMemory { synced: false, layer: None };
+    let Some(memories) = memories else { return none };
+    let dir = match agent {
+        CodingAgent::Claude => match claude_memory_index(deps, agent, profile_dir, repo_root) {
+            Some(index) => index.parent().map(Path::to_path_buf),
+            None => None,
+        },
+        _ => Some(
+            deps.data_dir
+                .join("agent-memory")
+                .join(crate::memory_index::project_dir_name(repo_root))
+                .join("memory"),
+        ),
+    };
+    let Some(dir) = dir else { return none };
+    let files: Vec<crate::memory_sync::MemoryFile> = memories
+        .iter()
+        .map(|m| crate::memory_sync::MemoryFile {
+            name: m.name.clone(),
+            description: m.description.clone(),
+            kind: m.kind.clone(),
+            body: m.body.clone(),
+        })
+        .collect();
+    let index = match crate::memory_sync::write_launch(&dir, &files) {
+        Ok(index) => index,
+        Err(err) => {
+            log::warn!("memory: writing {} for {session_id} failed, launching without team memory: {err}", dir.display());
+            return none;
+        }
+    };
+    crate::memory_sync::register(session_id, dir.clone());
+    let layer = (agent != CodingAgent::Claude && !index.is_empty()).then(|| {
+        format!(
+            "# Team memory\n\nYour team's memories are files in `{}`, one line each below; read one when it is relevant. \
+To remember something for later runs, write or edit `<name>.md` there (a `---` frontmatter with `name`, a one-line \
+`description` and `metadata:` / `  type: user|feedback|project|reference`, then the body); delete a file to forget it. \
+Never edit MEMORY.md.\n\n{index}",
+            dir.display()
+        )
+    });
+    LaunchMemory { synced: true, layer }
+}
+
+fn with_memory_layer(append: String, layer: Option<String>) -> String {
+    match layer {
+        Some(layer) => format!("{}\n\n{}", append.trim_end(), layer.trim_end()),
+        None => append,
+    }
 }
 
 fn with_delegation_note(append: String, team_mcp: &ResolvedMcp) -> String {
