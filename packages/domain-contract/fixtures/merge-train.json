@@ -3684,6 +3684,131 @@
         "expected": "none"
       }
     ],
+    "landGuard": {
+      "$comment": "#EXP-2595 (server-only, `landRefusal`; #FEED-340, #FEED-282, #FEED-283, #EXP-2090 each landed red or running CI through a different hole): THE LANDING INVARIANT, the last read before the worker fast-forwards a base onto a train head, whatever earlier code decided: NEVER LAND WITHOUT A GREEN RUN ON THE COMPOSED HEAD. Input = the run's settled verdict (`trainVerdict`) and the head it read, the head about to land, the outcome's `checks` mode, the run's `mode` (`untested` = a person's Merge now) and `proven` (the worker re-reads it at landing: a lone unit, no mirror bridge, its PR head's REQUIRED checks green). Null = it may land; else the refusal (the run errors with it, its units re-queue, the repository backs off; no bounce: the train failed, not the PR). Rules, first hit wins: a verdict other than green refuses; a verdict read at another head refuses; `dispatched` lands (the verdict gated on the run's checks at that head); `proven` lands only when the worker itself proves the lone head (a pipeline never asserts it); `skipped` lands only from a Merge now run (a test run never skips CI); `none` lands (the base's `.exponential/merge-train.json` names no CI workflow: the repo runs no train CI). A repo without the pipeline (`landDirect`) is gated by its PR checks instead (#FEED-282).",
+      "cases": [
+        {
+          "name": "dispatched and green lands",
+          "input": {
+            "verdict": "green",
+            "verdictHead": "h1",
+            "head": "h1",
+            "checks": "dispatched",
+            "mode": "test",
+            "proven": false
+          },
+          "expected": null
+        },
+        {
+          "name": "a red verdict never lands",
+          "input": {
+            "verdict": "red",
+            "verdictHead": "h1",
+            "head": "h1",
+            "checks": "dispatched",
+            "mode": "test",
+            "proven": false
+          },
+          "expected": "the run is red, not green"
+        },
+        {
+          "name": "a pending verdict never lands (#FEED-282: CI still running)",
+          "input": {
+            "verdict": "pending",
+            "verdictHead": "h1",
+            "head": "h1",
+            "checks": "dispatched",
+            "mode": "test",
+            "proven": false
+          },
+          "expected": "the run is pending, not green"
+        },
+        {
+          "name": "a verdict read at another head never lands",
+          "input": {
+            "verdict": "green",
+            "verdictHead": "h0",
+            "head": "h1",
+            "checks": "dispatched",
+            "mode": "test",
+            "proven": false
+          },
+          "expected": "the verdict is for h0, not h1"
+        },
+        {
+          "name": "a verdict with no head never lands",
+          "input": {
+            "verdict": "green",
+            "verdictHead": null,
+            "head": "h1",
+            "checks": "dispatched",
+            "mode": "test",
+            "proven": false
+          },
+          "expected": "the verdict is for no head, not h1"
+        },
+        {
+          "name": "proven lands when the worker proves the lone head",
+          "input": {
+            "verdict": "green",
+            "verdictHead": "h1",
+            "head": "h1",
+            "checks": "proven",
+            "mode": "test",
+            "proven": true
+          },
+          "expected": null
+        },
+        {
+          "name": "proven the worker cannot prove never lands",
+          "input": {
+            "verdict": "green",
+            "verdictHead": "h1",
+            "head": "h1",
+            "checks": "proven",
+            "mode": "test",
+            "proven": false
+          },
+          "expected": "the pipeline said proven, nothing proves h1"
+        },
+        {
+          "name": "a Merge now lands skipped",
+          "input": {
+            "verdict": "green",
+            "verdictHead": "h1",
+            "head": "h1",
+            "checks": "skipped",
+            "mode": "untested",
+            "proven": false
+          },
+          "expected": null
+        },
+        {
+          "name": "a test run that skipped CI never lands",
+          "input": {
+            "verdict": "green",
+            "verdictHead": "h1",
+            "head": "h1",
+            "checks": "skipped",
+            "mode": "test",
+            "proven": false
+          },
+          "expected": "a test run skipped CI"
+        },
+        {
+          "name": "no train CI in the repo lands",
+          "input": {
+            "verdict": "green",
+            "verdictHead": "h1",
+            "head": "h1",
+            "checks": "none",
+            "mode": "test",
+            "proven": false
+          },
+          "expected": null
+        }
+      ]
+    },
     "mirrorBridge": {
       "$comment": "#EXP-2534 (server-only, `mirrorBridge`): a HOSTED repo (provider ecode) whose sync is `mirror` to a github.com URL runs its train on BOTH sides, so moving a repo's home to Exponential keeps GitHub's Actions as a gate. Such a repo NEVER sends a lone unit's `tested_sha` (no `proven`): its PR checks are only ours, the target's (`gate`) never ran on the PR head (2026-12-08 rehearsal: a lone PR on the base tip carrying a gate-failing marker landed `proven`, GitHub never ran). COMPOSE answers `dispatch` (the base's `.exponential/merge-train.json` `ci.workflows`, checks = dispatched); every entry but our own pipeline file (`.exponential/ci.json`, our CI's merge_train run) is a GitHub workflow. With ≥ 1 of them and a github.com mirror target (`owner/name`, `.git` and a trailing slash dropped; any other host, mode or URL = no bridge): after the server publishes `exp-train/<train_id>` (its CAS), a device job `push_train` forces that ONE ref to the target (the mirror's credentials: the App installation token, else the repo's deploy token; the mirror itself never carries `exp-train/*`), then each workflow is dispatched there on that ref with the inputs `{base_sha}` (as train.yml starts them). A failed push or dispatch = the outcome's `error` (the run errors and backs off, never lands untested). The run's record names the target (`bridge`). THE VERDICT of a bridged run gates on the union of the hosted repo's required names (its ci_config + provider requiredChecks) and the TARGET's required names for the base (GitHub branch rules, e.g. `gate`; unreadable = no verdict until the run timeout), read at the train head: the hosted row's commit_checks, where GitHub's check_run/status deliveries for the target's full name land too (every hosted row mirroring to it, beside a GitHub row of that name), else the target's own read; a required name with no row = pending, so a lost delivery re-reads GitHub. PR readiness never takes the target's names (hosted PRs run no GitHub CI). When the run is over (landed, red, conflict, cancelled, error) the target's `exp-train/<train_id>` is deleted (gone = fine). The mirror's `prune` (default true): false pushes every branch and tag forced WITHOUT deleting the target's own (GitHub-only branches survive a hand-over); `repositories.setSync` and the MCP `repositories sync` op set it.",
       "cases": [
