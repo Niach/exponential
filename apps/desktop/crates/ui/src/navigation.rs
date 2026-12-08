@@ -967,6 +967,10 @@ pub(crate) fn parse_dev_screen(spec: &str) -> Option<Screen> {
             Some(Screen::ExponentialUiSpecimen { id: id.to_string() })
         }
         _ => {
+            // #EXP-2583: a board's Flow page (view `board-flow`).
+            if let Some(id) = spec.strip_prefix("board-flow:") {
+                return Some(Screen::BoardFlow { board_id: id.to_string() });
+            }
             if let Some(id) = spec.strip_prefix("issue:") {
                 return Some(Screen::IssueDetail {
                     issue_id: id.to_string(),

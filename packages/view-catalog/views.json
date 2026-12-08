@@ -10482,8 +10482,8 @@
       "webMobile": "inherit",
       "desktop": {
         "drive": {
-          "kind": "tool",
-          "value": "board-flow"
+          "kind": "screen",
+          "value": "board-flow:$board"
         }
       },
       "ios": {
