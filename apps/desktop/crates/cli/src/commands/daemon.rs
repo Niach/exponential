@@ -3862,7 +3862,7 @@ impl DaemonHost {
                 &read_shape_rows::<domain::rows::AgentDefRow>(&store, "agents"),
                 &users,
             );
-            self.pickup_pass(&rows, &messages, &moves, &member_inputs);
+            self.pickup_pass(&rows, &messages, &moves, &member_inputs, sessions_complete(&store));
         }
     }
 
@@ -3876,6 +3876,7 @@ impl DaemonHost {
         messages: &[MessageRow],
         moves: &[coding::pickup::MoveRecord],
         member_inputs: &coding::pickup::MemberInputs,
+        sessions_complete: bool,
     ) {
         let live = &self.pickup.live;
         for session_id in live.prune() {
@@ -3901,6 +3902,8 @@ impl DaemonHost {
             wall_due: &wall_due,
             moves,
             member_inputs,
+            // #FEED-359: a row missing mid-refetch is not gone.
+            sessions_complete,
         });
         // EXP-1292: rows this host claimed whose launch failed transiently
         // (or whose claim answer was lost) read `running` — plan only
@@ -4326,6 +4329,12 @@ pub(crate) fn read_shape_rows_where<T: serde::de::DeserializeOwned>(
 
 /// #EXP-1821: the server's move records (`coding::pickup::move_records`)
 /// from the only two event names they read, not the whole team stream.
+/// #FEED-359: the `sessions` shape is caught up (live, no refetch in
+/// flight): only then is a row missing from it gone (`PickupInput::sessions_complete`).
+pub(crate) fn sessions_complete(store: &sync::store::ShapeStore) -> bool {
+    matches!(store.shape_state("sessions"), Ok(Some(state)) if state.is_live && !state.needs_refetch)
+}
+
 pub(crate) fn read_move_records(store: &sync::store::ShapeStore) -> Vec<coding::pickup::MoveRecord> {
     coding::pickup::move_records(&read_shape_rows_where::<domain::rows::EventRow>(
         store,
