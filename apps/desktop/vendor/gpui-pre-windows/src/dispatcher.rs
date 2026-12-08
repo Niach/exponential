@@ -13,7 +13,8 @@ use windows::Win32::{
     Media::{timeBeginPeriod, timeEndPeriod},
     System::Threading::{
         CloseThreadpoolTimer, CreateThreadpoolTimer, GetCurrentThread, PTP_CALLBACK_INSTANCE,
-        PTP_TIMER, SetThreadPriority, SetThreadpoolTimer, THREAD_PRIORITY_TIME_CRITICAL,
+        PTP_TIMER, SetThreadPriority, SetThreadpoolTimer, THREAD_PRIORITY_BELOW_NORMAL,
+        THREAD_PRIORITY_NORMAL, THREAD_PRIORITY_TIME_CRITICAL,
         TP_CALLBACK_ENVIRON_V3, TP_CALLBACK_PRIORITY, TP_CALLBACK_PRIORITY_HIGH,
         TP_CALLBACK_PRIORITY_LOW, TP_CALLBACK_PRIORITY_NORMAL, TrySubmitThreadpoolCallback,
     },
@@ -172,10 +173,35 @@ impl PlatformDispatcher for WindowsDispatcher {
     }
 }
 
+/// Exponential patch (#EXP-2555): the pool thread running a background
+/// runnable goes below normal priority (once per thread), so the app's own
+/// background work never takes a core from the UI thread. The process pool's
+/// threads are reused; the flag keeps it to one call per thread.
+fn background_priority() {
+    LOWERED.with(|lowered| {
+        if !lowered.replace(true) {
+            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) }.log_err();
+        }
+    });
+}
+
+/// A timer callback on a pool thread a background runnable lowered: back
+/// to normal first (its wake-ups resume tasks the UI waits on).
+fn timer_priority() {
+    LOWERED.with(|lowered| {
+        if lowered.replace(false) {
+            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL) }.log_err();
+        }
+    });
+}
+
+thread_local!(static LOWERED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
 unsafe extern "system" fn run_work_callback(
     _instance: PTP_CALLBACK_INSTANCE,
     context: *mut c_void,
 ) {
+    background_priority();
     let runnable = unsafe { RunnableVariant::from_raw(NonNull::new_unchecked(context as *mut ())) };
     WindowsDispatcher::execute_runnable(runnable);
 }
@@ -185,6 +211,7 @@ unsafe extern "system" fn run_timer_callback(
     context: *mut c_void,
     timer: PTP_TIMER,
 ) {
+    timer_priority();
     let runnable = unsafe { RunnableVariant::from_raw(NonNull::new_unchecked(context as *mut ())) };
     WindowsDispatcher::execute_runnable(runnable);
     unsafe { CloseThreadpoolTimer(timer) };

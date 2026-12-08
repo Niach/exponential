@@ -44,6 +44,8 @@ ede-component = []
 
 [dependencies]
 ui = { path = "../ui" }
+# #EXP-2555: the main thread above same-weight work (rtkit on Linux).
+thread-priority = { path = "../thread-priority", features = ["rtkit"] }
 # #PERF-34: launch's main-thread steps as named spans (the hang watchdog's).
 tracing = "0.1"
 theme = { path = "../theme" }
