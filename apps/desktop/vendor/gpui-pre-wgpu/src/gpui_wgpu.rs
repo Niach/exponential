@@ -15,5 +15,5 @@ pub use wgpu_context::*;
 ))]
 pub use wgpu_renderer::WgpuHeadlessRenderer;
 // Exponential patch (#EXP-2629).
-pub use damage::{last_redrawn_fraction, partial_redraw_enabled, set_partial_redraw};
+pub use damage::{damage_rects_for_tests, last_redrawn_fraction, partial_redraw_enabled, set_partial_redraw};
 pub use wgpu_renderer::{GpuContext, WgpuRenderer, WgpuSurfaceConfig};

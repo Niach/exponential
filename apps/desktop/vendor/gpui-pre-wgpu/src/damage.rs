@@ -295,12 +295,11 @@ impl Damage {
         }
         let total = size.width.0.max(0) as f64 * size.height.0.max(0) as f64;
         // Touching rectangles merge; then the cheapest pairs until few enough.
+        // The result never overlaps: a batch draws once per rectangle, so
+        // an overlap would blend its translucent primitives twice there.
         let mut rects: Vec<DamageRect> = Vec::new();
-        for mut rect in changed {
-            while let Some(k) = rects.iter().position(|r| r.touches(&rect)) {
-                rect = rect.union(&rects.swap_remove(k));
-            }
-            rects.push(rect);
+        for rect in changed {
+            absorb(&mut rects, rect);
             if rects.len() > 64 {
                 return Some(Self::full(size));
             }
@@ -315,10 +314,11 @@ impl Damage {
                     }
                 }
             }
-            let (i, j, _) = best;
+            let (i, j) = (best.0, best.1);
             let joined = rects[i].union(&rects[j]);
             rects.swap_remove(j);
-            rects[i] = joined;
+            rects.swap_remove(i);
+            absorb(&mut rects, joined);
         }
         let damage = Self { rects: rects.into_iter().collect() };
         if damage.area() as f64 >= Self::FULL_SHARE * total {
@@ -326,6 +326,24 @@ impl Damage {
         }
         Some(damage)
     }
+}
+
+/// Adds `rect` to disjoint `rects`, merged with every one it touches (and
+/// every one the merge then touches), so they stay disjoint.
+fn absorb(rects: &mut Vec<DamageRect>, mut rect: DamageRect) {
+    while let Some(k) = rects.iter().position(|r| r.touches(&rect)) {
+        rect = rect.union(&rects.swap_remove(k));
+    }
+    rects.push(rect);
+}
+
+/// Tests: the rectangles a frame redraws for `changed` rectangles
+/// (`x, y, width, height`) in a `width`×`height` target; `None` = nothing.
+#[doc(hidden)]
+pub fn damage_rects_for_tests(changed: &[(u32, u32, u32, u32)], width: i32, height: i32) -> Option<Vec<(u32, u32, u32, u32)>> {
+    let size = Size { width: DevicePixels(width), height: DevicePixels(height) };
+    let changed = changed.iter().map(|&(x, y, width, height)| DamageRect { x, y, width, height }).collect();
+    Damage::merged(changed, size).map(|d| d.rects.iter().map(|r| (r.x, r.y, r.width, r.height)).collect())
 }
 
 pub(crate) const CLEAR_SHADER: &str = r#"
