@@ -39,6 +39,7 @@ import {
   messageAuthorKindValues,
   conversationKindValues,
   agentRoleValues,
+  agentMemoryTypeValues,
   type AgentRole,
   conversationKindSchema,
   type ConversationKind,
@@ -159,6 +160,7 @@ export const messageAuthorKindEnum = pgEnum(
 // NEW-3: conversations.kind.
 export const conversationKindEnum = pgEnum(`conversation_kind`, conversationKindValues)
 export const agentRoleEnum = pgEnum(`agent_role`, agentRoleValues)
+export const agentMemoryTypeEnum = pgEnum(`agent_memory_type`, agentMemoryTypeValues)
 
 // EXP-741: who posted a comment (a person, or an agent over MCP).
 export const commentSourceEnum = pgEnum(`comment_source`, commentSourceValues)
@@ -3109,6 +3111,45 @@ export const skills = pgTable(
   ]
 )
 
+// Team-shared AGENT MEMORY (part of #EXP-2584; spec: domain-contract
+// fixtures/agent-memory.json). Claude's own memory files, synced by the
+// launcher: `sessions.brief {withMemories}` hands a run its rows (team-wide
+// + its repository's + the member's private ones), the launcher writes them
+// into the profile's memory/ dir and renders MEMORY.md from them (the index
+// is never stored), and `memories.upsert` brings new, changed and deleted
+// files back. SERVER-ONLY: no shape, no MCP tool. `repository_id` null =
+// team-wide; `user_id` set = the member's PRIVATE `user`-type memory (only
+// ever handed to that member's own launcher). `updated_at` is the write's
+// time (last writer wins per name), set explicitly: no updated_at trigger.
+export const agentMemories = pgTable(
+  `agent_memories`,
+  {
+    id: uuidPk(),
+    teamId: uuid(`team_id`)
+      .notNull()
+      .references(() => teams.id, { onDelete: `cascade` }),
+    repositoryId: uuid(`repository_id`).references(() => repositories.id, { onDelete: `cascade` }),
+    userId: text(`user_id`).references(() => users.id, { onDelete: `cascade` }),
+    // ^[a-z0-9][a-z0-9-]*$, ≤ 64 (the memory file's stem; the router enforces it).
+    name: varchar({ length: 64 }).notNull(),
+    description: varchar({ length: 1024 }).notNull(),
+    type: agentMemoryTypeEnum(`type`).notNull(),
+    body: text().notNull(),
+    createdBySessionId: uuid(`created_by_session_id`).references((): AnyPgColumn => sessions.id, {
+      onDelete: `set null`,
+    }),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp(`updated_at`, { withTimezone: true }).notNull().defaultNow(),
+    archivedAt: timestamp(`archived_at`, { withTimezone: true }),
+  },
+  (table) => [
+    unique(`uniq_agent_memories_scope_name`)
+      .on(table.teamId, table.repositoryId, table.userId, table.name)
+      .nullsNotDistinct(),
+    index(`idx_agent_memories_team`).on(table.teamId),
+  ]
+)
+
 // #EXP-2328 (phase 1 of #EXP-2323; spec: packages/domain-contract
 // fixtures/design-systems.json): TEAM DESIGN SYSTEMS, the genUI theme as a
 // team object (tokens, guidance, catalogue extensions, provenance). Members
@@ -5834,6 +5875,7 @@ export type SyncedAgent = Omit<Agent, `instructions` | `triggerState` | `lastRun
 export type Event = InferSelectModel<typeof events>
 export type Prompt = InferSelectModel<typeof prompts>
 export type Skill = InferSelectModel<typeof skills>
+export type AgentMemory = InferSelectModel<typeof agentMemories>
 export type DesignSystem = InferSelectModel<typeof designSystems>
 export type DesignSystemVersion = InferSelectModel<typeof designSystemVersions>
 export type DesignSystemDefault = InferSelectModel<typeof designSystemDefaults>
