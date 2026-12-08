@@ -1,6 +1,7 @@
 //! #EXP-2549: a `panel` Dialog (fixtures/overlay-geometry.json `panel`): the
-//! centred 860 × 600 settings frame its one child fills (no head, no
-//! padding), capped 16 px inside a small view; below `sm` the whole screen,
+//! centred settings frame its one child fills (no head, no padding), growing
+//! with the view from 860 × 600 up to 1200 × 860 (#EXP-2624), capped 16 px
+//! inside a small view; below `sm` the whole screen,
 //! the child inside the safe area and the close × clear of it. gpui, SwiftUI
 //! and Compose paint these frames.
 
@@ -46,7 +47,7 @@ fn near(got: (f32, f32, f32, f32), want: (f32, f32, f32, f32), what: &str, case:
 fn the_panel_cases_replay() {
     let fx = fixture();
     let cases = fx["cases"].as_array().expect("cases");
-    assert_eq!(cases.len(), 3);
+    assert_eq!(cases.len(), 5);
     for c in cases {
         let name = c["name"].as_str().unwrap_or("?");
         let mut s = Surface::new("t", SurfaceOptions::default());

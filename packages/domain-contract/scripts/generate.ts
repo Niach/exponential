@@ -1289,8 +1289,6 @@ public enum SettingsDialogTables {
         public let description: String?
     }
 
-    public static let frameWidth = ${dialogSpec.frame.width}
-    public static let frameHeight = ${dialogSpec.frame.height}
     public static let sidebarWidth = ${dialogSpec.frame.sidebar}
 
     public static let pages: [Page] = [
@@ -1359,8 +1357,6 @@ object SettingsDialogTables {
 
     data class IndexRow(val label: String, val description: String?)
 
-    const val FRAME_WIDTH = ${dialogSpec.frame.width}
-    const val FRAME_HEIGHT = ${dialogSpec.frame.height}
     const val SIDEBAR_WIDTH = ${dialogSpec.frame.sidebar}
 
     val PAGES: List<Page> = listOf(
@@ -1430,8 +1426,6 @@ pub struct IndexRow {
     pub description: Option<&'static str>,
 }
 
-pub const FRAME_WIDTH: f32 = ${dialogSpec.frame.width}.0;
-pub const FRAME_HEIGHT: f32 = ${dialogSpec.frame.height}.0;
 pub const SIDEBAR_WIDTH: f32 = ${dialogSpec.frame.sidebar}.0;
 
 pub const PAGES: &[Page] = &[

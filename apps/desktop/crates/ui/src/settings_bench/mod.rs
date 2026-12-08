@@ -36,6 +36,13 @@ use crate::transcript_bench::draw;
 /// The settings detail column's width at the default window.
 const PANE: (f32, f32) = (760., 1240.);
 
+/// [`PANE`], its width overridden by `EXP_SETTINGS_PANE_WIDTH` (#EXP-2624:
+/// the Settings dialog's pane at a small and a big window).
+fn pane_size() -> (f32, f32) {
+    let width = std::env::var("EXP_SETTINGS_PANE_WIDTH").ok().and_then(|w| w.parse().ok()).unwrap_or(PANE.0);
+    (width, PANE.1)
+}
+
 struct Frame {
     pane: AnyView,
 }
@@ -80,7 +87,7 @@ fn shoot_pane_acted<P: Render + 'static>(name: &str, build: impl FnOnce(&mut Win
     // size) and Inter are what the IDE's rows are measured in.
     let mut frame = None;
     let handle = cx
-        .open_window(size(px(PANE.0), px(PANE.1)), |window: &mut Window, cx| {
+        .open_window(size(px(pane_size().0), px(pane_size().1)), |window: &mut Window, cx| {
             let pane = cx.new(|cx| build(window, cx));
             let view = cx.new(|_| Frame { pane: pane.clone().into() });
             frame = Some(pane);
@@ -187,6 +194,7 @@ mod box_fields;
 mod change_email;
 mod cloud_device;
 mod device_sandbox;
+mod dialog_frame;
 mod field_variants;
 mod focus;
 mod issues;
