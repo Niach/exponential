@@ -1,0 +1,648 @@
+{
+  "$comment": "#EXP-2625 (Danny 2026-12-08: ONE shared searchable single/multi picker): the genUI Select grows into THE picker every app picker folds into (the composer's team scope, New issue's team > board, later the rest). Additions, x5 (TS reference src/select-picker.ts; the core's twin replays this file for gpui, SwiftUI and Compose; React and Solid import the TS): (1) PRESETS (`presets`, `multiple` only; ignored on a single Select): radio rows ABOVE the options, then the `separator` part (a hairline) before the first option or section heading. A preset's set = its `values` that name an option, in option order; no `values` = every ENABLED option (an `All`). It is CHECKED when the chosen values (unknown ones ignored) equal its set as a set and the set is not empty; at most one preset reads checked (the first that matches). Its row = the option row (`item` part, the trailing `check` when checked; a11y: menuitemradio / aria-checked) with its `icon`; a `disabled` preset shows greyed and ignores presses. A press sets the value to its set (option order) and fires `change {value}` like a toggle; the popup STAYS OPEN (a multiple Select's popup stays open while ticking, as today: options toggle in place). `presetCases`: input {options, value (list), presets} -> each preset's {checked, disabled}; `pressCases`: -> the value a press on `preset` (index) sets, null = refused. (2) SEARCH: the filter field shows when `searchable` is true OR the Select has more than `searchAfter` (8) options (an `options` list; a `source` counts the rows it loaded); `searchCases`. (3) AVATARS: when ANY option carries `image` (an option's `image` key, even an empty string), every option row leads with a 20 x 20 rounded-full avatar: the picture, else (empty, missing or failed) the label's initials on its stable hue (Avatar's rule, fixtures avatar); the trigger shows the chosen option's avatar the same way on a single Select (`pill`, `row` with `triggerIcon`). `avatarCases`. (4) PHONES: on a touch phone the popup is a BOTTOM SHEET, exactly the Menu rule (overlay-geometry.json `sheet`, `menuPresentsAsSheet`: the host's formFactor, else below `md` with no hover; never a hosted popup): the Drawer sheet chrome, its search field pinned on top, presets, options scrolling; a `multiple` Select pins `$string.done` (a default Button, full width) at its bottom that closes it; a single Select closes on the pick; the scrim, a drag down, Escape and back dismiss it. `sheetCases`. (5) SECTIONS stay as today (option `section`: team > board = one section per team of its boards, team mode one `Teams` section).",
+  "searchAfter": 8,
+  "presetCases": [
+    {
+      "name": "All: every enabled option chosen",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1",
+          "image": "https://example.com/exp.png"
+        },
+        {
+          "label": "Acme",
+          "value": "t2",
+          "image": ""
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        },
+        {
+          "label": "Personal",
+          "value": "t4",
+          "disabled": true
+        }
+      ],
+      "value": [
+        "t1",
+        "t2",
+        "t3"
+      ],
+      "presets": [
+        {
+          "label": "All teams"
+        },
+        {
+          "label": "Only Exponential",
+          "values": [
+            "t1"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "checked": true,
+          "disabled": false
+        },
+        {
+          "checked": false,
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "name": "All ignores a chosen disabled option",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1",
+          "image": "https://example.com/exp.png"
+        },
+        {
+          "label": "Acme",
+          "value": "t2",
+          "image": ""
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        },
+        {
+          "label": "Personal",
+          "value": "t4",
+          "disabled": true
+        }
+      ],
+      "value": [
+        "t1",
+        "t2",
+        "t3",
+        "t4"
+      ],
+      "presets": [
+        {
+          "label": "All teams"
+        },
+        {
+          "label": "Only Exponential",
+          "values": [
+            "t1"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "checked": false,
+          "disabled": false
+        },
+        {
+          "checked": false,
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "name": "Only: exactly its set",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1",
+          "image": "https://example.com/exp.png"
+        },
+        {
+          "label": "Acme",
+          "value": "t2",
+          "image": ""
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        },
+        {
+          "label": "Personal",
+          "value": "t4",
+          "disabled": true
+        }
+      ],
+      "value": [
+        "t1"
+      ],
+      "presets": [
+        {
+          "label": "All teams"
+        },
+        {
+          "label": "Only Exponential",
+          "values": [
+            "t1"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "checked": false,
+          "disabled": false
+        },
+        {
+          "checked": true,
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "name": "a custom pick checks neither",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1",
+          "image": "https://example.com/exp.png"
+        },
+        {
+          "label": "Acme",
+          "value": "t2",
+          "image": ""
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        },
+        {
+          "label": "Personal",
+          "value": "t4",
+          "disabled": true
+        }
+      ],
+      "value": [
+        "t1",
+        "t3"
+      ],
+      "presets": [
+        {
+          "label": "All teams"
+        },
+        {
+          "label": "Only Exponential",
+          "values": [
+            "t1"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "checked": false,
+          "disabled": false
+        },
+        {
+          "checked": false,
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "name": "unknown chosen values are ignored",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1",
+          "image": "https://example.com/exp.png"
+        },
+        {
+          "label": "Acme",
+          "value": "t2",
+          "image": ""
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        },
+        {
+          "label": "Personal",
+          "value": "t4",
+          "disabled": true
+        }
+      ],
+      "value": [
+        "t1",
+        "gone"
+      ],
+      "presets": [
+        {
+          "label": "All teams"
+        },
+        {
+          "label": "Only Exponential",
+          "values": [
+            "t1"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "checked": false,
+          "disabled": false
+        },
+        {
+          "checked": true,
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "name": "an empty set never reads checked",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1",
+          "image": "https://example.com/exp.png"
+        },
+        {
+          "label": "Acme",
+          "value": "t2",
+          "image": ""
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        },
+        {
+          "label": "Personal",
+          "value": "t4",
+          "disabled": true
+        }
+      ],
+      "value": [],
+      "presets": [
+        {
+          "label": "All teams"
+        },
+        {
+          "label": "Only this team",
+          "values": [],
+          "disabled": true
+        }
+      ],
+      "expected": [
+        {
+          "checked": false,
+          "disabled": false
+        },
+        {
+          "checked": false,
+          "disabled": true
+        }
+      ]
+    },
+    {
+      "name": "two presets with one set: only the first reads checked",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1",
+          "image": "https://example.com/exp.png"
+        },
+        {
+          "label": "Acme",
+          "value": "t2",
+          "image": ""
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        },
+        {
+          "label": "Personal",
+          "value": "t4",
+          "disabled": true
+        }
+      ],
+      "value": [
+        "t1"
+      ],
+      "presets": [
+        {
+          "label": "Only Exponential",
+          "values": [
+            "t1"
+          ]
+        },
+        {
+          "label": "Mine",
+          "values": [
+            "t1"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "checked": true,
+          "disabled": false
+        },
+        {
+          "checked": false,
+          "disabled": false
+        }
+      ]
+    }
+  ],
+  "pressCases": [
+    {
+      "name": "All sets every enabled option in option order",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1",
+          "image": "https://example.com/exp.png"
+        },
+        {
+          "label": "Acme",
+          "value": "t2",
+          "image": ""
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        },
+        {
+          "label": "Personal",
+          "value": "t4",
+          "disabled": true
+        }
+      ],
+      "value": [
+        "t3"
+      ],
+      "presets": [
+        {
+          "label": "All teams"
+        },
+        {
+          "label": "Only Exponential",
+          "values": [
+            "t1"
+          ]
+        }
+      ],
+      "preset": 0,
+      "expected": [
+        "t1",
+        "t2",
+        "t3"
+      ]
+    },
+    {
+      "name": "Only sets its set",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1",
+          "image": "https://example.com/exp.png"
+        },
+        {
+          "label": "Acme",
+          "value": "t2",
+          "image": ""
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        },
+        {
+          "label": "Personal",
+          "value": "t4",
+          "disabled": true
+        }
+      ],
+      "value": [
+        "t1",
+        "t2",
+        "t3"
+      ],
+      "presets": [
+        {
+          "label": "All teams"
+        },
+        {
+          "label": "Only Exponential",
+          "values": [
+            "t1"
+          ]
+        }
+      ],
+      "preset": 1,
+      "expected": [
+        "t1"
+      ]
+    },
+    {
+      "name": "values follow option order, unknown ones drop",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1",
+          "image": "https://example.com/exp.png"
+        },
+        {
+          "label": "Acme",
+          "value": "t2",
+          "image": ""
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        },
+        {
+          "label": "Personal",
+          "value": "t4",
+          "disabled": true
+        }
+      ],
+      "value": [],
+      "presets": [
+        {
+          "label": "Two",
+          "values": [
+            "t3",
+            "x",
+            "t1"
+          ]
+        }
+      ],
+      "preset": 0,
+      "expected": [
+        "t1",
+        "t3"
+      ]
+    },
+    {
+      "name": "a disabled preset is refused",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1",
+          "image": "https://example.com/exp.png"
+        },
+        {
+          "label": "Acme",
+          "value": "t2",
+          "image": ""
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        },
+        {
+          "label": "Personal",
+          "value": "t4",
+          "disabled": true
+        }
+      ],
+      "value": [
+        "t1"
+      ],
+      "presets": [
+        {
+          "label": "All teams"
+        },
+        {
+          "label": "Only this team",
+          "values": [],
+          "disabled": true
+        }
+      ],
+      "preset": 1,
+      "expected": null
+    }
+  ],
+  "searchCases": [
+    {
+      "name": "searchable",
+      "searchable": true,
+      "count": 2,
+      "expected": true
+    },
+    {
+      "name": "eight options: no field",
+      "searchable": false,
+      "count": 8,
+      "expected": false
+    },
+    {
+      "name": "nine options: the field",
+      "searchable": false,
+      "count": 9,
+      "expected": true
+    },
+    {
+      "name": "none",
+      "searchable": false,
+      "count": 0,
+      "expected": false
+    }
+  ],
+  "avatarCases": [
+    {
+      "name": "one option with image: every row an avatar",
+      "options": [
+        {
+          "label": "Exponential",
+          "value": "t1",
+          "image": "https://example.com/e.png"
+        },
+        {
+          "label": "Methode 5",
+          "value": "t3"
+        }
+      ],
+      "expected": [
+        {
+          "avatar": true,
+          "src": "https://example.com/e.png",
+          "initials": "EX"
+        },
+        {
+          "avatar": true,
+          "src": null,
+          "initials": "M5"
+        }
+      ]
+    },
+    {
+      "name": "an empty image = initials",
+      "options": [
+        {
+          "label": "Acme",
+          "value": "t2",
+          "image": ""
+        }
+      ],
+      "expected": [
+        {
+          "avatar": true,
+          "src": null,
+          "initials": "AC"
+        }
+      ]
+    },
+    {
+      "name": "no image anywhere: no avatars",
+      "options": [
+        {
+          "label": "Acme",
+          "value": "t2",
+          "icon": "users"
+        }
+      ],
+      "expected": [
+        {
+          "avatar": false,
+          "src": null,
+          "initials": null
+        }
+      ]
+    }
+  ],
+  "sheetCases": [
+    {
+      "name": "touch phone",
+      "width": 440,
+      "hover": false,
+      "formFactor": null,
+      "hosted": false,
+      "expected": true
+    },
+    {
+      "name": "narrow desktop window keeps the popup",
+      "width": 440,
+      "hover": true,
+      "formFactor": null,
+      "hosted": false,
+      "expected": false
+    },
+    {
+      "name": "host says phone",
+      "width": 900,
+      "hover": false,
+      "formFactor": "phone",
+      "hosted": false,
+      "expected": true
+    },
+    {
+      "name": "host says wide",
+      "width": 440,
+      "hover": false,
+      "formFactor": "wide",
+      "hosted": false,
+      "expected": false
+    },
+    {
+      "name": "hosted popup",
+      "width": 440,
+      "hover": false,
+      "formFactor": null,
+      "hosted": true,
+      "expected": false
+    }
+  ]
+}

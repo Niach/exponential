@@ -1,0 +1,74 @@
+//! #EXP-2625 (`fixtures/select-picker.json`, read its `$comment`): the Select
+//! as THE shared picker: presets (radio rows over a multiple pick), the
+//! search field past [`SELECT_SEARCH_AFTER`] options, the avatar column and
+//! the phone sheet. The TS twin is `src/select-picker.ts`.
+
+use std::collections::HashSet;
+
+/// A Select's search field shows past this many options (or `searchable`).
+pub const SELECT_SEARCH_AFTER: usize = 8;
+
+/// The option fields the picker rules read.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PickerOption {
+    pub value: String,
+    pub label: Option<String>,
+    pub disabled: bool,
+    /// `Some("")` = the key is there, empty (initials).
+    pub image: Option<String>,
+}
+
+/// A preset row: `values` None = every enabled option.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SelectPreset {
+    pub label: String,
+    pub values: Option<Vec<String>>,
+    pub disabled: bool,
+}
+
+/// A preset's set: its `values` that name an option, in option order.
+pub fn preset_set(preset: &SelectPreset, options: &[PickerOption]) -> Vec<String> {
+    match &preset.values {
+        None => options.iter().filter(|o| !o.disabled).map(|o| o.value.clone()).collect(),
+        Some(values) => {
+            let wanted: HashSet<&str> = values.iter().map(String::as_str).collect();
+            options.iter().filter(|o| wanted.contains(o.value.as_str())).map(|o| o.value.clone()).collect()
+        }
+    }
+}
+
+/// Each preset's (checked, disabled): checked = the chosen values (unknown
+/// ones ignored) equal its non-empty set; only the first match reads checked.
+pub fn preset_states(presets: &[SelectPreset], options: &[PickerOption], value: &[String]) -> Vec<(bool, bool)> {
+    let known: HashSet<&str> = options.iter().map(|o| o.value.as_str()).collect();
+    let chosen: HashSet<&str> = value.iter().map(String::as_str).filter(|v| known.contains(v)).collect();
+    let mut taken = false;
+    presets
+        .iter()
+        .map(|preset| {
+            let set = preset_set(preset, options);
+            let hit = !taken && !set.is_empty() && set.len() == chosen.len() && set.iter().all(|v| chosen.contains(v.as_str()));
+            taken |= hit;
+            (hit, preset.disabled)
+        })
+        .collect()
+}
+
+/// The value a press on `preset` sets; None = refused (disabled).
+pub fn preset_press(preset: &SelectPreset, options: &[PickerOption]) -> Option<Vec<String>> {
+    (!preset.disabled).then(|| preset_set(preset, options))
+}
+
+/// Whether the popup shows its search field.
+pub fn shows_search(searchable: bool, count: usize) -> bool {
+    searchable || count > SELECT_SEARCH_AFTER
+}
+
+/// One row's avatar: None = no avatar column; Some((src, initials)).
+pub fn avatars(options: &[PickerOption]) -> Vec<Option<(Option<String>, String)>> {
+    let column = options.iter().any(|o| o.image.is_some());
+    options
+        .iter()
+        .map(|o| column.then(|| (o.image.clone().filter(|s| !s.is_empty()), crate::avatar::avatar_initials(o.label.as_deref().unwrap_or(&o.value)))))
+        .collect()
+}

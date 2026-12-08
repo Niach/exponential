@@ -2472,8 +2472,11 @@
         "multiple": {
           "description": "Allows several values."
         },
+        "presets": {
+          "description": "`multiple`: radio rows above the options; each sets its `values` (none = every option)."
+        },
         "searchable": {
-          "description": "Filter field; typing fires `search`."
+          "description": "Filter field; typing fires `search`. Shown anyway past 8 options."
         },
         "emptyText": {
           "description": "Shown on no match."
@@ -2509,7 +2512,7 @@
           "description": "When the checks run."
         }
       },
-      "description": "Picks one or many options.",
+      "description": "Picks one or many options; phones: a bottom sheet.",
       "example": {
         "label": "Board",
         "name": "board",
@@ -4056,13 +4059,30 @@
           "description": "Label in the mono type (Select popup)."
         },
         "image": {
-          "description": "Tile picture."
+          "description": "Tile picture; Select: a row avatar (initials when empty)."
         },
         "count": {
           "description": "Badge on a bar item."
         }
       },
       "description": "One selectable option."
+    },
+    "selectPreset": {
+      "properties": {
+        "label": {
+          "description": "Row text (`All teams`)."
+        },
+        "values": {
+          "description": "Option values it sets; omit = every enabled option."
+        },
+        "icon": {
+          "description": "Icon before the label."
+        },
+        "disabled": {
+          "description": "Shows it greyed; presses do nothing."
+        }
+      },
+      "description": "A Select preset: one radio row setting the value to a set of options."
     },
     "check": {
       "properties": {

@@ -500,6 +500,26 @@
         }
       }
     },
+    "selectPreset": {
+      "properties": {
+        "label": {
+          "type": "string",
+          "required": true
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "icon": {
+          "type": "icon"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      }
+    },
     "check": {
       "properties": {
         "condition": {
@@ -4610,6 +4630,14 @@
         "multiple": {
           "type": "boolean",
           "default": false
+        },
+        "presets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "shape": "selectPreset"
+          },
+          "bindable": true
         },
         "searchable": {
           "type": "boolean",

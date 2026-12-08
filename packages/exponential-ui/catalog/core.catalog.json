@@ -506,12 +506,37 @@
         },
         "image": {
           "type": "url",
-          "description": "Tile picture."
+          "description": "Tile picture; Select: a row avatar (initials when empty)."
         },
         "count": {
           "type": "number",
           "bindable": true,
           "description": "Badge on a bar item."
+        }
+      }
+    },
+    "selectPreset": {
+      "description": "A Select preset: one radio row setting the value to a set of options.",
+      "properties": {
+        "label": {
+          "type": "string",
+          "required": true,
+          "description": "Row text (`All teams`)."
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Option values it sets; omit = every enabled option."
+        },
+        "icon": {
+          "type": "icon",
+          "description": "Icon before the label."
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Shows it greyed; presses do nothing."
         }
       }
     },
@@ -5949,7 +5974,7 @@
       "group": "input",
       "lite": true,
       "children": "none",
-      "description": "Picks one or many options.",
+      "description": "Picks one or many options; phones: a bottom sheet.",
       "props": {
         "label": {
           "type": "string",
@@ -5991,10 +6016,19 @@
           "default": false,
           "description": "Allows several values."
         },
+        "presets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "shape": "selectPreset"
+          },
+          "bindable": true,
+          "description": "`multiple`: radio rows above the options; each sets its `values` (none = every option)."
+        },
         "searchable": {
           "type": "boolean",
           "default": false,
-          "description": "Filter field; typing fires `search`."
+          "description": "Filter field; typing fires `search`. Shown anyway past 8 options."
         },
         "emptyText": {
           "type": "string",
