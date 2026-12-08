@@ -93,7 +93,7 @@ class ComposerScopeSheetDeviceTest {
             owner = TeamsPick.Owner.Home,
             resolved = ScopePicker.Default(teamId = "t-e", reason = "recent"),
         )
-        mount(binding)
+        mount(binding, composerOnTop = true)
         compose.onNodeWithTag(ScopePicker.TEST_ID_PILL, useUnmergedTree = true).performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasText("Last used", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -101,14 +101,15 @@ class ComposerScopeSheetDeviceTest {
         shot("android-scope-select-scrim")
     }
 
-    private fun mount(binding: TeamsPickBinding) {
+    /** [composerOnTop]: the composer above the sheet, visible through its scrim. */
+    private fun mount(binding: TeamsPickBinding, composerOnTop: Boolean = false) {
         compose.runOnUiThread {
             compose.activity.setContent {
                 ExponentialTheme {
                     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                         AppBackground {
                             Column(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp)) {
-                                Box(Modifier.weight(1f))
+                                if (!composerOnTop) Box(Modifier.weight(1f))
                                 AgentComposer(
                                     value = TextFieldValue(""),
                                     onValueChange = {},
@@ -125,6 +126,7 @@ class ComposerScopeSheetDeviceTest {
                                     onSubmit = {},
                                     teams = binding,
                                 )
+                                if (composerOnTop) Box(Modifier.weight(1f))
                             }
                         }
                     }
