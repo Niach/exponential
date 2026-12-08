@@ -11,8 +11,10 @@
 //! [`Shell`]: the launcher hands the run's own environment without its
 //! `EXP_*` tokens, and a sandboxed run's shell runs in its sandbox. Every
 //! command is killed (its whole process group) at its own timeout, at the
-//! script's deadline and at the run's revoke; its output is cut at
-//! [`OUTPUT_HEAD`] + [`OUTPUT_TAIL`] bytes per stream.
+//! script's deadline and at the run's revoke; each stream keeps its first
+//! [`OUTPUT_MAX`] bytes (FEED-355: a script reads them, not the model, so
+//! the cap is generous; a cut sets `truncated` and `omittedBytes`, and the
+//! kept text is an exact prefix: no note is ever spliced into it).
 //!
 //! Permissions: the same as the agent's own built-ins. Coding sessions run
 //! their CLI with approvals bypassed (`argv.rs`, EXP-690), so a script's
@@ -34,13 +36,15 @@ use crate::codemode::catalog::ToolSpec;
 /// `local.<tool>` (`script-card.json` `localServer`).
 pub const LOCAL_SERVER: &str = "local";
 
-/// `sh`'s own default and ceiling (the script's deadline cuts it shorter).
+/// `sh`'s own default and ceiling. #EXP-2596: the ceiling is the exec's own
+/// ([`crate::codemode::runtime::MAX_TIMEOUT`]), so a call's `timeout_ms` is
+/// honoured up to whatever is left of the script's deadline, which always
+/// cuts it shorter.
 pub const SH_DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
-pub const SH_MAX_TIMEOUT: Duration = Duration::from_secs(600);
-/// Bytes of a stream kept from its start and from its end; the middle is
-/// replaced by a note.
-pub const OUTPUT_HEAD: usize = 32 * 1024;
-pub const OUTPUT_TAIL: usize = 96 * 1024;
+pub const SH_MAX_TIMEOUT: Duration = crate::codemode::runtime::MAX_TIMEOUT;
+/// FEED-355: bytes of a stream kept, from its start; the rest is counted in
+/// `omittedBytes` (never replaced by a note inside the text).
+pub const OUTPUT_MAX: usize = 4 * 1024 * 1024;
 /// `read`: lines by default and at most; files above [`FILE_MAX_BYTES`]
 /// are refused (read and edit), like a binary file.
 const READ_DEFAULT_LINES: usize = 2000;
@@ -231,7 +235,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         ),
         spec(
             "grep",
-            "Lines matching a regex, .gitignore respected. Answers {matches: [{path, line, text}], truncated}.",
+            "Lines matching a regex, .gitignore respected. Answers {matches: [{path, line, text, lineCut?}], truncated}; a line over 300 characters is its first 300 with lineCut: true.",
             json!({ "type": "object", "properties": {
                 "pattern": { "type": "string", "description": "A Rust regex." },
                 "path": { "type": "string", "description": "File or directory, default the worktree." },
@@ -251,7 +255,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         ),
         spec(
             "sh",
-            "Run a shell command in the worktree. Resolves {exitCode, stdout, stderr, timedOut, truncated} whatever the exit code.",
+            "Run a shell command in the worktree. Resolves {exitCode, stdout, stderr, timedOut, truncated} whatever the exit code; each stream keeps its first 4 MiB, exact (truncated + omittedBytes {stdout, stderr} when cut; redirect to a file for more). timeout_ms defaults to 120 s and runs up to the script's own deadline.",
             json!({ "type": "object", "properties": {
                 "command": { "type": "string" },
                 "cwd": { "type": "string", "description": "A directory inside the worktree, default its root." },
@@ -322,48 +326,49 @@ fn optional<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 
 // ------------------------------------------------------------------ sh
 
-/// One stream's bytes: the first [`OUTPUT_HEAD`], the last [`OUTPUT_TAIL`].
+/// One stream's bytes: its first [`OUTPUT_MAX`] (FEED-355), the rest
+/// counted, never kept and never replaced by a note IN the text.
 struct Capture {
-    head: Vec<u8>,
-    tail: std::collections::VecDeque<u8>,
+    kept: Vec<u8>,
+    max: usize,
     dropped: usize,
 }
 
 impl Capture {
-    fn new() -> Self {
-        Self { head: Vec::new(), tail: std::collections::VecDeque::new(), dropped: 0 }
+    fn new(max: usize) -> Self {
+        Self { kept: Vec::new(), max, dropped: 0 }
     }
 
-    fn push(&mut self, mut bytes: &[u8]) {
-        let room = OUTPUT_HEAD - self.head.len();
-        if room > 0 {
-            let take = room.min(bytes.len());
-            self.head.extend_from_slice(&bytes[..take]);
-            bytes = &bytes[take..];
-        }
-        self.tail.extend(bytes);
-        while self.tail.len() > OUTPUT_TAIL {
-            let over = self.tail.len() - OUTPUT_TAIL;
-            self.tail.drain(..over);
-            self.dropped += over;
-        }
+    fn push(&mut self, bytes: &[u8]) {
+        let take = (self.max - self.kept.len()).min(bytes.len());
+        self.kept.extend_from_slice(&bytes[..take]);
+        self.dropped += bytes.len() - take;
     }
 
-    fn text(self) -> (String, bool) {
-        let mut text = String::from_utf8_lossy(&self.head).into_owned();
+    /// The kept bytes as text, and how many bytes of the stream it lacks.
+    /// A cut that split a UTF-8 character drops that character's start too
+    /// (counted), so the text is a byte-exact prefix of a UTF-8 stream.
+    fn text(mut self) -> (String, usize) {
         if self.dropped > 0 {
-            text.push_str(&format!("\n… [{} bytes omitted] …\n", self.dropped));
+            if let Err(err) = std::str::from_utf8(&self.kept) {
+                if err.error_len().is_none() {
+                    self.dropped += self.kept.len() - err.valid_up_to();
+                    self.kept.truncate(err.valid_up_to());
+                }
+            }
         }
-        let tail: Vec<u8> = self.tail.into_iter().collect();
-        text.push_str(&String::from_utf8_lossy(&tail));
-        (text, self.dropped > 0)
+        let text = match String::from_utf8(self.kept) {
+            Ok(text) => text,
+            Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
+        };
+        (text, self.dropped)
     }
 }
 
-fn drain(mut stream: impl std::io::Read + Send + 'static) -> mpsc::Receiver<Capture> {
+fn drain(mut stream: impl std::io::Read + Send + 'static, max: usize) -> mpsc::Receiver<Capture> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let mut capture = Capture::new();
+        let mut capture = Capture::new(max);
         let mut buffer = [0u8; 8192];
         loop {
             match stream.read(&mut buffer) {
@@ -405,8 +410,8 @@ fn sh(scope: &LocalScope, args: &Value, deadline: Instant, cancelled: &AtomicBoo
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut process, 0);
     let mut child = process.spawn().map_err(|err| format!("local.sh: could not start the shell: {err}"))?;
-    let stdout = child.stdout.take().map(drain);
-    let stderr = child.stderr.take().map(drain);
+    let stdout = child.stdout.take().map(|stream| drain(stream, OUTPUT_MAX));
+    let stderr = child.stderr.take().map(|stream| drain(stream, OUTPUT_MAX));
     let mut wait = Duration::from_millis(2);
     let (status, stopped) = loop {
         match child.try_wait() {
@@ -440,14 +445,22 @@ fn sh(scope: &LocalScope, args: &Value, deadline: Instant, cancelled: &AtomicBoo
             return Err("local.sh: the session ended".to_string());
         }
     }
-    Ok(json!({
+    let mut answer = json!({
         "exitCode": status.and_then(|status| status.code()),
         "stdout": out,
         "stderr": err,
         "timedOut": stopped.is_some(),
-        "truncated": out_cut || err_cut,
+        "truncated": out_cut > 0 || err_cut > 0,
         "ms": started.elapsed().as_millis() as u64,
-    }))
+    });
+    // FEED-355: what a cut stream lacks, beside it, never inside it.
+    if out_cut > 0 || err_cut > 0 {
+        answer["omittedBytes"] = json!({ "stdout": out_cut, "stderr": err_cut });
+    }
+    if let Some(why) = stopped {
+        answer["stopped"] = json!(why);
+    }
+    Ok(answer)
 }
 
 fn kill(child: &mut std::process::Child) {
@@ -682,11 +695,16 @@ fn grep(scope: &LocalScope, args: &Value) -> Result<Value, String> {
                     truncated = true;
                     break 'files;
                 }
-                matches.push(json!({
+                let mut hit = json!({
                     "path": scope.display(entry.path()),
                     "line": index + 1,
                     "text": line.chars().take(GREP_LINE_MAX).collect::<String>(),
-                }));
+                });
+                // FEED-355: a cut line says so (its text is an exact prefix).
+                if line.chars().nth(GREP_LINE_MAX).is_some() {
+                    hit["lineCut"] = json!(true);
+                }
+                matches.push(hit);
             }
         }
     }
@@ -777,6 +795,10 @@ mod tests {
         assert_eq!(paths, ["src/a.rs", "src/b.ts"]);
         let only = run(&scope, "grep", json!({ "pattern": "TODO", "glob": "*.rs" })).unwrap();
         assert_eq!(only["matches"], json!([{ "path": "src/a.rs", "line": 1, "text": "// TODO one" }]));
+        std::fs::write(dir.join("src/long.md"), format!("LONG {}\n", "x".repeat(400))).unwrap();
+        let long = run(&scope, "grep", json!({ "pattern": "LONG" })).unwrap();
+        assert_eq!(long["matches"][0]["text"].as_str().unwrap().len(), GREP_LINE_MAX);
+        assert_eq!(long["matches"][0]["lineCut"], json!(true));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -796,9 +818,90 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
         let cancelled = AtomicBool::new(true);
         assert!(call(&scope, "sh", &json!({ "command": "sleep 5" }), Instant::now() + Duration::from_secs(9), &cancelled).is_err());
-        let big = run(&scope, "sh", json!({ "command": "head -c 300000 /dev/zero | tr '\\0' a" })).unwrap();
-        assert_eq!(big["truncated"], json!(true));
-        assert!(big["stdout"].as_str().unwrap().len() < OUTPUT_HEAD + OUTPUT_TAIL + 100);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// FEED-355: `base64 -w0` of a 98 KB file came back with
+    /// `\n… [248 bytes omitted] …\n` spliced in at 32 KiB. A stream under
+    /// the cap comes back byte-exact, with no `omittedBytes`.
+    #[cfg(unix)]
+    #[test]
+    fn sh_stdout_over_32_kib_round_trips_byte_exact() {
+        let dir = scratch("sh-exact");
+        let scope = scope(&dir);
+        // 300 KB of varied lines: past the old 32 KiB head + 96 KiB tail.
+        let text: String = (0..20_000).map(|n| format!("{n:05} {}\n", "abcdefghij".repeat(n % 3))).collect();
+        assert!(text.len() > 128 * 1024 && text.len() < OUTPUT_MAX);
+        std::fs::write(dir.join("big.txt"), &text).unwrap();
+        let out = run(&scope, "sh", json!({ "command": "cat big.txt; cat big.txt >&2" })).unwrap();
+        assert_eq!(out["stdout"].as_str().unwrap(), text, "stdout byte-exact");
+        assert_eq!(out["stderr"].as_str().unwrap(), text, "stderr byte-exact");
+        assert_eq!(out["truncated"], json!(false));
+        assert!(out.get("omittedBytes").is_none(), "{:?}", out.get("omittedBytes"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// FEED-355: past the cap a stream is an exact PREFIX, `truncated` is
+    /// true and `omittedBytes` counts the rest; nothing is spliced in.
+    #[cfg(unix)]
+    #[test]
+    fn sh_output_past_the_cap_is_an_exact_prefix_and_flagged() {
+        let dir = scratch("sh-cut");
+        let scope = scope(&dir);
+        let total = OUTPUT_MAX + 300_000;
+        let out = run(&scope, "sh", json!({ "command": format!("head -c {total} /dev/zero | tr '\\0' a") })).unwrap();
+        assert_eq!(out["truncated"], json!(true));
+        let stdout = out["stdout"].as_str().unwrap();
+        assert_eq!(stdout.len(), OUTPUT_MAX);
+        assert!(stdout.bytes().all(|byte| byte == b'a'), "no note spliced into the data");
+        assert_eq!(out["omittedBytes"], json!({ "stdout": total - OUTPUT_MAX, "stderr": 0 }));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_capture_keeps_an_exact_prefix_and_never_splits_a_character() {
+        let mut capture = Capture::new(8);
+        capture.push(b"abcdef");
+        capture.push(b"gh");
+        assert_eq!(capture.text(), ("abcdefgh".to_string(), 0), "exactly the cap: nothing cut");
+        let mut capture = Capture::new(8);
+        capture.push(b"abcdef");
+        capture.push(b"ghijk");
+        assert_eq!(capture.text(), ("abcdefgh".to_string(), 3));
+        // `é` is 2 bytes; a cut through it drops its first byte too.
+        let mut capture = Capture::new(8);
+        capture.push("abcdefgé!".as_bytes());
+        assert_eq!(capture.text(), ("abcdefg".to_string(), 3));
+    }
+
+    /// #EXP-2596: a call's own timeout_ms is honoured past the old 120 s
+    /// default and 600 s ceiling, up to the exec's own maximum; the script's
+    /// deadline still cuts it, and says so.
+    #[cfg(unix)]
+    #[test]
+    fn sh_honours_its_timeout_up_to_the_scripts_deadline() {
+        assert_eq!(SH_MAX_TIMEOUT, crate::codemode::runtime::MAX_TIMEOUT);
+        let spec = specs().into_iter().find(|spec| spec.name == "sh").unwrap();
+        assert_eq!(spec.input_schema["properties"]["timeout_ms"]["maximum"], json!(1_800_000));
+        let dir = scratch("sh-deadline");
+        let scope = scope(&dir);
+        let long = run(&scope, "sh", json!({ "command": "echo ok", "timeout_ms": 1_200_000 })).unwrap();
+        assert_eq!((long["stdout"].as_str(), long["timedOut"].as_bool()), (Some("ok\n"), Some(false)));
+        let started = Instant::now();
+        let cut = call(
+            &scope,
+            "sh",
+            &json!({ "command": "sleep 30", "timeout_ms": 1_200_000 }),
+            Instant::now() + Duration::from_millis(300),
+            &AtomicBool::new(false),
+        )
+        .unwrap()["structuredContent"]
+            .clone();
+        assert_eq!(cut["timedOut"], json!(true));
+        assert_eq!(cut["stopped"], json!("the script's deadline passed"));
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        let own = run(&scope, "sh", json!({ "command": "sleep 30", "timeout_ms": 200 })).unwrap();
+        assert_eq!(own["stopped"], json!("timed out"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

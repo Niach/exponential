@@ -3808,6 +3808,151 @@
         "expected": "none"
       }
     ],
+    "retry": {
+      "$comment": "#EXP-2580 (server-only, `trainRetry` + `passedOnRetry`; flow analysis: 23% of train runs red, about half flakes or drift, a flake in a bisect half bounced an innocent PR as failing): A RED RUN RETRIES ONCE ON THE SAME HEAD. A dispatched run whose verdict is red and that has not retried re-runs its failed jobs at that head (GitHub: the workflow run's rerun-failed-jobs; our CI: a failed-only re-run of the run), every run alike (a batch, a re-run, a bisect half, a lone unit); the gated checks that were red (`failing`) are recorded on the run with the retry's time, and their rows at the head read as queued again. For `settleMs` after the retry a red verdict waits (the forge has not reported the new attempt yet); after it the verdict decides. Green = it lands as before. Red again = really red: the batch-level re-run is spent (the run counts as attempt 1), so it bisects or bounces at once. Untested runs, proven or skipped checks never retry; a run with nothing the forge can re-run decides at once. FLAKE REGISTRY (`ci_flakes`, server-only, one row per repository + check name): every check of `failing` that the decisive read shows passing (newest run per name: success, neutral or skipped) counts one flake (count, first + last seen, the last run and head); `repositories runs {flakes: true}` lists them (most flakes first), the CI page's view follows.",
+      "settleMs": 120000,
+      "cases": [
+        {
+          "name": "green decides",
+          "input": {
+            "verdict": "green",
+            "checks": "dispatched",
+            "retriedAt": null,
+            "now": 0
+          },
+          "expected": "decide"
+        },
+        {
+          "name": "a first red retries",
+          "input": {
+            "verdict": "red",
+            "checks": "dispatched",
+            "retriedAt": null,
+            "now": 0
+          },
+          "expected": "retry"
+        },
+        {
+          "name": "red right after the retry waits for the new attempt",
+          "input": {
+            "verdict": "red",
+            "checks": "dispatched",
+            "retriedAt": 0,
+            "now": 60000
+          },
+          "expected": "wait"
+        },
+        {
+          "name": "red again once settled decides (really red)",
+          "input": {
+            "verdict": "red",
+            "checks": "dispatched",
+            "retriedAt": 0,
+            "now": 120000
+          },
+          "expected": "decide"
+        },
+        {
+          "name": "green after the retry decides at once",
+          "input": {
+            "verdict": "green",
+            "checks": "dispatched",
+            "retriedAt": 0,
+            "now": 1000
+          },
+          "expected": "decide"
+        },
+        {
+          "name": "pending decides nothing new (the caller waits anyway)",
+          "input": {
+            "verdict": "pending",
+            "checks": "dispatched",
+            "retriedAt": null,
+            "now": 0
+          },
+          "expected": "decide"
+        },
+        {
+          "name": "a red that is no dispatched run never retries",
+          "input": {
+            "verdict": "red",
+            "checks": "proven",
+            "retriedAt": null,
+            "now": 0
+          },
+          "expected": "decide"
+        }
+      ],
+      "flakes": [
+        {
+          "name": "a check red, then green: one flake",
+          "failing": [
+            "gate"
+          ],
+          "checks": [
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ],
+          "expected": [
+            "gate"
+          ]
+        },
+        {
+          "name": "red twice: no flake",
+          "failing": [
+            "gate"
+          ],
+          "checks": [
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "failure"
+            }
+          ],
+          "expected": []
+        },
+        {
+          "name": "only the checks that were red count; still running is none",
+          "failing": [
+            "web / unit (2/4)",
+            "desktop"
+          ],
+          "checks": [
+            {
+              "name": "web / unit (2/4)",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "desktop",
+              "status": "in_progress",
+              "conclusion": null
+            },
+            {
+              "name": "ios",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ],
+          "expected": [
+            "web / unit (2/4)"
+          ]
+        }
+      ]
+    },
     "landGuard": {
       "$comment": "#EXP-2595 (server-only, `landRefusal`; #FEED-340, #FEED-282, #FEED-283, #EXP-2090 each landed red or running CI through a different hole): THE LANDING INVARIANT, the last read before the worker fast-forwards a base onto a train head, whatever earlier code decided: NEVER LAND WITHOUT A GREEN RUN ON THE COMPOSED HEAD. Input = the run's settled verdict (`trainVerdict`) and the head it read, the head about to land, the outcome's `checks` mode, the run's `mode` (`untested` = a person's Merge now) and `proven` (the worker re-reads it at landing: a lone unit, no mirror bridge, its PR head's REQUIRED checks green). Null = it may land; else the refusal (the run errors with it, its units re-queue, the repository backs off; no bounce: the train failed, not the PR). Rules, first hit wins: a verdict other than green refuses; a verdict read at another head refuses; `dispatched` lands (the verdict gated on the run's checks at that head); `proven` lands only when the worker itself proves the lone head (a pipeline never asserts it); `skipped` lands only from a Merge now run (a test run never skips CI); `none` lands (the base's `.exponential/merge-train.json` names no CI workflow: the repo runs no train CI). A repo without the pipeline (`landDirect`) is gated by its PR checks instead (#FEED-282).",
       "cases": [

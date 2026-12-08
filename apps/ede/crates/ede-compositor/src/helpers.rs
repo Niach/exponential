@@ -430,6 +430,10 @@ impl Ede {
                 cmd.args(["--user", "--scope", "--collect", "--quiet", "--slice=session.slice", &format!("--unit={unit}")]);
                 // Part of the session as the units were: it ends with it.
                 cmd.args(["-p", "PartOf=graphical-session.target", "-p", "PartOf=exponential-session.target"]);
+                // #EXP-2555: the panel and the polkit prompt outweigh their siblings.
+                if let Some(weight) = crate::priority::helper_cpu_weight(name) {
+                    cmd.args(["-p", &format!("CPUWeight={weight}")]);
+                }
                 if units.version >= 254 {
                     cmd.arg("--expand-environment=no");
                 }

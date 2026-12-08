@@ -1,5 +1,5 @@
 {
-  "id": "17b4264c-1aa7-4cc5-8b64-8e5e175d1e04",
+  "id": "5bb3c306-2270-419e-a719-ae870b6daa3a",
   "prevId": "ae77ba75-e85b-46fa-9e27-4f4f25b521b7",
   "version": "7",
   "dialect": "postgresql",
@@ -2715,6 +2715,140 @@
         }
       },
       "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ci_flakes": {
+      "name": "ci_flakes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repository_id": {
+          "name": "repository_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "flakes": {
+          "name": "flakes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "first_seen_at": {
+          "name": "first_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_merge_train_id": {
+          "name": "last_merge_train_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_sha": {
+          "name": "last_sha",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ci_flakes_team_id_teams_id_fk": {
+          "name": "ci_flakes_team_id_teams_id_fk",
+          "tableFrom": "ci_flakes",
+          "tableTo": "teams",
+          "columnsFrom": [
+            "team_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ci_flakes_repository_id_repositories_id_fk": {
+          "name": "ci_flakes_repository_id_repositories_id_fk",
+          "tableFrom": "ci_flakes",
+          "tableTo": "repositories",
+          "columnsFrom": [
+            "repository_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ci_flakes_last_merge_train_id_merge_trains_id_fk": {
+          "name": "ci_flakes_last_merge_train_id_merge_trains_id_fk",
+          "tableFrom": "ci_flakes",
+          "tableTo": "merge_trains",
+          "columnsFrom": [
+            "last_merge_train_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uniq_ci_flakes_name": {
+          "name": "uniq_ci_flakes_name",
+          "nullsNotDistinct": false,
+          "columns": [
+            "repository_id",
+            "name"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -12382,6 +12516,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "retried_at": {
+          "name": "retried_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retry_failing": {
+          "name": "retry_failing",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "finished_at": {
           "name": "finished_at",
           "type": "timestamp with time zone",
@@ -17409,13 +17555,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "rotation_accounts": {
-          "name": "rotation_accounts",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
         },
         "created_at": {
           "name": "created_at",

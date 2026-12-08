@@ -110,6 +110,35 @@ export async function assertLooseAttachmentUploadAccess(input: {
   await assertTeamMember(input.userId, input.teamId)
 }
 
+/**
+ * FEED-355: the inline path's `dataBase64` as bytes, REFUSED unless it is
+ * standard base64 (whitespace and line breaks ignored; `=` padding only at
+ * the end, a padded string a multiple of 4 long; unpadded only where the
+ * length leaves no doubt). `Buffer.from(_, "base64")` skips any character it
+ * does not know, so a payload with a note spliced into it (`… [248 bytes
+ * omitted] …`) used to store a silently corrupted file.
+ */
+export function decodeUploadBase64(dataBase64: string): Uint8Array {
+  const data = dataBase64.replace(/\s+/g, ``)
+  const bad = data.search(/[^A-Za-z0-9+/=]/)
+  if (bad !== -1) {
+    throw new Error(
+      `dataBase64 is not valid base64: character ${JSON.stringify(data[bad])} at offset ${bad} (only A-Z, a-z, 0-9, +, / and = padding). Nothing was stored; send the file's exact base64.`
+    )
+  }
+  const padded = data.indexOf(`=`)
+  if (
+    (padded !== -1 && !/^={1,2}$/.test(data.slice(padded))) ||
+    (padded !== -1 && data.length % 4 !== 0) ||
+    data.length % 4 === 1
+  ) {
+    throw new Error(
+      `dataBase64 is not valid base64: bad padding or length (${data.length} characters). Nothing was stored; send the file's exact base64.`
+    )
+  }
+  return new Uint8Array(Buffer.from(data, `base64`))
+}
+
 /** POSIX single-quoting: safe for any filename `sanitizeUploadFilename` lets
  *  through (Unicode, spaces, quotes, `$`). */
 function shellQuote(value: string) {

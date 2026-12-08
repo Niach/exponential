@@ -1080,7 +1080,7 @@ export async function cancelRun(runId: string, now: Date = new Date()): Promise<
 
 /** A new run of the same commit; `failedOnly` keeps the jobs that passed
  *  (completed `success`, reason `reused`, their logs) and runs the rest. */
-export async function rerunRun(args: { runId: string; failedOnly: boolean; userId: string }): Promise<string> {
+export async function rerunRun(args: { runId: string; failedOnly: boolean; userId: string | null }): Promise<string> {
   const [run] = await db.select().from(ciRuns).where(eq(ciRuns.id, args.runId)).limit(1)
   if (!run) throw new TRPCError({ code: `NOT_FOUND`, message: `Run not found` })
   const old = await db.select().from(ciJobs).where(eq(ciJobs.runId, run.id)).orderBy(asc(ciJobs.position))

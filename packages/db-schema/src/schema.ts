@@ -3858,6 +3858,11 @@ export const mergeTrains = pgTable(
     runRef: text(`run_ref`),
     conflicts: jsonb().$type<Record<string, string[]>>(),
     error: text(),
+    // #EXP-2580 (server-only, outside the shape's allowlist; merge-train.json
+    // `pipeline.retry`): when a red run re-ran its failed jobs on the same
+    // head, and the gated checks that were red then.
+    retriedAt: timestamp(`retried_at`, { withTimezone: true }),
+    retryFailing: jsonb(`retry_failing`).$type<string[]>(),
     finishedAt: timestamp(`finished_at`, { withTimezone: true }),
     ...timestamps,
   },
@@ -3889,6 +3894,31 @@ export const commitChecks = pgTable(
     ...timestamps,
   },
   (table) => [unique(`uniq_commit_checks_name`).on(table.repositoryId, table.sha, table.name)]
+)
+
+// #EXP-2580 (SERVER-ONLY, no shape yet; merge-train.json `pipeline.retry`):
+// the flake registry, one row per repository + check name: a train check
+// that was red and passed on the same-head retry counts one flake. Read by
+// `repositories runs {flakes: true}`.
+export const ciFlakes = pgTable(
+  `ci_flakes`,
+  {
+    id: uuidPk(),
+    teamId: uuid(`team_id`)
+      .notNull()
+      .references(() => teams.id, { onDelete: `cascade` }),
+    repositoryId: uuid(`repository_id`)
+      .notNull()
+      .references(() => repositories.id, { onDelete: `cascade` }),
+    name: varchar({ length: 255 }).notNull(),
+    flakes: integer().notNull().default(1),
+    firstSeenAt: timestamp(`first_seen_at`, { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp(`last_seen_at`, { withTimezone: true }).notNull().defaultNow(),
+    lastMergeTrainId: uuid(`last_merge_train_id`).references(() => mergeTrains.id, { onDelete: `set null` }),
+    lastSha: varchar(`last_sha`, { length: 64 }),
+    ...timestamps,
+  },
+  (table) => [unique(`uniq_ci_flakes_name`).on(table.repositoryId, table.name)]
 )
 
 // #EXP-2214 (ci-page.json MERGE QUEUE TAB, synced: shape merge-train-events,

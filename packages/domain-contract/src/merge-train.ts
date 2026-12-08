@@ -671,6 +671,35 @@ export function trainVerdict(input: {
   return { state: pending ? `pending` : `green`, ...base }
 }
 
+/** #EXP-2580 (`pipeline.retry`): how long after a same-head retry a red
+ *  verdict still waits for the forge to report the new attempt. */
+export const TRAIN_RETRY_SETTLE_MS: number = fixture.pipeline.retry.settleMs
+
+/** #EXP-2580 (`pipeline.retry`): a red dispatched run retries its failed
+ *  jobs once on the same head; right after, red waits; else decide. */
+export function trainRetry(input: {
+  verdict: TrainVerdict[`state`]
+  checks: TrainChecksMode
+  /** When the run retried (ms), null = not yet. */
+  retriedAt: number | null
+  now: number
+}): `retry` | `wait` | `decide` {
+  if (input.verdict !== `red` || input.checks !== `dispatched`) return `decide`
+  if (input.retriedAt === null) return `retry`
+  return input.now - input.retriedAt < TRAIN_RETRY_SETTLE_MS ? `wait` : `decide`
+}
+
+/** #EXP-2580 (`pipeline.retry.flakes`): the checks that were red before the
+ *  retry and pass now (the newest run per name): one flake each. */
+export function passedOnRetry(failing: readonly string[], checks: readonly TrainCheck[]): string[] {
+  const latest = new Map<string, TrainCheck>()
+  for (const c of checks) latest.set(c.name, c)
+  return failing.filter((name) => {
+    const c = latest.get(name)
+    return c?.status === `completed` && PASSING.has(c.conclusion ?? ``)
+  })
+}
+
 /** #EXP-2595 (`pipeline.landGuard`): the landing invariant, the last read
  *  before a fast-forward: never land without a green run on the composed
  *  head. Null = it may land, else why not. */
