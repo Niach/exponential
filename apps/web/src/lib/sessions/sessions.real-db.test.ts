@@ -352,6 +352,11 @@ describe.skipIf(!ready.ok)(`sessions.send — a new root`, () => {
       input: { teamId: w.teamId, deviceId: w.deviceId, promptId: prompt!.id, name: `Tidy` },
     })
     expect(await row(named.sessionId)).toMatchObject({ title: `Tidy` })
+    // #EXP-2583: each run names its prompt and counts on it.
+    expect(await row(named.sessionId)).toMatchObject({ promptId: prompt!.id })
+    const [counted] = await db.select().from(prompts).where(eq(prompts.id, prompt!.id))
+    expect(counted).toMatchObject({ runCount: 2 })
+    expect(counted!.lastRunAt).toBeInstanceOf(Date)
   })
 })
 
