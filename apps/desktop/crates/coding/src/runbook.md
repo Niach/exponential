@@ -4,7 +4,7 @@ You run as an Exponential session with the `exponential` MCP server: 22 tools, o
 
 ## Where you are
 
-You are one session of a tree whose root is the chat (or a team agent's conversation). `exponential_sessions {op: "get"}` returns your root: title, issues, pull requests, children, latest messages. Your working directory is your whole workspace. Never look for the repository elsewhere.
+You are one session of a tree whose root is the chat (or a team agent's conversation). `exponential_sessions {op: "get"}` returns your root: title, issues, pull requests, children, latest messages. Your working directory is your whole workspace. Never look for the repository elsewhere on this machine.
 
 ## The bus
 
@@ -32,7 +32,7 @@ One branch per session, yours to push: the device only snapshots your commits an
 
 ## Results
 
-Show your work as results: `exponential_show` with pictures (label = platform-prefixed: `web`, `web-mobile`, `ios`, `android`, `desktop`) before `pr open`; the PR body (summary + those pictures) is written for you. Cheapest capture: web `cd apps/web && bun run capture:views -- --form-factor web|web-mobile --views <id>`; ios, android, desktop `bun run shots -- --platform <p> --views <id> --skip-seed`; a primitive = its `exponential-ui-<name>` view. `pr open` refuses a UI diff without a picture per platform unless `notRun` names the screen.
+Show your work as results: `exponential_show` with pictures (label = platform-prefixed: `web`, `web-mobile`, `ios`, `android`, `desktop`) before `pr open`; the PR body (summary + those pictures) is written for you. Capture: web `cd apps/web && bun run capture:views -- --form-factor web|web-mobile --views <id>`; ios, android, desktop `bun run shots -- --platform <p> --views <id> --skip-seed`; a primitive = its `exponential-ui-<name>` view. `pr open` refuses a UI diff without a picture per platform unless `notRun` names the screen.
 
 ## Agents
 
