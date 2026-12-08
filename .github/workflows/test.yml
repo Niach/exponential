@@ -78,6 +78,8 @@ jobs:
       contract_ts: ${{ steps.f.outputs.contract_ts }}
       release_scripts: ${{ steps.f.outputs.release_scripts }}
       plugins: ${{ steps.f.outputs.plugins }}
+      licences_rust: ${{ steps.f.outputs.licences_rust }}
+      licences_npm: ${{ steps.f.outputs.licences_npm }}
     steps:
       # The train's diff: two shallow commits are enough for a name-only tree diff.
       - uses: actions/checkout@v4
@@ -98,7 +100,7 @@ jobs:
             files="$(git diff --name-only "$BASE_SHA" HEAD)"
             printf 'Train diff from %s:\n%s\n' "$BASE_SHA" "$files"
           else
-            printf 'desktop=true\neui=true\nswift=true\nios_runner=true\nede=true\nede_shell=true\nede_goldens=true\nshots=true\nios=true\nios_app=true\nandroid=true\nrunner_android=true\nsite=true\nweb_build=true\ndb=true\nreal_db=true\nembeddings=true\nworkflows=true\ngaps=true\nmerge_train=true\nengine_ts=true\ncontract_ts=true\nrelease_scripts=true\nplugins=true\n' >> "$GITHUB_OUTPUT"
+            printf 'desktop=true\neui=true\nswift=true\nios_runner=true\nede=true\nede_shell=true\nede_goldens=true\nshots=true\nios=true\nios_app=true\nandroid=true\nrunner_android=true\nsite=true\nweb_build=true\ndb=true\nreal_db=true\nembeddings=true\nworkflows=true\ngaps=true\nmerge_train=true\nengine_ts=true\ncontract_ts=true\nrelease_scripts=true\nplugins=true\nlicences_rust=true\nlicences_npm=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # The Rust legs (desktop, eUI, eDE, Android) skip prose: a package's
@@ -201,6 +203,15 @@ jobs:
           # client replays them; their own suite ran only on release tags).
           contract_ts='^(packages/(domain-contract|etalk|steer-ticket)/|apps/desktop/crates/(domain/src/rows|sync/src/shapes)\.generated\.rs$|apps/android/app/src/main/java/com/exponential/app/data/db/Entities\.generated\.kt$|apps/ios/ExpCore/Sources/DB/Entities\.generated\.swift$|apps/steer-relay/|package\.json$|bun\.lock$|\.github/workflows/test\.yml$)'
           echo "contract_ts=$(grep -qE "$contract_ts" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
+          # #EXP-2580: the committed licence inventories against what they are
+          # collected from (release-suite.yml only, before: 35 train runs went
+          # red on an inventory a PR's own gate never re-collected). Rust: the
+          # desktop workspace's manifests and lock (collect-rust.ts reads only
+          # apps/desktop); npm: the lock and every manifest.
+          licences_rust='^(apps/desktop/(.+/)?Cargo\.(toml|lock)$|packages/licenses/|\.github/workflows/test\.yml$)'
+          echo "licences_rust=$(grep -qE "$licences_rust" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
+          licences_npm='^(bun\.lock$|(.+/)?package\.json$|packages/licenses/|\.github/workflows/test\.yml$)'
+          echo "licences_npm=$(grep -qE "$licences_npm" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
 
   # #EXP-2377 (cutover step 4, Danny 2026-12-05): the typecheck and the
   # cheap bun legs (contract-ts, merge-train, release-scripts, rewrite-gaps,
@@ -438,6 +449,22 @@ jobs:
       - name: P2P push-only facade tests
         working-directory: apps/desktop
         run: cargo test --locked -p exponential-net-ffi --no-default-features --test wrap_sig_fixture --test sealed_fixture
+      # #EXP-2580: release-suite.yml's inventory drift check, on the PR that
+      # moves a Cargo manifest or the lock (the index is fetched already).
+      - uses: ./.github/actions/setup-bun
+        if: needs.changes.outputs.licences_rust == 'true'
+      - uses: ./.github/actions/bun-install
+        if: needs.changes.outputs.licences_rust == 'true'
+      - name: Re-collect the Rust licence inventory
+        if: needs.changes.outputs.licences_rust == 'true'
+        run: bun run --filter @exp/licenses collect:rust
+      - name: Fail if the committed Rust inventory drifted
+        if: needs.changes.outputs.licences_rust == 'true'
+        run: |
+          git diff --exit-code -- packages/licenses/inventory/rust.json packages/licenses/inventory/rust-excluded.json packages/licenses/inventory/rust-runner-*.json || {
+            echo "::error::the committed Rust licence inventory is stale: run \`bun run notices:collect:rust && bun run notices\` and commit"
+            exit 1
+          }
       # #ERR-4: the vendored gpui-pre-linux's own patch tests, never upstream's
       # other tests (vendor/gpui-pre-linux/PATCHES.md). A path dependency
       # outside the workspace, so nextest's package filters cannot name it.
@@ -987,11 +1014,31 @@ jobs:
       - run: claude plugin validate integrations/claude-code --strict
       - run: claude plugin test integrations/claude-code
 
+  # #EXP-2580: the npm licence inventory against bun.lock and node_modules
+  # (release-suite.yml re-collected it only by hand before).
+  licences:
+    needs: [pick, changes]
+    if: needs.changes.outputs.licences_npm == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/bun-install
+      - name: Re-collect the npm licence inventories
+        run: bun run --filter @exp/licenses collect:npm
+      - name: Fail if the committed npm inventory drifted
+        run: |
+          git diff --exit-code -- 'packages/licenses/inventory/npm-*.json' || {
+            echo "::error::the committed npm licence inventory is stale: run \`bun run notices:collect:npm && bun run notices\` and commit"
+            exit 1
+          }
+
   # EXP-1364: the ONE required status check on master (the "master: test
   # gate" ruleset). Green = every job passed or was path-skipped; a fork PR
   # (pick skipped, nothing ran) stays red.
   gate:
-    needs: [pick, changes, web, web-build, migrations, embeddings, desktop, desktop-scope, desktop-sandbox, ede, ede-scope, ede-shell, ede-goldens-lite, android, runner-android, eui, site, plugins, eui-swift]
+    needs: [pick, changes, web, web-build, migrations, embeddings, desktop, desktop-scope, desktop-sandbox, ede, ede-scope, ede-shell, ede-goldens-lite, android, runner-android, eui, site, plugins, eui-swift, licences]
     if: always()
     runs-on: ubuntu-latest
     steps:
