@@ -131,7 +131,7 @@ export function registerAdminTools(scope: ToolScope) {
   server.registerTool(
     `exponential_teams_update`,
     {
-      description: `Update a team's name, icon, estimate scale, merge mode (auto = the merge train lands ready PRs by itself; approval = a person approves first) or time zone (IANA; null = each device's; apps read dates in it) by its UUID. Team owner only.`,
+      description: `Update a team's name, icon, estimate scale, merge mode (auto = the merge train lands ready PRs by itself; approval = a person approves first), time zone (IANA; null = each device's; apps read dates in it), instructions (markdown every session of the team gets, replaced whole; "" clears; see teams get for the current text and byte cap) or lead Assistant (a member's Assistant id; null = none) by its UUID. Team owner only.`,
       inputSchema: strictInput({
         id: uuidString,
         name: z.string().min(1).max(255).optional(),
@@ -141,16 +141,22 @@ export function registerAdminTools(scope: ToolScope) {
         mergeMode: z.enum(teamMergeModeValues).optional(),
         // VAPP-201: the team time zone (validated by teams.update).
         timeZone: z.string().max(64).nullable().optional(),
+        // #EXP-2583: the team instructions (teams.update `agentPrompt`, the
+        // web's Settings › General editor; its byte cap is checked there).
+        instructions: z.string().optional(),
+        // #EXP-1730: the team's lead Assistant.
+        leadAssistantId: uuidString.nullable().optional(),
       }),
     },
-    async ({ id, ...rest }) => {
+    async ({ id, instructions, ...rest }) => {
       try {
         assertTeamFullyGranted(access, id)
         const result = await caller(user, request).teams.update({
           teamId: id,
           ...rest,
+          ...(instructions === undefined ? {} : { agentPrompt: instructions }),
         })
-        return ok(result.team)
+        return ok(instructions === undefined ? result.team : { ...result.team, instructions: instructions.trimEnd() })
       } catch (e) {
         return err(e)
       }

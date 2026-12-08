@@ -50,16 +50,16 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-07-answer-in-the-card",
+    id: "2026-12-07-settings-dialog",
     date: "2026-12-07",
-    title: "Answer in the card, chats that keep your place, and generated UI on your device",
-    summary: "Desktop and CLI 0.14.198, Android 0.14.170 and iOS 0.14.154 (after App Store review): you type a card's answer right in the card, chats keep your place when new messages arrive, and each device can pick the model that generates its UI.",
-    body: r##"- **Answer in the card**: a question or plan card has its own answer field; the composer no longer switches into an answer mode.
-- **Chats keep your place**: reading older messages, a new one shows a hint instead of jumping; your own send scrolls to the bottom.
-- **Generated UI**: pick a device's genUI model (Off, Claude Haiku or Sonnet, with a fallback).
-- **Calls**: a voice call opens in your voice language.
-- **CI**: the desktop runner pauses only for games, and a waiting update no longer stops CI before the restart is due.
-- **Fixes**: Android approves plans again, iOS keeps the last line of wrapped list items, and the desktop no longer stalls while trimming memory."##,
+    title: "Settings in one dialog, with search",
+    summary: "Settings open as one dialog over whatever you were looking at, on every platform: your pages, your devices and your teams in one list, and a search that finds any setting and lets you change it right in the results.",
+    body: r##"- **One dialog**: Settings open over the page you were on, with every page in one list on the left: you, this device, your other devices and your teams.
+- **Team switcher**: the Team group's caption switches which team's settings you see.
+- **Devices inside**: a device's settings, including its CI runner, models and Remove device, open inside the dialog.
+- **Search**: type to find any setting across every page and change it right in the results; Open jumps to its page.
+- **Phones**: the same list as a full-screen sheet, each page with its title in the top bar.
+- **Links keep working**: every old settings link opens the dialog on its page."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

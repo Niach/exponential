@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useLayoutEffect, useMemo, useState } from "react"
+import { openSettings } from "@/lib/settings-dialog-state"
 import type { ReactNode } from "react"
-import { Link, useNavigate, useParams, useRouter, useRouterState } from "@tanstack/react-router"
+import { useNavigate, useParams, useRouter, useRouterState } from "@tanstack/react-router"
 import { chatsBadge } from "@exp/domain-contract/nav-badges"
 import { sidebarTeams } from "@exp/domain-contract/sidebar-tree"
 import {
@@ -39,7 +40,6 @@ import { useBoardsForTeams, useTeamMemberships } from "@/hooks/use-team-data"
 import { useSidebarOccupant } from "@/hooks/use-sidebar-occupant"
 import { JoinTeamDialog } from "@/components/join-team-dialog"
 import { AddDeviceDialog } from "@/components/add-device-dialog"
-import { SettingsSidebar } from "@/components/team/settings-sidebar"
 import { SidebarRunningSection, type SidebarChats, type SidebarRunningTeam } from "@/components/team/sidebar-running"
 import { SidebarRootRows, SidebarTeamsGroup, sidebarActive } from "@/components/team/sidebar-tree"
 import { useSidebarAssistant } from "@/hooks/use-sidebar-assistant"
@@ -51,7 +51,6 @@ import {
   useSidebarDevices,
 } from "@/hooks/use-sidebar-tree"
 import { useTeamPermissions } from "@/hooks/use-team-permissions"
-import { homePath } from "@/lib/app-paths"
 import type { SidebarOccupant } from "@/lib/detail-origin"
 import {
   SIDEBAR_HANDLE_WIDTH,
@@ -197,28 +196,10 @@ export function TeamSidebar({
   // (`useSidebarOccupant`) — the MAIN menu, or the settings nav in its place
   // (desktop `left_occupant_for`). Nothing folds to icons. Every entry point
   // drives the same swap, and a direct load lands settled.
-  const locationHref = useRouterState({ select: (s) => s.location.href })
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const active = useMemo(() => sidebarActive(pathname), [pathname])
   const occupant = useSidebarOccupant()
   const inSettings = occupant.kind === `settings`
-
-  // Last non-settings location — the back button returns exactly here (with
-  // its search params). Read in the same router-state snapshot as the
-  // occupant, or a pending navigation would record a settings URL as the
-  // return target.
-  const lastNonSettingsHref = useRef<string | null>(null)
-  useEffect(() => {
-    if (!inSettings) lastNonSettingsHref.current = locationHref
-  }, [inSettings, locationHref])
-
-  // #EXP-2027: any page (team-less or a team's) is a return target; a direct
-  // load into settings returns Home.
-  const handleSettingsBack = () => {
-    const href = lastNonSettingsHref.current
-    if (href) router.history.push(href)
-    else void navigate({ href: homePath() })
-  }
 
   const origin = useMemo(
     () => (typeof window === `undefined` ? `https://app.exponential.at` : window.location.origin),
@@ -408,24 +389,16 @@ export function TeamSidebar({
                       aria-label="Settings"
                       tooltip="Settings"
                     >
-                      <Link to="/settings/account" data-testid="sidebar-settings">
+                      {/* #EXP-2549: the settings DIALOG on the page open
+                          last this run, else Account. */}
+                      <button type="button" onClick={() => openSettings({})} data-testid="sidebar-settings">
                         <NavSettingsIcon className="h-4 w-4" />
-                      </Link>
+                      </button>
                     </SidebarMenuButton>
                   </div>
                 </SidebarFooter>
               </PanelLayer>
 
-              <PanelLayer
-                panel="settings"
-                inert={!inSettings}
-                className={cn(
-                  `transition-transform`,
-                  inSettings ? `translate-x-0` : `translate-x-full`
-                )}
-              >
-                <SettingsSidebar onBack={handleSettingsBack} />
-              </PanelLayer>
           </div>
         </div>
         {/* EXP-1156: the column's ONE drag edge — EXP-1163: the content

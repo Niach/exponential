@@ -49,6 +49,8 @@ import {
   useBoardsForTeams,
 } from "@/hooks/use-team-data"
 import { compareTeams } from "@/hooks/use-cross-team-scope"
+import { SettingsDialog } from "@/components/settings-dialog/settings-dialog"
+import { rememberAppHref } from "@/lib/settings-dialog-state"
 
 
 interface AppLayoutProps {
@@ -98,6 +100,10 @@ export function AppLayout({ teamSlug, user }: AppLayoutProps) {
   useEffect(() => {
     if (routeTeamSlug) rememberLastVisited(routeTeamSlug, boardSlug)
   }, [routeTeamSlug, boardSlug])
+  // #EXP-2549: the route a settings URL returns to (it opens the dialog
+  // over this one).
+  const locationHref = useRouterState({ select: (s) => s.location.href })
+  useEffect(() => rememberAppHref(locationHref), [locationHref])
   // The steer-store reaper runs here, on every breakpoint — no sidebar or
   // work-tab surface is mounted on phones, so none of them can own the
   // sockets.
@@ -267,6 +273,9 @@ export function AppLayout({ teamSlug, user }: AppLayoutProps) {
                 composer in a dialog over whatever the person was looking at,
                 mounted here so a start from any surface reaches it. */}
             <LaunchDialogHost team={team} />
+            {/* #EXP-2549: Settings, ONE dialog over whatever is showing
+                (settings-nav.json `dialog`); every settings URL opens it. */}
+            {user?.id && <SettingsDialog routeTeamSlug={routeTeamSlug ?? null} userId={user.id} />}
 
             {searchTeams.length > 0 && (
               <IssueSearchSheet

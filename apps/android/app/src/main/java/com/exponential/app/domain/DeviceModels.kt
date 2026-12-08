@@ -520,31 +520,40 @@ object DeviceModels {
     /** The section's genUI tree: a Section titled [Copy.TITLE] (hardware as
      *  its caption), the notice Alert, the Meter, then a Section per group. A
      *  remote client (never the device itself) has no reveal Toolbar. */
+    /** #EXP-2519: the block as top-level Sections (web `deviceModelsTree`):
+     *  Models (hardware as its caption) holding the inline notice row and the
+     *  storage SettingsRow (size over folder, the Meter trailing), then one
+     *  Section per group, never nested inside Models. */
     fun tree(view: View): JsonObject {
-        val children = mutableListOf<JsonElement>()
-        view.notice?.let { n -> children += node("device-models-notice", "Alert", { put("type", n.type); put("title", n.title); put("message", n.message) }) }
+        val rows = mutableListOf<JsonElement>()
+        view.notice?.let { n -> rows += CiRunView.inlineNotice("device-models-notice", n.type, n.title, n.message) }
         view.meter?.let { m ->
-            children += node("device-models-meter", "Meter", {
-                put("label", m.label)
-                put("value", m.value)
+            val meter = node("device-models-meter", "Meter", {
                 put("max", m.max)
                 put("segments", buildJsonArray {
                     for (s in m.segments) add(buildJsonObject { put("value", s.value); put("tone", s.tone); put("label", s.label) })
                 })
             })
+            rows += node("device-models-meter-row", "SettingsRow", {
+                put("label", m.label)
+                put("description", m.value)
+                put("stackBelow", "never")
+            }, listOf(meter))
         }
+        val sections = mutableListOf<JsonElement>()
+        sections += node(TestIds.SECTION, "Section", {
+            put("title", Copy.TITLE)
+            view.hardware?.let { put("caption", it) }
+        }, rows)
         for (g in view.groups) {
-            children += node(
+            sections += node(
                 "device-models-group-${g.kind}",
                 "Section",
                 { put("title", g.title); put("icon", g.icon); put("count", g.rows.size) },
                 g.rows.map(::rowNode),
             )
         }
-        return node(TestIds.SECTION, "Section", {
-            put("title", Copy.TITLE)
-            view.hardware?.let { put("caption", it) }
-        }, children)
+        return node("device-models-sections", "Stack", { put("direction", "vertical"); put("gap", "lg"); put("align", "stretch") }, sections)
     }
 
     /** The remote command a surface event asks for: (action, modelId); null

@@ -25,6 +25,18 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-07-settings-dialog`,
+    date: `2026-12-07`,
+    title: `Settings in one dialog, with search`,
+    summary: `Settings open as one dialog over whatever you were looking at, on every platform: your pages, your devices and your teams in one list, and a search that finds any setting and lets you change it right in the results.`,
+    body: `- **One dialog**: Settings open over the page you were on, with every page in one list on the left: you, this device, your other devices and your teams.
+- **Team switcher**: the Team group's caption switches which team's settings you see.
+- **Devices inside**: a device's settings, including its CI runner, models and Remove device, open inside the dialog.
+- **Search**: type to find any setting across every page and change it right in the results; Open jumps to its page.
+- **Phones**: the same list as a full-screen sheet, each page with its title in the top bar.
+- **Links keep working**: every old settings link opens the dialog on its page.`,
+  },
+  {
     id: `2026-12-07-answer-in-the-card`,
     date: `2026-12-07`,
     title: `Answer in the card, chats that keep your place, and generated UI on your device`,

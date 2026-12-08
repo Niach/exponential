@@ -663,6 +663,14 @@ pub struct Navigation {
     /// settings are open (a team menu › Settings); `None` = the member's
     /// personal settings (the gear next to their name).
     pub settings_team: Option<String>,
+    /// #EXP-2549 (settings-nav.json `dialog`): Settings is a MODAL DIALOG
+    /// over whatever this window shows (never a screen): up or not. Every
+    /// way into Settings (`Screen::Settings`, `Screen::DeviceSettings`, the
+    /// gear, a team menu, a link) raises it ([`open_settings_dialog`]).
+    pub(crate) settings_open: bool,
+    /// #EXP-2549: the dialog was up this app run (the gear reopens it on the
+    /// page last open; before that on Account).
+    pub(crate) settings_visited: bool,
     screen: Option<Screen>,
     back_stack: Vec<Screen>,
     /// EXP-818: what [`go_back`] left, so [`go_forward`] (the mouse's
@@ -712,9 +720,15 @@ impl Navigation {
             .as_deref()
             .and_then(parse_dev_screen)
             .or_else(legacy_tool_screen);
+        // #EXP-2549: `EXP_DEV_SCREEN=settings` (the captures' `settings`
+        // drive) = the Settings DIALOG up over the default screen.
+        let settings_open = matches!(screen, Some(Screen::Settings));
+        let screen = screen.filter(|screen| *screen != Screen::Settings);
         let pending_origin = None;
         Self {
             inbox_open: dev_inbox_open(),
+            settings_open,
+            settings_visited: settings_open,
             // DEV-ONLY (§11.4 headless verification, same family as
             // EXP_DEV_SERVER/EXP_DEV_BOARD): pre-select a team and/or
             // pre-route the first screen so gate screenshots can reach
@@ -1358,6 +1372,9 @@ pub(crate) fn app_screen_of(
 }
 
 fn navigate_inner(window: &Window, cx: &mut App, screen: Screen, origin: PendingOrigin) {
+    if settings_dialog_entry(window, cx, &screen) {
+        return;
+    }
     let screen = app_editor_screen(screen, cx);
     // #EDE-237: in eDE mode a page has a window of its own: focused when
     // one holds it, else opened (`ede_windows::route`).
@@ -1435,6 +1452,9 @@ pub(crate) fn navigate_replace(window: &Window, cx: &mut App, screen: Screen) {
 }
 
 fn navigate_replace_inner(window: &Window, cx: &mut App, screen: Screen) {
+    if settings_dialog_entry(window, cx, &screen) {
+        return;
+    }
     let screen = app_editor_screen(screen, cx);
     if forward_to_owner_shell(window, cx, &screen) {
         return;
@@ -1619,6 +1639,9 @@ pub(crate) fn retarget_current_screen(nav: &Entity<Navigation>, cx: &mut App, fr
 /// tab-close reactivation use this (only real navigations stack); `None`
 /// clears the center (last tab closed).
 pub fn set_screen(window: &Window, cx: &mut App, screen: Option<Screen>) {
+    if screen.as_ref().is_some_and(|screen| settings_dialog_entry(window, cx, screen)) {
+        return;
+    }
     // EXP-1212: a tab click from the New issue page leaves it (the page owns
     // no tab of its own), so it is held like any navigation.
     if let Some(hold) = leave_hold(window, cx, screen.as_ref()) {
@@ -2384,24 +2407,104 @@ pub(crate) fn dev_team() -> Option<String> {
     std::env::var("EXP_DEV_TEAM").ok().map(|id| id.trim().to_string()).filter(|id| !id.is_empty())
 }
 
-/// #EXP-2027: open Settings: `team` = that team's settings (a team menu ›
-/// Settings), `None` = the member's personal settings (the gear next to
-/// their name).
+/// #EXP-2549 (settings-nav.json `dialog` OPENING): open the Settings
+/// dialog. `team` Some = a team's menu › Settings: that team in the
+/// switcher, on its first visible team page; `None` = the gear: the page
+/// last open in this app run, else Account (the dialog's team stays, else
+/// the shown screen's, else the first team).
 pub fn open_settings(window: &mut Window, cx: &mut App, team: Option<String>) {
-    if let Some(nav) = nav_for_window_readonly(window, cx) {
+    let Some(nav) = nav_for_window_readonly(window, cx) else {
+        return;
+    };
+    let visited = nav.read(cx).settings_visited;
+    let section = match &team {
+        Some(team_id) => Some(crate::settings::dialog::first_team_section(crate::settings::is_owner(cx, team_id))),
+        None if visited => None,
+        None => Some(crate::settings::SettingsSection::Account),
+    };
+    if let Some(team) = team {
         nav.update(cx, |nav, cx| {
-            if nav.settings_team != team {
-                nav.settings_team = team.clone();
+            if nav.settings_team.as_deref() != Some(team.as_str()) {
+                nav.settings_team = Some(team);
                 cx.notify();
             }
         });
     }
-    let section = match team {
-        Some(_) => crate::settings::SettingsSection::General,
-        None => crate::settings::SettingsSection::Account,
+    if let Some(section) = section {
+        crate::sidebar::select_settings_section(window, cx, section);
+    }
+    open_settings_dialog(window, cx);
+}
+
+/// #EXP-2549: raise the Settings dialog on the page selected now (the
+/// dialog's team: the one set, else the shown screen's, else the first).
+pub(crate) fn open_settings_dialog(window: &Window, cx: &mut App) {
+    let Some(nav) = nav_for_window_readonly(window, cx) else {
+        return;
     };
-    crate::sidebar::select_settings_section(window, cx, section);
-    navigate(window, cx, Screen::Settings);
+    let team = nav.read(cx).settings_team.clone().filter(|team| Store::try_global(cx).is_some_and(|store| store.collections().teams.read(cx).get(team).is_some()));
+    let team = team.or_else(|| shown_team_id(&nav, cx)).or_else(|| fallback_team_id(cx));
+    nav.update(cx, |nav, cx| {
+        nav.settings_team = team;
+        nav.settings_open = true;
+        nav.settings_visited = true;
+        cx.notify();
+    });
+}
+
+/// #EXP-2549: close the Settings dialog (×, Escape, the scrim).
+pub(crate) fn close_settings_dialog(window: &Window, cx: &mut App) {
+    let Some(nav) = nav_for_window_readonly(window, cx) else {
+        return;
+    };
+    nav.update(cx, |nav, cx| {
+        if nav.settings_open {
+            nav.settings_open = false;
+            cx.notify();
+        }
+    });
+}
+
+/// #EXP-2549: whether the window's Settings dialog is up.
+pub(crate) fn settings_dialog_open(window: &Window, cx: &App) -> bool {
+    nav_for_window_readonly(window, cx).is_some_and(|nav| nav.read(cx).settings_open)
+}
+
+/// #EXP-2549: a navigation to Settings (or a device's settings page) is
+/// the dialog: raised on its page, the screen untouched. `true` = handled.
+fn settings_dialog_entry(window: &Window, cx: &mut App, screen: &Screen) -> bool {
+    match screen {
+        Screen::Settings => {
+            open_settings_dialog(window, cx);
+            true
+        }
+        Screen::DeviceSettings { device_id } => {
+            let section = crate::settings::dialog::device_section(device_id, cx);
+            let handle = window.window_handle();
+            open_settings_dialog(window, cx);
+            // The selection lives on the rail state, which needs the window
+            // mutably: the next turn.
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, cx| crate::sidebar::select_settings_section(window, cx, section));
+            });
+            true
+        }
+        _ => false,
+    }
+}
+
+/// #EXP-2549: the team the Settings dialog's team pages show: the
+/// switcher's while the dialog is up (else the fallback team), the shown
+/// screen's otherwise (a settings pane on a page of its own, the repo page).
+pub fn settings_team_id(nav: &Entity<Navigation>, cx: &App) -> Option<String> {
+    if !nav.read(cx).settings_open {
+        return screen_team_id(nav, cx);
+    }
+    nav.read(cx)
+        .settings_team
+        .clone()
+        .filter(|team| Store::try_global(cx).is_some_and(|store| store.collections().teams.read(cx).get(team).is_some()))
+        .or_else(|| fallback_team_id(cx))
 }
 
 /// #EXP-2027: the window's strip is ONE for every team (there is no team to

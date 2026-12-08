@@ -132,6 +132,18 @@ final class DeviceModelsTests: XCTestCase {
             XCTAssertTrue(text.contains("\"\(id)\""), id)
         }
         XCTAssertTrue(text.contains("\"Meter\""))
+        // #EXP-2519: top-level Sections (Models, then one per group); the
+        // storage line is a SettingsRow, the notice never a framed Alert.
+        guard case let .object(root) = DeviceModels.tree(view), case let .array(sections)? = root["children"] else {
+            return XCTFail("a Stack of Sections")
+        }
+        XCTAssertEqual(root["component"], .string("Stack"))
+        XCTAssertEqual(sections.compactMap { section -> String? in
+            if case let .object(node) = section, case let .string(id)? = node["id"] { return id }
+            return nil
+        }, ["device-models", "device-models-group-voice", "device-models-group-ui"])
+        XCTAssertTrue(text.contains("\"device-models-meter-row\""))
+        XCTAssertTrue(text.contains("\"SettingsRow\""))
     }
 
     func testEntityCarriesModels() throws {

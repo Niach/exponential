@@ -98,6 +98,8 @@ struct AssistantSettingsPage: View {
     @Environment(TeamState.self) private var teamState
     @State private var resolved: String?
     @State private var loaded = false
+    /// #EXP-2549: the settings search (nil = the page as is).
+    @Environment(\.settingsFilter) private var filter
 
     private var teamId: String { teamState.orderedTeams.first?.id ?? "" }
 
@@ -108,6 +110,10 @@ struct AssistantSettingsPage: View {
             } else if loaded {
                 // nil = not created yet (no device): `copy.noDevice`.
                 content(resolved)
+            } else if filter != nil {
+                // #EXP-2549: in a settings search, nothing while it resolves
+                // (a node all the same, so the task below runs).
+                Color.clear.frame(height: 0)
             } else {
                 AppBackground()
             }
@@ -165,6 +171,8 @@ private struct AssistantSettingsContent: View {
     @State private var observation: Task<Void, Never>?
     /// #EXP-2161: the team devices it may run on (member spaces).
     @State private var space = AssistantSpaceModel()
+    /// #EXP-2549: the settings search (nil = the page as is).
+    @Environment(\.settingsFilter) private var filter
 
     init(teamId: String, agentId: String?, accountId: String) {
         self.teamId = teamId
@@ -182,49 +190,9 @@ private struct AssistantSettingsContent: View {
     }
 
     var body: some View {
-        ZStack {
-            AppBackground()
-            if agentId == nil, space.picks(teams: teamState.orderedTeams, boundId: nil).picks.isEmpty {
-                EmptyState(title: AgentSettings.AssistantCopy.noDevice, icon: AppIcons.navDevices, size: .page)
-                    .accessibilityIdentifier("assistant-no-device")
-            } else if agentId == nil {
-                // #EXP-2161: a member without a machine picks a team device,
-                // which makes the Assistant; its row then syncs.
-                Form {
-                    Section {
-                        AssistantDeviceRow(
-                            draft: draft, devices: [], space: space, canEdit: true,
-                            title: AgentSettings.fields.first { $0.key == "device" }?.label ?? "",
-                            onPickedSpace: { draft.adoptSpace($0) }
-                        )
-                    } header: {
-                        GlassSectionHeader(AgentSettings.Copy.runsOn)
-                    }
-                    .listRowBackground(glassFormRowFill)
-                }
-                .scrollContentBackground(.hidden)
-            } else {
-                // EXP-1554: no Save changes bar; the fields save inline.
-                AgentSettingsForm(
-                    draft: draft,
-                    devices: devices,
-                    canEdit: true,
-                    assistant: true,
-                    voice: voice,
-                    accountId: accountId,
-                    teamId: teamId,
-                    agentId: agentId,
-                    skillIds: agent?.skillIds ?? [],
-                    mcpServerIds: agent?.mcpServerIds ?? [],
-                    agentVoice: agent?.voice ?? AgentVoice(),
-                    space: space,
-                    onPickedSpace: { draft.adoptSpace($0) }
-                )
-            }
-        }
-        .pageHeader(AgentSettings.AssistantCopy.title, pushed: true)
-        .voiceSettingsHost(voice)
-        .task(id: agentId) { await start() }
+        page
+            .voiceSettingsHost(voice)
+            .task(id: agentId) { await start() }
         .task(id: accountId) { await space.observe(deps: deps, accountId: accountId) }
         .task(id: space.space(boundId: draft.deviceId)?.id) {
             await space.watchWaiting(deps: deps, accountId: accountId, spaceRowId: space.space(boundId: draft.deviceId)?.id)
@@ -244,6 +212,76 @@ private struct AssistantSettingsContent: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("assistant-settings-page")
+    }
+
+    /// #EXP-2549: in a settings search the page is only its groups (the
+    /// results own the scroll, the background and the head).
+    @ViewBuilder
+    private var page: some View {
+        if filter != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                // A node even when every group is filtered out (the tasks).
+                Color.clear.frame(height: 0)
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ZStack {
+                AppBackground()
+                content
+            }
+            .settingsPageHead(page: "assistant")
+            .pageHeader(AgentSettings.AssistantCopy.title, pushed: true)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if agentId == nil, space.picks(teams: teamState.orderedTeams, boundId: nil).picks.isEmpty {
+            EmptyState(title: AgentSettings.AssistantCopy.noDevice, icon: AppIcons.navDevices, size: .page)
+                .accessibilityIdentifier("assistant-no-device")
+                .settingsChrome()
+        } else if agentId == nil {
+            // #EXP-2161: a member without a machine picks a team device,
+            // which makes the Assistant; its row then syncs.
+            if filter != nil {
+                deviceOnlySection
+            } else {
+                Form {
+                    deviceOnlySection
+                }
+                .scrollContentBackground(.hidden)
+            }
+        } else {
+            // EXP-1554: no Save changes bar; the fields save inline.
+            AgentSettingsForm(
+                draft: draft,
+                devices: devices,
+                canEdit: true,
+                assistant: true,
+                voice: voice,
+                accountId: accountId,
+                teamId: teamId,
+                agentId: agentId,
+                skillIds: agent?.skillIds ?? [],
+                mcpServerIds: agent?.mcpServerIds ?? [],
+                agentVoice: agent?.voice ?? AgentVoice(),
+                space: space,
+                onPickedSpace: { draft.adoptSpace($0) }
+            )
+        }
+    }
+
+    private var deviceOnlySection: some View {
+        SettingsFormSection {
+            AssistantDeviceRow(
+                draft: draft, devices: [], space: space, canEdit: true,
+                title: AgentSettings.fields.first { $0.key == "device" }?.label ?? "",
+                onPickedSpace: { draft.adoptSpace($0) }
+            )
+        } header: {
+            GlassSectionHeader(AgentSettings.Copy.runsOn)
+        }
     }
 
     // MARK: - Load
