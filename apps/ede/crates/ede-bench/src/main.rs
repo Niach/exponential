@@ -267,8 +267,11 @@ impl Series {
     }
 }
 
-/// A tiny xorshift for the per-sample pause (no rand dependency).
-struct Jitter(u64);
+/// A tiny xorshift for the per-sample pause (no rand dependency), plus a
+/// fixed settle before it (`--settle MS`, #EXP-2567: with one refresh or
+/// more every sample starts on an idle output, no frame of the last
+/// sample still waiting for its vblank).
+struct Jitter(u64, Duration);
 
 impl Jitter {
     fn pause(&mut self) {
@@ -276,7 +279,7 @@ impl Jitter {
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         let us = (self.0 % (REFRESH_MS * 1000.0) as u64) + 2000;
-        std::thread::sleep(Duration::from_micros(us));
+        std::thread::sleep(self.1 + Duration::from_micros(us));
     }
 }
 
@@ -284,6 +287,7 @@ struct Args {
     mode: String,
     samples: usize,
     seconds: f64,
+    settle_ms: f64,
     label: String,
     json: Option<String>,
     output: Option<String>,
@@ -293,13 +297,14 @@ struct Args {
 }
 
 fn parse() -> Args {
-    let mut a = Args { mode: String::new(), samples: 300, seconds: 10.0, label: String::new(), json: None, output: None, points: Vec::new(), keys: Vec::new(), size: (800, 600) };
+    let mut a = Args { mode: String::new(), samples: 300, seconds: 10.0, settle_ms: 0.0, label: String::new(), json: None, output: None, points: Vec::new(), keys: Vec::new(), size: (800, 600) };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         let mut val = || it.next().unwrap_or_else(|| panic!("{arg} needs a value"));
         match arg.as_str() {
             "--samples" => a.samples = val().parse().expect("--samples N"),
             "--seconds" => a.seconds = val().parse().expect("--seconds S"),
+            "--settle" => a.settle_ms = val().parse().expect("--settle MS"),
             "--label" => a.label = val(),
             "--json" => a.json = Some(val()),
             "--output" => a.output = Some(val()),
@@ -315,7 +320,7 @@ fn parse() -> Args {
                 a.size = (w.parse().expect("w"), h.parse().expect("h"));
             }
             "-h" | "--help" => {
-                println!("usage: ede-latency-bench pace|motion|scroll|key|probe-motion|probe-key|probe-scroll [--samples N] [--seconds S] [--label L] [--json FILE] [--at X,Y]... [--key EVDEV]... [--output NAME] [--size WxH]");
+                println!("usage: ede-latency-bench pace|motion|scroll|key|probe-motion|probe-key|probe-scroll [--samples N] [--seconds S] [--settle MS] [--label L] [--json FILE] [--at X,Y]... [--key EVDEV]... [--output NAME] [--size WxH]");
                 std::process::exit(0);
             }
             m if a.mode.is_empty() && !m.starts_with('-') => a.mode = m.to_string(),
@@ -352,7 +357,7 @@ fn report(args: &Args, metrics: Vec<(&str, &Series)>, extra: serde_json::Value) 
 fn main() {
     let args = parse();
     let mut ipc = Client::connect_env().expect("ede-protocol: the private compositor's root token (XDG_RUNTIME_DIR, WAYLAND_DISPLAY)");
-    let mut jitter = Jitter(0x9e37_79b9_7f4a_7c15 ^ std::process::id() as u64);
+    let mut jitter = Jitter(0x9e37_79b9_7f4a_7c15 ^ std::process::id() as u64, Duration::from_secs_f64(args.settle_ms / 1000.0));
     if args.mode.starts_with("probe-") {
         probe(&args, &mut ipc, &mut jitter);
     } else {

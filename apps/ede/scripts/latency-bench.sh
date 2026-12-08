@@ -6,7 +6,7 @@
 #   apps/ede/scripts/latency-bench.sh --out DIR [--backend pixman|gles]
 #     [--stress none|same|nice19] [--cpus 8-15] [--hogs 16]
 #     [--samples 300] [--seconds 10] [--modes "pace motion scroll key"]
-#     [--shell] [--label TEXT]
+#     [--shell] [--label TEXT] [--settle MS]
 #
 # Binaries: EDE_BENCH_COMPOSITOR (default /usr/bin/exponential-compositor,
 # the installed one; or apps/ede/target/release/exponential-compositor),
@@ -20,6 +20,10 @@
 #   session), `nice19` = the hogs niced (an agent's build). `--hogs` busy
 #   loops on `--cpus`, the rig pinned to the same cores: 100 % stress there,
 #   the rest of the machine untouched.
+# - `--settle MS` = a fixed pause before each sample's random one (#EXP-2567:
+#   20 = every sample starts on an idle output, the "type after a pause"
+#   case; 0 = back-to-back input, half the samples behind a frame still
+#   waiting for its vblank).
 # - Everything runs as plain processes of the caller (run it inside your own
 #   capped scope or session; no systemd-run of its own), the compositor and
 #   the hogs each in a process group of their own (job control), killed by their
@@ -51,7 +55,7 @@ shell_bin="${EDE_BENCH_SHELL:-/usr/bin/exponential-shell}"
 ui_bin="${EDE_BENCH_UI:-/usr/bin/exponential-ui}"
 ctl="${EDE_BENCH_CTL:-/usr/bin/exponential-ctl}"
 factory="${EDE_BENCH_FACTORY:-/usr/share/exponential-desktop/ui}"
-backend=pixman; stress=none; cpus=8-15; hogs=16; samples=300; seconds=10; out=""; shell=0; modes=""; label=""; size=1920x1080; app=""; xwayland=0; xvfb=0
+backend=pixman; stress=none; cpus=8-15; hogs=16; samples=300; seconds=10; out=""; settle=0; shell=0; modes=""; label=""; size=1920x1080; app=""; xwayland=0; xvfb=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out="$2"; shift 2 ;;
@@ -63,6 +67,7 @@ while [ $# -gt 0 ]; do
     --seconds) seconds="$2"; shift 2 ;;
     --modes) modes="$2"; shift 2 ;;
     --label) label="$2"; shift 2 ;;
+    --settle) settle="$2"; shift 2 ;;
     --size) size="$2"; shift 2 ;;
     --shell) shell=1; shift ;;
     --app) app="$2"; shift 2 ;;
@@ -185,7 +190,7 @@ fi
 
 for mode in $modes; do
   if game_running; then echo "a game started: stopping" >&2; exit 3; fi
-  args=("$mode" --samples "$samples" --seconds "$seconds" --label "$label" --json "$out/results.jsonl")
+  args=("$mode" --samples "$samples" --seconds "$seconds" --settle "$settle" --label "$label" --json "$out/results.jsonl")
   if [ "$probes" = 1 ] && [ "${EDE_BENCH_HOVER:-}" = window ]; then
     hover="$(env -i "${envs[@]}" WAYLAND_DISPLAY="$sock" "$ctl" windows | python3 -c 'import json,sys; w=json.loads(sys.stdin.readline()); x=w["x"]+w["width"]//2; y=w["y"]+w["height"]//2; print(f"{x-20},{y} {x+20},{y+5}")')"
   else
