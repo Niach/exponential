@@ -5272,3 +5272,35 @@ fn drop_bus_bursts_holds_an_idle_bus_only_queue() {
     assert_eq!(drop_bus_bursts(&mut actions, std::slice::from_ref(&idle)), None);
     assert_eq!(actions.len(), 1);
 }
+
+/// #EXP-2582 (device-doctor.json `saturated`): a saturated device starts no
+/// engine; each held session is told once per saturation, and the starts go
+/// by themselves once it has room.
+#[test]
+fn engine_starts_wait_while_saturated() {
+    let deliver = || PickupAction::Deliver { session_id: "live".into(), messages: vec![message("m", "live", "1")] };
+    let launch = || PickupAction::Launch { session: session("q", "queued", "d", "1") };
+    let resume = || PickupAction::Resume { session: session("r", "idle", "d", "1"), messages: vec![message("m2", "r", "2")] };
+    let all = || vec![launch(), resume(), deliver()];
+    let reading = crate::lane_queue::SaturatedReading {
+        why: crate::lane_queue::lanes::Saturated::Disk,
+        free_gb: 21.4,
+        floor_gb: 30.,
+        slice: None,
+    };
+    let reason = saturated_reason(&reading);
+    assert_eq!(reason, "This device is saturated (Held · 21 GB free, needs 30 GB): this session starts by itself once there is room.");
+    let mut told = HashSet::new();
+    let mut actions = all();
+    let tell = hold_for_saturated(&mut told, &mut actions, Some(&reason));
+    assert_eq!(actions, vec![deliver()]);
+    assert_eq!(tell, vec![("q".to_string(), reason.clone()), ("r".to_string(), reason.clone())]);
+    let mut actions = all();
+    assert!(hold_for_saturated(&mut told, &mut actions, Some(&reason)).is_empty(), "told once");
+    assert_eq!(actions, vec![deliver()]);
+    let mut actions = all();
+    assert!(hold_for_saturated(&mut told, &mut actions, None).is_empty());
+    assert_eq!(actions, all(), "room again: they go");
+    let mut actions = all();
+    assert_eq!(hold_for_saturated(&mut told, &mut actions, Some(&reason)).len(), 2, "a new saturation tells again");
+}
