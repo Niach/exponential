@@ -234,6 +234,9 @@ pub fn run(mode: Mode) {
         }
     });
 
+    // #EXP-2427: genUI on the desktop never draws the phone density.
+    ui::genui_wide_form_factor();
+
     // #EXP-2555: the main thread (event loop + renderer) above same-weight
     // work in its cgroup; threads it spawns from here on start at nice 0.
     thread_priority::ui();

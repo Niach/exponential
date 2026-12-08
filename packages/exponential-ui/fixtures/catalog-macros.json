@@ -31933,6 +31933,12 @@
                   "variant": "label"
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "label",
@@ -32062,6 +32068,12 @@
                   "variant": "label"
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "label",
@@ -32191,6 +32203,12 @@
                   "variant": "label"
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "label",
@@ -32330,6 +32348,12 @@
                   "variant": "label"
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "label",
@@ -32469,6 +32493,12 @@
                   "variant": "label"
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "label",
@@ -32608,6 +32638,12 @@
                   "variant": "label"
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "label",
@@ -38427,6 +38463,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -38487,8 +38529,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -38540,6 +38583,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -38600,8 +38649,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -38653,6 +38703,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -38733,8 +38789,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -38786,6 +38843,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -38866,8 +38929,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -38919,6 +38983,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -38979,8 +39049,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -39032,6 +39103,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -39092,8 +39169,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -39145,6 +39223,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -39205,8 +39289,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -39258,6 +39343,9 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {}
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -39318,7 +39406,7 @@
           "minHeight": "$control.rowCompact",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {}
+          "@media (form-factor: phone)": {}
         },
         "recipe": {
           "macro": "Row",
@@ -39369,6 +39457,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -39429,8 +39523,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -39482,6 +39577,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -39542,8 +39643,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.lg",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -39594,6 +39696,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -39654,8 +39762,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -39706,6 +39815,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -39766,8 +39881,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -39818,6 +39934,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -39878,8 +40000,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -39931,6 +40054,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -39991,8 +40120,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -40045,6 +40175,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -40105,8 +40241,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -40245,6 +40382,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -40285,7 +40425,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -40387,6 +40527,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -40427,7 +40570,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -40546,6 +40689,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -40586,7 +40732,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -40667,6 +40813,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -40727,7 +40876,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -59844,6 +59993,12 @@
                               "lines": 1
                             },
                             "children": [],
+                            "style": {
+                              "@media (form-factor: phone)": {
+                                "fontSize": "$type.size.base",
+                                "lineHeight": "$type.lineHeight.base"
+                              }
+                            },
                             "recipe": {
                               "macro": "Row",
                               "part": "title",
@@ -59905,8 +60060,9 @@
                       "minHeight": "$control.row",
                       "paddingHorizontal": "$spacing.md",
                       "borderRadius": "$radius.lg",
-                      "@media (max-width: $breakpoint.sm)": {
-                        "minHeight": 44
+                      "@media (form-factor: phone)": {
+                        "minHeight": 44,
+                        "paddingHorizontal": "$spacing.lg"
                       }
                     },
                     "recipe": {
@@ -59944,6 +60100,12 @@
                               "lines": 1
                             },
                             "children": [],
+                            "style": {
+                              "@media (form-factor: phone)": {
+                                "fontSize": "$type.size.base",
+                                "lineHeight": "$type.lineHeight.base"
+                              }
+                            },
                             "recipe": {
                               "macro": "Row",
                               "part": "title",
@@ -60004,8 +60166,9 @@
                       "minHeight": "$control.row",
                       "paddingHorizontal": "$spacing.md",
                       "borderRadius": "$radius.lg",
-                      "@media (max-width: $breakpoint.sm)": {
-                        "minHeight": 44
+                      "@media (form-factor: phone)": {
+                        "minHeight": 44,
+                        "paddingHorizontal": "$spacing.lg"
                       }
                     },
                     "recipe": {
@@ -60180,6 +60343,12 @@
                               "lines": 1
                             },
                             "children": [],
+                            "style": {
+                              "@media (form-factor: phone)": {
+                                "fontSize": "$type.size.base",
+                                "lineHeight": "$type.lineHeight.base"
+                              }
+                            },
                             "recipe": {
                               "macro": "Row",
                               "part": "title",
@@ -60220,8 +60389,9 @@
                       "minHeight": "$control.row",
                       "paddingHorizontal": "$spacing.md",
                       "borderRadius": "$radius.lg",
-                      "@media (max-width: $breakpoint.sm)": {
-                        "minHeight": 44
+                      "@media (form-factor: phone)": {
+                        "minHeight": 44,
+                        "paddingHorizontal": "$spacing.lg"
                       }
                     },
                     "recipe": {
@@ -76726,6 +76896,12 @@
                   "variant": "label"
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "label",
@@ -76858,6 +77034,12 @@
                   "variant": "label"
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "SettingsRow",
                   "part": "label",
@@ -79552,6 +79734,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -79612,8 +79800,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -79702,6 +79891,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -79762,8 +79957,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -79817,6 +80013,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -79910,8 +80112,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -79964,6 +80167,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -80036,8 +80245,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -80091,6 +80301,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -80163,6 +80379,12 @@
               "align": "end"
             },
             "children": [],
+            "style": {
+              "@media (form-factor: phone)": {
+                "fontSize": "$type.size.base",
+                "lineHeight": "$type.lineHeight.base"
+              }
+            },
             "visible": {
               "@call": "cond",
               "args": {
@@ -80193,8 +80415,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -80279,6 +80502,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -80339,8 +80568,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -80394,6 +80624,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -80505,8 +80741,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -80560,6 +80797,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -80626,8 +80869,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -80730,6 +80974,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -80796,8 +81046,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -80853,6 +81104,12 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -80913,8 +81170,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -80971,6 +81229,12 @@
                   }
                 },
                 "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
                 "recipe": {
                   "macro": "Row",
                   "part": "title",
@@ -81031,8 +81295,9 @@
           "minHeight": "$control.row",
           "paddingHorizontal": "$spacing.md",
           "borderRadius": "$radius.md",
-          "@media (max-width: $breakpoint.sm)": {
-            "minHeight": 44
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
           }
         },
         "recipe": {
@@ -81229,6 +81494,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -81269,7 +81537,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -81431,6 +81699,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -81471,7 +81742,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -81668,6 +81939,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -81708,7 +81982,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -81885,6 +82159,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -81925,7 +82202,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -82026,6 +82303,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -82086,7 +82366,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -82251,6 +82531,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -82307,7 +82590,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -82441,6 +82724,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -82497,7 +82783,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -82659,6 +82945,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -82715,7 +83004,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -82820,6 +83109,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -82904,7 +83196,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -98992,6 +99284,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -99032,8 +99330,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -99071,6 +99370,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -99111,8 +99416,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -99150,6 +99456,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -99190,8 +99502,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -99384,6 +99697,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -99424,8 +99743,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -99484,6 +99804,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -99524,8 +99850,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -99584,6 +99911,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -99624,8 +99957,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -99826,6 +100160,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -99866,8 +100206,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -99926,6 +100267,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -99966,8 +100313,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -100026,6 +100374,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -100066,8 +100420,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -100126,6 +100481,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -100166,8 +100527,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -100376,6 +100738,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -100416,8 +100784,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -100476,6 +100845,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -100516,8 +100891,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -100578,6 +100954,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -100618,8 +101000,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -100680,6 +101063,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -100720,8 +101109,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -100780,6 +101170,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -100820,8 +101216,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -101030,6 +101427,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -101070,8 +101473,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -101130,6 +101534,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -101170,8 +101580,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -101230,6 +101641,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -101270,8 +101687,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -101332,6 +101750,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -101372,8 +101796,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -101432,6 +101857,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -101472,8 +101903,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -101673,6 +102105,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -101713,8 +102151,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -101773,6 +102212,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -101813,8 +102258,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -101852,6 +102298,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -101892,8 +102344,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -101952,6 +102405,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -101992,8 +102451,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -102208,6 +102668,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -102248,8 +102714,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -102310,6 +102777,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -102350,8 +102823,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -102410,6 +102884,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -102450,8 +102930,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -102573,6 +103054,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -102613,8 +103100,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -102673,6 +103161,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -102713,8 +103207,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -102781,6 +103276,12 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {
+                            "fontSize": "$type.size.base",
+                            "lineHeight": "$type.lineHeight.base"
+                          }
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -102821,8 +103322,9 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
-                    "minHeight": 44
+                  "@media (form-factor: phone)": {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 },
                 "recipe": {
@@ -103272,7 +103774,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -103356,7 +103858,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -103542,7 +104044,7 @@
                               "width": "$control.buttonIcon",
                               "justifyContent": "center",
                               "alignSelf": "center",
-                              "@media (max-width: $breakpoint.sm)": {}
+                              "@media (form-factor: phone)": {}
                             },
                             "recipe": {
                               "macro": "Row",
@@ -103821,6 +104323,12 @@
                               "lines": 1
                             },
                             "children": [],
+                            "style": {
+                              "@media (form-factor: phone)": {
+                                "fontSize": "$type.size.base",
+                                "lineHeight": "$type.lineHeight.base"
+                              }
+                            },
                             "recipe": {
                               "macro": "Row",
                               "part": "title",
@@ -103944,8 +104452,9 @@
                       "minHeight": "$control.buttonMd",
                       "paddingHorizontal": "$spacing.md",
                       "borderRadius": "$radius.full",
-                      "@media (max-width: $breakpoint.sm)": {
-                        "minHeight": 44
+                      "@media (form-factor: phone)": {
+                        "minHeight": 44,
+                        "paddingHorizontal": "$spacing.lg"
                       }
                     },
                     "recipe": {
@@ -103998,6 +104507,12 @@
                               "lines": 1
                             },
                             "children": [],
+                            "style": {
+                              "@media (form-factor: phone)": {
+                                "fontSize": "$type.size.base",
+                                "lineHeight": "$type.lineHeight.base"
+                              }
+                            },
                             "recipe": {
                               "macro": "Row",
                               "part": "title",
@@ -104038,8 +104553,9 @@
                       "minHeight": "$control.buttonMd",
                       "paddingHorizontal": "$spacing.md",
                       "borderRadius": "$radius.full",
-                      "@media (max-width: $breakpoint.sm)": {
-                        "minHeight": 44
+                      "@media (form-factor: phone)": {
+                        "minHeight": 44,
+                        "paddingHorizontal": "$spacing.lg"
                       }
                     },
                     "recipe": {
@@ -104192,6 +104708,12 @@
                                       "lines": 1
                                     },
                                     "children": [],
+                                    "style": {
+                                      "@media (form-factor: phone)": {
+                                        "fontSize": "$type.size.base",
+                                        "lineHeight": "$type.lineHeight.base"
+                                      }
+                                    },
                                     "recipe": {
                                       "macro": "Row",
                                       "part": "title",
@@ -104252,8 +104774,9 @@
                               "minHeight": "$control.buttonMd",
                               "paddingHorizontal": "$spacing.md",
                               "borderRadius": "$radius.full",
-                              "@media (max-width: $breakpoint.sm)": {
-                                "minHeight": 44
+                              "@media (form-factor: phone)": {
+                                "minHeight": 44,
+                                "paddingHorizontal": "$spacing.lg"
                               }
                             },
                             "recipe": {
@@ -104554,6 +105077,12 @@
                               "lines": 1
                             },
                             "children": [],
+                            "style": {
+                              "@media (form-factor: phone)": {
+                                "fontSize": "$type.size.base",
+                                "lineHeight": "$type.lineHeight.base"
+                              }
+                            },
                             "recipe": {
                               "macro": "Row",
                               "part": "title",
@@ -104902,7 +105431,7 @@
                           "then": "center"
                         }
                       },
-                      "@media (max-width: $breakpoint.sm)": {
+                      "@media (form-factor: phone)": {
                         "@call": "cond",
                         "args": {
                           "if": {
@@ -104910,7 +105439,8 @@
                           },
                           "then": {},
                           "else": {
-                            "minHeight": 44
+                            "minHeight": 44,
+                            "paddingHorizontal": "$spacing.lg"
                           }
                         }
                       }
@@ -104984,6 +105514,12 @@
                               "lines": 1
                             },
                             "children": [],
+                            "style": {
+                              "@media (form-factor: phone)": {
+                                "fontSize": "$type.size.base",
+                                "lineHeight": "$type.lineHeight.base"
+                              }
+                            },
                             "recipe": {
                               "macro": "Row",
                               "part": "title",
@@ -105150,7 +105686,7 @@
                           "then": "center"
                         }
                       },
-                      "@media (max-width: $breakpoint.sm)": {
+                      "@media (form-factor: phone)": {
                         "@call": "cond",
                         "args": {
                           "if": {
@@ -105158,7 +105694,8 @@
                           },
                           "then": {},
                           "else": {
-                            "minHeight": 44
+                            "minHeight": 44,
+                            "paddingHorizontal": "$spacing.lg"
                           }
                         }
                       }
@@ -105405,6 +105942,12 @@
                                       "lines": 1
                                     },
                                     "children": [],
+                                    "style": {
+                                      "@media (form-factor: phone)": {
+                                        "fontSize": "$type.size.base",
+                                        "lineHeight": "$type.lineHeight.base"
+                                      }
+                                    },
                                     "recipe": {
                                       "macro": "Row",
                                       "part": "title",
@@ -105675,7 +106218,7 @@
                                   "then": "center"
                                 }
                               },
-                              "@media (max-width: $breakpoint.sm)": {
+                              "@media (form-factor: phone)": {
                                 "@call": "cond",
                                 "args": {
                                   "if": {
@@ -105683,7 +106226,8 @@
                                   },
                                   "then": {},
                                   "else": {
-                                    "minHeight": 44
+                                    "minHeight": 44,
+                                    "paddingHorizontal": "$spacing.lg"
                                   }
                                 }
                               }
@@ -106088,7 +106632,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -106172,7 +106716,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -106358,7 +106902,7 @@
                               "width": "$control.buttonIcon",
                               "justifyContent": "center",
                               "alignSelf": "center",
-                              "@media (max-width: $breakpoint.sm)": {}
+                              "@media (form-factor: phone)": {}
                             },
                             "recipe": {
                               "macro": "Row",
@@ -106587,6 +107131,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -106720,7 +107267,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -106870,6 +107417,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -107003,7 +107553,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -107084,6 +107634,9 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {}
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -107124,7 +107677,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -107181,6 +107734,9 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {}
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -107221,7 +107777,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -107244,7 +107800,9 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -107367,6 +107925,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -107453,7 +108014,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -107534,6 +108095,9 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {}
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -107574,7 +108138,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -107631,6 +108195,9 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {}
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -107671,7 +108238,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -107694,7 +108261,9 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -107827,6 +108396,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -108022,7 +108594,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -108133,6 +108705,9 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {}
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -108173,7 +108748,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -108230,6 +108805,9 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {}
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -108270,7 +108848,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -108293,7 +108871,9 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (form-factor: phone)": {}
             },
             "visible": {
               "@path": "/open"
@@ -108430,6 +109010,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -108563,7 +109146,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -108644,6 +109227,9 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {}
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -108684,7 +109270,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -108741,6 +109327,9 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {}
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -108781,7 +109370,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -108804,7 +109393,9 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -108943,6 +109534,12 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {
+                        "fontSize": "$type.size.base",
+                        "lineHeight": "$type.lineHeight.base"
+                      }
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -109182,8 +109779,9 @@
               "minHeight": "$control.row",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "minHeight": 44
+              "@media (form-factor: phone)": {
+                "minHeight": 44,
+                "paddingHorizontal": "$spacing.lg"
               }
             },
             "recipe": {
@@ -109247,6 +109845,9 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {}
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -109308,7 +109909,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -109331,7 +109932,11 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (form-factor: phone)": {
+                "paddingInlineEnd": "$spacing.lg"
+              }
             },
             "recipe": {
               "macro": "Row",
@@ -109465,6 +110070,12 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {
+                        "fontSize": "$type.size.base",
+                        "lineHeight": "$type.lineHeight.base"
+                      }
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -109675,8 +110286,9 @@
               "minHeight": "$control.row",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {
-                "minHeight": 44
+              "@media (form-factor: phone)": {
+                "minHeight": 44,
+                "paddingHorizontal": "$spacing.lg"
               }
             },
             "recipe": {
@@ -109740,6 +110352,9 @@
                           "lines": 1
                         },
                         "children": [],
+                        "style": {
+                          "@media (form-factor: phone)": {}
+                        },
                         "recipe": {
                           "macro": "Row",
                           "part": "title",
@@ -109801,7 +110416,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -109824,7 +110439,11 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (form-factor: phone)": {
+                "paddingInlineEnd": "$spacing.lg"
+              }
             },
             "recipe": {
               "macro": "Row",
@@ -110050,7 +110669,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -110208,7 +110827,7 @@
                           "width": "$control.buttonIcon",
                           "justifyContent": "center",
                           "alignSelf": "center",
-                          "@media (max-width: $breakpoint.sm)": {}
+                          "@media (form-factor: phone)": {}
                         },
                         "recipe": {
                           "macro": "Row",
@@ -110335,7 +110954,7 @@
                               "width": "$control.buttonIcon",
                               "justifyContent": "center",
                               "alignSelf": "center",
-                              "@media (max-width: $breakpoint.sm)": {}
+                              "@media (form-factor: phone)": {}
                             },
                             "recipe": {
                               "macro": "Row",
@@ -110439,7 +111058,7 @@
                               "width": "$control.buttonIcon",
                               "justifyContent": "center",
                               "alignSelf": "center",
-                              "@media (max-width: $breakpoint.sm)": {}
+                              "@media (form-factor: phone)": {}
                             },
                             "recipe": {
                               "macro": "Row",
@@ -110463,7 +111082,9 @@
                           "flexDirection": "column",
                           "gap": "$spacing.xxs",
                           "paddingInlineStart": "$spacing.none",
-                          "minWidth": 0
+                          "paddingInlineEnd": "$spacing.none",
+                          "minWidth": 0,
+                          "@media (form-factor: phone)": {}
                         },
                         "recipe": {
                           "macro": "Row",
@@ -110726,6 +111347,12 @@
                               "lines": 1
                             },
                             "children": [],
+                            "style": {
+                              "@media (form-factor: phone)": {
+                                "fontSize": "$type.size.base",
+                                "lineHeight": "$type.lineHeight.base"
+                              }
+                            },
                             "recipe": {
                               "macro": "Row",
                               "part": "title",
@@ -110766,8 +111393,9 @@
                       "minHeight": "$control.buttonMd",
                       "paddingHorizontal": "$spacing.md",
                       "borderRadius": "$radius.full",
-                      "@media (max-width: $breakpoint.sm)": {
-                        "minHeight": 44
+                      "@media (form-factor: phone)": {
+                        "minHeight": 44,
+                        "paddingHorizontal": "$spacing.lg"
                       }
                     },
                     "recipe": {
@@ -110835,6 +111463,9 @@
                                   "lines": 1
                                 },
                                 "children": [],
+                                "style": {
+                                  "@media (form-factor: phone)": {}
+                                },
                                 "recipe": {
                                   "macro": "Row",
                                   "part": "title",
@@ -110988,7 +111619,7 @@
                           "minHeight": "$control.rowCompact",
                           "paddingHorizontal": "$spacing.md",
                           "borderRadius": "$radius.md",
-                          "@media (max-width: $breakpoint.sm)": {}
+                          "@media (form-factor: phone)": {}
                         },
                         "recipe": {
                           "macro": "Row",
@@ -111298,6 +111929,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -111338,7 +111972,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -111478,6 +112112,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -111518,7 +112155,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -111642,6 +112279,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -111702,7 +112342,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -111815,6 +112455,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -111855,7 +112498,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -111984,6 +112627,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -112024,7 +112670,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -112143,6 +112789,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -112183,7 +112832,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -112284,6 +112933,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -112324,7 +112976,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -112414,6 +113066,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -112474,7 +113129,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -112683,6 +113338,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -112723,7 +113381,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -112863,6 +113521,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -112903,7 +113564,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -113043,6 +113704,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -113083,7 +113747,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -113200,6 +113864,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -113240,7 +113907,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -113338,6 +114005,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -113378,7 +114048,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -113479,6 +114149,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -113519,7 +114192,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -113609,6 +114282,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -113669,7 +114345,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -113858,6 +114534,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -113898,7 +114577,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -113997,6 +114676,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -114037,7 +114719,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -114118,6 +114800,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -114158,7 +114843,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -114238,6 +114923,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -114298,7 +114986,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -114564,6 +115252,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -114620,7 +115311,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -114938,6 +115629,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -114994,7 +115688,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -115258,6 +115952,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -115342,7 +116039,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -115515,6 +116212,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -115571,7 +116271,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -115818,6 +116518,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -115874,7 +116577,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -116123,6 +116826,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -116179,7 +116885,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -116380,6 +117086,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -116436,7 +117145,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -116754,6 +117463,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -116810,7 +117522,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -117043,6 +117755,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -117099,7 +117814,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -117220,6 +117935,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (form-factor: phone)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -117304,7 +118022,7 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (form-factor: phone)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -117572,7 +118290,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -117696,7 +118414,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -117869,7 +118587,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -117983,7 +118701,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -118097,7 +118815,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -118221,7 +118939,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -118345,7 +119063,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -118469,7 +119187,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
@@ -118632,7 +119350,7 @@
                       "width": "$control.buttonIcon",
                       "justifyContent": "center",
                       "alignSelf": "center",
-                      "@media (max-width: $breakpoint.sm)": {}
+                      "@media (form-factor: phone)": {}
                     },
                     "recipe": {
                       "macro": "Row",
