@@ -52,7 +52,8 @@ describe(`rows-rust`, () => {
     expect(storeColumns(`issue_labels`)).not.toContain(`board_id`)
     expect(storeColumns(`issue_labels`).at(-1)).toBe(`created_at`)
     expect(storeColumns(`sessions`)).toContain(`plan_mode`)
-    expect(storeColumns(`sessions`)).not.toContain(`background`)
+    expect(storeColumns(`sessions`)).toContain(`background`)
+    expect(storeColumns(`sessions`)).not.toContain(`subagent_key`)
     // PII stays server-side (shapes.rs header).
     expect(storeColumns(`issue_subscribers`)).not.toContain(`email`)
     expect(storeColumns(`team_invites`)).not.toContain(`token`)

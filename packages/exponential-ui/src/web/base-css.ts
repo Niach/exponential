@@ -120,11 +120,12 @@ const INLINE_OVERLAYS_CSS = [
  *  rule isolates (past up to two sole-child wrappers, a List's listitem):
  *  above that parent's own background, under every other box in it, so a
  *  direct hit on a neighbour always wins. Text fields (<input>,
- *  <textarea>) are their own target; a bubble tail owns its pseudo boxes. */
+ *  <textarea>) are their own target; a bubble tail owns its pseudo boxes.
+ *  #EXP-2549: the Dialog's close × keeps its `absolute` (top-right). */
 export const TOUCH_TARGET_SELECTOR = `:is(button,a[href],summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=slider],[role=treeitem]):not(input,textarea,[data-xui-tail])`
 const T = TOUCH_TARGET_SELECTOR
 const TOUCH_CSS = `.xui-surface[data-xui-touch] :is(:has(>${T}:not(:only-child)),:has(>:not(:only-child)>${T}:only-child),:has(>:not(:only-child)>:only-child>${T}:only-child)){isolation:isolate}
-.xui-surface[data-xui-touch] :where(${TOUCH_TARGET_SELECTOR}){position:relative}
+.xui-surface[data-xui-touch] :where(${TOUCH_TARGET_SELECTOR}):not(.xui-Dialog-close){position:relative}
 .xui-surface[data-xui-touch] ${TOUCH_TARGET_SELECTOR}::after{content:"";position:absolute;inset:min(0px,calc(50% - ${TOUCH_TARGET / 2}px));z-index:-1}`
 
 export const BASE_CSS = `@layer xui-base, xui-recipe, xui-node, xui-part, xui-author;
@@ -291,6 +292,11 @@ ${TOUCH_CSS}
 .xui-Dialog-overlay,.xui-Drawer-overlay{position:fixed;inset:0;z-index:50}
 .xui-Dialog-content{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:51;display:flex;flex-direction:column;width:calc(100% - 32px);max-width:512px;max-height:calc(100% - 32px);overflow:auto;outline:none}
 .xui-Dialog-content[data-xui-hold]{top:calc(50% + var(--xui-dialog-h0) / 2);transform:translate(-50%,-100%);max-height:calc(50% + var(--xui-dialog-h0) / 2 - 16px)}
+.xui-Dialog-content[data-r-size="panel"]{width:min(860px,calc(100% - 32px));max-width:none;height:min(600px,calc(100% - 32px));max-height:none;overflow:hidden}
+.xui-Dialog-content[data-r-size="panel"]>.xui-overlay-body{flex:1 1 auto;min-height:0;gap:0}
+.xui-Dialog-content[data-r-size="panel"]>.xui-overlay-body>*{flex:1 1 0;min-height:0}
+.xui-Dialog-content[data-r-size="panel"][data-xui-sheet]{left:0;top:0;transform:none;width:100%;height:100%}
+.xui-Dialog-content[data-r-size="panel"][data-xui-sheet]>.xui-Dialog-close{top:calc(var(--xui-spacing-sm) + env(safe-area-inset-top,0px));inset-inline-end:calc(var(--xui-spacing-sm) + env(safe-area-inset-right,0px))}
 .xui-Drawer-content{position:fixed;z-index:51;display:flex;flex-direction:column;overflow:auto;outline:none}
 .xui-Drawer-content[data-side="bottom"]{left:0;right:0;bottom:0;max-height:85%}
 .xui-Drawer-content[data-side="top"]{left:0;right:0;top:0;max-height:85%}
@@ -709,4 +715,4 @@ ${SHIMMER_CSS}
 ${REDUCED_EXTRA.replace(/\.xui-surface /g, `.xui-surface[data-xui-motion="reduce"] `)}
 ${INLINE_OVERLAYS_CSS}
 .xui-codeblock-pre,.xui-codeblock-pre>code,.xui-log-rows,.xui-Markdown-code,.xui-Markdown-codeBlock,.xui-Select-item[data-mono],.xui-Markdown-chipIdent{font-variant-ligatures:none}
-@layer xui-part{.xui-Markdown-quote{border-top-width:0;border-right-width:0;border-bottom-width:0;padding-right:0}.xui-md>:is(ul,ol):first-child>li:first-child{margin-top:0}.xui-md>:is(ul,ol):last-child>li:last-child{margin-bottom:0}}`
+@layer xui-part{.xui-Dialog-content[data-r-size="panel"][data-xui-sheet]{border-radius:0;border-width:0;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}.xui-Markdown-quote{border-top-width:0;border-right-width:0;border-bottom-width:0;padding-right:0}.xui-md>:is(ul,ol):first-child>li:first-child{margin-top:0}.xui-md>:is(ul,ol):last-child>li:last-child{margin-bottom:0}}`

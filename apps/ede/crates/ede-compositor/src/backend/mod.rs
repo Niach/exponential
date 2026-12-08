@@ -8,6 +8,7 @@
 mod cursor;
 pub mod activation;
 pub mod headless;
+pub mod readback;
 pub mod seat;
 #[cfg(feature = "udev")]
 pub mod udev;

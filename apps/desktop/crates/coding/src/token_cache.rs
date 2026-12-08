@@ -111,7 +111,10 @@ impl TokenCache {
 /// its `installationToken` answers instead.
 fn mint(trpc: &TrpcClient, repository_id: &str, board_id: Option<&str>) -> Result<MintedToken, ApiError> {
     match api::repositories::credentials(trpc, repository_id, board_id) {
-        Ok(credentials) => minted_token(credentials),
+        Ok(credentials) => minted_token(credentials).map(|mut minted| {
+            minted.url = minted.url.with_server(trpc.base_url());
+            minted
+        }),
         Err(ApiError::Http { status: 404, .. }) => {
             let token = api::repositories::installation_token(trpc, repository_id, board_id)?;
             Ok(MintedToken {

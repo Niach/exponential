@@ -27,7 +27,6 @@ const NOT_STORED: &[(&str, &str, &str)] = &[
     ("comments", "board_id", "denormalized trash fan-out key; the desktop scopes comments by issue_id"),
     ("issue_events", "board_id", "denormalized trash fan-out key; the desktop scopes events by issue_id"),
     ("issue_labels", "board_id", "denormalized trash fan-out key; the desktop scopes labels by issue_id"),
-    ("sessions", "background", "EXP-1374 drift found by this test: SessionRow.background reads it but the store never kept it (#EXP-2411)"),
     ("sessions", "subagent_key", "#EXP-1731 a CLI subagent row the device writes; the desktop session tree does not read it (eagent-hub-core has its own model)"),
 ];
 
@@ -45,7 +44,6 @@ const ROW_FIELDS_NOT_SENT: &[(&str, &str, &str)] = &[
 
 /// Row-struct fields the store does not keep. (table, field, reason)
 const ROW_FIELDS_NOT_STORED: &[(&str, &str, &str)] = &[
-    ("sessions", "background", "SessionRow.background: see NOT_STORED, always false on the desktop (#EXP-2411)"),
 ];
 
 // ---------------------------------------------------------------------------

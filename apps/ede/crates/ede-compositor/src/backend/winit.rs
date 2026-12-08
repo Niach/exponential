@@ -55,6 +55,12 @@ pub fn init(event_loop: &mut EventLoop<'static, Ede>, state: &mut Ede) -> Result
     // Captures on the window's GLES renderer (#EDE-100).
     let capturer = backend.clone();
     state.capture_renderer = Some(Box::new(move |state, what| super::capture_on_gles(capturer.borrow_mut().renderer(), state, what)));
+    // #PERF-24: and lent for the asynchronous ones.
+    let lender = backend.clone();
+    state.capture_gles = Some(Box::new(move |state, f| {
+        f(lender.borrow_mut().renderer(), state);
+        Ok(())
+    }));
 
     event_loop.handle().insert_source(winit, move |event, _, state| {
         let mut backend_ref = backend.borrow_mut();

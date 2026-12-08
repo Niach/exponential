@@ -2171,6 +2171,15 @@
                 "padding": "$spacing.xl",
                 "gap": "$spacing.lg"
               }
+            },
+            {
+              "when": {
+                "size": "panel"
+              },
+              "style": {
+                "padding": "$spacing.none",
+                "gap": "$spacing.none"
+              }
             }
           ],
           "title": [
@@ -12495,6 +12504,15 @@
                 "boxShadow": "$shadow.lg",
                 "padding": "$spacing.xl",
                 "gap": "$spacing.lg"
+              }
+            },
+            {
+              "when": {
+                "size": "panel"
+              },
+              "style": {
+                "padding": "$spacing.none",
+                "gap": "$spacing.none"
               }
             },
             {
@@ -24215,6 +24233,15 @@
               }
             },
             {
+              "when": {
+                "size": "panel"
+              },
+              "style": {
+                "padding": "$spacing.none",
+                "gap": "$spacing.none"
+              }
+            },
+            {
               "style": {
                 "borderRadius": "$radius.xl3",
                 "borderWidth": "$border.none"
@@ -35036,6 +35063,15 @@
                 "boxShadow": "$shadow.lg",
                 "padding": "$spacing.xl",
                 "gap": "$spacing.lg"
+              }
+            },
+            {
+              "when": {
+                "size": "panel"
+              },
+              "style": {
+                "padding": "$spacing.none",
+                "gap": "$spacing.none"
               }
             },
             {

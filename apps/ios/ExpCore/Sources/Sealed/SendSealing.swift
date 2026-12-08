@@ -302,7 +302,8 @@ public struct SendSealing: Sendable {
         mentions: [String]?,
         deviceIds: @Sendable (String?) -> [String],
         fresh: Bool = false,
-        actionCard: String? = nil
+        actionCard: String? = nil,
+        name: String? = nil
     ) async throws -> PreparedSend {
         let plain = PreparedSend(
             input: SealedSendInput(input: input, mentionUserIds: mentions, actionCard: actionCard.flatMap(WireJSON.init(json:))),
@@ -334,7 +335,10 @@ public struct SendSealing: Sendable {
         // A clear tree takes plaintext and is never keyed.
         if root?.clearTree == true { return plain }
         // #EXP-2067: a press's card leaves sealed like a text.
-        let hasText = !(input.text ?? "").isEmpty || !(input.name ?? "").isEmpty || actionCard != nil
+        // #VAPP-342: `name` = a new root's name an app's call gives (no
+        // form carries one): sealed like a child's, never in clear.
+        let name = input.name ?? name
+        let hasText = !(input.text ?? "").isEmpty || !(name ?? "").isEmpty || actionCard != nil
         let refuse = { () throws -> PreparedSend in
             guard hasText else { return plain }
             logger.error("No key to seal this send to: refused, nothing sent")
@@ -350,7 +354,7 @@ public struct SendSealing: Sendable {
                 throw SealRefusal()
             }
             return PreparedSend(
-                input: try self.seal(input, to: key, mentions: mentions, actionCard: actionCard), newKey: nil,
+                input: try self.seal(input, to: key, mentions: mentions, actionCard: actionCard, name: name), newKey: nil,
                 accountId: accountId, sealedTo: (rootId, key.epoch)
             )
         }
@@ -409,7 +413,8 @@ public struct SendSealing: Sendable {
                 shared: false
             )
             let sealed = try self.seal(
-                input, to: TreeSealKey(publicKey: key.publicKey, epoch: 1), mentions: mentions, seal: seal, actionCard: actionCard
+                input, to: TreeSealKey(publicKey: key.publicKey, epoch: 1), mentions: mentions, seal: seal, actionCard: actionCard,
+                name: name
             )
             return PreparedSend(input: sealed, newKey: key, accountId: accountId)
         } catch {
@@ -517,7 +522,8 @@ public struct SendSealing: Sendable {
         to key: TreeSealKey,
         mentions: [String]?,
         seal: NewChatSeal? = nil,
-        actionCard: String? = nil
+        actionCard: String? = nil,
+        name: String? = nil
     ) throws -> SealedSendInput {
         do {
             var sealed = input
@@ -526,7 +532,7 @@ public struct SendSealing: Sendable {
                 sealed = sealed.with(text: try crypto.sealBody(treePublicKey: key.publicKey, epoch: key.epoch, text: body))
             }
             var sealedName: String?
-            if let name = input.name, !name.isEmpty {
+            if let name = input.name ?? name, !name.isEmpty {
                 sealedName = try crypto.sealBody(treePublicKey: key.publicKey, epoch: key.epoch, text: name)
                 sealed = sealed.withoutName()
             }
