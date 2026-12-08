@@ -534,6 +534,42 @@ fn the_claude_mcp_timeout_only_fills_the_gap() {
     assert!(tuned.env.is_empty(), "{:?}", tuned.env);
 }
 
+/// #EXP-2596: the FEED-25 bound cut every code-mode exec at ~120 s although
+/// its timeout_ms reaches 30 min. With code mode wired, the filled bound
+/// covers the longest exec; without it, it stays FEED-25's; a host's own
+/// value is never touched (the server caps execs under it instead).
+#[test]
+fn code_mode_lifts_the_claude_tool_timeout_past_the_longest_exec() {
+    assert!(
+        std::time::Duration::from_millis(CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS) >= codemode::EXEC_MAX_TIMEOUT + std::time::Duration::from_secs(30),
+        "the client must outlive the longest exec"
+    );
+    let timeout = |spawn: &SpawnSpec| {
+        spawn.env.iter().find(|(k, _)| k == CLAUDE_MCP_TOOL_TIMEOUT_ENV).map(|(_, v)| v.clone())
+    };
+    let mut wired = ResolvedMcp::default();
+    let grant = codemode::Grant { url: "http://127.0.0.1:1/mcp".into(), token: "t".into() };
+    crate::mcp_servers::attach_codemode(&mut wired, &grant);
+    let filled = with_claude_mcp_timeout(SpawnSpec::new("claude"), None);
+    let lifted = with_codemode_tool_timeout(filled.clone(), CodingAgent::Claude, &wired);
+    assert_eq!(timeout(&lifted), Some(CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS.to_string()));
+    assert_eq!(lifted.env.len(), 1, "replaced, not doubled: {:?}", lifted.env);
+    let plain = with_codemode_tool_timeout(filled.clone(), CodingAgent::Claude, &ResolvedMcp::default());
+    assert_eq!(timeout(&plain), Some(CLAUDE_MCP_TOOL_TIMEOUT_MS.to_string()));
+    let tuned = SpawnSpec::new("claude").env(CLAUDE_MCP_TOOL_TIMEOUT_ENV, "30000");
+    assert_eq!(timeout(&with_codemode_tool_timeout(tuned, CodingAgent::Claude, &wired)), Some("30000".to_string()));
+    let codex = with_codemode_tool_timeout(SpawnSpec::new("codex"), CodingAgent::Codex, &wired);
+    assert_eq!(timeout(&codex), None);
+
+    // What the code-mode server is told to cap execs under.
+    let ms = |ms: u64| Some(std::time::Duration::from_millis(ms));
+    assert_eq!(codemode_client_timeout(CodingAgent::Claude, None), ms(CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS));
+    assert_eq!(codemode_client_timeout(CodingAgent::Claude, Some("".into())), ms(CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS));
+    assert_eq!(codemode_client_timeout(CodingAgent::Claude, Some("30000".into())), ms(30_000));
+    assert_eq!(codemode_client_timeout(CodingAgent::Claude, Some("soon".into())), None);
+    assert_eq!(codemode_client_timeout(CodingAgent::Codex, None), ms(eagent::mcp::CODEMODE_TOOL_TIMEOUT_SECS * 1000));
+}
+
 /// The repo-less action-scratch flow keeps working: no governing work
 /// tree means nothing can stage the file, so the guard passes and the
 /// config is written.

@@ -14,7 +14,7 @@ import { assertWithinStorageLimit } from "@/lib/billing"
 import { buildRuntimeConfig } from "@/lib/runtime-config"
 import { createAgentBugReport } from "@/lib/widget/agent-report"
 import { err, ok } from "../helpers"
-import { assertAttachmentUploadAccess, assertLooseAttachmentUploadAccess, finalizeSignedAttachmentUpload, mintSignedAttachmentUpload } from "../handlers/attachments-upload"
+import { assertAttachmentUploadAccess, assertLooseAttachmentUploadAccess, decodeUploadBase64, finalizeSignedAttachmentUpload, mintSignedAttachmentUpload } from "../handlers/attachments-upload"
 import { prepareSessionImageBytes, rollbackSessionImage, sessionAttachmentValues } from "@/lib/storage/session-attachment-upload"
 import { assertBoardGranted, isTeamFullyGranted } from "../scope"
 import { agentBugReportLimiter, caller, resolveIssueId, strictInput, uuidString } from "./shared"
@@ -139,7 +139,7 @@ export function registerUploadTools(scope: ToolScope) {
               })
             )
           }
-          const looseBody = new Uint8Array(Buffer.from(dataBase64, `base64`))
+          const looseBody = decodeUploadBase64(dataBase64)
           if (looseBody.byteLength === 0) {
             throw new Error(`Decoded file is empty. Check the base64 payload.`)
           }
@@ -204,7 +204,7 @@ export function registerUploadTools(scope: ToolScope) {
           )
         }
 
-        const body = new Uint8Array(Buffer.from(dataBase64, `base64`))
+        const body = decodeUploadBase64(dataBase64)
         if (body.byteLength === 0) {
           throw new Error(`Decoded file is empty. Check the base64 payload.`)
         }
