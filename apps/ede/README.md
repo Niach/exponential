@@ -1814,3 +1814,19 @@ Probes (raw `to_paint_ms`, the detecting capture included: 13-18 ms idle, 25-80 
 | Chromium, plain Xvfb, no eDE (pixel poll, no capture cost) | 9.4 / 10.0 / 11.0 p50 | 11.5 / 11.9 / 9.4 p50 |
 
 Xwayland and native Wayland are the same within noise. With the capture probe and stress, the compositor logged main-loop hangs of 101-135 ms (EXP_FRAME_STATS); the own-client arms never did. In-run at idle CPU weight (separate arm): shell typing p50 79 / p99 383 / max 972 ms stressed, hangs up to 662 ms.
+
+### Render scheduling (#EXP-2567)
+
+An output with no frame on the way renders as soon as damage may have arrived (`Ede::render_hint`: a person commit carrying a buffer or damage, the person's input), instead of waiting up to a refresh for its idle timer; one frame per vblank stays (udev: never over a queued flip; headless: a virtual vblank on a fixed 60 Hz grid, was 16 ms re-armed after the work, ~57 Hz). Empty commits (a frame callback request alone) never render. Same rig, old (c3719cdc58) and new compositor back to back, 3 rounds, medians of the per-run p50 / p95 / p99, max over runs, ms, 2026-12-08, weight 100 (app.slice):
+
+| arm | `--settle 20` (input on an idle output) old → new | back-to-back input (`--settle 0`) old → new |
+|---|---|---|
+| pixman idle, motion | 8.4 / 15.7 / 16.6 → 0.7 / 1.0 / 1.1 | 9.2 / 15.9 / 16.6 → 6.4 / 13.7 / 14.3 |
+| pixman idle, key | 9.0 / 15.8 / 16.6 → 0.8 / 1.1 / 1.2 | 8.8 / 16.1 / 16.8 → 5.9 / 13.4 / 14.3 |
+| pixman stress, key | 9.2 / 15.7 / 17.4 → 0.4 / 1.8 / 3.6 | 9.2 / 16.0 / 18.3 → 5.3 / 13.4 / 15.3 |
+| GLES idle, motion | 10.7 / 17.4 / 18.1 → 2.0 / 2.4 / 2.6 | 10.2 / 17.5 / 18.2 → 5.0 / 13.4 / 14.4 |
+| GLES idle, key | 10.5 / 16.8 / 17.9 → 2.1 / 2.5 / 2.9 | 10.2 / 17.3 / 18.1 → 5.2 / 12.8 / 14.0 |
+| GLES stress, motion | 9.8 / 16.5 / 17.6 → 1.4 / 3.5 / 5.4 | 10.4 / 17.2 / 19.9 → 5.8 / 13.8 / 14.5 |
+| GLES stress, key | 9.6 / 16.7 / 18.1 → 1.3 / 2.5 / 4.2 | 10.8 / 17.2 / 19.9 → 5.2 / 13.5 / 14.6 |
+
+Back-to-back input (the random 2..19 ms pause) lands about half the time within the refresh of the last sample's frame, and that one waits for the vblank: the one-frame-per-refresh rule, not the clock's phase. Pacing: 16.7 ms intervals on both backends (old 16.1 pixman / 17.4 GLES). The headless `to_present` is the frame's render (udev: the flip queued); a real display adds the wait for its next vblank, and udev's page-flip path is not exercised here.
