@@ -7021,8 +7021,8 @@
         "file": "shots/repo-ci/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 41482,
-        "sha256": "a7737268954a34cf0ce811946ede9de83c8c1fa18a3a920dc1e5e42c497c9d59"
+        "bytes": 54118,
+        "sha256": "e7f00569b5d07c9a6ae213e28faef88cdd94679c5db66a9abb7eff110a1639c7"
       },
       "desktop": {
         "file": "shots/repo-ci/desktop.webp",
