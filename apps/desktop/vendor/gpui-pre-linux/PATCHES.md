@@ -213,10 +213,34 @@ Marked `Exponential patch (#EXP-2253)` in the source.
   element at HALF the pointer's position (the composer card under the
   cursor showed no drop state and got no drop).
 
+## No panic when the X server is missing or goes away (#ERR-38)
+
+Marked `Exponential patch (#ERR-38)` in the source. Upstream panicked at
+startup with "failed to connect to X server" whenever the display server the
+environment named was down (Xwayland restarting under eDE), and a server that
+went away while the app ran turned into a stream of error reports
+(DestroyWindow, the clipboard worker, XIM) on the way out.
+
+- **`src/linux/display_connection.rs`, `src/linux/platform.rs`:**
+  `select_backends` lists every display server the environment names
+  (Wayland, then X11); starting up and switching modes try them in order
+  (`connect_first`). None reachable at startup = exit status 1 with the
+  reasons on stderr, no panic.
+- **`src/linux/x11/client.rs`:** `dispatch_x11_events`: an I/O error on the X
+  connection (the server closed it) logs one warning, removes the source and
+  stops the event loop, so the app quits cleanly. Windows belong to the
+  connection, so it does not reconnect. A XIM client error (handled by
+  falling back to plain key events) is a warning.
+- **`src/linux/x11/window.rs`:** no DestroyWindow on a broken connection.
+- **`src/linux/x11/clipboard.rs`:** the worker ends quietly when the server
+  closes its connection; the handover skips a server that is gone.
+- **Test:** `x11_connection_tests` (`platform.rs`, child processes on a
+  private Xvfb), in the gate's vendored patch test step.
+
 ## Packaging
 
 `Cargo.toml` stays the crates.io-normalised manifest. Dropped from the
 published crate: `Cargo.lock`, `Cargo.toml.orig`, `.cargo_vcs_info.json`,
-`.cargo-ok`. Tests: `cargo test -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard handed_activation frame_demand`
+`.cargo-ok`. Tests: `cargo test -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard handed_activation frame_demand x11_connection`
 from `apps/desktop` (the input shape and clipboard round-trip tests start a
 private Xvfb and are skipped without one).
