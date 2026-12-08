@@ -318,6 +318,8 @@ impl NewAgentPane {
             cli: login.as_ref().map(|login| login.agent.id().to_string()),
             account: login.as_ref().and_then(coding::AccountOption::wire_account),
             model: self.model.clone(),
+            // #FEED-365: picked on the agent's page once it exists.
+            repository_id: None,
         };
         cx.spawn_in(window, async move |this, window| {
             let result = window.background_executor().spawn(async move { api::agents::create(&trpc, &input) }).await;
