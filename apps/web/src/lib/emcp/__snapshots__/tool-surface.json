@@ -1380,7 +1380,7 @@
     {
       "name": "exponential_sessions_send",
       "title": null,
-      "description": "sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
+      "description": "sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
       "annotations": null,
       "_meta": {
         "anthropic/alwaysLoad": true
@@ -2218,7 +2218,7 @@
     {
       "name": "exponential_pr_open",
       "title": null,
-      "description": "Open a GitHub PR (via the GitHub App, never 'gh') from head (default your session's branch) into base (default: the open PR below head, else the default branch; a PR on another open PR's branch stacks on it). issueIds (UUIDs or identifiers) = the issues it closes. Omitted = your session's SHARE of the tree, not the root's whole list: the issues your session or its children linked plus the root issues your start message names as #IDENT (the root's own PR takes them all; no share links none; issues a merged PR closed are left out). repositoryId when there are none. Body = a server summary + your result pictures. A UI diff needs a result picture per platform (exponential_show pictures, label starts web/web-mobile/ios/android/desktop) or notRun naming the screen you could not run. Linked issues (the result's issues) take the team's PR-open status.",
+      "description": "Open a GitHub PR (via the GitHub App, never 'gh') from head (default your session's branch) into base (default: the open PR below head, else the default branch; a PR on another open PR's branch stacks on it). issueIds (UUIDs or identifiers) = the issues it closes; [] = none (a PR needs no issue, never file one for it). Omitted = your session's SHARE of the tree, not the root's whole list: the issues your session or its children linked plus the root issues your start message names as #IDENT (the root's own PR takes them all; no share links none; issues a merged PR closed are left out). repositoryId when there are none. Body = a server summary + your result pictures. A UI diff needs a result picture per platform (exponential_show pictures, label starts web/web-mobile/ios/android/desktop) or notRun naming the screen you could not run. Linked issues (the result's issues) take the team's PR-open status.",
       "annotations": null,
       "_meta": {
         "anthropic/alwaysLoad": true
@@ -2253,7 +2253,6 @@
             "type": "string"
           },
           "issueIds": {
-            "minItems": 1,
             "maxItems": 30,
             "type": "array",
             "items": {
@@ -5755,6 +5754,46 @@
       }
     },
     {
+      "name": "exponential_boards_archive",
+      "title": null,
+      "description": "Archive a board (owner only): it and its issues leave every list and sync until unarchived; nothing is deleted.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "exponential_boards_unarchive",
+      "title": null,
+      "description": "Unarchive a board (owner only): it and its issues come back.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "exponential_boards_set_repository",
       "title": null,
       "description": "Set a board's (UUID) DEFAULT repository (same team), or repositoryId: null to clear it. Owner/admin only. New chats on its issues without a pick or a live PR use it. The branch pin resets unless defaultBranch is passed.",
@@ -6304,6 +6343,8 @@
         "exponential_events_emit",
         "exponential_events_list",
         "exponential_boards_delete",
+        "exponential_boards_archive",
+        "exponential_boards_unarchive",
         "exponential_boards_set_repository",
         "exponential_teams_create",
         "exponential_teams_update",
@@ -6646,6 +6687,8 @@
         "exponential_events_emit",
         "exponential_events_list",
         "exponential_boards_delete",
+        "exponential_boards_archive",
+        "exponential_boards_unarchive",
         "exponential_boards_set_repository",
         "exponential_teams_create",
         "exponential_teams_update",
@@ -6880,6 +6923,8 @@
         "create": "boards_create",
         "update": "boards_update",
         "delete": "boards_delete",
+        "archive": "boards_archive",
+        "unarchive": "boards_unarchive",
         "set_repository": "boards_set_repository"
       }
     },
@@ -7348,7 +7393,7 @@
     {
       "name": "exponential_sessions_send",
       "title": "Message or start a session",
-      "description": "sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
+      "description": "sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
       "annotations": {
         "title": "Message or start a session",
         "readOnlyHint": false,
@@ -7668,7 +7713,7 @@
     {
       "name": "exponential_boards",
       "title": "Read boards",
-      "description": "Boards of a team: list, get, create, update, delete (trash), set_repository. Writes: exponential_boards_write. op = list{teamId?, limit?, offset?} | get{id}",
+      "description": "Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository. Writes: exponential_boards_write. op = list{teamId?, limit?, offset?} | get{id}",
       "annotations": {
         "title": "Read boards",
         "readOnlyHint": true
@@ -7686,6 +7731,8 @@
               "create",
               "update",
               "delete",
+              "archive",
+              "unarchive",
               "set_repository"
             ]
           }
@@ -7699,7 +7746,7 @@
     {
       "name": "exponential_boards_write",
       "title": "Change boards",
-      "description": "Boards of a team: list, get, create, update, delete (trash), set_repository. Reads: exponential_boards. Never delete ids from a list result. op = create{teamId, name, prefix, color?, icon?, repository?, defaultBranch?} | update{id, icon?, name?, color?, defaultBranch?} | delete{id} | set_repository{id, repositoryId, defaultBranch?}",
+      "description": "Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository. Reads: exponential_boards. Never delete ids from a list result. op = create{teamId, name, prefix, color?, icon?, repository?, defaultBranch?} | update{id, icon?, name?, color?, defaultBranch?} | delete{id} | archive{id} | unarchive{id} | set_repository{id, repositoryId, defaultBranch?}",
       "annotations": {
         "title": "Change boards",
         "readOnlyHint": false,
@@ -7716,6 +7763,8 @@
               "create",
               "update",
               "delete",
+              "archive",
+              "unarchive",
               "set_repository"
             ]
           }

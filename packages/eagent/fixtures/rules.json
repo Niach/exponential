@@ -105,6 +105,7 @@
     "tooMany": "A chat runs at most {max} sessions at once",
     "endedNeedsMessage": "This session has ended: send a message to continue it",
     "startNeedsWork": "Name the session to message (sessionId, agentId, appId or parentId), or give the new session a text or issues; wakeOn alone watches from your own session",
+    "wakeOnNeedsTarget": "wakeOn never starts a session: pass sessionId (your own, without text, to wake yourself; or the session you message) or parentId",
     "endedNothingToAnswer": "This session has ended: nothing to answer",
     "parentBranchUnpublished": "{branch} (the parent's branch) is not on origin, and a child bases on it: push it (`git push -u origin {branch}`), then start the child again.",
     "continuationRedirect": "{id} has ended: this went to {continuationId}, its live continuation.",

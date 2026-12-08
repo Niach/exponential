@@ -720,6 +720,8 @@ struct SendData {
     id: Option<String>,
     /// #EXP-2581: a calling session's message to an ENDED child continues it only with this; else it is a note.
     resume: Option<bool>,
+    /// #EXP-2600: what the caller asks to be woken by (a start never takes it).
+    wake_on: Option<Vec<String>>,
     parent_id: Option<String>,
     session_id: Option<String>,
     user_id: Option<String>,
@@ -2287,6 +2289,9 @@ fn step(ctx: &mut Ctx, event: &HubEvent, data: &Value) -> Step<StepResult> {
             let caller = caller(ctx)?;
             if send.parent_id.as_deref().is_some_and(|id| !id.is_empty()) {
                 start_child(ctx, &send, caller.as_ref())
+            } else if send.wake_on.as_ref().is_some_and(|ids| !ids.is_empty()) {
+                // #EXP-2600: a wakeOn with no session named is a mistaken self-wake, never a new root.
+                refuse(ErrorCode::Invalid, text(&["wakeOnNeedsTarget"]))
             } else {
                 start_root(ctx, &send, caller.as_ref())
             }

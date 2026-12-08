@@ -1015,6 +1015,10 @@ export const START_NEEDS_WORK = `Name the session to message (sessionId, agentId
  *  `copy.endedNote`, drift-gated). */
 export const ENDED_NOTE = (id: string) =>
   `${id} has ended: your message is kept there as a note and runs nothing. To continue its work, send it again with resume: true.`
+/** #EXP-2600 (eagent tree.json): a start naming no session that carries
+ *  `wakeOn` is a mistaken self-wake, refused: never a new root. Spec copy:
+ *  packages/eagent rules `copy.wakeOnNeedsTarget`. */
+export const WAKE_ON_NEEDS_TARGET = `wakeOn never starts a session: pass sessionId (your own, without text, to wake yourself; or the session you message) or parentId`
 
 function startsNothing(input: SessionsSendInput): boolean {
   if (input.sessionId || input.agentId || input.appId || input.designSystemId || input.parentId) return false
@@ -1157,6 +1161,8 @@ async function sendSessionAs(
       outcome = await startChild(starter, uploaderIds, input, caller, extras, args.viaMcp === true)
     } else if (startsNothing(input)) {
       outcome = await watchOnly(caller, input)
+    } else if (input.wakeOn?.length) {
+      throw new TRPCError({ code: `BAD_REQUEST`, message: WAKE_ON_NEEDS_TARGET })
     } else {
       outcome = await startRoot(starter, uploaderIds, input, caller, args.viaMcp === true)
     }

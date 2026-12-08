@@ -545,6 +545,8 @@ interface SendData {
   id?: string
   /** #EXP-2581: a calling session's message to an ENDED child continues it only with this; else it is a note. */
   resume?: boolean
+  /** #EXP-2600: what the caller asks to be woken by (a start never takes it). */
+  wakeOn?: string[]
   parentId?: string
   sessionId?: string
   callerId?: string
@@ -1511,6 +1513,8 @@ export function reduce(state: HubState, event: HubEvent): Outcome {
     let result: StepResult
     switch (event.kind) {
       case `send.start`:
+        // #EXP-2600: a wakeOn with no session named is a mistaken self-wake, never a new root.
+        if (!data.parentId && (data.wakeOn as string[] | undefined)?.length) refuse(`invalid`, copy.wakeOnNeedsTarget)
         result = data.parentId ? startChild(ctx, data as SendData, caller()) : startRoot(ctx, data as SendData, caller())
         break
       case `send.message`:
