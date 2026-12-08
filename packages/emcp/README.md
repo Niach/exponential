@@ -15,6 +15,7 @@ import fixture from "@exp/emcp/fixtures/exposes.json" with { type: "json" }
 | `vault.json` | `VAULT_KEY` keyrings, `ev1.<kid>.<iv>.<body>` AES-256-GCM, the row-binding AAD, rotation, exact vectors |
 | `upstream.json` | one member's upstream connection: states, transitions, callable, the consent page's missing upstreams; `binding` = `upstream:<server>/<tool>` read bindings (parse, declare, read-only, cache key, value, banners) |
 | `deletes.json` | the destructive ops: one explicit id, the delete burst guard + its team event, the audit `target`, tool tests refusing prod |
+| `duplicates.json` | the duplicate guard on issues create + report_bug: top 3 similar open issues, refuse a likely duplicate unless force or duplicateOf |
 | `hub.json` | the device's local hub (#EXP-1507): server names, a run's tool list under its grant (a level per server), routing, the `mcp_calls` row per call |
 | `skills.json` | Skills over MCP (#NEW-145): `skill://<team-slug>/<name>/SKILL.md` + the built-ins at `skill://exponential/…`, complete manifests, `sha256:` digests over the served bytes, `ttlMs` / `cacheScope`, `skills/list`, `skills/get`, `resources/read`, `resources/directory/read`, -32602 cases |
 | `elicitation.json` | form confirms on every delete and session stop, team and device picks, URL mode only to `/mcp/elicit/<id>`, the no-secret rule, decline / cancel / no capability, the MRTR `requestState` (exact vectors; shared with files) |

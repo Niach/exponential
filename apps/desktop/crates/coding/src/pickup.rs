@@ -656,6 +656,14 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
         input.sessions.iter().map(|row| (row.id.as_str(), row)).collect();
     let messages: HashMap<&str, &MessageRow> =
         all_messages.iter().map(|row| (row.id.as_str(), *row)).collect();
+    // #FEED-350: pending input held for its key is said in the log (once per
+    // message), so a session the server reads "Not picked up" while its
+    // device waits for a key is diagnosable.
+    for message in all_messages.iter().copied().filter(|m| awaits_key(m)) {
+        if is_pending_input(message) || is_answered_tool_card(message) {
+            note_awaiting_key(message);
+        }
+    }
     // EXP-1329: pending INPUT — a person's message or another session's (a
     // child's report), the latter worded as its turn ([`input_text`]).
     let inputs: Vec<MessageRow> = all_messages
@@ -1392,6 +1400,45 @@ fn is_sealed_message(message: &MessageRow) -> bool {
 /// holder wraps the key, and the next pass delivers the real text.
 fn awaits_key(message: &MessageRow) -> bool {
     message.seal == Some(SealState::Locked)
+}
+
+/// #FEED-350: how many held-for-key message ids [`note_awaiting_key`]
+/// remembers (each is said once; past this the memo starts over).
+const AWAITING_KEY_KEPT: usize = 1024;
+
+static AWAITING_KEY: std::sync::Mutex<Option<HashSet<String>>> = std::sync::Mutex::new(None);
+
+/// #FEED-350: a pending input the pickup holds because this install has no
+/// key for it ([`awaits_key`]) is otherwise silent: nothing is consumed,
+/// nothing is replied (a sealed tree takes no plaintext and the device has
+/// no key to seal with), and the server's watchdog reads the session "Not
+/// picked up". Said in the log ONCE per message, with what the key holder
+/// is doing; `true` = said now.
+fn note_awaiting_key(message: &MessageRow) -> bool {
+    let mut said = locked(&AWAITING_KEY);
+    let said = said.get_or_insert_with(HashSet::new);
+    if said.contains(&message.id) {
+        return false;
+    }
+    if said.len() >= AWAITING_KEY_KEPT {
+        said.clear();
+    }
+    said.insert(message.id.clone());
+    let holder = if crate::sealing::service().is_some() {
+        "a key holder runs (no wrap for this install yet)".to_string()
+    } else if let Some(reason) = crate::sealing::holder_off_reason() {
+        format!("no key holder: {}", reason.code())
+    } else if crate::sealing::key_holder_missing() {
+        "no key holder (it never came)".to_string()
+    } else {
+        "the key holder is still coming".to_string()
+    };
+    log::warn!(
+        "pickup: session {} input {} waits for its tree key, not handed on; {holder}",
+        message.session_id,
+        message.id
+    );
+    true
 }
 
 /// The agent-facing copy of a sealed row ([`crate::sealing::open_message`]:

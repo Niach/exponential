@@ -100,4 +100,4 @@ server checks every write again and stays the authority), applies the sets
 and runs the calls. A failure before the commit lands nothing and is sent as
 `EXECUTION_ERROR` (the host's `onActionFailed` shows the toast). A press runs
 an action on the client host; the server broker will run them for `exposes`
-and automations (A1). P2P stores (spezl) promise no cross-peer invariants.
+and automations (A1). P2P stores promise no cross-peer invariants.

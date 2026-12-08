@@ -50,16 +50,16 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-06-one-look",
-    date: "2026-12-06",
-    title: "One look on every device, action sheets on phones, and clearer CI waits",
-    summary: "Desktop and CLI 0.14.197, Android 0.14.169 and iOS 0.14.153 (after App Store review): buttons, fields, dialogs and type match on every platform, cards no longer nest inside cards, phones open menus as action sheets, and a CI job held by a paused runner says so.",
-    body: r##"- **One look everywhere**: buttons, text fields, dialogs, hairlines and type sizes match the web on desktop, iOS and Android.
-- **Flatter cards**: questions, plans, decisions, comments and onboarding no longer put a card inside a card.
-- **Phone menus**: a menu opens as a bottom action sheet, and a long press on a row opens its menu.
-- **CI**: a job waiting on a paused runner says which runner and why, and agents see the same reason.
-- **Devices**: the device page drops Recent jobs, and This device in the desktop's settings opens your device's page.
-- **Chats**: a chat follows new messages consistently on every platform."##,
+    id: "2026-12-07-settings-dialog",
+    date: "2026-12-07",
+    title: "Settings in one dialog, with search",
+    summary: "Settings open as one dialog over whatever you were looking at, on every platform: your pages, your devices and your teams in one list, and a search that finds any setting and lets you change it right in the results.",
+    body: r##"- **One dialog**: Settings open over the page you were on, with every page in one list on the left: you, this device, your other devices and your teams.
+- **Team switcher**: the Team group's caption switches which team's settings you see.
+- **Devices inside**: a device's settings, including its CI runner, models and Remove device, open inside the dialog.
+- **Search**: type to find any setting across every page and change it right in the results; Open jumps to its page.
+- **Phones**: the same list as a full-screen sheet, each page with its title in the top bar.
+- **Links keep working**: every old settings link opens the dialog on its page."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

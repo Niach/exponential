@@ -493,5 +493,21 @@
   "failure": {
     "runVerb": "run",
     "fallback": "The operation failed."
+  },
+  "sealedWrites": {
+    "functions": [
+      "exponential_sessions_send"
+    ],
+    "unsealed": [
+      "exponential_sessions_end"
+    ],
+    "keys": [
+      "text",
+      "name",
+      "sealedName",
+      "seal",
+      "mentionUserIds",
+      "refIssueIds"
+    ]
   }
 }

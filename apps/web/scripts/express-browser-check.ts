@@ -103,6 +103,7 @@ async function exportApps(args: string[]): Promise<number> {
     let n = 0
     const unserved: string[] = []
     const unservedCalls: string[] = []
+    const unsealed: string[] = []
     for (const { a: r, triggers } of rows as { a: Record<string, any>; triggers: unknown }[]) {
       if (only && !only.includes(r.id) && !only.includes(r.slug)) continue
       const file: ExportedApp = {
@@ -126,8 +127,13 @@ async function exportApps(args: string[]): Promise<number> {
         console.log(`screen calls ${r.slug}: ${gate.calls}`)
         if (gate.calls.includes(`UNSERVED`)) unservedCalls.push(r.slug)
       }
+      if (gate.sealed) {
+        console.log(`sealed writes ${r.slug}: ${gate.sealed}`)
+        if (gate.sealed.includes(`UNSEALED`)) unsealed.push(r.slug)
+      }
     }
     console.log(`exported ${n} app(s) to ${out} (packages only, no records)`)
+    console.log(`sealed writes: ${unsealed.length ? `${unsealed.length} app(s) write into a session unsealed (held): ${unsealed.join(`, `)}` : `every write into a session is sealed`}`)
     console.log(`screen calls: ${unservedCalls.length ? `${unservedCalls.length} app(s) call a host function no format 7 view runs: ${unservedCalls.join(`, `)}` : `every screen call is served`}`)
     console.log(`port kinds: ${unserved.length ? `${unserved.length} app(s) declare a port no format 7 host serves: ${unserved.join(`, `)}` : `every port is served`}`)
     return 0
@@ -140,19 +146,19 @@ async function exportApps(args: string[]): Promise<number> {
  *  the format 6 head converted as the flag day converts it): its ports
  *  (`name: kind served | screen upstream | expose upstream (broker) |
  *  UNSERVED`) and its screens' direct host calls (`name served | UNSERVED`). */
-async function portGateLines(file: ExportedApp): Promise<{ ports: string | null; calls: string | null }> {
-  const { portLines, portsLine, screenCallsLine } = await import(`@/lib/apps/express-migrate/engine-check`)
+async function portGateLines(file: ExportedApp): Promise<{ ports: string | null; calls: string | null; sealed: string | null }> {
+  const { portLines, portsLine, screenCallsLine, sealedWritesLine } = await import(`@/lib/apps/express-migrate/engine-check`)
   let envelope = (file.expressDraft ?? file.express) as Record<string, unknown> | null
   if (!envelope) {
     const pkg = file.draftPackage ?? file.package
-    if (!pkg) return { ports: null, calls: null }
+    if (!pkg) return { ports: null, calls: null, sealed: null }
     const { convertStored } = await import(`@/lib/apps/express-migrate`)
     const c = await convertStored(pkg, file.triggers)
-    if (`error` in c) return { ports: `not converted (${c.error})`, calls: null }
+    if (`error` in c) return { ports: `not converted (${c.error})`, calls: null, sealed: null }
     envelope = c.envelope
   }
   const body = envelope.body && typeof envelope.body === `object` ? (envelope.body as Record<string, unknown>) : {}
-  return { ports: portsLine(portLines(body)), calls: screenCallsLine(body) }
+  return { ports: portsLine(portLines(body)), calls: screenCallsLine(body), sealed: sealedWritesLine(body) }
 }
 
 // ─── loading packages ──────────────────────────────────────────────────────

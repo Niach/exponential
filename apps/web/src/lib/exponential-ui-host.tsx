@@ -52,7 +52,8 @@ import {
 } from "@/lib/collections"
 import { RECORDS_SCHEME, kindComputed, kindRefs, parseRecordsQuery, recordAuthor, recordsValue, type RecordRow } from "@exponential_app/eui/host/query"
 import { APP_SOURCE_KINDS, sourceValue, type SourceStore } from "@exp/domain-contract/app-sources"
-import { APP_ACTIONS, APP_ACTION_ALIASES, actionConsent, actionFailedWords, actionFailure, grantAllows, parseActionName } from "@exp/domain-contract/app-actions"
+import { APP_ACTIONS, APP_ACTION_ALIASES, actionConsent, callSeals, actionFailedWords, actionFailure, grantAllows, parseActionName } from "@exp/domain-contract/app-actions"
+import { sealedActionCall } from "@/lib/enet/send-sealed"
 import { APP_FILES, APPS_COPY, appMediaAllowed, appUploadPath, appUploadTarget, withUploadedUrl } from "@exp/domain-contract/apps"
 import { hostZone, zoneDay } from "@exp/domain-contract/team-zone"
 import { VIA_APP_HEADER, viaAppClaim, viaAppHeaderValue, type ViaAppClaim } from "@exp/domain-contract/via-app"
@@ -796,7 +797,9 @@ export function createAppHost(options: AppHostOptions): AppHost {
   const typedActions: Record<string, HostFunction> = Object.fromEntries(
     [...APP_ACTIONS, ...Object.keys(APP_ACTION_ALIASES)].map((name) => {
       const target = parseActionName(name)!
-      return [name, mcpFunction(name, (args) => callMcp(target.tool, target.op ? { ...args, op: target.op } : args, claim()))]
+      const run = (args: Record<string, unknown>) => callMcp(target.tool, target.op ? { ...args, op: target.op } : args, claim())
+      // #VAPP-342: a write into a session leaves sealed, like the composer's.
+      return [name, mcpFunction(name, (args) => (callSeals(name, args) ? sealedActionCall(name, args, run, (tool, read) => callMcp(tool, read)) : run(args)))]
     })
   )
   const upstreamAnswers = new UpstreamAnswers()
@@ -932,14 +935,15 @@ interface ExpressExponential {
 
 function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runAs: AppHostOptions[`runAs`], claimed: () => { viaApp?: ViaAppClaim }, exponential: ExpressExponential): NonNullable<AppHost[`express`]> {
   const appId = scope.appId
-  const rows = appId
-    ? incrementalTable(
-        changes(appRecordCollection),
-        (r) => (r.appId === appId ? { id: r.id, kind: r.kind, data: (r.data ?? {}) as Record<string, unknown>, authorId: r.authorId ?? null, createdBy: r.createdBy ?? null } : null),
-        () => {},
-        (r: { appId: unknown }) => eq(r.appId, appId)
-      )
-    : null
+  type Stored = (typeof appRecordCollection.toArray)[number]
+  const stored = (r: Stored) => (r.appId === appId ? { id: r.id, kind: r.kind, data: (r.data ?? {}) as Record<string, unknown>, authorId: r.authorId ?? null, createdBy: r.createdBy ?? null } : null)
+  // Keeps the app's subset loaded while the host lives.
+  const rows = appId ? incrementalTable(changes(appRecordCollection), stored, () => {}, (r: { appId: unknown }) => eq(r.appId, appId)) : null
+  // #VAPP-334: a press reads the collection's rows, not the subscription's
+  // copy: a host created while another one's load of the same subset is in
+  // flight (a remount, a dep change) never got the rows its subscription
+  // asked for, so every edit and delete failed "dangling".
+  const current = () => (appId ? appRecordCollection.toArray.flatMap((r) => stored(r) ?? []) : [])
   // A failed Exponential call toasted already (FEED-301's words): once.
   const failed = (message: string) => {
     if (!exponential.toasted(message)) failedAction(`save`, `the record`, undefined, { description: message })
@@ -968,7 +972,7 @@ function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runA
     }
     const result = await runExpressAction(app, appId, action, call.args, {
       engine,
-      rows: rows?.rows() ?? [],
+      rows: current(),
       commit: async (writes, writeId) => {
         const committed = await trpc.apps.records.batch.mutate({ id: appId, writes, writeId, ...claimed() }, SKIP_ERROR_TOAST)
         await appRecordCollection.utils.awaitTxId(committed.txid, 3000).catch(() => undefined)

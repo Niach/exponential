@@ -723,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "crash-monitor"
-version = "0.14.197"
+version = "0.14.198"
 dependencies = [
  "crash-handler",
  "futures-executor",
@@ -930,6 +930,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ede-bench"
+version = "0.2.32"
+dependencies = [
+ "ede-protocol",
+ "libc",
+ "serde_json",
+ "wayland-client",
+ "wayland-protocols",
+]
+
+[[package]]
 name = "ede-compositor"
 version = "0.2.32"
 dependencies = [
@@ -976,6 +987,7 @@ name = "ede-observability"
 version = "0.2.32"
 dependencies = [
  "crash-monitor",
+ "libc",
  "log",
  "reqwest",
  "rustls",
@@ -1016,7 +1028,7 @@ dependencies = [
 
 [[package]]
 name = "ede-protocol"
-version = "0.14.197"
+version = "0.14.198"
 dependencies = [
  "ecore",
  "libc",

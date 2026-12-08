@@ -1373,3 +1373,23 @@ fn token_url_bare_and_credential_forms() {
         "username=x-access-token\npassword=ghs_secret123\n"
     );
 }
+
+/// #FEED-352: an `exp://` op on the host hands its helper the minting
+/// instance and the op's token, so a device with several signed-in accounts
+/// clones as the launching account; https ops get nothing.
+#[test]
+fn exp_ops_hand_the_helper_the_minting_account_s_token() {
+    let exp = ecode::Credentials::new("exp://acme/web", "x-access-token", "expg_launching", None).unwrap();
+    let url = TokenUrl::for_repository(exp.clone(), "acme/web").with_server("https://app.exponential.at/");
+    assert_eq!(
+        exp_helper_env(&url, false),
+        vec![("EXP_GIT_SERVER", "https://app.exponential.at"), ("EXP_GIT_TOKEN", "expg_launching")]
+    );
+    assert_eq!(exp_helper_env(&url, true), vec![("EXP_GIT_TOKEN", "expg_launching")]);
+    let unminted = TokenUrl::for_repository(exp.clone(), "acme/web");
+    assert!(exp_helper_env(&unminted, false).is_empty());
+    let local = TokenUrl::for_repository(exp, "acme/web").with_server("local:ede-55");
+    assert!(exp_helper_env(&local, false).is_empty());
+    let github = TokenUrl::new("acme/web", "ghs_dead").with_server("https://app.exponential.at");
+    assert!(exp_helper_env(&github, false).is_empty());
+}

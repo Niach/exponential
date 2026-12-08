@@ -1,13 +1,13 @@
 # `enet-core` (P2P): the networking core
 
 P2P is the p2p, end-to-end encrypted networking library shared by
-Exponential and spezl, built on [iroh](https://iroh.computer) 1.x. One Rust
+Exponential's apps, built on [iroh](https://iroh.computer) 1.x. One Rust
 core; Swift and Kotlin get it through [`exponential-net-ffi`](../exponential-net-ffi)
 (UniFFI), the browser through [`exponential-net-wasm`](../exponential-net-wasm)
 (wasm-bindgen).
 
 License: **MIT OR Apache-2.0** (the three P2P crates, unlike the rest of
-this workspace, so an MIT app like spezl can ship them; iroh, iroh-gossip
+this workspace, so MIT apps can ship them; iroh, iroh-gossip
 and iroh-blobs are MIT OR Apache-2.0 too).
 
 ## Node
@@ -132,8 +132,8 @@ peer cannot be forged or altered. Who may connect is the app's `Access` policy.
 VAPP-23 cancelled iroh on 2026-09-27 as "relay-only in browsers and heavy on
 mobile", for a WebRTC/str0m plan that was never built. Now: iroh is 1.x
 stable; the browser being relay-only is fine because the relay is the
-fallback everywhere anyway and the traffic stays end-to-end encrypted; spezl
-needs p2p friends, blobs and gossip, which WebRTC data channels would have
+fallback everywhere anyway and the traffic stays end-to-end encrypted; P2P
+needs friends, blobs and gossip, which WebRTC data channels would have
 had us build ourselves; and one Rust core gives Swift/Kotlin via UniFFI and
 the browser via wasm.
 

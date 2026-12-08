@@ -1,12 +1,5 @@
-import { createFileRoute, redirect } from "@tanstack/react-router"
-import { validateMcpSettingsSearch } from "@/lib/mcp-settings-search"
+import { createFileRoute } from "@tanstack/react-router"
 
-// #VAPP-185: MCP servers became Settings › MCP; old links (bookmarks, the
-// launch picker's "Connect first", the OAuth callback's returnTo of a flow
-// started before the deploy) land there with their query.
-export const Route = createFileRoute(`/t/$teamSlug/settings/mcp-servers`)({
-  validateSearch: validateMcpSettingsSearch,
-  beforeLoad: ({ params, search }) => {
-    throw redirect({ to: `/t/$teamSlug/settings/mcp`, params, search, replace: true })
-  },
-})
+// #EXP-2549: the page lives in the settings dialog (components/settings-dialog);
+// the URL stays so every link opens the dialog on it (the layout's beforeLoad).
+export const Route = createFileRoute(`/t/$teamSlug/settings/mcp-servers`)({})

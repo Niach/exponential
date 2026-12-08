@@ -110,6 +110,7 @@ pub mod search_translate;
 pub mod sealing;
 pub mod scm;
 pub mod stale_worktree;
+pub mod upstream_revert_guard;
 pub mod wip_save;
 pub mod session_retention;
 pub mod session_env;

@@ -233,7 +233,7 @@ impl Ede {
         }
         self.spaces.x11_scopes.extend(scoping);
         let ready_client = client.clone();
-        let inserted = self.loop_handle.insert_source(xwayland, move |event, _, state| match event {
+        let inserted = self.loop_handle.insert_source(crate::handlers::xwayland::WatchedXWayland::new(xwayland, client.clone()), move |event, _, state| match event {
             XWaylandEvent::Ready { x11_socket, .. } => {
                 let number = display;
                 let Some(space) = state.spaces.list.iter_mut().find(|space| space.desk.id == desk && space.x11.as_ref().is_some_and(|x11| x11.display == display)) else { return };

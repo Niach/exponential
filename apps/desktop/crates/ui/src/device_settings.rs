@@ -29,8 +29,8 @@
 //! worktrees section here any more — a machine's worktrees are a LOCAL
 //! surface, Settings → Worktrees, which is also the only place that cleans
 //! them; the remote `worktree_remove` / `worktree_prune` queue went with it.
-//! "Remove device" is a plain row of the same shell rather than a section of
-//! its own.
+//! #EXP-2519: "Remove device" is the page's Danger zone (devices-list.json
+//! `dangerZone`), the same band + row as team General's Delete team.
 //!
 //! Data comes from the SYNCED `devices` collection (never relay presence):
 //! defaults stay editable while the machine is offline ("Applies when the
@@ -69,7 +69,7 @@ use crate::coding_selects::{
 };
 use crate::icons::registry;
 use crate::launch_options::{AgentDefaultsGroup, AgentPill, DefaultsToggle};
-use crate::native_dialog::{self, AlertSpec, DialogContent, DialogSpec};
+use crate::native_dialog::{self, AlertSpec};
 use crate::queries;
 use crate::surface;
 
@@ -130,28 +130,10 @@ pub(crate) fn editor_agents(
 /// Open the dialog for a synced devices row (own devices only — the
 /// machines menu never offers Edit on teammates' rows).
 pub fn open(window: &mut Window, cx: &mut App, device_row_id: String) {
-    // EXP-862: the dialog is CONTENT-sized. Name, Default device, Sharing
-    // and the agent defaults are a short form now that the account and usage
-    // rows are gone (they live on the Devices page's Accounts section), and
-    // a window taking 85% of a 1440p display to render six rows read as a
-    // page, not as a dialog. It stays resizable and scrolls inside.
-    //
-    // EXP-1020: ONE column since the worktrees left, so the landscape width
-    // the second one needed (EXP-762's 820) narrows to the form's own.
-    //
-    // The window opens at the cap and then FITS its form (the trigger
-    // dialog's P66 fit): no empty band under Remove device.
-    let height = (window.viewport_size().height * 0.85).min(px(CONTENT_H));
-    let spec = DialogSpec::new("Device settings", size(px(560.), height))
-        .resizable(size(px(440.), px(360.)));
-    native_dialog::open_dialog_window(window, cx, spec, move |window, cx| {
-        let view = cx.new(|cx| {
-            let mut view = DeviceSettingsView::new(device_row_id, window, cx);
-            view.max_height = height;
-            view
-        });
-        DialogContent::new(view).self_scrolling()
-    });
+    // #EXP-2549 (settings-nav.json `dialog` OPENING): a device's gear opens
+    // the Settings dialog on its page (this device's = This device ›
+    // General, another's = `device:<id>`).
+    crate::navigation::navigate(window, cx, crate::navigation::Screen::DeviceSettings { device_id: device_row_id });
 }
 
 /// One queued command the dialog tracks until terminal.
@@ -422,6 +404,18 @@ fn remote_baseline(launch_defaults: Option<&serde_json::Value>) -> coding::Setti
     seeded
 }
 
+/// #EXP-2549 (settings-nav.json `dialog` `this-device`): which part of a
+/// device's settings page a [`DeviceSettingsView`] draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DevicePart {
+    /// The whole page (another own device, the old page).
+    All,
+    /// This device › General: everything but the CI runner and Models.
+    General,
+    /// This device › CI runner: the runner section alone.
+    Runner,
+}
+
 pub struct DeviceSettingsView {
     device_row_id: String,
     /// The steer device id (the tRPC target) — snapshotted at seed.
@@ -545,6 +539,9 @@ pub struct DeviceSettingsView {
     /// content card ([`crate::device_page::DeviceSettingsPage`]): no window
     /// fit, no scroll pane of its own, a Remove goes back instead of closing.
     page: bool,
+    /// #EXP-2549: what of the page this view draws (the Settings dialog
+    /// splits THIS device's page into General and CI runner).
+    part: DevicePart,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -748,8 +745,17 @@ impl DeviceSettingsView {
             body_h: Rc::default(),
             fitted: None,
             page: false,
+            part: DevicePart::All,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// #EXP-2549: `part` of the page (the Settings dialog's This device ›
+    /// General / CI runner, or another device's whole page).
+    pub(crate) fn new_part(device_row_id: String, part: DevicePart, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        let mut view = Self::new_page(device_row_id, window, cx);
+        view.part = part;
+        view
     }
 
     /// #EXP-2027: the same body for the device settings PAGE.
@@ -1764,7 +1770,7 @@ impl DeviceSettingsView {
         &mut self,
         online: bool,
         cx: &mut gpui::Context<Self>,
-    ) -> gpui::Div {
+    ) -> Option<gpui::Div> {
         let tab_agents = self.editor_agents.clone();
         // The picked tab can drop out of the editor's set between heartbeats
         // (a probe failed, a CLI went away): fall back to the first tab for
@@ -1792,6 +1798,19 @@ impl DeviceSettingsView {
             CodingAgent::Claude => (self.model_select.clone(), self.effort_select.clone()),
             CodingAgent::Codex => (self.codex_model_select.clone(), self.codex_effort_select.clone()),
         };
+        // #EXP-2549: filter mode keeps the group when one of its rows
+        // matches (each counted).
+        let filtering = crate::settings::filter::active();
+        if filtering {
+            let mut labels = vec!["Model", "Effort"];
+            if agent_tab == CodingAgent::Claude {
+                labels.push("Auto-rotate accounts");
+            }
+            let matched = labels.into_iter().filter(|label| crate::settings::filter::row(label, None)).count();
+            if matched == 0 {
+                return None;
+            }
+        }
         let mut group = AgentDefaultsGroup::new(
             "device-defaults",
             agent_tab,
@@ -1823,7 +1842,7 @@ impl DeviceSettingsView {
         // EXP-1158: no account row — every start runs on the login last
         // used on that machine.
         let mut body = v_flex().w_full().gap_2().child(group.render(cx));
-        if !online {
+        if !online && !filtering {
             body = body.child(
                 div()
                     .text_xs()
@@ -1832,10 +1851,10 @@ impl DeviceSettingsView {
             );
         }
         // EXP-1259 D8: the inline status (spinner + "Saving").
-        if self.busy_section == Some("defaults") {
+        if self.busy_section == Some("defaults") && !filtering {
             body = body.child(crate::feedback::inline_status(crate::feedback::WORD_SAVING, true, cx));
         }
-        body
+        Some(body)
     }
 
     /// FEED-33: the Sharing group — one switch per team the signed-in user
@@ -1848,14 +1867,12 @@ impl DeviceSettingsView {
         &self,
         row: Option<&domain::rows::DeviceRow>,
         cx: &mut gpui::Context<Self>,
-    ) -> Div {
+    ) -> Option<Div> {
         let muted = cx.theme().muted_foreground;
         let teams = Store::global(cx).collections().teams_sorted(cx);
+        let filtering = crate::settings::filter::active();
         if teams.is_empty() {
-            return div()
-                .text_xs()
-                .text_color(muted)
-                .child("Join a team to share this device.");
+            return (!filtering).then(|| div().text_xs().text_color(muted).child("Join a team to share this device."));
         }
         let busy = self.busy_section.is_some();
         // #EXP-2161: the opt-in row reads this machine's doctor item.
@@ -1870,7 +1887,13 @@ impl DeviceSettingsView {
                 let team_name = team.name.to_string();
                 // #EXP-2161 (member-space.json UI ×4): under each SHARED
                 // team's switch, members' Assistants; on confirms first.
-                let opt_in = (checked && !self.device_id.is_empty()).then(|| {
+                let opt_in_shown = checked && !self.device_id.is_empty() && {
+                    let detail = crate::member_spaces::opt_in_row(row.is_some_and(|row| row.is_assistant_team(&team.id)), &kind, doctor.as_ref()).1;
+                    crate::settings::filter::row(&domain::member_space::MEMBER_SPACE.copy.opt_in, detail.as_deref())
+                };
+                // #EXP-2549: filter mode keeps a team's switch when it matches.
+                let share_shown = crate::settings::filter::row(&team.name, Some(SHARE_CAPTION));
+                let opt_in = opt_in_shown.then(|| {
                     let on = row.is_some_and(|row| row.is_assistant_team(&team.id));
                     let (disabled, detail) = crate::member_spaces::opt_in_row(on, &kind, doctor.as_ref());
                     let (view, team_id) = (view.clone(), team.id.clone());
@@ -1924,20 +1947,26 @@ impl DeviceSettingsView {
                         .into_any_element(),
                     cx,
                 );
-                std::iter::once(share).chain(opt_in)
+                share_shown.then_some(share).into_iter().chain(opt_in)
             })
             .collect();
-        v_flex()
-            .w_full()
-            .gap_1()
-            .child(surface::glass_group_rows(rows))
-            .child(div().text_xs().text_color(muted).child(
-                "Teammates of a shared team can start sessions on this device.",
-            ))
-            // #EXP-2161: `copy.members`, one row per member with a space here.
-            .child(self.members.clone())
+        if filtering {
+            return (!rows.is_empty()).then(|| v_flex().w_full().gap_1().child(surface::glass_group_rows(rows)));
+        }
+        Some(
+            v_flex()
+                .w_full()
+                .gap_1()
+                .child(surface::glass_group_rows(rows))
+                .child(div().text_xs().text_color(muted).child(SHARE_CAPTION))
+                // #EXP-2161: `copy.members`, one row per member with a space here.
+                .child(self.members.clone()),
+        )
     }
 }
+
+/// FEED-33: the caption under the Sharing group.
+const SHARE_CAPTION: &str = "Teammates of a shared team can start sessions on this device.";
 
 /// FEED-36: the caption under a QUEUED update — the daemon's own rules for
 /// getting there (EXP-1489: the next pause between turns, at most 10 minutes). Web
@@ -1965,6 +1994,7 @@ impl DeviceSettingsView {
         if !server {
             return div();
         }
+        let filtering = crate::settings::filter::active();
         self.ensure_latest_loaded(cx);
         let muted = cx.theme().muted_foreground;
         let amber = theme::tokens::YELLOW.to_hsla();
@@ -2049,6 +2079,14 @@ impl DeviceSettingsView {
             );
         }
 
+        // #EXP-2549: filter mode keeps the row when its text matches.
+        if filtering {
+            let version_text = version.as_ref().map(|version| format!("v{version}")).unwrap_or_else(|| "Version unknown".into());
+            let action = if !can_update { "" } else if queued { "Queued" } else if updating { "Updating…" } else { "Update" };
+            if !crate::settings::filter::row("Update", Some(&format!("{version_text} {action}"))) {
+                return div();
+            }
+        }
         let rows = vec![surface::glass_row_shell()
             .min_w_0()
             .gap_2()
@@ -2059,7 +2097,7 @@ impl DeviceSettingsView {
             .gap_2()
             .child(surface::glass_section_header("Update", None, cx))
             .child(surface::glass_group_rows(rows));
-        if queued {
+        if queued && !filtering {
             body = body.child(
                 div()
                     .text_xs()
@@ -2167,49 +2205,58 @@ impl DeviceSettingsView {
 
     /// EXP-909: the Remove section — the row's old "Remove…" entry, confirm
     /// copy unchanged. The dialog closes behind a successful remove: the row
-    /// it configures is gone.
+    /// it configures is gone. #EXP-2519 (devices-list.json `dangerZone`):
+    /// the app's Danger zone ×4 (team General's Delete team): the band with
+    /// its label in the danger red over ONE group row, the muted sentence +
+    /// THE small destructive button trailing (web `Button destructive xs`).
     fn render_remove_section(
         &self,
         row: Option<&domain::rows::DeviceRow>,
         cx: &mut gpui::Context<Self>,
-    ) -> Div {
+    ) -> Option<Div> {
+        use domain::devices_list::{DANGER_ZONE_BAND, DANGER_ZONE_BUTTON, DANGER_ZONE_TEXT};
+        // #EXP-2549: filter mode keeps the Danger zone when its row matches.
+        if !crate::settings::filter::row(DANGER_ZONE_BUTTON, Some(DANGER_ZONE_TEXT)) {
+            return None;
+        }
         let label = row
             .and_then(|row| row.label.clone())
             .unwrap_or_else(|| self.device_id.clone());
-        // EXP-1020: a ROW of the same shell, not a section of its own — a
-        // destructive row needs no headline to be found. ×4: a full-width
-        // ghost row in destructive text (web `justify-start text-destructive`).
-        let danger = cx.theme().danger;
-        v_flex()
-            .w_full()
-            .gap_2()
-            .child(
-                surface::glass_group().child(
-                    gpui_component::button::Button::new("device-remove")
-                        .accessibility_label("Remove device")
-                        .ghost()
-                        .cursor_pointer()
-                        .w_full()
-                        .h_auto()
-                        .px_4()
-                        .py_3()
-                        .text_color(danger)
-                        // The button centres its content: a full-width child
-                        // is what lands it on the leading edge.
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .gap_2()
-                                .child(Icon::new(registry::UI_DELETE).size_3p5().text_color(danger))
-                                .child("Remove device"),
-                        )
-                        .disabled(self.remove_busy)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.prompt_remove(label.clone(), window, cx);
-                        })),
-                ),
-            )
+        let theme = cx.theme();
+        let band_label = div()
+            .min_w_0()
+            .truncate()
+            .text_sm()
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(theme.danger)
+            .child(DANGER_ZONE_BAND);
+        let sentence = div()
+            .flex_1()
+            .min_w_0()
+            .text_sm()
+            .text_color(theme.muted_foreground)
+            .child(DANGER_ZONE_TEXT);
+        let button = gpui_component::button::Button::new("device-remove")
+            .accessibility_label(DANGER_ZONE_BUTTON)
+            .danger()
+            .web_xs()
+            .flex_shrink_0()
+            .icon(Icon::new(registry::UI_DELETE))
+            .label(DANGER_ZONE_BUTTON)
+            .disabled(self.remove_busy)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.prompt_remove(label.clone(), window, cx);
+            }));
+        Some(
+            v_flex()
+                .w_full()
+                .child(surface::glass_section_band(Some(band_label.into_any_element()), "", None, cx))
+                .child(surface::glass_group_rows(vec![surface::glass_row_shell()
+                    .min_w_0()
+                    .justify_between()
+                    .child(sentence)
+                    .child(button)])),
+        )
     }
 }
 
@@ -2266,6 +2313,18 @@ impl Render for DeviceSettingsView {
         let (content_slot, body_slot) = (self.content_h.clone(), self.body_h.clone());
         let row = self.row(cx);
         let online = self.online(cx);
+        // #EXP-2549: This device › CI runner = the runner section alone.
+        if self.part == DevicePart::Runner {
+            let mine = row.as_ref().and_then(|row| row.user_id.clone()).is_some_and(|user_id| queries::active_account(cx).is_some_and(|me| me.user_id == user_id));
+            return match row {
+                Some(device) => {
+                    let input = crate::ci_run::RunnerInput { device, owner: mine, specimen: false };
+                    self.runner.update(cx, |runner, cx| runner.set_input(input, cx));
+                    div().w_full().min_w_0().child(self.runner.clone()).into_any_element()
+                }
+                None => crate::settings::settings_skeleton("device-runner-skeleton", cx),
+            };
+        }
         // EXP-909: Remove lives in this dialog now — once it lands, the row
         // this dialog configures is gone and the dialog goes with it. The
         // close DEFERS, so calling it from a render is safe (and the confirm's
@@ -2353,22 +2412,29 @@ impl Render for DeviceSettingsView {
                         .text_left(),
                 ),
             );
-        let mut body = v_flex()
-            .w_full()
-            .gap_2()
-            .child(surface::glass_group_rows(vec![identity_row]))
-            .child(surface::glass_group_rows(vec![Self::toggle_row(
+        // #EXP-2549: in the Settings search (filter mode) only the rows that
+        // match show.
+        let filtering = crate::settings::filter::active();
+        let mut body = v_flex().w_full().gap_2();
+        if crate::settings::filter::row("Machine name", None) {
+            body = body.child(surface::glass_group_rows(vec![identity_row]));
+        }
+        if crate::settings::filter::row("Default device", None) {
+            body = body.child(surface::glass_group_rows(vec![Self::toggle_row(
                 "device-default",
                 "Default device",
                 is_default,
                 move |this, checked, cx| this.save_default(*checked, cx),
                 cx,
             )]));
+        }
         if server {
             // #EXP-2161: the members list follows this row and its opt-ins.
             let (row_id, version) = (row.as_ref().map(|row| row.id.clone()), row.as_ref().map(|row| row.assistant_team_ids.join(",")).unwrap_or_default());
             self.members.update(cx, |members, cx| members.set_device(row_id, version, cx));
-            body = body.child(self.render_sharing_section(row.as_ref(), cx));
+            if let Some(sharing) = self.render_sharing_section(row.as_ref(), cx) {
+                body = body.child(sharing);
+            }
             // #EXP-2231 (device-sandbox.json UI ×4): the Sandbox group,
             // right under Sharing.
             if let Some(row) = row.as_ref().filter(|row| row.device_id.is_some()) {
@@ -2384,13 +2450,15 @@ impl Render for DeviceSettingsView {
                     refused: false,
                 };
                 self.sandbox.update(cx, |sandbox, cx| sandbox.set_input(input, cx));
-                body = body.child(self.sandbox.clone());
+                if crate::device_sandbox::shows_in_filter(row.sandbox) {
+                    body = body.child(self.sandbox.clone());
+                }
             }
         }
         // The autosave says nothing while it succeeds; a write in flight or a
         // failed one reports under the group it belongs to.
         for section in ["name", "icon", "default", "sharing"] {
-            if self.busy_section == Some(section) {
+            if self.busy_section == Some(section) && !filtering {
                 body = body.child(crate::feedback::inline_status(crate::feedback::WORD_SAVING, true, cx));
             }
         }
@@ -2410,10 +2478,13 @@ impl Render for DeviceSettingsView {
         // #EXP-2524 (genui-model.json LAYOUT): the genUI block directly
         // after the Computer use band (the readiness block's last group).
         let body = body.child(self.render_genui(row.as_ref(), online, mine, cx));
-        let mut body = body.child(self.render_defaults_section(online, cx));
+        let mut body = match self.render_defaults_section(online, cx) {
+            Some(defaults) => body.child(defaults),
+            None => body,
+        };
         // #EXP-1804: the CI runner section (runner-settings.json): the owner
         // writes `ci.setRunner`; a teammate's shared machine reads it.
-        if let Some(row) = row.clone() {
+        if let Some(row) = row.clone().filter(|_| self.part == DevicePart::All) {
             // #EXP-2248: the Models section's source (drawn after the runner).
             let models_source = crate::device_models::ModelsSource::Remote { row: row.clone(), owner: mine, online };
             let input = crate::ci_run::RunnerInput { device: row, owner: mine, specimen: false };
@@ -2437,7 +2508,10 @@ impl Render for DeviceSettingsView {
         // Desktops update themselves: the daemon row is the server's; the
         // agent CLI rows (claude/codex self-update) show for both kinds.
         body = body.child(self.render_update_section(row.as_ref(), online, server, cx));
-        let body = body.child(self.render_remove_section(row.as_ref(), cx));
+        let body = match self.render_remove_section(row.as_ref(), cx) {
+            Some(remove) => body.child(remove),
+            None => body,
+        };
 
         // EXP-1020: ONE column. The second one (EXP-762/798) existed to park
         // the worktrees beside the settings, and a machine's worktrees are a

@@ -6035,7 +6035,7 @@
                         "id": "bubble_in.bubble.author",
                         "component": "Text",
                         "props": {
-                          "text": "spezl",
+                          "text": "Lisa",
                           "variant": "caption",
                           "lines": 1
                         },
@@ -6141,7 +6141,7 @@
                 },
                 "accessibility": {
                   "role": "group",
-                  "label": "spezl"
+                  "label": "Lisa"
                 }
               },
               {
@@ -7732,22 +7732,46 @@
                     }
                   },
                   {
-                    "id": "nav_inbox_count",
+                    "id": "nav_inbox.trailing",
                     "component": "Box",
                     "props": {},
                     "children": [
                       {
-                        "id": "nav_inbox_count.label",
-                        "component": "Text",
-                        "props": {
-                          "text": "3",
-                          "variant": "caption",
-                          "lines": 1
+                        "id": "nav_inbox_count",
+                        "component": "Box",
+                        "props": {},
+                        "children": [
+                          {
+                            "id": "nav_inbox_count.label",
+                            "component": "Text",
+                            "props": {
+                              "text": "3",
+                              "variant": "caption",
+                              "lines": 1
+                            },
+                            "children": [],
+                            "recipe": {
+                              "macro": "Badge",
+                              "part": "label",
+                              "props": {
+                                "variant": "secondary"
+                              }
+                            }
+                          }
+                        ],
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "row",
+                          "alignItems": "center",
+                          "gap": "$spacing.xxs",
+                          "height": "$control.badge",
+                          "paddingHorizontal": "$spacing.sm",
+                          "borderRadius": "$radius.full",
+                          "alignSelf": "flex-start"
                         },
-                        "children": [],
                         "recipe": {
                           "macro": "Badge",
-                          "part": "label",
+                          "part": "root",
                           "props": {
                             "variant": "secondary"
                           }
@@ -7757,18 +7781,16 @@
                     "style": {
                       "display": "flex",
                       "flexDirection": "row",
-                      "alignItems": "center",
-                      "gap": "$spacing.xxs",
-                      "height": "$control.badge",
-                      "paddingHorizontal": "$spacing.sm",
-                      "borderRadius": "$radius.full",
-                      "alignSelf": "flex-start"
+                      "alignItems": "center"
                     },
                     "recipe": {
-                      "macro": "Badge",
-                      "part": "root",
+                      "macro": "Row",
+                      "part": "trailing",
                       "props": {
-                        "variant": "secondary"
+                        "selected": true,
+                        "density": "default",
+                        "surface": "flat",
+                        "depth": 0
                       }
                     }
                   }
@@ -10154,22 +10176,46 @@
                                 }
                               },
                               {
-                                "id": "resp_nav_inbox_count",
+                                "id": "resp_nav_inbox.trailing",
                                 "component": "Box",
                                 "props": {},
                                 "children": [
                                   {
-                                    "id": "resp_nav_inbox_count.label",
-                                    "component": "Text",
-                                    "props": {
-                                      "text": "2",
-                                      "variant": "caption",
-                                      "lines": 1
+                                    "id": "resp_nav_inbox_count",
+                                    "component": "Box",
+                                    "props": {},
+                                    "children": [
+                                      {
+                                        "id": "resp_nav_inbox_count.label",
+                                        "component": "Text",
+                                        "props": {
+                                          "text": "2",
+                                          "variant": "caption",
+                                          "lines": 1
+                                        },
+                                        "children": [],
+                                        "recipe": {
+                                          "macro": "Badge",
+                                          "part": "label",
+                                          "props": {
+                                            "variant": "secondary"
+                                          }
+                                        }
+                                      }
+                                    ],
+                                    "style": {
+                                      "display": "flex",
+                                      "flexDirection": "row",
+                                      "alignItems": "center",
+                                      "gap": "$spacing.xxs",
+                                      "height": "$control.badge",
+                                      "paddingHorizontal": "$spacing.sm",
+                                      "borderRadius": "$radius.full",
+                                      "alignSelf": "flex-start"
                                     },
-                                    "children": [],
                                     "recipe": {
                                       "macro": "Badge",
-                                      "part": "label",
+                                      "part": "root",
                                       "props": {
                                         "variant": "secondary"
                                       }
@@ -10179,18 +10225,16 @@
                                 "style": {
                                   "display": "flex",
                                   "flexDirection": "row",
-                                  "alignItems": "center",
-                                  "gap": "$spacing.xxs",
-                                  "height": "$control.badge",
-                                  "paddingHorizontal": "$spacing.sm",
-                                  "borderRadius": "$radius.full",
-                                  "alignSelf": "flex-start"
+                                  "alignItems": "center"
                                 },
                                 "recipe": {
-                                  "macro": "Badge",
-                                  "part": "root",
+                                  "macro": "Row",
+                                  "part": "trailing",
                                   "props": {
-                                    "variant": "secondary"
+                                    "selected": true,
+                                    "density": "default",
+                                    "surface": "flat",
+                                    "depth": 0
                                   }
                                 }
                               }

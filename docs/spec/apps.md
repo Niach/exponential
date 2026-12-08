@@ -1,6 +1,6 @@
 # Apps: spec (format 7: App Express)
 
-> Status: **approved 2026-11-01** (Danny; decisions in §18). **General availability: §20 (Milestone G, released 2026-11-03).** Batch-1 readiness: §20.1. Sources: the code at `e59ef9f4909`, epic #VAPP-110 (slice 1, done), #VAPP-175 (editor-first + MCP Proxy), `packages/emcp`, genUI 0.3.0, the time-tracker check (session 2db0b7d0), ExponentialOS plan v5 (session 196b5162), Spezl #YO-32.
+> Status: **approved 2026-11-01** (Danny; decisions in §18). **General availability: §20 (Milestone G, released 2026-11-03).** Batch-1 readiness: §20.1. Sources: the code at `e59ef9f4909`, epic #VAPP-110 (slice 1, done), #VAPP-175 (editor-first + MCP Proxy), `packages/emcp`, genUI 0.3.0, the time-tracker check (session 2db0b7d0), ExponentialOS plan v5 (session 196b5162).
 > **The Engine** (Danny, 2026-11-05, #VAPP-259): §13.1 replaces S2 to S4; hosts in §16.
 > Legend: ✅ exists · 🟡 partial · ❌ missing · 🆕 proposed here (no issue yet). The mocks are drawn with genUI (React harness, exponential theme, dark).
 
@@ -39,7 +39,7 @@ An app is **one `.express` source**: genUI Express screens (`root = Page(…)`) 
 | 9 | **Sync class per record kind**: `local` · `mergeable` · `coordinated` (default `local`) | A5, `express-check.json` `syncCases` |
 | 10 | **The checker runs on the IR**, never on the source: generated and hand-written JSON get the same guarantees | A4 |
 
-Danny's calls (2026-12-02): all ten in v1; unsafe components first-party and reviewed only (the `component` kind is reserved and not loadable in v1); Rerusted merges into this stack; number ranges per device (A6.4); nothing erechner-specific goes upstream (no country packs, no `pack` kind, no invoice/transport ports).
+Danny's calls (2026-12-02): all ten in v1; unsafe components first-party and reviewed only (the `component` kind is reserved and not loadable in v1); number ranges per device (A6.4); nothing erechner-specific goes upstream (no country packs, no `pack` kind, no invoice/transport ports).
 
 ## A3. The package envelope (`express-package.json`)
 
@@ -183,7 +183,7 @@ Same package + same pre state + same invocation (`args`, `now`, `rand`, `origin`
 - **Canonical value encoding (CVE):** a tag byte + payload (`null 00 · bool 01 · int 02 i64 BE · dec 03 scale u8 + i128 BE · text 04 u32 len + UTF-8 · date 05 i32 · datetime 06 i64 · enum 07 · ref 08 · list 09 u32 count + items · record 0A u32 count + (name, value) sorted by name, nulls omitted · file 0B hash32 + name + mime + u64 size`).
 - **Leaf** = `blake3("exp.leaf.v1" ‖ text(package) ‖ text(kind) ‖ text(id) ‖ CVE(record))`; leaves sorted by (package, kind, id) bytewise; **node** = `blake3("exp.node.v1" ‖ left ‖ right)`, an odd last node is promoted; the empty store's root = `blake3("exp.empty.v1")`.
 - **Entry** (one per committed top-level action):
-  `{v: 1, seq, prev, author, package: "id@blake3:…", action, origin, args, inputs: [{port, op, hash}], now, rand, pre, post, effects: [{key, port, op, args}], declassify: [], imports?: [{package, pre, post}], hash, sig}` (`imports` only when a cross-app call touched another package); `args` and hashes are `blake3(CVE(value))` hex; `hash` = `blake3("exp.entry.v1" ‖ JCS(entry minus hash, sig))`; `sig` = Ed25519 over the 32 hash bytes by the device key (eNet install key / Rerusted device cert), signed by the host, never by the core.
+  `{v: 1, seq, prev, author, package: "id@blake3:…", action, origin, args, inputs: [{port, op, hash}], now, rand, pre, post, effects: [{key, port, op, args}], declassify: [], imports?: [{package, pre, post}], hash, sig}` (`imports` only when a cross-app call touched another package); `args` and hashes are `blake3(CVE(value))` hex; `hash` = `blake3("exp.entry.v1" ‖ JCS(entry minus hash, sig))`; `sig` = Ed25519 over the 32 hash bytes by the device key (eNet install key / a device cert), signed by the host, never by the core.
 - Replay (any peer with the package, the entries and the input values) re-derives `post` and `hash`; a mismatch is a signed contradiction (§4.2 of the stack plan).
 
 ## A11. `eengine-core` (#VAPP-312)
@@ -239,7 +239,7 @@ The workflow every author (a person, a session, a local model) follows; the site
 
 ## 0. In one paragraph
 
-An Exponential app is **data, never code**: a declarative package (manifest, genUI templates, bindings, record kinds, a function allowlist, `exposes`, `upstreams`) stored per team, versioned in the DB, and painted by the same genUI renderers on web, desktop, iOS and Android, as well as Spezl and eDE. Three executors run an app, and none of them runs app code:
+An Exponential app is **data, never code**: a declarative package (manifest, genUI templates, bindings, record kinds, a function allowlist, `exposes`, `upstreams`) stored per team, versioned in the DB, and painted by the same genUI renderers on web, desktop, iOS and Android, as well as eDE. Three executors run an app, and none of them runs app code:
 
 1. the **client host**, while someone is looking at the app;
 2. the **server broker**, for MCP calls (and, proposed here, the clock, events and webhooks);
@@ -289,7 +289,7 @@ Each group lists concrete apps, then the capabilities they need. The capability 
 | **Notes** | C4 private, Markdown ✅, search on records (C5) |
 | **Budget** | C5 group-by category and month, C7, C13 bank CSV import |
 
-Personal means private records inside a team app. In Spezl there is no team, so the same app is personal by construction (§16).
+Personal means private records inside a team app. On a host without a team, the same app is personal by construction (§16).
 
 ### 1.3 Ops and admin consoles over outside APIs
 
@@ -357,9 +357,8 @@ Needs:
 
 Nothing here may become a workflow engine: "standalone automations" and "workflows" are on the dead list (§7).
 
-### 1.7 Apps elsewhere: Spezl offline, eDE widgets, phones
+### 1.7 Apps elsewhere: eDE widgets, phones
 
-- **Spezl:** the same package and the same records query, a local sqlite store, a loopback-only MCP (#YO-32), no server.
 - **eDE:** an app as a desktop widget (a "today's hours" tile, the on-call badge) and as a window. The desktop itself is genUI on disk (NEW-107).
 - **Phones:** every app at 390 px, with a form factor that changes navigation (bottom bar instead of sidebar). Logging hours from the phone while offline in the train.
 
@@ -372,7 +371,7 @@ Needs: C24 offline outbox, C25 the Engine, C26 widget templates + slots (#VAPP-6
 - A public leave-request form.
 - A read-only dashboard link for a customer.
 - "Start from a template" in the gallery (✅ #VAPP-234: time tracker, CRM and standup; leave and on-call later).
-- A signed catalog shared with Spezl (#YO-18).
+- A signed catalog.
 
 Needs: C21 public links, C28 templates gallery, C30 signed catalog. Signing is already ✅ (#VAPP-161).
 
@@ -638,7 +637,7 @@ Today a binding is a URL (`records:entry?mine=1&by=date&sum=hours`). URLs stay a
 
 - ✅ (Q1, #VAPP-190) The JSON form: `parseRecordsJson(json, kind?)` → `{query, issues}` (Rust `parse_records_json`, FFI `parse_records_json`, SDKs `RecordsQuery.parse(json:)` / `parseJson`), the `q=<json>` param, and the package's `queries` followed by `?query=<name>&<params>` (the router expands it, `${param}` templates filled from the binding's params). The value gains `groups`, `totals`, `before` and `running`. The date helpers (`dateBucket`, `parseDay`, `isoWeek`, `daysInMonth`, `weekdayOf`) live in `src/dates.ts` / `eui_core::dates` for Q2. `queries` is optional, like `exposes` (format version 3 since R3). The spec's `"${month.start}"` is spelled `"${start}"` (flat binding params).
 - ✅ (S1, #VAPP-189) A pure TS reference (`@exponential_app/eui/host/query`) and its Rust twin in `eui-core` (`host::query`), fixture-locked (`fixtures/records-query.json`, replayed in TS, Rust, Swift and Kotlin). The URL params parse INTO a structured `RecordsQuery` (`from, app, mine, user, where, sort[], limit, sum, month`); the JSON form (Q1) adds keys next to these.
-- Web and the server broker use TS. Desktop, iOS, Android, Spezl and eDE use eui-core (iOS and Android already link it through UniFFI for painting).
+- Web and the server broker use TS. Desktop, iOS, Android and eDE use eui-core (iOS and Android already link it through UniFFI for painting).
 - ✅ The four hand-written derivations (`AppRecords.swift`, `AppRecords.kt`, `app_records.rs`, `app-records.ts`) are gone; their Data tab, ownership and on-behalf helpers stay.
 - Queries run **locally** over the synced store. A query over more rows than the device holds (web on-demand) asks the server, which uses the same evaluator over SQL.
 
@@ -689,7 +688,7 @@ One language at two levels, on the Q2 core:
 - ✅ #VAPP-206: create or patch in one action, and absent stays absent (`actions.json`, `record-macros.json` ×4; `package-format.md` "Actions"). Params may name `id`; `records_upsert`'s `id` may be `string?` (null or `""` creates, a string patches). An expression's null writes nothing, so a patch with a param left out keeps the row's value; `""` in an optional field and a literal `null` write nothing on a create and clear on a patch. A create never stores a null field (`withoutNulls`: `applyRecordBatch`, the `RecordStore`, the records service).
 - ✅ #VAPP-271: a call's ANSWER. A `call` step may name it, `result: <name>`. That call runs when the plan reaches it, before the commit and behind the same policy and consent; a refusal or a failure discards the action. The steps after it read the answer as `results.<name>` in records, `set`s and later calls (`photos_pick`'s file ids into a page, `print_pdf`'s file into `/pdf` for Save and Share). `runAction` stays pure: it answers `{pending}` for the first unanswered call, and the host runs it and runs the action again over the same snapshot (`actions.json` `results` ×4; package tests give the answers as `results`). Every Engine capability name (`photos.`, `files.`, `print.`, `share.`, …) is a host function.
 - An action runs where it was triggered: the client host for a press, the server broker for `exposes` and automations. The evaluator is the same ×4; fixture `actions.json`.
-- The authority stays the server (§3.4, §14): `require` guards a single write path. Cross-peer invariants are not promised on P2P stores (Spezl, §16).
+- The authority stays the server (§3.4, §14): `require` guards a single write path. Cross-peer invariants are not promised on P2P stores (§16).
 - ✅ (E1, #VAPP-194) Built as `src/host/actions.ts` + the effect table in `src/cel.ts` (Rust `eui_core::host::actions` / `cel`, FFI `run_package_action_json`, `apply_record_batch_json`, `function_effect`; SDKs `Actions`), fixture `fixtures/actions.json` replayed in TS, Rust, Swift and Kotlin. Step forms `require` (+ `message`), `records_upsert`, `records_delete`, `set`, `call`; CEL reads `params`, `data` and `me`; a press calls `actions_<name>`. Every host (`ExponentialHost` ×4) gates and asks for every host call first, then commits the writes through `records_batch` (Exponential: tRPC `apps.records.batch` = one transaction in the records service, every write re-checked), then applies the sets, then runs the calls; a failure = `ACTION_FAILED` + the failed-action toast. Open: the broker's `exposes` `run.action` form and automations (A1). ✅ The offline outbox entry (O1, #VAPP-235): a batch is one outbox entry on desktop, iOS and Android.
 
 ---
@@ -855,7 +854,6 @@ The contract is `packages/emcp/fixtures/automations.json` (TS `@exp/emcp/automat
 | Per-app upstream mapping | ✅ | #VAPP-254, below |
 | stdio / LAN upstreams | ✅ M2 (#VAPP-239) | `@exp/emcp` upstream.json `device` (its `$comment` is the spec), `lib/emcp/upstream/device-call.ts`, the relay's `POST /devices/:userId/:deviceId/upstream`, `steer::upstream_call` + `emcp::device_call` on the device (below) |
 | MCP Proxy local hub + codemode | in review | #EXP-1507 |
-| Spezl loopback broker | ❌ | #YO-32 |
 
 **Device-routed upstreams** (✅ M2, #VAPP-239): a team server row may name a device (`mcp_servers.device_id`: a desktop app or CLI daemon of a team OWNER, set with `mcpServers.setDevice`, only to a device of their own; a removed device clears it). It then runs THERE for app calls: a `stdio` command, or an `http` URL only that device's network reaches (plain `http://` is allowed on loopback and LAN hosts: private IPv4, `.local`, `.lan`, `.home.arpa`, `.internal`).
 
@@ -873,13 +871,7 @@ The contract is `packages/emcp/fixtures/automations.json` (TS `@exp/emcp/automat
 - **Export/import:** the mapping belongs to the install. A file holds the declared names only; an import starts from the exact-name default plus the owner's picks in that dialog. A member's import keeps the default; the app shows "Not set up" until an owner maps it.
 - **Audit:** each change is one `mcp_calls` row as the owner, `tool = upstream:<upstream>=<server>` (`auto` once cleared), Settings › MCP › Activity. Connections stay per server: a mapping changes no member's credential.
 
-**The MCP Proxy hub** (ExponentialOS v5): on a device, one loopback hub combines its servers (Computer Use, eDE tools, Spezl apps) behind grants and audit. Apps plug into it as one more `ToolProvider`, using the same `<app>__<tool>` names and the same `exposes` rules, replayed from `packages/emcp` fixtures in Rust.
-
-**Spezl loopback** (#YO-32, decided):
-
-- 127.0.0.1 only, with a local token and no OAuth server.
-- OpenClaw on the homelab can't reach it, by design.
-- Upstream tokens live in the OS keychain (a `Vault` implementation in Spezl, not in `emcp`).
+**The MCP Proxy hub** (ExponentialOS v5): on a device, one loopback hub combines its servers (Computer Use, eDE tools, local apps) behind grants and audit. Apps plug into it as one more `ToolProvider`, using the same `<app>__<tool>` names and the same `exposes` rules, replayed from `packages/emcp` fixtures in Rust.
 
 ---
 
@@ -1036,14 +1028,13 @@ Added here:
 - Every query is scoped by `(team_id, app_id)`, and shapes are member-only ✅.
 - **RLS backstop** ✅ (#VAPP-193). The records service runs each operation in a transaction: the checks and every other table first (membership, `app_access`, the app row, plan and quota), then `SET LOCAL ROLE eapps`, `eapps.team` and `eapps.apps` (the hosting app plus any read targets), and `statement_timeout = 2s`. The role has `SELECT, INSERT, UPDATE` on `app_records` and nothing else (deletes are soft). A policy (`USING` + `WITH CHECK`) limits it to `team_id = eapps.team AND app_id = ANY(eapps.apps)`. A wrong query then sees no other team's or app's rows, cannot read any other table, cannot write outside its scope, and stops after 2 s. The structured query becomes a parameterised query over a fixed column list, so app text never becomes SQL. The insert trigger that reads `apps` is `SECURITY DEFINER` with a pinned `search_path`. The main role owns the table and bypasses RLS: the watchdog purge, the quota count, cascades and Electric (replication and snapshots) are unchanged, and the shape proxy stays their guard. The role and policy live in the idempotent custom SQL applied at boot, so self-host gets them too. The connection's role needs `CREATEROLE` (or superuser) once to create `eapps`.
 - 🆕 The `author` policy filters rows in the shape itself.
-- Spezl keeps records in a per-app P2P records space.
 
 ### 12.3 Secrets
 
 - **The vault:** `VAULT_KEY` with a kid, AES-256-GCM `ev1`, rotation by a daily re-seal ✅.
 - **What is sealed:** upstream credentials (one per member and server), better-auth tokens, webhook secrets ✅ (A3, `app_hooks`).
 - **No secrets in packages:** 🆕 the validator refuses string literals that match key patterns (`sk_live_`, `ghp_`, `xoxb-`, PEM).
-- **Natives:** upstream tokens never reach a client; the server broker uses them, or (M2) the member's OWN device-routed server receives the member's own credential at claim time, never stored with the call (Spezl: the device's keychain).
+- **Natives:** upstream tokens never reach a client; the server broker uses them, or (M2) the member's OWN device-routed server receives the member's own credential at claim time, never stored with the call.
 
 ---
 
@@ -1056,14 +1047,13 @@ Added here:
 | Agent | Anything that needs judgement (`run.agent`) | On trigger | an `AgentProvider` (Agents) with a hub grant | ✅ A2 |
 | Device | stdio/LAN upstreams (M2) | When the device is online | capabilities and upstreams on the in-process hub | ✅ (#VAPP-239) |
 | Softcoded app, eDE, exported apps | Everything above, in-app; automations only while the app runs | Local | `eengine` with local identity and a SqliteRecordStore | 🆕 E1 to E8 (#VAPP-259) |
-| Spezl (no server) | Everything above, in-app; automations only while the app runs (eagent-hub scheduler) | Local | `eengine` with the P2P store | #YO-32 on the Engine |
 
 ### 13.1 The Engine (✅ contract E0 #VAPP-260; ✅ crate E1 #VAPP-261; ✅ FFI + SDK products E3 #VAPP-263)
 
 The **Engine** (crate `eengine`, contract `packages/eengine`, tag `eengine-v*`) replaces the old S2 to S4 (the `eapps` crate). It is the stateful, I/O-bearing runtime around genUI. Exponential's hosts run their record writes on it (#VAPP-272) and keep what is Exponential's own (below). The Apps format and its pure logic (validation, query, CEL, policy, transitions, migrations, exposes) stay in genUI's host (`eui-core/src/host` + TS) and ship with genUI. There is no `eapps` crate.
 
 ```
- hosts:  Exponential web · desktop · iOS · Android │ softcoded app │ eDE │ Spezl │ exported apps
+ hosts:  Exponential web · desktop · iOS · Android │ softcoded app │ eDE │ exported apps
             │ (web: TS twin)        └──────── eengine-ffi (UniFFI) / Rust ────────┘
  ┌──────────────────────────── Engine (eengine) ────────────────────────────┐
  │ AppInstance · lifecycle · screens/router · sources · action dispatch ·  │
@@ -1081,8 +1071,8 @@ The **Engine** (crate `eengine`, contract `packages/eengine`, tag `eengine-v*`) 
 - **Fixture-first, two twins:** `packages/eengine/fixtures` are the spec. The TS reference is the web's twin (no WASM for now), and the crate replays the same cases. App Express (Part I) has no TS twin: the web runs `eengine-core` as wasm (`eengine-express-wasm`, `@exp/eengine/express`, ≤ 500 KB gzip) and the phones through `eengine-ffi`'s `express*` calls, all over the one JSON surface of `eengine-express` (#VAPP-317). Swift and Kotlin never re-implement it: they reach it through `eengine-ffi` (E3: `Engine` + `AppInstance`, the providers as foreign traits; SwiftPM `ExponentialEngine`, Maven `at.exponential:engine`, npm `@exponential_app/engine` for the TS twin) and keep only painters and provider implementations.
 - **Lifecycle** (`lifecycle.json`): launch (the persisted screen, else the first in the navigation), foreground, background, terminate, `online`, deep links from outside (genUI's `crossAppTarget`: exposed screens only) and the app's own notification taps (`resolveScreen`). The effects are: open, outbox flush (launch, foreground, online), live sources (foreground only), automations (only while the instance runs), persist and refused.
 - **Providers** (`providers.json`), the `HostConfig`: required `host`, `storage` (`RecordStore`: query, write with `writeId`, history, subscribe), `blobs` (`BlobStore`), `identity`, `vault` (= `emcp::Vault`) and `window` (`WindowHost`). Optional `clock`, `zone`, `network` (`off`, `upstreamsOnly`, `any`), `sync` (`SyncTransport`), `agents` (`AgentProvider`), `capabilities` and `consent` (`ConsentUi`). **No telemetry and no update provider exist**, and a config naming one is refused. Exported runners compile diagnostics out, and a new package version means a rebundle (no OTA). Exponential keeps its own publish/versions flow (§2.3).
-- **Identity:** `member` (Exponential), `local` (one person on one device with no account: the viewer is the device uuid as owner, so every kind policy collapses to "me") and `peer` (a P2P key, Spezl).
-- **Storage:** Exponential = `SyncedRecordStore` (#VAPP-272, `eengine::synced`, `outbox.json` `syncedCases`: a cache of the synced rows the host feeds in + the O1 outbox, one per account across its apps, over the host's `OutboxLog` and `SyncTransport`: Electric in, tRPC out; the server stays the authority). Softcoded, eDE and exported apps = `SqliteRecordStore`, which is the app-records table of `elocal` (#EDE-55), so Apps run offline in a Local desktop (#EDE-54). Spezl = sqlite + the P2P space. Without a `sync` provider, writes apply to the store directly and there is no outbox (`outbox.json`, which references O1's fixture rather than copying it).
+- **Identity:** `member` (Exponential), `local` (one person on one device with no account: the viewer is the device uuid as owner, so every kind policy collapses to "me") and `peer` (a P2P key).
+- **Storage:** Exponential = `SyncedRecordStore` (#VAPP-272, `eengine::synced`, `outbox.json` `syncedCases`: a cache of the synced rows the host feeds in + the O1 outbox, one per account across its apps, over the host's `OutboxLog` and `SyncTransport`: Electric in, tRPC out; the server stays the authority). Softcoded, eDE and exported apps = `SqliteRecordStore`, which is the app-records table of `elocal` (#EDE-55), so Apps run offline in a Local desktop (#EDE-54). Without a `sync` provider, writes apply to the store directly and there is no outbox (`outbox.json`, which references O1's fixture rather than copying it).
 - **What Exponential's hosts keep (#VAPP-272):** the Engine links no app crate (`tests/dependency_gate.rs`), so what is Exponential's own stays a host provider, locked by its domain-contract fixtures: the `exp:` sources (`app-sources.json`), the typed `exponential_*` actions and their consent card (`app-actions.json`: online MCP calls that never queue, judged by the server's grants, not by a capability scope), upstream reads, and screens (§5.1, which persist nothing for lifecycle.json to restore). A record write is the Engine's end to end: the host hands `SyncedRecordStore` the raw `records_*` call. Their `records:` queries already run in eui-core. `AppInstance` and the capability broker start here when an Exponential host first mounts a capability; agent hand-offs stay the server's (`apps_handoff`, §7.3).
 - **Agents** get their tools only as a hub grant. `AgentProvider` lives in Agents (E4, #VAPP-264) with three implementations: `AcpAgent` (Claude Code, Codex; local agent runs #EDE-58), `LocalModel` (llama.cpp via `eui-gen`, behind a feature; the offline fallback #EXP-1721) and `RemoteSession` (`sessions.send`, for phones and web inside Exponential).
 
@@ -1120,7 +1110,6 @@ Self-hosted gets everything: the broker is the same image (`ghcr.io/niach/expone
 | Web | Records on demand per app (`subsets`) | Online (tRPC) | the TS twin over the server's records | ✅ / offline ❌ (banner) |
 | Desktop | Full shape | Outbox (O1) | `SyncedRecordStore` | ✅ |
 | iOS (GRDB), Android (Room) | Full shape | Outbox (O1) | `SyncedRecordStore` over `eengine-ffi` (#VAPP-272, the overlay and the pending glyph still read the host's table) | ✅ |
-| Spezl | Local sqlite + P2P records space | Local first | `SqliteRecordStore` + a P2P `SyncTransport` | #YO-32 |
 | eDE | Local desktop: `elocal`; connected: the account's shape | Local desktop: direct; connected: outbox | `SqliteRecordStore` (= `elocal`'s app-records, #EDE-55) or `SyncedRecordStore` | 🆕 #EDE-54 |
 | Softcoded app, exported apps | Local sqlite | Direct (no outbox) | `SqliteRecordStore`, local identity | 🆕 E1 |
 
@@ -1163,15 +1152,7 @@ Every host runs Apps on the Engine (§13.1) and fills in its providers (`package
 | Exponential (web, desktop, iOS, Android) | member | `SyncedRecordStore` (server authority) | `AcpAgent` on desktop, `RemoteSession` on phones and web | files, share, notifications | any |
 | Softcoded app (#SA-2) | local | `SqliteRecordStore` | `LocalModel` (#SA-12) | per package | upstreams only |
 | eDE (NEW-10) | local (Local desktop) or member (connected, #EDE-54) | `elocal` (#EDE-55) | `AcpAgent` (#EDE-58), `LocalModel` later (#EXP-1721) | files, notifications, `windows`/`focus`/`launch` over `ede-protocol` (#VAPP-273); `shell.edit` stays host-only | any |
-| Spezl (#YO-32) | peer | sqlite + P2P space | `AcpAgent` | per package | any |
 | Exported apps (`exponential bundle`, E7) | local | `SqliteRecordStore` + `FsBlobStore` | none by default (`LocalModel` opt-in) | the manifest only | per `bundle.toml` (default off) |
-
-**Spezl** (#YO-1, #YO-4 shared format ✅, #YO-32):
-
-1. The records query and the persistent `RecordStore` trait **inside genUI** (S1 ✅).
-2. The Engine with the P2P store, a keychain `Vault` and loopback serving.
-3. `exponential.*` actions become an **`exponential` upstream** (`ExponentialConnector`) when the person connects an Exponential account. Without one, the action is unavailable.
-4. Multi-user app state (#YO-27, parked) maps to P2P spaces later. Without it, Spezl apps are personal: the kind policy collapses to "me".
 
 **eDE** (NEW-10):
 
@@ -1230,14 +1211,14 @@ They are ordered by dependency. Every item lands ×4 (web, desktop, iOS, Android
 **Phase 6: Everywhere**
 
 - ✅ **O1** Offline outbox for record writes (desktop, iOS, Android). (C24, #VAPP-235)
-- **The Engine** (#VAPP-259, replaces S2 to S4, decided 2026-11-05): E0 ✅ spec + `packages/eengine` + format 5 `capabilities` (#VAPP-260) · E1 core crate (#VAPP-261) · E2 broker + consent sheet (#VAPP-262) · E3 ✅ `eengine-ffi` + SDK products (#VAPP-263) · E4 `AgentProvider` (#VAPP-264) · E5 ✅ capabilities v1 (#VAPP-265) · E6 runners ×6 (contract `runner.json`, §13.3) · E7 `exponential bundle` · E8 the Photobook sample. Later: Exponential, eDE (widgets: #VAPP-64, NEW-107, C26) and Spezl (#YO-32) move onto the Engine. (C25)
+- **The Engine** (#VAPP-259, replaces S2 to S4, decided 2026-11-05): E0 ✅ spec + `packages/eengine` + format 5 `capabilities` (#VAPP-260) · E1 core crate (#VAPP-261) · E2 broker + consent sheet (#VAPP-262) · E3 ✅ `eengine-ffi` + SDK products (#VAPP-263) · E4 `AgentProvider` (#VAPP-264) · E5 ✅ capabilities v1 (#VAPP-265) · E6 runners ×6 (contract `runner.json`, §13.3) · E7 `exponential bundle` · E8 the Photobook sample. Later: Exponential, eDE (widgets: #VAPP-64, NEW-107, C26) move onto the Engine. (C25)
 - ✅ **U3** `Calendar` / `Timeline` (C29, #VAPP-232, design approved by Danny 2026-11-03): genUI macros (no new primitive, no new token) over the records query's calendar views: the month view's `weeks` (lanes, "+N more"), the selected day's `agenda`, `view=week`, `view=timeline` (columns, bands, rows, now); bars in the full chart colour (`tone=<field>`); phones get the compact month with dots and the agenda, and a Timeline whose columns keep a minimum width in one horizontal scroller with the label column pinned (#VAPP-250). The macro rule `$template` builds data-template items. Sample: the leave planner (`samples/apps/leave-planner.app.json`).
 
 **Phase 7: Sharing**
 
 - **P1** ✅ #VAPP-241 Public links (`submit` / `view`). (C21)
 - **P2** ✅ #VAPP-234 Template gallery: Time tracker, CRM and Standup ship as signed `.app.json` app files in `samples/apps` (the package-format signature, verified server-side against the pinned key in `fixtures/app-templates.json`; `bun packages/domain-contract/scripts/sign-app-templates.ts` re-signs them with `EXP_APP_TEMPLATES_SEED`). The import dialog/sheet opens with a "Start from a template" list (glyph, name, one line) and an "Include sample records" switch; a draft's starters add a "Start from a template" pill opening it. A pick = `apps.importTemplate` = the import (v1 published, sample records optional), then its editor ×4. Leave and On-call follow. (C28)
-- **P3** A signed catalog shared with Spezl (#YO-18). (C30)
+- **P3** A signed catalog. (C30)
 
 ```
 R1 ─ R2 ─ R3 ─ R4

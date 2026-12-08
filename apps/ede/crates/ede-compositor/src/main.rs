@@ -255,6 +255,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Kept alive for the whole run: the headless backend owns the outputs.
+    // #EXP-2567: and its clock's render-hint pass, run at each loop turn's end.
+    let mut hinted: Option<Box<dyn FnMut(&mut Ede)>> = None;
     let _headless = match headless {
         Some(size) => {
             let mut h = ede_compositor::backend::headless::Headless {
@@ -264,7 +266,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             };
             h.add_output(&mut state, "HEADLESS-1", size);
             let outputs = h.outputs.clone();
-            let tick = ede_compositor::backend::headless::FrameClock::TICK;
+            use ede_compositor::backend::headless::insert_vblank_clock;
             // #EDE-162: the measuring rig draws the person's output on a GPU.
             #[cfg(feature = "gpu")]
             let rig = std::env::var_os("EDE_HEADLESS_GLES").filter(|v| !v.is_empty());
@@ -274,17 +276,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 #[cfg(feature = "gpu")]
                 Some(node) => {
                     let clock = ede_compositor::backend::headless::GlesClock::start(std::path::Path::new(&node), &mut state)?;
-                    event_loop.handle().insert_source(smithay::reexports::calloop::timer::Timer::from_duration(tick), move |_, _, state| {
-                        clock.borrow_mut().tick(state, &outputs);
-                        smithay::reexports::calloop::timer::TimeoutAction::ToDuration(tick)
-                    })?;
+                    let (c, o) = (clock.clone(), outputs.clone());
+                    insert_vblank_clock(&event_loop.handle(), move |state| c.borrow_mut().tick(state, &o))?;
+                    hinted = Some(Box::new(move |state| clock.borrow_mut().hinted(state, &outputs)));
                 }
                 _ => {
-                    let mut clock = ede_compositor::backend::headless::FrameClock::new()?;
-                    event_loop.handle().insert_source(smithay::reexports::calloop::timer::Timer::from_duration(tick), move |_, _, state| {
-                        clock.tick(state, &outputs);
-                        smithay::reexports::calloop::timer::TimeoutAction::ToDuration(tick)
-                    })?;
+                    let clock = std::rc::Rc::new(std::cell::RefCell::new(ede_compositor::backend::headless::FrameClock::new()?));
+                    let (c, o) = (clock.clone(), outputs.clone());
+                    insert_vblank_clock(&event_loop.handle(), move |state| c.borrow_mut().tick(state, &o))?;
+                    hinted = Some(Box::new(move |state| clock.borrow_mut().hinted(state, &outputs)));
                 }
             }
             Some(h)
@@ -305,6 +305,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     ede_compositor::backend::watch_space_lateness(&event_loop.handle(), state.spaces_stats_on());
 
     event_loop.run(None, &mut state, |state| {
+        if let Some(hinted) = hinted.as_mut() {
+            hinted(state);
+        }
         // #EDE-162: after the person's frames, the spaces' captures.
         state.spaces_after_frames();
         let _ = state.display_handle.flush_clients();

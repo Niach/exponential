@@ -33,7 +33,7 @@ use xkbcommon::xkb::{self, Keycode, Keysym, State};
 
 use crate::linux::{
     Backend, DisplayConnection, HeadlessConnection, LinuxDispatcher, PriorityQueueCalloopReceiver,
-    select_backend,
+    select_backend, select_backends,
 };
 use gpui::{
     Action, ActivityGuard, AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle,
@@ -350,11 +350,16 @@ impl LinuxPlatform {
 
     /// Connects in the initial mode, before the app finishes launching.
     ///
+    /// Exponential patch (#ERR-38): a display server that can't be reached falls through to the
+    /// next one the environment names (Wayland, then X11), and when none can be reached the
+    /// process exits with status 1 and the reasons on stderr instead of panicking: a missing
+    /// display server is the session's state, not a bug (upstream panicked with "failed to
+    /// connect to X server" whenever Xwayland was down).
+    ///
     /// # Panics
     ///
-    /// Panics if the allowed modes don't allow the initial mode, or if its display server can't
-    /// be reached, since the app can't start. A windowed initial mode whose environment names no
-    /// allowed display server starts headless when that's allowed.
+    /// Panics if the allowed modes don't allow the initial mode. A windowed initial mode whose
+    /// environment names no allowed display server starts headless when that's allowed.
     fn connect_initially(&self) {
         let request = self
             .initial_windowing
@@ -367,26 +372,53 @@ impl LinuxPlatform {
             .borrow_mut()
             .take()
             .unwrap_or_default();
-        let backend = match &request {
-            WindowingRequest::Headless => None,
-            WindowingRequest::Windowed(environment) => {
-                select_backend(self.allowed_modes, environment)
-                    .map(|backend| (backend, environment))
-            }
+        let (backends, environment) = match &request {
+            WindowingRequest::Headless => (Vec::new(), None),
+            WindowingRequest::Windowed(environment) => (
+                select_backends(self.allowed_modes, environment),
+                Some(environment),
+            ),
         };
-        match backend {
-            Some((backend, environment)) => {
-                let connection = self
-                    .connect(backend, environment, startup)
-                    .unwrap_or_else(|error| panic!("{error:#}"));
-                self.replace_connection(connection);
-            }
-            None => assert!(
+        let Some(environment) = environment.filter(|_| !backends.is_empty()) else {
+            assert!(
                 self.allowed_modes.contains(WindowingModes::HEADLESS),
                 "{:?} does not allow starting headless, and no allowed display server was given",
                 self.allowed_modes
-            ),
+            );
+            return;
+        };
+        match self.connect_first(&backends, environment, startup) {
+            Ok(connection) => self.replace_connection(connection),
+            Err(error) => {
+                log::warn!("no display server reachable, exiting: {error:#}");
+                eprintln!("cannot open a window: {error:#}");
+                std::process::exit(1);
+            }
         }
+    }
+
+    /// Exponential patch (#ERR-38): connects to the first of `backends` that can be reached,
+    /// logging each one that can't. `startup` goes to the first attempt only.
+    fn connect_first(
+        &self,
+        backends: &[Backend],
+        environment: &GraphicalEnvironment,
+        startup: StartupEnvironment,
+    ) -> anyhow::Result<DisplayConnection> {
+        let mut startup = Some(startup);
+        let mut failures = Vec::new();
+        for &backend in backends {
+            match self.connect(backend, environment, startup.take().unwrap_or_default()) {
+                Ok(connection) => {
+                    if !failures.is_empty() {
+                        log::warn!("display server fallback: {}", failures.join("; "));
+                    }
+                    return Ok(connection);
+                }
+                Err(error) => failures.push(format!("{error:#}")),
+            }
+        }
+        Err(anyhow!("{}", failures.join("; ")))
     }
 
     fn with_common<R>(&self, function: impl FnOnce(&mut LinuxCommon) -> R) -> R {
@@ -488,12 +520,15 @@ impl LinuxPlatform {
                     Ok(())
                 }
                 WindowingRequest::Windowed(environment) => {
-                    select_backend(self.allowed_modes, &environment)
-                        .context("the environment names no allowed Wayland or X11 display server")
-                        .and_then(|backend| {
-                            self.connect(backend, &environment, StartupEnvironment::default())
-                        })
-                        .map(|connection| self.replace_connection(connection))
+                    let backends = select_backends(self.allowed_modes, &environment);
+                    if backends.is_empty() {
+                        Err(anyhow!(
+                            "the environment names no allowed Wayland or X11 display server"
+                        ))
+                    } else {
+                        self.connect_first(&backends, &environment, StartupEnvironment::default())
+                            .map(|connection| self.replace_connection(connection))
+                    }
                 }
             }
         };
@@ -2206,6 +2241,204 @@ mod display_mode_tests {
         assert!(
             format!("{error:#}").contains(expected),
             "expected an error containing {expected:?}, got: {error:#}"
+        );
+    }
+}
+
+/// Exponential patch (#ERR-38): the app neither panics nor reports errors when the X server is
+/// missing at startup or goes away while it runs. Each scenario runs in a child process against a
+/// private Xvfb (never the person's display) that the test starts and stops by PID.
+#[cfg(all(test, feature = "x11"))]
+mod x11_connection_tests {
+    use std::{
+        cell::Cell,
+        process::{Command, Output, Stdio},
+        time::{Duration, Instant},
+    };
+
+    use gpui::{Application, ClipboardItem, QuitMode};
+
+    use super::*;
+    use crate::linux::TestXServer;
+
+    /// Set in the child process that runs a scenario, naming the scenario to run.
+    const SCENARIO_ENV: &str = "GPUI_LINUX_X11_CONNECTION_SCENARIO";
+    /// The PID of the Xvfb the child connects to, for the scenario that stops it.
+    const SERVER_PID_ENV: &str = "GPUI_LINUX_X11_CONNECTION_SERVER_PID";
+    const MISSING_WAYLAND_DISPLAY: &str = "/gpui-test/wayland-display-does-not-exist";
+    /// A display number no test server takes.
+    const MISSING_X11_DISPLAY: &str = ":65534";
+
+    fn is_child(name: &str) -> bool {
+        std::env::var(SCENARIO_ENV).as_deref() == Ok(name)
+    }
+
+    /// Prints every log record to stderr, so the parent sees what would be reported.
+    struct StderrLogger;
+
+    impl log::Log for StderrLogger {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, record: &log::Record) {
+            eprintln!("LOG {} {}", record.level(), record.args());
+        }
+        fn flush(&self) {}
+    }
+
+    /// Runs this test in a child process, windowed in `env` (no inherited display), and returns
+    /// its output; a child still running after a minute is killed.
+    fn run_child(name: &str, env: &[(&str, String)]) -> Output {
+        let module = module_path!()
+            .split_once("::")
+            .map_or(module_path!(), |(_, module)| module);
+        let mut command = Command::new(std::env::current_exe().expect("current test executable"));
+        command
+            .args(["--exact", &format!("{module}::{name}"), "--nocapture"])
+            .env(SCENARIO_ENV, name)
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let mut child = command.spawn().expect("run the scenario in a child process");
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while child.try_wait().expect("poll the child").is_none() {
+            if Instant::now() > deadline {
+                child.kill().ok();
+                break;
+            }
+            #[allow(clippy::disallowed_methods, reason = "a test waiting on its child")]
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        child.wait_with_output().expect("collect the child's output")
+    }
+
+    fn describe(output: &Output) -> String {
+        format!(
+            "status: {:?}\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    }
+
+    fn assert_passed_without_errors(output: &Output) {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout).contains("1 passed")
+                // Xvfb has no pointer devices; anything else at error level would be reported.
+                && !stderr
+                    .lines()
+                    .any(|line| line.starts_with("LOG ERROR")
+                        && !line.contains("Found no xinput mouse pointers"))
+                && !stderr.contains("panicked"),
+            "scenario failed\n{}",
+            describe(output)
+        );
+    }
+
+    #[test]
+    fn startup_falls_back_to_x11_when_wayland_is_unreachable() {
+        const NAME: &str = "startup_falls_back_to_x11_when_wayland_is_unreachable";
+        if is_child(NAME) {
+            log::set_logger(&StderrLogger).ok();
+            log::set_max_level(log::LevelFilter::Warn);
+            let compositor = Rc::new(Cell::new(""));
+            Application::with_platform(Rc::new(LinuxPlatform::new(WindowingModes::all())))
+                .with_quit_mode(QuitMode::Explicit)
+                .run({
+                    let compositor = compositor.clone();
+                    move |cx| {
+                        compositor.set(cx.compositor_name());
+                        cx.spawn(async move |cx| cx.update(|cx| cx.quit())).detach();
+                    }
+                });
+            assert_eq!(compositor.get(), "X11");
+            return;
+        }
+        let Some(server) = TestXServer::start() else {
+            eprintln!("skipped: no Xvfb binary");
+            return;
+        };
+        let output = run_child(
+            NAME,
+            &[
+                ("WAYLAND_DISPLAY", MISSING_WAYLAND_DISPLAY.into()),
+                ("DISPLAY", server.display.clone()),
+            ],
+        );
+        assert_passed_without_errors(&output);
+    }
+
+    #[test]
+    fn startup_exits_without_a_panic_when_no_display_server_is_reachable() {
+        const NAME: &str = "startup_exits_without_a_panic_when_no_display_server_is_reachable";
+        if is_child(NAME) {
+            Application::with_platform(Rc::new(LinuxPlatform::new(WindowingModes::all())))
+                .run(|_| panic!("launched without a display server"));
+            return;
+        }
+        let output = run_child(NAME, &[("DISPLAY", MISSING_X11_DISPLAY.into())]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.code() == Some(1)
+                && stderr.contains("cannot open a window")
+                && stderr.contains("failed to connect to X server")
+                && !stderr.contains("panicked"),
+            "expected a clean exit\n{}",
+            describe(&output)
+        );
+    }
+
+    #[test]
+    fn lost_x_server_ends_the_app_without_errors() {
+        const NAME: &str = "lost_x_server_ends_the_app_without_errors";
+        if is_child(NAME) {
+            log::set_logger(&StderrLogger).ok();
+            log::set_max_level(log::LevelFilter::Warn);
+            let server_pid: libc::pid_t = std::env::var(SERVER_PID_ENV)
+                .expect("the server's PID")
+                .parse()
+                .expect("a PID");
+            let launched = Rc::new(Cell::new(false));
+            Application::with_platform(Rc::new(LinuxPlatform::new(WindowingModes::all())))
+                .with_quit_mode(QuitMode::Explicit)
+                .run({
+                    let launched = launched.clone();
+                    move |cx| {
+                        assert_eq!(cx.compositor_name(), "X11");
+                        // The clipboard worker holds its own connection to the server.
+                        cx.write_to_clipboard(ClipboardItem::new_string("kept".into()));
+                        launched.set(true);
+                        // Only the test's own Xvfb, by the PID the parent recorded.
+                        assert_eq!(unsafe { libc::kill(server_pid, libc::SIGKILL) }, 0);
+                    }
+                });
+            // The loop ended by itself: nothing called quit.
+            assert!(launched.get());
+            return;
+        }
+        let Some(server) = TestXServer::start() else {
+            eprintln!("skipped: no Xvfb binary");
+            return;
+        };
+        let output = run_child(
+            NAME,
+            &[
+                ("DISPLAY", server.display.clone()),
+                (SERVER_PID_ENV, server.child.id().to_string()),
+            ],
+        );
+        assert_passed_without_errors(&output);
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("the X server closed the connection"),
+            "the loss was not noticed\n{}",
+            describe(&output)
         );
     }
 }

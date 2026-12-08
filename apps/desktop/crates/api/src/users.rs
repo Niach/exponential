@@ -644,13 +644,41 @@ pub fn ensure_agent_team_key(
         SecretKind::AgentTeamKey(team_id.to_string()),
         PERSONAL_KEY_READ_TIMEOUT,
     ) {
-        return Ok(key);
+        let stored_id = store.get_bounded(
+            account_id,
+            SecretKind::AgentTeamKeyId(team_id.to_string()),
+            PERSONAL_KEY_READ_TIMEOUT,
+        );
+        if !stored_team_key_revoked(stored_id.as_deref(), || list_personal_api_keys(trpc)) {
+            return Ok(key);
+        }
+        // #FEED-347: the row is gone on the server (revoked in Settings →
+        // API keys, where it is listed): every agent-tree session on this
+        // device would answer 401 for life. Mint its successor instead.
+        log::warn!("[personal-key] the stored agent key of team {team_id} was revoked on the server; minting a new one");
     }
     let name = format!("{} (agent)", device_key_name());
     let minted = mint_agent_team_key(trpc, Some(&name), team_id)?;
     store.set(account_id, SecretKind::AgentTeamKey(team_id.to_string()), &minted.key)?;
     let _ = store.set(account_id, SecretKind::AgentTeamKeyId(team_id.to_string()), &minted.id);
     Ok(minted.key)
+}
+
+/// #FEED-347: whether the stored agent team key (row `stored_id`) is no
+/// longer the account's: the key list answered and does not name it. A key
+/// without a remembered id, or a list that failed (offline, a server
+/// blip), keeps the stored key: only a positive answer replaces it.
+fn stored_team_key_revoked(
+    stored_id: Option<&str>,
+    list: impl FnOnce() -> Result<Vec<PersonalKeyMeta>, ApiError>,
+) -> bool {
+    let Some(stored_id) = stored_id.map(str::trim).filter(|id| !id.is_empty()) else {
+        return false;
+    };
+    match list() {
+        Ok(keys) => !keys.iter().any(|key| key.id == stored_id),
+        Err(_) => false,
+    }
 }
 
 /// §7.2 Regenerate — **mint-new-then-revoke-old; order is load-bearing**:
@@ -884,6 +912,53 @@ mod tests {
         );
         // Another team is another key: no store hit, so the mint is tried.
         assert!(ensure_agent_team_key(&offline, &store, "acct", "t-2").is_err());
+    }
+
+    /// #FEED-347: a stored team key whose row the server no longer lists
+    /// (revoked in Settings) is replaced by a fresh mint, never handed to
+    /// the agent (it would answer 401 on every MCP call for life). A listed
+    /// key, a key with no remembered id and a failed list keep it.
+    #[test]
+    fn stored_team_key_revoked_only_on_a_list_without_it() {
+        let meta = |id: &str| PersonalKeyMeta {
+            id: id.to_string(),
+            name: None,
+            start: None,
+            prefix: None,
+            created_at: None,
+            last_request: None,
+            scope: None,
+        };
+        assert!(stored_team_key_revoked(Some("key-t1"), || Ok(vec![meta("key-other")])));
+        assert!(stored_team_key_revoked(Some("key-t1"), || Ok(Vec::new())));
+        assert!(!stored_team_key_revoked(Some("key-t1"), || Ok(vec![meta("key-other"), meta("key-t1")])));
+        assert!(!stored_team_key_revoked(Some("key-t1"), || Err(ApiError::Unauthorized)));
+        assert!(!stored_team_key_revoked(None, || panic!("no id = no list")));
+        assert!(!stored_team_key_revoked(Some(" "), || panic!("no id = no list")));
+    }
+
+    /// #FEED-347: end to end against a canned list that no longer names
+    /// the stored key: the dead key is not returned, a mint is tried.
+    #[test]
+    fn ensure_agent_team_key_does_not_hand_out_a_revoked_key() {
+        let dir = TempDir::new("team-revoked");
+        let store = TokenStore::file_only(dir.0.clone());
+        store
+            .set("acct", SecretKind::AgentTeamKey("t-1".to_string()), "expu_team_dead")
+            .unwrap();
+        store
+            .set("acct", SecretKind::AgentTeamKeyId("t-1".to_string()), "key-dead")
+            .unwrap();
+        let (base, captured) = one_shot_server(200, r#"{"result":{"data":{"keys":[{"id":"key-other"}]}}}"#);
+        // The one-shot server answered the list; the mint that follows
+        // finds it closed, so the call fails instead of returning the dead key.
+        assert!(ensure_agent_team_key(&client(&base), &store, "acct", "t-1").is_err());
+        let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(request.starts_with("GET /api/trpc/users.listPersonalApiKeys"), "{request}");
+
+        // Still listed: the stored key is used.
+        let (base, _captured) = one_shot_server(200, r#"{"result":{"data":{"keys":[{"id":"key-dead"}]}}}"#);
+        assert_eq!(ensure_agent_team_key(&client(&base), &store, "acct", "t-1").unwrap(), "expu_team_dead");
     }
 
     /// #EXP-1383: a server that ignored `teamId` answers with an unscoped

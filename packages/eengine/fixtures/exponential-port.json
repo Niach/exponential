@@ -743,6 +743,16 @@
               "name": "labelIds",
               "type": "List<Text>?",
               "default": null
+            },
+            {
+              "name": "force",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "duplicateOf",
+              "type": "Text?",
+              "default": null
             }
           ],
           "result": null
@@ -2543,6 +2553,16 @@
             {
               "name": "timeZone",
               "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "instructions",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "leadAssistantId",
+              "type": "Text?",
               "default": null
             }
           ],

@@ -591,11 +591,9 @@ impl X11Client {
                 {
                     let this = this.clone();
                     let xcb_connection = xcb_connection.clone();
-                    move |_readiness, _, _| {
-                        if let Some(client) = this.get_client() {
-                            client.process_x11_events(&xcb_connection)?;
-                        }
-                        Ok(calloop::PostAction::Continue)
+                    move |_readiness, _, _| match this.get_client() {
+                        Some(client) => client.dispatch_x11_events(&xcb_connection),
+                        None => Ok(calloop::PostAction::Continue),
                     }
                 },
             )
@@ -638,10 +636,34 @@ impl X11Client {
         let common = self.0.borrow().common.clone();
         common.borrow_mut().after_runnable = Some(Rc::new(move || {
             if let Some(client) = this.get_client() {
-                client.process_x11_events(&xcb_connection).log_err();
+                client.dispatch_x11_events(&xcb_connection).log_err();
             }
         }));
         Ok(())
+    }
+
+    /// Exponential patch (#ERR-38): processes the queued X11 events, and when the X server has
+    /// closed the connection (Xwayland restarted, the session ended) ends the event loop so the
+    /// app quits cleanly. Upstream returned the error into the loop on every wakeup, and the
+    /// teardown that followed reported each failed request (DestroyWindow, the clipboard
+    /// worker) as an error. Windows belong to the connection, so there is nothing to reconnect.
+    fn dispatch_x11_events(
+        &self,
+        xcb_connection: &XCBConnection,
+    ) -> Result<calloop::PostAction, EventHandlerError> {
+        if xcb_connection.has_error().is_some() {
+            // Already handled when it was first seen.
+            return Ok(calloop::PostAction::Remove);
+        }
+        match self.process_x11_events(xcb_connection) {
+            Ok(()) => Ok(calloop::PostAction::Continue),
+            Err(EventHandlerError::XCBConnectionError(ConnectionError::IoError(error))) => {
+                log::warn!("the X server closed the connection ({error}); quitting");
+                self.with_common(|common| common.signal.stop());
+                Ok(calloop::PostAction::Remove)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub(crate) fn has_windows(&self) -> bool {
@@ -788,7 +810,8 @@ impl X11Client {
                         // we do lose 1-2 keys when crash happens since there is no reliable way to get that info
                         // luckily, x11 sends us window not found error when xim server crashes upon further key press
                         // hence we fall back to handle_event
-                        log::error!("XIMClientError: {}", err);
+                        // Exponential patch (#ERR-38): handled right here, so not an error report.
+                        log::warn!("XIMClientError: {}", err);
                         let mut state = self.0.borrow_mut();
                         state.take_xim();
                         drop(state);

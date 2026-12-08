@@ -1,6 +1,6 @@
 # etalk-gpui
 
-Voice's gpui side, the same code in Exponential and spezl: the voice tray
+Voice's gpui side, the same code in every gpui host: the voice tray
 (`voice_tray`), push to talk and the wake word with the overlay capsule
 (`push_to_talk`, `voice_overlay`), caller mode with its call panel and
 floating pill (`voice_call`), spoken replies (`speak_replies`) and meeting
@@ -73,7 +73,7 @@ and reads it back where it draws its own screens (`speak_replies::speaking`,
 
 ## A host without a server
 
-spezl has one local agent session and no server: `account` is a fixed local
+A host with one local agent session and no server: `account` is a fixed local
 id, `accounts` lists just it, `agent` and `conversation` answer for the one
 session, `messages` visits its local transcript, `send` returns a job that
 hands the text to the local session, `write` stores the settings in a local

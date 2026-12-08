@@ -142,7 +142,8 @@ mod linux {
         let _abstract = UnixListener::bind_addr(&UnixAddr::from_abstract_name(&name).unwrap()).unwrap();
         let home = std::env::var("HOME").unwrap_or_default();
         let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or("/run/user".into());
-        let mut list = vec!["look".to_string(), std::process::id().to_string(), name];
+        let me = std::process::id().to_string();
+        let mut list = vec!["look".to_string(), me.clone(), started_at(&me), name];
         let b = dirs.0.join("b/data/secret").to_string_lossy().into_owned();
         let host = dirs.0.join("hostdata/token").to_string_lossy().into_owned();
         // The links a member's code would plant to reach out of its directory.
@@ -155,6 +156,12 @@ mod linux {
         let (code, out, err) = finish(launch(&dirs.spec(&list)));
         assert_eq!((code, out.trim()), (Some(0), "ok"), "{err}");
         assert_eq!(std::fs::read_to_string(a.join("written")).unwrap(), "x", "its own directory is read-write");
+        // #EXP-2558: a host process whose NUMBER the space's own processes
+        // also use: the host's init is PID 1 on both sides, every time.
+        list[1] = "1".into();
+        list[2] = started_at("1");
+        let (code, out, err) = finish(launch(&dirs.spec(&list)));
+        assert_eq!((code, out.trim()), (Some(0), "ok"), "a host PID the space also numbers: {err}");
     }
 
     fn the_environment_does_not_leak() {
@@ -404,9 +411,19 @@ mod linux {
         }
     }
 
+    /// A process's start time (`/proc/<pid>/stat` field 22, clock ticks since
+    /// boot): with its number, its identity on this machine. The space has no
+    /// time namespace, so both sides read the same clock.
+    fn started_at(pid: &str) -> String {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(19)).unwrap_or_default().to_string()
+    }
+
     fn look(args: &[String]) {
         let host_pid: i32 = args[0].parse().unwrap();
-        for path in &args[2..] {
+        let host_start = &args[1];
+        assert!(!host_start.is_empty(), "the host's start time");
+        for path in &args[3..] {
             assert!(!Path::new(path).exists(), "{path} is visible");
         }
         for path in ["/var/run/docker.sock", "/run/docker.sock", "/run/dbus", "/run/user", "/home", "/root", "/tmp/.X11-unix"] {
@@ -415,16 +432,25 @@ mod linux {
         for planted in ["/space/planted", "/space/planted2"] {
             assert!(std::fs::read(planted).is_err() && std::fs::read_dir(planted).is_err(), "{planted}");
         }
-        // No process of the host: not listed, not signalled, not traced.
-        assert!(!Path::new(&format!("/proc/{host_pid}")).exists());
-        unsafe {
-            assert_eq!(libc::kill(host_pid, 0), -1);
-            assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
-            assert_eq!(libc::ptrace(libc::PTRACE_SEIZE, host_pid, 0, 0), -1);
-            let mut byte = 0u8;
-            let local = libc::iovec { iov_base: (&mut byte as *mut u8).cast(), iov_len: 1 };
-            let remote = libc::iovec { iov_base: 0x1000 as *mut _, iov_len: 1 };
-            assert_eq!(libc::process_vm_readv(host_pid, &local, 1, &remote, 1, 0), -1);
+        // No process of the host: not listed, not signalled, not traced. A
+        // process of the space may carry the host process's NUMBER (the
+        // space's ids start anywhere, #EXP-2558), never its identity.
+        assert!(!started_at("self").is_empty(), "a start time is readable here");
+        for pid in pids() {
+            assert_ne!(started_at(&pid), *host_start, "the host process is listed as {pid}");
+        }
+        // Where the number is free in the space, nothing answers to it (where
+        // it is taken, it names that process of the space, proven above).
+        if !Path::new(&format!("/proc/{host_pid}")).exists() {
+            unsafe {
+                assert_eq!(libc::kill(host_pid, 0), -1);
+                assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+                assert_eq!(libc::ptrace(libc::PTRACE_SEIZE, host_pid, 0, 0), -1);
+                let mut byte = 0u8;
+                let local = libc::iovec { iov_base: (&mut byte as *mut u8).cast(), iov_len: 1 };
+                let remote = libc::iovec { iov_base: 0x1000 as *mut _, iov_len: 1 };
+                assert_eq!(libc::process_vm_readv(host_pid, &local, 1, &remote, 1, 0), -1);
+            }
         }
         // No way back: no namespace, no mount, no privilege.
         unsafe {
@@ -436,7 +462,7 @@ mod linux {
             assert_eq!(libc::socket(libc::AF_VSOCK, libc::SOCK_STREAM, 0), -1);
         }
         assert!(std::fs::metadata("/usr/bin/env").is_ok());
-        assert!(UnixStream::connect_addr(&UnixAddr::from_abstract_name(&args[1]).unwrap()).is_err(), "an abstract socket of the host");
+        assert!(UnixStream::connect_addr(&UnixAddr::from_abstract_name(&args[2]).unwrap()).is_err(), "an abstract socket of the host");
         assert_eq!(std::fs::read_to_string("/exp/host/space.json").unwrap(), "mine");
         assert!(std::fs::write("/exp/host/space.json", "y").is_err());
         assert!(std::fs::write("/usr/bin/x", "y").is_err());

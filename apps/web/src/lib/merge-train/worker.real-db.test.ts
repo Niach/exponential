@@ -340,8 +340,11 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     const b = await w.pr(102)
     await pass(w.repoId)
     expect((await prRow(a)).mergeWait).toBe(`session`)
+    // #FEED-348: the reply names the session it waits on.
+    expect((await worker.queueReport(a))?.waitingOn.map((s) => [s.sessionId, s.status])).toEqual([[w.children[101], `queued`]])
     expect(fake.dispatches).toEqual([])
     await w.idle()
+    expect((await worker.queueReport(a))?.waitingOn).toEqual([])
     await pass(w.repoId)
     expect(fake.dispatches).toHaveLength(1)
     const [d] = fake.dispatches
@@ -425,6 +428,9 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await db.insert(pullRequestChecks).values({ teamId: w.teamId, pullRequestId: a, headSha: `head-2534`, name: `ecode typecheck`, status: `completed`, conclusion: `success`, required: true })
     await w.idle()
     await pass(w.repoId, 2)
+    // A lone PR green on our checks is still no proof: the mirror's gate
+    // never ran on its head, so the train never lands it as `proven`.
+    expect(fake.dispatches[0]!.units[0]!.tested_sha).toBeUndefined()
     const head = `train-${fake.dispatches[0]!.inputs.train_id.slice(0, 8)}`
     // Our own CI is green, the mirror's gate has not reported: pending.
     await db.insert(commitChecks).values({ repositoryId: w.repoId, sha: head, name: `ecode typecheck`, status: `completed`, conclusion: `success` })

@@ -45,7 +45,7 @@ bun run shots -- --platform <p> --views <id> --skip-seed  # natives + desktop ca
 cd apps/web && bun run seed:screenshots && bun run capture:views -- --form-factor web|web-mobile --views <id>
 bun run build  # widget FIRST, then web + site
 bun run dev:site / build:site
-scripts/lanes/lane.sh <ios|android|heavy> <owner> -- <cmd>  # device + heavy-build lanes
+scripts/lanes/lane.sh <ios|android|heavy|light> <owner> -- <cmd>  # light: tsc/tests
 ```
 
 Lane locks (`scripts/lanes/lock.sh`): work only after your own `take_lock`; free one only with `release_lock <dir> <owner>`, never `rm`. Servers stay in your run: no user services or `systemd-run --user --unit`.

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
@@ -62,9 +63,21 @@ internal fun <T> Flow<*>.throttledRead(
     }
 }
 
-/** One account database's whole [table]: shared ([sharedRead]) and throttled ([throttledRead]). */
-internal fun <T> RoomDatabase.wholeTableRead(table: String, read: suspend () -> T): Flow<T> =
-    invalidationTracker.createFlow(table).throttledRead(read = read).sharedRead()
+/**
+ * One account database's whole [table]: shared ([sharedRead]) and throttled
+ * ([throttledRead]). #ERR-45: rows with a [key]; a re-read hands back the
+ * LAST read's instance of every unchanged row ([MappedRows]). A reader that
+ * stopped collecting (a ViewModel under another screen) keeps the rows of
+ * the table it last saw; with fresh instances per re-read each such reader
+ * pinned a whole copy of every issue description, once per second of sync.
+ * Now they all point at the same rows. The cache lives with the upstream
+ * (dropped with it, [sharedRead]).
+ */
+internal fun <T : Any> RoomDatabase.wholeTableRows(table: String, key: (T) -> String, read: suspend () -> List<T>): Flow<List<T>> =
+    flow {
+        val rows = MappedRows<T, T>(key) { it }
+        emitAll(invalidationTracker.createFlow(table).throttledRead { rows.read(read()) })
+    }.sharedRead()
 
 internal object SharedReads {
     /** A screen change (old screen leaves, new one arrives) keeps the copy. */

@@ -32,8 +32,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
-/** A send ready to go: [input] (sealed when it could be), [onSent] keeps a new root's key. */
-class PreparedSend(val input: SessionsSendInput, val onSent: suspend (SessionsSendResult) -> Unit = {})
+/** A sealed card this install cannot answer (the answer would leak in clear). */
+internal const val LOCKED_ANSWER = "This card can't be answered on this device yet."
+
+/** A send ready to go: [input] (sealed when it could be), [onSent] keeps a new root's key; [clear] = a `clear_tree` root (#EDE-97: the one place for plaintext). */
+class PreparedSend(val input: SessionsSendInput, val clear: Boolean = false, val onSent: suspend (SessionsSendResult) -> Unit = {})
 
 /** #EXP-1958: a replies / suggestions card as a tap reads it ([SealedWriter.cardTap]). */
 class CardTap(val sealed: Boolean, val opened: JsonObject?, val sessionId: String?)
@@ -92,7 +95,9 @@ class SealedWriter @Inject constructor(
     suspend fun prepareSend(accountId: String, input: SessionsSendInput, fresh: Boolean = false): PreparedSend = withContext(Dispatchers.IO) {
         val text = input.text.orEmpty()
         val attachments = input.attachmentIds.orEmpty()
-        if (text.isBlank() && attachments.isEmpty() && input.actionCard == null) return@withContext PreparedSend(input)
+        // #VAPP-342: a new root's `name` alone (an app's Start) is sealed too.
+        val named = !input.name.isNullOrBlank()
+        if (text.isBlank() && attachments.isEmpty() && input.actionCard == null && !named) return@withContext PreparedSend(input)
         val db = dbs.database(accountId)
         val mentions = mentionIds(db, text)
         val refs = issueRefIds(db, accountId, input, text)
@@ -101,7 +106,7 @@ class SealedWriter @Inject constructor(
             refIssueIds = refs.takeIf { it.isNotEmpty() },
         )
         val body = SealedWrite.withAttachmentEmbeds(text, attachments)
-        if (text.isBlank() && input.actionCard == null) {
+        if (text.isBlank() && input.actionCard == null && !named) {
             return@withContext try {
                 attachmentsOnly(db, accountId, input, withMentions, body, fresh)
             } catch (err: CancellationException) {
@@ -148,7 +153,7 @@ class SealedWriter @Inject constructor(
             is TreeWire.Create -> SendTree.Keyless
             TreeWire.Unknown -> throw TrpcException(NO_KEY_REFUSAL)
         }
-        if (tree == SendTree.Clear) return PreparedSend(withMentions)
+        if (tree == SendTree.Clear) return PreparedSend(withMentions, clear = true)
         val installId = nodes.get().awaitInstallId(accountId, SEAL_HOLDER_WAIT_MS)
         val holder = if (installId != null && identities.vault.identity(accountId, create = false) != null) SendHolder.Ready else SendHolder.None
         if (refusesUpFront(tree, holder, hasInstall = installId != null) || installId == null) throw TrpcException(NO_KEY_REFUSAL)
@@ -160,7 +165,7 @@ class SealedWriter @Inject constructor(
                 // this install may not key asks its devices first, never a
                 // silent wait.
                 when (val keyed = keyKeyless(db, accountId, wire.rootId, readers)) {
-                    is Keyless.Clear -> PreparedSend(withMentions)
+                    is Keyless.Clear -> PreparedSend(withMentions, clear = true)
                     is Keyless.Created -> sealedTo(withMentions, keyed.key, body)
                     is Keyless.Arrived -> when (sendWire(tree, holder, reader = false, keyArrives = keyed.key != null)) {
                         SendWire.Sealed -> sealedTo(withMentions, allowed(accountId, wire.rootId, keyed.key!!) ?: throw TrpcException(NO_KEY_REFUSAL), body)
@@ -174,10 +179,10 @@ class SealedWriter @Inject constructor(
                 val key = crypto.generateTreeKey()
                 val targets = readerTargets(accountId, installId, readers) ?: throw TrpcException(NO_KEY_REFUSAL)
                 val wraps = wrapsFor(accountId, targets, key, rootId = null) ?: throw TrpcException(NO_KEY_REFUSAL)
-                val sealed = crypto.sealBody(key.publicKey, FIRST_EPOCH, body)
                 PreparedSend(
                     sealedName(withMentions, key.publicKey, FIRST_EPOCH).copy(
-                        text = sealed,
+                        // #VAPP-342: a name alone carries no text.
+                        text = if (body.isEmpty() && withMentions.actionCard == null) null else crypto.sealBody(key.publicKey, FIRST_EPOCH, body),
                         seal = SealInput(installId, key.publicKey, FIRST_EPOCH, wraps),
                         actionCard = sealedActionCard(withMentions.actionCard, key.publicKey, FIRST_EPOCH),
                     ),
@@ -238,11 +243,17 @@ class SealedWriter @Inject constructor(
     private fun sealedTo(input: SessionsSendInput, key: PublicTreeKey, body: String) =
         PreparedSend(
             sealedName(input, key.publicKey, key.epoch).copy(
-                // #EXP-2067: a press without a body sends no text at all.
-                text = if (body.isEmpty() && input.actionCard != null) "" else crypto.sealBody(key.publicKey, key.epoch, body),
+                text = sealedText(input, key.publicKey, key.epoch, body),
                 actionCard = sealedActionCard(input.actionCard, key.publicKey, key.epoch),
             ),
         )
+
+    /** The sealed body; #EXP-2067: a press without a body sends no text at all; #VAPP-342: a name alone none either. */
+    private fun sealedText(input: SessionsSendInput, publicKey: String, epoch: Int, body: String): String? = when {
+        body.isNotEmpty() -> crypto.sealBody(publicKey, epoch, body)
+        input.actionCard != null -> ""
+        else -> null
+    }
 
     /** #EXP-2067: a keyed tree takes the action card sealed only: `{kind: "action", sealed}`. */
     private fun sealedActionCard(card: JsonObject?, publicKey: String, epoch: Int): JsonObject? {
@@ -302,18 +313,40 @@ class SealedWriter @Inject constructor(
         val row = db.messageDao().getById(input.messageId) ?: return@withContext input
         val raw = row.card?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
         if (!SealedContent.isSealedCard(raw)) return@withContext input
-        val opened = SealedContent.openCard(row.rootId, raw!!)
-        val root = db.sessionDao().getById(row.rootId)
+        sealedAnswer(db, accountId, row.rootId, raw!!, input)
+    }
+
+    /**
+     * #VAPP-342 (app-actions.json `sealedWrites` ANSWER): an app's answer to
+     * [card] of the tree [rootId] as read over MCP (`exponential_sessions get`),
+     * sealed exactly like [prepareAnswer]; a plaintext card answers as given.
+     */
+    suspend fun prepareCardAnswer(accountId: String, rootId: String, card: JsonObject, input: AnswerInput): AnswerInput = withContext(Dispatchers.IO) {
+        if (input.dismissed == true || !SealedContent.isSealedCard(card)) return@withContext input
+        sealedAnswer(dbs.database(accountId), accountId, rootId, card, input)
+    }
+
+    /** #VAPP-342: [rootId]'s tree has a key (Room's synced row, else the server's word). */
+    suspend fun treeKeyed(accountId: String, rootId: String): Boolean = withContext(Dispatchers.IO) {
+        val db = dbs.database(accountId)
+        val root = runCatching { db.sessionDao().getById(rootId) }.getOrNull()
+        currentKey(db, accountId, root?.rootId?.takeIf { it.isNotEmpty() } ?: rootId) != null
+    }
+
+    /** [raw] (sealed) opened, answered and re-sealed whole; one this install cannot open refuses. */
+    private suspend fun sealedAnswer(db: ExponentialDatabase, accountId: String, rootId: String, raw: JsonObject, input: AnswerInput): AnswerInput {
+        val opened = SealedContent.openCard(rootId, raw)
+        val root = db.sessionDao().getById(rootId)
         // #EXP-1641: a root not synced here (a notification action) asks the server.
-        val key = root?.sealPublicKey?.let { k -> root.sealEpoch?.let { PublicTreeKey(k, it) } } ?: publicKey(accountId, row.rootId)
+        val key = root?.sealPublicKey?.let { k -> root.sealEpoch?.let { PublicTreeKey(k, it) } } ?: publicKey(accountId, rootId)
         // #EXP-1950 R2 + R3: only to a key the rule seals to.
-        val allowedKey = key?.let { allowed(accountId, row.rootId, it) }
+        val allowedKey = key?.let { allowed(accountId, rootId, it) }
         val publicKey = allowedKey?.publicKey
         val epoch = allowedKey?.epoch
         if (SealedContent.isSealedCard(opened) || publicKey == null || epoch == null) throw TrpcException(LOCKED_ANSWER)
         val answered = SealedWrite.answeredCard(opened, input) ?: throw TrpcException(LOCKED_ANSWER)
         val sealedCard = Json.parseToJsonElement(crypto.sealCard(publicKey, epoch, answered.toString())) as JsonObject
-        AnswerInput(
+        return AnswerInput(
             messageId = input.messageId,
             decision = input.decision,
             fresh = input.fresh,
@@ -539,7 +572,6 @@ class SealedWriter @Inject constructor(
         const val FIRST_EPOCH = 1
         /** How often a send waiting for its tree (Room's root) looks again. */
         const val POLL_MS = 500L
-        const val LOCKED_ANSWER = "This card can't be answered on this device yet."
         const val LOCKED_SEND = "This chat can't be written to from this device yet."
     }
 }

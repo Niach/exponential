@@ -82,6 +82,10 @@
       "bottom",
       "left"
     ],
+    "dialogSize": [
+      "default",
+      "panel"
+    ],
     "overlayAlign": [
       "start",
       "center",
@@ -2919,6 +2923,11 @@
         "dismissible": {
           "type": "boolean",
           "default": true
+        },
+        "size": {
+          "type": "enum",
+          "enum": "dialogSize",
+          "default": "default"
         }
       },
       "events": [

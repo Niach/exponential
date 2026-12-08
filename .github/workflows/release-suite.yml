@@ -917,12 +917,13 @@ jobs:
           restore-keys: gradle-android-
       - name: Android unit tests
         working-directory: apps/android
-        run: ./gradlew :app:testProductionDebugUnitTest --no-daemon
+        # #EXP-2571: one Gradle build at a time on the Mint (mint-gradle-lock.sh).
+        run: $GITHUB_WORKSPACE/.github/scripts/mint-gradle-lock.sh ./gradlew :app:testProductionDebugUnitTest --no-daemon
       # EXP-1009 — lint aborts on error-level findings (media3's
       # UnsafeOptInUsageError slipped through while only unit tests ran).
       - name: Android lint
         working-directory: apps/android
-        run: ./gradlew :app:lintProductionDebug --no-daemon
+        run: $GITHUB_WORKSPACE/.github/scripts/mint-gradle-lock.sh ./gradlew :app:lintProductionDebug --no-daemon
       # EXP-375 — the Android inventory is the TRANSITIVELY RESOLVED runtime
       # graph (compose-bom and firebase-bom expand to artifacts
       # libs.versions.toml never names), so it needs a real gradle resolve.
@@ -930,12 +931,12 @@ jobs:
       - uses: ./.github/actions/bun-install
       - name: Generate the Android licence report
         working-directory: apps/android
-        run: ./gradlew licenseProductionReleaseReport --no-daemon
+        run: $GITHUB_WORKSPACE/.github/scripts/mint-gradle-lock.sh ./gradlew licenseProductionReleaseReport --no-daemon
       - name: Re-collect the Android licence inventory
         run: bun run --filter @exp/licenses collect:android
       # VAPP-270: the Android runner kit's graph (an init script applies the plugin).
       - name: Generate the Android runner's licence report
-        run: packages/exponential-ui-compose/gradlew -p apps/runner/android --init-script "$PWD/packages/licenses/gradle/runner-license.init.gradle.kts" licenseReleaseReport --no-daemon
+        run: $GITHUB_WORKSPACE/.github/scripts/mint-gradle-lock.sh packages/exponential-ui-compose/gradlew -p apps/runner/android --init-script "$PWD/packages/licenses/gradle/runner-license.init.gradle.kts" licenseReleaseReport --no-daemon
       - name: Re-collect the Android runner's licence inventory
         run: bun run --filter @exp/licenses collect:android -- --runner
       - name: Fail if the committed inventory drifted

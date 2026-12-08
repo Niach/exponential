@@ -315,8 +315,9 @@ function renderTs(icons: string[]): string {
   const shapeTypes = Object.entries(coreCatalog.defs)
     .map(([name, def]) => `  ${name}: { ${Object.entries(def.properties).map(([p, s]) => `${p}${s.required ? `` : `?`}: ${tsPropType(s)}`).join(`; `)} }`)
     .join(`\n`)
+  // #VAPP-309: `checks` is never a typed prop; it rides the node's `@checks` (src/define.ts).
   const propTypes = components
-    .map(([name, def]) => `  ${name}: { ${Object.entries(def.props).map(([p, s]) => `${p}${s.required ? `` : `?`}: ${tsPropType(s)}`).join(`; `)} }`)
+    .map(([name, def]) => `  ${name}: { ${Object.entries(def.props).filter(([p]) => p !== `checks`).map(([p, s]) => `${p}${s.required ? `` : `?`}: ${tsPropType(s)}`).join(`; `)} }`)
     .join(`\n`)
   const enumConsts = Object.entries(coreCatalog.enums)
     .map(([name, values]) => `  ${name}: ${JSON.stringify(values)},`)
@@ -1056,11 +1057,11 @@ const SPECIMEN_OVERRIDES: Record<string, { label: string; node: NestedNode }[]> 
   // VAPP-162: the new low-level pieces, each with the states the drafts show.
   MessageBubble: [
     { label: `example`, node: { id: `bubble`, component: `MessageBubble`, props: { text: `Is the printer fixed?`, side: `out`, time: `18:00`, status: `read` }, style: { width: 360 } } },
-    { label: `side · in · author + attachment`, node: { id: `bubble`, component: `MessageBubble`, props: { text: `There you go.`, author: `spezl`, time: `20:21` }, style: { width: 360 }, slots: { attachment: { id: `file`, component: `Chip`, props: { label: `IMG_2041.jpg`, icon: `ui-file`, shape: `rect` } } } } },
+    { label: `side · in · author + attachment`, node: { id: `bubble`, component: `MessageBubble`, props: { text: `There you go.`, author: `Lisa`, time: `20:21` }, style: { width: 360 }, slots: { attachment: { id: `file`, component: `Chip`, props: { label: `IMG_2041.jpg`, icon: `ui-file`, shape: `rect` } } } } },
     // #FEED-239: the viewer's own bubble wears its avatar on the RIGHT and takes the width left of it.
     { label: `side · out · avatar`, node: { id: `bubble`, component: `MessageBubble`, props: { text: `Ship it once the gate is green; the tag can wait for the morning.`, side: `out`, time: `18:05`, status: `read` }, style: { width: 360 }, slots: { avatar: { id: `avatar`, component: `Avatar`, props: { name: `Mia Berger`, seed: `user-mia` } } } } },
     // #EXP-1876: THE tail: a group's first bubble, top corner beside the avatar (start = in, end = out), and the down tail of the Assistant's speech bubble.
-    { label: `tail · start`, node: { id: `bubble`, component: `MessageBubble`, props: { text: `Rebased and pushed; tests pass locally.`, author: `Reruster`, time: `22:41`, tail: `start` }, style: { width: 360 }, slots: { avatar: { id: `avatar`, component: `Avatar`, props: { name: `Reruster`, seed: `agent-reruster` } } } } },
+    { label: `tail · start`, node: { id: `bubble`, component: `MessageBubble`, props: { text: `Rebased and pushed; tests pass locally.`, author: `Ana`, time: `22:41`, tail: `start` }, style: { width: 360 }, slots: { avatar: { id: `avatar`, component: `Avatar`, props: { name: `Ana`, seed: `agent-ana` } } } } },
     { label: `tail · end`, node: { id: `bubble`, component: `MessageBubble`, props: { text: `Ship it once CI is green.`, side: `out`, time: `22:44`, status: `read`, tail: `end` }, style: { width: 360 }, slots: { avatar: { id: `avatar`, component: `Avatar`, props: { name: `Mia Berger`, seed: `user-mia` } } } } },
     { label: `tail · down`, node: { id: `bubble`, component: `MessageBubble`, props: { text: `A plan is ready for you.`, side: `out`, tail: `down` }, style: { width: 360, paddingBottom: 10 } } },
   ],
@@ -1087,7 +1088,7 @@ const SPECIMEN_OVERRIDES: Record<string, { label: string; node: NestedNode }[]> 
     { label: `counter · thumbnails`, node: { id: `carousel`, component: `Carousel`, props: { page: 0, indicators: true, counter: true, thumbnails: [`https://example.com/1.jpg`, `https://example.com/2.jpg`, `https://example.com/3.jpg`] } } },
   ],
   QrCode: [
-    { label: `example`, node: { id: `qr`, component: `QrCode`, props: { value: `spezl://pair?host=macbook.local&key=Zm9vYmFy`, label: `Scan to pair` } } },
+    { label: `example`, node: { id: `qr`, component: `QrCode`, props: { value: `exponential://pair?host=macbook.local&key=Zm9vYmFy`, label: `Scan to pair` } } },
     { label: `level · H · size 120`, node: { id: `qr`, component: `QrCode`, props: { value: `HELLO`, level: `H`, size: 120 } } },
   ],
   QrScanner: [
@@ -1116,12 +1117,58 @@ const foldSlotsRow = (pressable: boolean): NestedNode => ({
 })
 const foldRow = (open: unknown, extra: Partial<NestedNode> = {}): NestedNode => ({ id: `issues`, component: `Row`, props: { title: `Issues`, icon: `settings-issues`, density: `compact`, open }, on: FOLD_ON, children: foldChildren(`statuses`), ...extra })
 /** VAPP-163: cases a specimen shows AFTER its generated ones (past the cap),
- *  each pinning a cross-renderer drift the spezl drafts found: a styled
+ *  each pinning a cross-renderer drift the chat drafts found: a styled
  *  Heading on a band (the author's style beats the Heading recipe), the
  *  non-Lucide glyphs (no host mapping on web), a bar of icon tabs (labels
  *  centred under their icons), a label-less search field (the placeholder
  *  centred in the box). */
 const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
+  // #EXP-2549: the settings panel: a Sidebar (search + nav) beside a Page of
+  // SettingsRows fills the frame edge to edge (no padding, no header), the
+  // close × top-right; a phone shows it full screen.
+  Dialog: [{
+    label: `size · panel`,
+    node: {
+      id: `settings`,
+      component: `Dialog`,
+      props: { title: `Settings`, size: `panel`, open: true },
+      slots: { trigger: button(`settings_trigger`, `Settings`, `outline`) },
+      children: [{
+        id: `settings_shell`,
+        component: `Sidebar`,
+        props: { width: 220, collapseBelow: `sm` },
+        slots: {
+          sidebar: {
+            id: `settings_nav`,
+            component: `Stack`,
+            props: { gap: `xs` },
+            style: { padding: `$spacing.sm` },
+            children: [
+              { id: `settings_search`, component: `Input`, props: { label: `Search`, name: `settings_q`, type: `search`, placeholder: `Search`, variant: `box` } },
+              { id: `nav_general`, component: `Row`, props: { title: `General`, icon: `settings-general`, selected: true, pressable: true } },
+              { id: `nav_account`, component: `Row`, props: { title: `Account`, icon: `settings-account`, pressable: true } },
+              { id: `nav_notifications`, component: `Row`, props: { title: `Notifications`, icon: `settings-notifications`, pressable: true } },
+              { id: `nav_voice`, component: `Row`, props: { title: `Voice`, icon: `settings-voice`, pressable: true } },
+            ],
+          },
+        },
+        children: [{
+          id: `settings_page`,
+          component: `Page`,
+          props: { title: `General` },
+          children: [{
+            id: `settings_rows`,
+            component: `Section`,
+            children: [
+              { id: `set_theme`, component: `SettingsRow`, props: { label: `Theme`, description: `Dark, light or the system's.` }, children: [{ id: `set_theme_select`, component: `Select`, props: { name: `theme`, value: `dark`, options: [{ label: `Dark`, value: `dark` }, { label: `Light`, value: `light` }, { label: `System`, value: `system` }] } }] },
+              { id: `set_sounds`, component: `SettingsRow`, props: { label: `Sounds`, description: `Play a sound when a session needs you.`, stackBelow: `never` }, children: [{ id: `set_sounds_switch`, component: `Switch`, props: { label: ``, name: `sounds`, checked: true } }] },
+              settingsSelectRow(),
+            ],
+          }],
+        }],
+      }],
+    },
+  }],
   // #FEED-232: past the cap (`99+`) on the muted tone.
   CountBadge: [{ label: `count 120 · muted`, node: { id: `count_badge_capped`, component: `CountBadge`, props: { count: 120, tone: `muted` } } }],
   // #EXP-1813: the placeholder shows only while no chip is in (Compose kept it beside the chips).
