@@ -88,7 +88,11 @@ fun ScopeSelect(
     onOpenChange: (Boolean) -> Unit = {},
 ) {
     val tree = remember(source, mode, value, multi, current, enabled) {
-        val props = ScopePicker.selectProps(source.world, mode, value, multi, current, source.teamIcons)
+        val node = ScopePicker.selectProps(source.world, mode, value, multi, current, source.teamIcons)
+        // A multiple value mounts as the list (the core reads it joined; Compose's own picker by item).
+        val props = if (!multi) node else JsonObject(
+            node + ("value" to JsonArray(node.getValue("value").jsonPrimitive.content.split(',').filter { it.isNotEmpty() }.map(::JsonPrimitive))),
+        )
         buildJsonObject {
             put("id", NODE)
             put("component", "Select")
