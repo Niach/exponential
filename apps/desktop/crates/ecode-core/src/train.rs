@@ -20,6 +20,8 @@ pub enum ResolveStrategy {
     Renumber,
     Regenerate,
     JsonUnion,
+    /// #EXP-2580 (`jsonSum`): json-union whose numbers both sides changed add up.
+    JsonSum,
     TakeLater,
 }
 
@@ -397,6 +399,29 @@ fn union_array(base: &[Value], ours: &[Value], theirs: &[Value]) -> Vec<Value> {
 /// key both changed recurses into objects, unions arrays, else the later
 /// unit (theirs) wins. `None` = absent.
 pub fn merge_json(base: Option<&Value>, ours: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
+    merge_json_with(base, ours, theirs, false)
+}
+
+/// #EXP-2580 (json-sum): a number both sides changed from a number = base +
+/// both deltas; a string both extended from the base = ours + theirs'
+/// extension (`sum` false = `merge_json`).
+fn sum_leaf(base: Option<&Value>, ours: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
+    match (base?, ours?, theirs?) {
+        (Value::Number(b), Value::Number(o), Value::Number(t)) => {
+            if let (Some(b), Some(o), Some(t)) = (b.as_i64(), o.as_i64(), t.as_i64()) {
+                return o.checked_add(t).and_then(|n| n.checked_sub(b)).map(|n| Value::Number(Number::from(n)));
+            }
+            let (b, o, t) = (b.as_f64()?, o.as_f64()?, t.as_f64()?);
+            Number::from_f64(o + t - b).map(|n| js_json(Value::Number(n)))
+        }
+        (Value::String(b), Value::String(o), Value::String(t)) if o.starts_with(b.as_str()) && t.starts_with(b.as_str()) => {
+            Some(Value::String(format!("{o}{}", &t[b.len()..])))
+        }
+        _ => None,
+    }
+}
+
+fn merge_json_with(base: Option<&Value>, ours: Option<&Value>, theirs: Option<&Value>, sum: bool) -> Option<Value> {
     if same(theirs, base) {
         return ours.cloned();
     }
@@ -418,7 +443,7 @@ pub fn merge_json(base: Option<&Value>, ours: Option<&Value>, theirs: Option<&Va
             }
             let mut out = Map::new();
             for k in keys {
-                if let Some(v) = merge_json(b.get(k), o.get(k), t.get(k)) {
+                if let Some(v) = merge_json_with(b.get(k), o.get(k), t.get(k), sum) {
                     out.insert(k.clone(), v);
                 }
             }
@@ -431,7 +456,7 @@ pub fn merge_json(base: Option<&Value>, ours: Option<&Value>, theirs: Option<&Va
             };
             Some(Value::Array(union_array(b, o, t)))
         }
-        _ => theirs.cloned(),
+        _ => sum.then(|| sum_leaf(base, ours, theirs)).flatten().or_else(|| theirs.cloned()),
     }
 }
 
@@ -457,6 +482,17 @@ fn js_space(c: char) -> bool {
 /// The text form: the train tip's indentation and final newline. `Err` = a
 /// side is not JSON (the compose fails, as the TS engine throws).
 pub fn json_union(base: Option<&str>, ours: &str, theirs: &str) -> Result<String, String> {
+    json_text(base, ours, theirs, false)
+}
+
+/// #EXP-2580 (merge-train.json `jsonSum`): json-union whose numbers both
+/// sides changed add up (two PRs' budget raises) and whose strings both
+/// sides extended keep both extensions; the tip's indentation.
+pub fn json_sum(base: Option<&str>, ours: &str, theirs: &str) -> Result<String, String> {
+    json_text(base, ours, theirs, true)
+}
+
+fn json_text(base: Option<&str>, ours: &str, theirs: &str, sum: bool) -> Result<String, String> {
     let mut indent = String::from("  ");
     for (i, _) in ours.match_indices('\n') {
         let run: String = ours[i + 1..].chars().take_while(|c| *c == ' ' || *c == '\t').collect();
@@ -467,7 +503,7 @@ pub fn json_union(base: Option<&str>, ours: &str, theirs: &str) -> Result<String
     }
     let parse = |text: &str| serde_json::from_str::<Value>(text).map(js_json).map_err(|e| format!("JSON.parse: {e}"));
     let base = base.map(parse).transpose()?;
-    let merged = merge_json(base.as_ref(), Some(&parse(ours)?), Some(&parse(theirs)?)).unwrap_or(Value::Null);
+    let merged = merge_json_with(base.as_ref(), Some(&parse(ours)?), Some(&parse(theirs)?), sum).unwrap_or(Value::Null);
     Ok(js_stringify(&merged, &indent) + if ours.ends_with('\n') { "\n" } else { "" })
 }
 

@@ -2568,6 +2568,13 @@
         "command": "bun run --filter @exponential_app/eui generate && bun run --filter @exponential_app/eui generate:skills"
       },
       {
+        "name": "eUI size budget file",
+        "paths": [
+          "packages/exponential-ui/release/size-budget.json"
+        ],
+        "strategy": "json-sum"
+      },
+      {
         "name": "lockfiles",
         "paths": [
           "bun.lock",
@@ -2873,6 +2880,25 @@
           }
         ]
       }
+    },
+    {
+      "name": "#EXP-2580: two raised size budgets sum (json-sum)",
+      "paths": [
+        "packages/exponential-ui/release/size-budget.json"
+      ],
+      "expected": {
+        "ok": true,
+        "steps": [
+          {
+            "name": "eUI size budget file",
+            "strategy": "json-sum",
+            "paths": [
+              "packages/exponential-ui/release/size-budget.json"
+            ],
+            "command": null
+          }
+        ]
+      }
     }
   ],
   "staleRules": [
@@ -2954,6 +2980,7 @@
       ]
     }
   ],
+  "jsonSum": {},
   "pipeline": {
     "ref": "exp-train/<train_id>",
     "check": "exp-train",

@@ -447,7 +447,7 @@ export function trainRun(input: { batch: number[][]; culprits: number[]; flaky?:
 
 // ── RESOLVER POLICY (generated files) ──────────────────────────────────────
 
-export type ResolveStrategy = `prepend-union` | `renumber` | `regenerate` | `json-union` | `take-later`
+export type ResolveStrategy = `prepend-union` | `renumber` | `regenerate` | `json-union` | `json-sum` | `take-later`
 
 export interface ResolveRule {
   name: string
