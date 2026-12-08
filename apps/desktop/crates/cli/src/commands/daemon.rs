@@ -3901,6 +3901,23 @@ impl DaemonHost {
         // the beat plans the held ones again until there is room.
         let memory_told = coding::pickup::drop_memory_held(&mut actions);
         coding::pickup::tell_memory_held(Arc::clone(&self.pickup.ctx.trpc), memory_told);
+        // #EXP-2589 (eagent coalesce.json): an idle reader's bus-only queue
+        // waits for its burst to settle; a timer runs the pass it waits for.
+        static BUS_TIMER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if let Some(wait) = coding::pickup::drop_bus_bursts(&mut actions, rows) {
+            // One timer at a time: its pass arms the next one.
+            if !BUS_TIMER.swap(true, Ordering::SeqCst) {
+                let nudge = self.nudge.clone();
+                let spawned = std::thread::Builder::new().name("exp-bus-burst".to_string()).spawn(move || {
+                    std::thread::sleep(wait + Duration::from_millis(50));
+                    BUS_TIMER.store(false, Ordering::SeqCst);
+                    let _ = nudge.send(DaemonWork::Pickup);
+                });
+                if spawned.is_err() {
+                    BUS_TIMER.store(false, Ordering::SeqCst);
+                }
+            }
+        }
         if actions.is_empty() {
             return;
         }

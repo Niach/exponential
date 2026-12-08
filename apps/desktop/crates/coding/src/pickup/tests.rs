@@ -5214,3 +5214,61 @@ fn a_claim_waits_for_a_key_holder_still_coming_up() {
     sealing::expect_service(false);
     sealing::set_service_wait(sealing::SERVICE_WAIT);
 }
+
+/// #EXP-2589: replays `packages/eagent/fixtures/coalesce.json` (the bus
+/// burst hold) and checks the constants match it.
+#[test]
+fn bus_bursts_coalesce_as_the_fixture_says() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../../packages/eagent/fixtures/coalesce.json")).unwrap();
+    let settle = fixture["settleMs"].as_i64().unwrap();
+    let max = fixture["maxMs"].as_i64().unwrap();
+    assert_eq!(BUS_SETTLE.as_millis() as i64, settle);
+    assert_eq!(BUS_MAX.as_millis() as i64, max);
+    for case in fixture["cases"].as_array().unwrap() {
+        let lines: Vec<(BurstAuthor, i64)> = case["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                let author = match m["author"].as_str().unwrap() {
+                    "person" => BurstAuthor::Person,
+                    "bus" => BurstAuthor::Bus,
+                    _ => BurstAuthor::System,
+                };
+                (author, m["at"].as_i64().unwrap() * 1000)
+            })
+            .collect();
+        let got = burst_hold_until(&lines, case["busy"].as_bool().unwrap(), case["now"].as_i64().unwrap() * 1000, settle, max);
+        let want = case["holdUntil"].as_i64().map(|s| s * 1000);
+        assert_eq!(got, want, "{}", case["name"]);
+    }
+}
+
+/// #EXP-2589: an idle row's bus-only Resume is held (and due within the
+/// settle window); a person's message in the queue goes at once.
+#[test]
+fn drop_bus_bursts_holds_an_idle_bus_only_queue() {
+    let mut idle = SessionRow { id: "s-burst".into(), ..Default::default() };
+    idle.busy = false;
+    let bus = MessageRow {
+        id: "m-bus-1".into(),
+        session_id: "s-burst".into(),
+        author_session_id: Some("child".into()),
+        author_kind: Some("agent".into()),
+        ..Default::default()
+    };
+    let mut actions = vec![PickupAction::Resume { session: idle.clone(), messages: vec![bus.clone()] }];
+    let wait = drop_bus_bursts(&mut actions, std::slice::from_ref(&idle)).expect("held");
+    assert!(actions.is_empty());
+    assert!(wait <= BUS_SETTLE);
+    let person = MessageRow {
+        id: "m-person-1".into(),
+        session_id: "s-burst".into(),
+        author_kind: Some(domain::contract::MESSAGE_AUTHOR_KIND_USER.into()),
+        ..Default::default()
+    };
+    let mut actions = vec![PickupAction::Resume { session: idle.clone(), messages: vec![bus, person] }];
+    assert_eq!(drop_bus_bursts(&mut actions, std::slice::from_ref(&idle)), None);
+    assert_eq!(actions.len(), 1);
+}

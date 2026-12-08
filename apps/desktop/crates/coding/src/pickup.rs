@@ -1052,6 +1052,94 @@ pub fn drop_memory_held(actions: &mut Vec<PickupAction>) -> Vec<(String, String)
     hold_for_memory(hold, actions, crate::memory_guard::read_available(), crate::memory_guard::floor())
 }
 
+// --- #EXP-2589: bus bursts coalesce (eagent coalesce.json) ------------------
+
+/// How long an idle reader's bus-only queue waits after its newest line.
+pub const BUS_SETTLE: std::time::Duration = std::time::Duration::from_millis(8_000);
+/// The longest a bus-only queue waits after its oldest line.
+pub const BUS_MAX: std::time::Duration = std::time::Duration::from_millis(30_000);
+
+/// Who a pending line is from, as the coalescing rule reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BurstAuthor {
+    Person,
+    Bus,
+    System,
+}
+
+pub fn burst_author(message: &MessageRow) -> BurstAuthor {
+    if message.is_from_user() {
+        BurstAuthor::Person
+    } else if message
+        .author_session_id
+        .as_deref()
+        .is_some_and(|from| !from.is_empty() && from != message.session_id)
+    {
+        BurstAuthor::Bus
+    } else {
+        BurstAuthor::System
+    }
+}
+
+/// The instant (ms) a queue waits for, or `None` = deliver now. `lines` =
+/// each pending line's author and the instant (ms) this device first saw it.
+pub fn burst_hold_until(lines: &[(BurstAuthor, i64)], busy: bool, now: i64, settle: i64, max: i64) -> Option<i64> {
+    if busy || lines.is_empty() || lines.iter().any(|(author, _)| *author != BurstAuthor::Bus) {
+        return None;
+    }
+    let newest = lines.iter().map(|(_, at)| *at).max()?;
+    let oldest = lines.iter().map(|(_, at)| *at).min()?;
+    let until = (newest + settle).min(oldest + max);
+    (now < until).then_some(until)
+}
+
+/// message id → the instant this process first saw it pending.
+static BUS_SEEN: std::sync::Mutex<Option<HashMap<String, std::time::Instant>>> = std::sync::Mutex::new(None);
+
+/// Holds every Resume and Deliver of an idle row whose queue is all bus
+/// lines until its burst settles ([`burst_hold_until`]); returns how long
+/// until the earliest held one is due (the host runs a pass then).
+pub fn drop_bus_bursts(actions: &mut Vec<PickupAction>, rows: &[SessionRow]) -> Option<std::time::Duration> {
+    let now = std::time::Instant::now();
+    let mut seen = locked(&BUS_SEEN);
+    let seen = seen.get_or_insert_with(HashMap::new);
+    let pending: HashSet<&str> = actions
+        .iter()
+        .flat_map(|action| match action {
+            PickupAction::Resume { messages, .. } | PickupAction::Deliver { messages, .. } => messages.iter().map(|m| m.id.as_str()).collect(),
+            _ => Vec::new(),
+        })
+        .collect();
+    // Forget what no queue holds any more (delivered, consumed).
+    seen.retain(|id, _| pending.contains(id.as_str()));
+    let mut next: Option<std::time::Duration> = None;
+    actions.retain(|action| {
+        let (session_id, messages) = match action {
+            PickupAction::Resume { session, messages } => (session.id.as_str(), messages),
+            PickupAction::Deliver { session_id, messages } => (session_id.as_str(), messages),
+            _ => return true,
+        };
+        let busy = rows.iter().any(|row| row.id == session_id && row.busy);
+        let lines: Vec<(BurstAuthor, i64)> = messages
+            .iter()
+            .map(|m| {
+                let first = *seen.entry(m.id.clone()).or_insert(now);
+                (burst_author(m), -(now.duration_since(first).as_millis() as i64))
+            })
+            .collect();
+        match burst_hold_until(&lines, busy, 0, BUS_SETTLE.as_millis() as i64, BUS_MAX.as_millis() as i64) {
+            Some(until) => {
+                let wait = std::time::Duration::from_millis(until.max(0) as u64);
+                log::debug!("pickup: session {session_id}'s bus lines wait {}ms to coalesce", wait.as_millis());
+                next = Some(next.map_or(wait, |n| n.min(wait)));
+                false
+            }
+            None => true,
+        }
+    });
+    next
+}
+
 /// Whether the last pass held starts for memory (hosts run a pass on their
 /// beat meanwhile: memory coming back moves no row).
 pub fn memory_held() -> bool {

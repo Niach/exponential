@@ -380,6 +380,10 @@ export async function endSession(args: {
   /** #EXP-2335: who ends it, as its end lines say (MCP: the calling
    *  session); none = the person `userId`. */
   endedBy?: EndActor | null
+  /** #EXP-2587: the CALLING session (an MCP end from a session): its own
+   *  kill waits `SELF_END_KILL_GRACE_MS`, so its end call answers before
+   *  its run is torn down. */
+  caller?: string | null
 }): Promise<{ txid: number; endedIds: string[]; sparedIds: string[]; summaryDropped: boolean }> {
   const sealedReport = args.sealedReport ? checkSealedReport(args.sealedReport, args.reportCopies) : null
   const session = await loadSessionForUser(args.userId, args.sessionId)
@@ -450,10 +454,25 @@ export async function endSession(args: {
     }
     return { txid, endedIds, sparedIds, summaryDropped }
   })
-  await relayKillSessionsBestEffort(result.endedIds, endKillReasons(session.id, result.endedIds))
+  const reasons = endKillReasons(session.id, result.endedIds)
+  const self = args.caller && result.endedIds.includes(args.caller) ? args.caller : null
+  await relayKillSessionsBestEffort(result.endedIds.filter((id) => id !== self), reasons)
+  if (self) {
+    // #EXP-2587 (tree.json END): a session ending itself got "connection
+    // closed… the tool may have run" on 27-64% of its end calls: its kill
+    // reached the device before the answer. The answer goes first.
+    const timer = setTimeout(() => {
+      relayKillSessionsBestEffort([self], reasons).catch((e: unknown) => console.error(`[sessions] deferred end kill of ${self}`, e))
+    }, SELF_END_KILL_GRACE_MS)
+    timer.unref?.()
+  }
   if (result.endedIds.length > 0) trainEdge(session.rootId)
   return result
 }
+
+/** #EXP-2587: how long a session that ended itself keeps its run, so the
+ *  end call's answer reaches its agent first (its row is ended already). */
+export const SELF_END_KILL_GRACE_MS = 5_000
 
 /** #EXP-2335: the person `userId` as an end line names them. */
 export async function personActor(userId: string): Promise<EndActor> {
