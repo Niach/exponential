@@ -12,6 +12,7 @@ import {
   conflictText,
   failingText,
   heldText,
+  picturesText,
   landingConfirmed,
   passedOnRetry,
   trainRetry,
@@ -137,6 +138,8 @@ describe(`merge-train fixture`, () => {
                   ? mergedSideText(i.numbers, i.base, i.target)
                 : kind === `merge_now_queued`
                   ? mergeNowQueuedText(i.number, i.red, i.behind)
+                  : kind === `pictures`
+                    ? picturesText(i.number, i.missing)
                   : kind === `drift`
                     ? driftText(i.number, i.base, i.drift, i.command, i.culprits, i.attempts)
                     : stuckText(i.number, i.reason)
