@@ -101,6 +101,13 @@ class CiPageTest {
             viewerId = o.str("viewerId") ?: "",
             now = o.str("now") ?: "",
             utcOffsetMinutes = (o["utcOffsetMinutes"] as? JsonPrimitive)?.intOrNull ?: 0,
+            flakes = o.list("flakes").map(::flake),
+        )
+
+        /** #EXP-2580: a flake registry row. */
+        fun flake(o: JsonObject) = CiPage.Flake(
+            repositoryId = o.str("repositoryId")!!, name = o.str("name")!!,
+            flakes = o.getValue("flakes").jsonPrimitive.int, lastSeenAt = o.str("lastSeenAt")!!,
         )
     }
 
@@ -152,6 +159,21 @@ class CiPageTest {
     @Test
     fun `the shot's specimen is the fixture's scenario`() {
         assertEquals(scenario, CiPageSpecimen.INPUT)
+        assertEquals(fixture.list("specimenFlakes").map(::flake), CiPageSpecimen.FLAKES)
+    }
+
+    /** #EXP-2580 (ci-page.json FLAKY CHECKS): `flakeCases` over the scenario. */
+    @Test
+    fun `every flaky checks case matches the fixture`() {
+        val cases = fixture.list("flakeCases")
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val rows = CiPage.flakeRows(scenario.copy(flakes = case.list("flakes").map(::flake)), case.str("repositoryId"))
+            val got = JsonArray(rows.map { r ->
+                buildJsonObject { put("id", r.id); put("title", r.title); put("repo", s(r.repo)); put("badge", r.badge); put("lastSeenAt", r.lastSeenAt) }
+            })
+            assertEquals(case.str("name"), case.getValue("expected"), got)
+        }
     }
 
     @Test

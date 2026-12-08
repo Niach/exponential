@@ -66,6 +66,20 @@ data class RepoCiSettings(
 @Serializable
 private data class CiRepoInput(@SerialName("repositoryId") val repositoryId: String)
 
+/** #EXP-2580: `ci.flakes`' input; a null [repositoryId] drops off the wire
+ *  (every member team's registry). */
+@Serializable
+private data class CiFlakesInput(@SerialName("repositoryId") val repositoryId: String? = null)
+
+/** #EXP-2580 (ci-page.json FLAKY CHECKS): one flake registry row. */
+@Serializable
+data class CiFlakeRow(
+    @SerialName("repositoryId") val repositoryId: String,
+    @SerialName("name") val name: String,
+    @SerialName("flakes") val flakes: Int = 0,
+    @SerialName("lastSeenAt") val lastSeenAt: String = "",
+)
+
 /** Nulls drop off the wire (the client's `explicitNulls = false`): only the
  *  given keys change. */
 @Serializable
@@ -140,6 +154,17 @@ class CiApi @Inject constructor(private val trpc: TrpcClient) {
                 settings.pauseWhenBusy,
             ),
             inputSerializer = CiSetRunnerInput.serializer(),
+        )
+
+    /** #EXP-2580 `ci.flakes{repositoryId?}`: the flake registry of the
+     *  viewer's teams, or one repository's (read on open, not synced). */
+    suspend fun flakes(accountId: String, repositoryId: String?): List<CiFlakeRow> =
+        trpc.query(
+            accountId,
+            path = "ci.flakes",
+            input = CiFlakesInput(repositoryId),
+            inputSerializer = CiFlakesInput.serializer(),
+            outputSerializer = kotlinx.serialization.builtins.ListSerializer(CiFlakeRow.serializer()),
         )
 
     /** `ci.repoSettings{repositoryId}`: the repo's CI config + secret names (members). */
