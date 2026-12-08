@@ -172,14 +172,14 @@ export function PlanPage({
               aria-current={i === step ? `step` : undefined}
               onClick={() => setStep(i)}
               className={cn(
-                `relative flex items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50`,
+                `relative flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50`,
                 i === step ? `bg-muted font-medium text-foreground` : `text-muted-foreground`
               )}
               style={{ minHeight: PLAN_PAGE_LAYOUT.outlineRowHeight }}
             >
               {i === step && <span aria-hidden className="absolute inset-y-1.5 left-0 rounded-full bg-foreground" style={{ width: PLAN_PAGE_LAYOUT.outlineActiveBar }} />}
               <span className="w-4 shrink-0 text-xs tabular-nums text-muted-foreground">{s.kind === `review` ? `` : i + 1}</span>
-              <span className="min-w-0 flex-1 truncate">{s.label}</span>
+              <span className="line-clamp-2 min-w-0 flex-1 leading-snug">{s.label}</span>
             </button>
           ))}
         </nav>

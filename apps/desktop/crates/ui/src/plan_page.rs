@@ -380,7 +380,9 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                     .aria_label(item.label.clone())
                     .w_full()
                     .min_w_0()
-                    .h(px(layout.outline_row_height))
+                    // #EXP-2627: a title wraps to two lines, never cut at one.
+                    .min_h(px(layout.outline_row_height))
+                    .py_1p5()
                     .items_center()
                     .gap_2()
                     .pr_2()
@@ -398,8 +400,9 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
+                            .line_clamp(2)
                             .text_sm()
+                            .line_height(relative(1.35))
                             .text_color(if active { foreground } else { muted })
                             .when(active, |label| label.font_weight(FontWeight::MEDIUM))
                             .child(SharedString::from(item.label.clone())),
