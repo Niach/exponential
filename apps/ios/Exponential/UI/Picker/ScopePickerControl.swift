@@ -16,15 +16,18 @@ import UIKit
 /// the sheet is lifted over the window (`ExponentialSurfaceLayers` in a
 /// clear cover). #EXP-2275: each bump of `flash` (a live cue moved the pick)
 /// paints the trigger `primary` for `ScopePicker.flashMs` and announces the
-/// reason to VoiceOver.
+/// reason to VoiceOver. The resolved default's reason hint (`Last used`) is
+/// the picked option's muted description in the popup (`select` REASON),
+/// read with that row.
 public struct ScopePickerControl: View {
     public let world: ScopePicker.World
     public let mode: ScopePicker.Mode
     /// The Assistant's (and an existing plain chat's) checkboxes.
     public let multi: Bool
     public let value: ScopePicker.Value
-    /// The resolver's reason (nil = none): spoken with the trigger.
-    public let hint: String?
+    /// The resolved default's reason while its pick is on show (nil = a hand
+    /// pick): its hint is the picked option's description.
+    public let reason: String?
     /// The teams' images (`teams.icon_url`).
     public let teamIcons: [String: String]
     /// Multi: the team that always stays checked (a plain root's own).
@@ -53,7 +56,7 @@ public struct ScopePickerControl: View {
         mode: ScopePicker.Mode,
         multi: Bool = false,
         value: ScopePicker.Value,
-        hint: String? = nil,
+        reason: String? = nil,
         teamIcons: [String: String] = [:],
         lockedTeamId: String? = nil,
         currentTeamId: String? = nil,
@@ -69,7 +72,7 @@ public struct ScopePickerControl: View {
         self.mode = mode
         self.multi = multi
         self.value = value
-        self.hint = hint
+        self.reason = reason
         self.teamIcons = teamIcons
         self.lockedTeamId = lockedTeamId
         self.currentTeamId = currentTeamId
@@ -82,6 +85,8 @@ public struct ScopePickerControl: View {
         self.onPick = onPick
     }
 
+    private var hint: String? { reason.flatMap { ScopePicker.reasonHints[$0] ?? nil } }
+
     public var label: String { ScopePicker.pillLabel(world: world, mode: mode, value: value, multi: multi) }
 
     /// The trigger's accessibility label: multi = the checked teams' names.
@@ -93,7 +98,7 @@ public struct ScopePickerControl: View {
     /// trigger keeps its own width.
     private var tree: CardJSON {
         var props = ScopePicker.selectProps(
-            world: world, mode: mode, multi: multi, value: value, current: currentTeamId, images: teamIcons
+            world: world, mode: mode, multi: multi, value: value, current: currentTeamId, images: teamIcons, reason: reason
         ).objectValue ?? [:]
         if disabled { props["disabled"] = .bool(true) }
         var select: [String: CardJSON] = [
@@ -126,7 +131,7 @@ public struct ScopePickerControl: View {
             onChange: change
         )
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(hint.map { "\(spokenLabel), \($0)" } ?? spokenLabel)
+        .accessibilityLabel(spokenLabel)
         // The fixture's test id on the trigger.
         .accessibilityIdentifier(ScopePicker.TestIds.pill)
         .task(id: flash) {

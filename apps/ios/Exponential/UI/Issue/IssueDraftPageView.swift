@@ -487,7 +487,7 @@ struct IssueDraftPageView: View {
                 world: ScopeWorld.world(teams: vm.teams, boards: vm.boards),
                 mode: .teamBoard,
                 value: ScopePicker.Value(teamId: vm.board?.teamId, boardId: vm.board?.id),
-                hint: vm.scopeReason.flatMap { ScopePicker.reasonHints[$0] ?? nil },
+                reason: vm.scopeReason,
                 teamIcons: Dictionary(
                     vm.teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
                     uniquingKeysWith: { first, _ in first }
