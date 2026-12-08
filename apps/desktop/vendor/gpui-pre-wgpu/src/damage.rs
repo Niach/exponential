@@ -22,8 +22,12 @@ use std::hash::{Hash, Hasher};
 /// order included) and the device-pixel region it can paint.
 #[derive(Clone, Copy, Debug)]
 struct Entry {
+    /// Everything the renderer reads from the primitive but its draw order.
     hash: u64,
     painted: Bounds<ScaledPixels>,
+    /// Where the renderer draws it: (draw order, kind as gpui's batches
+    /// rank kinds, position in its kind's sorted list).
+    key: (u32, u8, u32),
 }
 
 /// Every primitive of a scene, sorted by hash.
@@ -36,6 +40,14 @@ pub struct SceneSignature {
 
 /// Device pixels a primitive's antialiasing may reach past its bounds.
 const AA_MARGIN: f32 = 1.0;
+
+/// `value` with its draw order zeroed (the order is compared apart, by
+/// [`SceneSignature::damage`]).
+fn without_order<T: Copy>(value: &T, set: impl FnOnce(&mut T)) -> T {
+    let mut copy = *value;
+    set(&mut copy);
+    copy
+}
 
 fn hash_bytes<T>(kind: u8, value: &T) -> u64 {
     // SAFETY: the scene's primitives are `#[repr(C)]` plain data the renderer
@@ -52,7 +64,6 @@ fn hash_bytes<T>(kind: u8, value: &T) -> u64 {
 fn hash_path(path: &Path<ScaledPixels>) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     7u8.hash(&mut hasher);
-    path.order.hash(&mut hasher);
     hash_bytes(0, &path.bounds).hash(&mut hasher);
     hash_bytes(0, &path.content_mask).hash(&mut hasher);
     hash_bytes(0, &path.color).hash(&mut hasher);
@@ -116,6 +127,13 @@ fn clip(b: Bounds<ScaledPixels>, mask: &Bounds<ScaledPixels>) -> Bounds<ScaledPi
     rect(x0, y0, x1 - x0, y1 - y0)
 }
 
+fn overlaps(a: &Bounds<ScaledPixels>, b: &Bounds<ScaledPixels>) -> bool {
+    a.origin.x.0 < b.origin.x.0 + b.size.width.0
+        && b.origin.x.0 < a.origin.x.0 + a.size.width.0
+        && a.origin.y.0 < b.origin.y.0 + b.size.height.0
+        && b.origin.y.0 < a.origin.y.0 + a.size.height.0
+}
+
 fn is_empty(b: &Bounds<ScaledPixels>) -> bool {
     b.size.width.0 <= 0.0 || b.size.height.0 <= 0.0
 }
@@ -131,14 +149,12 @@ impl SceneSignature {
                 + scene.subpixel_sprites.len()
                 + scene.polychrome_sprites.len(),
         );
-        let mut push = |hash: u64, painted: Bounds<ScaledPixels>, mask: &Bounds<ScaledPixels>| {
+        let mut push = |hash: u64, painted: Bounds<ScaledPixels>, mask: &Bounds<ScaledPixels>, key: (u32, u8, u32)| {
             let painted = clip(dilate(painted, AA_MARGIN), &dilate(*mask, AA_MARGIN));
-            entries.push(Entry { hash, painted });
+            entries.push(Entry { hash, painted, key });
         };
-        for q in &scene.quads {
-            push(hash_bytes(1, q), q.bounds, &q.content_mask.bounds);
-        }
-        for s in &scene.shadows {
+        // Kinds ranked as gpui's batches rank them at one draw order.
+        for (i, s) in scene.shadows.iter().enumerate() {
             // The shadow shader's geometry: the element (inset) or the
             // shadow rect plus its gaussian tail.
             let geometry = if s.inset != 0 {
@@ -146,24 +162,33 @@ impl SceneSignature {
             } else {
                 dilate(s.bounds, 3.0 * s.blur_radius.0)
             };
-            push(hash_bytes(2, s), geometry, &s.content_mask.bounds);
+            let hash = hash_bytes(2, &without_order(s, |s| s.order = 0));
+            push(hash, geometry, &s.content_mask.bounds, (s.order, 0, i as u32));
         }
-        for p in &scene.paths {
-            push(hash_path(p), p.clipped_bounds(), &p.content_mask.bounds);
+        for (i, q) in scene.quads.iter().enumerate() {
+            let hash = hash_bytes(1, &without_order(q, |q| q.order = 0));
+            push(hash, q.bounds, &q.content_mask.bounds, (q.order, 1, i as u32));
         }
-        for u in &scene.underlines {
-            push(hash_bytes(3, u), u.bounds, &u.content_mask.bounds);
+        for (i, p) in scene.paths.iter().enumerate() {
+            push(hash_path(p), p.clipped_bounds(), &p.content_mask.bounds, (p.order, 2, i as u32));
         }
-        for s in &scene.monochrome_sprites {
-            push(hash_bytes(4, s), transformed(s.bounds, &s.transformation), &s.content_mask.bounds);
+        for (i, u) in scene.underlines.iter().enumerate() {
+            let hash = hash_bytes(3, &without_order(u, |u| u.order = 0));
+            push(hash, u.bounds, &u.content_mask.bounds, (u.order, 3, i as u32));
         }
-        for s in &scene.subpixel_sprites {
-            push(hash_bytes(5, s), transformed(s.bounds, &s.transformation), &s.content_mask.bounds);
+        for (i, s) in scene.monochrome_sprites.iter().enumerate() {
+            let hash = hash_bytes(4, &without_order(s, |s| s.order = 0));
+            push(hash, transformed(s.bounds, &s.transformation), &s.content_mask.bounds, (s.order, 4, i as u32));
         }
-        for s in &scene.polychrome_sprites {
-            push(hash_bytes(6, s), s.bounds, &s.content_mask.bounds);
+        for (i, s) in scene.subpixel_sprites.iter().enumerate() {
+            let hash = hash_bytes(5, &without_order(s, |s| s.order = 0));
+            push(hash, transformed(s.bounds, &s.transformation), &s.content_mask.bounds, (s.order, 5, i as u32));
         }
-        entries.sort_unstable_by_key(|e| e.hash);
+        for (i, s) in scene.polychrome_sprites.iter().enumerate() {
+            let hash = hash_bytes(6, &without_order(s, |s| s.order = 0));
+            push(hash, s.bounds, &s.content_mask.bounds, (s.order, 6, i as u32));
+        }
+        entries.sort_unstable_by_key(|e| (e.hash, e.key));
         Self {
             entries,
             opaque: !scene.surfaces.is_empty(),
@@ -183,11 +208,15 @@ impl SceneSignature {
                 changed.push(rect);
             }
         };
+        // Primitives one scene has and the other lacks; the rest are pairs
+        // of the same primitive, drawn at a key in each scene.
         let (a, b) = (&self.entries, &previous.entries);
         let (mut i, mut j) = (0, 0);
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
         loop {
             match (a.get(i), b.get(j)) {
                 (Some(x), Some(y)) if x.hash == y.hash => {
+                    pairs.push((i, j));
                     i += 1;
                     j += 1;
                 }
@@ -209,6 +238,40 @@ impl SceneSignature {
                 }
                 (None, None) => break,
             }
+        }
+        // A kept primitive keeps its pixels only if every primitive it
+        // overlaps keeps its place relative to it. Draw orders shift as a
+        // whole when something painted earlier changes (a list row more),
+        // which moves nothing relative; primitives that never overlap may
+        // swap freely. In the new scene's drawing order, a kept primitive
+        // drawn after one it came before in the old scene is checked against
+        // those: if it overlaps one, redrawing it redraws their overlap.
+        pairs.sort_unstable_by_key(|&(i, _)| a[i].key);
+        let mut latest = (0u32, 0u8, 0u32);
+        let mut seen: Vec<((u32, u8, u32), Bounds<ScaledPixels>)> = Vec::with_capacity(pairs.len());
+        let mut budget: u64 = 4_000_000;
+        for &(i, j) in &pairs {
+            let (key, painted) = (b[j].key, a[i].painted);
+            if key < latest {
+                // An inversion: scan what came before for an overlap.
+                let mut moved = false;
+                for (other, bounds) in seen.iter().rev() {
+                    if budget == 0 {
+                        return Some(Damage::full(size));
+                    }
+                    budget -= 1;
+                    if *other > key && overlaps(bounds, &painted) {
+                        moved = true;
+                        break;
+                    }
+                }
+                if moved {
+                    add(&painted);
+                }
+            } else {
+                latest = key;
+            }
+            seen.push((key, painted));
         }
         Damage::merged(changed, size)
     }

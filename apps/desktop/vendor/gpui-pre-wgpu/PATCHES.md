@@ -130,7 +130,7 @@ animated anything kept the GPU and the Wayland frame loop busy, and every
 input's frame waited behind it (#EXP-2619).
 
 - **`src/damage.rs` (new):** `SceneSignature` hashes every primitive's bytes
-  (its draw order included; a path's vertices) with the device-pixel region
+  (all but its draw order; a path's vertices) with the device-pixel region
   it can paint (a shadow's blur tail, a transformed sprite's box, clipped to
   its content mask, plus 1 px of antialiasing). `damage` diffs two
   signatures into at most `Damage::MAX_RECTS` rectangles of the changed
@@ -161,8 +161,14 @@ draws every window frame whole, reads both back, logs any frame whose kept
 pixels differ (stderr), and names the adapter and whether partial redraw runs.
 It is slow and meant for a person checking a machine.
 
-A pixel outside the damage is covered by the same primitives at the same draw
-orders as in the previous frame, so it keeps its colour. The frame equals a
+Draw orders are compared apart. They shift as a whole when something painted
+earlier changes (one list row more), which moves nothing relative, so a
+kept primitive counts as changed only when it now draws after one it
+overlaps that it used to draw before. A pixel outside the damage is
+therefore covered by the same primitives, drawn in the same relative order,
+as in the previous frame, and it keeps its colour. Hashing the order itself
+made a wheel tick over the sidebar a whole-window frame: every primitive
+painted after the list moved up an order. The frame equals a
 full redraw: `apps/desktop/crates/ui/src/lag_bench.rs`
 `animation_frames_redraw_only_the_animation` compares the kept frame with a
 full redraw pixel for pixel, and asserts that a hover's frames redraw ≤ 3 %
