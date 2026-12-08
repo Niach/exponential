@@ -6928,6 +6928,15 @@
           "description": "`multiple`: the trigger past one pick (`{count} teams`), unless a preset reads checked."
         },
         {
+          "name": "open",
+          "type": "boolean",
+          "required": false,
+          "bindable": true,
+          "responsive": false,
+          "default": false,
+          "description": "Whether the popup shows; bind it to open it from the host."
+        },
+        {
           "name": "searchable",
           "type": "boolean",
           "required": false,

@@ -13,6 +13,8 @@ pub const SELECT_SEARCH_AFTER: usize = 8;
 pub struct PickerOption {
     pub value: String,
     pub label: Option<String>,
+    /// The trigger's text once chosen (`selectedLabel`).
+    pub selected_label: Option<String>,
     pub disabled: bool,
     /// `Some("")` = the key is there, empty (initials).
     pub image: Option<String>,
@@ -90,6 +92,7 @@ pub fn checked_preset_label(props: &crate::types::Props, options: &[serde_json::
         .map(|o| PickerOption {
             value: o.get("value").and_then(serde_json::Value::as_str).unwrap_or_default().to_string(),
             label: None,
+            selected_label: None,
             disabled: o.get("disabled").and_then(serde_json::Value::as_bool).unwrap_or(false),
             image: None,
         })
@@ -108,6 +111,6 @@ pub fn trigger_text(presets: &[SelectPreset], options: &[PickerOption], value: &
     match (chosen.len(), count_label) {
         (0, _) => None,
         (n, Some(template)) if n > 1 && !template.is_empty() => Some(template.replace("{count}", &n.to_string())),
-        _ => Some(chosen.iter().map(|o| o.label.clone().unwrap_or_else(|| o.value.clone())).collect::<Vec<_>>().join(", ")),
+        _ => Some(chosen.iter().map(|o| o.selected_label.clone().or_else(|| o.label.clone()).unwrap_or_else(|| o.value.clone())).collect::<Vec<_>>().join(", ")),
     }
 }

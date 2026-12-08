@@ -60,6 +60,8 @@ import { bool, BuiltinIcon, str, useParts, TextPart, objects } from "./shared"
 
 export interface SelectOption {
   label: string
+  /** #EXP-2625: the trigger's text once chosen (`Acme › Web`). */
+  selectedLabel?: string
   value: string
   icon?: string
   disabled?: boolean
@@ -144,7 +146,9 @@ export function SelectNative({ node, props, rootProps, emit, scope, domId }: Nat
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const f = useField({ node, domId, props, value, focusRef: triggerRef })
   const disabled = bool(props.disabled) || Boolean(f.form?.disabled)
-  const [open, setOpen] = useState(false)
+  // #EXP-2625: `open` is bindable (a host opens it: a shortcut).
+  const [open, setOpenBound] = useBoundState<boolean>(node, scope, `open`, bool(props.open))
+  const setOpen = (next: boolean) => setOpenBound(next)
   const [cursor, setCursor] = useState<string | null>(null)
   const [query, setQuery] = useState(``)
   const source = str(props.source)
@@ -355,7 +359,7 @@ function useInsetNudge(content: HTMLElement | null, trigger: { current: HTMLElem
 function PlainSelect({ node, props, rootProps, part, id, options, value, commit, open, setOpen, cursor, setCursor, disabled, triggerRef, label, rowLabel, spacer, chevronSlot, source, placeholder, hasEmpty, setPlainRoot, triggerStates, geometry, hint, inButton, byPointer, loading, skeleton, field: f }: PlainSelectProps) {
   const ctx = useSurfaceContext()
   const chosen = options.find((o) => o.value === value)
-  const chosenLabel = chosen ? str(chosen.label) : ``
+  const chosenLabel = chosen ? str(chosen.selectedLabel) || str(chosen.label) : ``
   const valueRef = useRef<HTMLSpanElement | null>(null)
   const viewportRef = useRef<HTMLDivElement | null>(null)
   // #EXP-1629: Radix anchors its trigger: a row popup moves under the value.
@@ -558,7 +562,7 @@ function Combobox({ node, sheet, props, rootProps, part, id, listId, multiple, s
   const count = P + shown.length
   const rowDisabled = (i: number) => (i < P ? presetStates[i]!.disabled : bool(shown[i - P]?.disabled))
   // #EXP-2625: a checked preset's label, else past one pick `countLabel`.
-  const presetLabel = multiple && (presets.length || str(props.countLabel)) ? selectTriggerText(presets, options.map((o) => ({ value: o.value, label: str(o.label), disabled: bool(o.disabled) })), selected, str(props.countLabel) || null) : null
+  const presetLabel = multiple && (presets.length || str(props.countLabel)) ? selectTriggerText(presets, options.map((o) => ({ value: o.value, label: str(o.label), ...(str(o.selectedLabel) ? { selectedLabel: str(o.selectedLabel) } : {}), disabled: bool(o.disabled) })), selected, str(props.countLabel) || null) : null
   // #EXP-2625: any option with `image` = every row leads with an avatar.
   const avatars = useMemo(() => {
     const column = selectAvatars(options)
@@ -613,7 +617,7 @@ function Combobox({ node, sheet, props, rootProps, part, id, listId, multiple, s
   const menuPart = useParts(menuNode, MENU_PROPS)
   const [content, setContent] = useState<HTMLDivElement | null>(null)
   useInsetNudge(sheet ? null : content, triggerRef, geometry)
-  const shownValue = <span>{presetLabel !== null || chosen.length ? <span {...(part.with(`value`, { disabled }, inButton) as Record<string, string>)}>{presetLabel ?? chosen.map((o) => str(o.label)).join(`, `)}</span> : <span {...(part.with(`placeholder`, { disabled }, inButton) as Record<string, string>)}>{placeholder}</span>}</span>
+  const shownValue = <span>{presetLabel !== null || chosen.length ? <span {...(part.with(`value`, { disabled }, inButton) as Record<string, string>)}>{presetLabel ?? chosen.map((o) => str(o.selectedLabel) || str(o.label)).join(`, `)}</span> : <span {...(part.with(`placeholder`, { disabled }, inButton) as Record<string, string>)}>{placeholder}</span>}</span>
   return (
     <div {...(rootProps as Record<string, unknown>)} data-source={source || undefined}>
       {label}
