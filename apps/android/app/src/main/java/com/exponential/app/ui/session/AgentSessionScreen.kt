@@ -512,6 +512,13 @@ private fun RunFaceContent(
     // answer shows whether or not its device is reachable. A live feed is
     // the authority (its replay holds the same lines).
     // #EXP-1998: read with the loaded window in ONE state (find in chat).
+    // #EXP-2061 (find-in-chat.json WHAT IS LOADED): while the bar holds a
+    // query the window reads EVERY synced message of the session (this
+    // phone holds them all), so a line the screen would not draw is never
+    // an unloaded hit, from the first answer on (`more` = false meanwhile:
+    // an older drawable one counts once the whole window is read).
+    val findSearching = com.exponential.app.ui.chat.LocalFindInChat.current?.query?.isNotBlank() == true
+    androidx.compose.runtime.LaunchedEffect(viewModel, findSearching) { viewModel.findLoadsAll(findSearching) }
     val syncedWindow by viewModel.syncedWindow.collectAsStateWithLifecycle()
     val tailMessages = syncedWindow.messages
     // #FEED-327 (steer-enet.json TAIL LIVE): live for the synced tail only
@@ -1141,13 +1148,13 @@ private fun RunFaceContent(
                 // #EXP-1998: the sent inputs are the synced messages drawn
                 // here (a live or an ended placeholder draws none); an older
                 // one pages in by widening them and loading older messages.
-                val placeholderSynced = remember(feedLive, sessionEnded, syncedWindow, noFeedInputsAll, placeholderInputs) {
+                val placeholderSynced = remember(feedLive, sessionEnded, syncedWindow, noFeedInputsAll, placeholderInputs, findSearching) {
                     val drawable = noFeedInputsAll.map { it.key }
                     TranscriptFindSynced(
                         synced = if (feedLive || sessionEnded) {
                             null
                         } else {
-                            FindInChat.Synced((syncedWindow.loaded + drawable).distinct(), drawable, syncedWindow.more)
+                            FindInChat.Synced((syncedWindow.loaded + drawable).distinct(), drawable, syncedWindow.more && !findSearching)
                         },
                         shown = placeholderInputs.mapTo(HashSet()) { it.key },
                         widen = { findWiden = it },
@@ -1296,12 +1303,12 @@ private fun RunFaceContent(
                 // synced messages drawn here (a live transcript holds them
                 // as its rows); nothing older than the feed's newest row is
                 // ever drawn, so no older load reaches one.
-                val tailSynced = remember(feedLive, activity.feed, syncedWindow, syncedTailAllIds, syncedTail) {
+                val tailSynced = remember(feedLive, activity.feed, syncedWindow, syncedTailAllIds, syncedTail, findSearching) {
                     val feedAt = activity.feed.mapNotNull { it.tailFeedRow()?.at }.maxOrNull()
                     val oldestAt = syncedWindow.oldestAt?.let(com.exponential.app.domain.WireTimestamps::parseEpochMs)
                     val reachesFeed = activity.feed.isNotEmpty() && (feedAt == null || (oldestAt != null && oldestAt <= feedAt))
                     TranscriptFindSynced(
-                        synced = if (feedLive) null else FindInChat.Synced(syncedWindow.loaded, syncedTailAllIds, syncedWindow.more && !reachesFeed),
+                        synced = if (feedLive) null else FindInChat.Synced(syncedWindow.loaded, syncedTailAllIds, syncedWindow.more && !reachesFeed && !findSearching),
                         shown = syncedTail.mapNotNullTo(HashSet(), ::syncedMessageId),
                         widen = { findWiden = it },
                         loadOlder = viewModel::loadOlderSynced,

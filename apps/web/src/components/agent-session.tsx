@@ -20,7 +20,7 @@ import {
 import { highlightCount } from "@exponential_app/eui"
 import { markdownHighlightCount } from "@exponential_app/eui/web"
 import { FindInChatContext, FindPaintContext, FindRow, type FindPaint } from "@/components/chat/find-in-chat"
-import { useTranscriptFind, type TranscriptFindRow } from "@/components/chat/use-transcript-find"
+import { useTranscriptFind, type TimedFindHit, type TranscriptFindRow } from "@/components/chat/use-transcript-find"
 import { useWaits } from "@/components/session-waits"
 import {
   AGENT_HINT_BANNER,
@@ -1538,6 +1538,22 @@ export function AgentSessionView({
     if (!drawable) return null
     return { loaded: sessionMessages.map((message) => message.id), drawable, more: messagePage.more }
   }, [live, placeholderShown, sessionEnded, sentInputsAll, syncedTailAll, sessionMessages, messagePage.more])
+  // #EXP-2062 (find-in-chat.json WHAT IS LOADED): a loaded drawable synced
+  // message holding the query counts without the store's answer (a browser
+  // with no store, a store not fed yet): the host finds it itself.
+  const findOwnOlder = useCallback(
+    (query: string): TimedFindHit[] =>
+      findSynced ? findOwnMessageHits({ sessionId: session.id, messages: sessionMessages, drawable: findSynced.drawable, query }) : [],
+    [findSynced, sessionMessages, session.id]
+  )
+  // #EXP-2062: an on-demand host pages the older synced messages in while
+  // the bar holds a query (each page is stored and asked again), so an
+  // unloaded drawable one is found from the store.
+  const findQuery = findInChat?.query ?? ``
+  const findPagesMessages = findQuery !== `` && findSynced !== null && messagePage.more
+  useEffect(() => {
+    if (findPagesMessages) loadEarlierMessages(session.id)
+  }, [findPagesMessages, sessionMessages.length, session.id])
   const pageFindOlder = useCallback(
     (stop: FindStop) => {
       if (stop.key.startsWith(`m:`)) {
@@ -1572,6 +1588,7 @@ export function AgentSessionView({
     synced: findSynced,
     pageOlder: pageFindOlder,
     canPageOlder: canPageFindOlder,
+    ownOlder: findOwnOlder,
     scrollRef,
   })
   const findPaint = transcriptFind.paint
@@ -2027,6 +2044,28 @@ export function chatFindRows(rows: readonly SessionChatRow[], query: string): Tr
     const text =
       row.type === `report` ? plainProse(row.summary || row.text) : row.type === `message` ? (row.author === `agent` ? plainProse(row.body) : row.body) : ``
     out.push({ key, count: text ? markdownHighlightCount(text, query) : 0, itemId: null, outputCount: 0 })
+  }
+  return out
+}
+
+/** #EXP-2062 (find-in-chat.json WHAT IS LOADED): the loaded synced
+ *  messages the host would draw (`drawable`) holding `query`, as message
+ *  hits with their time: what an on-demand host finds without the store. */
+export function findOwnMessageHits(input: {
+  sessionId: string
+  messages: readonly { id: string; authorKind?: string | null; body?: unknown; createdAt: string | number | Date }[]
+  drawable: readonly string[]
+  query: string
+}): TimedFindHit[] {
+  const drawable = new Set(input.drawable)
+  const out: TimedFindHit[] = []
+  for (const message of input.messages) {
+    if (!drawable.has(message.id)) continue
+    const body = typeof message.body === `string` ? message.body : ``
+    // As the bubble shows it (chatFindRows): an agent's pure prose.
+    const text = message.authorKind === `agent` ? plainProse(body) : body
+    if (!text || markdownHighlightCount(text, input.query) === 0) continue
+    out.push({ sessionId: input.sessionId, messageId: message.id, kind: `message`, at: new Date(message.createdAt).getTime() })
   }
   return out
 }
