@@ -43,77 +43,84 @@ struct TeamBoardsSection: View {
         // EXP-818: the filled group band over flat rows (Labels/Members
         // parity) — the boards read as a table, not as a stack of cards.
         VStack(alignment: .leading, spacing: 0) {
-            // EXP-721: the ONE shared header — the hand-rolled `.headline` +
-            // count line is gone, counts having been retired from section
-            // headers by EXP-698.
-            GlassSectionBand("Boards") {
-                // New boards require repo-connect rights — owner-gated, matching
-                // the server's create policy.
-                if isOwner {
-                    GlassPill("New board", icon: AppIcons.uiAdd, mode: .action {
-                        showCreate = true
-                    })
-                }
-            }
-
-            if boards.isEmpty {
-                EmptyState(.teamBoards)
-            } else {
-                ForEach(Self.canonicalOrder(boards), id: \.id) { board in
-                    HStack(spacing: 10) {
-                        // Board glyph tinted with the board color — same idiom
-                        // as the board switcher sheet (EXP-449).
-                        AppIcon(BoardTypeDisplay.iconName(for: board), size: 16)
-                            .foregroundStyle(Color(hex: board.color ?? BOARD_FALLBACK_COLOR) ?? .gray)
-
-                        // EXP-698 (Android parity): the NAME owns the first
-                        // line and the backing repo (one board = one repo)
-                        // sits under it — side by side, an `owner/repo` chip
-                        // ellipsized the board it belongs to.
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(board.name)
-                                .font(.expSubheadline)
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            if let repositoryId = board.repositoryId, !repositoryId.isEmpty {
-                                BoardRepoLine(
-                                    accountId: accountId,
-                                    teamId: board.teamId,
-                                    repositoryId: repositoryId,
-                                    repositoriesApi: repositoriesApi
-                                )
-                            }
-                        }
-
-                        Spacer(minLength: 8)
-
-                        // Member-level repo + branch editing → boards.setRepository
-                        // / boards.update (mutate_resources server-side).
-                        // EXP-721: the shared chromed circle (Labels parity) —
-                        // a bare glyph read as a stray mark in the row.
-                        GhostIconButton(AppIcons.uiSwap, accessibilityLabel: "Change repository") {
-                            repoTarget = board
-                        }
-
-                        // Delete (→ trash) — owner-only (the server refuses for
-                        // everyone else). Hidden for non-owners entirely (full
-                        // web parity); the tap still routes through the parent's
-                        // destructive confirmation alert.
-                        if isOwner {
-                            GhostIconButton(
-                                AppIcons.uiDelete,
-                                accessibilityLabel: "Delete board",
-                                tint: DesignTokens.Palette.destructive.opacity(0.7)
-                            ) {
-                                onDelete(board)
-                            }
-                        }
+            // #EXP-2549: the Boards band (header + rows) is ONE search band.
+            VStack(alignment: .leading, spacing: 0) {
+                // EXP-721: the ONE shared header — the hand-rolled `.headline` +
+                // count line is gone, counts having been retired from section
+                // headers by EXP-698.
+                GlassSectionBand("Boards") {
+                    // New boards require repo-connect rights — owner-gated, matching
+                    // the server's create policy.
+                    if isOwner {
+                        GlassPill("New board", icon: AppIcons.uiAdd, mode: .action {
+                            showCreate = true
+                        })
+                        .settingsRow("New board")
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .flatRow()
+                }
+
+                if boards.isEmpty {
+                    EmptyState(.teamBoards)
+                        .settingsChrome()
+                } else {
+                    ForEach(Self.canonicalOrder(boards), id: \.id) { board in
+                        HStack(spacing: 10) {
+                            // Board glyph tinted with the board color — same idiom
+                            // as the board switcher sheet (EXP-449).
+                            AppIcon(BoardTypeDisplay.iconName(for: board), size: 16)
+                                .foregroundStyle(Color(hex: board.color ?? BOARD_FALLBACK_COLOR) ?? .gray)
+
+                            // EXP-698 (Android parity): the NAME owns the first
+                            // line and the backing repo (one board = one repo)
+                            // sits under it — side by side, an `owner/repo` chip
+                            // ellipsized the board it belongs to.
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(board.name)
+                                    .font(.expSubheadline)
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                if let repositoryId = board.repositoryId, !repositoryId.isEmpty {
+                                    BoardRepoLine(
+                                        accountId: accountId,
+                                        teamId: board.teamId,
+                                        repositoryId: repositoryId,
+                                        repositoriesApi: repositoriesApi
+                                    )
+                                }
+                            }
+
+                            Spacer(minLength: 8)
+
+                            // Member-level repo + branch editing → boards.setRepository
+                            // / boards.update (mutate_resources server-side).
+                            // EXP-721: the shared chromed circle (Labels parity) —
+                            // a bare glyph read as a stray mark in the row.
+                            GhostIconButton(AppIcons.uiSwap, accessibilityLabel: "Change repository") {
+                                repoTarget = board
+                            }
+
+                            // Delete (→ trash) — owner-only (the server refuses for
+                            // everyone else). Hidden for non-owners entirely (full
+                            // web parity); the tap still routes through the parent's
+                            // destructive confirmation alert.
+                            if isOwner {
+                                GhostIconButton(
+                                    AppIcons.uiDelete,
+                                    accessibilityLabel: "Delete board",
+                                    tint: DesignTokens.Palette.destructive.opacity(0.7)
+                                ) {
+                                    onDelete(board)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .flatRow()
+                        .settingsRow(board.name)
+                    }
                 }
             }
+            .settingsBand()
 
             if isOwner {
                 PutAwayBoardsBands(
@@ -164,6 +171,7 @@ private struct PutAwayBoardsBands: View {
     @State private var trashed: [PutAwayBoard] = []
     @State private var pendingId: String?
     @Environment(\.toaster) private var toaster
+    @Environment(\.settingsFilter) private var filter
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -198,17 +206,22 @@ private struct PutAwayBoardsBands: View {
         VStack(alignment: .leading, spacing: 0) {
             GlassSectionBand(title)
             ForEach(rows) { board in
+                let line = caption(board)
                 PutAwayRow(
                     icon: BoardTypeDisplay.iconName(for: board.icon) ?? (board.repositoryId != nil ? "code" : "square-kanban"),
                     color: board.color,
                     text: board.name,
-                    caption: caption(board)
+                    caption: line
                 ) {
                     GlassPill(action, mode: .action { Task { await perform(board) } }, enabled: pendingId != board.id)
                 }
+                // #EXP-2549: the row's text (name, caption, its pill) matches.
+                .settingsRow(board.name, description: "\(line) \(action)")
             }
         }
-        .padding(.top, 24)
+        // #EXP-2549: in a search the band's gap rides below it.
+        .padding(.top, filter == nil ? 24 : 0)
+        .settingsBand()
     }
 
     private func refresh() async {
@@ -292,6 +305,7 @@ private struct DeletedIssuesBand: View {
     @State private var pendingId: String?
     @State private var purgeTarget: TrashedIssue?
     @Environment(\.toaster) private var toaster
+    @Environment(\.settingsFilter) private var filter
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -303,11 +317,13 @@ private struct DeletedIssuesBand: View {
                         GlassSectionBand(IssueTrash.Copy.band)
                         ForEach(trashed) { issue in
                             let board = boardById[issue.boardId]
+                            let text = IssueTrash.rowText(identifier: issue.identifier, title: issue.title)
+                            let line = IssueTrash.caption(purgeAt: issue.purgeAt, now: context.date)
                             PutAwayRow(
                                 icon: board.map { BoardTypeDisplay.iconName(for: $0) },
                                 color: board?.color,
-                                text: IssueTrash.rowText(identifier: issue.identifier, title: issue.title),
-                                caption: IssueTrash.caption(purgeAt: issue.purgeAt, now: context.date)
+                                text: text,
+                                caption: line
                             ) {
                                 GlassPill(
                                     IssueTrash.Copy.restore,
@@ -322,9 +338,16 @@ private struct DeletedIssuesBand: View {
                                     )
                                 }
                             }
+                            // #EXP-2549: the row's text (caption, pills) matches.
+                            .settingsRow(
+                                text,
+                                description: ([line, IssueTrash.Copy.restore] + (actions.contains(.purge) ? [IssueTrash.Copy.purge] : []))
+                                    .joined(separator: " ")
+                            )
                         }
                     }
-                    .padding(.top, 24)
+                    .padding(.top, filter == nil ? 24 : 0)
+                    .settingsBand()
                 }
             }
         }

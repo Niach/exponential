@@ -28,8 +28,8 @@ from the distribution repo `Niach/exponential-ui-swift`, the Kotlin packages
 them is a registry name).
 
 The brand stays Exponential (no Softcoded/sUI names anywhere). Everything is
-Apache-2.0 like genUI unless the lib's own issue says otherwise; spezl (MIT)
-consumes them as dependencies.
+Apache-2.0 like genUI unless the lib's own issue says otherwise; other apps
+consume them as dependencies.
 
 ## Table
 
@@ -42,14 +42,14 @@ consumes them as dependencies.
 | **Apps** | inside `eui-core` (the format and its pure logic: validation, query, CEL, policy, transitions, migrations, exposes); no `eapps` crate (decided 2026-11-05, #VAPP-259) | inside `@exponential_app/eui/host` | inside `eui-compose` | inside `ExponentialUI` | rides `eui-v*` | exponential.at/sdk/apps/ |
 | **Engine** | `eengine` (#VAPP-261: AppInstance, lifecycle, sources, dispatch, outbox, stores, local identity; the capability broker on an in-process `emcp` hub, #VAPP-262; the modules behind cargo features `sqlite` and `hub`; git dependency on the tag), `eengine-ffi` (UniFFI, #VAPP-263: `Engine` + `AppInstance`, the providers as foreign traits; not published, ships inside Swift/Kotlin) | `engine` (the contract, fixtures and pure TS twin, `packages/eengine`, #VAPP-260; the workspace package `@exp/eengine` stays private) | `engine` | `ExponentialEngine` (`Niach/exponential-engine-swift`) | `eengine-v*` → `release-eengine.yml` | exponential.at/sdk/apps/ |
 | **Agents** | `eagent` (from `coding` + `engine`, #EXP-1426; renamed from `exponential-agent-runtime` in #EXP-1505, the old name, now retired; git dependency on the tag; `provider::AgentProvider` = one way to start a run: `AcpAgent`, `LocalModel` behind the `local-model` feature, `RemoteSession`, tools only as a hub grant, #VAPP-264) | `@exp/eagent` (the orchestration spec: fixtures + a pure TS reducer, `packages/eagent`, #EXP-1508; private for now; its Rust port `eagent-hub-core` + WASM `eagent-hub-core-wasm`, #EXP-1509, replay the same fixtures) | none | none | `eagent-v*` → `release-eagent.yml` | exponential.at/sdk/agents/ |
-| **MCP Proxy** | `emcp` (on rmcp, for the devices and spezl, #EXP-1492; the local hub and code mode (feature `codemode`), #EXP-1507; git dependency on the tag) | `emcp` (the contract + fixtures, `packages/emcp`, #EXP-1490; private for now) | none | none | `emcp-v*` → `release-emcp.yml` | exponential.at/sdk/mcp-proxy/ |
+| **MCP Proxy** | `emcp` (on rmcp, for the devices, #EXP-1492; the local hub and code mode (feature `codemode`), #EXP-1507; git dependency on the tag) | `emcp` (the contract + fixtures, `packages/emcp`, #EXP-1490; private for now) | none | none | `emcp-v*` → `release-emcp.yml` | exponential.at/sdk/mcp-proxy/ |
 | **Core** | `ecore` (types only, serde; #EXP-1504; git dependency) | `@exp/ecore` (the contract + generated TS, `packages/ecore`; private for now) | generated into the Android app (`com.exponential.app.ecore`) | generated into ExpCore (`ECore`) | none yet | exponential.at/sdk/core/ |
 | **Code** | `ecode-core` (#EXP-1613: the pure core: the forge's PR-tree model, checks, the pipeline file, runner scheduling, remotes; serde only, no I/O, no dependency on Exponential) and `ecode` (#EXP-1615: the `Remote`/`Forge`/`Ci`/`Store`/`SecretSource` traits, `LocalRepo` on gix (push, squash merge, `rebase --onto` and bundles on git argv), the providers `local` (default: a file `Store` + `LocalRepo`, replays `forge.json` on a real repo), `github` (REST, a token or the device flow, polling) and `exponential` (`repositories.credentials`) behind features; no Exponential app crate; `coding` uses its credentials; the runner follows in #EXP-1617) (git dependencies on the tag) | `@exp/ecode` (the contract, fixtures and pure TS reference, `packages/ecode`; private for now) | generated into the Android app (`com.exponential.app.ecode`) | generated into ExpCore (`ECode`) | `ecode-v*` (none cut yet) | exponential.at/sdk/code/ |
 
 **The Engine's module map** (#VAPP-259, `docs/spec/apps.md` §13.1). Modules never depend on the Engine; the Engine depends on them, each optional behind a cargo feature; hosts depend on the Engine (or on single modules, as today); painters stay per platform.
 
 ```
- hosts:  Exponential web · desktop · iOS · Android │ softcoded app │ eDE │ Spezl │ exported apps
+ hosts:  Exponential web · desktop · iOS · Android │ softcoded app │ eDE │ exported apps
             │ (web: TS twin)        └──────── eengine-ffi (UniFFI) / Rust ────────┘
  ┌──────────────────────────── Engine (eengine) ────────────────────────────┐
  │ AppInstance · lifecycle · screens/router · sources · action dispatch ·  │
@@ -82,7 +82,7 @@ release is the tag plus a GitHub release; no crates.io name is spent.
 
 ## Consuming from another repo (the git-tag policy, #EXP-1420)
 
-How spezl (or anyone) depends on the `publish = false` crates:
+How another repo depends on the `publish = false` crates:
 
 1. **Pin a release tag, nothing else.** `etalk = { git = "https://github.com/Niach/exponential", tag = "etalk-v0.2.4" }`.
    Never `branch`, never master; a `rev` only to try an unreleased fix, and
@@ -134,7 +134,7 @@ How spezl (or anyone) depends on the `publish = false` crates:
 | MCP Proxy | `emcp-v*` | `emcp` | `release-emcp.yml` |
 | Agents | `eagent-v*` | `eagent` | `release-eagent.yml` |
 | Engine | `eengine-v*` | `eengine` (features `sqlite`, `hub`; + npm `@exponential_app/engine`, SwiftPM `ExponentialEngine`, Maven `at.exponential:engine`, all three from `eengine-ffi` and `packages/eengine`) | `release-eengine.yml` |
-| Code | `ecode-v*` | `ecode-core`, `ecode` (#EXP-1612; Rerusted #RUST-9 consumes them) | `release-ecode.yml` (with the first tag) |
+| Code | `ecode-v*` | `ecode-core`, `ecode` (#EXP-1612) | `release-ecode.yml` (with the first tag) |
 
 Every new name was checked free on 2026-10-30: crates.io `eui-core`, `eui-gpui`,
 `enet-core`, `etalk`, `epilot`, and npm `@exponential_app/eui*`, `@exponential_app/enet`,
@@ -166,7 +166,7 @@ in place of the old dependency, then `exponential_agent_runtime::` → `eagent::
   the native app prefixes.
 - Docs: one docs section per module on exponential.at (`apps/site/src/content/docs/docs/sdk/<module>/`), and
   one entry per module in the front page's SDK section.
-- gpui consumers (Exponential desktop, spezl desktop) pin the same zed/gpui and
+- gpui consumers (Exponential desktop, any other gpui app) pin the same zed/gpui and
   gpui-component revisions: see `apps/desktop/crates/eui-gpui/README.md`.
 
 ## Published state (2026-11-02)

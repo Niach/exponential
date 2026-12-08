@@ -1,6 +1,6 @@
 # eengine
 
-The **Engine** (#VAPP-259, `docs/spec/apps.md` §13.1): one runtime for Apps in every host: Exponential, the softcoded app, eDE, Spezl and exported apps. The Apps format and its pure logic stay in genUI's host (`eui_core::host`). The Engine is the stateful, I/O-bearing part around it.
+The **Engine** (#VAPP-259, `docs/spec/apps.md` §13.1): one runtime for Apps in every host: Exponential, the softcoded app, eDE and exported apps. The Apps format and its pure logic stay in genUI's host (`eui_core::host`). The Engine is the stateful, I/O-bearing part around it.
 
 - `lifecycle`: an app instance's lifecycle (launch, foreground, background, terminate, online, deep links, notification taps) as one reducer with effects.
 - `broker`: the capability catalog and the one broker for app UI and agent calls. The manifest (format 5 `capabilities`) is the ceiling, consent comes next, then the audit row.

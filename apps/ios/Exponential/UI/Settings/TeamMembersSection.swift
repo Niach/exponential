@@ -35,6 +35,8 @@ struct TeamMembersSection: View {
     @State private var revoking: Set<String> = []
     @Environment(\.toaster) private var toaster
     @Environment(AppDependencies.self) private var deps
+    /// #EXP-2549: a settings search (nil = the page as is).
+    @Environment(\.settingsFilter) private var filter
 
     // Destructive/role actions are confirmed through a single alert.
     private enum MemberConfirm {
@@ -57,7 +59,8 @@ struct TeamMembersSection: View {
         // EXP-818: the filled group band over flat rows (Boards/Labels
         // parity) — one table, not a stack of cards. The error caption and the
         // invite creator below keep their own spacing.
-        VStack(alignment: .leading, spacing: 10) {
+        // #EXP-2549: in a search each band carries its own gap.
+        VStack(alignment: .leading, spacing: filter == nil ? 10 : 0) {
             VStack(alignment: .leading, spacing: 0) {
                 GlassSectionBand("Members")
 
@@ -67,17 +70,22 @@ struct TeamMembersSection: View {
                     memberRow(member, placeholder: byMember[member.userId])
                 }
             }
+            .settingsBand()
 
             if isOwner {
                 Rectangle()
                     .fill(GlassTokens.strokeCard)
                     .frame(height: GlassTokens.hairline)
                     .padding(.vertical, 6)
+                    .settingsChrome()
 
                 inviteForm
+                    .settingsBand()
 
                 // Web's outline "Generate invite link" (the hugging pill).
                 InviteLinkCreator(accountId: accountId, teamId: teamId, embedded: true)
+                    .settingsRow("Generate invite link")
+                    .settingsBand()
 
                 // The still-open invites, web's "Pending invites" list in
                 // web's order (newest invite first, then id; EXP-668).
@@ -90,6 +98,7 @@ struct TeamMembersSection: View {
                         }
                     }
                     .padding(.top, 8)
+                    .settingsBand()
                 }
             }
         }
@@ -203,6 +212,7 @@ struct TeamMembersSection: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .flatRow()
+        .settingsRow(displayName, description: user?.email)
     }
 
     /// The role pill ×4: the role glyph (owner crown, member shield) leading
@@ -221,29 +231,36 @@ struct TeamMembersSection: View {
     /// (the primary, mail glyph) · Add without inviting (the outline, FEED-108).
     private var inviteForm: some View {
         let hasEmail = !inviteEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // #EXP-2549: the fields are the two buttons' input, shown whenever
+        // either button row is.
+        let fieldsShown = filter.map {
+            $0.matches(Self.sendInviteLabel) || $0.matches(Self.addWithoutInvitingLabel)
+        } ?? true
         return VStack(alignment: .leading, spacing: 8) {
             GlassSectionBand("Invite members")
-            GlassTextField("Name", text: $inviteName, accessibilityIdentifier: "invite-name")
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-            GlassTextField("teammate@example.com", text: Binding(
-                get: { inviteEmail },
-                set: { inviteEmail = $0; emailError = nil }
-            ), accessibilityIdentifier: "invite-email")
-                .keyboardType(.emailAddress)
-                .textContentType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.send)
-                .onSubmit { if !sending && !adding { Task { await sendInvite() } } }
-            if let emailError {
-                Text(emailError)
-                    .font(.exp(size: CGFloat(FeedbackStates.Errors.inlineSize)))
-                    .foregroundStyle(DesignTokens.Semantic.red)
+            if fieldsShown {
+                GlassTextField("Name", text: $inviteName, accessibilityIdentifier: "invite-name")
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                GlassTextField("teammate@example.com", text: Binding(
+                    get: { inviteEmail },
+                    set: { inviteEmail = $0; emailError = nil }
+                ), accessibilityIdentifier: "invite-email")
+                    .keyboardType(.emailAddress)
+                    .textContentType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.send)
+                    .onSubmit { if !sending && !adding { Task { await sendInvite() } } }
+                if let emailError {
+                    Text(emailError)
+                        .font(.exp(size: CGFloat(FeedbackStates.Errors.inlineSize)))
+                        .foregroundStyle(DesignTokens.Semantic.red)
+                }
             }
             Button { Task { await sendInvite() } } label: {
                 GlassSubmitLabel(
-                    "Send invite",
+                    Self.sendInviteLabel,
                     enabled: hasEmail && !adding,
                     loading: sending,
                     pendingWord: FeedbackStates.Pending.invite
@@ -255,19 +272,24 @@ struct TeamMembersSection: View {
             .buttonStyle(.pressScale)
             .disabled(!hasEmail || adding || sending)
             .accessibilityIdentifier("invite-send")
+            .settingsRow(Self.sendInviteLabel)
 
-            GlassOAuthButton("Add without inviting", action: { Task { await addWithoutInviting() } }) {
+            GlassOAuthButton(Self.addWithoutInvitingLabel, action: { Task { await addWithoutInviting() } }) {
                 AppIcon(AppIcons.uiInvite, size: AppIcon.Size.small)
             }
             .disabled(!hasEmail || sending || adding)
             .opacity(hasEmail && !sending ? 1 : 0.5)
             .accessibilityIdentifier("invite-add-without-inviting")
+            .settingsRow(Self.addWithoutInvitingLabel)
 
-            if let undeliveredURL {
+            if fieldsShown, let undeliveredURL {
                 undeliveredLinkRow(undeliveredURL)
             }
         }
     }
+
+    private static let sendInviteLabel = "Send invite"
+    private static let addWithoutInvitingLabel = "Add without inviting"
 
     /// Web `InviteLinkRow`: the read-only link + Copy.
     private func undeliveredLinkRow(_ url: URL) -> some View {
@@ -417,6 +439,7 @@ struct TeamMembersSection: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .flatRow()
+        .settingsRow(email ?? PendingInvites.linkInviteLabel)
     }
 
     // MARK: - Confirmation copy

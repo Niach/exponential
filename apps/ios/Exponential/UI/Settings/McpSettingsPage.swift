@@ -41,6 +41,8 @@ struct McpSettingsPage: View {
     @Environment(\.accountId) private var accountId
     @Environment(\.toaster) private var toaster
     @Environment(\.openURL) private var openURL
+    /// #EXP-2549: a settings search (nil = the page as is).
+    @Environment(\.settingsFilter) private var filter
 
     @State private var team: TeamEntity?
     @State private var isOwner = false
@@ -81,11 +83,16 @@ struct McpSettingsPage: View {
 
     var body: some View {
         TeamSettingsPageChrome(section: .mcp) {
-            VStack(alignment: .leading, spacing: 24) {
+            // #EXP-2549: in a search each band carries its own gap.
+            VStack(alignment: .leading, spacing: filter == nil ? 24 : 0) {
                 overviewLine
+                    .settingsChrome()
                 serversSection
+                    .settingsBand()
                 accessSection
+                    .settingsBand()
                 clientsSection
+                    .settingsBand()
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(McpSettings.TestId.page)
@@ -138,6 +145,7 @@ struct McpSettingsPage: View {
                 }
                 if servers == nil {
                     SkeletonRows(rows: 2, rowHeight: McpSettingsPage.serverRowHeight)
+                        .settingsChrome()
                 }
             }
         }
@@ -196,6 +204,8 @@ struct McpSettingsPage: View {
                 .accessibilityIdentifier(McpSettings.TestId.serverTools)
             }
         }
+        // #EXP-2549: the row (and its open tools) = ONE settings row.
+        .settingsRow(builtin.name, description: url)
     }
 
     private func serverRow(_ server: McpServerRow) -> some View {
@@ -236,6 +246,8 @@ struct McpSettingsPage: View {
                     .accessibilityIdentifier(McpSettings.TestId.serverTools)
             }
         }
+        // #EXP-2549: the row (and its open tools) = ONE settings row.
+        .settingsRow(server.name, description: caption.isEmpty ? nil : caption)
     }
 
     // MARK: - Tools under an open row
@@ -496,11 +508,17 @@ struct McpSettingsPage: View {
                     scope = next
                 }
                 .padding(.bottom, 8)
+                // #EXP-2549: the scope switch is the Clients row.
+                .settingsRow(
+                    McpSettings.Section.clients.label ?? "",
+                    description: McpSettings.Scope.allCases.map(\.label).joined(separator: " · ")
+                )
             }
             Group {
                 if let clients {
                     if clients.clients.isEmpty {
                         EmptyState(.mcpClients)
+                            .settingsChrome()
                     } else {
                         VStack(spacing: 0) {
                             ForEach(clients.clients) { client in
@@ -510,6 +528,7 @@ struct McpSettingsPage: View {
                     }
                 } else {
                     SkeletonRows(rows: 2, rowHeight: McpSettingsPage.rowHeight)
+                        .settingsChrome()
                 }
             }
             .glassSection()
@@ -519,20 +538,21 @@ struct McpSettingsPage: View {
     }
 
     private func clientRow(_ client: McpClientRow) -> some View {
-        HStack(spacing: 12) {
+        let caption = McpSettings.clientCaption(
+            scope: scope,
+            userName: Self.memberLabel(client.userName, email: client.userEmail),
+            kinds: client.kinds,
+            appsAccess: client.appsAccess,
+            lastUsed: client.lastUsedAt.map { RelativeTime.compact(wire: $0) }
+        )
+        return HStack(spacing: 12) {
             clientIcon(client.icon)
             VStack(alignment: .leading, spacing: 2) {
                 Text(client.name)
                     .font(.expSubheadline.weight(.medium))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                Text(McpSettings.clientCaption(
-                    scope: scope,
-                    userName: Self.memberLabel(client.userName, email: client.userEmail),
-                    kinds: client.kinds,
-                    appsAccess: client.appsAccess,
-                    lastUsed: client.lastUsedAt.map { RelativeTime.compact(wire: $0) }
-                ))
+                Text(caption)
                 .font(.expCaption)
                 .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                 .lineLimit(1)
@@ -549,6 +569,7 @@ struct McpSettingsPage: View {
         .padding(.vertical, 10)
         .flatRow()
         .accessibilityIdentifier("mcp-client-row")
+        .settingsRow(client.name, description: caption)
     }
 
     @ViewBuilder
@@ -609,33 +630,34 @@ struct McpSettingsPage: View {
         if let access, !access.apps.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 GlassSectionBand(McpSettings.Section.access.label ?? "")
-                VStack(spacing: 12) {
+                // #EXP-2549: in a search each card carries its own gap.
+                VStack(spacing: filter == nil ? 12 : 0) {
                     ForEach(access.apps) { app in
+                        // In a search the app's head shows over its shown
+                        // rows, or as a row of its own when its name matches.
+                        let rowsShown = filter == nil
+                            || access.rows.contains { shown(Self.memberLabel($0.name, email: $0.email)) }
+                            || (access.canEdit && shown(McpSettings.everyoneElse))
                         VStack(spacing: 0) {
-                            HStack(spacing: 12) {
-                                AgentRowIcon(icon: app.icon ?? "puzzle", color: app.color ?? AppGlyph.neutralColor)
-                                Text(app.name)
-                                    .font(.expSubheadline.weight(.medium))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                Spacer(minLength: 8)
-                                Text(McpSettings.toolCountLabel(app.toolCount))
-                                    .font(.expCaption)
-                                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                                    .fixedSize()
+                            if rowsShown {
+                                accessAppHead(app)
+                            } else {
+                                accessAppHead(app)
+                                    .settingsRow(app.name, description: McpSettings.toolCountLabel(app.toolCount))
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
                             ForEach(access.rows) { member in
-                                accessRow(app: app, member: member, canEdit: access.canEdit)
+                                if shown(Self.memberLabel(member.name, email: member.email)) {
+                                    accessRow(app: app, member: member, canEdit: access.canEdit)
+                                }
                             }
-                            if access.canEdit {
+                            if access.canEdit, shown(McpSettings.everyoneElse) {
                                 defaultAccessRow(app: app)
                             }
                         }
                         .glassSection()
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("mcp-access-app-\(app.slug)")
+                        .settingsBand(spacing: 12)
                     }
                     NavigationLink(value: AppRoute.mcpActivity(accountId: accountId, teamId: teamId)) {
                         GlassPickerRowLabel(McpSettings.activity, value: "")
@@ -646,11 +668,37 @@ struct McpSettingsPage: View {
                     .buttonStyle(.plain)
                     .glassSection()
                     .accessibilityIdentifier(McpSettings.TestId.activity)
+                    .settingsBand(spacing: 12)
                 }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(McpSettings.Section.access.testId)
         }
+    }
+
+    /// #EXP-2549: whether a row labelled `label` shows (always, outside a
+    /// search). For the rows whose `GlassPickerRowLabel` counts itself but
+    /// sits beside an avatar.
+    private func shown(_ label: String) -> Bool {
+        filter?.matches(label) ?? true
+    }
+
+    /// An Access card's head: the app's glyph, name and tool count.
+    private func accessAppHead(_ app: McpAppAccess.App) -> some View {
+        HStack(spacing: 12) {
+            AgentRowIcon(icon: app.icon ?? "puzzle", color: app.color ?? AppGlyph.neutralColor)
+            Text(app.name)
+                .font(.expSubheadline.weight(.medium))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(McpSettings.toolCountLabel(app.toolCount))
+                .font(.expCaption)
+                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .fixedSize()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
     }
 
     @ViewBuilder

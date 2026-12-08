@@ -1,5 +1,9 @@
 package com.exponential.app.ui.settings
 
+import com.exponential.app.ui.components.SettingsBand
+import com.exponential.app.ui.components.SettingsFilterRow
+import com.exponential.app.ui.components.settingsRowShown
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -107,9 +111,9 @@ fun AgentTriggersSection(
     val checkIn = AgentSettings.checkInOf(triggers)
     val listed = AgentSettings.listedTriggers(triggers)
 
-    Column(modifier = modifier.testTag(agentId?.let { "agent-triggers-$it" } ?: "agent-triggers")) {
+    SettingsBand(modifier = modifier.testTag(agentId?.let { "agent-triggers-$it" } ?: "agent-triggers")) {
         SectionHeader(AgentSettings.Copy.TRIGGERS, modifier = Modifier.padding(horizontal = 16.dp)) {
-            if (editable) {
+            if (editable) SettingsFilterRow(AgentSettings.Copy.ADD_TRIGGER) {
                 GlassPill(
                     AgentSettings.Copy.ADD_TRIGGER,
                     icon = ExpIcons.uiAdd,
@@ -221,6 +225,7 @@ private fun AgentTriggerRow(
     val text = remember(trigger) { AgentSettings.triggerText(trigger.copy(enabled = true)) }
     val sentence = text.summary
     val detail = text.detail
+    if (!settingsRowShown(sentence, detail)) return
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),

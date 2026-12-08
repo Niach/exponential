@@ -10,6 +10,12 @@
 //! ```sh
 //! cargo test -p ui --release --lib lag_bench -- --ignored --nocapture
 //! ```
+//!
+//! #EXP-2555: `EXP_LAG_STRESS=<n>` spins `n` busy threads in this process
+//! for the whole run (`0`/unset = idle; `all` = one per core), the CPU at
+//! 100 % the way a build holds it; run it inside a capped scope
+//! (`scripts/perf/lag-stress.sh`). Each scenario ends with a
+//! `[lag-summary]` line (p50/p95/p99/max) the script collects.
 
 use std::time::{Duration, Instant};
 
@@ -56,11 +62,11 @@ fn digest(root: &str, n: usize, waiting: bool) -> Value {
     digest
 }
 
-/// The account (the viewer `u1`, active team `t0`).
-fn seed(cx: &mut gpui::App) -> usize {
-    let c = sync::Store::global(cx).collections().clone();
-    seed_rows(&c.teams, (0..TEAMS).map(|t| json!({"id": format!("t{t}"), "name": format!("Team {t}"), "slug": format!("team-{t}")})).collect(), cx);
-    seed_rows(&c.users, vec![json!({"id": ME, "name": "Me", "email": "me@example.test"})], cx);
+/// The account (the viewer `u1`, active team `t0`), as shape rows.
+fn seed_shapes() -> Vec<(&'static str, Vec<Value>)> {
+    let teams: Vec<Value> = (0..TEAMS).map(|t| json!({"id": format!("t{t}"), "name": format!("Team {t}"), "slug": format!("team-{t}")})).collect();
+    let users = vec![json!({"id": ME, "name": "Me", "email": "me@example.test"})];
+    let members: Vec<Value> = (0..TEAMS).map(|t| json!({"id": format!("tm{t}"), "team_id": format!("t{t}"), "user_id": ME, "role": "owner"})).collect();
     let (mut boards, mut issues, mut agents, mut sessions, mut links, mut reads, mut messages, mut pulls, mut repos, mut runs, mut jobs) =
         (vec![], vec![], vec![], vec![], vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
     let mut n = 0usize;
@@ -154,19 +160,85 @@ fn seed(cx: &mut gpui::App) -> usize {
             }));
         }
     }
-    let total = sessions.len();
-    seed_rows(&c.boards, boards, cx);
-    seed_rows(&c.issues, issues, cx);
-    seed_rows(&c.agents, agents, cx);
-    seed_rows(&c.sessions, sessions, cx);
-    seed_rows(&c.session_issues, links, cx);
-    seed_rows(&c.session_reads, reads, cx);
-    seed_rows(&c.pull_requests, pulls, cx);
-    seed_rows(&c.messages, messages, cx);
-    seed_rows(&c.repositories, repos, cx);
-    seed_rows(&c.ci_runs, runs, cx);
-    seed_rows(&c.ci_jobs, jobs, cx);
+    vec![
+        ("teams", teams),
+        ("users", users),
+        ("team_members", members),
+        ("boards", boards),
+        ("issues", issues),
+        ("agents", agents),
+        ("sessions", sessions),
+        ("session_issues", links),
+        ("session_reads", reads),
+        ("pull_requests", pulls),
+        ("messages", messages),
+        ("repositories", repos),
+        ("ci_runs", runs),
+        ("ci_jobs", jobs),
+    ]
+}
+
+/// The account, seeded into the in-memory collections.
+fn seed(cx: &mut gpui::App) -> usize {
+    let c = sync::Store::global(cx).collections().clone();
+    let mut total = 0;
+    for (shape, rows) in seed_shapes() {
+        match shape {
+            "teams" => seed_rows(&c.teams, rows, cx),
+            "users" => seed_rows(&c.users, rows, cx),
+            // The bench's store never asked for memberships.
+            "team_members" => {}
+            "boards" => seed_rows(&c.boards, rows, cx),
+            "issues" => seed_rows(&c.issues, rows, cx),
+            "agents" => seed_rows(&c.agents, rows, cx),
+            "sessions" => {
+                total = rows.len();
+                seed_rows(&c.sessions, rows, cx)
+            }
+            "session_issues" => seed_rows(&c.session_issues, rows, cx),
+            "session_reads" => seed_rows(&c.session_reads, rows, cx),
+            "pull_requests" => seed_rows(&c.pull_requests, rows, cx),
+            "messages" => seed_rows(&c.messages, rows, cx),
+            "repositories" => seed_rows(&c.repositories, rows, cx),
+            "ci_runs" => seed_rows(&c.ci_runs, rows, cx),
+            "ci_jobs" => seed_rows(&c.ci_jobs, rows, cx),
+            other => unreachable!("an unseeded shape {other}"),
+        }
+    }
     total
+}
+
+/// #EXP-2555: the same account written into an install's store file, for
+/// the real-window rig (`scripts/perf/lag-window.sh`): the app opens it
+/// offline (its server unreachable) as it opens a synced account.
+///
+/// ```sh
+/// EXP_LAG_SEED_DB=<data>/accounts/<id>/sync-v2.sqlite \
+///   cargo test -p ui --release --lib lag_seed_db -- --ignored
+/// ```
+#[test]
+#[ignore = "writes the lag bench's account into EXP_LAG_SEED_DB"]
+fn lag_seed_db() {
+    let Some(path) = std::env::var_os("EXP_LAG_SEED_DB") else {
+        eprintln!("[lag] EXP_LAG_SEED_DB unset: skipped");
+        return;
+    };
+    let path = std::path::PathBuf::from(path);
+    std::fs::create_dir_all(path.parent().expect("a directory")).unwrap();
+    let store = sync::store::ShapeStore::open(&path).expect("the store file");
+    for (shape, rows) in seed_shapes() {
+        let spec = sync::shapes::shape_by_name(shape).expect("a shape");
+        let msgs: Vec<_> = rows
+            .into_iter()
+            .map(|row| {
+                let Value::Object(value) = row else { unreachable!("a row is an object") };
+                let key = sync::store::ShapeStore::page_key(spec, &value).expect("a key");
+                sync::protocol::ShapeMessage::Insert { key, value }
+            })
+            .collect();
+        println!("[lag] {shape}: {} rows", msgs.len());
+        store.apply_batch(spec, &msgs, None).expect("the batch");
+    }
 }
 
 fn frame(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
@@ -211,13 +283,39 @@ fn wheel(window: AnyWindowHandle, cx: &mut HeadlessAppContext, at: gpui::Point<g
 fn stats(ms: &[f64]) -> String {
     let mut ms = ms.to_vec();
     ms.sort_by(f64::total_cmp);
-    format!("n {} · p50 {:6.2} ms · p95 {:6.2} ms · max {:6.2} ms", ms.len(), percentile(&ms, 0.5), percentile(&ms, 0.95), percentile(&ms, 1.0))
+    format!("n {} · p50 {:6.2} ms · p95 {:6.2} ms · p99 {:6.2} ms · max {:6.2} ms", ms.len(), percentile(&ms, 0.5), percentile(&ms, 0.95), percentile(&ms, 0.99), percentile(&ms, 1.0))
+}
+
+/// #EXP-2555: one machine-readable line per scenario.
+fn summary(name: &str, ms: &[f64]) {
+    let mut ms = ms.to_vec();
+    ms.sort_by(f64::total_cmp);
+    println!("[lag-summary] {name}\t{:.2}\t{:.2}\t{:.2}\t{:.2}", percentile(&ms, 0.5), percentile(&ms, 0.95), percentile(&ms, 0.99), percentile(&ms, 1.0));
+}
+
+/// #EXP-2555: `EXP_LAG_STRESS` busy threads, spinning until the process ends.
+fn stress() -> usize {
+    let threads = match std::env::var("EXP_LAG_STRESS").ok().as_deref() {
+        None | Some("") => 0,
+        Some("all") => std::thread::available_parallelism().map_or(1, |n| n.get()),
+        Some(n) => n.parse().expect("EXP_LAG_STRESS = a thread count or `all`"),
+    };
+    for _ in 0..threads {
+        std::thread::spawn(|| {
+            let mut x = 0u64;
+            loop {
+                x = std::hint::black_box(x.wrapping_mul(6364136223846793005).wrapping_add(1));
+            }
+        });
+    }
+    threads
 }
 
 const WATCH: &[&str] = &["render(", "rail.", "eui.", "ci_", "composer.", "chat_rows.", "needs_you.", "dock.", "steer."];
 
 fn report(name: &str, ms: &[f64], spans: &crate::span_clock::SpanClock) {
     println!("[lag] {name}: {}", stats(ms));
+    summary(name, ms);
     println!("[lag] {name} per {} inputs: {}", ms.len(), spans.watched(WATCH));
     println!("[lag] {name} self time: {}", spans.top(12));
     spans.reset();
@@ -237,6 +335,7 @@ fn lag_bench() {
     .unwrap();
     let db = dir.path().join("local.sqlite");
     let data = dir.path().to_path_buf();
+    println!("[lag] stress: {} busy threads", stress());
     let (spans, _spans) = crate::span_clock::SpanClock::install();
     let mut cx = headless();
     let (_changes, rx) = flume::unbounded::<(String, Vec<String>)>();
@@ -401,6 +500,7 @@ fn lag_bench() {
         between.push(gap);
     }
     println!("[lag] between wheel ticks: {}", stats(&between));
+    summary("between wheel ticks (Home)", &between);
     let settle = input(window, &mut cx, |_, _| {});
     report("sidebar scroll (Home, widget open)", &scroll, &spans);
     println!("[lag] the wheel at rest (the hover's push + frame): {settle:.2} ms");
@@ -431,6 +531,7 @@ fn lag_bench() {
         between.push(gap);
     }
     println!("[lag] between wheel ticks: {}", stats(&between));
+    summary("between wheel ticks (CI page)", &between);
     let settle = input(window, &mut cx, |_, _| {});
     report("sidebar scroll (CI page)", &scroll, &spans);
     println!("[lag] the wheel at rest (the hover's push + frame): {settle:.2} ms");

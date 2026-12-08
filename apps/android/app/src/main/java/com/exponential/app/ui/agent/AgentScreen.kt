@@ -871,7 +871,8 @@ fun AgentScreen(
                         // #EXP-2094: my Assistant's = the chat teams' issues
                         // (the `#` vocabulary, as the chat's + › Issue).
                         issues = if (toMyAssistant) {
-                            issueRefCandidates.map(::issueOption)
+                            // #ERR-45: once per synced read, not per recomposition.
+                            remember(issueRefCandidates) { issueRefCandidates.map(::issueOption) }
                         } else {
                             pool
                         },

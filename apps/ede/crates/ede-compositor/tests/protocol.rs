@@ -1052,3 +1052,64 @@ fn captures_draw_on_the_backends_renderer_and_fall_back_to_software() {
     let shot = ipc.capture(CaptureTarget::Window { window: id }).unwrap();
     assert_eq!((shot.info.width, shot.at(1, 0)), (2, BLACK), "the window on the backend's renderer");
 }
+
+/// #PERF-24: on a backend's GLES renderer, output and window captures are
+/// read back asynchronously (the loop waits on a fence, never in a map):
+/// the software pixels, `since` answered as before, new pixels followed
+/// (the output's target only redraws what changed), and callers at once
+/// all answered. Runs on Mesa's software EGL device; skipped where there is
+/// none, unless `EDE_EXPECT_EGL=1`.
+#[test]
+fn captures_on_gles_come_back_asynchronously_with_the_software_pixels() {
+    std::env::set_var("LP_NUM_THREADS", "2");
+    let h = harness();
+    let mut app = Session::connect(h.connect());
+    let t = app.toplevel("app");
+    app.draw(&t, 300, 200, RED);
+    wait_for(&mut app, |_| h.with(|e| e.desk.space.elements().count()) == 1);
+    match h.with(|e| e.capture_on_gles_for_tests()) {
+        Ok(()) => {}
+        Err(e) if std::env::var("EDE_EXPECT_EGL").is_ok_and(|v| v == "1") => panic!("EDE_EXPECT_EGL=1 but no software EGL device: {e}"),
+        Err(e) => {
+            eprintln!("skipped: no software EGL device ({e})");
+            return;
+        }
+    }
+    let mut ipc = h.ipc();
+    let output = CaptureTarget::Output { name: "HEADLESS-1".into() };
+    let shot = ipc.capture(output.clone()).unwrap();
+    assert_eq!((shot.info.width, shot.info.height), (800, 600));
+    assert!(shot.pixels == h.capture_shared(0).wire_bytes(), "the software frame");
+    assert_eq!(h.with(|e| e.captures_read_back()), 1, "read back asynchronously");
+    assert!(ipc.capture_since(output.clone(), Some(shot.info.serial)).unwrap().is_none(), "nothing new: no pixels");
+
+    app.draw(&t, 300, 200, BLUE);
+    std::thread::sleep(Duration::from_millis(100));
+    let next = ipc.capture_since(output.clone(), Some(shot.info.serial)).unwrap().expect("drawn since: pixels");
+    assert!(next.info.serial > shot.info.serial);
+    assert_eq!(next.at(400, 300), BLUE);
+    assert!(next.pixels == h.capture_shared(0).wire_bytes(), "only the damage redrawn, the whole frame right");
+
+    let id = ipc.windows().unwrap()[0].id.clone();
+    let window = ipc.capture(CaptureTarget::Window { window: id.clone() }).unwrap();
+    let sync = h.with(|e| {
+        let w = e.desk.space.elements().next().cloned().unwrap();
+        ede_compositor::backend::capture_window(e, &w).unwrap()
+    });
+    assert_eq!((window.info.width, window.info.height), (sync.width, sync.height));
+    assert!(window.pixels == sync.wire_bytes(), "the window as the synchronous capture draws it");
+    assert_eq!(h.with(|e| e.captures_read_back()), 3);
+
+    // Callers at once (the shell's previews, the portal, ePilot): all answered.
+    let callers: Vec<_> = (0..4)
+        .map(|i| {
+            let mut c = h.ipc();
+            let target = if i % 2 == 0 { output.clone() } else { CaptureTarget::Window { window: id.clone() } };
+            std::thread::spawn(move || c.capture(target).map(|s| s.pixels.len()))
+        })
+        .collect();
+    for (i, c) in callers.into_iter().enumerate() {
+        let len = c.join().unwrap().expect("answered");
+        assert_eq!(len, if i % 2 == 0 { 800 * 600 * 4 } else { window.pixels.len() });
+    }
+}

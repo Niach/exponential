@@ -104,6 +104,11 @@ public struct GlassPickerRowLabel: View {
     }
 
     public var body: some View {
+        // #EXP-2549: a settings search shows only the matching rows.
+        row.settingsRow(title, description: subtitle)
+    }
+
+    private var row: some View {
         HStack(spacing: 8) {
             // picker-presentation.json (3): the label never shrinks; only the
             // value gives way, one line, cut at its end.

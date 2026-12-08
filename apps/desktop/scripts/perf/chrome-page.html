@@ -1,0 +1,79 @@
+<!doctype html>
+<!-- #EXP-2555: Chrome's side of the lag bench: the IDE's three lags as a
+     plain page laid out like the Shell at 1600x1000 (a 260 px sidebar of
+     ~4,000 rows with a hover tint, a CI-like table of rows with a hover
+     tint, a composer textarea bottom right). Event Timing (and a
+     rAF-after-event clock) per input type land in document.title as JSON on F9,
+     read by lag-window.sh through the window's _NET_WM_NAME. -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>lag page</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0b0d; color: #e4e4e7; font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
+  #side { position: absolute; left: 0; top: 0; bottom: 0; width: 260px; overflow-y: auto; border-right: 1px solid #27272a; }
+  .row { height: 34px; display: flex; flex-direction: column; justify-content: center; padding: 0 12px; cursor: default; }
+  .row:hover { background: #1f1f23; }
+  .row.sel { background: #2a2a30; }
+  .row small { color: #71717a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #main { position: absolute; left: 261px; right: 0; top: 0; bottom: 0; overflow-y: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 6px 12px; border-bottom: 1px solid #1c1c1f; white-space: nowrap; }
+  tr:hover td { background: #18181b; }
+  #composer { position: fixed; right: 24px; bottom: 24px; width: 420px; background: #18181b; border: 1px solid #3f3f46; border-radius: 12px; padding: 8px; }
+  textarea { width: 100%; height: 72px; background: transparent; color: inherit; border: 0; outline: 0; resize: none; font: inherit; }
+</style>
+</head>
+<body>
+<div id="side"></div>
+<div id="main"><table id="ci"></table></div>
+<div id="composer"><textarea id="field" placeholder="Ask the Assistant"></textarea></div>
+<script>
+  const side = document.getElementById(`side`);
+  let html = ``;
+  for (let r = 0; r < 4000; r++) {
+    html += `<div class="row"><span>Fix the flaky list, round ${r}</span><small>Pushed the fix for round ${r}; CI is running.</small></div>`;
+  }
+  side.innerHTML = html;
+  side.addEventListener(`click`, (e) => {
+    const row = e.target.closest(`.row`);
+    if (!row) return;
+    side.querySelector(`.sel`)?.classList.remove(`sel`);
+    row.classList.add(`sel`);
+  });
+  let rows = ``;
+  for (let r = 0; r < 1600; r++) {
+    rows += `<tr><td>#${r}</td><td>test</td><td>${r % 20 === 2 ? `failed` : `passed`}</td><td>refs/heads/exp/session-${r}</td><td>${(r * 7919).toString(16).padStart(12, `0`)}</td><td>26 jobs</td></tr>`;
+  }
+  document.getElementById(`ci`).innerHTML = rows;
+
+  // Event Timing: input to the next paint (8 ms granularity), per type.
+  const et = {};
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) (et[e.name] ||= []).push(e.duration);
+  }).observe({ type: `event`, durationThreshold: 0, buffered: true });
+  // rAF clock: event timestamp to the frame after the next rAF (the paint).
+  const raf = {};
+  for (const type of [`pointermove`, `wheel`, `keydown`, `click`]) {
+    addEventListener(type, (e) => {
+      const t0 = e.timeStamp;
+      requestAnimationFrame(() => setTimeout(() => (raf[type] ||= []).push(performance.now() - t0), 0));
+    }, { capture: true, passive: true });
+  }
+  const stat = (xs) => {
+    if (!xs || !xs.length) return null;
+    const s = [...xs].sort((a, b) => a - b);
+    const p = (q) => +s[Math.min(s.length - 1, Math.round((s.length - 1) * q))].toFixed(1);
+    return [s.length, p(0.5), p(0.95), p(0.99), p(1)];
+  };
+  // F9 publishes (a title that changes on its own would damage the frame).
+  addEventListener(`keydown`, (e) => {
+    if (e.key !== `F9`) return;
+    const out = { et: {}, raf: {} };
+    for (const k of Object.keys(et)) out.et[k] = stat(et[k]);
+    for (const k of Object.keys(raf)) out.raf[k] = stat(raf[k]);
+    document.title = `LAG ` + JSON.stringify(out);
+  });
+</script>
+</body>
+</html>

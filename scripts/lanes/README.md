@@ -5,26 +5,49 @@ simulator, the emulator and the CPU. `lock.sh` is the one implementation;
 `lane.sh` runs one command inside a lane and always releases what it took.
 
 ```sh
-scripts/lanes/lane.sh <ios|android|heavy> <owner> [--own-target] -- <command...>
+scripts/lanes/lane.sh <ios|android|heavy|light> <owner> [--own-target] -- <command...>
 ```
 
+**Call it in the background** (#EXP-2570): an agent runs every lane call with
+`run_in_background` and `timeout 7200000` and ends its turn; the end wakes it.
+Never a foreground wait, a `sleep` or an `until` loop around a lane.
+
 - **ios / android:** the simulator and the emulator, one holder each.
-- **heavy:** a heavy build, test or perf run. One holder by default; a machine
-  with the cores and disk for more says so in its config
+- **heavy:** cargo, gradle, xcodebuild, captures, perf runs. One holder by
+  default; a machine with the cores and disk for more says so in its config
   `~/.config/exponential/lane-slots` (`heavy=2`; survives a reboot, unlike
   `/tmp`), and `lane.sh` takes any free slot. A
   `${EXP_LANE_LOCK_ROOT:-/tmp}/exp-lane-slots` file overrides it for one boot.
   Mint runs `heavy=1` (a second slot was ruled out, #EXP-1844); the MacBook
   has no file (1).
+- **light (#EXP-2570):** short, small jobs: `tsc`/`bun run typecheck`, bun and
+  vitest tests, small scripts. 3 slots by default (`light=N` in the same
+  file), each job in a scope capped at `LANE_LIGHT_MEMORY_MAX` (4G on Linux;
+  it waits while less than `LANE_LIGHT_MIN_AVAILABLE_GB`, 4, is available).
+  A command naming a heavy tool (cargo, gradlew, xcodebuild, xcrun, fastlane,
+  tuist, emulator, capture.sh, or the scripts `android`, `ios`, `shots`,
+  `capture:views`, `*:desktop`…) is refused with exit 2: use `heavy`. On
+  mint the heavy lane was 52% busy while agents waited ~190 h a week, 93% of
+  the jobs under 5 min (2026-11-16..12-07): those now pass each other on
+  the light lane instead of queueing behind a 40-minute cargo build.
+- **Poll:** a waiter looks every `LANE_LOCK_POLL_SECONDS` (5; was 30).
 - **Locks** record owner, start time, pid, host and session. A waiter on the
   same host takes over a lock whose pid is gone. Release only your own
   (`release_lock <dir> <owner>`); never `rm` a lock.
-- **Max hold (heavy only, #EXP-1844):** `LANE_MAX_HOLD_SECONDS` (default 2700
+- **Max hold (heavy and light, #EXP-1844):** `LANE_MAX_HOLD_SECONDS` (default 2700
   = 45 min, `0` = none). At the deadline the holder's `lane.sh` warns on its
   stderr and logs `overrun`; the next waiter then ENDS the holder's lane.sh
   and its whole process tree (TERM, KILL after `LANE_KILL_GRACE_SECONDS`,
-  default 20; logged `end`) and takes the slot over (`handover`). A holder it
-  cannot end (not a lane.sh of this host, or a survivor) keeps the slot
+  default 20; logged `end`) and takes the slot over (`handover`).
+  **Taken by hand (#EXP-2570):** a `take_lock` holder that is no lane.sh is
+  held to the same cap (before, it kept the slot: 103 holds past 45 min in
+  21 days, one of 25 h). The waiter ends everything running UNDER its
+  `LANE_LOCK_PID` (never that process itself, which may be a person's shell;
+  logged `end … scope=children`) and revokes the lock (`revoke … why=hand-held`);
+  a lock taken without a pid has nothing to end and is revoked past the cap
+  (`why=no-pid`). A waiter that itself runs under the holder's pid never
+  touches it (`why=waiter-inside`). A holder it cannot end (another host's,
+  or a survivor) keeps the slot
   (`handover-refused`): a lane never runs two heavy jobs (#FEED-306: on
   2026-11-24 an overrun cargo build kept running after its handover and held
   mint's `expbg.slice` over its memory.high for four hours). The simulator and
@@ -60,8 +83,8 @@ scripts/lanes/lane.sh <ios|android|heavy> <owner> [--own-target] -- <command...>
   `lane.sh: NOT sweeping …` and names the binary that is too old: install a
   current CLI (`curl -fsSL https://exponential.at/install.sh | sh`).
 
-- **Full disk (#EXP-2150):** after that sweep a heavy or android job is
-  refused (exit 75, logged `refused-disk`) with less than `LANE_MIN_FREE_GB`
+- **Full disk (#EXP-2150):** after that sweep (the light lane skips it) a job
+  on any lane is refused (exit 75, logged `refused-disk`) with less than `LANE_MIN_FREE_GB`
   free: 30 on Linux and macOS, 0 = never elsewhere. A cold debug target is
   15-20 GB.
 - **A private target goes with its session (#EXP-2150):** a `CARGO_TARGET_DIR`

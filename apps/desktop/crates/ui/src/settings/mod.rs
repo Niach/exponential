@@ -99,21 +99,15 @@ pub(crate) mod tools;
 pub(crate) mod widget;
 // #EXP-1629: the detail column's chrome (the route header over the pane).
 pub(crate) mod shell;
+// #EXP-2549: THE Settings dialog (settings-nav.json `dialog`).
+pub(crate) mod dialog;
+pub(crate) mod filter;
 use shell::{empty_pane, pane_of, PaneBuild};
 
-use gpui::{
-    div, App, AppContext as _, Entity,
-    InteractiveElement as _, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement as _, Styled, Subscription, Window,
-};
-use gpui_component::{
-    v_flex, ActiveTheme as _,
-};
+use gpui::{div, App, AppContext as _, Entity, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window};
 use sync::Store;
 
-use crate::navigation::{
-    screen_team_id, go_back, nav_for_window, navigate, set_screen, Navigation, Screen,
-};
+use crate::navigation::{nav_for_window, settings_team_id, Navigation};
 use crate::queries;
 use crate::sidebar::{rail_shared_for_window, select_settings_section, RailShared};
 
@@ -266,6 +260,17 @@ pub(crate) enum SettingsSection {
     /// fallback scan (first visible item) still never lands on it. Never
     /// gated.
     About,
+    /// #EXP-2549 (settings-nav.json `dialog` `this-device`): This device ›
+    /// General: THIS device's settings page without its CI runner and
+    /// Models (identity, sharing, defaults, sandbox, computer use, genUI
+    /// model, update, Danger zone). Never gated.
+    ThisDevice,
+    /// #EXP-2549: This device › CI runner (the runner section alone).
+    CiRunner,
+    /// #EXP-2549 (`dialog` `devices`): another of the viewer's own devices'
+    /// whole settings page inside the dialog (the payload = its `devices`
+    /// row id).
+    Device(String),
 }
 
 struct NavItem {
@@ -311,6 +316,9 @@ pub(crate) fn section_for_link(section: &str) -> Option<SettingsSection> {
         // The Voice section resolves to the viewer's Assistant page.
         "assistant" | "voice" => Some(SettingsSection::Voice),
         "mcp-servers" => Some(SettingsSection::Mcp),
+        // #EXP-2549: This device's General and CI runner pages.
+        "device" | "this-device" => Some(SettingsSection::ThisDevice),
+        "ci-runner" => Some(SettingsSection::CiRunner),
         _ => flat_nav_items()
             .find(|item| item.id == section)
             .map(|item| item.section.clone())
@@ -319,9 +327,6 @@ pub(crate) fn section_for_link(section: &str) -> Option<SettingsSection> {
 }
 
 struct NavGroup {
-    /// The fixture's group id (`desktopNavs.team[].id`, `.personal[].id`).
-    id: &'static str,
-    label: &'static str,
     items: &'static [NavItem],
 }
 
@@ -336,8 +341,6 @@ struct NavGroup {
 /// ([`DEVICE_PAGES`], the device page's). Order defines both the nav and the
 /// fallback scan (first visible item).
 const TEAM_NAV: NavGroup = NavGroup {
-    id: "team",
-    label: "Team",
     items: &[
         NavItem::leaf("general", "General", SettingsSection::General),
         NavItem::leaf("members", "Members", SettingsSection::Members),
@@ -370,8 +373,6 @@ pub(crate) const DESIGN_SYSTEMS_TITLE: &str = "Design systems";
 
 /// #EXP-2027: the personal nav (see [`TEAM_NAV`]).
 const PERSONAL_NAV: NavGroup = NavGroup {
-    id: "personal",
-    label: "Personal",
     items: &[
         NavItem::leaf("account", "Account", SettingsSection::Account),
         // #EXP-1987: Settings › Assistant is an ACCOUNT page: the viewer's
@@ -384,16 +385,6 @@ const PERSONAL_NAV: NavGroup = NavGroup {
         NavItem::leaf("about", "About", SettingsSection::About),
     ],
 };
-
-/// #EXP-2519 (`settings-nav.json` `pages.this-device`): the personal nav's
-/// "This device" row, drawn right before [`THIS_DEVICE_BEFORE`]. It is no
-/// Settings page: a press opens THIS device's settings page
-/// (`Screen::DeviceSettings`, the device row's gear), so it is never lit.
-pub(crate) const THIS_DEVICE_ROW: (&str, &str) = ("this-device", "This device");
-/// The personal nav item the This device row precedes.
-pub(crate) const THIS_DEVICE_BEFORE: &str = "about";
-/// Its glyph (the device concept).
-pub(crate) const THIS_DEVICE_ICON: &str = "ui-device";
 
 /// #EXP-2027 (`settings-nav.json` `nav.desktopNavs.device`): the This device
 /// pages, which LEFT Settings for the device page of the viewer's THIS
@@ -408,104 +399,19 @@ pub(crate) const DEVICE_PAGES: &[(&str, &str, SettingsSection)] = &[
     ("models", "Models", SettingsSection::Models),
 ];
 
-/// #EXP-2027: which nav a settings page belongs to.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum SectionScope {
-    /// The personal nav's (`settings_team` = None).
-    Personal,
-    /// A team's (`settings_team` = Some; none set = the fallback team).
-    Team,
-    /// Either: a page opened with its own team (a board's, an agent's, an
-    /// app's: the sidebar sets `settings_team` to the item's team; an agent
-    /// page may be the viewer's Assistant) or a This device page.
-    Either,
-}
-
-/// #EXP-2027: [`SectionScope`] of `section`.
-pub(crate) fn section_scope(section: &SettingsSection) -> SectionScope {
-    use SettingsSection as S;
-    match section {
-        S::Account | S::Voice | S::Notifications | S::ApiKeys | S::About => SectionScope::Personal,
-        S::Board(_) | S::Agent(_) | S::App(_) | S::Tools | S::AgentClis | S::LocalRepos | S::Sessions | S::Models => SectionScope::Either,
-        S::General
-        | S::Members
-        | S::Issues
-        | S::Labels
-        | S::Statuses
-        | S::Storage
-        | S::AllBoards
-        | S::Repositories
-        | S::Repository(_)
-        | S::Widget
-        | S::Mcp
-        | S::McpActivity
-        | S::Agents
-        | S::NewAgent
-        | S::Prompts
-        | S::Prompt(_)
-        | S::NewPrompt
-        | S::Skills
-        | S::Skill(_)
-        | S::NewSkill
-        | S::DesignSystems
-        | S::DesignSystem(_)
-        | S::DesignSystemEditor(_) => SectionScope::Team,
-    }
-}
-
-/// #EXP-2027: the `settings_team` a page shows under, given the one set
-/// (`current`): a personal page none, a team page `current` else the
-/// fallback team (`fallback`), any other page `current`.
-fn scoped_team(scope: SectionScope, current: Option<String>, fallback: impl FnOnce() -> Option<String>) -> Option<String> {
-    match scope {
-        SectionScope::Personal => None,
-        SectionScope::Team => current.or_else(fallback),
-        SectionScope::Either => current,
-    }
-}
-
-/// #EXP-2027: the scope a frame draws: the SELECTED page's (`Voice` is
-/// personal before it resolves to the Assistant's agent page), else the
-/// shown one's (a stale board page falls back to a team page).
-fn nav_scope(selected: &SettingsSection, effective: &SettingsSection) -> SectionScope {
-    match section_scope(selected) {
-        SectionScope::Either => section_scope(effective),
-        scope => scope,
-    }
-}
-
-/// #EXP-2027: open Settings on `section` in the right nav: a personal page
-/// in the personal nav, a team page in `team`'s (`None` = the fallback
-/// team), any other page under `team` when given (else the team set now).
-/// What a `settings/<id>` link, a notification or a checklist step calls.
+/// #EXP-2549: open the Settings dialog on `section` (`team` Some = that
+/// team in the switcher). What a `settings/<id>` link, a notification or a
+/// checklist step calls.
 pub(crate) fn open_settings_section(window: &mut Window, cx: &mut App, section: SettingsSection, team: Option<String>) {
-    let current = nav_for_window(window, cx).read(cx).settings_team.clone();
-    let team = scoped_team(section_scope(&section), team.or(current), || crate::navigation::fallback_team_id(cx));
-    crate::navigation::open_settings(window, cx, team);
+    if let Some(team) = team {
+        let nav = nav_for_window(window, cx);
+        nav.update(cx, |nav, cx| {
+            nav.settings_team = Some(team);
+            cx.notify();
+        });
+    }
     select_settings_section(window, cx, section);
-}
-
-#[cfg(test)]
-/// The desktop navs for a viewer: (`personal`, `team`, `device`) page ids,
-/// the visible top-level pages (children folded under their parent).
-/// Locked by `settings-nav.json` `desktopNavCases` (platform desktop).
-fn desktop_nav_model(owner: bool) -> (Vec<&'static str>, Vec<&'static str>, Vec<&'static str>) {
-    let visible = |group: &NavGroup| -> Vec<&'static str> {
-        group.items.iter().filter(|item| section_visible(&item.section, owner)).map(|item| item.id).collect()
-    };
-    (
-        with_this_device(visible(&PERSONAL_NAV)),
-        visible(&TEAM_NAV),
-        DEVICE_PAGES.iter().filter(|(_, _, section)| section_visible(section, owner)).map(|(id, _, _)| *id).collect(),
-    )
-}
-
-#[cfg(test)]
-/// #EXP-2519: the personal nav's ids with the This device row in its place.
-fn with_this_device(mut ids: Vec<&'static str>) -> Vec<&'static str> {
-    let at = ids.iter().position(|id| *id == THIS_DEVICE_BEFORE).unwrap_or(ids.len());
-    ids.insert(at, THIS_DEVICE_ROW.0);
-    ids
+    crate::navigation::open_settings_dialog(window, cx);
 }
 
 /// #EXP-1987: the Personal group's Assistant page label =
@@ -541,7 +447,7 @@ fn valid_board_ids(
     if !collections.boards.read(cx).is_ready() {
         return None;
     }
-    let Some(team_id) = screen_team_id(nav, cx) else {
+    let Some(team_id) = settings_team_id(nav, cx) else {
         return Some(Default::default());
     };
     Some(
@@ -563,7 +469,7 @@ fn valid_agent_ids(
     if !Store::global(cx).collections().agents.read(cx).is_ready() {
         return None;
     }
-    let Some(team_id) = screen_team_id(nav, cx) else {
+    let Some(team_id) = settings_team_id(nav, cx) else {
         return Some(crate::session_data::my_assistant_anywhere(None, cx).map(|agent| agent.id).into_iter().collect());
     };
     Some(
@@ -585,7 +491,7 @@ fn valid_app_ids(
     if !Store::global(cx).collections().apps.read(cx).is_ready() {
         return None;
     }
-    let Some(team_id) = screen_team_id(nav, cx) else {
+    let Some(team_id) = settings_team_id(nav, cx) else {
         return Some(Default::default());
     };
     Some(crate::apps_view::app_entries(&team_id, cx).into_iter().map(|app| app.id).collect())
@@ -599,7 +505,7 @@ fn first_agent_resolved(
     cx: &App,
 ) -> SettingsSection {
     match selected {
-        SettingsSection::Agent(id) if id.is_empty() => screen_team_id(nav, cx)
+        SettingsSection::Agent(id) if id.is_empty() => settings_team_id(nav, cx)
             .and_then(|team_id| crate::session_data::agents_in_team(&team_id, cx).into_iter().next())
             .map(|agent| SettingsSection::Agent(agent.agent_id))
             .unwrap_or(SettingsSection::Agent(id)),
@@ -607,13 +513,13 @@ fn first_agent_resolved(
         // page's Voice section (the tray / meeting links land there).
         // #EXP-1987: Personal's `assistant` page = the viewer's ONE
         // Assistant whichever team is current.
-        SettingsSection::Voice => crate::session_data::my_assistant_anywhere(screen_team_id(nav, cx).as_deref(), cx)
+        SettingsSection::Voice => crate::session_data::my_assistant_anywhere(settings_team_id(nav, cx).as_deref(), cx)
             .map(|assistant| SettingsSection::Agent(assistant.id))
             .unwrap_or(SettingsSection::Voice),
         // VAPP-110: `App("")` = the team's first app; a slug (the dev
         // `app:<slug>`) names its app.
         SettingsSection::App(id) => {
-            let apps = screen_team_id(nav, cx)
+            let apps = settings_team_id(nav, cx)
                 .map(|team_id| crate::apps_view::app_entries(&team_id, cx))
                 .unwrap_or_default();
             let hit = if id.is_empty() {
@@ -627,34 +533,6 @@ fn first_agent_resolved(
             }
         }
         other => other,
-    }
-}
-
-/// Whether the static nav row for `item` is lit while `effective` shows.
-/// NEW-6: the Prompts row stays lit on one prompt's page and on New prompt
-/// (web: the `/settings/prompts` entry matches its sub-routes).
-fn nav_lit(item: &SettingsSection, effective: &SettingsSection) -> bool {
-    match item {
-        // VAPP-185: the MCP row stays lit on its Activity page.
-        SettingsSection::Mcp => {
-            matches!(effective, SettingsSection::Mcp | SettingsSection::McpActivity)
-        }
-        SettingsSection::Prompts => matches!(
-            effective,
-            SettingsSection::Prompts | SettingsSection::Prompt(_) | SettingsSection::NewPrompt
-        ),
-        SettingsSection::Skills => matches!(
-            effective,
-            SettingsSection::Skills | SettingsSection::Skill(_) | SettingsSection::NewSkill
-        ),
-        SettingsSection::DesignSystems => matches!(
-            effective,
-            SettingsSection::DesignSystems | SettingsSection::DesignSystem(_) | SettingsSection::DesignSystemEditor(_)
-        ),
-        SettingsSection::Repositories => {
-            matches!(effective, SettingsSection::Repositories | SettingsSection::Repository(_))
-        }
-        _ => item == effective,
     }
 }
 
@@ -765,6 +643,10 @@ pub struct SettingsView {
     api_keys: Entity<ApiKeysPane>,
     /// EXP-262: version + third-party licence notices (stateless, un-gated).
     about: Entity<AboutPane>,
+    /// #EXP-2549: the device settings pages the dialog opened (This device ›
+    /// General / CI runner, another own device's whole page), keyed by the
+    /// `devices` row id and the part.
+    device_pages: Vec<(String, crate::device_settings::DevicePart, Entity<crate::device_settings::DeviceSettingsView>)>,
     /// EXP-771: the ONE scroll offset of the detail column — the header +
     /// pane share a scroll region now, so the handle lives here and resets to
     /// the top on every section switch (the web's route change does the same).
@@ -836,6 +718,8 @@ impl SettingsView {
             cx.observe(&collections.skills, |_, _, cx| cx.notify()),
             // #EXP-2329: … and a deleted design system its page or editor.
             cx.observe(&collections.design_systems, |_, _, cx| cx.notify()),
+            // #EXP-2549: the device pages follow their rows.
+            cx.observe(&collections.devices, |_, _, cx| cx.notify()),
         ];
 
         Self {
@@ -873,6 +757,7 @@ impl SettingsView {
             voice,
             api_keys,
             about,
+            device_pages: Vec::new(),
             shell: shell::DetailShell::new(window, cx),
             last_section: None,
             shared,
@@ -961,7 +846,7 @@ impl SettingsView {
         if !id.is_empty() {
             return Some(id.to_string());
         }
-        let team_id = screen_team_id(&self.nav, cx)?;
+        let team_id = settings_team_id(&self.nav, cx)?;
         design_systems::team_systems(cx, &team_id).0.into_iter().next().map(|row| row.id)
     }
 
@@ -1010,6 +895,138 @@ impl SettingsView {
         Some(editor)
     }
 
+    /// #EXP-2549: a device settings page (`row_id` None = not synced yet:
+    /// the skeleton), kept while it shows that row and part.
+    fn device_pane(&mut self, row_id: Option<String>, part: crate::device_settings::DevicePart, window: &mut Window, cx: &mut gpui::Context<Self>) -> PaneBuild {
+        let Some(row_id) = row_id else {
+            return std::rc::Rc::new(|_, cx| settings_skeleton("device-settings-skeleton", cx));
+        };
+        if let Some((_, _, view)) = self.device_pages.iter().find(|(id, at, _)| *id == row_id && *at == part) {
+            return pane_of(view);
+        }
+        let view = cx.new(|cx| crate::device_settings::DeviceSettingsView::new_part(row_id.clone(), part, window, cx));
+        self.device_pages.push((row_id, part, view.clone()));
+        pane_of(&view)
+    }
+
+    /// The pane `section` shows (#EXP-2549: the Settings search draws any
+    /// page's pane, in filter mode, beside the one open).
+    pub(crate) fn pane_for(&mut self, section: &SettingsSection, window: &mut Window, cx: &mut gpui::Context<Self>) -> PaneBuild {
+        match section {
+            SettingsSection::General => pane_of(&self.general),
+            SettingsSection::Members => pane_of(&self.members),
+            SettingsSection::Issues => pane_of(&self.issues),
+            SettingsSection::Labels => pane_of(&self.labels),
+            SettingsSection::Statuses => pane_of(&self.statuses),
+            SettingsSection::Storage => pane_of(&self.storage),
+            SettingsSection::AllBoards => pane_of(&self.all_boards),
+            // The pane reads the selected board id from the shared selection
+            // itself (it needs to flush a pending rename on board switches).
+            SettingsSection::Board(_) => pane_of(&self.board_detail),
+            SettingsSection::Agent(_) => pane_of(&self.agent_detail),
+            SettingsSection::NewAgent => {
+                let team_id = settings_team_id(&self.nav, cx).unwrap_or_default();
+                if self.new_agent.as_ref().is_none_or(|(id, _)| *id != team_id) {
+                    let pane = cx.new(|cx| NewAgentPane::new(team_id.clone(), window, cx));
+                    self.new_agent = Some((team_id, pane));
+                }
+                self.new_agent
+                    .as_ref()
+                    .map(|(_, pane)| pane_of(pane))
+                    .unwrap_or_else(empty_pane)
+            }
+            SettingsSection::Agents => pane_of(&self.agents_index),
+            // VAPP-177: an app's settings = its editor's Settings tab (the
+            // web's redirect): the selection resolved to a synced app hands
+            // over to the editor (replace) and Settings falls back to the
+            // Apps index; until the apps sync, nothing.
+            SettingsSection::App(id) => {
+                let team_id = settings_team_id(&self.nav, cx);
+                if let Some(app) = crate::apps_view::find_app(id, team_id.as_deref(), cx) {
+                    cx.defer_in(window, move |_, window, cx| {
+                        select_settings_section(window, cx, SettingsSection::General);
+                        crate::app_screen::open_app_tab(
+                            window,
+                            cx,
+                            app.id,
+                            domain::apps::EditorTab::Settings,
+                            true,
+                        );
+                    });
+                }
+                empty_pane()
+            }
+            SettingsSection::Prompts => pane_of(&self.prompts),
+            SettingsSection::NewPrompt => {
+                let team_id = settings_team_id(&self.nav, cx).unwrap_or_default();
+                let key = format!("new:{team_id}");
+                if self.prompt_page.as_ref().is_none_or(|(k, _)| *k != key) {
+                    let page = cx.new(|cx| PromptPage::new(team_id, None, window, cx));
+                    self.prompt_page = Some((key, page));
+                }
+                self.prompt_page
+                    .as_ref()
+                    .map(|(_, page)| pane_of(page))
+                    .unwrap_or_else(empty_pane)
+            }
+            SettingsSection::Prompt(prompt_id) => self.prompt_pane(prompt_id, window, cx),
+            SettingsSection::Skills => pane_of(&self.skills),
+            SettingsSection::NewSkill => {
+                let team_id = settings_team_id(&self.nav, cx).unwrap_or_default();
+                let key = format!("new:{team_id}");
+                if self.skill_page.as_ref().is_none_or(|(k, _)| *k != key) {
+                    let page = cx.new(|cx| SkillPage::new(team_id, None, window, cx));
+                    self.skill_page = Some((key, page));
+                }
+                self.skill_page
+                    .as_ref()
+                    .map(|(_, page)| pane_of(page))
+                    .unwrap_or_else(empty_pane)
+            }
+            SettingsSection::Skill(skill_id) => self.skill_pane(skill_id, window, cx),
+            SettingsSection::DesignSystems => pane_of(&self.design_systems),
+            SettingsSection::DesignSystem(id) => self.design_system_pane(id, window, cx),
+            // Drawn full width above (never in the settings column).
+            SettingsSection::DesignSystemEditor(_) => pane_of(&self.design_systems),
+            SettingsSection::Repositories => pane_of(&self.repositories),
+            SettingsSection::Repository(key) => {
+                if self.repo_page.as_ref().is_none_or(|(k, _)| k != key) {
+                    let nav = self.nav.clone();
+                    let scroll = self.shell.scroll_handle();
+                    let page = cx.new(|cx| {
+                        let mut page = repo_page::RepoPage::new(nav, key.clone(), window, cx);
+                        page.set_outer_scroll(scroll);
+                        page
+                    });
+                    self.repo_page = Some((key.clone(), page));
+                }
+                self.repo_page.as_ref().map(|(_, page)| pane_of(page)).unwrap_or_else(empty_pane)
+            }
+            SettingsSection::Widget => pane_of(&self.widget),
+            SettingsSection::Mcp => pane_of(&self.mcp),
+            SettingsSection::McpActivity => pane_of(&self.mcp_activity),
+            SettingsSection::Tools => pane_of(&self.tools),
+            SettingsSection::AgentClis => pane_of(&self.agent_clis),
+            SettingsSection::LocalRepos => pane_of(&self.local_repos),
+            SettingsSection::Sessions => pane_of(&self.sessions),
+            SettingsSection::Models => pane_of(&self.models),
+            SettingsSection::Account => pane_of(&self.account),
+            SettingsSection::Notifications => pane_of(&self.notifications),
+            SettingsSection::Voice => {
+                crate::session_data::ensure_my_assistant(cx);
+                pane_of(&self.voice)
+            }
+            SettingsSection::ApiKeys => pane_of(&self.api_keys),
+            SettingsSection::About => pane_of(&self.about),
+            SettingsSection::ThisDevice => self.device_pane(crate::device_page::this_device_row_id(cx), crate::device_settings::DevicePart::General, window, cx),
+            SettingsSection::CiRunner => self.device_pane(crate::device_page::this_device_row_id(cx), crate::device_settings::DevicePart::Runner, window, cx),
+            SettingsSection::Device(id) => {
+                let row = crate::entity_preview::find_device(id, cx).map(|row| row.id);
+                self.device_pane(row, crate::device_settings::DevicePart::All, window, cx)
+            }
+        }
+    }
+
     /// EXP-369 (re-homed by EXP-238): the Personal panes hold server-only
     /// reads (timezone, email prefs, API keys) that would otherwise show the
     /// first visit's snapshot forever — every transition INTO the settings
@@ -1026,13 +1043,11 @@ impl SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "SettingsView").entered();
-        let owner = screen_team_id(&self.nav, cx)
+        let owner = settings_team_id(&self.nav, cx)
             .map(|ws| is_owner(cx, &ws))
             .unwrap_or(false);
-        // Web settings layout route (EXP-146): grouped left nav + one
-        // selected section pane in the detail column. EXP-282: the nav is
-        // the window's left column now ([`SettingsNavPanel`]) — this view is
-        // the detail column alone.
+        // #EXP-2549: the Settings dialog draws the nav; this view is the
+        // page pane beside it.
         // #EXP-1987: Settings › Assistant is the ACCOUNT's page: it asks
         // `agents.ensureAssistant` WITHOUT a team (once per account).
         if self.shared.read(cx).settings_section() == SettingsSection::Voice {
@@ -1051,24 +1066,6 @@ impl Render for SettingsView {
                     || app_ids.as_ref().is_none_or(|ids| ids.contains(id))
             },
         );
-
-        // #EXP-2027: the page shows under its own nav: a personal page
-        // under none, a team page under a team (the fallback team when
-        // none is set: a link, a notification, an old caller) — the nav
-        // column follows the same rule ([`nav_scope`]).
-        let current = self.nav.read(cx).settings_team.clone();
-        let wanted = scoped_team(nav_scope(&self.shared.read(cx).settings_section(), &effective), current.clone(), || {
-            crate::navigation::fallback_team_id(cx)
-        });
-        if wanted != current {
-            let nav = self.nav.clone();
-            cx.defer(move |cx| {
-                nav.update(cx, |nav, cx| {
-                    nav.settings_team = wanted;
-                    cx.notify();
-                })
-            });
-        }
 
         // A switch INTO a server-read pane refetches it (the screen-level
         // staleness only fires on Settings entry, not on section clicks
@@ -1125,380 +1122,12 @@ impl Render for SettingsView {
         } else {
             self.design_system_editor = None;
         }
-        let pane: PaneBuild = match &effective {
-            SettingsSection::General => pane_of(&self.general),
-            SettingsSection::Members => pane_of(&self.members),
-            SettingsSection::Issues => pane_of(&self.issues),
-            SettingsSection::Labels => pane_of(&self.labels),
-            SettingsSection::Statuses => pane_of(&self.statuses),
-            SettingsSection::Storage => pane_of(&self.storage),
-            SettingsSection::AllBoards => pane_of(&self.all_boards),
-            // The pane reads the selected board id from the shared selection
-            // itself (it needs to flush a pending rename on board switches).
-            SettingsSection::Board(_) => pane_of(&self.board_detail),
-            SettingsSection::Agent(_) => pane_of(&self.agent_detail),
-            SettingsSection::NewAgent => {
-                let team_id = screen_team_id(&self.nav, cx).unwrap_or_default();
-                if self.new_agent.as_ref().is_none_or(|(id, _)| *id != team_id) {
-                    let pane = cx.new(|cx| NewAgentPane::new(team_id.clone(), window, cx));
-                    self.new_agent = Some((team_id, pane));
-                }
-                self.new_agent
-                    .as_ref()
-                    .map(|(_, pane)| pane_of(pane))
-                    .unwrap_or_else(empty_pane)
-            }
-            SettingsSection::Agents => pane_of(&self.agents_index),
-            // VAPP-177: an app's settings = its editor's Settings tab (the
-            // web's redirect): the selection resolved to a synced app hands
-            // over to the editor (replace) and Settings falls back to the
-            // Apps index; until the apps sync, nothing.
-            SettingsSection::App(id) => {
-                let team_id = screen_team_id(&self.nav, cx);
-                if let Some(app) = crate::apps_view::find_app(id, team_id.as_deref(), cx) {
-                    cx.defer_in(window, move |_, window, cx| {
-                        select_settings_section(window, cx, SettingsSection::General);
-                        crate::app_screen::open_app_tab(
-                            window,
-                            cx,
-                            app.id,
-                            domain::apps::EditorTab::Settings,
-                            true,
-                        );
-                    });
-                }
-                empty_pane()
-            }
-            SettingsSection::Prompts => pane_of(&self.prompts),
-            SettingsSection::NewPrompt => {
-                let team_id = screen_team_id(&self.nav, cx).unwrap_or_default();
-                let key = format!("new:{team_id}");
-                if self.prompt_page.as_ref().is_none_or(|(k, _)| *k != key) {
-                    let page = cx.new(|cx| PromptPage::new(team_id, None, window, cx));
-                    self.prompt_page = Some((key, page));
-                }
-                self.prompt_page
-                    .as_ref()
-                    .map(|(_, page)| pane_of(page))
-                    .unwrap_or_else(empty_pane)
-            }
-            SettingsSection::Prompt(prompt_id) => self.prompt_pane(prompt_id, window, cx),
-            SettingsSection::Skills => pane_of(&self.skills),
-            SettingsSection::NewSkill => {
-                let team_id = screen_team_id(&self.nav, cx).unwrap_or_default();
-                let key = format!("new:{team_id}");
-                if self.skill_page.as_ref().is_none_or(|(k, _)| *k != key) {
-                    let page = cx.new(|cx| SkillPage::new(team_id, None, window, cx));
-                    self.skill_page = Some((key, page));
-                }
-                self.skill_page
-                    .as_ref()
-                    .map(|(_, page)| pane_of(page))
-                    .unwrap_or_else(empty_pane)
-            }
-            SettingsSection::Skill(skill_id) => self.skill_pane(skill_id, window, cx),
-            SettingsSection::DesignSystems => pane_of(&self.design_systems),
-            SettingsSection::DesignSystem(id) => self.design_system_pane(id, window, cx),
-            // Drawn full width above (never in the settings column).
-            SettingsSection::DesignSystemEditor(_) => pane_of(&self.design_systems),
-            SettingsSection::Repositories => pane_of(&self.repositories),
-            SettingsSection::Repository(key) => {
-                if self.repo_page.as_ref().is_none_or(|(k, _)| k != key) {
-                    let nav = self.nav.clone();
-                    let scroll = self.shell.scroll_handle();
-                    let page = cx.new(|cx| {
-                        let mut page = repo_page::RepoPage::new(nav, key.clone(), window, cx);
-                        page.set_outer_scroll(scroll);
-                        page
-                    });
-                    self.repo_page = Some((key.clone(), page));
-                }
-                self.repo_page.as_ref().map(|(_, page)| pane_of(page)).unwrap_or_else(empty_pane)
-            }
-            SettingsSection::Widget => pane_of(&self.widget),
-            SettingsSection::Mcp => pane_of(&self.mcp),
-            SettingsSection::McpActivity => pane_of(&self.mcp_activity),
-            SettingsSection::Tools => pane_of(&self.tools),
-            SettingsSection::AgentClis => pane_of(&self.agent_clis),
-            SettingsSection::LocalRepos => pane_of(&self.local_repos),
-            SettingsSection::Sessions => pane_of(&self.sessions),
-            SettingsSection::Models => pane_of(&self.models),
-            SettingsSection::Account => pane_of(&self.account),
-            SettingsSection::Notifications => pane_of(&self.notifications),
-            SettingsSection::Voice => pane_of(&self.voice),
-            SettingsSection::ApiKeys => pane_of(&self.api_keys),
-            SettingsSection::About => pane_of(&self.about),
-        };
+        let pane = self.pane_for(&effective, window, cx);
 
-        self.shell.render(SharedString::from(format!("settings-detail-{effective:?}")), pane, window, cx)
-    }
-}
-
-// ---------------------------------------------------------------------------
-// SettingsNavPanel — the settings nav as the window's LEFT column (EXP-282)
-// ---------------------------------------------------------------------------
-
-/// The settings navigation, rendered by the `Shell` as the window's LEFT
-/// column IN PLACE of the rail while `Screen::Settings` is up (EXP-456 — it
-/// slides in as the rail slides out). It reads and
-/// writes the window's shared [`RailShared::settings_section`], so the detail
-/// view ([`SettingsView`]) always shows what this column highlights.
-pub struct SettingsNavPanel {
-    /// EXP-630: fold state of the nested entries, keyed by label. Unset =
-    /// unfolded while the parent or one of its sub-pages is selected.
-    folded: std::collections::HashMap<&'static str, bool>,
-    #[cfg(test)]
-    shot: Option<NavShot>,
-    paint: shell::NavPaint,
-    /// What each row's key does (this frame's).
-    routes: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, shell::NavAction>>>,
-    list_binding: Entity<eui_gpui::binding::Binding<serde_json::Value>>,
-    list_view: Entity<eui_gpui::view::SurfaceView>,
-    back_view: Entity<eui_gpui::view::SurfaceView>,
-    /// #EXP-2027: the header's state (`← Settings`, or `←` + the team's mark
-    /// and name).
-    back_binding: Entity<eui_gpui::binding::Binding<serde_json::Value>>,
-    nav: Entity<Navigation>,
-    shared: Entity<RailShared>,
-    _subscriptions: Vec<Subscription>,
-}
-
-impl SettingsNavPanel {
-    pub fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
-        let nav = nav_for_window(window, cx);
-        let shared = rail_shared_for_window(window, cx);
-        let collections = Store::global(cx).collections().clone();
-        let subscriptions = vec![
-            // The Account row's highlight follows the active screen.
-            cx.observe(&nav, |_, _, cx| cx.notify()),
-            cx.observe(&shared, |_, _, cx| cx.notify()),
-            // Owner gating hides rows — same data the detail view reads.
-            cx.observe(&collections.teams, |_, _, cx| cx.notify()),
-            cx.observe(&collections.team_members, |_, _, cx| cx.notify()),
-            // A stale board / agent / app page clamps back (the lit row).
-            cx.observe(&collections.boards, |_, _, cx| cx.notify()),
-            cx.observe(&collections.sessions, |_, _, cx| cx.notify()),
-            cx.observe(&collections.agents, |_, _, cx| cx.notify()),
-            cx.observe(&collections.apps, |_, _, cx| cx.notify()),
-        ];
-        let routes: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, shell::NavAction>>> = Default::default();
-        let handle = window.window_handle();
-        let panel = cx.weak_entity();
-        let list_binding = cx.new(|_| {
-            let mut binding = eui_gpui::binding::Binding::new("/nav", serde_json::json!({"items": []}), |state: &serde_json::Value, _| state.clone());
-            let routes = routes.clone();
-            binding.on_action("pick", move |_, event, cx| {
-                let key = event.context.get("key").and_then(serde_json::Value::as_str).unwrap_or_default();
-                let action = routes.borrow().get(key).cloned()?;
-                let panel = panel.clone();
-                // Deferred: the binding is mid-update.
-                cx.defer(move |cx| {
-                    let _ = handle.update(cx, |_, window, cx| nav_dispatch(action, &panel, window, cx));
-                });
-                None
-            });
-            binding
-        });
-        let back_nav = nav.clone();
-        let back_binding = cx.new(|_| {
-            let mut binding = eui_gpui::binding::Binding::new("/back", shell::back_state(None), |state: &serde_json::Value, _| state.clone());
-            binding.on_action("back", move |_, _, cx| {
-                let nav = back_nav.clone();
-                // EXP-456: the back affordance — direct calls, not action
-                // dispatch (EXP-17).
-                cx.defer(move |cx| {
-                    let _ = handle.update(cx, |_, window, cx| {
-                        if nav.read(cx).can_go_back() {
-                            go_back(window, cx);
-                        } else {
-                            set_screen(window, cx, None);
-                        }
-                    });
-                });
-                None
-            });
-            binding
-        });
-        let paint = shell::NavPaint::of(cx);
-        let plugin = || -> std::rc::Rc<dyn eui_gpui::host::HostPlugin> { std::rc::Rc::new(shell::NavPlugin { inner: doc::ide_plugin() }) };
-        let list_view = doc::mount_with("settings-nav", shell::nav_document(&paint), &list_binding, plugin(), false, window, cx);
-        let back_view = doc::mount_with("settings-nav-back", shell::back_document(&paint), &back_binding, plugin(), false, window, cx);
-        Self {
-            nav,
-            shared,
-            paint,
-            routes,
-            list_binding,
-            list_view,
-            back_view,
-            back_binding,
-            folded: Default::default(),
-            #[cfg(test)]
-            shot: None,
-            _subscriptions: subscriptions,
-        }
-    }
-
-}
-
-/// The data one nav frame draws: who looks (owner gating), whose nav
-/// (#EXP-2027: `team` = None is the personal nav), the lit section.
-pub(crate) struct NavInputs {
-    pub(crate) owner: bool,
-    pub(crate) team: Option<NavTeam>,
-    /// The team the Assistant row resolves in (the frame's
-    /// [`screen_team_id`], the SettingsView's lookup).
-    pub(crate) scope_team: Option<String>,
-    pub(crate) effective: SettingsSection,
-}
-
-/// #EXP-2027: the team whose settings are open — the header's mark + name.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct NavTeam {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    /// The team image's src (`team-image.json` `team_mark`); None = the
-    /// team glyph.
-    pub(crate) image: Option<String>,
-}
-
-impl NavTeam {
-    fn of(team: &domain::rows::Team) -> Self {
-        let image = match domain::team_image::team_mark(team.icon_url.as_deref()) {
-            domain::team_image::TeamMark::Image { src } => Some(src),
-            domain::team_image::TeamMark::Glyph => None,
-        };
-        Self { id: team.id.clone(), name: team.name.clone(), image }
-    }
-}
-
-/// The bench's nav (#EXP-1629): the inputs pinned instead of read off the
-/// store (`selected` still clamps through [`effective_selection`]).
-/// #EXP-2027: `team_id` Some = that team's nav (named after the synced row,
-/// else the id), None = the personal nav. The board / agent / app lists
-/// left the nav: the bench still pins them, nothing draws them.
-#[cfg(test)]
-#[allow(dead_code)]
-pub(crate) struct NavShot {
-    pub(crate) owner: bool,
-    pub(crate) team_id: Option<String>,
-    pub(crate) selected: SettingsSection,
-    pub(crate) boards: Vec<domain::rows::Board>,
-    pub(crate) agents: Vec<domain::session_tree::AgentRow>,
-    pub(crate) apps: Vec<crate::apps_view::AppEntry>,
-}
-
-impl SettingsNavPanel {
-    /// The bench's panel showing `shot`.
-    #[cfg(test)]
-    pub(crate) fn show(&mut self, shot: NavShot, cx: &mut gpui::Context<Self>) {
-        self.shot = Some(shot);
-        cx.notify();
-    }
-
-    /// The bench's chevron press: `label`'s sub-pages folded.
-    #[cfg(test)]
-    pub(crate) fn fold_for_shots(&mut self, label: &'static str, cx: &mut gpui::Context<Self>) {
-        self.folded.insert(label, true);
-        cx.notify();
-    }
-
-    fn inputs(&self, cx: &mut gpui::Context<Self>) -> NavInputs {
-        #[cfg(test)]
-        if let Some(shot) = self.shot.as_ref() {
-            let effective = effective_selection(shot.selected.clone(), shot.owner, |_| true, |_| true);
-            let team = shot.team_id.as_ref().map(|id| {
-                Store::try_global(cx)
-                    .and_then(|store| store.collections().teams.read(cx).get(id).map(NavTeam::of))
-                    .unwrap_or_else(|| NavTeam { id: id.clone(), name: id.clone(), image: None })
-            });
-            return NavInputs { owner: shot.owner, team, scope_team: shot.team_id.clone(), effective };
-        }
-        let scope_team = screen_team_id(&self.nav, cx);
-        let owner = scope_team.as_deref().map(|team_id| is_owner(cx, team_id)).unwrap_or(false);
-        let board_ids = valid_board_ids(cx, &self.nav);
-        let agent_ids = valid_agent_ids(cx, &self.nav);
-        let app_ids = valid_app_ids(cx, &self.nav);
-        let selected = self.shared.read(cx).settings_section();
-        let effective = effective_selection(
-            first_agent_resolved(selected.clone(), &self.nav, cx),
-            owner,
-            |id| board_ids.as_ref().is_none_or(|ids| ids.contains(id)),
-            |id| {
-                id.is_empty()
-                    || agent_ids.as_ref().is_none_or(|ids| ids.contains(id))
-                    || app_ids.as_ref().is_none_or(|ids| ids.contains(id))
-            },
-        );
-        // #EXP-2027: the nav the page belongs to (the SettingsView moves
-        // `settings_team` to match): a team nav reads the frame's team (the
-        // one set, or the fallback while a team page waits for it).
-        let team_nav = match nav_scope(&selected, &effective) {
-            SectionScope::Personal => false,
-            SectionScope::Team => true,
-            SectionScope::Either => self.nav.read(cx).settings_team.is_some(),
-        };
-        let team = team_nav
-            .then(|| scope_team.as_deref().and_then(|team_id| active_team_row(cx, team_id)))
-            .flatten()
-            .map(|team| NavTeam::of(&team));
-        NavInputs { owner, team, scope_team, effective }
-    }
-}
-
-/// The synced teams row of `team_id`.
-fn active_team_row(cx: &App, team_id: &str) -> Option<domain::rows::Team> {
-    Store::global(cx).collections().teams.read(cx).get(team_id).cloned()
-}
-
-impl Render for SettingsNavPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
-        let _span = tracing::trace_span!("render", view = "SettingsNavPanel").entered();
-        let inputs = self.inputs(cx);
-        let (items, actions) = shell::nav_entries(&inputs, &self.folded, &self.paint, cx);
-        *self.routes.borrow_mut() = actions;
-        self.list_binding.update(cx, |binding, cx| binding.update_state(|state| *state = serde_json::json!({"items": items}), cx));
-        let header = shell::back_state(inputs.team.as_ref());
-        self.back_binding.update(cx, |binding, cx| {
-            if *binding.state() != header {
-                binding.update_state(|state| *state = header, cx);
-            }
-        });
-        v_flex()
-            .size_full()
-            .min_w_0()
-            .overflow_hidden()
-            // EXP-456: the nav takes the rail's slot, so it wears the rail's
-            // exact material — which since EXP-723/EXP-767 is NOTHING: no
-            // section wash, no ramp, no rounded corners. EXP-863: the
-            // column's titlebar strip and its fixed header (team switcher,
-            // Search, New issue) are the `Shell`'s, above this pane — the
-            // nav starts at its back row.
-            .text_color(cx.theme().sidebar_foreground)
-            .child(self.back_view.clone())
-            .child(div().id("settings-nav").flex_1().min_h_0().overflow_y_scroll().child(self.list_view.clone()))
-    }
-}
-
-/// A nav row's press.
-fn nav_dispatch(action: shell::NavAction, panel: &gpui::WeakEntity<SettingsNavPanel>, window: &mut Window, cx: &mut App) {
-    match action {
-        shell::NavAction::Section(section) => {
-            select_settings_section(window, cx, section);
-            navigate(window, cx, Screen::Settings);
-        }
-        // #EXP-2519: This device opens this machine's settings page (empty
-        // id = this device while its row has not synced).
-        shell::NavAction::ThisDevice => {
-            let device_id = crate::device_page::this_device_row_id(cx).unwrap_or_default();
-            navigate(window, cx, Screen::DeviceSettings { device_id });
-        }
-        shell::NavAction::Fold(label, folded) => {
-            let _ = panel.update(cx, |panel, cx| {
-                panel.folded.insert(label, folded);
-                cx.notify();
-            });
-        }
+        // #EXP-2549: the page's head (settings-nav.json `dialog` `pages`):
+        // its title over the muted description, `{team}` / `{device}` filled.
+        let head = dialog::page_head_for(&effective, &self.nav, cx);
+        self.shell.render(SharedString::from(format!("settings-detail-{effective:?}")), head, pane, window, cx)
     }
 }
 
@@ -1511,7 +1140,7 @@ pub(crate) fn active_team(
     cx: &App,
     nav: &Entity<Navigation>,
 ) -> Option<domain::rows::Team> {
-    let team_id = screen_team_id(nav, cx)?;
+    let team_id = settings_team_id(nav, cx)?;
     Store::global(cx)
         .collections()
         .teams
@@ -1894,130 +1523,21 @@ mod tests {
         );
     }
 
-    /// #EXP-2027 THE SPLIT: THE desktop settings navs = `settings-nav.json`
-    /// `nav.desktopNavs`: every `desktopNavCases` entry on platform desktop
-    /// (owner / member) replays through [`desktop_nav_model`], whole
-    /// {personal, team, device}; the group and page labels are the
-    /// fixture's. (`navCases` + `groups` stay the phones' until their new
-    /// UI: the desktop no longer replays them.)
+    /// #EXP-2549: the old navs' pages all live in the dialog's groups
+    /// (settings-nav.json `dialog`; the nav itself replays `dialogCases`
+    /// in `dialog::tests`): every flat nav page and This device page opens
+    /// a dialog page, the Assistant page label is the fixture's.
     #[test]
-    fn the_navs_replay_the_settings_nav_desktop_navs() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../../packages/domain-contract/fixtures/settings-nav.json"
-        ))
-        .unwrap();
-        let nav = &fixture["nav"];
-        let ids = |value: &serde_json::Value| -> Vec<String> {
-            value.as_array().unwrap().iter().map(|item| item.as_str().unwrap().to_string()).collect()
-        };
-        let mut replayed = 0;
-        for case in nav["desktopNavCases"].as_array().unwrap() {
-            if case["platform"] != "desktop" {
-                continue;
-            }
-            replayed += 1;
-            // No desktop case sits on a cloud instance.
-            assert_eq!(case["cloud"], false, "{}", case["name"]);
-            let (personal, team, device) = desktop_nav_model(case["role"] == "owner");
-            let got = serde_json::json!({"personal": personal, "team": team, "device": device});
-            assert_eq!(got, case["expected"], "{}", case["name"]);
-        }
-        assert_eq!(replayed, 2);
-        // The navs ARE `desktopNavs` on desktop: the ids in order (minus the
-        // web-only pages), the group ids and labels, the pages' labels
-        // (`rows` / `pages`) and the children folded under Issues.
-        let on_desktop = |id: &str| {
-            let platforms = nav["pages"][id]["platforms"].as_array().or_else(|| nav["rowPlatforms"][id].as_array());
-            platforms.is_none_or(|platforms| platforms.iter().any(|platform| platform == "desktop"))
-        };
-        let label_of = |id: &str| {
-            fixture["rows"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|row| row["id"] == id)
-                .map(|row| row["label"].clone())
-                .unwrap_or_else(|| nav["pages"][id]["label"].clone())
-        };
-        for (key, group) in [("personal", &PERSONAL_NAV), ("team", &TEAM_NAV)] {
-            let groups = nav["desktopNavs"][key].as_array().unwrap();
-            assert_eq!(groups.len(), 1, "{key}");
-            assert_eq!(groups[0]["id"], group.id, "{key}");
-            assert_eq!(groups[0]["label"], group.label, "{key}");
-            let expected: Vec<String> = ids(&groups[0]["items"]).into_iter().filter(|id| on_desktop(id)).collect();
-            let mut got: Vec<&str> = group.items.iter().map(|item| item.id).collect();
-            if key == "personal" {
-                got = with_this_device(got);
-            }
-            assert_eq!(got, expected, "{key}");
-            for item in group.items.iter().flat_map(|item| std::iter::once(item).chain(item.children.iter())) {
-                assert_eq!(label_of(item.id), item.label, "{}", item.id);
-            }
-        }
-        assert_eq!(DEVICE_PAGES.iter().map(|(id, _, _)| id.to_string()).collect::<Vec<_>>(), ids(&nav["desktopNavs"]["device"]));
-        for (id, label, _) in DEVICE_PAGES {
-            assert_eq!(label_of(id), *label, "{id}");
-        }
-        // #EXP-2519: the This device row's label and glyph are the fixture's.
-        assert_eq!(label_of(THIS_DEVICE_ROW.0), THIS_DEVICE_ROW.1);
-        assert_eq!(nav["pages"][THIS_DEVICE_ROW.0]["icon"], THIS_DEVICE_ICON);
-        let issues = TEAM_NAV.items.iter().find(|item| item.id == "issues").unwrap();
-        let children: Vec<&str> = issues.children.iter().map(|item| item.id).collect();
-        assert_eq!(serde_json::json!(children), nav["children"]["issues"]);
-        // The Voice page left the nav (the Assistant page's Voice section):
-        // #EXP-1987: only Personal's `assistant` page resolves through it.
-        let voice: Vec<&str> = flat_nav_items().filter(|item| item.section == SettingsSection::Voice).map(|item| item.id).collect();
-        assert_eq!(voice, vec!["assistant"]);
-        assert_eq!(ASSISTANT_PAGE, domain::agent_settings::ASSISTANT.copy.title);
-        assert_eq!(section_for_link("assistant"), Some(SettingsSection::Voice));
-    }
-
-    /// #EXP-2027: every page of a nav belongs to it (a personal page shows
-    /// under no team, a team page under one), and the page a frame shows
-    /// moves `settings_team` accordingly: a team page with none set opens
-    /// for the fallback team, a personal page drops the team, a board's,
-    /// agent's or app's page (and a This device page) keeps what is set.
-    #[test]
-    fn every_page_shows_under_its_own_nav() {
-        for item in PERSONAL_NAV.items {
-            assert_eq!(section_scope(&item.section), SectionScope::Personal, "{}", item.id);
-        }
-        for item in TEAM_NAV.items.iter().flat_map(|item| std::iter::once(item).chain(item.children.iter())) {
-            assert_eq!(section_scope(&item.section), SectionScope::Team, "{}", item.id);
+    fn every_nav_page_is_a_dialog_page() {
+        for item in flat_nav_items() {
+            assert!(dialog::page_for_section(&item.section, None).is_some(), "{}", item.id);
         }
         for (id, _, section) in DEVICE_PAGES {
-            assert_eq!(section_scope(section), SectionScope::Either, "{id}");
+            assert!(dialog::page_for_section(section, None).is_some(), "{id}");
         }
-        let team = || Some("t1".to_string());
-        let fallback = || Some("t0".to_string());
-        assert_eq!(scoped_team(SectionScope::Team, None, fallback), Some("t0".into()));
-        assert_eq!(scoped_team(SectionScope::Team, team(), fallback), team());
-        assert_eq!(scoped_team(SectionScope::Personal, team(), fallback), None);
-        assert_eq!(scoped_team(SectionScope::Either, team(), fallback), team());
-        assert_eq!(scoped_team(SectionScope::Either, None, fallback), None);
-        // `Voice` is personal before it resolves to the Assistant's agent
-        // page; a stale board page falls back to a team page.
-        let assistant = SettingsSection::Agent("a-0".into());
-        assert_eq!(nav_scope(&SettingsSection::Voice, &assistant), SectionScope::Personal);
-        assert_eq!(nav_scope(&assistant, &assistant), SectionScope::Either);
-        assert_eq!(nav_scope(&SettingsSection::Board("b-1".into()), &SettingsSection::General), SectionScope::Team);
-    }
-
-    /// #EXP-2027: the header: `← Settings` in the personal nav, the team's
-    /// mark (image, else the glyph) + name in a team's.
-    #[test]
-    fn the_header_names_the_team_or_settings() {
-        let personal = shell::back_state(None);
-        assert_eq!(personal["label"], "Settings");
-        assert_eq!((personal["hasImage"].as_bool(), personal["glyph"].as_bool()), (Some(false), Some(false)));
-        let acme = NavTeam { id: "t1".into(), name: "Acme".into(), image: None };
-        let glyph = shell::back_state(Some(&acme));
-        assert_eq!(glyph["label"], "Acme");
-        assert_eq!((glyph["hasImage"].as_bool(), glyph["glyph"].as_bool()), (Some(false), Some(true)));
-        let pictured = NavTeam { image: Some("/api/teams/t1/image".into()), ..acme };
-        let image = shell::back_state(Some(&pictured));
-        assert_eq!((image["hasImage"].as_bool(), image["glyph"].as_bool()), (Some(true), Some(false)));
-        assert_eq!(image["src"], "/api/teams/t1/image");
+        assert_eq!(ASSISTANT_PAGE, domain::agent_settings::ASSISTANT.copy.title);
+        assert_eq!(section_for_link("assistant"), Some(SettingsSection::Voice));
+        assert_eq!(section_for_link("device"), Some(SettingsSection::ThisDevice));
     }
 
     /// EXP-771: web copy wins — the nav says "Statuses", not the longer
@@ -2100,14 +1620,6 @@ mod tests {
             effective_selection(SettingsSection::NewPrompt, false, |_| true, |_| true),
             SettingsSection::NewPrompt
         );
-        for lit in [
-            SettingsSection::Prompts,
-            SettingsSection::Prompt("p-1".into()),
-            SettingsSection::NewPrompt,
-        ] {
-            assert!(nav_lit(&SettingsSection::Prompts, &lit), "{lit:?}");
-        }
-        assert!(!nav_lit(&SettingsSection::Prompts, &SettingsSection::Repositories));
     }
 }
 

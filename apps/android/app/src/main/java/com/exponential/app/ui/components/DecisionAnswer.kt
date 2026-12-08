@@ -30,6 +30,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +66,6 @@ import com.exponential.app.ui.agent.ComposerAttachMenu
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.LocalReduceMotion
-import kotlinx.coroutines.delay
 
 // #EXP-2550 (decision-card.json INLINE ANSWER FIELD) ×Android: a waiting
 // card's answer is typed IN THE CARD. Every answer text field (a question's
@@ -158,7 +158,10 @@ internal fun AnswerField(
     // scrolling body brings the caret line into view.
     LaunchedEffect(focused, value.text, value.selection, size) {
         if (!focused) return@LaunchedEffect
-        delay(DecisionCard.Layout.FIELD_EXPAND_MS.toLong())
+        // On the frame clock, never `delay`: the UI dispatcher has no Delay, so
+        // a delay waits wall-clock time apart from the animations (#EXP-2559).
+        val from = withFrameMillis { it }
+        while (withFrameMillis { it } - from < DecisionCard.Layout.FIELD_EXPAND_MS) Unit
         // The caret's line (the field unscrolled inside), else the whole field.
         val padding = with(density) { vertical.dp.toPx() }
         val caret = layout?.takeIf { it.lineCount <= DecisionCard.Layout.FIELD_MAX_LINES }

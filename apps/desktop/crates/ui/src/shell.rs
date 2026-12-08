@@ -41,13 +41,10 @@ use gpui_component::{
 use sync::{SessionPhase, Store};
 
 use crate::{
-    resize_edge::{EdgeAnchor, ResizeDrag, ResizeHost, SidebarPanel},
+    resize_edge::SidebarPanel,
     debug_board::DebugBoardPanel, icons::ExpIcon, login::LoginView, navigation,
-    navigation::Screen,
     screens::ScreensPanel,
-    settings::SettingsNavPanel,
     sidebar::RailView,
-    slide_swap::{self, SwapAnim},
     update::{self, UpdatePhase, UpdateState},
     window_size::SizeFrame,
 };
@@ -118,82 +115,19 @@ pub(crate) fn tab_placement() -> uicore_model::ide::IdeTabPlacement {
     uicore_model::ide::ide_tab_placement(crate::local_desktops::available())
 }
 
-/// EXP-1163: the content card's gaps to the body row's top and bottom — the
-/// card's own `mt`/`mb` plus, above, the decoration band (`client_chrome`;
-/// the 44px tab band while the tabs are on top, `tabs_top`) and, below, the
-/// bottom tab band (eDE, which clears the CSD resize band by
-/// `bottom_resize_inset`). The left column's edge handle is pinned to
-/// exactly this span.
-fn card_vertical_gaps(client_chrome: bool, tabs_top: bool, bottom_resize_inset: f32) -> (f32, f32) {
-    let top = if tabs_top {
-        crate::app_title_bar::WORK_TABS_BAND_H + PANEL_MARGIN_TOP
-    } else if client_chrome {
-        crate::app_title_bar::WINDOW_BAND_H + PANEL_MARGIN_TOP
-    } else {
-        PANEL_MARGIN
-    };
-    let bottom = if tabs_top {
-        PANEL_MARGIN
-    } else {
-        PANEL_MARGIN_BOTTOM_BAR + crate::app_title_bar::WORK_TABS_BAND_H + bottom_resize_inset
-    };
-    (top, bottom)
-}
-
-/// EXP-851: who owns the window's leftmost column — the rail (the default)
-/// or the settings nav (Settings replaces the rail outright, EXP-456).
-/// EXP-1192: nothing else; the lists a detail was opened from and a run's
-/// file tree moved INTO the content card (`ScreensPanel`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LeftOccupant {
-    Rail,
-    Settings,
-}
-
-/// EXP-851: the pure occupant rule — Settings, else the rail.
-pub(crate) fn left_occupant_for(screen: Option<&Screen>) -> LeftOccupant {
-    if matches!(screen, Some(Screen::Settings)) {
-        LeftOccupant::Settings
-    } else {
-        LeftOccupant::Rail
-    }
-}
-
-/// EXP-456/EXP-851: which occupant this window's left column shows.
-pub(crate) fn window_left_occupant(window: &Window, cx: &App) -> LeftOccupant {
-    let screen = crate::navigation::nav_for_window_id(window.window_handle().window_id(), cx)
-        .and_then(|nav| crate::navigation::resolved_screen(&nav, cx));
-    left_occupant_for(screen.as_ref())
-}
-
-impl LeftOccupant {
-    /// EXP-1156: the panel whose remembered width this occupant renders at —
-    /// the rail's is the FIXED `main` panel's.
-    pub(crate) const fn panel(self) -> SidebarPanel {
-        match self {
-            LeftOccupant::Rail => SidebarPanel::Main,
-            LeftOccupant::Settings => SidebarPanel::Settings,
-        }
-    }
-}
-
 /// EXP-1156: the window width the left column's clamp is measured against —
 /// the viewport less the Linux CSD frame (shadow + border are not content).
 pub(crate) fn window_extent(window: &Window) -> f32 {
     f32::from(window.viewport_size().width - crate::window_frame::frame_horizontal_chrome(window))
 }
 
-/// EXP-870: the left column's width for `occupant` — its panel's width.
-/// EXP-1156: a dragged width, clamped into `extent` (the window width,
-/// [`window_extent`]) at read time.
-pub(crate) fn left_column_width_for(occupant: LeftOccupant, extent: f32) -> f32 {
-    crate::resize_edge::panel_width(occupant.panel(), extent)
+/// EXP-870: the left column's width: the rail's (fixed, its panel's
+/// default clamped into `extent`, the window width [`window_extent`]).
+/// #EXP-2549: Settings is a dialog now, so the rail is the column's only
+/// occupant.
+pub(crate) fn left_column_width(extent: f32) -> f32 {
+    crate::resize_edge::panel_width(SidebarPanel::Main, extent)
 }
-
-/// EXP-456: duration of the left-column occupant swap. The shared `standard`
-/// motion token — every client's default duration — rather than the 200ms it
-/// was hand-set to when this was the app's only animation.
-const LEFT_COL_ANIM_DURATION: Duration = theme::motion::STANDARD;
 
 /// Debounce for persisting layout changes (`DockEvent::LayoutChanged` fires on
 /// every drag tick).
@@ -228,19 +162,8 @@ pub struct Shell {
     band_region: Entity<eui_gpui::controls::GlyphRegion>,
     dock_region: Entity<eui_gpui::controls::GlyphRegion>,
     glyph_layer: Entity<eui_gpui::controls::GlyphLayer>,
-    /// EXP-456: the settings navigation — it takes the RAIL's slot (the
-    /// window's leftmost column) while `Screen::Settings` is up, sliding in
-    /// as the rail slides out; the settings detail fills everything right of
-    /// it.
-    settings_nav: Entity<SettingsNavPanel>,
-    /// EXP-456/EXP-851: the left column's occupant-swap transition state.
-    left_anim: SwapAnim<LeftOccupant>,
-    _left_anim_task: Option<Task<()>>,
-    /// EXP-1156: the left column's live edge drag (the settings nav's — the
-    /// rail has no handle), `None` at rest. The Shell
-    /// hosts it because the column, its handle and the capture are all
-    /// rendered here ([`crate::resize_edge`]).
-    resize_drag: Option<ResizeDrag>,
+    /// #EXP-2549: THE Settings dialog over the window (built on first open).
+    settings_dialog: Option<Entity<crate::settings::dialog::SettingsDialog>>,
     /// EXP-863: the left column's titlebar strip is the SHELL's now (the
     /// fixed header rides it), so its window-drag latch (the vendored
     /// `TitleBar` `should_move` pattern) lives here, not on the occupants.
@@ -559,15 +482,6 @@ impl Shell {
         // flow's `window_terminal_manager` resolves from the start.
         let session_bar = cx.new(|cx| crate::session_bar::SessionBar::new(window, cx));
         cx.observe(&session_bar, |_, _, cx| cx.notify()).detach();
-        // EXP-456: the settings nav shares the rail's slot (see the struct
-        // docs); building it here keeps its subscriptions alive across
-        // settings round-trips.
-        let settings_nav = cx.new(|cx| SettingsNavPanel::new(window, cx));
-
-        // EXP-456: seed the swap state from the CURRENT screen so a window
-        // that opens straight into settings (EXP_DEV_SCREEN=settings) shows
-        // no spurious entry animation.
-        let left_anim = SwapAnim::new(window_left_occupant(window, cx));
         let region = |views: Vec<gpui::AnyView>, cx: &mut gpui::Context<Self>| cx.new(|_| eui_gpui::controls::GlyphRegion::new(views));
         let rail_region = region(rail.iter().map(|rail| rail.clone().into()).collect(), cx);
         let band_region = region(tab_bar.iter().map(|tab_bar| tab_bar.clone().into()).chain([session_bar.clone().into()]).collect(), cx);
@@ -585,10 +499,7 @@ impl Shell {
             header,
             assistant_fab,
             rail,
-            settings_nav,
-            left_anim,
-            _left_anim_task: None,
-            resize_drag: None,
+            settings_dialog: None,
             left_strip_should_move: false,
             login,
             onboarding,
@@ -604,46 +515,14 @@ impl Shell {
         }
     }
 
-    /// EXP-456: reconcile the left column's swap state with the active
-    /// screen. Called at the top of every render — retargets the transition
-    /// when settings open/close and schedules the settle timer that unmounts
-    /// the outgoing child (the upstream `gpui_component::sidebar` recipe).
-    fn sync_left_column(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        let occupant = window_left_occupant(window, cx);
-        if let Some(epoch) = self.left_anim.retarget(occupant) {
-            // EXP-1156: the edge being dragged belongs to the occupant that
-            // is leaving — the swap's widths must not move under it.
-            self.resize_drag = None;
-            // Settle after the transition: unmount the outgoing child so its
-            // controls leave the hit-test/tab order. Dropping a superseded
-            // task cancels its timer; the epoch guards against a stale one
-            // that already fired.
-            self._left_anim_task = Some(cx.spawn_in(window, async move |this, window| {
-                window
-                    .background_executor()
-                    .timer(LEFT_COL_ANIM_DURATION)
-                    .await;
-                _ = this.update_in(window, move |this, _window, cx| {
-                    if this.left_anim.finish(epoch) {
-                        cx.notify();
-                    }
-                });
-            }));
-        }
-    }
-
-    /// EXP-456: the window's leftmost column — the rail, the settings nav,
-    /// or (mid-swap) both riding a sliding strip inside a width-morphing
-    /// clip.
+    /// EXP-456: the window's leftmost column: the rail (#EXP-2549: Settings
+    /// is a dialog, the rail never gives way).
     ///
     /// EXP-863: the column's TOP is fixed. The macOS titlebar strip
     /// (`left_column_top_strip`, or the 8px inset where the traffic lights
     /// do not land), the header row (team switcher · Search · New issue,
     /// `sidebar::render_left_column_header`) and the rule under it render
-    /// ONCE here, and only the pane beneath them swaps: the rail and the
-    /// settings nav both start at their first own row. The occupants used to
-    /// render their own copies of the strip, and the rail its header, so
-    /// opening Settings slid the switcher off-screen with the rows.
+    /// ONCE here, over the rail's first own row.
     ///
     /// EXP-767: the column paints NOTHING — no ramp of its own, no wash, no
     /// edge. The Shell ROOT paints the one window ground (`Shell::render`)
@@ -678,49 +557,16 @@ impl Shell {
         self.header.update(cx, |header, cx| header.refresh(&nav, cx));
         let header = self.header.clone();
 
-        // EXP-1192: under the fixed header the column is ONE slot — the rail
-        // or the settings nav. Rail ⇄ Settings slides a [rail | settings]
-        // strip FORWARD into Settings and back out of it while the column's
-        // width morphs between the two on the same curve.
-        let anim = self.left_anim;
-        let easing = theme::motion::standard;
-        let transition = || {
-            gpui_component::animation::EffectTransition::new(theme::motion::movement(LEFT_COL_ANIM_DURATION))
-                .ease(easing())
-        };
-        // EXP-1156: every width is the occupant's remembered drag width,
-        // clamped against this window — read per frame, so a shrunk window
-        // narrows the column without touching the prefs.
-        let extent = window_extent(window);
-        let width = |occupant: LeftOccupant| left_column_width_for(occupant, extent);
+        // EXP-1192: under the fixed header the column is ONE slot: the rail
+        // (#EXP-2549: Settings is a dialog over the window now).
+        let width = left_column_width(window_extent(window));
         let pane = div()
             .w_full()
             .flex_1()
             .min_h_0()
             .relative()
-            .overflow_hidden();
-        let pane = if anim.swapping && anim.from != anim.to {
-            let forward = anim.to == LeftOccupant::Settings;
-            let (rail_w, settings_w) = (
-                width(LeftOccupant::Rail),
-                width(LeftOccupant::Settings),
-            );
-            let (from_x, to_x) = if forward { (0., -rail_w) } else { (-rail_w, 0.) };
-            let strip = h_flex()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .w(px(rail_w + settings_w))
-                .child(self.left_child(LeftOccupant::Rail, rail_w))
-                .child(self.left_child(LeftOccupant::Settings, settings_w));
-            pane.child(
-                transition()
-                    .slide_x(px(from_x), px(to_x))
-                    .apply(strip, slide_swap::anim_id("shell-leftcol-slide", anim.epoch)),
-            )
-        } else {
-            pane.child(self.left_child(anim.to, width(anim.to)))
-        };
+            .overflow_hidden()
+            .child(self.rail_child(width));
 
         let column = v_flex()
             .h_full()
@@ -729,9 +575,8 @@ impl Shell {
             .text_color(cx.theme().sidebar_foreground)
             .when(top_strip.is_none(), |column| column.pt_2())
             .children(top_strip)
-            // The header wears the rail's horizontal inset (the occupants
-            // keep their own), and the rail's rule under it (the settings
-            // nav's back row sits right beneath the line).
+            // The header wears the rail's horizontal inset, and the rail's
+            // rule under it.
             .child(
                 v_flex()
                     .w_full()
@@ -742,15 +587,7 @@ impl Shell {
                     .child(crate::sidebar::left_column_divider(cx)),
             )
             .child(pane);
-        let (from_w, to_w) = (width(anim.from), width(anim.to));
-        if anim.swapping && from_w != to_w {
-            transition()
-                .width(px(from_w), px(to_w))
-                .apply(column, slide_swap::anim_id("shell-leftcol-width", anim.epoch))
-                .into_any_element()
-        } else {
-            column.w(px(to_w)).into_any_element()
-        }
+        column.w(px(width)).into_any_element()
     }
 
     /// The tab bar's band content, top or bottom. #LOGS-4: a cached region,
@@ -764,69 +601,15 @@ impl Shell {
         )
     }
 
-    /// EXP-1156: the left column's edge handle, an overlay the Shell's body
-    /// row positions (the card clips, so it cannot carry the strip itself).
-    /// It drives the occupant's panel — the settings nav's (the rail is
-    /// fixed and has none). Not mounted mid-swap — the widths
-    /// are animating then, and a press would start from a width that is
-    /// about to change.
-    ///
-    /// EXP-1163: the edge you grab IS the content card's left border — the
-    /// strip centred on it ([`EdgeAnchor::Card`]: 4px over the
-    /// `PANEL_MARGIN` gap, 4px over the card) and exactly as tall as the
-    /// card, its hover hairline on the border clear of the rounded corners.
-    /// The 10px gap keeps it off the sidebar's slim scrollbar (EXP-1095).
-    fn render_left_edge_handle(
-        &self,
-        client_chrome: bool,
-        tabs_top: bool,
-        window: &Window,
-        cx: &gpui::Context<Self>,
-    ) -> Option<AnyElement> {
-        if self.left_anim.swapping || self.rail_hidden() {
-            return None;
-        }
-        let occupant = self.left_anim.to;
-        if !occupant.panel().resizable() {
-            return None;
-        }
-        let extent = window_extent(window);
-        let card_left = left_column_width_for(occupant, extent) + PANEL_MARGIN;
-        let (top, bottom) = card_vertical_gaps(
-            client_chrome,
-            tabs_top,
-            f32::from(crate::window_frame::frame_bottom_resize_inset(window)),
-        );
-        let active = self
-            .resize_drag
-            .is_some_and(|drag| drag.panel == occupant.panel());
-        let anchor = EdgeAnchor::Card;
-        Some(
-            crate::resize_edge::handle(occupant.panel(), anchor, extent, active, cx)
-                .left(px(anchor.strip_left(card_left)))
-                .top(px(top))
-                .bottom(px(bottom))
-                .into_any_element(),
-        )
-    }
-
     /// #EDE-227: eDE's component shows no rail.
     fn rail_hidden(&self) -> bool {
-        crate::ede_component::is_component() && matches!(self.left_anim.to, LeftOccupant::Rail)
+        crate::ede_component::is_component()
     }
 
-    /// One occupant of the left column, in a sized wrapper (load-bearing for
-    /// entity children — the dock wrapper's flex-child rule). EXP-1156: at
-    /// ITS width.
-    fn left_child(&self, occupant: LeftOccupant, width: f32) -> AnyElement {
-        let child: AnyElement = match occupant {
-            LeftOccupant::Rail => eui_gpui::controls::glyph_scope(
-                "rail",
-                self.rail_region.clone().cached(StyleRefinement::default().size_full()),
-            )
-            .into_any_element(),
-            LeftOccupant::Settings => self.settings_nav.clone().into_any_element(),
-        };
+    /// The rail in a sized wrapper (load-bearing for entity children: the
+    /// dock wrapper's flex-child rule).
+    fn rail_child(&self, width: f32) -> AnyElement {
+        let child = eui_gpui::controls::glyph_scope("rail", self.rail_region.clone().cached(StyleRefinement::default().size_full()));
         div()
             .w(px(width))
             .h_full()
@@ -949,12 +732,6 @@ impl Shell {
     }
 }
 
-impl ResizeHost for Shell {
-    fn resize_drag(&mut self) -> &mut Option<ResizeDrag> {
-        &mut self.resize_drag
-    }
-}
-
 impl Render for Shell {
     fn render(
         &mut self,
@@ -1028,10 +805,6 @@ impl Render for Shell {
         // surface — including `AuthExpired`, the dead-token
         // routing (login screen, never an empty board).
         let session = Store::global(cx).session(cx);
-        // EXP-456: keep the left column's rail ⇄ settings-nav swap in step
-        // with the active screen (no-op outside the Synced arm, where no
-        // left column renders).
-        self.sync_left_column(window, cx);
         // Synced shell = rail + dock area, no header (EXP-253 removed the top
         // bar) — the session bar spans the full width right of the rail
         // (beneath the sidebar, which lives inside the center split).
@@ -1101,10 +874,7 @@ impl Render for Shell {
                             // controls hug the rail.
                             let band_w = (window.viewport_size().width
                                 - crate::window_frame::frame_horizontal_chrome(window)
-                                - px(left_column_width_for(
-                                    self.left_anim.to,
-                                    window_extent(window),
-                                )))
+                                - px(left_column_width(window_extent(window))))
                             .max(px(160.));
                             // The standalone IDE's tabs ride the decoration band
                             // (EXP-277/EXP-877, back after #EXP-1726): the 44px
@@ -1236,8 +1006,6 @@ impl Render for Shell {
                 })
                 // EXP-1156: the edge handle LAST, so it hit-tests above the
                 // content column it overhangs; then the live drag's capture.
-                .children(self.render_left_edge_handle(client_chrome, tabs_top, window, cx))
-                .children(crate::resize_edge::drag_capture(self.resize_drag, cx))
                 .into_any_element(),
             // No rail here, so the whole window is content on the root's
             // ground (EXP-303 single-layer rule: no second ramp here).
@@ -1269,6 +1037,21 @@ impl Render for Shell {
         // preview, never the other way round. The element itself is empty —
         // the card is `deferred(anchored(..))`.
         let preview_host = crate::issue_preview::host_for_window(window, cx);
+        // #EXP-2549: the Settings dialog over the window's content, under
+        // the in-window dialogs its pages open.
+        let settings_layer = if crate::navigation::settings_dialog_open(window, cx) {
+            let dialog = match self.settings_dialog.clone() {
+                Some(dialog) => dialog,
+                None => {
+                    let dialog = cx.new(|cx| crate::settings::dialog::SettingsDialog::new(window, cx));
+                    self.settings_dialog = Some(dialog.clone());
+                    dialog
+                }
+            };
+            Some(gpui::deferred(div().absolute().inset_0().child(dialog)).with_priority(crate::settings::dialog::LAYER_PRIORITY).into_any_element())
+        } else {
+            None
+        };
         // EXP-1557: the in-window dialogs, above the content.
         let native_dialog_layer = crate::native_dialog::render_layer(window, cx);
         let toast_layer = crate::toast::render_layer(window, cx);
@@ -1345,6 +1128,7 @@ impl Render for Shell {
                     // the mouse-up that would have ended a selection drag.
                     .child(crate::text_selection_guard::selection_guard())
                     .child(preview_host)
+                    .children(settings_layer)
                     .children(native_dialog_layer)
                     .child(toast_layer)
                     .children(blocking_layer),
@@ -1828,20 +1612,6 @@ mod tests {
         assert_eq!(crate::app_title_bar::WORK_TABS_BAND_H, 44.);
     }
 
-    /// EXP-1163: the left column's edge handle spans the CARD. Tabs on top
-    /// (the standalone IDE): under the 44px tab band (with or without our
-    /// own chrome), 10px above the window edge. Tabs at the bottom (eDE):
-    /// under the 34px band (10px without client chrome), above the 6px gap
-    /// + 44px tab bar (+ the CSD resize band it clears).
-    #[test]
-    fn the_edge_handle_spans_the_card() {
-        assert_eq!(card_vertical_gaps(true, true, 0.), (44., 10.));
-        assert_eq!(card_vertical_gaps(false, true, 5.), (44., 10.));
-        assert_eq!(card_vertical_gaps(true, false, 0.), (34., 50.));
-        assert_eq!(card_vertical_gaps(false, false, 0.), (10., 50.));
-        assert_eq!(card_vertical_gaps(true, false, 5.), (34., 55.));
-    }
-
     /// The tabs sit on top in the standalone IDE and at the bottom inside
     /// eDE (`ide-sidebar.json` `placement`, replayed by uicore-model); the
     /// +N menu opens away from the edge.
@@ -1852,51 +1622,6 @@ mod tests {
         assert_eq!(ide_tab_placement(false).more_side, IdeEdge::Bottom);
         assert_eq!(ide_tab_placement(true).placement, IdeEdge::Bottom);
         assert_eq!(TAB_BAND_INSET, 8.);
-    }
-
-    /// EXP-851/EXP-1192: the occupant rule — Settings replaces the rail,
-    /// every other screen (a detail with a list included: that list is in
-    /// the card now) shows the rail.
-    #[test]
-    fn the_occupant_is_settings_or_the_rail() {
-        assert_eq!(left_occupant_for(Some(&Screen::Settings)), LeftOccupant::Settings);
-        for screen in [
-            Screen::IssueDetail {
-                issue_id: "i1".into(),
-            },
-            Screen::Session {
-                session_id: "s1".into(),
-            },
-            Screen::Chat {
-                session_id: "t1".into(),
-            },
-            Screen::Agent {
-                agent_id: "a1".into(),
-            },
-            Screen::Home,
-            Screen::Chats,
-            Screen::AppRun { app: "a".into() },
-            Screen::BoardIssues {
-                board_id: "b1".into(),
-            },
-        ] {
-            assert_eq!(left_occupant_for(Some(&screen)), LeftOccupant::Rail, "{screen:?}");
-        }
-        assert_eq!(left_occupant_for(None), LeftOccupant::Rail);
-    }
-
-    /// EXP-1156: each occupant renders at its OWN panel's width; these are
-    /// the token defaults a never-dragged machine opens at (read off the
-    /// table, not through `panel_width`, which would consult this machine's
-    /// real `ui-prefs.json`). The rail is the web sidebar's 17rem.
-    #[test]
-    fn left_column_width_follows_the_occupant() {
-        assert_eq!(LeftOccupant::Rail.panel(), SidebarPanel::Main);
-        assert_eq!(LeftOccupant::Settings.panel(), SidebarPanel::Settings);
-        assert_eq!(LeftOccupant::Rail.panel().default_width(), 272.);
-        assert_eq!(LeftOccupant::Settings.panel().default_width(), 272.);
-        assert!(!LeftOccupant::Rail.panel().resizable());
-        assert!(LeftOccupant::Settings.panel().resizable());
     }
 
     /// EXP-1326 — the dock's cache contract, drawn: a stand-in shell wired

@@ -10,8 +10,10 @@
 #   scripts/lanes/lane.sh <lane> <owner> -- <command...>   # the whole cycle
 #
 # Lane locks (lane_lock_dir): ios = the simulator, android = the emulator,
-# heavy = one heavy build or perf run at a time, or N at once on a machine
-# whose exp-lane-slots file says `heavy=N` (lane.sh takes any free slot).
+# heavy = one heavy build or perf run at a time (cargo, gradle, xcodebuild,
+# captures), light = up to 3 short jobs at once (tsc, bun/vitest tests, small
+# scripts; #EXP-2570). A machine's exp-lane-slots file can change a lane's
+# slots (`heavy=N`, `light=N`); lane.sh takes any free slot.
 #
 # The pid is LANE_LOCK_PID (lane.sh sets its own, alive for the whole run).
 # A waiter on the SAME host takes over a lock whose pid is gone (a session
@@ -21,17 +23,21 @@
 #
 # #EXP-1844: the owner file also names the session (5th word, the first 8 of
 # EXP_MCP_SESSION_ID), so a waiter sees WHO holds a lane and for how long. A
-# heavy-lane holder past LANE_MAX_HOLD_SECONDS (default 45 min, 0 = never) is
-# handed over: #FEED-306: the next waiter first ENDS the holder's lane.sh and
-# its whole process tree (TERM, KILL after LANE_KILL_GRACE_SECONDS), and
-# refuses the handover when it cannot (not a lane.sh, a survivor): a
-# lane never runs two heavy jobs at once. The overrun is logged. Every
+# heavy- or light-lane holder past LANE_MAX_HOLD_SECONDS (default 45 min,
+# 0 = never) is handed over: #FEED-306: the next waiter first ENDS the
+# holder's lane.sh and its whole process tree (TERM, KILL after
+# LANE_KILL_GRACE_SECONDS), and refuses the handover when it cannot (a
+# survivor): a lane never runs two heavy jobs at once. #EXP-2570: a holder
+# that took the lock by hand (no lane.sh) is held to the same cap: the
+# waiter ends what runs UNDER its LANE_LOCK_PID (never that process itself:
+# it can be a person's shell) and revokes the lock; one without a pid has
+# nothing to end and is revoked. The overrun is logged. Every
 # take, wait, release, handover and overrun goes to the queue log
 # (lane_log_file: ~/.local/state/exponential/lanes.log); `lane.sh status`
 # prints holders and waiters.
 
 LANE_LOCK_STALE_SECONDS=${LANE_LOCK_STALE_SECONDS:-300}
-LANE_LOCK_POLL_SECONDS=${LANE_LOCK_POLL_SECONDS:-30}
+LANE_LOCK_POLL_SECONDS=${LANE_LOCK_POLL_SECONDS:-5}
 LANE_MAX_HOLD_SECONDS=${LANE_MAX_HOLD_SECONDS:-2700}
 LANE_KILL_GRACE_SECONDS=${LANE_KILL_GRACE_SECONDS:-20}
 
@@ -74,9 +80,10 @@ lane_pid_is_lane() {
 
 # #FEED-306: ends <pid> and its whole process tree: TERM, then KILL after
 # <grace> seconds for whatever is left (descendants forked meanwhile
-# included). 0 = nothing of it runs any more.
+# included). 0 = nothing of it runs any more. #EXP-2570: a third argument
+# `children` ends only its descendants and leaves <pid> itself running.
 lane_end_tree() {
-  _lane_tree=$(lane_tree_pids "$1")
+  _lane_tree=$(lane_tree_pids "$1" | lane_drop_root "$1" "${3:-}")
   [ -n "$_lane_tree" ] || return 0
   # shellcheck disable=SC2086
   kill -TERM $_lane_tree 2>/dev/null
@@ -88,7 +95,7 @@ lane_end_tree() {
   done
   # shellcheck disable=SC2086
   if lane_any_alive $_lane_tree; then
-    _lane_tree="$_lane_tree $(lane_tree_pids "$1")"
+    _lane_tree="$_lane_tree $(lane_tree_pids "$1" | lane_drop_root "$1" "${3:-}")"
     kill -KILL $_lane_tree 2>/dev/null
     _lane_waited=0
     while lane_any_alive $_lane_tree && [ "$_lane_waited" -lt 5 ]; do
@@ -100,12 +107,19 @@ lane_end_tree() {
   ! lane_any_alive $_lane_tree
 }
 
+# Filters <pid> itself out of a pid list when <mode> is `children`.
+lane_drop_root() {
+  if [ "$2" = children ]; then grep -vx "$1"; else cat; fi
+  return 0
+}
+
 lane_lock_dir() {
   case "$1" in
     ios) echo "${EXP_LANE_LOCK_ROOT:-/tmp}/exp-ios-sim-1" ;;
     android) echo "${EXP_LANE_LOCK_ROOT:-/tmp}/exp-android-emu-1" ;;
     heavy) echo "${EXP_LANE_LOCK_ROOT:-/tmp}/exp-perf-heavy-1" ;;
-    *) echo "lane_lock_dir: unknown lane '$1' (ios, android, heavy)" >&2; return 2 ;;
+    light) echo "${EXP_LANE_LOCK_ROOT:-/tmp}/exp-light-1" ;;
+    *) echo "lane_lock_dir: unknown lane '$1' (ios, android, heavy, light)" >&2; return 2 ;;
   esac
 }
 
@@ -164,11 +178,11 @@ lane_log() {
 }
 
 # How long <dir>'s holder may keep it before a waiter takes over, in seconds:
-# LANE_MAX_HOLD_SECONDS for a heavy slot, 0 (no limit) for the devices: a
-# simulator or emulator in use is never shared.
+# LANE_MAX_HOLD_SECONDS for a heavy or light slot, 0 (no limit) for the
+# devices: a simulator or emulator in use is never shared.
 lane_max_hold() {
   case "$(basename "$1")" in
-    exp-perf-heavy-*) echo "$LANE_MAX_HOLD_SECONDS" ;;
+    exp-perf-heavy-* | exp-light-*) echo "$LANE_MAX_HOLD_SECONDS" ;;
     *) echo 0 ;;
   esac
 }
@@ -320,7 +334,8 @@ try_take_lock() {
   _lane_wait_ticket=
 }
 
-# How many holders <lane> admits on THIS machine (lines `heavy=2`), else 1:
+# How many holders <lane> admits on THIS machine (lines `heavy=2`), else the
+# lane's default: 3 for light (#EXP-2570), 1 for every other lane:
 # the machine's config `${XDG_CONFIG_HOME:-$HOME/.config}/exponential/lane-slots`
 # (survives a reboot), then `${EXP_LANE_LOCK_ROOT:-/tmp}/exp-lane-slots`
 # (a one-off override; the later line wins).
@@ -329,7 +344,10 @@ try_take_lock() {
 lane_slots() {
   n=$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/exponential/lane-slots" "${EXP_LANE_LOCK_ROOT:-/tmp}/exp-lane-slots" 2>/dev/null \
     | sed -n "s/^$1=\([0-9][0-9]*\)[[:space:]]*$/\1/p" | tail -n 1)
-  case "$n" in '' | 0) echo 1 ;; *) echo "$n" ;; esac
+  case "$n" in
+    '' | 0) if [ "$1" = light ]; then echo 3; else echo 1; fi ;;
+    *) echo "$n" ;;
+  esac
 }
 
 lane_slot_dir() {
@@ -384,8 +402,38 @@ lock_take_over() {
       _lane_hpid=$(lock_field "$1" 3)
       _lane_hhost=$(lock_field "$1" 4)
       _lane_line="owner=$(lock_owner "$1") session=$(lock_field "$1" 5) pid=$_lane_hpid held=${_lane_held}s"
-      if [ "$_lane_hhost" != "$(lane_lock_host)" ] || ! lane_pid_is_lane "$_lane_hpid"; then
-        lane_log "$1" "handover-refused $_lane_line reason=overdue to=${2:-?} why=not-a-lane-job"
+      if [ -n "$_lane_hhost" ] && [ "$_lane_hhost" != "$(lane_lock_host)" ]; then
+        lane_log "$1" "handover-refused $_lane_line reason=overdue to=${2:-?} why=another-host"
+      elif ! lane_pid_is_lane "$_lane_hpid"; then
+        # #EXP-2570: taken by hand (take_lock without lane.sh). Before, such a
+        # holder kept the slot for ever (103 holds past 45 min in 21 days on
+        # mint, one of 25 h). Its LANE_LOCK_PID may be a person's shell or a
+        # keeper process: only what runs under it is ended, then the lock is
+        # revoked. Never when this waiter itself runs under it.
+        case "$_lane_hpid" in
+          '' | *[!0-9]*)
+            echo "take_lock: $1 $_lane_desc, taken by hand without a pid, past the lane's max hold of $(lane_age "$(lane_max_hold "$1")"): revoking it" >&2
+            lane_log "$1" "revoke $_lane_line reason=overdue to=${2:-?} why=no-pid"
+            rm -rf "$1"
+            _lane_took=0
+            ;;
+          *)
+            if [ "$_lane_hpid" -le 1 ] || lane_tree_pids "$_lane_hpid" | grep -qx -e "$$" -e "${LANE_LOCK_PID:-$$}"; then
+              lane_log "$1" "handover-refused $_lane_line reason=overdue to=${2:-?} why=waiter-inside"
+            else
+              echo "take_lock: $1 $_lane_desc, taken by hand, past the lane's max hold of $(lane_age "$(lane_max_hold "$1")"): ending what runs under pid $_lane_hpid, then revoking it" >&2
+              lane_log "$1" "end $_lane_line reason=overdue to=${2:-?} scope=children"
+              if lane_end_tree "$_lane_hpid" "$LANE_KILL_GRACE_SECONDS" children; then
+                lane_log "$1" "revoke $_lane_line reason=overdue to=${2:-?} why=hand-held"
+                rm -rf "$1"
+                _lane_took=0
+              else
+                echo "take_lock: $1: the overdue hand-held job under pid $_lane_hpid did not end; the slot stays with it" >&2
+                lane_log "$1" "handover-refused $_lane_line reason=overdue to=${2:-?} why=still-running"
+              fi
+            fi
+            ;;
+        esac
       else
         echo "take_lock: $1 $_lane_desc, past the lane's max hold of $(lane_age "$(lane_max_hold "$1")"): ending its job, then taking the slot over" >&2
         lane_log "$1" "end $_lane_line reason=overdue to=${2:-?}"

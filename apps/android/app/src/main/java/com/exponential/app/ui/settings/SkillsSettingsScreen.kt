@@ -1,5 +1,9 @@
 package com.exponential.app.ui.settings
 
+import com.exponential.app.ui.components.SettingsBand
+import com.exponential.app.ui.components.SettingsChrome
+import com.exponential.app.ui.components.settingsRowShown
+
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.PinnedScaffold
@@ -89,7 +93,10 @@ private fun SkillsPageScaffold(title: String, onBack: () -> Unit, testTag: Strin
                 .padding(16.dp)
                 .pageEnd()
                 .testTag(testTag),
-        ) { content() }
+        ) {
+            com.exponential.app.ui.components.SettingsPageLead()
+            content()
+        }
     }
 }
 
@@ -100,20 +107,29 @@ fun SkillsSettingsScreen(
     onOpenSkill: (skillId: String) -> Unit,
     viewModel: SkillsViewModel = hiltViewModel(key = "skills-list"),
 ) {
-    val skills by viewModel.list.collectAsStateWithLifecycle()
     SkillsPageScaffold(Skills.TITLE, onBack, Skills.PAGE_TEST_ID) {
-        SkillsSettingsList(skills = skills, onOpenSkill = onOpenSkill)
+        SkillsSettingsBody(onOpenSkill = onOpenSkill, viewModel = viewModel)
     }
+}
+
+/** #EXP-2549: the Skills page's content (the page, and the settings search's filter mode). */
+@Composable
+fun SkillsSettingsBody(
+    onOpenSkill: (skillId: String) -> Unit,
+    viewModel: SkillsViewModel = hiltViewModel(key = "skills-list"),
+) {
+    val skills by viewModel.list.collectAsStateWithLifecycle()
+    SkillsSettingsList(skills = skills, onOpenSkill = onOpenSkill)
 }
 
 /** The stateless band: null [skills] = still loading (skeleton rows). */
 @Composable
 internal fun SkillsSettingsList(skills: List<SkillOption>?, onOpenSkill: (skillId: String) -> Unit) {
-    Column(Modifier.testTag(Skills.LIST_TEST_ID)) {
+    SettingsBand(Modifier.testTag(Skills.LIST_TEST_ID)) {
         SectionHeader(Skills.TITLE)
         when {
-            skills == null -> SkeletonRows(modifier = Modifier.padding(vertical = 4.dp))
-            skills.isEmpty() -> EmptyState(EmptyStateCopy.skills)
+            skills == null -> SettingsChrome { SkeletonRows(modifier = Modifier.padding(vertical = 4.dp)) }
+            skills.isEmpty() -> SettingsChrome { EmptyState(EmptyStateCopy.skills) }
             else -> Column(Modifier.fillMaxWidth().glassGroup()) {
                 skills.forEachIndexed { i, skill ->
                     if (i > 0) GroupDivider()
@@ -126,6 +142,7 @@ internal fun SkillsSettingsList(skills: List<SkillOption>?, onOpenSkill: (skillI
 
 @Composable
 private fun SkillRow(skill: SkillOption, onClick: () -> Unit) {
+    if (!settingsRowShown(skill.name, skill.description)) return
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
     Row(
         modifier = Modifier

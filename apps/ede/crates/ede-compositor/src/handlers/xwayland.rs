@@ -15,6 +15,7 @@ use smithay::{
     desktop::Window,
     reexports::{
         calloop::{
+            self,
             timer::{TimeoutAction, Timer},
             RegistrationToken,
         },
@@ -52,8 +53,65 @@ const RESTART_DELAYS: [Duration; 7] = [Duration::from_secs(1), Duration::from_se
 /// start waits the shortest delay again.
 const RAN_WELL: Duration = Duration::from_secs(60);
 /// Deaths in a row (each within [`RAN_WELL`] of its start) after which it
-/// is not started again: X11 apps then wait for the next login.
-const GIVE_UP: u32 = 8;
+/// is a crash loop: one error report, then it starts again every
+/// [`RESTART_DELAYS`]' longest delay with a warning each time. #ERR-38: it
+/// never gives up (that left X11 apps dead until the next login).
+const CRASH_LOOP: u32 = 8;
+
+/// #ERR-38: smithay's `XWayland` source takes the end of a server's display
+/// pipe for "not ready yet": a server that exits before it is ready sends
+/// no `Error`, nothing starts it again, and its source wakes the loop for
+/// ever (the pipe stays readable). This one sends `Error` once the server's
+/// Wayland client is gone before it was ready.
+pub(crate) struct WatchedXWayland {
+    inner: XWayland,
+    client: smithay::reexports::wayland_server::Client,
+    /// `Ready` or `Error` was sent.
+    done: bool,
+}
+
+impl WatchedXWayland {
+    pub(crate) fn new(inner: XWayland, client: smithay::reexports::wayland_server::Client) -> Self {
+        Self { inner, client, done: false }
+    }
+}
+
+impl calloop::EventSource for WatchedXWayland {
+    type Event = XWaylandEvent;
+    type Metadata = ();
+    type Ret = ();
+    type Error = std::io::Error;
+
+    fn process_events<F>(&mut self, readiness: calloop::Readiness, token: calloop::Token, mut callback: F) -> std::io::Result<calloop::PostAction>
+    where
+        F: FnMut(XWaylandEvent, &mut ()),
+    {
+        let done = &mut self.done;
+        let post = self.inner.process_events(readiness, token, |event, meta| {
+            *done = true;
+            callback(event, meta)
+        })?;
+        let gone = self.client.get_data::<smithay::xwayland::XWaylandClientData>().is_none_or(|data| data.pid().is_none());
+        if !self.done && post == calloop::PostAction::Continue && gone {
+            self.done = true;
+            callback(XWaylandEvent::Error, &mut ());
+            return Ok(calloop::PostAction::Disable);
+        }
+        Ok(post)
+    }
+
+    fn register(&mut self, poll: &mut calloop::Poll, factory: &mut calloop::TokenFactory) -> calloop::Result<()> {
+        self.inner.register(poll, factory)
+    }
+
+    fn reregister(&mut self, poll: &mut calloop::Poll, factory: &mut calloop::TokenFactory) -> calloop::Result<()> {
+        self.inner.reregister(poll, factory)
+    }
+
+    fn unregister(&mut self, poll: &mut calloop::Poll) -> calloop::Result<()> {
+        self.inner.unregister(poll)
+    }
+}
 
 /// The person's Xwayland: its source in the loop, its X authority, its
 /// deaths.
@@ -71,6 +129,10 @@ pub(crate) struct PersonX11 {
     pub(crate) cookie: Option<[u8; 16]>,
     /// The deaths in a row.
     deaths: u32,
+    /// #ERR-38: the last start on the old display failed (it could not
+    /// start there, or ended before it was ready): the next takes any free
+    /// display (the old one too, when it is free again).
+    fresh_display: bool,
     /// When the server that runs now became ready.
     ready_at: Option<Instant>,
     /// Its Wayland client: its client scale is the X11 scale (#EDE-250).
@@ -119,7 +181,8 @@ impl Ede {
             Some(cookie) => Ok(cookie),
             None => crate::xauth::new_cookie(),
         };
-        let auth = match cookie.and_then(|cookie| crate::xauth::write(&xauthority, self.xdisplay, &cookie).map(|()| cookie)) {
+        let display = if self.person_x11.fresh_display { None } else { self.xdisplay };
+        let auth = match cookie.and_then(|cookie| crate::xauth::write(&xauthority, display, &cookie).map(|()| cookie)) {
             Ok(cookie) => {
                 self.person_x11.cookie = Some(cookie);
                 vec![std::ffi::OsString::from("-auth"), xauthority.clone().into_os_string()]
@@ -133,14 +196,18 @@ impl Ede {
         // The rest of the environment passes through (GPU drivers found via
         // LD_LIBRARY_PATH and the like).
         let path = crate::doctor::xwayland_search_path(std::env::var_os("PATH").as_deref(), std::path::Path::new(crate::doctor::BUNDLED_XWAYLAND_DIR));
-        let spawned = XWayland::spawn_with_inherited_env(&self.display_handle, self.xdisplay, [("PATH", path)], auth.iter(), true, Stdio::null(), Stdio::inherit(), |data| {
+        let spawned = XWayland::spawn_with_inherited_env(&self.display_handle, display, [("PATH", path.clone())], auth.iter(), true, Stdio::null(), Stdio::inherit(), |data| {
             // #EDE-125: the person's Xwayland; without the tag it would be nobody's.
             data.insert_if_missing(|| crate::desk::DeskTag(DeskId::PERSON));
         });
         let (xwayland, client) = match spawned {
             Ok(x) => x,
             Err(e) if self.xdisplay.is_some() => {
-                tracing::error!("Xwayland did not start again on :{}: {e}", self.xdisplay.unwrap_or_default());
+                let on = display.map_or_else(|| "a free display".to_string(), |n| format!(":{n}"));
+                // #ERR-38 (EDE-A): which binary, so an ENOENT says whether it was the binary.
+                let binary = crate::doctor::xwayland_binary(&path).map_or_else(|| "no Xwayland on PATH".to_string(), |b| b.display().to_string());
+                tracing::error!("Xwayland did not start again on {on} ({binary}): {e}");
+                self.person_x11.fresh_display = true;
                 self.person_xwayland_ended();
                 return;
             }
@@ -162,7 +229,7 @@ impl Ede {
         if let Some(data) = client.get_data::<smithay::xwayland::XWaylandClientData>() {
             data.compositor_state.set_client_scale(self.person_x11_scale());
         }
-        let inserted = self.loop_handle.insert_source(xwayland, move |event, _, state| match event {
+        let inserted = self.loop_handle.insert_source(WatchedXWayland::new(xwayland, client.clone()), move |event, _, state| match event {
             XWaylandEvent::Ready { x11_socket, display_number } => {
                 // #PERF-37: the window manager's start asks the server off
                 // the loop; so does everything it asks after (the loop never
@@ -174,6 +241,7 @@ impl Ede {
                             state.xwm = Some(wm);
                             state.xdisplay = Some(display_number);
                             state.person_x11.ready_at = Some(Instant::now());
+                            state.person_x11.fresh_display = false;
                             // What the person copied while it was not there.
                             state.xwm_selection_now(DeskId::PERSON);
                             state.update_x11_scale();
@@ -197,6 +265,12 @@ impl Ede {
             Ok(token) => self.person_x11.token = Some(token),
             Err(e) => tracing::error!("Xwayland source: {e}"),
         }
+    }
+
+    /// The process of the person's Xwayland while its Wayland client is
+    /// connected (#ERR-38: tests end it as an OOM kill would).
+    pub fn person_xwayland_pid(&self) -> Option<u32> {
+        self.person_x11.client.as_ref()?.get_data::<smithay::xwayland::XWaylandClientData>()?.pid()
     }
 
     /// The X authority file for `desk`'s programs: the person's (once
@@ -250,7 +324,8 @@ impl Ede {
     /// ready): its windows go as if each were unmapped, its copy with it,
     /// and it starts again on the same display with the same cookie file,
     /// later the more often it died young. A log line and an error report
-    /// each time.
+    /// each time, until it is a crash loop. #ERR-38: one that never became
+    /// ready starts again on any free display.
     fn person_xwayland_ended(&mut self) {
         let display = self.xdisplay;
         let surfaces: Vec<X11Surface> = self
@@ -282,18 +357,20 @@ impl Ede {
         let x11 = &mut self.person_x11;
         x11.client = None;
         x11.told_scale = None;
-        if x11.ready_at.take().is_some_and(|at| at.elapsed() >= RAN_WELL) {
-            x11.deaths = 0;
+        match x11.ready_at.take() {
+            Some(at) if at.elapsed() >= RAN_WELL => x11.deaths = 0,
+            Some(_) => {}
+            None => x11.fresh_display = true,
         }
         x11.deaths += 1;
         let deaths = x11.deaths;
         let number = display.map_or_else(|| "?".to_string(), |n| n.to_string());
-        if deaths > GIVE_UP {
-            tracing::error!("the person's Xwayland on :{number} ended {deaths} times in a row; it is not started again (X11 apps run again after the next login)");
-            return;
+        let delay = if deaths > CRASH_LOOP { RESTART_DELAYS[RESTART_DELAYS.len() - 1] } else { RESTART_DELAYS[deaths as usize - 1] };
+        match deaths.cmp(&(CRASH_LOOP + 1)) {
+            std::cmp::Ordering::Less => tracing::error!("the person's Xwayland on :{number} ended ({} X11 windows; {deaths} in a row); it starts again in {delay:?}", surfaces.len()),
+            std::cmp::Ordering::Equal => tracing::error!("the person's Xwayland on :{number} ended {deaths} times in a row; it starts again every {delay:?}"),
+            std::cmp::Ordering::Greater => tracing::warn!("the person's Xwayland on :{number} ended {deaths} times in a row; it starts again in {delay:?}"),
         }
-        let delay = RESTART_DELAYS[(deaths as usize - 1).min(RESTART_DELAYS.len() - 1)];
-        tracing::error!("the person's Xwayland on :{number} ended ({} X11 windows; {deaths} in a row); it starts again in {delay:?}", surfaces.len());
         let timer = self.loop_handle.insert_source(Timer::from_duration(delay), |_, _, state| {
             state.start_xwayland();
             TimeoutAction::Drop

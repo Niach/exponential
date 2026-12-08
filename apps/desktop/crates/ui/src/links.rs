@@ -225,11 +225,50 @@ pub(crate) fn issue_text_links(text: &str, team_id: Option<&str>, cx: &App) -> O
 pub(crate) fn open_link(href: &str, team_slug: Option<&str>, window: &mut Window, cx: &mut App) {
     let origin = link_origin(cx);
     let team = team_slug.map(str::to_string).or_else(|| active_team_slug(window, cx));
+    // #EXP-2549 (settings-nav.json `dialog` `linkCases`): every settings
+    // URL opens the Settings dialog on its page over what shows.
+    if open_settings_link(href, &origin, team.as_deref(), window, cx) {
+        return;
+    }
     match classify_app_link_in_team(href, &origin, team.as_deref()) {
         AppLink::Ignore => log::info!("link ignored: {href}"),
         AppLink::External { url } => crate::markdown::open_link_href(&url),
         link => open_in_app(link, absolute_url(href, team.as_deref(), &origin), window, cx),
     }
+}
+
+/// #EXP-2549: a settings link (`/settings[/<id>]`, `/t/<team>/settings[/<id>[/<sub>]]`,
+/// `/devices/<id>/settings`, `~/settings/<id>`, also on this instance's
+/// origin) resolved by `settings_dialog::link_target` and opened in the
+/// dialog. `false` = not a settings link.
+fn open_settings_link(href: &str, origin: &str, team_slug: Option<&str>, window: &mut Window, cx: &mut App) -> bool {
+    use domain::settings_dialog as sd;
+    let href = href.trim();
+    let path = match href.strip_prefix(origin).filter(|_| !origin.is_empty()) {
+        Some(rest) if rest.starts_with('/') => rest,
+        _ => href,
+    };
+    let this_device = crate::device_page::this_device_row_id(cx);
+    let platform = crate::settings::dialog::PLATFORM;
+    // The link's team first (who the owner check is for), then the page.
+    let Some(probe) = sd::link_target(path, platform, true, false, team_slug, this_device.as_deref()) else {
+        return false;
+    };
+    let team_id = probe.team.as_deref().and_then(|slug| team_id_by_slug(slug, cx));
+    let owner = team_id.as_deref().is_some_and(|team| crate::settings::is_owner(cx, team));
+    let Some(target) = sd::link_target(path, platform, owner, false, team_slug, this_device.as_deref()) else {
+        return false;
+    };
+    let page = target.page.unwrap_or_else(|| "account".to_string());
+    let sub = target.sub.as_deref().and_then(|sub| crate::settings::dialog::sub_section(&page, sub, team_id.as_deref(), cx));
+    let section = match sub.or_else(|| crate::settings::dialog::section_for_page(&page)) {
+        // `device:<id>` of a steer id names its row.
+        Some(crate::settings::SettingsSection::Device(id)) => crate::settings::dialog::device_section(&id, cx),
+        Some(section) => section,
+        None => return false,
+    };
+    crate::settings::open_settings_section(window, cx, section, team_id);
+    true
 }
 
 fn open_in_app(link: AppLink, url: Option<String>, window: &mut Window, cx: &mut App) {
@@ -495,21 +534,13 @@ fn land(landing: Landing, window: &mut Window, cx: &mut App) {
         Landing::AppScreen { app_id, screen, params } => {
             crate::app_screen::open_app_screen(window, cx, app_id, screen, params);
         }
+        // #EXP-2549: Settings is the window's dialog (eDE too: over the
+        // page the link was followed from).
         Landing::Settings(section) => {
-            // #EDE-275: in eDE Settings may be another window's page (or one
-            // opened for it): the section goes with the navigation.
-            if crate::ede_component::is_component() {
-                if let Some(section) = section {
-                    crate::ede_windows::hand_settings_section(section, cx);
-                }
-                navigation::navigate(window, cx, Screen::Settings);
-                crate::ede_windows::take_settings_section(window, cx);
-                return;
-            }
-            navigation::navigate(window, cx, Screen::Settings);
             if let Some(section) = section {
                 crate::sidebar::select_settings_section(window, cx, section);
             }
+            navigation::open_settings_dialog(window, cx);
         }
     }
 }

@@ -2,7 +2,7 @@
 
 The I/O half of eCode (#EXP-1615, epic #EXP-1612). `ecode-core` is the pure
 spec model; this crate runs the same ops on real repositories and providers.
-It is server-free: eDE, Spezl and Rerusted (#RUST-9) link it as is.
+It is server-free: eDE and any host without a server link it as is.
 
 ## The traits
 

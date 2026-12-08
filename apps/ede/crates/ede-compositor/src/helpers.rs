@@ -288,11 +288,101 @@ impl Drop for Helpers {
 /// A stream of the journal's for `identifier`'s output (what systemd gives
 /// a unit's stdout); `None` = no journal here.
 fn journal_stream(identifier: &str) -> Option<OwnedFd> {
-    let stream = UnixStream::connect("/run/systemd/journal/stdout").ok()?;
+    journal_stream_at(Path::new("/run/systemd/journal/stdout"), identifier)
+}
+
+/// [`journal_stream`] over `socket`. #PERF-24: on the compositor's loop, so
+/// the connect never waits: a journal that stopped accepting (its backlog
+/// full while it flushes to a slow disk) blocks a plain `connect` until it
+/// accepts again. Then the helper's output goes nowhere this start.
+fn journal_stream_at(socket: &Path, identifier: &str) -> Option<OwnedFd> {
+    let stream = connect_now(socket).ok()?;
     // identifier, unit, priority (info), level prefix, syslog, kmsg, console.
     (&stream).write_all(format!("{identifier}\n\n6\n1\n0\n0\n0\n").as_bytes()).ok()?;
     let _ = stream.shutdown(std::net::Shutdown::Read);
     Some(stream.into())
+}
+
+/// A connected stream to `socket`, or `WouldBlock` at once when its
+/// listener's backlog is full (a Unix socket's connect completes in the
+/// call or not at all). The stream it returns blocks again: the helper
+/// writes its output with it.
+fn connect_now(socket: &Path) -> std::io::Result<UnixStream> {
+    use std::os::{fd::FromRawFd, unix::ffi::OsStrExt};
+    let path = socket.as_os_str().as_bytes();
+    // Safety: a zeroed sockaddr_un is valid; the path fits (checked).
+    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    if path.len() >= addr.sun_path.len() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "socket path too long"));
+    }
+    addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (to, from) in addr.sun_path.iter_mut().zip(path) {
+        *to = *from as libc::c_char;
+    }
+    // Safety: plain socket calls on a descriptor this function owns.
+    unsafe {
+        let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC, 0);
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let stream = UnixStream::from_raw_fd(fd);
+        let len = (std::mem::size_of::<libc::sa_family_t>() + path.len() + 1) as libc::socklen_t;
+        if libc::connect(fd, std::ptr::addr_of!(addr).cast(), len) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        stream.set_nonblocking(false)?;
+        Ok(stream)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    /// #PERF-24: a journal whose backlog is full (it does not accept) costs
+    /// a helper's start no wait: no stream, at once. One that accepts gets
+    /// the stream header, and the stream blocks (the helper's writes wait,
+    /// never fail with EAGAIN).
+    #[test]
+    fn a_journal_that_does_not_accept_never_holds_the_loop() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stdout");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        // Fill its backlog without accepting.
+        let mut held = Vec::new();
+        loop {
+            match super::connect_now(&path) {
+                Ok(stream) => held.push(stream),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(e) => panic!("{e}"),
+            }
+            assert!(held.len() < 100_000, "the backlog never filled");
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let p = path.clone();
+        std::thread::spawn(move || {
+            let at = Instant::now();
+            let got = super::journal_stream_at(&p, "helper").is_some();
+            let _ = tx.send((got, at.elapsed()));
+        });
+        let (got, took) = rx.recv_timeout(Duration::from_secs(5)).expect("journal_stream waited for the full backlog");
+        assert!(!got, "no stream from a journal that does not accept");
+        assert!(took < Duration::from_millis(100), "{took:?}");
+        // Accepting again: a stream, header first, blocking.
+        drop(held);
+        drop(listener);
+        let _ = std::fs::remove_file(&path);
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let fd = super::journal_stream_at(&path, "helper").expect("a stream");
+        let stream = std::os::unix::net::UnixStream::from(fd);
+        let (mut journal, _) = listener.accept().unwrap();
+        let mut header = [0u8; 18];
+        std::io::Read::read_exact(&mut journal, &mut header).unwrap();
+        assert_eq!(&header, b"helper\n\n6\n1\n0\n0\n0\n");
+        // Safety: reading the flags of a descriptor this test owns.
+        let flags = unsafe { libc::fcntl(std::os::fd::AsRawFd::as_raw_fd(&stream), libc::F_GETFL) };
+        assert_eq!(flags & libc::O_NONBLOCK, 0, "the helper's output blocks");
+    }
 }
 
 impl Ede {

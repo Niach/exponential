@@ -33,7 +33,7 @@ The enums and constants are generated from `packages/ecode/contract.json`
 
 **The rule** (`tests/dependency_gate.rs`): serde and serde_json only; no I/O,
 no clock, no async, no unsafe, nothing of Exponential. The crate is server-free
-and reusable as is (Rerusted, #RUST-9).
+and reusable as is.
 
 **Tests**: `cargo test -p ecode-core` replays every row and case of
 `packages/ecode/fixtures/{forge,checks,pipeline,runner,remote}.json`

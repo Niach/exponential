@@ -22,7 +22,7 @@ describe(`walkScreens`, () => {
 
 describe(`actionReaches`, () => {
   test(`a Form in a Dialog is opened by the press that sets its bound open flag (or a parent with open: true)`, () => {
-    expect(actionReaches(view(`time-tracker`)).map(short)).toEqual([`setTarget:press`, `addProject:press`, `log:overlay(Log hours)`, `remove:press`, `edit:press`])
+    expect(actionReaches(view(`time-tracker`)).map(short)).toEqual([`setTarget:press`, `addProject:press`, `log:overlay(Log hours)`, `remove:press`])
     expect(actionReaches(view(`crm`)).map(short)).toEqual([`addCompany:overlay(Company)`, `addDeal:overlay(Deal)`, `moveDeal:press`])
     expect(actionReaches(view(`leave-planner`)).map(short)).toEqual([`request:overlay(Request leave)`])
   })
