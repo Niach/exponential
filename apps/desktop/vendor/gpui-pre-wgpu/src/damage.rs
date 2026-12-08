@@ -521,7 +521,7 @@ pub(crate) fn check_redraw(device: &wgpu::Device, queue: &wgpu::Queue, kept: &wg
     static FRAMES: AtomicU64 = AtomicU64::new(0);
     static BAD: AtomicU64 = AtomicU64::new(0);
     let (Some(a), Some(b)) = (read_texture(device, queue, kept), read_texture(device, queue, full)) else {
-        log::warn!("EXP_REDRAW_CHECK: readback failed");
+        eprintln!("EXP_REDRAW_CHECK: readback failed");
         return;
     };
     let width = kept.width() as usize;
@@ -539,9 +539,9 @@ pub(crate) fn check_redraw(device: &wgpu::Device, queue: &wgpu::Queue, kept: &wg
     let frames = FRAMES.fetch_add(1, Relaxed) + 1;
     if differing > 0 {
         let bad = BAD.fetch_add(1, Relaxed) + 1;
-        log::warn!("EXP_REDRAW_CHECK: frame {frames}: {differing} pixels differ from a full redraw in ({x0},{y0})-({x1},{y1}); {bad} bad frames so far");
+        eprintln!("EXP_REDRAW_CHECK: frame {frames}: {differing} pixels differ from a full redraw in ({x0},{y0})-({x1},{y1}); {bad} bad frames so far");
     }
     if frames % 100 == 0 {
-        log::warn!("EXP_REDRAW_CHECK: {frames} frames checked, {} differed", BAD.load(Relaxed));
+        eprintln!("EXP_REDRAW_CHECK: {frames} frames checked, {} differed", BAD.load(Relaxed));
     }
 }
