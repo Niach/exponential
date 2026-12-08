@@ -283,6 +283,12 @@ export const teams = pgTable(`teams`, {
   leadAssistantId: uuid(`lead_assistant_id`).references((): AnyPgColumn => agents.id, {
     onDelete: `set null`,
   }),
+  // #EXP-2593 (agent-settings.json `rotationAccounts`): the agent logins (by
+  // name) a run of this team may be moved onto by its device's account
+  // rotation; empty = any. SERVER-ONLY like `agent_prompt`: behind the teams
+  // shape allowlist, read through `teams.getRotationAccounts` (members),
+  // written through `teams.update` (owners).
+  rotationAccounts: text(`rotation_accounts`).array().notNull().default(sql`'{}'::text[]`),
   ...timestamps,
 }, (table) => [
   uniqueIndex(`uniq_teams_personal_owner`).on(table.ownerId).where(sql`kind = 'personal'`),
