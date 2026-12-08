@@ -166,6 +166,8 @@ pub enum WatchKind {
     PrClosed,
     IssueStatus,
     At,
+    /// #EXP-2582: the watcher's job was granted a device lane (subject `<watcherId>:<class>`, lanes.json).
+    Lane,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
