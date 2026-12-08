@@ -92,7 +92,7 @@ fn apply_start_pick(
     resolve_launch_account(options, deps, check);
     let agent = options.agent;
     let model = Some(options.model.as_str()).filter(|model| !model.is_empty()).map(str::to_string);
-    let allowed = if crate::account_rotation::rotates(agent) { team_rotation_accounts(deps, team_id) } else { Vec::new() };
+    let allowed = || if crate::account_rotation::rotates(agent) { team_rotation_accounts(deps, team_id) } else { Vec::new() };
     pick_verified_account(
         &mut options.account,
         &deps.data_dir,
@@ -134,26 +134,30 @@ pub(crate) fn pick_verified_account(
     auto_rotate: bool,
     agent: CodingAgent,
     model: Option<&str>,
-    // #EXP-2593: the run's team's rotation accounts (empty = any).
-    allowed: &[String],
+    // #EXP-2593: the run's team's rotation accounts (empty = any), read
+    // only when there is a choice (more than one login).
+    allowed: &dyn Fn() -> Vec<String>,
     signed_out: impl Fn(&str) -> bool,
 ) -> Option<crate::account_rotation::StartPick> {
     let requested = account.clone();
     let own = crate::agent_profiles::profile_id(requested.as_deref());
+    let mut team_allowed: Option<Vec<String>> = None;
     let mut tries = 0usize;
     loop {
         let now_ms = chrono::Utc::now().timestamp_millis();
         // FEED-61: the runs already live on each login count against it, so
         // concurrent starts spread instead of sharing one 5h window.
-        let profiles = crate::account_rotation::rotation_candidates(
-            crate::account_rotation::weigh_live_runs(
-                crate::agent_usage::profile_usage_snapshot(agent, data_dir),
-                &crate::run_registry::live_runs_per_account(data_dir, agent),
-                now_ms,
-            ),
-            allowed,
-            Some(own.as_str()).filter(|own| !own.is_empty()),
+        let profiles = crate::account_rotation::weigh_live_runs(
+            crate::agent_usage::profile_usage_snapshot(agent, data_dir),
+            &crate::run_registry::live_runs_per_account(data_dir, agent),
+            now_ms,
         );
+        let profiles = if profiles.len() > 1 {
+            let allowed = team_allowed.get_or_insert_with(allowed);
+            crate::account_rotation::rotation_candidates(profiles, allowed, Some(own.as_str()).filter(|own| !own.is_empty()))
+        } else {
+            profiles
+        };
         *account = requested.clone();
         // EXP-1107 (owner decision): the last used login is a pin too, so
         // every resolved account rides as named.
