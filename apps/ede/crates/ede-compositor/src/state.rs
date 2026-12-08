@@ -164,6 +164,11 @@ pub struct Ede {
     /// Counts presented frames ([`crate::backend::frame_done`]); a capture
     /// with `since` equal to it carries no pixels.
     pub frame_serial: u64,
+    /// #EXP-2567: something since the last loop turn may have changed what
+    /// the person's outputs show (a commit carrying a buffer or damage, the
+    /// person's input). An idle output renders on it at once instead of
+    /// waiting a refresh for its frame clock; [`Ede::take_render_hint`].
+    pub render_hint: bool,
     /// Where `reload_config` reads from; `None` in safe mode.
     pub config_path: Option<std::path::PathBuf>,
     /// #EDE-172 (P4): the session's programs the compositor starts itself
@@ -216,6 +221,12 @@ pub fn set_window_state(window: &Window, state: WindowState) {
 }
 
 impl Ede {
+    /// #EXP-2567: whether an idle output should render on this loop turn
+    /// ([`Ede::render_hint`]), and clears it.
+    pub fn take_render_hint(&mut self) -> bool {
+        std::mem::take(&mut self.render_hint)
+    }
+
     pub fn new(display: Display<Ede>, loop_handle: LoopHandle<'static, Ede>, loop_signal: LoopSignal, config: Config) -> Self {
         let dh = display.handle();
 
@@ -344,6 +355,7 @@ impl Ede {
             shell_stand_in: None,
             installed: crate::peer::Installed::system(),
             frame_serial: 0,
+            render_hint: false,
             config_path: None,
             helpers,
             services: Default::default(),
