@@ -113,6 +113,28 @@ class AgentSettingsTest {
         }
     }
 
+    // #FEED-365: a team agent's Repository row (`repository.copy`, `valueCases`).
+    @Test
+    fun `every repository value case matches the fixture`() {
+        val repository = fixture.getValue("repository").jsonObject
+        val copy = repository.getValue("copy").jsonObject
+        assertEquals(copy.str("label"), AgentRepository.LABEL)
+        assertEquals(copy.str("none"), AgentRepository.NONE)
+        assertEquals(repository.str("testId"), AgentRepository.TEST_ID)
+        val cases = repository.getValue("valueCases").jsonArray.map { it.jsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val repositories = case.getValue("repositories").jsonArray.map { it.jsonObject }
+                .map { it.str("id")!! to it.str("fullName")!! }
+            val expected = case.getValue("expected").jsonObject
+            assertEquals(
+                case.str("name"),
+                AgentRepositoryValue(expected.str("label")!!, expected.getValue("muted").jsonPrimitive.content.toBoolean()),
+                agentRepositoryValue(case.str("repositoryId"), repositories),
+            )
+        }
+    }
+
     @Test
     fun `the mcp row equals the fixture`() {
         val row = fixture.getValue("mcpRow").jsonObject

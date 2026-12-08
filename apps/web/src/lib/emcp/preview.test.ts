@@ -86,6 +86,7 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_apps_delete: [],
   // #FEED-242
   exponential_apps_access: [],
+  exponential_apps_ensure_agent: [],
   // eApps V1 (#VAPP-210)
   exponential_apps_publish: [],
   // VAPP-122

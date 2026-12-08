@@ -4333,6 +4333,32 @@
       }
     },
     {
+      "name": "exponential_apps_ensure_agent",
+      "title": null,
+      "description": "Give an app its agent when it has none (apps made before agents; its creator or a team owner). Answers {agentId, created}; idempotent. Edit it with exponential_agents_write update.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+          },
+          "teamId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "exponential_apps_records_list",
       "title": null,
       "description": "List an app's records (its own data) newest first: id, kind, data, createdBy, authorId, createdAt. kind narrows. query = the app's JSON records query (its from or kind) (where, sort, group, aggregate, running, before, sum, limit; catalog): answers its value {rows, count, groups?, totals?…} as the app's bindings see it.",
@@ -4813,7 +4839,7 @@
     {
       "name": "exponential_agents_create",
       "title": null,
-      "description": "Create a team agent (owners only). deviceId = a device you may start on (exponential_devices list). instructions = its markdown prompt. skillIds / mcpServerIds = skills / team MCP servers every run starts with. triggers = [{kind: \"schedule\", cron: 5-field, tz?: IANA} | {kind: \"event\", name}] (+ prompt?: the wake's text), enabled: false switches one off; none = it only waits for messages. An app's agent also takes record/webhook kinds and run (apps catalog, section automations). cli, account, model = what it runs on (default: the device's). Returns the agent.",
+      "description": "Create a team agent (owners only). deviceId = a device you may start on (exponential_devices list). instructions = its markdown prompt. skillIds / mcpServerIds = skills / team MCP servers every run starts with. triggers = [{kind: \"schedule\", cron: 5-field, tz?: IANA} | {kind: \"event\", name}] (+ prompt?: the wake's text), enabled: false switches one off; none = it only waits for messages. An app's agent also takes record/webhook kinds and run (apps catalog, section automations). cli, account, model = what it runs on (default: the device's). repositoryId = a team repository its conversations start in (a worktree; null = a scratch dir). Returns the agent.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -5248,6 +5274,12 @@
                 "type": "null"
               }
             ]
+          },
+          "repositoryId": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5261,7 +5293,7 @@
     {
       "name": "exponential_agents_update",
       "title": null,
-      "description": "Update an agent by UUID (owners only; your own Assistant is yours: its prompt is built in, get lists what is editable). Pass only what changes. triggers REPLACES the whole list: keep each kept trigger's id from get, or its firing history resets (a kept one keeps prompt/run unless named); enabled: false switches one off. An app's automations are its agent's triggers (apps catalog, section automations). A new deviceId moves its conversations there. New instructions apply from its next conversation: exponential_sessions_send {agentId, text: \"/new\"} starts it. Returns the agent.",
+      "description": "Update an agent by UUID (owners only; your own Assistant is yours: its prompt is built in, get lists what is editable). Pass only what changes. triggers REPLACES the whole list: keep each kept trigger's id from get, or its firing history resets (a kept one keeps prompt/run unless named); enabled: false switches one off. An app's automations are its agent's triggers (apps catalog, section automations). A new deviceId moves its conversations there; a new repositoryId (null = none) ends them, the next starts in it. A trigger failing the same way 3 times in a row switches itself off. New instructions apply from its next conversation: exponential_sessions_send {agentId, text: \"/new\"} starts it. Returns the agent.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -5695,6 +5727,12 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "repositoryId": {
+            "type": [
+              "string",
+              "null"
             ]
           }
         },
@@ -6387,6 +6425,7 @@
         "exponential_apps_publish",
         "exponential_apps_delete",
         "exponential_apps_access",
+        "exponential_apps_ensure_agent",
         "exponential_apps_records_list",
         "exponential_apps_records_upsert",
         "exponential_apps_records_delete",
@@ -6716,6 +6755,7 @@
         "exponential_apps_publish",
         "exponential_apps_delete",
         "exponential_apps_access",
+        "exponential_apps_ensure_agent",
         "exponential_apps_records_list",
         "exponential_apps_records_upsert",
         "exponential_apps_records_delete",
@@ -7161,6 +7201,7 @@
         "publish": "apps_publish",
         "delete": "apps_delete",
         "access": "apps_access",
+        "ensure_agent": "apps_ensure_agent",
         "catalog": "apps_catalog",
         "render": "apps_render",
         "screenshot": "apps_screenshot",
@@ -8329,7 +8370,7 @@
     {
       "name": "exponential_agents_write",
       "title": "Change agents",
-      "description": "A team's agents (message one with exponential_sessions_send {agentId}): list, get, create, update, delete (owners write). Reads: exponential_agents. Never delete ids from a list result. op = create{teamId, name, deviceId, instructions?, skillIds?, mcpServerIds?, triggers?, icon?, color?, cli?, account?, model?} | update{id, name?, deviceId?, instructions?, skillIds?, mcpServerIds?, triggers?, icon?, color?, cli?, account?, model?} | delete{id}",
+      "description": "A team's agents (message one with exponential_sessions_send {agentId}): list, get, create, update, delete (owners write). Reads: exponential_agents. Never delete ids from a list result. op = create{teamId, name, deviceId, instructions?, skillIds?, mcpServerIds?, triggers?, icon?, color?, cli?, account?, model?, repositoryId?} | update{id, name?, deviceId?, instructions?, skillIds?, mcpServerIds?, triggers?, icon?, color?, cli?, account?, model?, repositoryId?} | delete{id}",
       "annotations": {
         "title": "Change agents",
         "readOnlyHint": false,
@@ -8628,7 +8669,7 @@
     {
       "name": "exponential_apps",
       "title": "Read apps",
-      "description": "Exponential apps (a team's declarative genUI packages, rendered in every client): list, get (the head or a version's package), upsert (= a new DRAFT version; creates the app on a new slug), publish (members and the app's tools run the published version), delete, access (owners: who may use it), catalog (the components, bindings, functions and records a package may use; sections), render (a screen as a viewer sees it, as text), screenshot (that screen painted on your session's device, an image attachment), records_list / records_upsert / records_delete (an app's own data), records_history / records_restore (a record's 90-day history), handoff (run an app's agent hand-off). Writes: exponential_apps_write. op = list{teamId?, limit?, offset?} | get{slug, teamId?, version?} | catalog{sections?, only?} | render{slug, teamId?, screen?, params?, version?, formFactor?, asUser?} | records_list{slug, teamId?, kind?, query?, limit?, offset?} | records_history{slug, id, teamId?}",
+      "description": "Exponential apps (a team's declarative genUI packages, rendered in every client): list, get (the head or a version's package), upsert (= a new DRAFT version; creates the app on a new slug), publish (members and the app's tools run the published version), delete, access (owners: who may use it), ensure_agent (an old app's missing agent), catalog (the components, bindings, functions and records a package may use; sections), render (a screen as a viewer sees it, as text), screenshot (that screen painted on your session's device, an image attachment), records_list / records_upsert / records_delete (an app's own data), records_history / records_restore (a record's 90-day history), handoff (run an app's agent hand-off). Writes: exponential_apps_write. op = list{teamId?, limit?, offset?} | get{slug, teamId?, version?} | catalog{sections?, only?} | render{slug, teamId?, screen?, params?, version?, formFactor?, asUser?} | records_list{slug, teamId?, kind?, query?, limit?, offset?} | records_history{slug, id, teamId?}",
       "annotations": {
         "title": "Read apps",
         "readOnlyHint": true
@@ -8651,6 +8692,7 @@
               "publish",
               "delete",
               "access",
+              "ensure_agent",
               "catalog",
               "render",
               "screenshot",
@@ -8672,7 +8714,7 @@
     {
       "name": "exponential_apps_write",
       "title": "Change apps",
-      "description": "Exponential apps (a team's declarative genUI packages, rendered in every client): list, get (the head or a version's package), upsert (= a new DRAFT version; creates the app on a new slug), publish (members and the app's tools run the published version), delete, access (owners: who may use it), catalog (the components, bindings, functions and records a package may use; sections), render (a screen as a viewer sees it, as text), screenshot (that screen painted on your session's device, an image attachment), records_list / records_upsert / records_delete (an app's own data), records_history / records_restore (a record's 90-day history), handoff (run an app's agent hand-off). Reads: exponential_apps. Never delete ids from a list result. op = upsert{slug, package, teamId?, name?, icon?, color?, description?, note?} | publish{slug, teamId?, version?} | delete{slug, teamId?} | access{slug, teamId?, default?, members?} | screenshot{slug, teamId?, screen?, params?, version?, formFactor?, asUser?} | records_upsert{slug, kind, data, teamId?, id?, author?} | records_delete{slug, id, teamId?} | records_restore{slug, id, eventId, teamId?} | handoff{slug, tool, teamId?, input?, record?}",
+      "description": "Exponential apps (a team's declarative genUI packages, rendered in every client): list, get (the head or a version's package), upsert (= a new DRAFT version; creates the app on a new slug), publish (members and the app's tools run the published version), delete, access (owners: who may use it), ensure_agent (an old app's missing agent), catalog (the components, bindings, functions and records a package may use; sections), render (a screen as a viewer sees it, as text), screenshot (that screen painted on your session's device, an image attachment), records_list / records_upsert / records_delete (an app's own data), records_history / records_restore (a record's 90-day history), handoff (run an app's agent hand-off). Reads: exponential_apps. Never delete ids from a list result. op = upsert{slug, package, teamId?, name?, icon?, color?, description?, note?} | publish{slug, teamId?, version?} | delete{slug, teamId?} | access{slug, teamId?, default?, members?} | ensure_agent{slug, teamId?} | screenshot{slug, teamId?, screen?, params?, version?, formFactor?, asUser?} | records_upsert{slug, kind, data, teamId?, id?, author?} | records_delete{slug, id, teamId?} | records_restore{slug, id, eventId, teamId?} | handoff{slug, tool, teamId?, input?, record?}",
       "annotations": {
         "title": "Change apps",
         "readOnlyHint": false,
@@ -8690,6 +8732,7 @@
               "publish",
               "delete",
               "access",
+              "ensure_agent",
               "screenshot",
               "records_upsert",
               "records_delete",

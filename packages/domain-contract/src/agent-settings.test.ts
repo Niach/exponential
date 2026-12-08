@@ -23,6 +23,10 @@ import {
   rotationAccountsValue,
   rotationAccountOptions,
   rotationCandidates,
+  agentRepositoryValue,
+  nextTriggerFailure,
+  failureReset,
+  triggerPausedNotice,
   normalizeRotationAccounts,
   assistantFabBubble,
   assistantFabVisible,
@@ -355,4 +359,25 @@ describe(`#EXP-2079 the Assistant's chat reads the turn's teams (assistant.chatT
       expect(assistantOwnDevices(c)).toBe(c.expected)
     })
   }
+})
+
+describe(`repository (#FEED-365)`, () => {
+  for (const c of fixture.repository.valueCases) {
+    test(c.name, () => expect(agentRepositoryValue(c.repositoryId, c.repositories)).toEqual(c.expected))
+  }
+})
+
+describe(`triggerFailures (#FEED-365)`, () => {
+  for (const c of fixture.triggerFailures.cases) {
+    test(c.name, () => expect(nextTriggerFailure(c.entry, c.reason)).toEqual(c.expected))
+  }
+  for (const c of fixture.triggerFailures.resetCases) {
+    test(c.name, () => expect(failureReset(c.entry)).toBe(c.expected))
+  }
+  test(`the owner's notice`, () => {
+    expect(triggerPausedNotice(`Autotax`, `Every day at 09:00`, 3, `no device`)).toEqual({
+      title: `Autotax: Every day at 09:00 is paused`,
+      body: `It failed 3 times in a row: no device`,
+    })
+  })
 })
