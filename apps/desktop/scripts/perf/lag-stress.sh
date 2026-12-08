@@ -5,6 +5,8 @@
 #
 #   cargo test -p ui --release --lib --no-run      # (in the heavy lane, --own-target)
 #   apps/desktop/scripts/perf/lag-stress.sh <ui test binary> [rounds] [out dir]
+#   LAG_MODES=idle lag-stress.sh …   # one mode only (stressed arms wait for
+#                                    # a free machine; default: idle stressed)
 #
 # Every run is ONE capped scope (MemoryMax, no swap, CPUQuota = all cores)
 # holding the bench AND its load (EXP_LAG_STRESS=all: a busy thread per
@@ -44,8 +46,9 @@ run() { # <mode> <round>
 
 r=1
 while [ "$r" -le "$rounds" ]; do
-  run idle "$r"
-  run stressed "$r"
+  for mode in ${LAG_MODES:-idle stressed}; do
+    run "$mode" "$r"
+  done
   r=$((r + 1))
 done
 
