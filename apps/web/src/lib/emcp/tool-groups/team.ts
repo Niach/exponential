@@ -11,6 +11,7 @@ import { err, ok } from "../helpers"
 import { assertFullAccess, assertTeamFullyGranted, assertTeamVisible, isBoardGranted } from "../scope"
 import { caller, page, pageInput, READ_ONLY, REPOSITORY_CI_CONFIGURED_EVENT, strictInput, uuidString } from "./shared"
 import type { ToolScope } from "./scope"
+import { listFlakes } from "@/lib/merge-train/retry"
 
 export function registerTeamTools(scope: ToolScope) {
   const { server, user, request, access, loadCallerSession } = scope
@@ -189,15 +190,16 @@ export function registerTeamTools(scope: ToolScope) {
     `exponential_repositories_runs`,
     {
       annotations: READ_ONLY,
-      description: `CI runs, newest first (ours and GitHub Actions; source = provider), with their jobs.`,
+      description: `CI runs, newest first (ours and GitHub Actions; source = provider), with their jobs. flakes: true = the flake registry instead (checks that passed on the merge train's retry, most first).`,
       inputSchema: strictInput({
         repositoryId: uuidString.optional(),
         teamId: uuidString.optional(),
         state: z.enum([`pending`, `success`, `failure`]).optional(),
+        flakes: z.boolean().optional(),
         ...pageInput,
       }),
     },
-    async ({ repositoryId, teamId, state, limit, offset }) => {
+    async ({ repositoryId, teamId, state, flakes, limit, offset }) => {
       try {
         if (!repositoryId && !teamId) throw new Error(`Name a repositoryId or a teamId`)
         let team = teamId ?? null
@@ -208,6 +210,8 @@ export function registerTeamTools(scope: ToolScope) {
         }
         assertTeamVisible(access, team!)
         const take = Math.min(limit ?? 20, 50)
+        // #EXP-2580 (merge-train.json `pipeline.retry`): the flake registry.
+        if (flakes) return ok({ flakes: await listFlakes({ teamId: team!, repositoryId }, take) })
         const runs = await db
           .select({
             id: ciRuns.id,

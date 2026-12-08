@@ -40,6 +40,9 @@ import {
   trainQueue,
   trainVerdict,
   bridgeRequired,
+  passedOnRetry,
+  trainRetry,
+  TRAIN_PIPELINE_CHECK,
   landRefusal,
   type HoldReason,
   type MergeEvent,
@@ -59,6 +62,7 @@ import { ciJobs, ciRuns, mergeTrainEvents, mergeTrains, pullRequestChecks, pullR
 import { forgeFor, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
 import { readCommitChecks, TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
 import { confirmLanding } from "@/lib/merge-train/confirm"
+import { recordFlakes, retryFailedAt } from "@/lib/merge-train/retry"
 import {
   closedIssueIdentifiers,
   postAssistantBatch,
@@ -586,6 +590,16 @@ function failingAt(checks: TrainCheck[], required: string[]): Array<{ name: stri
   })
 }
 
+/** #EXP-2580: the gated checks that make a run red (no required names =
+ *  every check of the run but the pipeline's own result). */
+function failingNames(checks: TrainCheck[], required: string[]): string[] {
+  if (required.length > 0) return failingAt(checks, required).map((c) => c.name)
+  const latest = new Map(checks.map((c) => [c.name, c]))
+  return [...latest.values()]
+    .filter((c) => c.name !== TRAIN_PIPELINE_CHECK && c.status === `completed` && !PASSING.has(c.conclusion ?? ``))
+    .map((c) => c.name)
+}
+
 /** Train heads whose own-CI run is settled (started, or the pipeline does
  *  not fire on `merge_train`): not asked again by this process. */
 const ownTrainRuns = new Set<string>()
@@ -688,13 +702,29 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
     if (now.getTime() - run.createdAt.getTime() <= RUN_TIMEOUT_MS) return true
     verdict.state = `error`
   }
+  // #EXP-2580 (merge-train.json `pipeline.retry`): a red run re-runs its
+  // failed jobs once on the same head; what passes then is a flake.
+  const retry = trainRetry({ verdict: verdict.state, checks: outcome.checks, retriedAt: run.retriedAt?.getTime() ?? null, now: now.getTime() })
+  if (retry === `wait`) return true
+  if (retry === `retry`) {
+    const failing = failingNames(checks, required)
+    if ((await retryFailedAt(repo.id, outcome.head!, failing)) > 0) {
+      await db.update(mergeTrains).set({ retriedAt: now, retryFailing: failing }).where(eq(mergeTrains.id, run.id))
+      return true
+    }
+  }
+  if (run.retriedAt && (verdict.state === `green` || verdict.state === `red`)) {
+    const flakes = passedOnRetry(run.retryFailing ?? [], checks)
+    if (flakes.length > 0) await recordFlakes(run, outcome.head!, flakes, now)
+  }
   const byNumber = new Map([...prs.values()].map((pr) => [pr.number, pr.id]))
   const unitOf = (numbers: number[]): string[] | null => {
     const ids = numbers.map((n) => byNumber.get(n))
     if (ids.some((id) => !id)) return null
     return units.find((unit) => unit.length === ids.length && unit.every((id, i) => id === ids[i])) ?? null
   }
-  const plan: PlanRun<string> = { units, attempt: run.attempt, bisect: run.bisectOf !== null, pending: run.pending }
+  // A run that retried spent the batch's re-run: red again bisects or bounces.
+  const plan: PlanRun<string> = { units, attempt: run.retriedAt ? Math.max(run.attempt, 1) : run.attempt, bisect: run.bisectOf !== null, pending: run.pending }
   const decision = decideRun(plan, verdict, unitOf)
   if (!decision) return true
   const conflicts: Record<string, string[]> = {}

@@ -13,6 +13,8 @@ import {
   failingText,
   heldText,
   landingConfirmed,
+  passedOnRetry,
+  trainRetry,
   landRefusal,
   mergedText,
   mergedNowText,
@@ -91,6 +93,12 @@ describe(`merge-train fixture`, () => {
   })
   it.each(fixture.pipeline.checksModes)(`pipeline checks: $name`, ({ input, expected }) => {
     expect(trainChecksMode(input as never)).toBe(expected as never)
+  })
+  it.each(fixture.pipeline.retry.cases)(`retry: $name`, ({ input, expected }) => {
+    expect(trainRetry(input as never)).toBe(expected as never)
+  })
+  it.each(fixture.pipeline.retry.flakes)(`retry flakes: $name`, ({ failing, checks, expected }) => {
+    expect(passedOnRetry(failing, checks as never)).toEqual(expected)
   })
   it.each(fixture.pipeline.landGuard.cases)(`land guard: $name`, ({ input, expected }) => {
     expect(landRefusal(input as never)).toBe(expected)
