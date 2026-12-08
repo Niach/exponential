@@ -113,6 +113,17 @@ describe(`runExpressAction`, () => {
     expect(remove.commits[0]!.writes).toEqual([{ op: `delete`, id: ENTRY }])
   })
 
+  test(`#VAPP-334: the dialog's one Save (log) patches the open entry and creates when none is open`, async () => {
+    const rows = [{ id: ENTRY, kind: `entry`, data: { date: `2026-12-01`, hours: 2, note: null, project: null } }]
+    const save = harness(rows)
+    await runExpressAction(app, APP, `log`, { entry: ENTRY, date: `2026-12-01`, hours: 3, note: ``, project: `` }, save.deps)
+    expect(save.failures).toEqual([])
+    expect(save.commits[0]!.writes).toEqual([{ op: `upsert`, kind: `Entry`, id: ENTRY, data: { hours: 3 } }])
+    const fresh = harness(rows)
+    await runExpressAction(app, APP, `log`, { entry: ``, date: `2026-12-02`, hours: 1, note: ``, project: `` }, fresh.deps)
+    expect(fresh.commits[0]!.writes.map((w) => [w.op, `id` in w && w.id === ENTRY])).toEqual([[`upsert`, false]])
+  })
+
   test(`a rollback is the failed-action toast with the package's message: nothing commits, no ui`, async () => {
     const h = harness()
     const result = await runExpressAction(app, APP, `log`, { date: `2026-12-01`, hours: 0, note: ``, project: `` }, h.deps)

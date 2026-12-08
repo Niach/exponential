@@ -2,18 +2,19 @@
 //! (`fixtures/device-models.json` LAYOUT ×4): the pure view is
 //! [`domain::device_models`] (re-exported here, replayed over the fixture's
 //! `cases`); this file draws it as ONE genUI document of catalog components
-//! (Page / Section / Alert / Meter / Toolbar / Row / Badge / Button / Menu /
+//! (Page / Stack / Section / SettingsRow / Meter / Row / Badge / Button / Menu /
 //! Progress / AlertDialog) and runs its actions.
 //!
 //! [`ModelsSection`] is used two ways:
 //! - THIS device (`local`): the This device › Models page, a Page titled
-//!   `copy.title` with the hardware line as its subtitle, drawn from the
+//!   `copy.title` with the hardware line as its subtitle (its sections at
+//!   the top level, #EXP-2519), drawn from the
 //!   in-process report (`etalk_engine::device_models::report`, read off the
 //!   main thread every second while it shows, so a download moves live);
 //!   actions run in-process (`etalk::device_models::run`), reveal opens the
 //!   talk dir.
-//! - ANOTHER device (`remote`): a Section in its settings after the CI runner
-//!   section, from the synced `devices.models`; actions queue
+//! - ANOTHER device (`remote`): top-level Sections (Models, then one per
+//!   group) in its settings after the CI runner section, from the synced `devices.models`; actions queue
 //!   `devices.modelCommand`. Remove asks the confirm first everywhere.
 
 use std::path::PathBuf;
@@ -113,39 +114,88 @@ fn row_node(row: &Row) -> Value {
     node
 }
 
-/// The block as ONE document (device-models.json LAYOUT). `page` = the IDE's
-/// own device (a Page, the reveal Toolbar); else a Section. `confirm` = the
-/// name of the model whose Remove waits for its confirm.
-pub(crate) fn models_tree(view: &View, page: bool, confirm: Option<&str>) -> Value {
-    let section = test_id("section", "");
-    let mut children = Vec::new();
-    if let Some(notice) = &view.notice {
-        children.push(json!({
-            "id": format!("{section}-notice"),
-            "component": "Alert",
-            "props": {"type": notice.kind, "title": notice.title, "message": notice.message},
-        }));
-    }
-    if let Some(meter) = &view.meter {
-        let segments: Vec<Value> =
-            meter.segments.iter().map(|segment| json!({"value": segment.value, "tone": segment.tone, "label": segment.label})).collect();
-        children.push(json!({
-            "id": format!("{section}-meter"),
-            "component": "Meter",
-            "props": {"label": meter.label, "value": meter.value, "max": meter.max, "segments": segments},
-        }));
-        if page {
-            children.push(json!({
-                "id": format!("{section}-toolbar"),
-                "component": "Toolbar",
-                "children": [{
+/// #EXP-2511 / #EXP-2519 (one card level): the notice is an inline row of
+/// the Models card (the type's glyph and tone, the title over the muted
+/// message), never a framed Alert (web `runnerInlineNotice`).
+fn inline_notice(id: &str, notice: &Notice) -> Value {
+    let warning = notice.kind == "warning";
+    json!({
+        "id": id,
+        "component": "Box",
+        "style": {"display": "flex", "flexDirection": "row", "alignItems": "flex-start", "gap": "$spacing.sm", "paddingHorizontal": "$spacing.md", "paddingVertical": "$spacing.md"},
+        "children": [
+            {"id": format!("{id}-icon"), "component": "Icon", "props": {"name": if warning { "ui-warning" } else { "ui-info" }, "size": "sm", "tone": if warning { "warning" } else { "info" }}},
+            {"id": format!("{id}-body"), "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": "$spacing.xxs", "flexGrow": 1, "minWidth": 0}, "children": [
+                {"id": format!("{id}-title"), "component": "Text", "props": {"text": notice.title, "variant": "label"}},
+                {"id": format!("{id}-message"), "component": "Text", "props": {"text": notice.message, "variant": "muted"}},
+            ]},
+        ],
+    })
+}
+
+/// The storage line (#EXP-2519): a SettingsRow, the size over the folder on
+/// the left, the usage bar as its trailing compact control (+ the reveal
+/// icon Button beside it on the device itself).
+fn meter_row(section: &str, meter: &Meter, page: bool) -> Value {
+    let segments: Vec<Value> = meter.segments.iter().map(|segment| json!({"value": segment.value, "tone": segment.tone, "label": segment.label})).collect();
+    let bar = json!({
+        "id": format!("{section}-meter"),
+        "component": "Meter",
+        "props": {"max": meter.max, "segments": segments},
+        "style": {"flexGrow": 1, "minWidth": 0},
+    });
+    let control = if page {
+        json!({
+            "id": format!("{section}-meter-control"),
+            "component": "Stack",
+            "props": {"direction": "horizontal", "gap": "sm", "align": "center"},
+            "style": {"width": "100%"},
+            "children": [
+                bar,
+                {
                     "id": format!("{section}-reveal"),
                     "component": "Button",
-                    "props": {"label": copy("reveal"), "icon": "folder-open", "variant": "ghost", "size": "sm"},
+                    "props": {"label": copy("reveal"), "icon": "folder-open", "variant": "ghost", "size": "icon-xs"},
                     "on": press(EVENT_REVEAL, json!({})),
-                }],
-            }));
+                },
+            ],
+        })
+    } else {
+        bar
+    };
+    json!({
+        "id": format!("{section}-meter-row"),
+        "component": "SettingsRow",
+        "props": {"label": meter.label, "description": meter.value, "stackBelow": "never"},
+        "children": [control],
+    })
+}
+
+/// The block as ONE document (device-models.json LAYOUT, #EXP-2519: top-level
+/// Sections). `page` = the IDE's own device (a Page whose first Section is
+/// untitled, the reveal beside the meter); else a Stack of Sections, Models
+/// first (hardware as its caption). `confirm` = the name of the model whose
+/// Remove waits for its confirm.
+pub(crate) fn models_tree(view: &View, page: bool, confirm: Option<&str>) -> Value {
+    let section = test_id("section", "");
+    let mut rows = Vec::new();
+    if let Some(notice) = &view.notice {
+        rows.push(inline_notice(&format!("{section}-notice"), notice));
+    }
+    if let Some(meter) = &view.meter {
+        rows.push(meter_row(&section, meter, page));
+    }
+    let mut children = Vec::new();
+    if page {
+        if !rows.is_empty() {
+            children.push(json!({"id": format!("{section}-storage"), "component": "Section", "children": rows}));
         }
+    } else {
+        let mut props = json!({"title": copy("title")});
+        if let Some(hardware) = &view.hardware {
+            props["caption"] = json!(hardware);
+        }
+        children.push(json!({"id": section, "component": "Section", "props": props, "children": rows}));
     }
     for group in &view.groups {
         children.push(json!({
@@ -175,11 +225,12 @@ pub(crate) fn models_tree(view: &View, page: bool, confirm: Option<&str>) -> Val
         }
         json!({"id": section, "component": "Page", "props": props, "children": children})
     } else {
-        let mut props = json!({"title": copy("title")});
-        if let Some(hardware) = &view.hardware {
-            props["caption"] = json!(hardware);
-        }
-        json!({"id": section, "component": "Section", "props": props, "children": children})
+        json!({
+            "id": format!("{section}-sections"),
+            "component": "Stack",
+            "props": {"direction": "vertical", "gap": "lg", "align": "stretch"},
+            "children": children,
+        })
     }
 }
 
@@ -478,7 +529,7 @@ mod tests {
     }
 
     #[test]
-    fn the_own_device_is_a_page_with_the_reveal_toolbar() {
+    fn the_own_device_is_a_page_with_the_reveal_beside_the_meter() {
         let (view, local) = case_view("the IDE's own voice device: every voice model in use, reveal only");
         let tree = models_tree(&view, local, None);
         assert_eq!(tree["component"], "Page");
@@ -487,6 +538,14 @@ mod tests {
         let mut all = Vec::new();
         ids(&tree, &mut all);
         assert!(all.contains(&"device-models-reveal".to_string()));
+        // #EXP-2519: an untitled storage Section (the meter row), then the
+        // groups as top-level Sections.
+        let kids: Vec<&str> = tree["children"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(kids, ["device-models-storage", "device-models-group-voice", "device-models-group-runtime"]);
+        let row = &tree["children"][0]["children"][0];
+        assert_eq!(row["component"], "SettingsRow");
+        assert_eq!(row["props"]["label"], "3.7 GB of models");
+        assert_eq!(row["props"]["description"], "~/.local/share/exponential/talk");
         assert!(all.contains(&"device-model-voice.stt".to_string()));
         assert!(all.contains(&"device-model-menu-voice.stt".to_string()));
         let unique: std::collections::HashSet<&String> = all.iter().collect();
@@ -494,11 +553,15 @@ mod tests {
     }
 
     #[test]
-    fn a_remote_failure_is_a_section_with_retry_and_the_row_alert() {
+    fn a_remote_failure_is_top_level_sections_with_retry_and_the_row_alert() {
         let (view, local) = case_view("a failed download offers Retry with the device's sentence");
         let tree = models_tree(&view, local, None);
-        assert_eq!(tree["component"], "Section");
-        assert_eq!(tree["props"]["caption"], "RTX 4090 24 GB · 64 GB RAM");
+        assert_eq!(tree["component"], "Stack");
+        let models = &tree["children"][0];
+        assert_eq!(models["component"], "Section");
+        assert_eq!(models["id"], "device-models");
+        assert_eq!(models["props"]["caption"], "RTX 4090 24 GB · 64 GB RAM");
+        assert!(tree["children"].as_array().unwrap()[1..].iter().all(|group| group["component"] == "Section"));
         let text = tree.to_string();
         assert!(text.contains("device-model-button-voice.stt"));
         assert!(text.contains("Checksum mismatch: the file was discarded."));

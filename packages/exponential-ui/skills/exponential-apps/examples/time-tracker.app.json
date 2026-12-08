@@ -228,6 +228,9 @@
           },
           "project": {
             "type": "string"
+          },
+          "entry": {
+            "type": "string"
           }
         },
         "required": [
@@ -251,6 +254,7 @@
         {
           "records_upsert": {
             "kind": "entry",
+            "id": "params.entry",
             "data": {
               "date": "params.date",
               "hours": "params.hours",
@@ -1241,6 +1245,9 @@
               "functionCall": {
                 "@call": "actions_log",
                 "args": {
+                  "entry": {
+                    "@path": "/draft/entry"
+                  },
                   "date": {
                     "@path": "/draft/date"
                   },
@@ -1355,8 +1362,7 @@
           "submit": "Save",
           "cancel": true,
           "children": [
-            "deleteBtn",
-            "saveEditBtn"
+            "deleteBtn"
           ],
           "on": {
             "cancel": {
@@ -1402,55 +1408,6 @@
                 "args": {
                   "entry": {
                     "@path": "/draft/entry"
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "saveEditBtn",
-          "component": "Button",
-          "label": "Save changes",
-          "variant": "secondary",
-          "visible": {
-            "@call": "cond",
-            "args": {
-              "if": {
-                "@call": "expr",
-                "args": {
-                  "expr": "e != ''",
-                  "default": false,
-                  "vars": {
-                    "e": {
-                      "@path": "/draft/entry"
-                    }
-                  }
-                }
-              },
-              "then": true,
-              "else": false
-            }
-          },
-          "on": {
-            "press": {
-              "functionCall": {
-                "@call": "actions_edit",
-                "args": {
-                  "entry": {
-                    "@path": "/draft/entry"
-                  },
-                  "date": {
-                    "@path": "/draft/date"
-                  },
-                  "hours": {
-                    "@path": "/draft/hours"
-                  },
-                  "note": {
-                    "@path": "/draft/note"
-                  },
-                  "project": {
-                    "@path": "/draft/project"
                   }
                 }
               }
@@ -2020,6 +1977,81 @@
       },
       "action": {
         "name": "edit",
+        "params": {
+          "entry": "e2",
+          "date": "2026-11-02",
+          "hours": 1.5
+        }
+      },
+      "expect": {
+        "records": {
+          "entry": [
+            {
+              "id": "e1"
+            },
+            {
+              "id": "e2",
+              "author": "member",
+              "hours": 1.5
+            },
+            {
+              "id": "e3"
+            },
+            {
+              "id": "e4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "saving the open entry patches it, no second entry",
+      "now": "2026-11-12T09:00:00.000Z",
+      "records": {
+        "entry": [
+          {
+            "id": "e1",
+            "author": "member",
+            "date": "2026-11-02",
+            "hours": 7.5,
+            "note": "Sprint planning",
+            "project": "web"
+          },
+          {
+            "id": "e2",
+            "author": "member",
+            "date": "2026-11-02",
+            "hours": 1
+          },
+          {
+            "id": "e3",
+            "author": "member",
+            "date": "2026-11-03",
+            "hours": 8,
+            "project": "ios"
+          },
+          {
+            "id": "e4",
+            "author": "member",
+            "date": "2026-10-30",
+            "hours": 6
+          },
+          {
+            "id": "a1",
+            "date": "2026-11-04",
+            "hours": 5,
+            "author": "ada"
+          }
+        ],
+        "settings": [
+          {
+            "hours_per_month": 120,
+            "author": "owner1"
+          }
+        ]
+      },
+      "action": {
+        "name": "log",
         "params": {
           "entry": "e2",
           "date": "2026-11-02",

@@ -1,5 +1,9 @@
 package com.exponential.app.ui.settings
 
+import com.exponential.app.ui.components.SettingsBand
+import com.exponential.app.ui.components.SettingsChrome
+import com.exponential.app.ui.components.settingsRowShown
+
 import com.exponential.app.domain.listed
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.exponential.app.ui.components.PageHeader
@@ -654,7 +658,8 @@ internal fun VoiceSettingsForm(
 
         val deviceId = settings.voiceDeviceId
         if (deviceId != null) {
-            Spacer(Modifier.height(12.dp))
+            SettingsChrome { Spacer(Modifier.height(12.dp)) }
+            SettingsBand {
             SectionHeader(
                 Voice.trayHeader(vocabulary.deviceNames[deviceId] ?: Voice.Copy.ELLIPSIS),
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -703,10 +708,11 @@ internal fun VoiceSettingsForm(
                 )
               }
             }
+            }
             // #NEW-56: invalid input, inline under the field (never a toast).
             if (!assistantBlock) FieldError(wakePhraseError, modifier = Modifier.padding(start = 20.dp, top = 6.dp))
             // NEW-57: the meeting rows, their own group with no header, right under the tray group.
-            Spacer(Modifier.height(12.dp))
+            SettingsChrome { Spacer(Modifier.height(12.dp)) }
             MeetingRows(
                 settings = settings,
                 armed = armed,
@@ -829,6 +835,7 @@ private fun MeetingRows(
  */
 @Composable
 private fun KeyBindingRow(label: String, value: String, modifier: Modifier = Modifier) {
+    if (!settingsRowShown(label)) return
     Row(
         modifier = modifier
             .fillMaxWidth()

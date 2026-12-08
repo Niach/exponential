@@ -84,6 +84,14 @@ object DevicesList {
         )
     }
 
+    /** #EXP-2519 `devices-list.json` `dangerZone`: the device settings
+     *  page's Danger zone (band, the row's muted sentence, its button). */
+    object DangerZone {
+        const val BAND = "Danger zone"
+        const val TEXT = "Remove this device until Exponential starts on it again."
+        const val BUTTON = "Remove device"
+    }
+
     enum class Group(val wire: String) { Online("online"), Offline("offline") }
 
     enum class Kind(val wire: String) { Login("login"), Update("update"), UpdateQueued("update_queued") }

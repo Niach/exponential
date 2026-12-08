@@ -107,6 +107,7 @@
     "startNeedsWork": "Name the session to message (sessionId, agentId, appId or parentId), or give the new session a text or issues; wakeOn alone watches from your own session",
     "wakeOnNeedsTarget": "wakeOn never starts a session: pass sessionId (your own, without text, to wake yourself; or the session you message) or parentId",
     "endedNothingToAnswer": "This session has ended: nothing to answer",
+    "parentBranchUnpublished": "{branch} (the parent's branch) is not on origin, and a child bases on it: push it (`git push -u origin {branch}`), then start the child again.",
     "continuationRedirect": "{id} has ended: this went to {continuationId}, its live continuation.",
     "continuedBy": "{ended} had ended: a message from {actor} continues it as {fresh}, which reports to you.",
     "endedReportUnread": "This session has ended and its end report is still unread in your input: read it first, then message it again if it should continue.",

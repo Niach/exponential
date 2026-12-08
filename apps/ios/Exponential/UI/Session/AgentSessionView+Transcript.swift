@@ -259,6 +259,7 @@ extension AgentSessionView {
                 .modifier(InitialBottomOffset(keepBottom: sendSettling))
                 .modifier(FollowPinTracker(
                     atBottom: $atBottom,
+                    distance: feedDistance,
                     slack: AgentSessionLayout.followSlack,
                     hold: deepLink != nil || findLink != nil || transcriptFind.holding,
                     repin: { proxy.scrollTo(AgentSessionLayout.bottomAnchor, anchor: .bottom) }
@@ -335,6 +336,7 @@ extension AgentSessionView {
                     }
                 ))
                 .onAppear {
+                    followTailId = model.transcript.last?.id
                     if deepLink == nil {
                         proxy.scrollTo(AgentSessionLayout.bottomAnchor, anchor: .bottom)
                     }
@@ -358,14 +360,32 @@ extension AgentSessionView {
                         }
                     }
                 }
+                // #EXP-2520 FOLLOW: new rows follow only within the jump
+                // circle's slack of the bottom; up in the history the offset
+                // holds (the scroll view keeps it, nothing scrolls) and the
+                // rows count into the circle's hint.
                 .onChange(of: model.feedCount) { _, _ in
-                    if atBottom {
-                        proxy.scrollTo(AgentSessionLayout.bottomAnchor, anchor: .bottom)
+                    // The rows past the tail row the reader last had: older
+                    // rows paging in above, a tool run or a reply growing in
+                    // place add none (they never light the hint).
+                    let entries = model.transcript
+                    let previous = followTailId
+                    followTailId = entries.last?.id
+                    let added: Int
+                    if let previous, let index = entries.lastIndex(where: { $0.id == previous }) {
+                        added = entries.count - 1 - index
+                    } else {
+                        added = entries.isEmpty ? 0 : 1
                     }
+                    let follow = added > 0 ? followEvent(.rows, added: added) : followEvent(.grow)
+                    guard follow else { return }
+                    if !atBottom { atBottom = true }
+                    proxy.scrollTo(AgentSessionLayout.bottomAnchor, anchor: .bottom)
                 }
                 // #FEED-237: a press puts the bubble at the bottom: follow it.
                 .onChange(of: model.ownPending.count) { old, new in
                     guard new > old else { return }
+                    _ = followEvent(.send)
                     atBottom = true
                     // #EXP-1976: from a reader scrolled up over tall lazy
                     // rows the jump lands on their ESTIMATED heights; the
@@ -391,12 +411,17 @@ extension AgentSessionView {
                 // EXP-795: back at the bottom, the window slides with the stream
                 // again (web/Android/desktop parity).
                 .onChange(of: atBottom) { _, now in
-                    if now { earlierAnchor = nil }
+                    // Back inside the slack: following again clears the hint.
+                    if now {
+                        earlierAnchor = nil
+                        _ = followEvent(.scrollDown)
+                    }
                     model.noteAtBottom(now)
                 }
                 .onChange(of: agentTab) { _, _ in
                     // A deep link taken closes the tab to reach its card.
                     guard deepLink == nil else { return }
+                    _ = followEvent(.jump)
                     atBottom = true
                     proxy.scrollTo(AgentSessionLayout.bottomAnchor, anchor: .bottom)
                 }
@@ -407,7 +432,7 @@ extension AgentSessionView {
                     // scrolled away from the newest row of a non-empty feed.
                     ZStack {
                         if !atBottom, model.hasFeed {
-                            JumpToBottomButton {
+                            JumpToBottomButton(unseen: followUnseen) {
                                 // Re-arm follow directly (Android parity: the
                                 // tap sets follow=true) instead of waiting
                                 // for the scroll geometry to flip atBottom —
@@ -419,6 +444,7 @@ extension AgentSessionView {
                                 // (EXP-306). With atBottom set here the button
                                 // hides at once and the growth observer keeps
                                 // chasing the bottom.
+                                _ = followEvent(.jump)
                                 deepLink = nil
                                 atBottom = true
                                 withAnimation(motion.standard) {
@@ -434,6 +460,24 @@ extension AgentSessionView {
                 }
             }
         }
+    }
+
+    /// #EXP-2520 FOLLOW: one event through `Chats.Transcript.follow`
+    /// (`followCases`): keeps the jump circle's hint count and says whether
+    /// the feed scrolls to its bottom. The distance is the follow pin's: 0
+    /// while pinned (growth under a following reader never unpins it), else
+    /// the last geometry sample, taken before this event's rows laid out.
+    func followEvent(_ event: Chats.Transcript.FollowEvent, added: Int = 1) -> Bool {
+        let decision = Chats.Transcript.follow(
+            distance: atBottom ? 0 : feedDistance.value,
+            slack: Double(AgentSessionLayout.followSlack),
+            event: event,
+            held: deepLink != nil || findLink != nil || transcriptFind.holding,
+            unseen: followUnseen,
+            added: added
+        )
+        if decision.unseen != followUnseen { followUnseen = decision.unseen }
+        return decision.follow
     }
 
     /// #EXP-1625: everything `feedRow` draws one row from, as a value. The

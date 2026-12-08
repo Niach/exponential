@@ -2369,8 +2369,23 @@
             }
           },
           {
-            "$slot": "trailing",
-            "$if": "!props.rail"
+            "part": "trailing",
+            "component": "Box",
+            "$wrap": [
+              "hasSlot.trailing",
+              "!props.rail"
+            ],
+            "style": {
+              "display": "flex",
+              "flexDirection": "row",
+              "alignItems": "center"
+            },
+            "children": [
+              {
+                "$slot": "trailing",
+                "$if": "!props.rail"
+              }
+            ]
           },
           {
             "part": "chevron",

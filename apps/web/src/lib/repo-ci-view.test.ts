@@ -46,36 +46,57 @@ const base = (over: Partial<RepoCiSectionInput> = {}): RepoCiSectionInput => ({
 })
 
 describe(`repoCiSectionTree (repo-ci.json SETTINGS TAB)`, () => {
-  it(`a Section titled CI: pipelines with their Chip{dot}, required checks, secrets, then Add secret`, () => {
+  it(`a Section titled CI (pipelines with their Chip{dot}, required checks, switches), then a Section Secrets`, () => {
     const tree = repoCiSectionTree(base())
-    expect(tree).toMatchObject({ id: ids.ci, component: `Section`, props: { title: copy.ci.section } })
-    const pipes = find(tree, ids.pipelines)!
+    expect(tree.component).toBe(`Stack`)
+    expect(tree.children?.map((c) => [c.id, c.component])).toEqual([
+      [ids.ci, `Section`],
+      [ids.secrets, `Section`],
+      [`repo-ci-secret-dialog`, `Dialog`],
+      [`repo-ci-delete-secret`, `AlertDialog`],
+    ])
+    expect(tree.children?.map((c) => c.props?.title).slice(0, 2)).toEqual([copy.ci.section, copy.ci.secrets.title])
+    const ci = find(tree, ids.ci)!
+    const pipes = find(ci, ids.pipelines)!
     expect(pipes.children?.map((r) => r.props?.title)).toEqual([`ci`, `nightly`])
     expect(pipes.children?.[1]?.slots?.trailing?.props).toMatchObject({ label: `Failing`, dot: `$color.destructive` })
     expect(pipes.children?.[0]?.slots?.trailing?.props).toMatchObject({ label: `Running`, dot: `$color.warning` })
-    const chips = find(tree, ids.required)!
+    const chips = find(ci, ids.required)!
     expect(chips.component).toBe(`ChipInput`)
     expect(chips.props).toMatchObject({ values: { "@path": REPO_CI_PATHS.required }, placeholder: copy.ci.required.placeholder, disabled: false })
     expect(chips.props?.suggestions).toEqual([
       { label: `build`, value: `build` },
       { label: `test`, value: `test` },
     ])
-    const secrets = find(tree, ids.secrets)!
-    expect(secrets.component).toBe(`Table`)
-    expect((secrets.props?.columns as Array<{ label: string }>).slice(0, 2).map((c) => c.label)).toEqual(Object.values(copy.ci.secrets.columns))
-    expect(secrets.slots?.actions?.props?.label).toBe(copy.ci.secrets.delete)
-    expect(find(tree, ids.addSecret)?.props?.label).toBe(copy.ci.secrets.add)
+    // eCode: no GitHub switches, only the secrets for pull requests (#EXP-2180).
+    expect(all(ci, `Switch`).map((s) => s.id)).toEqual([ids.pullRequestSecrets])
+    expect(find(ci, `repo-ci-secrets-heading`)).toBeUndefined()
+    expect(all(tree, `Table`)).toEqual([])
+  })
+
+  it(`Secrets (#EXP-2532): a Row per secret with a compact Delete, Add secret = the Section's action`, () => {
+    const secrets = find(repoCiSectionTree(base()), ids.secrets)!
+    expect(secrets.props).toMatchObject({ title: copy.ci.secrets.title, count: 1, actionLabel: copy.ci.secrets.add })
+    expect(secrets.on?.action?.event).toEqual({ name: REPO_CI_EVENTS.addSecret })
+    const row = find(secrets, `${ids.secrets}.NPM_TOKEN`)!
+    expect(row.component).toBe(`Row`)
+    expect(row.props).toMatchObject({ title: `NPM_TOKEN`, meta: { "@call": `formatRelativeTime`, args: { value: `2026-11-12T10:00:00.000Z` } } })
+    expect(row.slots?.trailing).toMatchObject({ component: `Button`, props: { label: copy.ci.secrets.delete, variant: `ghost`, size: `sm` } })
+    expect(row.slots?.trailing?.on?.press?.event).toEqual({ name: REPO_CI_EVENTS.deleteSecret, context: { name: `NPM_TOKEN` } })
+    const tree = repoCiSectionTree(base())
     expect(find(tree, `repo-ci-secret-dialog`)?.component).toBe(`Dialog`)
     expect(find(tree, `repo-ci-secret-value`)?.props?.type).toBe(`password`)
     expect(find(tree, `repo-ci-delete-secret`)?.props).toMatchObject({ title: copy.ci.secrets.deleteTitle, confirmLabel: copy.ci.secrets.deleteConfirm, destructive: true })
-    // eCode: no GitHub switches, only the secrets for pull requests (#EXP-2180).
-    expect(all(tree, `Switch`).map((s) => s.id)).toEqual([ids.pullRequestSecrets])
+    expect(all(secrets, `Button`).map((b) => b.id)).toEqual([`${ids.secrets}.NPM_TOKEN.delete`])
+    // The overlays sit beside the Section (a closed one would rule a hairline in it).
+    expect(secrets.children?.map((c) => c.component)).toEqual([`Row`])
   })
 
   it(`no runs, no secrets: the muted texts`, () => {
     const tree = repoCiSectionTree(base({ pipelines: [], secrets: [] }))
     expect(find(tree, ids.pipelines)?.props).toMatchObject({ text: copy.ci.noPipeline, variant: `muted` })
-    expect(find(tree, ids.secrets)?.props).toMatchObject({ text: copy.ci.secrets.empty, variant: `muted` })
+    expect(find(tree, `${ids.secrets}-empty`)?.props).toMatchObject({ text: copy.ci.secrets.empty, variant: `muted` })
+    expect(find(tree, ids.secrets)?.props?.count).toBeUndefined()
   })
 
   it(`GitHub: the switches in order with the stored values`, () => {
@@ -91,23 +112,25 @@ describe(`repoCiSectionTree (repo-ci.json SETTINGS TAB)`, () => {
     const tree = repoCiSectionTree(base({ provider: `github`, manager: false }))
     expect(find(tree, ids.required)?.props?.disabled).toBe(true)
     expect(all(tree, `Switch`).every((s) => s.props?.disabled === true)).toBe(true)
-    expect(find(tree, ids.addSecret)).toBeUndefined()
+    const secrets = find(tree, ids.secrets)!
+    expect(secrets.props?.actionLabel).toBeUndefined()
+    expect(secrets.on).toBeUndefined()
     expect(find(tree, `repo-ci-delete-secret`)).toBeUndefined()
-    expect(find(tree, ids.secrets)?.slots?.actions).toBeUndefined()
+    expect(find(tree, `repo-ci-secret-dialog`)).toBeUndefined()
+    expect(all(secrets, `Button`)).toEqual([])
   })
 
-  it(`secrets still loading: no Secrets block yet`, () => {
+  it(`secrets still loading: no Secrets section yet`, () => {
     const tree = repoCiSectionTree(base({ secrets: null }))
+    expect(tree.children?.map((c) => c.id)).toEqual([ids.ci])
     expect(find(tree, ids.secrets)).toBeUndefined()
-    expect(find(tree, ids.addSecret)).toBeUndefined()
+    expect(find(tree, `repo-ci-secret-dialog`)).toBeUndefined()
     expect(find(tree, ids.required)).toBeDefined()
   })
 
-  it(`phones: secret Rows and a Drawer`, () => {
+  it(`phones: the same Rows, Add secret opens a Drawer`, () => {
     const tree = repoCiSectionTree(base({ phone: true }))
-    const row = find(tree, `${ids.secrets}.NPM_TOKEN`)!
-    expect(row.component).toBe(`Row`)
-    expect(row.slots?.trailing?.on?.press?.event).toEqual({ name: REPO_CI_EVENTS.deleteSecret, context: { name: `NPM_TOKEN` } })
+    expect(find(tree, `${ids.secrets}.NPM_TOKEN`)?.component).toBe(`Row`)
     expect(find(tree, `repo-ci-secret-dialog`)?.component).toBe(`Drawer`)
   })
 })

@@ -1,6 +1,7 @@
 //! #EXP-2248: `device-models` — a device's MODELS BLOCK over
 //! device-models.json `cases`: This device › Models of the IDE's own voice
-//! device (every voice model in use, the reveal toolbar), then another
+//! device (every voice model in use, the reveal beside the storage meter),
+//! then another
 //! device's section mid-download (speech downloading, speech to text
 //! waiting). The REAL section ([`crate::device_models::ModelsSection`]),
 //! writes kept local.

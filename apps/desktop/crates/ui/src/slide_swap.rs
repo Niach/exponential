@@ -1,6 +1,6 @@
-//! EXP-1192: the ONE slide-swap state machine — the shell's left column
-//! (rail ⇄ settings nav, [`crate::shell::LeftOccupant`]) and the content
-//! card's second sidebar (`Option<SecondSidebar>`) both animate through it.
+//! EXP-1192: the ONE slide-swap state machine: the content card's second
+//! sidebar (`Option<SecondSidebar>`) animates through it (#EXP-2549: the
+//! shell's left column no longer swaps; Settings is a dialog).
 //!
 //! EXP-456/EXP-851: the upstream `Sidebar` recipe (`gpui_component::sidebar`'s
 //! animation state) as plain fields: WHICH occupants are coming and going,

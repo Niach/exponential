@@ -17,6 +17,8 @@ import { appBaseUrl } from "@/lib/notification-email-policy"
 import { noteAgentIssueActivity } from "@/lib/integrations/pr-actor-claims"
 import { ISSUE_SEARCH_SCAN_CAP } from "@/lib/issue-search-sql"
 import { issueSearchIdsSql } from "@/lib/issue-embeddings/search"
+import { similarOpenIssues } from "@/lib/issue-embeddings/duplicates"
+import { duplicateCommentBody, duplicateRefusal, duplicateVerdict } from "@exp/emcp/duplicates"
 import { loadWidgetSubmissions, widgetSubmissionSummary, widgetSubmissionWire } from "@/lib/widget/submission"
 import { assertCanSteer, loadSessionForUser } from "@/lib/sessions/access"
 import { AGENT_CONVERSATION_LINK_MESSAGE, linkIssues } from "@/lib/sessions/issues"
@@ -435,7 +437,7 @@ export function registerIssueTools(scope: ToolScope) {
   server.registerTool(
     `exponential_issues_create`,
     {
-      description: `Create a new issue in a board the MCP user has access to. Description must be plain text (no embedded images on creation). For a custom status pass statusId (not status); see exponential_statuses {op: "list"}. parentId files it as a sub-issue of that issue. Unlinked unless sessionId (that session holds it) or link: true (your own session; link: false with sessionId is refused); filing never moves its status, a later link or start does. The result's sessionId = the session it linked to, null = none.`,
+      description: `Create a new issue in a board the MCP user has access to. Description must be plain text (no embedded images on creation). For a custom status pass statusId (not status); see exponential_statuses {op: "list"}. parentId files it as a sub-issue of that issue. Unlinked unless sessionId (that session holds it) or link: true (your own session; link: false with sessionId is refused); filing never moves its status, a later link or start does. The result's sessionId = the session it linked to, null = none. similar = the nearest open issues; a likely duplicate is refused (nothing filed) unless force: true or duplicateOf (an issue id: the text becomes a comment there, nothing filed or linked).`,
       inputSchema: strictInput({
         boardId: uuidString,
         title: z.string().min(1).max(500),
@@ -456,9 +458,11 @@ export function registerIssueTools(scope: ToolScope) {
         dueDate: dateOnly.nullable().optional(),
         estimate: issueEstimate.nullable().optional(),
         labelIds: z.array(uuidString).optional(),
+        force: z.boolean().optional(),
+        duplicateOf: z.string().min(1).optional(),
       }),
     },
-    async ({ description, sessionId: sessionIdArg, link, ...rest }) => {
+    async ({ description, sessionId: sessionIdArg, link, force, duplicateOf, ...rest }) => {
       try {
         const board = await getBoardTeamId(rest.boardId)
         if (!access.full) {
@@ -496,13 +500,45 @@ export function registerIssueTools(scope: ToolScope) {
           // NEW-1: the filer holds the issue (a row on the caller's session).
           rootId = own.id
         }
+        // #EXP-2578 (emcp duplicates.json): the nearest open issues, and a
+        // likely duplicate refused before anything is written.
+        const verdict = duplicateVerdict({
+          neighbours: duplicateOf
+            ? null
+            : await similarOpenIssues({
+                scope: access.full ? { teamId: board.teamId } : { boardIds: [board.id] },
+                title: rest.title,
+                description,
+                exclude: rest.parentId ? [rest.parentId] : [],
+              }),
+          force: force === true,
+          duplicateOf: duplicateOf ?? null,
+        })
+        if (verdict.action === `refuse`) throw new Error(duplicateRefusal(verdict.similar ?? []))
+        if (verdict.action === `comment`) {
+          const canonicalId = await resolveIssueId(duplicateOf!, user.id, access)
+          const canonical = await getIssueTeamContext(canonicalId)
+          if (!access.full) assertBoardGranted(access, canonical.boardId, canonical.teamId)
+          if (canonical.teamId !== board.teamId) throw new Error(`duplicateOf must be an issue of this board's team`)
+          const commented = await caller(user, request).comments.create({
+            issueId: canonicalId,
+            body: duplicateCommentBody(rest.title, description),
+          })
+          noteAgentIssueActivity(canonicalId, user.id)
+          // Nothing filed, nothing linked: linking the canonical issue would
+          // TAKE it (issue-lifecycle.json); sessions link does that on purpose.
+          return ok({ duplicateOf: canonicalId, commentId: commented.comment.id, sessionId: null })
+        }
+        const similar = verdict.similar
+          ? { similar: verdict.similar.map(({ identifier, title, distance }) => ({ identifier, title, distance: Number(distance.toFixed(3)) })) }
+          : {}
         const result = await caller(user, request).issues.create({
           ...rest,
           description: description ? description : undefined,
         })
         // EXP-617: exclusion-only (see noteAgentIssueActivity).
         noteAgentIssueActivity(result.issue.id, user.id)
-        if (!rootId) return ok({ ...result.issue, sessionId: null })
+        if (!rootId) return ok({ ...result.issue, sessionId: null, ...similar })
         // The issue exists either way; a failed link says so instead of
         // failing the call.
         try {
@@ -516,11 +552,12 @@ export function registerIssueTools(scope: ToolScope) {
               filed: true,
             })
           )
-          return ok({ ...result.issue, sessionId: rootId })
+          return ok({ ...result.issue, sessionId: rootId, ...similar })
         } catch (e) {
           return ok({
             ...result.issue,
             sessionId: null,
+            ...similar,
             warning: `Created, but not linked to session ${rootId} (${e instanceof Error ? e.message : String(e)}). Retry with exponential_sessions_link.`,
           })
         }

@@ -6290,13 +6290,35 @@
                   }
                 },
                 {
-                  "id": "badge",
-                  "component": "Unknown",
-                  "props": {
-                    "component": "#badge",
-                    "catalogId": "https://ui.exponential.at/catalogs/core/v1"
+                  "id": "item.trailing",
+                  "component": "Box",
+                  "props": {},
+                  "children": [
+                    {
+                      "id": "badge",
+                      "component": "Unknown",
+                      "props": {
+                        "component": "#badge",
+                        "catalogId": "https://ui.exponential.at/catalogs/core/v1"
+                      },
+                      "children": []
+                    }
+                  ],
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "row",
+                    "alignItems": "center"
                   },
-                  "children": []
+                  "recipe": {
+                    "macro": "Row",
+                    "part": "trailing",
+                    "props": {
+                      "selected": false,
+                      "density": "default",
+                      "surface": "flat",
+                      "depth": 0
+                    }
+                  }
                 }
               ],
               "style": {
