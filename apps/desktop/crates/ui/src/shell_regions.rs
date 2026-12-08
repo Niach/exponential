@@ -298,6 +298,11 @@ pub(crate) fn sidebar_input(cx: &mut App) -> IdeSidebarInput {
     gather_at(None, None, false, &mut TeamMarks::new(), cx).0
 }
 
+/// #EXP-2555 (tests): forget the rows kept across derives (the next
+/// gather is a whole one).
+#[cfg(test)]
+pub(crate) fn forget_rail_rows(_cx: &mut App) {}
+
 /// [`gather`] for an open `screen` (and the window's active `board`).
 fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: bool, marks: &mut TeamMarks, cx: &mut App) -> (IdeSidebarInput, HashMap<String, Glyph>, RowExtras) {
     let mut extras = RowExtras { getting_started, ..Default::default() };
@@ -457,6 +462,7 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
         );
         for item in placed {
             let Some(session) = root_by_id.get(item.id.as_str()).copied() else { continue };
+            crate::session_data::note_rail_root_gathered(&session.id);
             let icon = format!("ide:run:{}", session.id);
             let agent = crate::run_rows::run_agent(session.cli.as_deref());
             let state = crate::sidebar::running_row_state(crate::session_data::session_is_working(session), false);
@@ -491,6 +497,7 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
     for (team, rows) in all_teams.iter().zip(live_roots) {
         debug_assert_eq!(team.id, rows.0);
         for row in rows.1 {
+            crate::session_data::note_rail_root_gathered(&row.root_id);
             // #PERF-31: the rows by reference (a clone per tree member
             // copied every digest).
             let agent = row

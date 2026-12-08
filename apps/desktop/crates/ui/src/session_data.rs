@@ -2290,6 +2290,7 @@ fn rail_trees<'a>(wanted: &HashSet<&str>, sessions: &[&'a SessionRow]) -> HashMa
 fn live_rows<'a>(rows: Vec<domain::session_tree::ChatsListRow>, tree_of: impl Fn(&str) -> Vec<&'a SessionRow>) -> Vec<LiveRootRow> {
     rows.into_iter()
         .map(|row| {
+            note_rail_root_gathered(&row.session_id);
             let tree = tree_of(row.session_id.as_str());
             LiveRootRow {
                 session_ids: tree_order(&tree).iter().map(|session| session.id.clone()).collect(),
@@ -2340,6 +2341,22 @@ pub(crate) fn team_pulls(team_id: &str, cx: &App) -> Rc<Vec<PullRequestRow>> {
     MEMO.with(|memo| memo.borrow_mut().insert(team_id.to_string(), (key, rows.clone())));
     rows
 }
+
+/// #EXP-2555: the rail rows whose per-root work ran (a live row's tree, an
+/// Active row's glyph and menu, a placed row's tree, title and badge): the
+/// gate's budget, one session write = its own root.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static RAIL_ROOTS_GATHERED: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
+}
+
+#[cfg(test)]
+pub(crate) fn note_rail_root_gathered(root: &str) {
+    RAIL_ROOTS_GATHERED.with(|roots| roots.borrow_mut().insert(root.to_string()));
+}
+
+#[cfg(not(test))]
+pub(crate) fn note_rail_root_gathered(_root: &str) {}
 
 /// The rail's Active band for `team_id` ([`live_roots_from`]).
 pub(crate) fn live_roots_for_rail(team_id: &str, cx: &mut App) -> Vec<LiveRootRow> {
