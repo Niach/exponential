@@ -1501,8 +1501,11 @@ export type MessageCard =
       /** EXP-1610 `pr_checks`: success | failure (CI left pending) or
        *  queued (a check sat queued too long). */
       checksState?: string | null
-      /** EXP-1709 `pr_merge`: merged | conflict | failing | held. */
+      /** EXP-1709 `pr_merge`: merged | conflict | failing | held;
+       *  #EXP-2631: pictures (the train waits for a picture per platform). */
       mergeOutcome?: string | null
+      /** #EXP-2631 `pr_merge` pictures: the UI platforms without one. */
+      missingPictures?: string[] | null
       /** #NEW-49 `watch_fired`: the (first) watch that fired. */
       watchId?: string | null
       sessionId?: string | null

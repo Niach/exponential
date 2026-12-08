@@ -74,6 +74,7 @@ import {
   postAssistantStuck,
   postPrMerge,
 } from "@/lib/merge-train/messages"
+import { missingPrPictures, postedMissingPictures, postPicturesWait } from "@/lib/merge-train/pictures"
 import { buildUnits, decideRun, queuePositions, subtreeIdle, subtreeWorking, type PlanRun } from "@/lib/merge-train/plan"
 import { isRepoDefaultBranch, LIVE_PR_STATES, loadRepoDefaultBranches } from "@/lib/pr-merge-guard"
 import type { Tx } from "@/lib/sessions/tx"
@@ -420,7 +421,11 @@ async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
   return { tree, modes, checks, reported, stacked, required, informational, ciSeen: seen !== undefined }
 }
 
-function waitOf(pr: PrRow, { tree, modes, checks, stacked, required, informational }: ReadinessInputs): MergeWait | null {
+function waitOf(
+  pr: PrRow,
+  { tree, modes, checks, stacked, required, informational }: ReadinessInputs,
+  missingPictures: readonly string[] = []
+): MergeWait | null {
   const rows = checks.get(pr.id) ?? []
   const names = required.get(pr.base) ?? []
   return mergeWait({
@@ -436,6 +441,7 @@ function waitOf(pr: PrRow, { tree, modes, checks, stacked, required, information
     approved: pr.mergeApprovedAt !== null,
     stacked: stacked.has(pr.id),
     withStack: pr.mergeWithStack,
+    missingPictures,
   })
 }
 
@@ -515,7 +521,14 @@ async function readiness(repo: RepoRow, prs: PrRow[], forge: Forge, now: Date): 
         await stepPullRequest(pr.id, { type: `forge_hold`, reason: hold }, { base, now })
         continue
       }
-      const wait = hold === `wait` ? `checks` : waitOf(pr, inputs)
+      let wait = hold === `wait` ? `checks` : waitOf(pr, inputs)
+      // #EXP-2631: the picture rule reads the diff only once nothing earlier
+      // holds the PR (a Merge now skips it like every wait but a draft).
+      const missing =
+        !pr.mergeNow && (wait === null || wait === `approval` || wait === `stack`)
+          ? await missingPrPictures(forge, forgeRepo(repo), pr)
+          : []
+      if (missing.length > 0) wait = waitOf(pr, inputs, missing)
       // A queued PR stays queued through its opener's work: no `session` pill.
       // #FEED-293: a Merge now waits for no check (only a draft stops it).
       const ready = (pr.mergeState === `queued` && wait === `session`) || (pr.mergeNow && wait !== `draft`) ? null : wait
@@ -523,6 +536,7 @@ async function readiness(repo: RepoRow, prs: PrRow[], forge: Forge, now: Date): 
       // run composes it again (`train_start` clears it).
       const shown = ready === null && pr.mergeState === `queued` && pr.mergeWait === `forge` ? `forge` : ready
       await stepPullRequest(pr.id, { type: `readiness`, wait, at }, { base, now, extra: { mergeWait: shown } })
+      if (wait === `pictures`) await db.transaction((tx) => postPicturesWait(tx, pr, missing))
     }
     await stepPullRequest(pr.id, { type: `tick`, now: at }, { base, now })
   }
@@ -1733,6 +1747,9 @@ export interface QueueReport {
   /** #FEED-314: why its last run did not land it (the forge's refusal, a
    *  pipeline error), while it waits again; null = none. */
   error: string | null
+  /** #EXP-2631: while it waits `pictures`, the UI platforms its diff
+   *  touches without a result picture; else empty. */
+  missingPictures: string[]
   /** #FEED-348: while it waits `session`, the sessions of its opener's
    *  subtree it waits on (queued or busy, feeding its head: `holders`),
    *  opener first; else empty. */
@@ -1791,6 +1808,7 @@ export async function queueReport(pullRequestId: string): Promise<QueueReport | 
     state: pr.mergeState as PrMergeState,
     wait: pr.mergeWait,
     waitingOn,
+    missingPictures: pr.mergeWait === `pictures` ? await postedMissingPictures(db, pr) : [],
     error: last?.state === `error` ? (last.error ?? null) : null,
     position: pr.mergePosition,
     testingWith,

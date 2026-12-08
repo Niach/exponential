@@ -32,7 +32,7 @@ One branch per session, yours to push: the device only snapshots your commits an
 
 ## Results
 
-Show your work as results: `exponential_show` with pictures (label = platform-prefixed: `web`, `web-mobile`, `ios`, `android`, `desktop`) before you open the PR; they go in the PR body, written for you. Capture: web `cd apps/web && bun run capture:views -- --form-factor web|web-mobile --views <id>`; ios, android, desktop `bun run shots -- --platform <p> --views <id> --skip-seed`; a primitive = its `exponential-ui-<name>` view. `open` refuses a UI diff without a picture per platform unless `notRun` names the screen.
+Show your work as results: `exponential_show` with pictures (label = platform-prefixed: `web`, `web-mobile`, `ios`, `android`, `desktop`) before you open the PR; they go in the PR body, written for you. Capture: web `cd apps/web && bun run capture:views -- --form-factor web|web-mobile --views <id>`; ios, android, desktop `bun run shots -- --platform <p> --views <id> --skip-seed`; a primitive = its `exponential-ui-<name>` view. The train holds a UI diff until each touched platform has one; `notRun` never counts.
 
 ## Agents
 

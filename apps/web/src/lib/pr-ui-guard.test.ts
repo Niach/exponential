@@ -31,50 +31,55 @@ describe(`uiPlatformsOfPaths`, () => {
       ])
     ).toEqual([])
   })
+
+  // #EXP-2631: the train enforces it, so only paths that draw count.
+  it(`tests, the web app's .ts code and iOS's ExpCore draw nothing`, () => {
+    expect(
+      uiPlatformsOfPaths([
+        `apps/web/src/lib/sessions/send.ts`,
+        `apps/web/src/components/nav.test.tsx`,
+        `apps/ios/ExpCore/Sources/Domain/MergeTrain.swift`,
+        `apps/ios/Exponential/Tests/NavTests.swift`,
+        `apps/android/app/src/test/java/A.kt`,
+        `apps/desktop/crates/ui/tests/sidebar.rs`,
+        `packages/ui/src/menu.test.tsx`,
+      ])
+    ).toEqual([])
+    expect(uiPlatformsOfPaths([`apps/web/src/styles.css`, `apps/web/src/routes/chats.tsx`])).toEqual([`web`])
+  })
 })
 
 describe(`missingPlatformPictures`, () => {
   const picture = (label: string) => ({ label, attachmentId: `a-${label}` })
 
   it(`a picture labelled with the platform word covers it; web-mobile counts for web`, () => {
-    expect(
-      missingPlatformPictures([`web`, `ios`], [picture(`web-mobile chat`), picture(`iOS chat`)], null)
-    ).toEqual([])
+    expect(missingPlatformPictures([`web`, `ios`], [picture(`web-mobile chat`), picture(`iOS chat`)])).toEqual([])
   })
 
   it(`a text entry, an unlabelled one or a mere prefix never counts`, () => {
     expect(
       missingPlatformPictures(
         [`web`, `ios`, `desktop`],
-        [{ label: null, attachmentId: null }, picture(`website hero`), picture(`the ios chat`)],
-        null
+        [{ label: null, attachmentId: null }, picture(`website hero`), picture(`the ios chat`)]
       )
     ).toEqual([`web`, `ios`, `desktop`])
   })
 
-  it(`notRun naming a platform covers it`, () => {
-    expect(
-      missingPlatformPictures([`android`, `desktop`], null, `Android: the share sheet; desktop: settings`)
-    ).toEqual([])
-    expect(missingPlatformPictures([`android`], null, `androidx bump`)).toEqual([`android`])
-  })
-
-  it(`the Guide's Not run topic counts like the argument`, () => {
+  // #EXP-2631: notRun was the way past the gate in 94 % of its refusals.
+  it(`a Not run note never counts as a picture`, () => {
     const notRun = (text: string) => ({ topic: `Not run`, label: null, attachmentId: null, text })
-    expect(missingPlatformPictures([`ios`, `desktop`], [notRun(`ios: the share sheet`)], null)).toEqual([
+    expect(missingPlatformPictures([`ios`, `desktop`], [notRun(`ios: the share sheet; desktop: settings`)])).toEqual([
+      `ios`,
       `desktop`,
     ])
-    expect(
-      missingPlatformPictures([`ios`], [{ topic: `nav`, label: null, attachmentId: null, text: `ios` }], null)
-    ).toEqual([`ios`])
   })
 
-  it(`the refusal names the platforms and the next step`, () => {
+  it(`the warning names the platforms, the train hold and the next step`, () => {
     const message = missingPicturesMessage([`ios`, `android`])
     expect(message).toMatch(/ios, android/)
     expect(message).toMatch(/exponential_show \{surface, pictures: \[\{label: '<platform>-<screen>'\}\]\}/)
     expect(message).toMatch(/'ios-…' \/ 'android-…'/)
-    expect(message).not.toMatch(/'web …'|'ios …'/)
-    expect(message).toMatch(/notRun/)
+    expect(message).toMatch(/merge train holds the PR/)
+    expect(message).not.toMatch(/notRun/)
   })
 })
