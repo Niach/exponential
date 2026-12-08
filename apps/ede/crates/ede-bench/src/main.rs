@@ -20,6 +20,10 @@
 //!   was presented (`frame_serial` moves only with a presented frame). The
 //!   detecting poll carries a full capture, so its cost (timed again right
 //!   after) is taken off: `net_paint_ms` = input -> presented frame.
+//!   `--region X,Y,W,H` (output pixels) counts only a presented frame whose
+//!   pixels in that rectangle changed (#EXP-2555: an app's spinner or caret
+//!   elsewhere never ends a sample). `probe-click` moves to `--at` point i,
+//!   then times a left click (press + release) there.
 //!
 //! Every sample starts after a random 0..1 refresh pause, so the frame
 //! clock's phase is sampled evenly. Output: one summary line per metric on
@@ -293,11 +297,12 @@ struct Args {
     output: Option<String>,
     points: Vec<(f64, f64)>,
     keys: Vec<u32>,
+    region: Option<(usize, usize, usize, usize)>,
     size: (i32, i32),
 }
 
 fn parse() -> Args {
-    let mut a = Args { mode: String::new(), samples: 300, seconds: 10.0, settle_ms: 0.0, label: String::new(), json: None, output: None, points: Vec::new(), keys: Vec::new(), size: (800, 600) };
+    let mut a = Args { mode: String::new(), samples: 300, seconds: 10.0, settle_ms: 0.0, label: String::new(), json: None, output: None, points: Vec::new(), keys: Vec::new(), region: None, size: (800, 600) };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         let mut val = || it.next().unwrap_or_else(|| panic!("{arg} needs a value"));
@@ -314,13 +319,18 @@ fn parse() -> Args {
                 a.points.push((x.parse().expect("x"), y.parse().expect("y")));
             }
             "--key" => a.keys.push(val().parse().expect("--key EVDEV")),
+            "--region" => {
+                let v: Vec<usize> = val().split(',').map(|n| n.parse().expect("--region X,Y,W,H")).collect();
+                assert_eq!(v.len(), 4, "--region X,Y,W,H");
+                a.region = Some((v[0], v[1], v[2], v[3]));
+            }
             "--size" => {
                 let v = val();
                 let (w, h) = v.split_once('x').expect("--size WxH");
                 a.size = (w.parse().expect("w"), h.parse().expect("h"));
             }
             "-h" | "--help" => {
-                println!("usage: ede-latency-bench pace|motion|scroll|key|probe-motion|probe-key|probe-scroll [--samples N] [--seconds S] [--settle MS] [--label L] [--json FILE] [--at X,Y]... [--key EVDEV]... [--output NAME] [--size WxH]");
+                println!("usage: ede-latency-bench pace|motion|scroll|key|probe-motion|probe-key|probe-scroll|probe-click [--samples N] [--seconds S] [--settle MS] [--label L] [--json FILE] [--at X,Y]... [--key EVDEV]... [--output NAME] [--size WxH] [--region X,Y,W,H]");
                 std::process::exit(0);
             }
             m if a.mode.is_empty() && !m.starts_with('-') => a.mode = m.to_string(),
@@ -464,7 +474,17 @@ fn probe(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
         let _ = ipc.capture(target()).expect("capture");
         capture.push(t.elapsed());
     }
-    let mut serial = ipc.capture(target()).expect("capture").info.serial;
+    // The rectangle's bytes of a capture (all of it without `--region`).
+    let cut = |c: &ede_protocol::Capture| -> Vec<u8> {
+        let Some((x, y, w, h)) = args.region else { return Vec::new() };
+        let stride = c.info.stride as usize;
+        let (x, w) = (x.min(c.info.width as usize), w.min((c.info.width as usize).saturating_sub(x)));
+        let rows = y.min(c.info.height as usize)..(y + h).min(c.info.height as usize);
+        rows.flat_map(|r| c.pixels[r * stride + x * 4..r * stride + (x + w) * 4].iter().copied()).collect()
+    };
+    let first = ipc.capture(target()).expect("capture");
+    let mut serial = first.info.serial;
+    let mut seen = cut(&first);
     let at = |i: usize| args.points[i % args.points.len().max(1)];
     let events: Vec<InputEvent> = match args.mode.as_str() {
         "probe-motion" => {
@@ -476,6 +496,10 @@ fn probe(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
                 ipc.input_as_person(InputEvent::PointerMotion { x: p.0, y: p.1 }).expect("motion");
             }
             vec![InputEvent::PointerAxis { dx: 0.0, dy: 30.0 }, InputEvent::PointerAxis { dx: 0.0, dy: -30.0 }]
+        }
+        "probe-click" => {
+            assert!(!args.points.is_empty(), "probe-click needs --at X,Y (click targets)");
+            vec![InputEvent::PointerButton { button: 0x110, pressed: true }]
         }
         "probe-key" => {
             if let Some(p) = args.points.first() {
@@ -492,21 +516,37 @@ fn probe(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
     let mut net = Series::default();
     let mut polls_n = Series::default();
     let mut lost = 0;
+    let mut skipped = 0u64;
     for i in 0..args.samples {
+        if args.mode == "probe-click" {
+            ipc.input_as_person(InputEvent::PointerMotion { x: at(i).0, y: at(i).1 }).expect("motion");
+        }
         jitter.pause();
         // Catch up with frames drawn in the pause (a blinking caret, an
         // animation's tail): only frames after the injection count.
         while let Some(c) = ipc.capture_since(target(), Some(serial)).expect("capture") {
             serial = c.info.serial;
+            seen = cut(&c);
         }
         let t0 = Instant::now();
         ipc.input_as_person(events[i % events.len()].clone()).expect("inject");
+        // A click is a press and its release (apps act on the release).
+        if let InputEvent::PointerButton { button, .. } = events[i % events.len()] {
+            ipc.input_as_person(InputEvent::PointerButton { button, pressed: false }).expect("release");
+        }
         let mut polls = 0u32;
         let found = loop {
             polls += 1;
             if let Some(c) = ipc.capture_since(target(), Some(serial)).expect("capture") {
+                let found = t0.elapsed();
                 serial = c.info.serial;
-                break Some(t0.elapsed());
+                let now = cut(&c);
+                if args.region.is_none() || now != seen {
+                    seen = now;
+                    break Some(found);
+                }
+                // A frame, but not one that changed the region.
+                skipped += 1;
             }
             if t0.elapsed() > Duration::from_secs(1) {
                 break None;
@@ -533,5 +573,5 @@ fn probe(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
             None => lost += 1,
         }
     }
-    report(args, vec![("net_paint_ms", &net), ("to_paint_ms", &paint), ("capture_ms", &capture), ("polls", &polls_n)], serde_json::json!({ "lost": lost, "output": output }));
+    report(args, vec![("net_paint_ms", &net), ("to_paint_ms", &paint), ("capture_ms", &capture), ("polls", &polls_n)], serde_json::json!({ "lost": lost, "output": output, "region": args.region, "skipped_frames": skipped }));
 }
