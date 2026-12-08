@@ -77,6 +77,13 @@ struct DeviceSyncState {
     /// completed, and a login is completed only once its URL is on the grid —
     /// without this claim set the next beat would open a second tab.
     inflight_logins: Arc<Mutex<HashSet<String>>>,
+    /// #FEED-356: the `agent_login_code` / `agent_login_cancel` ids this
+    /// process already answered. They run at once on the foreground and
+    /// their id is kept for good (a redelivery must not type a code twice),
+    /// so they live apart from the claims of work still in flight: one code
+    /// in [`Self::inflight_logins`] read as a command running forever and
+    /// drained every later update's turns for hours.
+    answered_once: Arc<Mutex<HashSet<String>>>,
     /// An `agent_update` finished on its own thread: the hub's doctor must
     /// re-probe (the Agents pane's version, the relay advertisement) and the
     /// next beat must carry the moved `agent_accounts.<agent>.version`. The
@@ -133,8 +140,25 @@ pub(crate) fn inflight_logins(cx: &mut App) -> Arc<Mutex<HashSet<String>>> {
 pub(crate) fn command_running(cx: &App) -> bool {
     cx.try_global::<DeviceSyncGlobal>().is_some_and(|global| {
         let state = global.0.read(cx);
-        state.worker_busy.load(Ordering::SeqCst) || state.inflight_logins.lock().is_ok_and(|claims| !claims.is_empty())
+        holds_restart(&state.worker_busy, &state.inflight_logins)
     })
+}
+
+/// [`command_running`]'s rule: a batch on the worker or a claim whose work
+/// is still in flight. Pure.
+fn holds_restart(worker_busy: &AtomicBool, inflight: &Mutex<HashSet<String>>) -> bool {
+    worker_busy.load(Ordering::SeqCst) || inflight.lock().is_ok_and(|claims| !claims.is_empty())
+}
+
+/// #FEED-356: the command kinds answered on the spot whose id is still
+/// never run twice (see [`DeviceSyncState::answered_once`]).
+fn answered_at_once(kind: &str) -> bool {
+    matches!(kind, "agent_login_code" | "agent_login_cancel")
+}
+
+/// The claim set a command of `kind` claims its id in.
+fn claims_for<'a>(snapshot: &'a BeatSnapshot, kind: &str) -> &'a Mutex<HashSet<String>> {
+    if answered_at_once(kind) { &snapshot.answered_once } else { &snapshot.inflight_logins }
 }
 
 /// Release a finished login's claim (its tab exited, or it never started).
@@ -571,6 +595,8 @@ struct BeatSnapshot {
     /// EXP-484 (D): the shared `agent_login` claim set (see [`claim_login`]);
     /// an `agent_update` claims it too (its thread reports itself).
     inflight_logins: Arc<Mutex<HashSet<String>>>,
+    /// See [`DeviceSyncState::answered_once`].
+    answered_once: Arc<Mutex<HashSet<String>>>,
     /// See [`DeviceSyncState::doctor_soon`].
     doctor_soon: Arc<AtomicBool>,
     /// #FEED-211: see [`DeviceSyncState::usage`].
@@ -665,10 +691,10 @@ fn snapshot_for(account_id: &str, cx: &mut App) -> Result<BeatSnapshot, Snapshot
         (hub.settings.clone(), hub.doctor.report.clone())
     };
     let inflight_logins = inflight_logins(cx);
-    let (doctor_soon, usage, check_in) = {
+    let (answered_once, doctor_soon, usage, check_in) = {
         let state = state(cx);
         let state = state.read(cx);
-        (state.doctor_soon.clone(), state.usage.clone(), state.check_in.clone())
+        (state.answered_once.clone(), state.doctor_soon.clone(), state.usage.clone(), state.check_in.clone())
     };
     Ok(BeatSnapshot {
         trpc,
@@ -685,6 +711,7 @@ fn snapshot_for(account_id: &str, cx: &mut App) -> Result<BeatSnapshot, Snapshot
         settings,
         doctor,
         inflight_logins,
+        answered_once,
         doctor_soon,
         usage,
         check_in,
@@ -1190,6 +1217,7 @@ pub(crate) fn push_local_defaults_if_changed(
         settings: settings.clone(),
         doctor: None,
         inflight_logins: Arc::new(Mutex::new(HashSet::new())),
+        answered_once: Arc::new(Mutex::new(HashSet::new())),
         doctor_soon: Arc::new(AtomicBool::new(false)),
         usage: Default::default(),
         check_in: Arc::new(AtomicBool::new(false)),
@@ -1270,7 +1298,7 @@ fn run_device_command(
             complete(snapshot, &command.id, false, "Malformed command payload.");
             return CommandDisposition::Completed;
         }
-        if !claim_login(&snapshot.inflight_logins, &command.id) {
+        if !claim_login(claims_for(snapshot, &command.kind), &command.id) {
             return CommandDisposition::AlreadyRunning;
         }
         return CommandDisposition::Deferred(command.clone());
@@ -1283,7 +1311,7 @@ fn run_device_command(
             complete(snapshot, &command.id, false, &refusal);
             return CommandDisposition::Completed;
         }
-        if !claim_login(&snapshot.inflight_logins, &command.id) {
+        if !claim_login(claims_for(snapshot, &command.kind), &command.id) {
             return CommandDisposition::AlreadyRunning;
         }
         return CommandDisposition::Deferred(command.clone());
@@ -1915,6 +1943,25 @@ fn reload_hub_settings(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #FEED-356 (MacBook, 0.14.197): one sign-in code typed in the evening
+    /// stayed in the in-flight claims, read as a command running, and the
+    /// next update drained every new turn for hours. A code or a cancel is
+    /// answered at once: its id is kept apart and holds no restart.
+    #[test]
+    fn an_answered_login_code_holds_no_restart() {
+        assert!(answered_at_once("agent_login_code"));
+        assert!(answered_at_once("agent_login_cancel"));
+        for kind in ["agent_login", coding::AGENT_UPDATE_COMMAND, "agent_usage_refresh", "tree_key"] {
+            assert!(!answered_at_once(kind), "{kind} runs on after its claim");
+        }
+        let (busy, inflight, answered) = (AtomicBool::new(false), Mutex::new(HashSet::new()), Mutex::new(HashSet::new()));
+        assert!(claim_login(&answered, "code-1"));
+        assert!(!claim_login(&answered, "code-1"), "a redelivered code is never typed twice");
+        assert!(!holds_restart(&busy, &inflight));
+        assert!(claim_login(&inflight, "login-1"));
+        assert!(holds_restart(&busy, &inflight), "a sign-in still running holds it");
+    }
 
     /// #FEED-210: the keeper beats only once the regular beat is late, and
     /// early enough that the server's online window never lapses: a keeper
