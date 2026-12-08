@@ -78,7 +78,13 @@ pub(crate) struct PersonX11 {
     /// The scale X11 apps were last told (XSETTINGS, resources); `None` =
     /// not yet, on this server.
     pub(crate) told_scale: Option<f64>,
+    /// #PERF-37: its keeping the window manager waiting was logged.
+    stall_logged: bool,
 }
+
+/// #PERF-37: how long the person's Xwayland may keep its window manager
+/// waiting before it is logged.
+const STALL_LOGGED: Duration = Duration::from_secs(5);
 
 impl Drop for PersonX11 {
     fn drop(&mut self) {
@@ -158,19 +164,28 @@ impl Ede {
         }
         let inserted = self.loop_handle.insert_source(xwayland, move |event, _, state| match event {
             XWaylandEvent::Ready { x11_socket, display_number } => {
-                match X11Wm::start_wm(state.loop_handle.clone(), &state.display_handle, x11_socket, client.clone()) {
-                    Ok(wm) => {
-                        tracing::info!("Xwayland ready on :{display_number}");
-                        state.xwm = Some(wm);
-                        state.xdisplay = Some(display_number);
-                        state.person_x11.ready_at = Some(Instant::now());
-                        // What the person copied while it was not there.
-                        state.xwm_selection_now(DeskId::PERSON);
-                        state.update_x11_scale();
+                // #PERF-37: the window manager's start asks the server off
+                // the loop; so does everything it asks after (the loop never
+                // waits for the person's Xwayland).
+                let started = X11Wm::start_wm_off_loop(state.loop_handle.clone(), &state.display_handle, x11_socket, client.clone(), move |state: &mut Ede, wm| {
+                    match wm {
+                        Ok(wm) => {
+                            tracing::info!("Xwayland ready on :{display_number}");
+                            state.xwm = Some(wm);
+                            state.xdisplay = Some(display_number);
+                            state.person_x11.ready_at = Some(Instant::now());
+                            // What the person copied while it was not there.
+                            state.xwm_selection_now(DeskId::PERSON);
+                            state.update_x11_scale();
+                        }
+                        Err(e) => tracing::error!("X11 window manager failed: {e}"),
                     }
-                    Err(e) => tracing::error!("X11 window manager failed: {e}"),
+                    state.run_autostart();
+                });
+                if let Err(e) = started {
+                    tracing::error!("X11 window manager failed: {e}");
+                    state.run_autostart();
                 }
-                state.run_autostart();
             }
             XWaylandEvent::Error => {
                 tracing::warn!("Xwayland crashed on startup");
@@ -204,6 +219,31 @@ impl Ede {
         crate::xauth::remove_spaces(&crate::xauth::runtime_dir(), &tag);
         self.person_x11.tag = Some(tag.clone());
         tag
+    }
+
+    /// #PERF-37: the person's Xwayland that keeps its window manager
+    /// waiting (stopped, hung, a server grab) is logged, once, and once
+    /// more when it answers again. It is never cut off or restarted for it:
+    /// its X11 apps (games among them) would go with it; the compositor
+    /// does not wait for it meanwhile.
+    pub(crate) fn person_x11_tick(&mut self) {
+        let Some(wm) = self.xwm.as_ref() else {
+            self.person_x11.stall_logged = false;
+            return;
+        };
+        let since = wm.unanswered_since();
+        let unread = wm.unread_bytes();
+        match (since.filter(|since| since.elapsed() >= STALL_LOGGED), self.person_x11.stall_logged) {
+            (Some(since), false) => {
+                tracing::warn!("Xwayland has not answered its window manager for {:?} ({unread} bytes unread): its X11 windows wait, the desktop does not", since.elapsed());
+                self.person_x11.stall_logged = true;
+            }
+            (None, true) if since.is_none() => {
+                tracing::info!("Xwayland answers its window manager again");
+                self.person_x11.stall_logged = false;
+            }
+            _ => {}
+        }
     }
 
     /// #EDE-138: the person's Xwayland ended (it died, or it never became
