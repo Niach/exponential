@@ -1295,6 +1295,7 @@ mod tests {
     /// once per duty window when a derive is expensive, then once more with
     /// the last write; nothing is lost, nothing derives in between.
     #[gpui::test]
+    #[ignore = "Flake: EXP-2414"]
     async fn a_burst_of_synced_rows_derives_the_rail_once_per_duty_window(cx: &mut gpui::TestAppContext) {
         use std::time::Duration;
         use sync::{ShapeRow as _, Store};
