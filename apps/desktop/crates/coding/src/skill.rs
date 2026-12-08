@@ -663,7 +663,9 @@ run `bun test`.\n"
     fn the_playbook_carries_no_front_matter_or_dashes() {
         assert!(RUN_SKILL.starts_with("# "), "plain markdown, no YAML front matter");
         assert!(!RUN_SKILL.contains('\u{2014}'), "no em dashes");
-        assert!(RUN_SKILL.contains("Never use `gh`"));
+        assert!(RUN_SKILL.contains("Never `gh` or rebase: on a conflict, merge `origin/<base>`"));
+        assert!(RUN_SKILL.contains("`exponential_pr {op: \"get\"}` = checks + failing-job logs"));
+        assert!(!RUN_SKILL.contains("pr open") && !RUN_SKILL.contains("pr_merge"));
         assert!(!RUN_SKILL.contains("expu_"));
     }
 
