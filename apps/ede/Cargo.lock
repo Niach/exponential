@@ -931,7 +931,7 @@ dependencies = [
 
 [[package]]
 name = "ede-bench"
-version = "0.2.32"
+version = "0.2.47"
 dependencies = [
  "ede-protocol",
  "libc",
