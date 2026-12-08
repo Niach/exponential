@@ -2736,6 +2736,12 @@ fn prepare_session(
     // FEED-73: the team-MCP delegation note rides AFTER the measured
     // layers (the team layer stays the server layers' bytes).
     let system_append = with_delegation_note(system_append, &team_mcp);
+    // #EXP-2584: a claude run over its memory index's limit is told to compact it.
+    let repo_root = workspace.as_ref().map(|workspace| workspace.clone.as_path()).unwrap_or(&cwd);
+    let system_append = crate::memory_index::with_memory_note(
+        system_append,
+        claude_memory_index(deps, agent, profile_dir.as_deref(), repo_root).as_deref(),
+    );
     // EXP-637: a session with no issue of its own owns its worktree (its
     // `exp/session-<id8>` branch is nobody else's), so it also owns cleaning
     // it up when it ends clean and empty. An issue's worktree is the prune's
@@ -3587,6 +3593,11 @@ fn prepare_resume(
     );
     // FEED-73: the team-MCP delegation note rides AFTER the measured layers.
     let system_append = with_delegation_note(system_append, &team_mcp);
+    // #EXP-2584: as on a fresh launch.
+    let system_append = crate::memory_index::with_memory_note(
+        system_append,
+        claude_memory_index(deps, agent, profile_dir.as_deref(), record.clone.as_deref().unwrap_or(&cwd)).as_deref(),
+    );
     Ok(Prepared::Ready(PreparedLaunch {
         session_id: session_id.clone(),
         account_pick: None,
@@ -3751,6 +3762,15 @@ pub fn claude_transcript_exists_in(
 /// FEED-73 — `append` plus, when the run acts through team MCP servers with
 /// a member roster, the [`crate::mcp_servers::delegation_note`], blank-line
 /// separated. Unchanged otherwise.
+/// #EXP-2584: the auto-memory index a claude run on `profile_dir` loads for
+/// `repo_root` ([`crate::memory_index`]); `None` for codex.
+fn claude_memory_index(deps: &CodingDeps, agent: CodingAgent, profile_dir: Option<&Path>, repo_root: &Path) -> Option<PathBuf> {
+    if agent != CodingAgent::Claude {
+        return None;
+    }
+    claude_projects_root_in(deps, profile_dir).map(|root| crate::memory_index::index_path(&root, repo_root))
+}
+
 fn with_delegation_note(append: String, team_mcp: &ResolvedMcp) -> String {
     match crate::mcp_servers::delegation_note(&team_mcp.members, team_mcp.team_servers()) {
         Some(note) => format!("{}\n\n{note}", append.trim_end()),

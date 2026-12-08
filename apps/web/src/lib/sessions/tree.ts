@@ -208,6 +208,8 @@ export interface SessionListRow {
   accountEmail: string | null
   accountHealth: DeviceAgentHealth | null
   blocked: Session[`blocked`]
+  /** #EXP-2583: why it ended (null = live). */
+  endReason: Session[`endReason`]
   createdAt: Date
   updatedAt: Date
 }
@@ -254,6 +256,7 @@ export async function listSessions(
       cli: sessions.cli,
       account: sessions.account,
       blocked: sessions.blocked,
+      endReason: sessions.endReason,
       createdAt: sessions.createdAt,
       updatedAt: sessions.updatedAt,
     })

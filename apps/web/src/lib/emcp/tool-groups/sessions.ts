@@ -17,13 +17,13 @@ import { sessions } from "@/db/schema"
 import { getIssueTeamContext } from "@/lib/team-membership"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { noteAgentIssueActivity } from "@/lib/integrations/pr-actor-claims"
-import { sendSession } from "@/lib/sessions/send"
+import { AGENT_TO_ASSISTANT_MESSAGE, sendSession } from "@/lib/sessions/send"
 import { impliedRootTeam } from "@/lib/sessions/root-team"
 import { createEventTask, createSessionTask, plannedTaskWatch, type TaskCallSpec } from "@/lib/emcp/tasks"
 import type { EmcpToolContext } from "@/lib/emcp/request-context"
 import { assertCanSteer, loadSessionForUser } from "@/lib/sessions/access"
 import { getSessionTree, listSessions } from "@/lib/sessions/tree"
-import { ownAssistantTeam } from "@/lib/sessions/tree-teams"
+import { ownAssistantTeam, personalTeamOf } from "@/lib/sessions/tree-teams"
 import { markTreesReadBy } from "@/lib/sessions/reads"
 import { endSession, stopSession, SUMMARY_DROPPED_WARNING } from "@/lib/sessions/lifecycle"
 import { linkIssues, unlinkIssue } from "@/lib/sessions/issues"
@@ -66,6 +66,12 @@ export function registerSessionTools(scope: ToolScope) {
   /** #EXP-2107: a plain chat's session addresses its member's own
    *  Assistant conversation (personal team) past its tree clamp. */
   async function ownAssistantSession(teamId: string): Promise<boolean> {
+    if (access.origin === `agent`) {
+      // #EXP-2586: a team agent's tree stays out, but hears where to answer.
+      const own = await loadCallerSession()
+      if (own && own.userId === user.id && (await personalTeamOf(user.id)) === teamId) throw new Error(AGENT_TO_ASSISTANT_MESSAGE)
+      return false
+    }
     if (access.origin !== `session`) return false
     const own = await loadCallerSession()
     return !!own && (await ownAssistantTeam(own, user.id)) === teamId

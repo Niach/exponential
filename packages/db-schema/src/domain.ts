@@ -433,6 +433,11 @@ export type PrCheckConclusion = (typeof prCheckConclusionValues)[number]
 // agent gave no reset time; `since` is when the device first saw the wall.
 // NEW-1: `rate_limit` = the usage wall (device-written); `device_offline`,
 // `unclaimed`, `stuck` = the server watchdog (`lib/sessions/watchdog.ts`).
+// #EXP-2583: why a session ended (`sessions.end_reason`, server-only); the
+// values = packages/eagent fixtures/end-reasons.json (a web test locks them).
+export const sessionEndReasonValues = [`done`, `usage`, `login`, `offline`, `watchdog`, `stopped`, `gone`] as const
+export type SessionEndReason = (typeof sessionEndReasonValues)[number]
+
 export const codingSessionBlockedKindValues = [
   `rate_limit`,
   `device_offline`,

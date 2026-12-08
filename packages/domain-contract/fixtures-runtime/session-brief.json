@@ -8,7 +8,7 @@
     "work": "Open work",
     "ci": "CI"
   },
-  "parent": "You are a sub-session (depth {depth} of {maxDepth}) of \"{title}\". Base your work on its branch: `git fetch origin {branch} && git reset --hard origin/{branch}` before any edit, then open your PR with `pr_open({base: \"{branch}\"})`.",
+  "parent": "You are a sub-session (depth {depth} of {maxDepth}) of \"{title}\". Base your work on its branch: `git fetch origin {branch} && git reset --hard origin/{branch}` before any edit, then open your PR with `exponential_pr_write {op: \"open\", base: \"{branch}\"}`.",
   "parentNoBranch": "You are a sub-session (depth {depth} of {maxDepth}) of \"{title}\".",
   "empty": "Wait for the next message.",
   "call": "You are on a voice call with the person, answering for their chat \"{title}\" (session {chatId}). Read it with exponential_sessions {op: \"get\", id: \"{chatId}\"}; hand bigger work to it as a message: exponential_sessions_send {sessionId: \"{chatId}\", text}.",

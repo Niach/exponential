@@ -383,7 +383,7 @@ export async function setPullRequestDraft(opts: {
     // The PR is still ready on GitHub, so the merge train may land it: say
     // how to stop that meanwhile.
     if (opts.draft) {
-      throw new GitHubMergeError(error.status, `${error.message} (it is still ready on GitHub; to keep the merge train from landing it meanwhile, put it on hold: pr update {hold: true})`)
+      throw new GitHubMergeError(error.status, `${error.message} (it is still ready on GitHub; to keep the merge train from landing it meanwhile, put it on hold: exponential_pr_write {op: "update", hold: true})`)
     }
     throw error
   }
