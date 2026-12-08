@@ -99,6 +99,26 @@ pub struct SessionBrief {
     /// server.
     #[serde(default)]
     pub moved: Option<SessionMove>,
+    /// Team-shared agent memory (part of #EXP-2584, agent-memory.json
+    /// LAUNCH): the run's memories, newest first, one per name; `None` from
+    /// a server that does not have them yet.
+    #[serde(default)]
+    pub memories: Option<Vec<LaunchMemory>>,
+}
+
+/// One memory of `sessions.brief` `memories`: the launcher writes it as
+/// `<name>.md` into the run's memory dir.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchMemory {
+    pub name: String,
+    pub description: String,
+    /// Contract `agentMemoryType`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub body: String,
+    #[serde(default)]
+    pub updated_at: String,
 }
 
 /// EXP-1542: a move's record (`sessions.brief` `moved`,
@@ -149,9 +169,77 @@ struct SessionIdInput<'a> {
     session_id: &'a str,
 }
 
-/// `sessions.brief` — query.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BriefInput<'a> {
+    session_id: &'a str,
+    /// Asks for the run's team memories (an older server ignores it).
+    with_memories: bool,
+}
+
+/// `sessions.brief` — query, with the run's memories.
 pub fn brief(trpc: &TrpcClient, session_id: &str) -> Result<SessionBrief, ApiError> {
-    trpc.query_with_input("sessions.brief", &SessionIdInput { session_id })
+    trpc.query_with_input("sessions.brief", &BriefInput { session_id, with_memories: true })
+}
+
+/// One new or changed memory file of `memories.upsert`.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryWrite {
+    pub name: String,
+    pub description: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub body: String,
+    /// The file's time, ISO 8601 UTC.
+    pub written_at: String,
+}
+
+/// A memory file the launcher wrote that is gone.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryArchive {
+    pub name: String,
+    pub written_at: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MemoryUpsertInput<'a> {
+    session_id: &'a str,
+    mode: &'a str,
+    writes: &'a [MemoryWrite],
+    archives: &'a [MemoryArchive],
+}
+
+/// One entry's outcome: created | updated | unchanged | stale | skipped |
+/// refused | archived | missing.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryResult {
+    pub name: String,
+    pub outcome: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+struct MemoryUpsertOutput {
+    #[serde(default)]
+    results: Vec<MemoryResult>,
+}
+
+/// `memories.upsert` — mutation (part of #EXP-2584): the run's memory dir
+/// changes since the launcher last synced it (`mode` `sync`), or the
+/// one-time `import`. Results in input order, writes then archives.
+pub fn memories_upsert(
+    trpc: &TrpcClient,
+    session_id: &str,
+    mode: &str,
+    writes: &[MemoryWrite],
+    archives: &[MemoryArchive],
+) -> Result<Vec<MemoryResult>, ApiError> {
+    let out: MemoryUpsertOutput =
+        trpc.mutation("memories.upsert", &MemoryUpsertInput { session_id, mode, writes, archives })?;
+    Ok(out.results)
 }
 
 /// EXP-1542 `sessions.moveState` — query: the move a continuation came
@@ -721,7 +809,7 @@ mod tests {
     fn brief_queries_with_the_session_id_and_decodes_the_layers() {
         let (base, captured) = one_shot_server(
             200,
-            r#"{"result":{"data":{"brief":"Work on EXP-1.","teamPrompt":"Be terse.","agentInstructions":null,"parentBranch":"exp/EXP-0","voicePolicy":true,"screenMemory":true,"sealedText":"exp-sealed:v1:1:AAAA","sealedAttachments":["![a.png](/api/attachments/a-1)"],"moved":{"moveId":"mv-1","sessionId":"s-old","continuationId":"s-new","fromDeviceId":"dev-a","toDeviceId":"dev-b","movedAt":"2026-11-01T00:00:00.000Z","handedOff":{"outcome":"parked","leftover":"exp/leftover-1a2b3c4d","at":"2026-11-01T00:00:01.000Z"}}}}}"#,
+            r#"{"result":{"data":{"brief":"Work on EXP-1.","teamPrompt":"Be terse.","agentInstructions":null,"parentBranch":"exp/EXP-0","voicePolicy":true,"screenMemory":true,"sealedText":"exp-sealed:v1:1:AAAA","sealedAttachments":["![a.png](/api/attachments/a-1)"],"moved":{"moveId":"mv-1","sessionId":"s-old","continuationId":"s-new","fromDeviceId":"dev-a","toDeviceId":"dev-b","movedAt":"2026-11-01T00:00:00.000Z","handedOff":{"outcome":"parked","leftover":"exp/leftover-1a2b3c4d","at":"2026-11-01T00:00:01.000Z"}},"memories":[{"name":"ci","description":"CI rules","type":"project","body":"Run the gate.","updatedAt":"2026-12-08T10:00:00.000Z"}]}}}"#,
         );
         let brief = brief(&client(&base), SESSION).unwrap();
         assert_eq!(
@@ -752,15 +840,51 @@ mod tests {
                         leftover: Some("exp/leftover-1a2b3c4d".to_string()),
                     }),
                 }),
+                // Part of #EXP-2584: the run's team memories.
+                memories: Some(vec![LaunchMemory {
+                    name: "ci".to_string(),
+                    description: "CI rules".to_string(),
+                    kind: "project".to_string(),
+                    body: "Run the gate.".to_string(),
+                    updated_at: "2026-12-08T10:00:00.000Z".to_string(),
+                }]),
             }
         );
         let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
-        // `{"sessionId":"…"}` percent-encoded into the query string.
+        // `{"sessionId":"…","withMemories":true}` percent-encoded into the query string.
         assert!(
             request.starts_with(&format!(
-                "GET /api/trpc/sessions.brief?input=%7B%22sessionId%22%3A%22{SESSION}%22%7D HTTP/1.1"
+                "GET /api/trpc/sessions.brief?input=%7B%22sessionId%22%3A%22{SESSION}%22%2C%22withMemories%22%3Atrue%7D HTTP/1.1"
             )),
             "{request}"
+        );
+    }
+
+    /// Part of #EXP-2584: `memories.upsert` posts the run's changes and
+    /// decodes one outcome per entry.
+    #[test]
+    fn memories_upsert_posts_the_changes() {
+        let (base, captured) = one_shot_server(
+            200,
+            r#"{"result":{"data":{"results":[{"name":"ci","outcome":"updated"},{"name":"old","outcome":"archived"}]}}}"#,
+        );
+        let writes = [MemoryWrite {
+            name: "ci".to_string(),
+            description: "CI rules".to_string(),
+            kind: "project".to_string(),
+            body: "Run the gate.".to_string(),
+            written_at: "2026-12-08T10:00:00.000Z".to_string(),
+        }];
+        let archives = [MemoryArchive { name: "old".to_string(), written_at: "2026-12-08T10:00:01.000Z".to_string() }];
+        let results = memories_upsert(&client(&base), SESSION, "sync", &writes, &archives).unwrap();
+        assert_eq!(results.iter().map(|r| r.outcome.as_str()).collect::<Vec<_>>(), ["updated", "archived"]);
+        let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(request.starts_with("POST /api/trpc/memories.upsert HTTP/1.1"), "{request}");
+        assert_eq!(
+            body_of(&request),
+            format!(
+                r#"{{"sessionId":"{SESSION}","mode":"sync","writes":[{{"name":"ci","description":"CI rules","type":"project","body":"Run the gate.","writtenAt":"2026-12-08T10:00:00.000Z"}}],"archives":[{{"name":"old","writtenAt":"2026-12-08T10:00:01.000Z"}}]}}"#
+            )
         );
     }
 

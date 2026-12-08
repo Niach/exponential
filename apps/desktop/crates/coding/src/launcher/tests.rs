@@ -3370,3 +3370,47 @@ fn a_repo_clone_without_a_token_fails_before_git() {
     }
     assert!(!root.exists());
 }
+
+/// Part of #EXP-2584: a brief with team memories writes them into the
+/// claude profile's memory dir for the run's repository (MEMORY.md rendered
+/// from them) and the run syncs that dir; a brief without (an older
+/// server) touches nothing.
+#[test]
+fn a_brief_with_memories_writes_the_profiles_memory_dir() {
+    fn find(root: &Path, file: &str) -> Option<PathBuf> {
+        for entry in fs::read_dir(root).ok()?.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if let Some(found) = find(&path, file) {
+                    return Some(found);
+                }
+            } else if path.file_name().is_some_and(|n| n == file) {
+                return Some(path);
+            }
+        }
+        None
+    }
+    let dir = temp_dir("team-memory");
+    let base = canned_server(vec![(200, RESOLVE_NONE.to_string()), (200, SKILLS_NONE.to_string())]);
+    let deps = make_deps(&base, &dir.0, fake_worktrees(&dir.0.join("unused")));
+    let mut req = session_request(row("mem-0", None), &[]);
+    ready(launch(req.clone(), &deps));
+    assert!(find(&dir.0, "MEMORY.md").is_none(), "no memories, no dir");
+
+    req.session = row("mem-1", None);
+    req.brief.memories = Some(vec![api::session_device::LaunchMemory {
+        name: "ci".to_string(),
+        description: "CI rules".to_string(),
+        kind: "project".to_string(),
+        body: "Run the gate.".to_string(),
+        updated_at: "2026-12-08T10:00:00.000Z".to_string(),
+    }]);
+    let base = canned_server(vec![(200, RESOLVE_NONE.to_string()), (200, SKILLS_NONE.to_string())]);
+    let deps = make_deps(&base, &dir.0, fake_worktrees(&dir.0.join("unused")));
+    let prepared = ready(launch(req, &deps));
+    let file = find(&dir.0, "ci.md").expect("the memory file");
+    assert!(file.starts_with(&dir.0), "inside the test's profile: {}", file.display());
+    assert_eq!(file.parent().unwrap().file_name().unwrap(), "memory");
+    assert_eq!(fs::read_to_string(file.with_file_name("MEMORY.md")).unwrap(), "- [ci](ci.md) — CI rules\n");
+    assert!(!prepared.acp.system_append.contains("# Team memory"), "claude reads its own memory dir");
+}

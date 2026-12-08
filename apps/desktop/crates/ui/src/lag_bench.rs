@@ -360,14 +360,14 @@ fn stats(ms: &[f64]) -> String {
 }
 
 /// #EXP-2555: one machine-readable line per scenario.
-fn summary(name: &str, ms: &[f64]) {
+pub(crate) fn summary(name: &str, ms: &[f64]) {
     let mut ms = ms.to_vec();
     ms.sort_by(f64::total_cmp);
     println!("[lag-summary] {name}\t{:.2}\t{:.2}\t{:.2}\t{:.2}", percentile(&ms, 0.5), percentile(&ms, 0.95), percentile(&ms, 0.99), percentile(&ms, 1.0));
 }
 
 /// #EXP-2555: `EXP_LAG_STRESS` busy threads, spinning until the process ends.
-fn stress() -> usize {
+pub(crate) fn stress() -> usize {
     let threads = match std::env::var("EXP_LAG_STRESS").ok().as_deref() {
         None | Some("") => 0,
         Some("all") => std::thread::available_parallelism().map_or(1, |n| n.get()),
