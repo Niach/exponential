@@ -16,8 +16,14 @@
 #   3. Gradle: build-cache entries older than a day, idle worktrees' Android `build/` dirs
 #   4. simulators whose runtime is gone (`simctl delete unavailable`)
 #   5. finished capture stacks: docker containers exited over a day ago, then the
-#      volumes no container (running or not) uses; never the `exponential` stack,
-#      never starts docker
+#      volumes no container (running or not) uses (anonymous ones included,
+#      #EXP-2570); never the `exponential` stack, never starts docker
+#   5b. #EXP-2570: whole session dirs `~/.cache/exp-<8 hex>[-…]` of sessions that
+#      look ended: nothing written for 7 days, no process has it open or as its
+#      cwd, no running process carries that session (EXP_MCP_SESSION_ID), no
+#      session manifest and no `exp-session-<id>` worktree of it is left (the
+#      daemon removes only an ended session's cargo targets there); any other
+#      name under ~/.cache is left alone
 #   6. /tmp scratch: the user's top-level /private/tmp entries nothing wrote to
 #      for a day and no process has open (lane DerivedData, capture stacks, logs)
 #   7. idle worktrees' `node_modules` and `apps/ios/Tuist/.build` (~5 GB of
@@ -35,7 +41,8 @@
 # to that log AND, at most once an hour, one Notification Center banner.
 # Env: DISK_KEEPER_TARGET_GB (40: clean until this much is free), DISK_KEEPER_MIN_GB
 # (30: warn below it after cleaning), DISK_KEEPER_REPOS (~/Exponential/repos:
-# where the repos and their worktrees live), CARGO_TARGET_DIR.
+# where the repos and their worktrees live), CARGO_TARGET_DIR, DISK_KEEPER_SESSION_DAYS
+# (7), EXP_SESSION_MANIFEST_DIR (the session manifests).
 set -uo pipefail
 
 TARGET_GB="${DISK_KEEPER_TARGET_GB:-40}"
@@ -47,7 +54,7 @@ MODE=clean
 case "${1:-}" in
   "") ;;
   --dry-run) MODE=dry-run ;;
-  -h|--help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "usage: $0 [--dry-run]" >&2; exit 2 ;;
 esac
 [ "$(uname -s)" = "Darwin" ] || { echo "disk-keeper: macOS only" >&2; exit 0; }
@@ -228,6 +235,36 @@ if low && command -v docker >/dev/null && docker info >/dev/null 2>&1; then
     if [ "$MODE" = "dry-run" ]; then log "would remove volume $v"
     else docker volume rm "$v" >/dev/null 2>&1 && log "removed volume $v"; fi
   done
+fi
+
+# 5b. #EXP-2570: whole session dirs ~/.cache/exp-<8 hex>[-…] of ended sessions.
+# The keeper cannot read session rows, so "ended" is: no running process of
+# the session (`ps -E`: the user's own processes' environment), no manifest
+# (the daemon deletes it at the teardown), no worktree of it, nothing written
+# for DISK_KEEPER_SESSION_DAYS, nothing open in it.
+if low && [ -d "$HOME/.cache" ]; then
+  days="${DISK_KEEPER_SESSION_DAYS:-7}"
+  MANIFESTS="${EXP_SESSION_MANIFEST_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/exponential/session-manifests}"
+  SESSIONS_KEPT="$(
+    ps -wwE -u "$(id -un)" -o command= 2>/dev/null | grep -o 'EXP_MCP_SESSION_ID=[0-9a-f]\{8\}' | cut -d= -f2
+    ls "$MANIFESTS" 2>/dev/null | cut -c1-8
+    find "$REPOS" -mindepth 3 -maxdepth 3 -type d -name 'exp-session-*' 2>/dev/null | sed 's#.*/exp-session-##' | cut -c1-8
+  )"
+  CACHE_OPEN="$(lsof -u "$(id -un)" -Fn 2>/dev/null | sed -n 's/^n//p' | sed -n "s#^\($HOME/.cache/exp-[^/]*\).*#\1#p" | sort -u)"
+  n=0
+  while IFS= read -r -d '' d; do
+    name="${d##*/}"
+    [[ "$name" =~ ^exp-([0-9a-f]{8})(-.*)?$ ]] || continue
+    id8="${BASH_REMATCH[1]}"
+    printf '%s\n' "$SESSIONS_KEPT" | grep -qx "$id8" && continue
+    printf '%s\n' "$CACHE_OPEN" | grep -qxF "$d" && continue
+    printf '%s\n' "$CWDS" | awk -v p="$d" '$0 == p || index($0, p "/") == 1 { f = 1 } END { exit !f }' && continue
+    [ -n "$(find "$d" -mtime -"$days" -print 2>/dev/null | head -1)" ] && continue
+    remove "$d"
+    n=$((n + 1))
+    low || break
+  done < <(find "$HOME/.cache" -mindepth 1 -maxdepth 1 -type d -user "$(id -un)" -name 'exp-*' -print0 2>/dev/null)
+  log "ended session dirs in ~/.cache: $n"
 fi
 
 # 6. /tmp scratch nobody uses: no write for a day, no process cwd or open file in it.

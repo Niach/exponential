@@ -570,7 +570,8 @@ jobs:
         working-directory: apps/android
         env:
           ENET_SKIP_NATIVE: '1'
-        run: ./gradlew :app:assembleProductionDebug :app:testProductionDebugUnitTest --no-daemon
+        # #EXP-2571: one Gradle build at a time on the Mint (mint-gradle-lock.sh).
+        run: $GITHUB_WORKSPACE/.github/scripts/mint-gradle-lock.sh ./gradlew :app:assembleProductionDebug :app:testProductionDebugUnitTest --no-daemon
 
   # #VAPP-267: the Android runner template (apps/runner/android) compiles and
   # its JVM unit tests pass: the bundle reading, deep links and the glue
@@ -614,7 +615,7 @@ jobs:
           restore-keys: gradle-android-
       - name: Compile + unit tests
         working-directory: apps/runner/android
-        run: ../../../packages/exponential-ui-compose/gradlew -p . :app:compileReleaseKotlin :app:testDebugUnitTest --no-daemon
+        run: $GITHUB_WORKSPACE/.github/scripts/mint-gradle-lock.sh ../../../packages/exponential-ui-compose/gradlew -p . :app:compileReleaseKotlin :app:testDebugUnitTest --no-daemon
       # #VAPP-270: `exponential bundle --target android` end to end on a
       # synthetic kit (aapt2 link, zipalign, apksigner, bundletool, jarsigner).
       # bundletool's only release asset is on github.com releases, which 504s
