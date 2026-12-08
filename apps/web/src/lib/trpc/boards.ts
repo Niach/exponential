@@ -1,4 +1,6 @@
 import { z } from "zod"
+import { BOARD_FLOW } from "@exp/domain-contract/board-flow"
+import { clampFlowWeeks, loadBoardFlows } from "@/lib/board-flow"
 import { REPO_FULL_NAME_RE } from "@/lib/repo-full-name"
 import { TRPCError } from "@trpc/server"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
@@ -81,6 +83,17 @@ function slugify(name: string): string {
 }
 
 export const boardsRouter = router({
+  /** #EXP-2583 (fixtures/board-flow.json): the Flow page's weekly rows. */
+  flow: authedProcedure
+    .input(z.object({ boardId: z.string().uuid(), weeks: z.number().int().min(1).max(BOARD_FLOW.maxWeeks).optional() }))
+    .query(async ({ ctx, input }) => {
+      const board = await assertBoardMember(ctx.session.user.id, input.boardId)
+      await resolveTeamAccess(ctx.session.user.id, board.teamId)
+      const weeks = clampFlowWeeks(input.weeks)
+      const flows = await loadBoardFlows([input.boardId], weeks)
+      return { weeks, flow: flows.get(input.boardId) ?? [] }
+    }),
+
   create: authedProcedure
     .input(
       z.object({
