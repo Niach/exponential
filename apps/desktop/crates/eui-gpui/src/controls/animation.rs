@@ -42,7 +42,7 @@ pub const SMOOTH_STEP: Duration = Duration::from_micros(33_333);
 /// (a spinner, a working mark or pulse, a skeleton, a shimmer, a ping): 10
 /// a second, every third tick of the grid, so all of them share one frame
 /// per line. At 30 a second a real Wayland window drew so often that it
-/// spent ~95 % of its time waiting for the compositor's frame callback,
+/// spent 65–95 % of its time waiting for the compositor's frame callback,
 /// and every hover, click and key waited with it.
 pub const LOOP_STEP: Duration = Duration::from_micros(99_999);
 

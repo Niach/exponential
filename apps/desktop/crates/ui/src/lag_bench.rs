@@ -699,7 +699,7 @@ fn one_frame_per_input() {
 /// idle IDE with sessions working draws at most [`IDLE_FPS`] frames a
 /// second. Every long-lived loop (working marks, spinners, pulses) steps on
 /// the shared [`LOOP_STEP`](eui_gpui::controls::LOOP_STEP) lines. At 30 a
-/// second (the old step) a real Wayland window spent ~95 % of its time
+/// second (the old step) a real Wayland window spent 65–95 % of its time
 /// waiting for the compositor's frame callback, and every input waited
 /// with it (hover 30 ms to the first draw instead of 3–10).
 #[test]
