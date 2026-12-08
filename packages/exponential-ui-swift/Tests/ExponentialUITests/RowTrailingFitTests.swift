@@ -30,7 +30,10 @@ final class RowTrailingFitTests: XCTestCase {
             view.layoutSubtreeIfNeeded()
             _ = view.fittingSize
             view.layoutSubtreeIfNeeded()
-            let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            // A 2x bitmap whatever the runner's screen (a 1x CI display
+            // snaps the ends to whole points).
+            let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * 2), pixelsHigh: Int((height * 2).rounded(.up)), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            rep.size = view.bounds.size
             view.cacheDisplay(in: view.bounds, to: rep)
             if let prefix = ProcessInfo.processInfo.environment["EXP2623_SHOTS"] {
                 try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(prefix)-\(Int(width)).png"))
