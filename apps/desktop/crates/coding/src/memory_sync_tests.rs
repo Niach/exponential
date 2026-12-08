@@ -176,3 +176,42 @@ fn a_sync_sends_the_changes_and_records_what_the_server_took() {
     // Nothing changed since (the refused file included): no call at all.
     assert_eq!(sync_dir(&trpc, "s-1", &dir).unwrap(), 0);
 }
+
+#[test]
+fn the_first_sync_imports_the_existing_store_once_and_the_teams_copy_wins() {
+    let dir = temp_dir("import");
+    fs::create_dir_all(&dir).unwrap();
+    let old = SystemTime::now() - Duration::from_secs(3600);
+    let age = |file: &str| fs::File::options().write(true).open(dir.join(file)).unwrap().set_modified(old).unwrap();
+    // Claude's own format, extra keys and all.
+    fs::write(dir.join("stack.md"), "---\nname: stack\ndescription: Device notes\nmetadata:\n  node_type: memory\n  type: reference\n---\n\nDevice copy\n").unwrap();
+    fs::write(dir.join("fresh.md"), render_file(&m("fresh", "only here"))).unwrap();
+    fs::write(dir.join("loose.md"), "no frontmatter\n").unwrap();
+    fs::write(dir.join(INDEX_FILE), "- [stack](stack.md) — Device notes\n").unwrap();
+    for file in ["stack.md", "fresh.md", "loose.md"] {
+        age(file);
+    }
+    // The launch brings the team's `stack`: the device's differs, so it stays.
+    write_launch(&dir, &[m("stack", "Team copy")]).unwrap();
+    assert!(fs::read_to_string(dir.join("stack.md")).unwrap().contains("Device copy"));
+    let (base, requests) = crate::test_support::canned_server_recording(vec![(
+        200,
+        r#"{"result":{"data":{"results":[{"name":"fresh","outcome":"created"},{"name":"stack","outcome":"skipped"}]}}}"#.into(),
+    )]);
+    let trpc = api::trpc::TrpcClient::new(&base, Arc::new(api::StaticToken("tok".into())));
+    assert_eq!(sync_dir(&trpc, "s-1", &dir).unwrap(), 2);
+    let requests = requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 1, "one import call, no sync call");
+    assert!(requests[0].contains(r#""mode":"import""#), "{}", requests[0]);
+    assert!(requests[0].contains(r#""body":"Device copy""#) && requests[0].contains(r#""type":"reference""#), "{}", requests[0]);
+    assert!(!requests[0].contains("loose"), "not a memory, not imported");
+    let manifest = manifest_of(&dir);
+    assert!(manifest.imported);
+    assert_eq!(manifest.written.keys().cloned().collect::<Vec<_>>(), ["fresh.md", "stack.md"]);
+    // Once: the next sync sends nothing.
+    assert_eq!(sync_dir(&trpc, "s-1", &dir).unwrap(), 0);
+    // The next launch puts the team's copy in place of the skipped file.
+    write_launch(&dir, &[m("stack", "Team copy"), m("fresh", "only here")]).unwrap();
+    assert_eq!(fs::read_to_string(dir.join("stack.md")).unwrap(), render_file(&m("stack", "Team copy")));
+    assert!(dir.join("loose.md").exists(), "a file that is not a memory is never touched");
+}
