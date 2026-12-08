@@ -92,6 +92,7 @@ pub fn checked_preset_label(props: &crate::types::Props, options: &[serde_json::
         .map(|o| PickerOption {
             value: o.get("value").and_then(serde_json::Value::as_str).unwrap_or_default().to_string(),
             label: None,
+            selected_label: None,
             disabled: o.get("disabled").and_then(serde_json::Value::as_bool).unwrap_or(false),
             image: None,
         })

@@ -46,6 +46,8 @@ import { createDragToDismiss, createListNavigation, dismissable, findNextItem, m
 
 export interface SelectOption {
   label: string
+  /** #EXP-2625: the trigger's text once chosen (`Acme › Web`). */
+  selectedLabel?: string
   value: string
   icon?: string
   disabled?: boolean
@@ -148,7 +150,9 @@ export function SelectNative(props: NativeProps): JSX.Element {
   const [trigger, setTrigger] = createSignal<HTMLButtonElement>()
   const f = createField({ node: () => props.node, domId: () => props.domId, props: () => props.props, value, focusEl: trigger })
   const disabled = () => bool(props.props.disabled) || Boolean(f.form?.disabled)
-  const [open, setOpen] = createSignal(false)
+  // #EXP-2625: `open` is bindable (a host opens it: a shortcut).
+  const [open, setOpenBound] = createBoundState<boolean>(() => props.node, () => props.scope, `open`, () => bool(props.props.open))
+  const setOpen = (next: boolean) => setOpenBound(next)
   const [query, setQuery] = createSignal(``)
   const source = () => str(props.props.source)
   const optionsBound = () => boundPath(props.node.props, `options`, props.scope) !== undefined
@@ -364,7 +368,7 @@ function PlainSelect(props: { s: SelectState; name: string; emptyText: string })
         <s.End>
           <s.ValueIcon />
           <span ref={s.setValueEl}>
-            {chosen() ? <span {...part.with(`value`, { disabled: s.disabled() }, s.inButton())} style={css({ pointerEvents: `none` })}>{str(chosen()!.label)}</span> : <span {...part.with(`placeholder`, { disabled: s.disabled() }, s.inButton())}>{s.placeholder()}</span>}
+            {chosen() ? <span {...part.with(`value`, { disabled: s.disabled() }, s.inButton())} style={css({ pointerEvents: `none` })}>{str(chosen()!.selectedLabel) || str(chosen()!.label)}</span> : <span {...part.with(`placeholder`, { disabled: s.disabled() }, s.inButton())}>{s.placeholder()}</span>}
           </span>
           <BuiltinIcon slot={s.chevronSlot()} part={part(`chevron`, s.inButton())} />
         </s.End>
@@ -616,7 +620,7 @@ function Combobox(props: { s: SelectState; emptyText: string }): JSX.Element {
   const presetStates = createMemo(() => selectPresetStates(presetRows(), s.options(), selected()))
   const P = () => presetRows().length
   // #EXP-2625: a checked preset's label, else past one pick `countLabel`.
-  const presetLabel = () => (s.multiple() && (presets().length || str(s.props().countLabel)) ? selectTriggerText(presets(), s.options().map((o) => ({ value: o.value, label: str(o.label), disabled: bool(o.disabled) })), selected(), str(s.props().countLabel) || null) : null)
+  const presetLabel = () => (s.multiple() && (presets().length || str(s.props().countLabel)) ? selectTriggerText(presets(), s.options().map((o) => ({ value: o.value, label: str(o.label), ...(str(o.selectedLabel) ? { selectedLabel: str(o.selectedLabel) } : {}), disabled: bool(o.disabled) })), selected(), str(s.props().countLabel) || null) : null)
   const shown = createMemo(() => {
     const q = s.query()
     // #EXP-1765: while `loading` the list holds the skeleton, no option.
@@ -700,7 +704,7 @@ function Combobox(props: { s: SelectState; emptyText: string }): JSX.Element {
         {s.spacer()}
         <s.End>
           <s.ValueIcon />
-          <span ref={s.setValueEl}>{presetLabel() !== null || chosen().length ? <span {...part.with(`value`, { disabled: s.disabled() }, s.inButton())}>{presetLabel() ?? chosen().map((o) => str(o.label)).join(`, `)}</span> : <span {...part.with(`placeholder`, { disabled: s.disabled() }, s.inButton())}>{s.placeholder()}</span>}</span>
+          <span ref={s.setValueEl}>{presetLabel() !== null || chosen().length ? <span {...part.with(`value`, { disabled: s.disabled() }, s.inButton())}>{presetLabel() ?? chosen().map((o) => str(o.selectedLabel) || str(o.label)).join(`, `)}</span> : <span {...part.with(`placeholder`, { disabled: s.disabled() }, s.inButton())}>{s.placeholder()}</span>}</span>
           <BuiltinIcon slot={s.chevronSlot()} part={part(`chevron`, s.inButton())} />
         </s.End>
       </button>

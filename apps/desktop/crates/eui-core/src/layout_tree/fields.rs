@@ -435,7 +435,9 @@ impl Builder<'_, '_> {
         // VAPP-146: "" is an ordinary single value: an option holding it (an
         // unseeded value reads as "") is the one chosen.
         let chosen: Vec<String> = if multiple { value.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect() } else { vec![value.clone()].into_iter().filter(|v| !v.is_empty() || label_of(v).is_some()).collect() };
-        let shown: Vec<String> = chosen.iter().map(|v| label_of(v).unwrap_or_else(|| v.clone())).collect();
+        // #EXP-2625: a chosen option reads its `selectedLabel` in the trigger.
+        let trigger_of = |v: &str| options.iter().find(|o| o.get("value").map(js).as_deref() == Some(v)).and_then(|o| o.get("selectedLabel").filter(|l| l.as_str().is_some_and(|l| !l.is_empty())).or_else(|| o.get("label"))).map(js);
+        let shown: Vec<String> = chosen.iter().map(|v| trigger_of(v).unwrap_or_else(|| v.clone())).collect();
         let placeholder = str_prop(&owner.props, "placeholder").map(str::to_string).unwrap_or_else(|| self.string("choose"));
         // #EXP-2625: a checked preset names the pick (`All teams`).
         // #EXP-2625: past one pick a multiple reads `countLabel` (`2 teams`).
@@ -480,7 +482,8 @@ impl Builder<'_, '_> {
             self.default_a11y(trigger, "label", json!(label));
         }
         self.field_close(&owner, Some(trigger));
-        if !self.is_open(&owner.id, &Map::new(), false) {
+        // #EXP-2625: a bound `open` opens it from the host (a shortcut).
+        if !self.is_open(&owner.id, &owner.props, false) {
             return;
         }
         // #EXP-1629: `align` (row: end), `popupWidth` (row: the layout's
@@ -558,6 +561,7 @@ impl Builder<'_, '_> {
             .map(|o| crate::select_picker::PickerOption {
                 value: o.get("value").map(js).unwrap_or_default(),
                 label: o.get("label").map(js),
+                selected_label: None,
                 disabled: o.get("disabled").and_then(Value::as_bool).unwrap_or(false),
                 image: o.get("image").map(js),
             })
@@ -990,7 +994,8 @@ impl Builder<'_, '_> {
         let placeholder = str_prop(&owner.props, "placeholder").map(str::to_string).unwrap_or_else(|| "--:--".to_string());
         let trigger = self.trigger(&owner, if value.is_empty() { &placeholder } else { &value }, value.is_empty(), "TimePicker.trigger");
         self.field_close(&owner, Some(trigger));
-        if !self.is_open(&owner.id, &Map::new(), false) {
+        // #EXP-2625: a bound `open` opens it from the host (a shortcut).
+        if !self.is_open(&owner.id, &owner.props, false) {
             return;
         }
         let step = owner.props.get("step").and_then(Value::as_f64).unwrap_or(15.0).max(1.0) as u32;

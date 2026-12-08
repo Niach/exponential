@@ -177,3 +177,31 @@ mod surface {
         assert!(s.index_of("sel.done").is_some(), "Done on a multiple");
     }
 }
+
+mod trigger {
+    use std::collections::HashMap;
+
+    use eui_core::measure::FixedMeasure;
+    use eui_core::surface::{Surface, SurfaceOptions};
+    use eui_core::types::NestedNode;
+    use serde_json::json;
+
+    /// #EXP-2625: `selectedLabel` names the chosen option; a bound `open`
+    /// opens the popup from the host.
+    #[test]
+    fn selected_label_and_a_bound_open() {
+        let tree: NestedNode = serde_json::from_value(json!({"id": "root", "component": "Box", "children": [
+            {"id": "sel", "component": "Select", "props": {"label": "Board", "name": "b", "value": "b1", "open": {"@path": "/open"},
+                "options": [{"label": "Web", "value": "b1", "selectedLabel": "Acme › Web", "section": "Acme"}, {"label": "iOS", "value": "b2", "section": "Globex"}]}}]})).expect("tree");
+        let mut s = Surface::new("t", SurfaceOptions::default());
+        assert!(s.set_nested(tree).issues.is_empty());
+        s.set_viewport(760.0, 900.0, None);
+        let mut m = FixedMeasure { sizes: HashMap::new(), wrap: true };
+        s.layout(&mut m);
+        assert!(s.nodes().into_iter().any(|n| n.props.get("text") == Some(&json!("Acme › Web"))), "the trigger");
+        assert!(s.index_of("sel.list").is_none(), "closed");
+        s.set_data("/open", Some(json!(true))).expect("data");
+        s.layout(&mut m);
+        assert!(s.index_of("sel.list").is_some(), "the host opened it");
+    }
+}
