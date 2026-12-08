@@ -50,7 +50,10 @@ struct ChatsView: View {
     var body: some View {
         ZStack {
             AppBackground()
-            if lists.loaded {
+            // #EXP-2553: asks the model for this view's list (one it does not
+            // hold yet, the Archived page's first, lands from the background).
+            let held = !list.rows.isEmpty || lists.chats.lists[view] != nil
+            if lists.loaded, held || view == .list {
                 content
             } else {
                 // EXP-1275 (D8): the first load is skeleton rows.
@@ -125,11 +128,7 @@ struct ChatsView: View {
     // MARK: - List
 
     private var list: Chats.ChatList {
-        lists.chatList(
-            view: view,
-            now: Self.iso.string(from: now),
-            utcOffsetMinutes: TimeZone.current.secondsFromGMT(for: now) / 60
-        )
+        lists.chatList(view: view, now: now, utcOffsetMinutes: TimeZone.current.secondsFromGMT(for: now) / 60)
     }
 
     /// S-3: the AGENTS section pinned on top (`agentChatRows`). #EXP-1849
@@ -349,8 +348,7 @@ struct ChatsView: View {
             // #NEW-49: `waiting` names what the idle root waits on;
             // #FEED-263: `wall` names the wall ('MacBook offline').
             word: SessionTree.chatRowWordText(
-                row.word, waiting: lists.waiting[row.sessionId],
-                wallKind: lists.walls[row.sessionId]?.kind, wallDevice: lists.walls[row.sessionId]?.device
+                row.word, waiting: row.waiting, wallKind: row.wallKind, wallDevice: row.wallDevice
             ),
             wordIcon: row.word == .stack ? AppIcons.prStack : nil,
             selected: selected,

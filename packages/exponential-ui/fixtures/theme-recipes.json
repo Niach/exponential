@@ -15962,7 +15962,8 @@
       "component": "Dialog",
       "part": "overlay",
       "props": {
-        "dismissible": true
+        "dismissible": true,
+        "size": "default"
       },
       "visuals": {
         "neutral": {
@@ -16023,7 +16024,8 @@
       "component": "Dialog",
       "part": "content",
       "props": {
-        "dismissible": true
+        "dismissible": true,
+        "size": "default"
       },
       "visuals": {
         "neutral": {
@@ -16216,9 +16218,206 @@
     },
     {
       "component": "Dialog",
+      "part": "content",
+      "props": {
+        "dismissible": true,
+        "size": "panel"
+      },
+      "visuals": {
+        "neutral": {
+          "light": {
+            "default": {
+              "backgroundColor": "#ffffff",
+              "color": "#0a0a0a",
+              "borderWidth": 1,
+              "borderColor": "#e5e5e5",
+              "borderRadius": 10,
+              "boxShadow": [
+                {
+                  "x": 0,
+                  "y": 10,
+                  "blur": 15,
+                  "spread": -3,
+                  "color": "#0000001a"
+                },
+                {
+                  "x": 0,
+                  "y": 4,
+                  "blur": 6,
+                  "spread": -4,
+                  "color": "#0000001a"
+                }
+              ],
+              "padding": 0,
+              "gap": 0
+            }
+          },
+          "dark": {
+            "default": {
+              "backgroundColor": "#0a0a0a",
+              "color": "#fafafa",
+              "borderWidth": 1,
+              "borderColor": "#ffffff1a",
+              "borderRadius": 10,
+              "boxShadow": [
+                {
+                  "x": 0,
+                  "y": 10,
+                  "blur": 15,
+                  "spread": -3,
+                  "color": "#00000066"
+                },
+                {
+                  "x": 0,
+                  "y": 4,
+                  "blur": 6,
+                  "spread": -4,
+                  "color": "#00000066"
+                }
+              ],
+              "padding": 0,
+              "gap": 0
+            }
+          }
+        },
+        "exponential": {
+          "light": {
+            "default": {
+              "backgroundColor": "#ffffffd9",
+              "color": "#0a0a0a",
+              "borderWidth": 1,
+              "borderColor": "#e5e5e5",
+              "borderRadius": 20,
+              "boxShadow": [
+                {
+                  "x": 0,
+                  "y": 20,
+                  "blur": 48,
+                  "spread": -12,
+                  "color": "#00000014"
+                }
+              ],
+              "padding": 0,
+              "gap": 0,
+              "backdropBlur": 24
+            }
+          },
+          "dark": {
+            "default": {
+              "backgroundColor": "#171717d9",
+              "color": "#fafafa",
+              "borderWidth": 1,
+              "borderColor": "#ffffff1a",
+              "borderRadius": 20,
+              "boxShadow": [
+                {
+                  "x": 0,
+                  "y": 20,
+                  "blur": 48,
+                  "spread": -12,
+                  "color": "#00000066"
+                }
+              ],
+              "padding": 0,
+              "gap": 0,
+              "backdropBlur": 24
+            }
+          }
+        },
+        "playful": {
+          "light": {
+            "default": {
+              "backgroundColor": "#fffbf5",
+              "color": "#1f1235",
+              "borderWidth": 0,
+              "borderColor": "#e9d5ff",
+              "borderRadius": 32,
+              "boxShadow": [
+                {
+                  "x": 0,
+                  "y": 16,
+                  "blur": 32,
+                  "spread": -6,
+                  "color": "#7c3aed33"
+                }
+              ],
+              "padding": 0,
+              "gap": 0
+            }
+          },
+          "dark": {
+            "default": {
+              "backgroundColor": "#1a1033",
+              "color": "#f5f3ff",
+              "borderWidth": 0,
+              "borderColor": "#4c3a7a",
+              "borderRadius": 32,
+              "boxShadow": [
+                {
+                  "x": 0,
+                  "y": 16,
+                  "blur": 32,
+                  "spread": -6,
+                  "color": "#00000073"
+                }
+              ],
+              "padding": 0,
+              "gap": 0
+            }
+          }
+        },
+        "orange": {
+          "light": {
+            "default": {
+              "backgroundColor": "#ffffffd9",
+              "color": "#0a0a0a",
+              "borderWidth": 1,
+              "borderColor": "#e5e5e5",
+              "borderRadius": 20,
+              "boxShadow": [
+                {
+                  "x": 0,
+                  "y": 20,
+                  "blur": 48,
+                  "spread": -12,
+                  "color": "#00000014"
+                }
+              ],
+              "padding": 0,
+              "gap": 0,
+              "backdropBlur": 24
+            }
+          },
+          "dark": {
+            "default": {
+              "backgroundColor": "#171717d9",
+              "color": "#fafafa",
+              "borderWidth": 1,
+              "borderColor": "#ffffff1a",
+              "borderRadius": 20,
+              "boxShadow": [
+                {
+                  "x": 0,
+                  "y": 20,
+                  "blur": 48,
+                  "spread": -12,
+                  "color": "#00000066"
+                }
+              ],
+              "padding": 0,
+              "gap": 0,
+              "backdropBlur": 24
+            }
+          }
+        }
+      }
+    },
+    {
+      "component": "Dialog",
       "part": "title",
       "props": {
-        "dismissible": true
+        "dismissible": true,
+        "size": "default"
       },
       "visuals": {
         "neutral": {
@@ -16299,7 +16498,8 @@
       "component": "Dialog",
       "part": "description",
       "props": {
-        "dismissible": true
+        "dismissible": true,
+        "size": "default"
       },
       "visuals": {
         "neutral": {
@@ -16372,7 +16572,8 @@
       "component": "Dialog",
       "part": "footer",
       "props": {
-        "dismissible": true
+        "dismissible": true,
+        "size": "default"
       },
       "visuals": {
         "neutral": {
@@ -16429,7 +16630,8 @@
       "component": "Dialog",
       "part": "close",
       "props": {
-        "dismissible": true
+        "dismissible": true,
+        "size": "default"
       },
       "visuals": {
         "neutral": {

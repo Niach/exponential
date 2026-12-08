@@ -737,6 +737,12 @@ impl WorktreeProvider for GitWorktrees {
         // ([`LOCAL_EXCLUDES`]), via the shared, never-committed
         // `.git/info/exclude`.
         let _ = crate::git_worktree::ensure_local_excludes(&clone, LOCAL_EXCLUDES);
+        // #FEED-349: a commit putting back an earlier base's files over
+        // upstream's newer ones (`git reset --soft` onto a newer base) is
+        // refused by the clone's pre-commit hook.
+        if let Err(err) = crate::upstream_revert_guard::ensure_installed(&clone, default_branch) {
+            log::warn!("upstream revert guard not installed in {}: {err}", clone.display());
+        }
         // #EXP-1618: a session continued here (a move, a resume on a
         // re-created worktree) gets back the uncommitted work its last
         // device snapshotted to `refs/exp-wip/<branch>`.

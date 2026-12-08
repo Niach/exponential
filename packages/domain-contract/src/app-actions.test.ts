@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import fixture from "../fixtures/app-actions.json" with { type: "json" }
 import contract from "../contract.json" with { type: "json" }
-import { APP_ACTIONS, actionConsent, actionFailure, actionGrantable, actionOwnerOnly, canGrantActions, declaredActions, grantAllows, parseActionName } from "./app-actions"
+import { APP_ACTIONS, actionConsent, actionFailure, actionGrantable, actionOwnerOnly, callSeals, canGrantActions, declaredActions, grantAllows, parseActionName, sealedAnswerArg, sealedCallArgs, sealedWrites } from "./app-actions"
 
 describe(`app actions (VAPP-120)`, () => {
   test(`every function is sorted, prefixed and has a display row`, () => {
@@ -43,5 +43,20 @@ describe(`app actions (VAPP-120)`, () => {
   })
   test.each(fixture.failureCases)(`actionFailure $name`, (c) => {
     expect(actionFailure(c.name, c.args as Record<string, unknown>, c.result)).toEqual(c.expected as never)
+  })
+})
+
+describe(`sealed writes (#VAPP-342)`, () => {
+  test.each(fixture.sealedWrites.sealsCases)(`callSeals $name $args`, (c) => {
+    expect(callSeals(c.name, c.args as Record<string, unknown>)).toBe(c.expected)
+  })
+  test.each(fixture.sealedWrites.mergeCases)(`sealedCallArgs $id`, (c) => {
+    expect(sealedCallArgs(c.args as Record<string, unknown>, c.sealed as Record<string, unknown>)).toEqual(c.expected as never)
+  })
+  test.each(fixture.sealedWrites.answerCases)(`sealedAnswerArg $id`, (c) => {
+    expect(sealedAnswerArg(c.answer as Record<string, unknown>, c.messageId, c.sealedCard)).toEqual(c.expected as never)
+  })
+  test.each(fixture.sealedWrites.sealedWriteCases)(`sealedWrites $id`, (c) => {
+    expect(sealedWrites(c.calls, c.ops)).toEqual(c.expected)
   })
 })

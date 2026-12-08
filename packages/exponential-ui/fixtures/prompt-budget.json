@@ -3,8 +3,8 @@
   "budgetTokens": 12000,
   "full": {
     "components": 117,
-    "chars": 41652,
-    "tokens": 10413
+    "chars": 41674,
+    "tokens": 10419
   },
   "lite": {
     "components": 75,
@@ -13,8 +13,8 @@
   },
   "terse": {
     "components": 117,
-    "chars": 29592,
-    "tokens": 7398
+    "chars": 29612,
+    "tokens": 7403
   },
   "index": {
     "components": 117,

@@ -313,6 +313,7 @@ mod tests {
             NotTheUsers::DebugBuild,
             NotTheUsers::ForeignAppImage,
             NotTheUsers::OutsideInstallPaths,
+            NotTheUsers::SchemeNotDeclared,
         ] {
             assert_eq!(launch_target(Install::NotTheUsers(why)), None, "{why:?}");
         }

@@ -15081,6 +15081,36 @@
       }
     ]
   },
+  "Dialog\/size=default" : {
+    "height" : 0,
+    "nodes" : [
+      {
+        "component" : "Dialog",
+        "frame" : [
+          0,
+          0,
+          390,
+          0
+        ],
+        "id" : "dialog"
+      }
+    ]
+  },
+  "Dialog\/size=panel" : {
+    "height" : 0,
+    "nodes" : [
+      {
+        "component" : "Dialog",
+        "frame" : [
+          0,
+          0,
+          390,
+          0
+        ],
+        "id" : "dialog"
+      }
+    ]
+  },
   "DockCard\/example" : {
     "height" : 68,
     "nodes" : [

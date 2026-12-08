@@ -37,6 +37,10 @@ pub struct TokenUrl {
     credentials: ecode::Credentials,
     /// The repository path on its host (`owner/name` on GitHub).
     full_name: String,
+    /// #FEED-352: the instance that minted an `exp://` token, so this op's
+    /// `git-remote-exp` signs in with it (the launching account's), never
+    /// by guessing among the device's signed-in accounts.
+    server: Option<String>,
 }
 
 impl TokenUrl {
@@ -44,13 +48,13 @@ impl TokenUrl {
     /// JIT installation token (§7.1 step 2 — never persisted, never logged).
     pub fn new(full_name: impl Into<String>, token: impl Into<String>) -> Self {
         let full_name = full_name.into();
-        Self { credentials: ecode::Credentials::github(&full_name, token), full_name }
+        Self { credentials: ecode::Credentials::github(&full_name, token), full_name, server: None }
     }
 
     /// Any remote eCode accepts (`remote.json`: https, any host).
     pub fn from_credentials(credentials: ecode::Credentials) -> Self {
         let full_name = credentials.path();
-        Self { credentials, full_name }
+        Self { credentials, full_name, server: None }
     }
 
     /// The server's answer for a repository (`repositories.credentials`):
@@ -58,7 +62,16 @@ impl TokenUrl {
     /// `exp://<team>/<repo>` remote carries the team as its host, so the URL
     /// path alone would drop it (#EXP-2019).
     pub fn for_repository(credentials: ecode::Credentials, full_name: impl Into<String>) -> Self {
-        Self { credentials, full_name: full_name.into() }
+        Self { credentials, full_name: full_name.into(), server: None }
+    }
+
+    /// #FEED-352: the instance this token was minted at (`https://…`); an
+    /// `exp://` op then hands its helper this token and server
+    /// ([`exp_helper_env`]). Anything but an http(s) URL is ignored.
+    pub fn with_server(mut self, server: &str) -> Self {
+        let server = server.trim_end_matches('/');
+        self.server = (server.starts_with("https://") || server.starts_with("http://")).then(|| server.to_string());
+        self
     }
 
     /// The raw URL — crate-private: it exists only to be handed to git argv.
@@ -1305,9 +1318,9 @@ pub(crate) fn git_output(
     // #EXP-2231: an `exp://` remote's helper in a sandbox's git space signs
     // in with this repository's token alone: the op's own (a first clone has
     // no credential file yet), else the clone's file.
-    if let Some(url) = url.filter(|url| !url.credentials().is_https()) {
-        if git.sandbox_root().is_some() {
-            git = git.env("EXP_GIT_TOKEN", url.credentials().token());
+    if let Some(url) = url {
+        for (key, value) in exp_helper_env(url, git.sandbox_root().is_some()) {
+            git = git.env(key, value);
         }
     }
     let spawn_error = |e: std::io::Error| GitError {
@@ -1346,6 +1359,23 @@ pub(crate) fn git_output(
             }
             Err(GitError { op: op.to_string(), detail: killed.detail() })
         }
+    }
+}
+
+/// The env an op's `git-remote-exp` signs in with: nothing for https. In a
+/// sandbox (#EXP-2231) the op's repo token (the space sets the server).
+/// #FEED-352: on the host, the token AND the instance that minted it, so the
+/// helper uses the launching account's credential instead of picking one of
+/// several signed-in accounts (which failed the clone outright).
+fn exp_helper_env<'a>(url: &'a TokenUrl, sandboxed: bool) -> Vec<(&'static str, &'a str)> {
+    if url.credentials().is_https() {
+        return Vec::new();
+    }
+    let token = url.credentials().token();
+    match (&url.server, sandboxed) {
+        (_, true) => vec![("EXP_GIT_TOKEN", token)],
+        (Some(server), false) => vec![("EXP_GIT_SERVER", server.as_str()), ("EXP_GIT_TOKEN", token)],
+        (None, false) => Vec::new(),
     }
 }
 
