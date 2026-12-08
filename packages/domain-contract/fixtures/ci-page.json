@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2172 (epic #EXP-2169; the approved CI redesign of session 64abb994, Danny 2026-11-27): THE CI PAGE x4 (view `ci`: web /ci, the desktop's CI screen, iOS and Android's CI destination; the phones' More menu entry), ONE ROOT row after Devices (sidebar-tree.json), across every member team. DATA, all synced: `ci_runs` + `ci_jobs` (our runs AND GitHub Actions runs, `provider` exponential | github; `title` = what the run is about: the head commit's first line, the PR's title, GitHub's display_title), `pull_requests`, the sessions shape (a root's starter), the users shape (a run's author = `createdByUserId`), repository full names, the devices shape (rows whose `runner.enabled` is true = the runners). `utcOffsetMinutes` = the viewer's clock offset (the day sections). STATUS TONES (`statusTones`, THE one table, also the run page's): passed ci-passed success, failed ci-failed danger, running ci-running INFO (blue, the only moving mark), queued ci-queued neutral, cancelled / skipped ci-skipped neutral (muted text, never struck through). A run's status = ci-run.json `runStatus` over its jobs; source = `github` for provider github, else `exponential`; `mine` = the viewer started it or its PR's root session is the viewer's. RUNS (`ciRunList`, `ciRunGroups`): newest first by startedAt (else createdAt), ties by id, at most `limits.runs`, filtered by status All | Running (running + queued) | Failed | Mine, a repository (`ciRepoOptions`) and a source. A ROW (`ciRunRow`): title = the run's `title`, else a pending merge train run's batch (copy.batchTitle over the repo's testing PRs' numbers), else its PR's title, else the pipeline's name; workflow = `name #n`; repo = the full name's last segment (copy.unknownRepository while unknown); subtitle (wide) = workflow · repo · ref · sha7 · trigger (copy.pullRequest with the PR's number for a pull request run whose PR is known, else copy.triggers[trigger], unknown = raw); phoneSubtitle = repo · ref · workflow; duration = pr-checks formatDuration of (completedAt or now) - startedAt, null before it started; phoneMeta = the duration, else copy.queued; wide trailing = `duration · age` (else `copy.waitingForRunner · age`; the age = the catalog's formatRelativeTime of `at`), the source mark, the author's avatar; `at` = startedAt else createdAt (the age, drawn relative); sourceIcon github | brand-exponential (its tooltip = sourceLabel); author = the users row of createdByUserId (an avatar), null when none. SECTIONS (`ciRunGroups`): In progress (copy.inProgress with the count: running + queued) first, then one per LOCAL day of `at` (`ciDayTitle`: copy.today, copy.yesterday, else `d Mon` from copy.months, + ` yyyy` when not this year). A running merge train run sits in In progress; the train's detail is the Merge train tab. RUNNER CHIP (`ciRunnerChip`): copy.runnerChip over runners online (lastSeenAt younger than `limits.runnerOnlineMs`) of all, a green dot while one is online; none without runners; a press opens the Runners tab. THE BADGE (nav-badges.json destination `ci`, `ciBadge`): the viewer's runs, the NEWEST per (repository, pipeline name, ref): failed ones = that count, `attention` (a green re-run clears it); else the running or queued ones, `muted`; else none. MERGE TRAIN TAB (`ciTrainGroups(input, true)`): per repository (by name; caption = the PRs' base) its testing batches (one row each: the first member's `#n`, the PR's title alone or copy.train.batch with {count}, the members `#n title` joined by ` · `, glyph ci-running, badge merge-train.json copy.pill.testing), the queued PRs by mergePosition (copy.pill.queuedAt with its `ordinal`, glyph ci-queued), then the waiting ones by number (copy.pill checksRunning | onHold | conflict | failing; glyph ci-queued for checks, ci-skipped for held, else ci-failed); a row opens its PR. RUNNERS TAB (`ciRunnerRows`): online first, then by name; subtitle = runner-settings.json `runnerOsLabel` then its own labels lower-cased (copy.runners.noLabels when none); busy = copy.runners.busy (online only); queue = copy.runners.queue over OUR queued, undispatched jobs whose runsOn it covers (null when none); offlineSince = its lastSeenAt while offline (the catalog's `fill` of copy.runners.offlineSince with `formatRelativeTime`). No lanes. TAB COUNTS (`ciTabCounts`): Merge train = its rows, Runners = the runners. LAYOUT node for node: ci-page-view.json (reference apps/web/src/lib/ci-page-view.ts). Replayed by packages/domain-contract (bun test), desktop domain::ci_page, iOS ExpCore CiPage, Android domain/CiPage.kt over every case, comparing the WHOLE result. #EXP-2169 (\"one look\"): copy.filters.all reads `All runs` (the status picker's own label now that it is a `Select{button}`, ci-page-view.json) and copy.filterLabels names the three pickers (accessible names). #EXP-2214 (Danny 2026-11-28, \"the ci page makes no sense\"; plan card in session 3d1f8107): THIS SUPERSEDES the Runs tab and the Merge train tab above. FOUR TABS, one meaning each (`CI_TABS` order, the platform's segmented control; labels copy.tabs, phones copy.phoneTabs; counts `ciTabCounts`: the merge queue's PRs testing + up next, the Open pull requests, the release runs in progress, the runners; 0 = none): MERGE QUEUE (opens first) · PULL REQUESTS · RELEASES · RUNNERS. \"Merge train\" is called MERGE QUEUE in every UI string (copy.triggers.merge_train, the tab, the kind badge); code, tables and branches keep `merge_train` / `exp-train/`. RUN KIND (`ciRunKind`, `kindCases`): train = trigger merge_train, a merge_train_id, or an `exp-train/` ref; pull_request = a PR or the pull_request trigger; release = tag, manual, schedule, or a push to the repository's default branch (`defaultBranch`, the synced repositories row's override else its default; unknown = `main`); else branch. DATA added: `ci_runs.merge_train_id`, the synced `merge_trains` (shape merge-trains: no heads, run_ref, conflicts, error) and `merge_train_events` (shape merge-train-events: the worker's landed | failing | conflict | held | merge_now | resumed rows, with the red checks and their job (`ci_job_id`, else the forge's `job_url`), the conflict files, the landed sha), the repositories shape (`defaultBranch`), PRs' state, merge_wait, merge_hold, merge_now, merge_attempts, jobs' id and check. MERGE QUEUE TAB (`ciQueue`, `queueCases`; its doc comment is the rule): per repository with anything live or any history in `limits.historyHours`: the stats (wide), one Testing now card per live train (what is tested on which base commit, its members, the progress against `ciTypicalTrainMs` = the median of the repo's last finished green queue runs, `ciTrainEta`, `etaCases`), Up next (by position, Merge now first, a ⋯ Menu: Merge now, Hold), Not ready yet (folded past 5; Resume on a PR held by the limits), Sent back (the failing and conflict events, Open log to the red job), Landed. PULL REQUESTS TAB (`ciPrGroups`, `prGroupsCases`): one row per PR (branch runs per ref under Branches), its rolled-up status, the deciding run's line, wide its merge pill (`ciMergePill`), its runs folded under it; Open, Branches, Merged or closed (folded); filters status and repository (the source picker is gone). RELEASES TAB: `ciRunGroups(input, filter, ['release'])` (`releaseGroupsCases`): In progress then the days; a tag run's title is its tag. THE RUN PAGE (`ciRunContext`, `runContextCases`; ci-run-view.json `context`): a kind Badge first in the chip strip (copy.kinds, a PR run `Pull request #n`), a merge queue run titled by its batch (copy.batchTitle, one PR copy.batchOne) with a What happened Section (caption `main @ sha`): each PR of its train landed / sent back (Open log selects the red job when it is this run's) / being tested / back in the queue. THE REPO PAGE'S RUNS TAB: the first three tabs as a `Segmented` inside the tree, limited to the repository (ci-page-view.json `repositoryId` cases with a `tab`). Regenerate the cases with `bun packages/domain-contract/scripts/bless-ci-page.ts` (the scenario is authored here). #EXP-2247 (Danny 2026-12-01, \"looks very sloppy\"; plan card in session 98a1c333): THIS SUPERSEDES the four tabs, the Pull requests and Releases tabs, the stat tiles and the badge above. THREE TABS (`CI_TABS`): OVERVIEW (opens first) · MERGE QUEUE · RUNNERS (copy.tabs, phones copy.phoneTabs; counts `ciTabCounts`: the Needs you rows, the queue's PRs testing + up next, the runners). OVERVIEW = NEEDS YOU (`ciNeedsYou`, `needsCases`; its doc comment is the rule: the viewer's open PRs sent back with a conflict, held by the limits (Resume), failing (Open log), and every release pipeline whose newest run failed) · RUNNING NOW (`ciRunningNow`, `runningCases`: the merge queue's live batches with their ETA and progress, then the live runs of every other kind) · ONE filter bar (Kind `copy.kindFilters` over `CI_KIND_FILTERS`, status Any status | Failed | Mine, repository) · the FINISHED runs by local day (`ciRunGroups(input, filter, kinds)`, `runGroupsCases` with `kinds`; the In progress group is gone). A RUN ROW (`ciRunRow`): subtitle `#n · repo · kind · workflow` (`#n` = its PR's, the kind copy.kindWords, a branch run's ref), phones `#n · repo · duration` (else copy.waitingForRunner) and no trailing text; a finished merge queue run is titled copy.queueRun over its train's PRs; `kind`, `identifier`; `phoneMeta` and the group `count` are gone. MERGE QUEUE (`ciQueue`): no stats; `caption` = `into base · n landed today · typical run d` (copy.queue.landedToday / typicalRun, each only when known), `phoneCaption` = `base · n landed today`, `inQueue`, `quiet` (nothing testing, up next, not ready or sent back) with `quietCaption` (copy.queue.quiet + landed today); every row's subtitle starts with `#n`, no pills (the wait is the subtitle). THE BADGE (`ciBadge`, `badgeCases`) = the Needs you rows' count, `attention`; 0 = none; live runs never badge (the old newest-per-ref rule counted every merged, closed or abandoned branch whose last run was red: 53 for the owner).",
+  "$comment": "#EXP-2172 (epic #EXP-2169; the approved CI redesign of session 64abb994, Danny 2026-11-27): THE CI PAGE x4 (view `ci`: web /ci, the desktop's CI screen, iOS and Android's CI destination; the phones' More menu entry), ONE ROOT row after Devices (sidebar-tree.json), across every member team. DATA, all synced: `ci_runs` + `ci_jobs` (our runs AND GitHub Actions runs, `provider` exponential | github; `title` = what the run is about: the head commit's first line, the PR's title, GitHub's display_title), `pull_requests`, the sessions shape (a root's starter), the users shape (a run's author = `createdByUserId`), repository full names, the devices shape (rows whose `runner.enabled` is true = the runners). `utcOffsetMinutes` = the viewer's clock offset (the day sections). STATUS TONES (`statusTones`, THE one table, also the run page's): passed ci-passed success, failed ci-failed danger, running ci-running INFO (blue, the only moving mark), queued ci-queued neutral, cancelled / skipped ci-skipped neutral (muted text, never struck through). A run's status = ci-run.json `runStatus` over its jobs; source = `github` for provider github, else `exponential`; `mine` = the viewer started it or its PR's root session is the viewer's. RUNS (`ciRunList`, `ciRunGroups`): newest first by startedAt (else createdAt), ties by id, at most `limits.runs`, filtered by status All | Running (running + queued) | Failed | Mine, a repository (`ciRepoOptions`) and a source. A ROW (`ciRunRow`): title = the run's `title`, else a pending merge train run's batch (copy.batchTitle over the repo's testing PRs' numbers), else its PR's title, else the pipeline's name; workflow = `name #n`; repo = the full name's last segment (copy.unknownRepository while unknown); subtitle (wide) = workflow · repo · ref · sha7 · trigger (copy.pullRequest with the PR's number for a pull request run whose PR is known, else copy.triggers[trigger], unknown = raw); phoneSubtitle = repo · ref · workflow; duration = pr-checks formatDuration of (completedAt or now) - startedAt, null before it started; phoneMeta = the duration, else copy.queued; wide trailing = `duration · age` (else `copy.waitingForRunner · age`; the age = the catalog's formatRelativeTime of `at`), the source mark, the author's avatar; `at` = startedAt else createdAt (the age, drawn relative); sourceIcon github | brand-exponential (its tooltip = sourceLabel); author = the users row of createdByUserId (an avatar), null when none. SECTIONS (`ciRunGroups`): In progress (copy.inProgress with the count: running + queued) first, then one per LOCAL day of `at` (`ciDayTitle`: copy.today, copy.yesterday, else `d Mon` from copy.months, + ` yyyy` when not this year). A running merge train run sits in In progress; the train's detail is the Merge train tab. RUNNER CHIP (`ciRunnerChip`): copy.runnerChip over runners online (lastSeenAt younger than `limits.runnerOnlineMs`) of all, a green dot while one is online; none without runners; a press opens the Runners tab. THE BADGE (nav-badges.json destination `ci`, `ciBadge`): the viewer's runs, the NEWEST per (repository, pipeline name, ref): failed ones = that count, `attention` (a green re-run clears it); else the running or queued ones, `muted`; else none. MERGE TRAIN TAB (`ciTrainGroups(input, true)`): per repository (by name; caption = the PRs' base) its testing batches (one row each: the first member's `#n`, the PR's title alone or copy.train.batch with {count}, the members `#n title` joined by ` · `, glyph ci-running, badge merge-train.json copy.pill.testing), the queued PRs by mergePosition (copy.pill.queuedAt with its `ordinal`, glyph ci-queued), then the waiting ones by number (copy.pill checksRunning | onHold | conflict | failing; glyph ci-queued for checks, ci-skipped for held, else ci-failed); a row opens its PR. RUNNERS TAB (`ciRunnerRows`): online first, then by name; subtitle = runner-settings.json `runnerOsLabel` then its own labels lower-cased (copy.runners.noLabels when none); busy = copy.runners.busy (online only); queue = copy.runners.queue over OUR queued, undispatched jobs whose runsOn it covers (null when none); offlineSince = its lastSeenAt while offline (the catalog's `fill` of copy.runners.offlineSince with `formatRelativeTime`). No lanes. TAB COUNTS (`ciTabCounts`): Merge train = its rows, Runners = the runners. LAYOUT node for node: ci-page-view.json (reference apps/web/src/lib/ci-page-view.ts). Replayed by packages/domain-contract (bun test), desktop domain::ci_page, iOS ExpCore CiPage, Android domain/CiPage.kt over every case, comparing the WHOLE result. #EXP-2169 (\"one look\"): copy.filters.all reads `All runs` (the status picker's own label now that it is a `Select{button}`, ci-page-view.json) and copy.filterLabels names the three pickers (accessible names). #EXP-2214 (Danny 2026-11-28, \"the ci page makes no sense\"; plan card in session 3d1f8107): THIS SUPERSEDES the Runs tab and the Merge train tab above. FOUR TABS, one meaning each (`CI_TABS` order, the platform's segmented control; labels copy.tabs, phones copy.phoneTabs; counts `ciTabCounts`: the merge queue's PRs testing + up next, the Open pull requests, the release runs in progress, the runners; 0 = none): MERGE QUEUE (opens first) · PULL REQUESTS · RELEASES · RUNNERS. \"Merge train\" is called MERGE QUEUE in every UI string (copy.triggers.merge_train, the tab, the kind badge); code, tables and branches keep `merge_train` / `exp-train/`. RUN KIND (`ciRunKind`, `kindCases`): train = trigger merge_train, a merge_train_id, or an `exp-train/` ref; pull_request = a PR or the pull_request trigger; release = tag, manual, schedule, or a push to the repository's default branch (`defaultBranch`, the synced repositories row's override else its default; unknown = `main`); else branch. DATA added: `ci_runs.merge_train_id`, the synced `merge_trains` (shape merge-trains: no heads, run_ref, conflicts, error) and `merge_train_events` (shape merge-train-events: the worker's landed | failing | conflict | held | merge_now | resumed rows, with the red checks and their job (`ci_job_id`, else the forge's `job_url`), the conflict files, the landed sha), the repositories shape (`defaultBranch`), PRs' state, merge_wait, merge_hold, merge_now, merge_attempts, jobs' id and check. MERGE QUEUE TAB (`ciQueue`, `queueCases`; its doc comment is the rule): per repository with anything live or any history in `limits.historyHours`: the stats (wide), one Testing now card per live train (what is tested on which base commit, its members, the progress against `ciTypicalTrainMs` = the median of the repo's last finished green queue runs, `ciTrainEta`, `etaCases`), Up next (by position, Merge now first, a ⋯ Menu: Merge now, Hold), Not ready yet (folded past 5; Resume on a PR held by the limits), Sent back (the failing and conflict events, Open log to the red job), Landed. PULL REQUESTS TAB (`ciPrGroups`, `prGroupsCases`): one row per PR (branch runs per ref under Branches), its rolled-up status, the deciding run's line, wide its merge pill (`ciMergePill`), its runs folded under it; Open, Branches, Merged or closed (folded); filters status and repository (the source picker is gone). RELEASES TAB: `ciRunGroups(input, filter, ['release'])` (`releaseGroupsCases`): In progress then the days; a tag run's title is its tag. THE RUN PAGE (`ciRunContext`, `runContextCases`; ci-run-view.json `context`): a kind Badge first in the chip strip (copy.kinds, a PR run `Pull request #n`), a merge queue run titled by its batch (copy.batchTitle, one PR copy.batchOne) with a What happened Section (caption `main @ sha`): each PR of its train landed / sent back (Open log selects the red job when it is this run's) / being tested / back in the queue. THE REPO PAGE'S RUNS TAB: the first three tabs as a `Segmented` inside the tree, limited to the repository (ci-page-view.json `repositoryId` cases with a `tab`). Regenerate the cases with `bun packages/domain-contract/scripts/bless-ci-page.ts` (the scenario is authored here). #EXP-2247 (Danny 2026-12-01, \"looks very sloppy\"; plan card in session 98a1c333): THIS SUPERSEDES the four tabs, the Pull requests and Releases tabs, the stat tiles and the badge above. THREE TABS (`CI_TABS`): OVERVIEW (opens first) · MERGE QUEUE · RUNNERS (copy.tabs, phones copy.phoneTabs; counts `ciTabCounts`: the Needs you rows, the queue's PRs testing + up next, the runners). OVERVIEW = NEEDS YOU (`ciNeedsYou`, `needsCases`; its doc comment is the rule: the viewer's open PRs sent back with a conflict, held by the limits (Resume), failing (Open log), and every release pipeline whose newest run failed) · RUNNING NOW (`ciRunningNow`, `runningCases`: the merge queue's live batches with their ETA and progress, then the live runs of every other kind) · ONE filter bar (Kind `copy.kindFilters` over `CI_KIND_FILTERS`, status Any status | Failed | Mine, repository) · the FINISHED runs by local day (`ciRunGroups(input, filter, kinds)`, `runGroupsCases` with `kinds`; the In progress group is gone). A RUN ROW (`ciRunRow`): subtitle `#n · repo · kind · workflow` (`#n` = its PR's, the kind copy.kindWords, a branch run's ref), phones `#n · repo · duration` (else copy.waitingForRunner) and no trailing text; a finished merge queue run is titled copy.queueRun over its train's PRs; `kind`, `identifier`; `phoneMeta` and the group `count` are gone. MERGE QUEUE (`ciQueue`): no stats; `caption` = `into base · n landed today · typical run d` (copy.queue.landedToday / typicalRun, each only when known), `phoneCaption` = `base · n landed today`, `inQueue`, `quiet` (nothing testing, up next, not ready or sent back) with `quietCaption` (copy.queue.quiet + landed today); every row's subtitle starts with `#n`, no pills (the wait is the subtitle). THE BADGE (`ciBadge`, `badgeCases`) = the Needs you rows' count, `attention`; 0 = none; live runs never badge (the old newest-per-ref rule counted every merged, closed or abandoned branch whose last run was red: 53 for the owner). #EXP-2580 FLAKY CHECKS (Danny 2026-12-08: compact, existing components, hidden when empty): `flakes` = the flake registry (`ci_flakes`: repositoryId, name, flakes, lastSeenAt; read on open, not synced; absent = none). `ciFlakeRows(input, repositoryId)`: most flakes first, then the newest lastSeenAt, then by name, at most `limits.flakes`; title = the check name, repo = the repository's last segment (null on the repo page, which filters to its repository), badge = copy.flakes.one when 1 else copy.flakes.other with {count}. Cases `flakeCases` (input = the scenario + `flakes`). Replayed by the TS reference now; each platform's PR adds its replay with its view (ci-page-view.json `flakeCases`). `specimenFlakes` = the registry the platforms' CI specimens (the `ci` view's Merge queue) draw over `scenario`.",
   "copy": {
     "title": "CI",
     "tabs": {
@@ -152,14 +152,20 @@
       "exponential": "Exponential",
       "github": "GitHub Actions"
     },
-    "queueRun": "Merge queue: {numbers}"
+    "queueRun": "Merge queue: {numbers}",
+    "flakes": {
+      "title": "Flaky checks",
+      "one": "1 flake",
+      "other": "{count} flakes"
+    }
   },
   "limits": {
     "runs": 100,
     "runnerOnlineMs": 120000,
     "history": 10,
     "historyHours": 48,
-    "etaSamples": 3
+    "etaSamples": 3,
+    "flakes": 20
   },
   "testIds": {
     "page": "ci-page",
@@ -182,7 +188,9 @@
     "running": "ci-running",
     "liveRow": "ci-live-row",
     "kindFilter": "ci-filter-kind",
-    "queueQuiet": "ci-queue-quiet"
+    "queueQuiet": "ci-queue-quiet",
+    "queueFlakes": "ci-queue-flakes",
+    "flakeRow": "ci-flake-row"
   },
   "scenario": {
     "viewerId": "u-me",
@@ -8103,6 +8111,153 @@
         "trainEvents": []
       },
       "expected": []
+    }
+  ],
+  "flakeCases": [
+    {
+      "name": "no registry: no rows",
+      "repositoryId": null,
+      "flakes": [],
+      "expected": []
+    },
+    {
+      "name": "most flakes first, then the newest; one flake reads singular",
+      "repositoryId": null,
+      "flakes": [
+        {
+          "repositoryId": "repo-engine",
+          "name": "desktop",
+          "flakes": 16,
+          "lastSeenAt": "2027-01-15T08:00:00.000Z"
+        },
+        {
+          "repositoryId": "repo-mobile",
+          "name": "web / unit (2/4)",
+          "flakes": 4,
+          "lastSeenAt": "2027-01-14T08:00:00.000Z"
+        },
+        {
+          "repositoryId": "repo-engine",
+          "name": "ede",
+          "flakes": 4,
+          "lastSeenAt": "2027-01-15T09:00:00.000Z"
+        },
+        {
+          "repositoryId": "repo-engine",
+          "name": "android",
+          "flakes": 1,
+          "lastSeenAt": "2027-01-10T08:00:00.000Z"
+        }
+      ],
+      "expected": [
+        {
+          "id": "repo-engine:desktop",
+          "title": "desktop",
+          "repo": "engine",
+          "badge": "16 flakes",
+          "lastSeenAt": "2027-01-15T08:00:00.000Z"
+        },
+        {
+          "id": "repo-engine:ede",
+          "title": "ede",
+          "repo": "engine",
+          "badge": "4 flakes",
+          "lastSeenAt": "2027-01-15T09:00:00.000Z"
+        },
+        {
+          "id": "repo-mobile:web / unit (2/4)",
+          "title": "web / unit (2/4)",
+          "repo": "mobile",
+          "badge": "4 flakes",
+          "lastSeenAt": "2027-01-14T08:00:00.000Z"
+        },
+        {
+          "id": "repo-engine:android",
+          "title": "android",
+          "repo": "engine",
+          "badge": "1 flake",
+          "lastSeenAt": "2027-01-10T08:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "the repo page: its repository only, no repository name",
+      "repositoryId": "repo-engine",
+      "flakes": [
+        {
+          "repositoryId": "repo-engine",
+          "name": "desktop",
+          "flakes": 16,
+          "lastSeenAt": "2027-01-15T08:00:00.000Z"
+        },
+        {
+          "repositoryId": "repo-mobile",
+          "name": "web / unit (2/4)",
+          "flakes": 4,
+          "lastSeenAt": "2027-01-14T08:00:00.000Z"
+        },
+        {
+          "repositoryId": "repo-engine",
+          "name": "ede",
+          "flakes": 4,
+          "lastSeenAt": "2027-01-15T09:00:00.000Z"
+        },
+        {
+          "repositoryId": "repo-engine",
+          "name": "android",
+          "flakes": 1,
+          "lastSeenAt": "2027-01-10T08:00:00.000Z"
+        }
+      ],
+      "expected": [
+        {
+          "id": "repo-engine:desktop",
+          "title": "desktop",
+          "repo": null,
+          "badge": "16 flakes",
+          "lastSeenAt": "2027-01-15T08:00:00.000Z"
+        },
+        {
+          "id": "repo-engine:ede",
+          "title": "ede",
+          "repo": null,
+          "badge": "4 flakes",
+          "lastSeenAt": "2027-01-15T09:00:00.000Z"
+        },
+        {
+          "id": "repo-engine:android",
+          "title": "android",
+          "repo": null,
+          "badge": "1 flake",
+          "lastSeenAt": "2027-01-10T08:00:00.000Z"
+        }
+      ]
+    }
+  ],
+  "specimenFlakes": [
+    {
+      "repositoryId": "repo-engine",
+      "name": "desktop",
+      "flakes": 16,
+      "lastSeenAt": "2027-01-15T08:00:00.000Z"
+    },
+    {
+      "repositoryId": "repo-mobile",
+      "name": "web / unit (2/4)",
+      "flakes": 4,
+      "lastSeenAt": "2027-01-14T08:00:00.000Z"
+    },
+    {
+      "repositoryId": "repo-engine",
+      "name": "ede",
+      "flakes": 4,
+      "lastSeenAt": "2027-01-15T09:00:00.000Z"
+    },
+    {
+      "repositoryId": "repo-engine",
+      "name": "android",
+      "flakes": 1,
+      "lastSeenAt": "2027-01-10T08:00:00.000Z"
     }
   ]
 }
