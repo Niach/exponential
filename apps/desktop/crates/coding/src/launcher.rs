@@ -36,7 +36,7 @@ use terminal::tab::TabId;
 use crate::agent::{CodingAgent, CodingAgentExt as _};
 use crate::argv::{
     shell_args, AgentMcp, LaunchOptions, McpServerWire,
-    CLAUDE_MCP_TOOL_TIMEOUT_ENV, CLAUDE_MCP_TOOL_TIMEOUT_MS,
+    CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS, CLAUDE_MCP_TOOL_TIMEOUT_ENV, CLAUDE_MCP_TOOL_TIMEOUT_MS,
     MCP_SESSION_ID_ENV, MCP_TOKEN_ENV,
 };
 use crate::context_layout::{self, CarriedBase, ContextLayers};
@@ -1650,6 +1650,45 @@ fn with_claude_mcp_timeout(spawn: SpawnSpec, inherited: Option<std::ffi::OsStrin
     spawn.env(CLAUDE_MCP_TOOL_TIMEOUT_ENV, CLAUDE_MCP_TOOL_TIMEOUT_MS.to_string())
 }
 
+/// #EXP-2596: a claude run with code mode wired: the FEED-25 bound the
+/// launcher filled becomes [`CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS`], so an
+/// exec runs to its own timeout_ms. A host's own value is left alone (the
+/// code-mode server caps execs under it: [`codemode_client_timeout`]).
+fn with_codemode_tool_timeout(mut spawn: SpawnSpec, agent: CodingAgent, team_mcp: &ResolvedMcp) -> SpawnSpec {
+    if agent != CodingAgent::Claude || !team_mcp.servers.iter().any(|server| server.name == codemode::SERVER_NAME) {
+        return spawn;
+    }
+    let filled = CLAUDE_MCP_TOOL_TIMEOUT_MS.to_string();
+    for (key, value) in spawn.env.iter_mut() {
+        if key == CLAUDE_MCP_TOOL_TIMEOUT_ENV && *value == filled {
+            *value = CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS.to_string();
+        }
+    }
+    spawn
+}
+
+/// #EXP-2596: how long the run's agent CLI waits for one code-mode call:
+/// claude = the host's own `MCP_TOOL_TIMEOUT` when set (`inherited`; an
+/// unreadable one = the CLI's no-timeout default), else what
+/// [`with_codemode_tool_timeout`] filled; codex = its `tool_timeout_sec` on
+/// the code-mode entry. `None` = no ceiling to cap under.
+fn codemode_client_timeout(agent: CodingAgent, inherited: Option<std::ffi::OsString>) -> Option<std::time::Duration> {
+    match agent {
+        CodingAgent::Claude => match inherited.filter(|value| !value.is_empty()) {
+            Some(value) => value.to_str().and_then(|text| text.trim().parse::<u64>().ok()).map(std::time::Duration::from_millis),
+            None => Some(std::time::Duration::from_millis(CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS)),
+        },
+        CodingAgent::Codex => Some(std::time::Duration::from_secs(eagent::mcp::CODEMODE_TOOL_TIMEOUT_SECS)),
+    }
+}
+
+/// #EXP-2596: tell the code-mode server the run's client ceiling.
+fn set_codemode_client_timeout(session_id: &str, agent: CodingAgent) {
+    if let Some(timeout) = codemode_client_timeout(agent, std::env::var_os(CLAUDE_MCP_TOOL_TIMEOUT_ENV)) {
+        codemode::set_client_timeout(session_id, timeout);
+    }
+}
+
 /// EXP-792: the launch's team MCP server pick, resolved server-side
 /// (`mcpServers.resolveForLaunch`: the member's own credentials, refreshed
 /// there). A pick NEVER blocks a launch: a server the member has not
@@ -2640,6 +2679,7 @@ fn prepare_session(
     // #EXP-2285: the scripts' built-ins, shelling out like the agent itself.
     if code_mode {
         crate::codemode_local::attach(&session_id, &cwd, &spawn, &team_mcp.env);
+        set_codemode_client_timeout(&session_id, agent);
     }
 
     // Step 5 — the seed prompt is the brief, verbatim (EXP-1005: the account
@@ -2813,6 +2853,7 @@ fn session_spawn(
         // #EXP-2231: the run's own pairs alone (never the owner's profile,
         // caches or XDG dirs: the sandbox's HOME and the team's caches).
         spawn = apply_mcp_env(spawn, agent, personal_key, Some(session_id), false);
+        spawn = with_codemode_tool_timeout(spawn, agent, team_mcp);
         spawn = apply_mcp_server_env(spawn, team_mcp);
         spawn = apply_subagent_model_env(spawn, agent, options.subagent_model_or_model());
         spawn = apply_fable_model_env(spawn, agent);
@@ -2831,6 +2872,7 @@ fn session_spawn(
     }
     // The MCP credential env half of the wiring ([`apply_mcp_env`]).
     spawn = apply_mcp_env(spawn, agent, personal_key, Some(session_id), false);
+    spawn = with_codemode_tool_timeout(spawn, agent, team_mcp);
     spawn = apply_mcp_server_env(spawn, team_mcp);
     spawn = apply_account_env(spawn, agent, &deps.data_dir, options.account.as_deref());
     spawn = apply_subagent_model_env(spawn, agent, options.subagent_model_or_model());
@@ -3421,6 +3463,7 @@ fn prepare_resume(
     // #EXP-2285: the scripts' built-ins, shelling out like the agent itself.
     if code_mode {
         crate::codemode_local::attach(&session_id, &cwd, &spawn, &team_mcp.env);
+        set_codemode_client_timeout(&session_id, agent);
     }
 
     // Only a session that OWNS its worktree may have it reclaimed — never an

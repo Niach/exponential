@@ -55,6 +55,7 @@ vi.mock(`@/lib/team-membership`, () => ({
 }))
 
 import {
+  decodeUploadBase64,
   finalizeSignedAttachmentUpload,
   finalizedAttachmentResult,
   mintSignedAttachmentUpload,
@@ -380,5 +381,39 @@ describe(`finalizedAttachmentResult markdown`, () => {
       attachmentRow({ contentType: `application/pdf`, filename: `a.pdf` })
     )
     expect(`markdown` in pdf).toBe(false)
+  })
+})
+
+describe(`decodeUploadBase64 (FEED-355)`, () => {
+  const bytes = new Uint8Array(
+    Array.from({ length: 300 }, (_, i) => (i * 7) % 256)
+  )
+  const exact = Buffer.from(bytes).toString(`base64`)
+
+  it(`decodes standard base64 byte-exact, whitespace and line breaks ignored`, () => {
+    expect(decodeUploadBase64(exact)).toEqual(bytes)
+    const wrapped = exact.replace(/(.{76})/g, `$1\n`)
+    expect(decodeUploadBase64(` ${wrapped}\r\n`)).toEqual(bytes)
+    expect(decodeUploadBase64(`YQ==`)).toEqual(new Uint8Array([97]))
+    expect(decodeUploadBase64(`YQ`)).toEqual(new Uint8Array([97]))
+  })
+
+  it(`refuses a payload with a note spliced into it`, () => {
+    const spliced = `${exact.slice(0, 64)}\n… [248 bytes omitted] …\n${exact.slice(64)}`
+    expect(() => decodeUploadBase64(spliced)).toThrow(
+      /not valid base64: character "…"/
+    )
+  })
+
+  it(`refuses characters outside the alphabet, base64url included`, () => {
+    expect(() => decodeUploadBase64(`ab-_`)).toThrow(/not valid base64/)
+    expect(() => decodeUploadBase64(`YQ==!`)).toThrow(/character "!"/)
+  })
+
+  it(`refuses bad padding or length`, () => {
+    expect(() => decodeUploadBase64(`Y=Q=`)).toThrow(/bad padding or length/)
+    expect(() => decodeUploadBase64(`YQ=`)).toThrow(/bad padding or length/)
+    expect(() => decodeUploadBase64(`YQ===`)).toThrow(/bad padding or length/)
+    expect(() => decodeUploadBase64(`YWJjZ`)).toThrow(/bad padding or length/)
   })
 })

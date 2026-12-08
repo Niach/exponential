@@ -47,6 +47,14 @@ pub const MCP_SESSION_ID_ENV: &str = "EXP_MCP_SESSION_ID";
 /// wins ([`crate::launcher`] only fills the gap).
 pub const CLAUDE_MCP_TOOL_TIMEOUT_ENV: &str = "MCP_TOOL_TIMEOUT";
 pub const CLAUDE_MCP_TOOL_TIMEOUT_MS: u64 = 120_000;
+/// #EXP-2596: the same variable for a run with CODE MODE wired: its `exec`
+/// legitimately runs for up to [`codemode::EXEC_MAX_TIMEOUT`] (30 min), and
+/// the variable is the CLI's ONE timeout for every MCP call, so the 2-min
+/// bound above cut every longer script at ~120 s, silently, mid-script. Its
+/// longest exec plus a minute for the answer (= codex's
+/// [`eagent::mcp::CODEMODE_TOOL_TIMEOUT_SECS`]); a lost response still
+/// surfaces, later.
+pub const CLAUDE_CODEMODE_MCP_TOOL_TIMEOUT_MS: u64 = eagent::mcp::CODEMODE_TOOL_TIMEOUT_SECS * 1000;
 
 /// EXP-443: codex's per-spawn originator override — the value lands verbatim
 /// in every rollout meta this spawn writes, giving the activity emitter a
@@ -572,6 +580,36 @@ mod tests {
         // No value ever lands in the table: only names and references.
         assert!(!full.contains("expu_"));
         assert!(!full.contains("${"), "codex gets env NAMES, never a `${{…}}` it cannot expand");
+        assert!(!full.contains("tool_timeout_sec"), "only code mode's entry outlives codex's 60 s default");
+    }
+
+    /// #EXP-2596: codex's default `tool_timeout_sec` (60 s) would cut a
+    /// code-mode exec long before its timeout_ms: the code-mode entry
+    /// carries one past the longest exec, on both codex renderers.
+    #[test]
+    fn the_codex_code_mode_entry_outlives_its_longest_exec() {
+        assert!(
+            std::time::Duration::from_secs(eagent::mcp::CODEMODE_TOOL_TIMEOUT_SECS)
+                >= codemode::EXEC_MAX_TIMEOUT + std::time::Duration::from_secs(30)
+        );
+        assert_eq!(eagent::engine::host_tools::CODEMODE_SERVER_NAME, codemode::SERVER_NAME);
+        let mut resolved = crate::mcp_servers::ResolvedMcp::default();
+        let grant = codemode::Grant { url: "http://127.0.0.1:1/mcp".into(), token: "t".into() };
+        crate::mcp_servers::attach_codemode(&mut resolved, &grant);
+        let full = codex_mcp_servers_toml("http://x/api/mcp", None, &resolved.servers);
+        let doc: toml::Value = format!("mcp_servers={full}").parse().expect("valid TOML");
+        let table = doc["mcp_servers"].as_table().unwrap();
+        assert_eq!(
+            table["codemode"]["tool_timeout_sec"].as_integer(),
+            Some(eagent::mcp::CODEMODE_TOOL_TIMEOUT_SECS as i64)
+        );
+        assert!(table["exponential"].get("tool_timeout_sec").is_none());
+        let json = eagent::engine::adapters::codex_wire::mcp_servers_table(&eagent::mcp::codex_mcp_entries(
+            "http://x/api/mcp",
+            None,
+            &resolved.servers,
+        ));
+        assert_eq!(json["codemode"]["tool_timeout_sec"], serde_json::json!(eagent::mcp::CODEMODE_TOOL_TIMEOUT_SECS));
     }
 
     /// EXP-773: the agent SHELL argv — the one interactive TUI spawn left.
