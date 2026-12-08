@@ -5124,7 +5124,7 @@
                       },
                       "children": [],
                       "style": {
-                        "@media (max-width: $breakpoint.sm)": {
+                        "@media (form-factor: phone)": {
                           "fontSize": "$type.size.base",
                           "lineHeight": "$type.lineHeight.base"
                         }
@@ -5169,7 +5169,7 @@
                 "minHeight": "$control.row",
                 "paddingHorizontal": "$spacing.md",
                 "borderRadius": "$radius.md",
-                "@media (max-width: $breakpoint.sm)": {
+                "@media (form-factor: phone)": {
                   "minHeight": 44,
                   "paddingHorizontal": "$spacing.lg"
                 }

@@ -4450,6 +4450,9 @@ fn main() {
         voice_tray::follow(voice_tx);
     }
 
+    // #EXP-2427: the shell's genUI never draws the phone density.
+    eui_core::conditions::set_default_form_factor(Some(eui_core::conditions::FormFactor::Wide));
+
     // #EXP-2555: the panel's UI thread above same-weight work in its scope
     // (rtkit; threads it spawns from here on start at nice 0).
     thread_priority::ui();

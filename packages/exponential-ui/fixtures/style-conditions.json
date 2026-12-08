@@ -553,13 +553,13 @@
       ]
     },
     {
-      "name": "#EXP-2427 phone density: a Row's root and title below sm (rows 44, inset 16, body 16/24)",
+      "name": "#EXP-2427 phone density: a Row's root and title on the PHONE form factor (rows 44, inset 16, body 16/24); a narrow desktop pane (host wide) keeps 32/14",
       "style": {
         "minHeight": "$control.row",
         "paddingHorizontal": "$spacing.md",
         "fontSize": "$type.size.sm",
         "lineHeight": "$type.lineHeight.sm",
-        "@media (max-width: $breakpoint.sm)": {
+        "@media (form-factor: phone)": {
           "minHeight": 44,
           "paddingHorizontal": "$spacing.lg",
           "fontSize": "$type.size.base",
@@ -576,11 +576,32 @@
           "width": 390
         },
         {
-          "label": "wide 1024",
+          "label": "phone host, 390",
+          "width": 390,
+          "formFactor": "phone"
+        },
+        {
+          "label": "narrow desktop pane 400 (host wide)",
+          "width": 400,
+          "formFactor": "wide"
+        },
+        {
+          "label": "wide web 1024",
           "width": 1024
+        },
+        {
+          "label": "phone frame host 1200",
+          "width": 1200,
+          "formFactor": "phone"
         }
       ],
       "expected": [
+        {
+          "minHeight": 44,
+          "paddingHorizontal": "$spacing.lg",
+          "fontSize": "$type.size.base",
+          "lineHeight": "$type.lineHeight.base"
+        },
         {
           "minHeight": 44,
           "paddingHorizontal": "$spacing.lg",
@@ -598,6 +619,18 @@
           "paddingHorizontal": "$spacing.md",
           "fontSize": "$type.size.sm",
           "lineHeight": "$type.lineHeight.sm"
+        },
+        {
+          "minHeight": "$control.row",
+          "paddingHorizontal": "$spacing.md",
+          "fontSize": "$type.size.sm",
+          "lineHeight": "$type.lineHeight.sm"
+        },
+        {
+          "minHeight": 44,
+          "paddingHorizontal": "$spacing.lg",
+          "fontSize": "$type.size.base",
+          "lineHeight": "$type.lineHeight.base"
         }
       ]
     }

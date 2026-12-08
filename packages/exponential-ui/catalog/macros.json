@@ -2214,7 +2214,7 @@
               "center"
             ]
           },
-          "@media (max-width: $breakpoint.sm)": {
+          "@media (form-factor: phone)": {
             "$cond": [
               "props.rail",
               {},
@@ -2313,7 +2313,7 @@
                   "highlight": "{props.highlight}"
                 },
                 "style": {
-                  "@media (max-width: $breakpoint.sm)": {
+                  "@media (form-factor: phone)": {
                     "$cond": [
                       {
                         "$eq": [
@@ -2392,7 +2392,7 @@
               "align": "end"
             },
             "style": {
-              "@media (max-width: $breakpoint.sm)": {
+              "@media (form-factor: phone)": {
                 "$cond": [
                   {
                     "$eq": [
@@ -2795,7 +2795,7 @@
                     ]
                   },
                   "minWidth": 0,
-                  "@media (max-width: $breakpoint.sm)": {
+                  "@media (form-factor: phone)": {
                     "$cond": [
                       "props.rail",
                       {},
@@ -6127,7 +6127,7 @@
                   "variant": "label"
                 },
                 "style": {
-                  "@media (max-width: $breakpoint.sm)": {
+                  "@media (form-factor: phone)": {
                     "fontSize": "$type.size.base",
                     "lineHeight": "$type.lineHeight.base"
                   }

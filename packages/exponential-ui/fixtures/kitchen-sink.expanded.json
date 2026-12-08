@@ -722,7 +722,7 @@
                         },
                         "children": [],
                         "style": {
-                          "@media (max-width: $breakpoint.sm)": {}
+                          "@media (form-factor: phone)": {}
                         },
                         "recipe": {
                           "macro": "Row",
@@ -764,7 +764,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -887,7 +887,7 @@
                         },
                         "children": [],
                         "style": {
-                          "@media (max-width: $breakpoint.sm)": {}
+                          "@media (form-factor: phone)": {}
                         },
                         "recipe": {
                           "macro": "Row",
@@ -929,7 +929,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -1059,7 +1059,7 @@
                         },
                         "children": [],
                         "style": {
-                          "@media (max-width: $breakpoint.sm)": {}
+                          "@media (form-factor: phone)": {}
                         },
                         "recipe": {
                           "macro": "Row",
@@ -1101,7 +1101,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -1183,7 +1183,7 @@
                         },
                         "children": [],
                         "style": {
-                          "@media (max-width: $breakpoint.sm)": {}
+                          "@media (form-factor: phone)": {}
                         },
                         "recipe": {
                           "macro": "Row",
@@ -1245,7 +1245,7 @@
                   "minHeight": "$control.rowCompact",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {}
+                  "@media (form-factor: phone)": {}
                 },
                 "recipe": {
                   "macro": "Row",
@@ -1610,7 +1610,7 @@
                                     },
                                     "children": [],
                                     "style": {
-                                      "@media (max-width: $breakpoint.sm)": {
+                                      "@media (form-factor: phone)": {
                                         "fontSize": "$type.size.base",
                                         "lineHeight": "$type.lineHeight.base"
                                       }
@@ -1675,7 +1675,7 @@
                               "minHeight": "$control.row",
                               "paddingHorizontal": "$spacing.md",
                               "borderRadius": "$radius.md",
-                              "@media (max-width: $breakpoint.sm)": {
+                              "@media (form-factor: phone)": {
                                 "minHeight": 44,
                                 "paddingHorizontal": "$spacing.lg"
                               }
@@ -1767,7 +1767,7 @@
                                     },
                                     "children": [],
                                     "style": {
-                                      "@media (max-width: $breakpoint.sm)": {
+                                      "@media (form-factor: phone)": {
                                         "fontSize": "$type.size.base",
                                         "lineHeight": "$type.lineHeight.base"
                                       }
@@ -1853,7 +1853,7 @@
                               "minHeight": "$control.row",
                               "paddingHorizontal": "$spacing.md",
                               "borderRadius": "$radius.md",
-                              "@media (max-width: $breakpoint.sm)": {
+                              "@media (form-factor: phone)": {
                                 "minHeight": 44,
                                 "paddingHorizontal": "$spacing.lg"
                               }
@@ -1916,7 +1916,7 @@
                                     },
                                     "children": [],
                                     "style": {
-                                      "@media (max-width: $breakpoint.sm)": {}
+                                      "@media (form-factor: phone)": {}
                                     },
                                     "recipe": {
                                       "macro": "Row",
@@ -1998,7 +1998,7 @@
                               "minHeight": "$control.rowCompact",
                               "paddingHorizontal": "$spacing.md",
                               "borderRadius": "$radius.md",
-                              "@media (max-width: $breakpoint.sm)": {}
+                              "@media (form-factor: phone)": {}
                             },
                             "recipe": {
                               "macro": "Row",
@@ -2060,7 +2060,7 @@
                                     },
                                     "children": [],
                                     "style": {
-                                      "@media (max-width: $breakpoint.sm)": {
+                                      "@media (form-factor: phone)": {
                                         "fontSize": "$type.size.base",
                                         "lineHeight": "$type.lineHeight.base"
                                       }
@@ -2125,7 +2125,7 @@
                               "minHeight": "$control.row",
                               "paddingHorizontal": "$spacing.md",
                               "borderRadius": "$radius.md",
-                              "@media (max-width: $breakpoint.sm)": {
+                              "@media (form-factor: phone)": {
                                 "minHeight": 44,
                                 "paddingHorizontal": "$spacing.lg"
                               }
@@ -2188,7 +2188,7 @@
                                     },
                                     "children": [],
                                     "style": {
-                                      "@media (max-width: $breakpoint.sm)": {
+                                      "@media (form-factor: phone)": {
                                         "fontSize": "$type.size.base",
                                         "lineHeight": "$type.lineHeight.base"
                                       }
@@ -2253,7 +2253,7 @@
                               "minHeight": "$control.row",
                               "paddingHorizontal": "$spacing.md",
                               "borderRadius": "$radius.md",
-                              "@media (max-width: $breakpoint.sm)": {
+                              "@media (form-factor: phone)": {
                                 "minHeight": 44,
                                 "paddingHorizontal": "$spacing.lg"
                               }
@@ -2318,7 +2318,7 @@
                                     },
                                     "children": [],
                                     "style": {
-                                      "@media (max-width: $breakpoint.sm)": {
+                                      "@media (form-factor: phone)": {
                                         "fontSize": "$type.size.base",
                                         "lineHeight": "$type.lineHeight.base"
                                       }
@@ -2383,7 +2383,7 @@
                               "minHeight": "$control.row",
                               "paddingHorizontal": "$spacing.md",
                               "borderRadius": "$radius.md",
-                              "@media (max-width: $breakpoint.sm)": {
+                              "@media (form-factor: phone)": {
                                 "minHeight": 44,
                                 "paddingHorizontal": "$spacing.lg"
                               }
@@ -7364,7 +7364,7 @@
                         },
                         "children": [],
                         "style": {
-                          "@media (max-width: $breakpoint.sm)": {
+                          "@media (form-factor: phone)": {
                             "fontSize": "$type.size.base",
                             "lineHeight": "$type.lineHeight.base"
                           }
@@ -7411,7 +7411,7 @@
                     },
                     "children": [],
                     "style": {
-                      "@media (max-width: $breakpoint.sm)": {
+                      "@media (form-factor: phone)": {
                         "fontSize": "$type.size.base",
                         "lineHeight": "$type.lineHeight.base"
                       }
@@ -7436,7 +7436,7 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
+                  "@media (form-factor: phone)": {
                     "minHeight": 44,
                     "paddingHorizontal": "$spacing.lg"
                   }
@@ -7496,7 +7496,7 @@
                         },
                         "children": [],
                         "style": {
-                          "@media (max-width: $breakpoint.sm)": {
+                          "@media (form-factor: phone)": {
                             "fontSize": "$type.size.base",
                             "lineHeight": "$type.lineHeight.base"
                           }
@@ -7543,7 +7543,7 @@
                     },
                     "children": [],
                     "style": {
-                      "@media (max-width: $breakpoint.sm)": {
+                      "@media (form-factor: phone)": {
                         "fontSize": "$type.size.base",
                         "lineHeight": "$type.lineHeight.base"
                       }
@@ -7588,7 +7588,7 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
+                  "@media (form-factor: phone)": {
                     "minHeight": 44,
                     "paddingHorizontal": "$spacing.lg"
                   }
@@ -7637,7 +7637,7 @@
                         },
                         "children": [],
                         "style": {
-                          "@media (max-width: $breakpoint.sm)": {
+                          "@media (form-factor: phone)": {
                             "fontSize": "$type.size.base",
                             "lineHeight": "$type.lineHeight.base"
                           }
@@ -7684,7 +7684,7 @@
                     },
                     "children": [],
                     "style": {
-                      "@media (max-width: $breakpoint.sm)": {
+                      "@media (form-factor: phone)": {
                         "fontSize": "$type.size.base",
                         "lineHeight": "$type.lineHeight.base"
                       }
@@ -7729,7 +7729,7 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
+                  "@media (form-factor: phone)": {
                     "minHeight": 44,
                     "paddingHorizontal": "$spacing.lg"
                   }
@@ -7790,7 +7790,7 @@
                         },
                         "children": [],
                         "style": {
-                          "@media (max-width: $breakpoint.sm)": {
+                          "@media (form-factor: phone)": {
                             "fontSize": "$type.size.base",
                             "lineHeight": "$type.lineHeight.base"
                           }
@@ -7898,7 +7898,7 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
+                  "@media (form-factor: phone)": {
                     "minHeight": 44,
                     "paddingHorizontal": "$spacing.lg"
                   }
@@ -7959,7 +7959,7 @@
                         },
                         "children": [],
                         "style": {
-                          "@media (max-width: $breakpoint.sm)": {
+                          "@media (form-factor: phone)": {
                             "fontSize": "$type.size.base",
                             "lineHeight": "$type.lineHeight.base"
                           }
@@ -8004,7 +8004,7 @@
                   "minHeight": "$control.row",
                   "paddingHorizontal": "$spacing.md",
                   "borderRadius": "$radius.md",
-                  "@media (max-width: $breakpoint.sm)": {
+                  "@media (form-factor: phone)": {
                     "minHeight": 44,
                     "paddingHorizontal": "$spacing.lg"
                   }
@@ -8117,7 +8117,7 @@
                     },
                     "children": [],
                     "style": {
-                      "@media (max-width: $breakpoint.sm)": {
+                      "@media (form-factor: phone)": {
                         "fontSize": "$type.size.base",
                         "lineHeight": "$type.lineHeight.base"
                       }
@@ -8203,7 +8203,7 @@
               "minHeight": "$control.row",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.lg",
-              "@media (max-width: $breakpoint.sm)": {
+              "@media (form-factor: phone)": {
                 "minHeight": 44,
                 "paddingHorizontal": "$spacing.lg"
               },
@@ -10255,7 +10255,7 @@
                                     },
                                     "children": [],
                                     "style": {
-                                      "@media (max-width: $breakpoint.sm)": {
+                                      "@media (form-factor: phone)": {
                                         "fontSize": "$type.size.base",
                                         "lineHeight": "$type.lineHeight.base"
                                       }
@@ -10363,7 +10363,7 @@
                               "minHeight": "$control.row",
                               "paddingHorizontal": "$spacing.md",
                               "borderRadius": "$radius.md",
-                              "@media (max-width: $breakpoint.sm)": {
+                              "@media (form-factor: phone)": {
                                 "minHeight": 44,
                                 "paddingHorizontal": "$spacing.lg"
                               }
@@ -10424,7 +10424,7 @@
                                     },
                                     "children": [],
                                     "style": {
-                                      "@media (max-width: $breakpoint.sm)": {
+                                      "@media (form-factor: phone)": {
                                         "fontSize": "$type.size.base",
                                         "lineHeight": "$type.lineHeight.base"
                                       }
@@ -10469,7 +10469,7 @@
                               "minHeight": "$control.row",
                               "paddingHorizontal": "$spacing.md",
                               "borderRadius": "$radius.md",
-                              "@media (max-width: $breakpoint.sm)": {
+                              "@media (form-factor: phone)": {
                                 "minHeight": 44,
                                 "paddingHorizontal": "$spacing.lg"
                               }
@@ -13169,7 +13169,7 @@
                                 },
                                 "children": [],
                                 "style": {
-                                  "@media (max-width: $breakpoint.sm)": {
+                                  "@media (form-factor: phone)": {
                                     "fontSize": "$type.size.base",
                                     "lineHeight": "$type.lineHeight.base"
                                   }
@@ -13393,7 +13393,7 @@
                                     },
                                     "children": [],
                                     "style": {
-                                      "@media (max-width: $breakpoint.sm)": {
+                                      "@media (form-factor: phone)": {
                                         "fontSize": "$type.size.base",
                                         "lineHeight": "$type.lineHeight.base"
                                       }
@@ -13438,7 +13438,7 @@
                               "minHeight": "$control.row",
                               "paddingHorizontal": "$spacing.md",
                               "borderRadius": "$radius.md",
-                              "@media (max-width: $breakpoint.sm)": {
+                              "@media (form-factor: phone)": {
                                 "minHeight": 44,
                                 "paddingHorizontal": "$spacing.lg"
                               }
@@ -13480,7 +13480,7 @@
                                     },
                                     "children": [],
                                     "style": {
-                                      "@media (max-width: $breakpoint.sm)": {
+                                      "@media (form-factor: phone)": {
                                         "fontSize": "$type.size.base",
                                         "lineHeight": "$type.lineHeight.base"
                                       }
@@ -13525,7 +13525,7 @@
                               "minHeight": "$control.row",
                               "paddingHorizontal": "$spacing.md",
                               "borderRadius": "$radius.md",
-                              "@media (max-width: $breakpoint.sm)": {
+                              "@media (form-factor: phone)": {
                                 "minHeight": 44,
                                 "paddingHorizontal": "$spacing.lg"
                               }
@@ -14308,7 +14308,7 @@
               },
               "children": [],
               "style": {
-                "@media (max-width: $breakpoint.sm)": {
+                "@media (form-factor: phone)": {
                   "fontSize": "$type.size.base",
                   "lineHeight": "$type.lineHeight.base"
                 }
@@ -14385,7 +14385,7 @@
         "minHeight": "$control.row",
         "paddingHorizontal": "$spacing.md",
         "borderRadius": "$radius.md",
-        "@media (max-width: $breakpoint.sm)": {
+        "@media (form-factor: phone)": {
           "minHeight": 44,
           "paddingHorizontal": "$spacing.lg"
         }
