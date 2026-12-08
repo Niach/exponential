@@ -307,6 +307,7 @@ export function ScopePicker({
         current={current}
         locked={locked}
         disabled={disabled}
+        reason={reason}
         // #EXP-2273 / #EXP-2625: the chord OPENS the Select's popup.
         requestOpen={open}
         onOpened={() => changeOpen(false)}
@@ -468,7 +469,9 @@ function ScopeSelect({
   requestOpen,
   onOpened,
   onPick,
+  reason,
 }: {
+  reason: ScopeReason | null
   requestOpen: boolean
   onOpened: () => void
   mode: ScopeMode
@@ -483,7 +486,7 @@ function ScopeSelect({
 }) {
   const world = scopeWorld(teams, boards)
   const images = Object.fromEntries(teams.map((team) => [team.id, team.iconUrl ?? null]))
-  const props = scopeSelectProps({ ...world, mode, multi, value, current, images })
+  const props = scopeSelectProps({ ...world, mode, multi, value, current, images, reason })
   const tree = useMemo<NestedNode>(
     () => ({
       id: `scope-root`,

@@ -416,7 +416,8 @@ impl ScopePill {
             })
             .unwrap_or_default();
         let current = current.or_else(|| self.multi_pick.as_ref().and_then(|m| m.current.clone()));
-        scope_select_props(&ScopeSelectInput { world, mode: self.mode(), multi: self.multi, value: self.value.clone(), current, images })
+        let reason = self.resolved.as_ref().and_then(|resolved| resolved.reason);
+        scope_select_props(&ScopeSelectInput { world, mode: self.mode(), multi: self.multi, value: self.value.clone(), current, images, reason })
     }
 
     /// The pill's width in a controls row, for a host that must give it one:

@@ -780,6 +780,23 @@ pub struct ScopeSelectInput {
     pub current: Option<String>,
     #[serde(default)]
     pub images: HashMap<String, Option<String>>,
+    /// The resolved default's reason: its hint is the picked option's description.
+    #[serde(default)]
+    pub reason: Option<ScopeReason>,
+}
+
+/// The picked option carries the default's reason hint as its description.
+fn described(mut options: Vec<serde_json::Value>, picked: Option<&str>, reason: Option<ScopeReason>) -> Vec<serde_json::Value> {
+    let key = reason.and_then(|r| serde_json::to_value(r).ok()).and_then(|v| v.as_str().map(str::to_string));
+    let hint = key.and_then(|k| SCOPE_PICKER.reason_hints.get(&k).cloned().flatten());
+    if let (Some(hint), Some(picked)) = (hint, picked) {
+        for o in &mut options {
+            if o["value"] == serde_json::json!(picked) {
+                o["description"] = serde_json::json!(hint);
+            }
+        }
+    }
+    options
 }
 
 pub fn scope_select_props(input: &ScopeSelectInput) -> serde_json::Value {
@@ -800,6 +817,7 @@ pub fn scope_select_props(input: &ScopeSelectInput) -> serde_json::Value {
                 options.push(o);
             }
         }
+        let options = described(options, input.value.board_id.as_deref(), input.reason);
         return json!({"triggerVariant": "button", "name": "scope", "label": sel.board, "placeholder": copy.choose_board, "value": input.value.board_id.clone().unwrap_or_default(), "options": options});
     }
     let options: Vec<serde_json::Value> = ix
@@ -808,6 +826,7 @@ pub fn scope_select_props(input: &ScopeSelectInput) -> serde_json::Value {
         .map(|t| json!({"label": t.name, "value": t.id, "image": input.images.get(&t.id).cloned().flatten().unwrap_or_default(), "section": copy.teams}))
         .collect();
     if !input.multi {
+        let options = described(options, input.value.team_id.as_deref(), input.reason);
         return json!({"triggerVariant": "button", "name": "scope", "label": copy.teams, "placeholder": copy.choose_team, "value": input.value.team_id.clone().unwrap_or_default(), "options": options});
     }
     let checked: Vec<&str> = checked_teams(ix.teams, input.value.team_ids.as_deref()).iter().map(|t| t.id.as_str()).collect();

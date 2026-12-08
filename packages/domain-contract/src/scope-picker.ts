@@ -490,9 +490,11 @@ export interface ScopeSelectInput extends ScopeWorld {
   current?: string | null
   /** Team pictures by team id (null / missing = initials). */
   images?: Record<string, string | null | undefined>
+  /** The resolved default's reason: its hint is the picked option's description. */
+  reason?: ScopeReason | null
 }
 
-type SelectOption = { label: string; selectedLabel?: string; value: string; image?: string; icon?: string; hint?: string; section: string }
+type SelectOption = { label: string; selectedLabel?: string; value: string; description?: string; image?: string; icon?: string; hint?: string; section: string }
 type SelectPreset = { label: string; values?: string[]; disabled?: boolean }
 export interface ScopeSelectProps {
   triggerVariant: `button`
@@ -506,6 +508,13 @@ export interface ScopeSelectProps {
   countLabel?: string
 }
 
+/** The picked option carries the default's reason hint as its description. */
+function described(options: SelectOption[], picked: string | null, reason: ScopeReason | null | undefined): SelectOption[] {
+  const hint = reason ? SCOPE_REASON_HINTS[reason] : null
+  if (!hint || !picked) return options
+  return options.map((option) => (option.value === picked ? { ...option, description: hint } : option))
+}
+
 /** The genUI Select node's props every surface mounts for the scope pick. */
 export function scopeSelectProps(input: ScopeSelectInput): ScopeSelectProps {
   const ix = index(input)
@@ -515,11 +524,11 @@ export function scopeSelectProps(input: ScopeSelectInput): ScopeSelectProps {
     for (const team of ix.teams)
       for (const board of ix.boardsByTeam.get(team.id) ?? [])
         options.push({ label: board.name, selectedLabel: copy.pair.replace(`{team}`, team.name).replace(`{board}`, board.name), value: board.id, ...(board.icon ? { icon: board.icon } : {}), hint: board.prefix, section: team.name })
-    return { triggerVariant: `button`, name: `scope`, label: SCOPE_SELECT_COPY.board, placeholder: copy.chooseBoard, value: input.value.boardId ?? ``, options }
+    return { triggerVariant: `button`, name: `scope`, label: SCOPE_SELECT_COPY.board, placeholder: copy.chooseBoard, value: input.value.boardId ?? ``, options: described(options, input.value.boardId, input.reason) }
   }
   const options: SelectOption[] = ix.teams.map((team) => ({ label: team.name, value: team.id, image: input.images?.[team.id] ?? ``, section: copy.teams }))
   const base = { triggerVariant: `button` as const, name: `scope` as const, label: copy.teams, placeholder: copy.chooseTeam }
-  if (!input.multi) return { ...base, value: input.value.teamId ?? ``, options }
+  if (!input.multi) return { ...base, value: input.value.teamId ?? ``, options: described(options, input.value.teamId, input.reason) }
   const checked = checkedTeams(ix.teams, input.value.teamIds).map((team) => team.id)
   const current = ix.teams.find((team) => team.id === input.current)
   const only: SelectPreset = current ? { label: SCOPE_SELECT_COPY.onlyTeam.replace(`{team}`, current.name), values: [current.id] } : { label: SCOPE_SELECT_COPY.onlyThis, values: [], disabled: true }

@@ -2432,7 +2432,7 @@
     ]
   },
   "select": {
-    "$comment": "#EXP-2625 (Danny 2026-12-08: ONE shared picker): the ScopePicker's popup IS the genUI Select (exponential-ui fixtures/select-picker.json) x4, never a hand-built list, inline panel or custom popover: every surface mounts `scopeSelectNode` (TS reference; Rust domain::scope_picker, Swift ScopePicker, Kotlin ScopePicker replay `nodeCases` + `changeCases` against `world`) in a genUI surface (its `open` bound to a data path the scope shortcut writes `true`: the chord OPENS the popup) and maps the Select's `change {value}` through `scopeSelectChange`. The node: component Select, `triggerVariant: button`, `name: scope`, `label` = copy.teams (team) / copy.board (teamBoard) as the accessible name, `placeholder` = copy.chooseTeam / copy.chooseBoard. TEAM mode: one option per viewer team in sidebar order, label = its name, value = its id, `image` = the team's picture url or \"\" (initials), section = copy.teams. MULTI (the Assistant's / a plain chat's teams): `multiple`, value = the checked team ids (null = every team, so every id), `presets` = [copy.all (every team), `select.copy.onlyTeam` with {team} = the current team's name (values [its id]; no current team = disabled, label copy.onlyThis)], `countLabel` = `select.copy.count`; a single team = that option alone, no presets. TEAMBOARD (New issue, share, move): one option per board (teams in sidebar order, boards by sortOrder; a team with no board offers nothing; boards of teams the viewer left drop), label = the board's name, `selectedLabel` = copy.pair (`{team} › {board}`: the trigger names the board under its team; a bare board name is ambiguous across teams), value = its id, `icon` = the board's icon (none = no icon), `hint` = its prefix, section = its team's name; NO Suggested section any more (options must be unique; the resolved default is preselected, the recents keep feeding resolveScopeDefault). The Select searches past 8 options by itself. CHANGE (`scopeSelectChange`): team = {teamId: value}; teamBoard = {teamId: the board's team, boardId: value}; multi = the comma list in sidebar order with the `locked` team (a plain chat's own) added back, empty = the locked team, else every team; every team checked = null.",
+    "$comment": "#EXP-2625 (Danny 2026-12-08: ONE shared picker): the ScopePicker's popup IS the genUI Select (exponential-ui fixtures/select-picker.json) x4, never a hand-built list, inline panel or custom popover: every surface mounts `scopeSelectNode` (TS reference; Rust domain::scope_picker, Swift ScopePicker, Kotlin ScopePicker replay `nodeCases` + `changeCases` against `world`) in a genUI surface (its `open` bound to a data path the scope shortcut writes `true`: the chord OPENS the popup) and maps the Select's `change {value}` through `scopeSelectChange`. The node: component Select, `triggerVariant: button`, `name: scope`, `label` = copy.teams (team) / copy.board (teamBoard) as the accessible name, `placeholder` = copy.chooseTeam / copy.chooseBoard. TEAM mode: one option per viewer team in sidebar order, label = its name, value = its id, `image` = the team's picture url or \"\" (initials), section = copy.teams. MULTI (the Assistant's / a plain chat's teams): `multiple`, value = the checked team ids (null = every team, so every id), `presets` = [copy.all (every team), `select.copy.onlyTeam` with {team} = the current team's name (values [its id]; no current team = disabled, label copy.onlyThis)], `countLabel` = `select.copy.count`; a single team = that option alone, no presets. TEAMBOARD (New issue, share, move): one option per board (teams in sidebar order, boards by sortOrder; a team with no board offers nothing; boards of teams the viewer left drop), label = the board's name, `selectedLabel` = copy.pair (`{team} › {board}`: the trigger names the board under its team; a bare board name is ambiguous across teams), value = its id, `icon` = the board's icon (none = no icon), `hint` = its prefix, section = its team's name; NO Suggested section any more (options must be unique; the resolved default is preselected, the recents keep feeding resolveScopeDefault). The Select searches past 8 options by itself. REASON (`reason`, the resolved default's): its `reasonHints` text, when not null, is the PICKED option's muted `description` (`Last used` under the board), the same line x4 wherever the popup shows (popover and phone sheet); a hand pick (reason null) shows none; multi shows none. CHANGE (`scopeSelectChange`): team = {teamId: value}; teamBoard = {teamId: the board's team, boardId: value}; multi = the comma list in sidebar order with the `locked` team (a plain chat's own) added back, empty = the locked team, else every team; every team checked = null.",
     "copy": {
       "onlyTeam": "Only {team}",
       "onlyThis": "Only this team",
@@ -2662,6 +2662,111 @@
           }
         },
         "expected_value": ""
+      },
+      {
+        "name": "teamBoard: a resolved default's reason is the picked option's description",
+        "input": {
+          "mode": "teamBoard",
+          "multi": false,
+          "value": {
+            "teamId": "t1",
+            "boardId": "b1",
+            "teamIds": null
+          },
+          "reason": "recent"
+        },
+        "expected": {
+          "triggerVariant": "button",
+          "name": "scope",
+          "label": "Board",
+          "placeholder": "Choose board",
+          "value": "b1",
+          "options": [
+            {
+              "label": "Exponential",
+              "selectedLabel": "Exponential › Exponential",
+              "value": "b1",
+              "icon": "code",
+              "hint": "EXP",
+              "section": "Exponential",
+              "description": "Last used"
+            },
+            {
+              "label": "Desktop",
+              "selectedLabel": "Exponential › Desktop",
+              "value": "b2",
+              "icon": "cpu",
+              "hint": "DSK",
+              "section": "Exponential"
+            },
+            {
+              "label": "Feedback",
+              "selectedLabel": "Feedback › Feedback",
+              "value": "b3",
+              "icon": "megaphone",
+              "hint": "FEED",
+              "section": "Feedback"
+            },
+            {
+              "label": "Site",
+              "selectedLabel": "Feedback › Site",
+              "value": "b4",
+              "icon": "globe",
+              "hint": "SITE",
+              "section": "Feedback"
+            },
+            {
+              "label": "Experiments",
+              "selectedLabel": "Feedback › Experiments",
+              "value": "b5",
+              "hint": "EXP",
+              "section": "Feedback"
+            }
+          ]
+        }
+      },
+      {
+        "name": "team mode: a null hint (context) adds nothing",
+        "input": {
+          "mode": "team",
+          "multi": false,
+          "value": {
+            "teamId": "t2",
+            "boardId": null,
+            "teamIds": null
+          },
+          "images": {
+            "t1": "https://example.com/t1.png"
+          },
+          "reason": "context"
+        },
+        "expected": {
+          "triggerVariant": "button",
+          "name": "scope",
+          "label": "Teams",
+          "placeholder": "Choose team",
+          "value": "t2",
+          "options": [
+            {
+              "label": "Exponential",
+              "value": "t1",
+              "image": "https://example.com/t1.png",
+              "section": "Teams"
+            },
+            {
+              "label": "Feedback",
+              "value": "t2",
+              "image": "",
+              "section": "Teams"
+            },
+            {
+              "label": "Ops",
+              "value": "t3",
+              "image": "",
+              "section": "Teams"
+            }
+          ]
+        }
       }
     ],
     "changeCases": [
