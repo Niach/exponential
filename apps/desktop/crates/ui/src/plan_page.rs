@@ -554,13 +554,13 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                 .child(Scrollbar::new(scroll).axis(ScrollbarAxis::Vertical)),
         );
     // The footer pinned under the scroll, a hairline over it (as web, iOS,
-    // Android): Back · dots · Next / Request changes · Approve.
+    // Android): Back · dots · Next / Request changes · Approve; a full-width
+    // bar of the pane, never the column's width (#EXP-2627).
     // #EXP-2324 ATTACH: THE strip over the pinned footer.
     let strip = interactive.then(|| crate::answer_attachments::strip(message_id, cx)).flatten();
     let foot = v_flex()
         .flex_shrink_0()
         .w_full()
-        .max_w(px(layout.column_max_width + 2. * pad))
         .border_t_1()
         .border_color(border)
         .px(px(pad))

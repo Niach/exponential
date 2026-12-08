@@ -211,10 +211,11 @@ export function PlanPage({
             />
           </div>
         </div>
-        {/* #EXP-1872: THE pinned foot ends beside the Assistant FAB (Next sat under it). */}
+        {/* #EXP-1872: THE pinned foot ends beside the Assistant FAB (Next sat under it).
+            #EXP-2627: a full-width bar of the pane (as on phones), never the column's width. */}
         <div
-          className="mx-auto w-full shrink-0 border-t border-border"
-          style={{ maxWidth: PLAN_PAGE_LAYOUT.columnMaxWidth + 2 * padding, padding: `12px ${padding}px`, [FAB_FOOT_INSET_VAR]: `${padding}px` } as CSSProperties}
+          className="w-full shrink-0 border-t border-border"
+          style={{ padding: `12px ${padding}px`, [FAB_FOOT_INSET_VAR]: `${padding}px` } as CSSProperties}
         >
           <DecisionStrip decision={decision} busy={busy} className="pb-3 pt-0" />
           <div className={FAB_FOOT_CLASS}>
