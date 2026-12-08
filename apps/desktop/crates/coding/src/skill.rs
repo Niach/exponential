@@ -636,9 +636,12 @@ run `bun test`.\n"
             "exponential_session_self",
             "exponential_issues",
             "exponential_people",
-            "exponential_attachments",
+            "exponential_attachments_write",
             "exponential_pr",
-            "exponential_events",
+            "exponential_pr_write",
+            "exponential_sessions_write",
+            "exponential_issues_write",
+            "exponential_events_write",
             "exponential_show",
         ] {
             assert!(tools.contains(&name), "playbook never names {name}");
@@ -663,7 +666,9 @@ run `bun test`.\n"
     fn the_playbook_carries_no_front_matter_or_dashes() {
         assert!(RUN_SKILL.starts_with("# "), "plain markdown, no YAML front matter");
         assert!(!RUN_SKILL.contains('\u{2014}'), "no em dashes");
-        assert!(RUN_SKILL.contains("Never use `gh`"));
+        assert!(RUN_SKILL.contains("Never `gh` or rebase: on a conflict, merge `origin/<base>`"));
+        assert!(RUN_SKILL.contains("`exponential_pr {op: \"get\"}` = checks + failing-job logs"));
+        assert!(!RUN_SKILL.contains("pr open") && !RUN_SKILL.contains("pr_merge"));
         assert!(!RUN_SKILL.contains("expu_"));
     }
 

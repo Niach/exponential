@@ -157,7 +157,7 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `pr`,
     label: `pull requests`,
     group: `work`,
-    blurb: `Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files, get (CI logs). Replies carry checks; CI finishing wakes the PR's session: never poll GitHub or use gh.`,
+    blurb: `Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files, get (CI + job logs). Replies carry checks; CI finishing wakes the PR's session: never poll, use gh or rebase.`,
     alwaysLoad: true,
     ops: {
       open: `pr_open`,
