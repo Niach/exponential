@@ -9,6 +9,7 @@ import type { FlowWeek } from "@exp/domain-contract/board-flow"
 const FLOW = flowFixture as {
   weekOptions: number[]
   chartHeight: number
+  phoneLabelEvery: number
   months: string[]
   events: { weeks: string }
   copy: { title: string; weeks: string; created: string; closed: string; open: string }
@@ -24,7 +25,7 @@ export function flowWeekLabel(weekStart: string): string {
   return `${day} ${FLOW.months[(month ?? 1) - 1]}`
 }
 
-export function boardFlowTree(flow: readonly FlowWeek[], weeks: number): NestedNode {
+export function boardFlowTree(flow: readonly FlowWeek[], weeks: number, phone = false): NestedNode {
   const sum = (key: `created` | `closed`) => flow.reduce((total, week) => total + week[key], 0)
   const tile = (id: string, label: string, value: number): NestedNode => ({
     id,
@@ -60,7 +61,10 @@ export function boardFlowTree(flow: readonly FlowWeek[], weeks: number): NestedN
         component: `Chart`,
         props: {
           kind: `line`,
-          categories: flow.map((week) => flowWeekLabel(week.weekStart)),
+          // A phone keeps every `phoneLabelEvery`-th label, counted from the newest week.
+          categories: flow.map((week, i) =>
+            !phone || (flow.length - 1 - i) % FLOW.phoneLabelEvery === 0 ? flowWeekLabel(week.weekStart) : ``
+          ),
           series: [
             { name: FLOW.copy.created, values: flow.map((week) => week.created), tone: `primary` },
             { name: FLOW.copy.closed, values: flow.map((week) => week.closed), tone: `success` },

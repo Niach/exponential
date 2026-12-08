@@ -30,5 +30,6 @@
     "created": "Created",
     "closed": "Closed",
     "open": "Open now"
-  }
+  },
+  "phoneLabelEvery": 3
 }

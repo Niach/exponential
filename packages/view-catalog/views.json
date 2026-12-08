@@ -10466,6 +10466,39 @@
       }
     },
     {
+      "id": "board-flow",
+      "group": "issues",
+      "title": "Board flow",
+      "blurb": "A board's Flow page (#EXP-2583, board-flow.json), opened from the board's `…`: the weeks switcher (4 · 12 · 26 weeks), three StatTiles (Created, Closed, Open now) and one line Chart of created and closed per week, THE genUI tree ×4.",
+      "order": 17,
+      "web": {
+        "route": "/t/$teamSlug/boards/$boardSlug/flow",
+        "anchor": {
+          "text": "Open now",
+          "timeoutMs": 30000
+        },
+        "settleMs": 1500
+      },
+      "webMobile": "inherit",
+      "desktop": {
+        "drive": {
+          "kind": "tool",
+          "value": "board-flow"
+        }
+      },
+      "ios": {
+        "shot": "sg_board-flow",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_board-flow",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "web": "The seeded board's last 12 weeks (seed-screenshots.ts issues)."
+      }
+    },
+    {
       "id": "new-repository",
       "group": "coding",
       "title": "New repository",

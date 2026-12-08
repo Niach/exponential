@@ -57,7 +57,7 @@ function BoardFlowPage() {
   }, [board?.id, weeks])
 
   const shown = flow && board && flow.boardId === board.id && flow.weeks === weeks ? flow.rows : null
-  const tree = useMemo(() => (shown ? boardFlowTree(shown, weeks) : null), [shown, weeks])
+  const tree = useMemo(() => (shown ? boardFlowTree(shown, weeks, phone) : null), [shown, weeks, phone])
   const onAction = (event: SurfaceActionEvent) => {
     if (event.name !== BOARD_FLOW_EVENTS.weeks) return
     const next = Number(event.payload?.value)

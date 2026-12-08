@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2583 (team flow analysis on #EXP-2565: the audit took ~6,500 MCP calls): A BOARD'S FLOW, week by week: `exponential_boards {op: \"flow\"}` (a board, or every board of a team) and the per-board chart read it. Weeks start Monday 00:00 UTC; `weeks` (default defaultWeeks, clamped to 1..maxWeeks) = the last N weeks up to and including the current one, oldest first. Per week: created = issues created in it; closed = issues whose completed_at (done or cancelled) falls in it; open = issues created by the week's end and not completed by then (the current week: by now). Trashed issues never count; an issue moved to another board counts on the board it is on now. THE FLOW PAGE (#EXP-2583, approved 2026-12-08 by the Assistant on Danny's delegation: tiles + one line chart, the board header's `…` only): the board menu's `flow` entry (sidebar-menus.json) opens it; route web `/t/$teamSlug/boards/$boardSlug/flow`, a pushed page on phones titled `copy.title` (header-actions.json `board-flow`: back only). It reads tRPC `boards.flow {boardId, weeks}` (the same rows as the MCP op) and draws ONE genUI tree, node for node the same ×4 (`viewCases`: `flow` + `weeks` → `tree`; reference apps/web/src/lib/board-flow-view.ts, desktop, iOS and Android build the same tree and replay it): a Stack of (1) a Segmented over `weekOptions` (`copy.weeks`, value = the weeks as a string; its change fires `events.weeks` with that value: the page refetches), (2) a Grid of three StatTiles: Created = the window's created sum, Closed = its closed sum, Open now = the last week's open (plain integers, no deltas), (3) a line Chart: categories = each week's Monday as `d MMM` (`months`), series Created (tone primary) and Closed (tone success), legend on, height `chartHeight`. Loading = the feedback-states skeleton; a failed read = the toast.",
+  "$comment": "#EXP-2583 (team flow analysis on #EXP-2565: the audit took ~6,500 MCP calls): A BOARD'S FLOW, week by week: `exponential_boards {op: \"flow\"}` (a board, or every board of a team) and the per-board chart read it. Weeks start Monday 00:00 UTC; `weeks` (default defaultWeeks, clamped to 1..maxWeeks) = the last N weeks up to and including the current one, oldest first. Per week: created = issues created in it; closed = issues whose completed_at (done or cancelled) falls in it; open = issues created by the week's end and not completed by then (the current week: by now). Trashed issues never count; an issue moved to another board counts on the board it is on now. THE FLOW PAGE (#EXP-2583, approved 2026-12-08 by the Assistant on Danny's delegation: tiles + one line chart, the board header's `…` only): the board menu's `flow` entry (sidebar-menus.json) opens it; route web `/t/$teamSlug/boards/$boardSlug/flow`, a pushed page on phones titled `copy.title` (header-actions.json `board-flow`: back only). It reads tRPC `boards.flow {boardId, weeks}` (the same rows as the MCP op) and draws ONE genUI tree, node for node the same ×4 (`viewCases`: `flow` + `weeks` → `tree`; reference apps/web/src/lib/board-flow-view.ts, desktop, iOS and Android build the same tree and replay it): a Stack of (1) a Segmented over `weekOptions` (`copy.weeks`, value = the weeks as a string; its change fires `events.weeks` with that value: the page refetches), (2) a Grid of three StatTiles: Created = the window's created sum, Closed = its closed sum, Open now = the last week's open (plain integers, no deltas), (3) a line Chart: categories = each week's Monday as `d MMM` (`months`; on a phone, `phone: true`, only every `phoneLabelEvery`-th week counted from the newest keeps its label, the rest are empty strings, so twelve labels never overlap on 375 pt), series Created (tone primary) and Closed (tone success), legend on, height `chartHeight`. Loading = the feedback-states skeleton; a failed read = the toast.",
   "defaultWeeks": 12,
   "maxWeeks": 52,
   "cases": [
@@ -280,7 +280,8 @@
             }
           }
         ]
-      }
+      },
+      "phone": false
     },
     {
       "name": "an empty board still draws tiles and the chart",
@@ -410,7 +411,140 @@
             }
           }
         ]
-      }
+      },
+      "phone": false
+    },
+    {
+      "name": "a phone labels every third week, counted from the newest",
+      "weeks": 12,
+      "flow": [
+        {
+          "weekStart": "2026-11-23",
+          "created": 2,
+          "closed": 1,
+          "open": 2
+        },
+        {
+          "weekStart": "2026-11-30",
+          "created": 1,
+          "closed": 1,
+          "open": 2
+        },
+        {
+          "weekStart": "2026-12-07",
+          "created": 1,
+          "closed": 1,
+          "open": 2
+        }
+      ],
+      "tree": {
+        "id": "flow",
+        "component": "Stack",
+        "props": {
+          "gap": "md"
+        },
+        "children": [
+          {
+            "id": "flow-range",
+            "component": "Segmented",
+            "props": {
+              "items": [
+                {
+                  "label": "4 weeks",
+                  "value": "4"
+                },
+                {
+                  "label": "12 weeks",
+                  "value": "12"
+                },
+                {
+                  "label": "26 weeks",
+                  "value": "26"
+                }
+              ],
+              "value": "12"
+            },
+            "on": {
+              "change": {
+                "event": {
+                  "name": "flow-weeks"
+                }
+              }
+            }
+          },
+          {
+            "id": "flow-tiles",
+            "component": "Grid",
+            "props": {
+              "columns": {
+                "base": 3
+              }
+            },
+            "children": [
+              {
+                "id": "flow-created",
+                "component": "StatTile",
+                "props": {
+                  "label": "Created",
+                  "value": "4"
+                }
+              },
+              {
+                "id": "flow-closed",
+                "component": "StatTile",
+                "props": {
+                  "label": "Closed",
+                  "value": "3"
+                }
+              },
+              {
+                "id": "flow-open",
+                "component": "StatTile",
+                "props": {
+                  "label": "Open now",
+                  "value": "2"
+                }
+              }
+            ]
+          },
+          {
+            "id": "flow-chart",
+            "component": "Chart",
+            "props": {
+              "kind": "line",
+              "categories": [
+                "",
+                "",
+                "7 Dec"
+              ],
+              "series": [
+                {
+                  "name": "Created",
+                  "values": [
+                    2,
+                    1,
+                    1
+                  ],
+                  "tone": "primary"
+                },
+                {
+                  "name": "Closed",
+                  "values": [
+                    1,
+                    1,
+                    1
+                  ],
+                  "tone": "success"
+                }
+              ],
+              "showLegend": true,
+              "height": 240
+            }
+          }
+        ]
+      },
+      "phone": true
     }
-  ]
+  ],
+  "phoneLabelEvery": 3
 }
