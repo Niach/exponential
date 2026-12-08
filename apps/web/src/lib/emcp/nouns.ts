@@ -157,7 +157,7 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `pr`,
     label: `pull requests`,
     group: `work`,
-    blurb: `Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files, get (CI logs). Replies carry checks; CI finishing wakes the PR's session: never poll GitHub or use gh.`,
+    blurb: `Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR): open, merge, close, retarget, update, unlink, files, get (CI + job logs). Replies carry checks; CI finishing wakes the PR's session: never poll, use gh or rebase.`,
     alwaysLoad: true,
     ops: {
       open: `pr_open`,
@@ -178,10 +178,11 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `boards`,
     label: `boards`,
     group: `tracker`,
-    blurb: `Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository.`,
+    blurb: `Boards of a team: list, get, flow (weekly created/closed/open), create, update, delete (trash), archive/unarchive (owners), set_repository.`,
     ops: {
       list: `boards_list`,
       get: `boards_get`,
+      flow: `boards_flow`,
       create: `boards_create`,
       update: `boards_update`,
       delete: `boards_delete`,

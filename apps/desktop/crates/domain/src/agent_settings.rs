@@ -1167,6 +1167,67 @@ pub fn lead_options<T>(members: impl IntoIterator<Item = T>, member: impl Fn(&T)
 }
 
 // ---------------------------------------------------------------------------
+// #EXP-2593: THE TEAM'S ROTATION ACCOUNTS (`rotationAccounts` in the
+// fixture). Replays `valueCases` and `optionCases`; the device rule
+// (`candidateCases`) is `coding::account_rotation::rotation_candidates`.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RotationAccountsCopy {
+    pub label: String,
+    pub any: String,
+    pub refused_owner: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RotationAccountsSpec {
+    pub copy: RotationAccountsCopy,
+    pub test_ids: LeadTestIds,
+    pub max: usize,
+    pub max_length: usize,
+}
+
+/// `rotationAccounts` off the fixture.
+pub static ROTATION_ACCOUNTS: LazyLock<RotationAccountsSpec> = LazyLock::new(|| {
+    let fixture: Value = serde_json::from_str(AGENT_SETTINGS_JSON).expect("agent-settings.json parses");
+    serde_json::from_value(fixture["rotationAccounts"].clone()).expect("rotationAccounts block parses")
+});
+
+/// TS `rotationAccountsValue` (`valueCases`): `Any login` when empty, else
+/// the picker summary (`a` / `a, b` / `a, b +N`).
+pub fn rotation_accounts_value(names: &[String]) -> String {
+    match names.len() {
+        0 => ROTATION_ACCOUNTS.copy.any.clone(),
+        1 | 2 => names.join(", "),
+        n => format!("{}, {} +{}", names[0], names[1], n - 2),
+    }
+}
+
+/// TS `rotationAccountOptions` (`optionCases`): the reported login names,
+/// deduped case-insensitively (first spelling wins) and sorted, then every
+/// picked name no device reports any more.
+pub fn rotation_account_options<'a>(
+    reported: impl IntoIterator<Item = &'a str>,
+    picked: impl IntoIterator<Item = &'a str>,
+) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut take = |names: Vec<&str>| -> Vec<String> {
+        names
+            .into_iter()
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && seen.insert(name.to_lowercase()))
+            .map(str::to_string)
+            .collect()
+    };
+    let mut own = take(reported.into_iter().collect());
+    own.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
+    own.extend(take(picked.into_iter().collect()));
+    own
+}
+
+// ---------------------------------------------------------------------------
 // #EXP-1847: EVERY agent's own voice (`voice` in the fixture; TS
 // `agentVoiceOf`). Replays `voiceOfCases`. The agent's `voice` jsonb
 // (`{language?, clipId?, clipName?, transcript?, wakePhrase?}`, `{}` = the
@@ -2306,6 +2367,25 @@ mod tests {
                 .collect();
             let expected: Vec<&str> = case["expected"].as_array().unwrap().iter().map(|id| id.as_str().unwrap()).collect();
             assert_eq!(ids, expected, "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn rotation_accounts_cases_match_the_fixture() {
+        let fixture = fixture();
+        let block = &fixture["rotationAccounts"];
+        assert_eq!(ROTATION_ACCOUNTS.copy.label, block["copy"]["label"].as_str().unwrap());
+        assert_eq!(ROTATION_ACCOUNTS.test_ids.row, block["testIds"]["row"].as_str().unwrap());
+        let strings = |value: &Value| -> Vec<String> {
+            value.as_array().unwrap().iter().map(|name| name.as_str().unwrap().to_string()).collect()
+        };
+        for case in block["valueCases"].as_array().unwrap() {
+            assert_eq!(rotation_accounts_value(&strings(&case["names"])), case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+        for case in block["optionCases"].as_array().unwrap() {
+            let (reported, picked) = (strings(&case["reported"]), strings(&case["picked"]));
+            let got = rotation_account_options(reported.iter().map(String::as_str), picked.iter().map(String::as_str));
+            assert_eq!(got, strings(&case["expected"]), "{}", case["name"]);
         }
     }
 

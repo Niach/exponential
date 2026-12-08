@@ -210,6 +210,8 @@ export interface SessionListRow {
   blocked: Session[`blocked`]
   /** #EXP-2583: the saved prompt it was started with. */
   promptId: Session[`promptId`]
+  /** #EXP-2583: why it ended (null = live). */
+  endReason: Session[`endReason`]
   createdAt: Date
   updatedAt: Date
 }
@@ -257,6 +259,7 @@ export async function listSessions(
       account: sessions.account,
       blocked: sessions.blocked,
       promptId: sessions.promptId,
+      endReason: sessions.endReason,
       createdAt: sessions.createdAt,
       updatedAt: sessions.updatedAt,
     })

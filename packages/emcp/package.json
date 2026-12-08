@@ -25,6 +25,7 @@
     "./webhooks": "./src/webhooks.ts",
     "./deletes": "./src/deletes.ts",
     "./duplicates": "./src/duplicates.ts",
+    "./issue-origin": "./src/issue-origin.ts",
     "./protocol": "./src/protocol.ts",
     "./skills": "./src/skills.ts",
     "./elicitation": "./src/elicitation.ts",

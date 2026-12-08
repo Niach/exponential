@@ -433,6 +433,11 @@ export type PrCheckConclusion = (typeof prCheckConclusionValues)[number]
 // agent gave no reset time; `since` is when the device first saw the wall.
 // NEW-1: `rate_limit` = the usage wall (device-written); `device_offline`,
 // `unclaimed`, `stuck` = the server watchdog (`lib/sessions/watchdog.ts`).
+// #EXP-2583: why a session ended (`sessions.end_reason`, server-only); the
+// values = packages/eagent fixtures/end-reasons.json (a web test locks them).
+export const sessionEndReasonValues = [`done`, `usage`, `login`, `offline`, `watchdog`, `stopped`, `gone`] as const
+export type SessionEndReason = (typeof sessionEndReasonValues)[number]
+
 export const codingSessionBlockedKindValues = [
   `rate_limit`,
   `device_offline`,
@@ -1686,6 +1691,7 @@ export type SessionWatchSpec =
   | { kind: `pr`; ref: string; on: `checks` | `closed` }
   | { kind: `issue`; ref: string; status: string | null }
   | { kind: `at`; at: string }
+  | { kind: `lane`; lane: `ios` | `android` | `heavy` | `light` }
   | { kind: `cancel`; id: string }
 
 const WATCH_AT_OFFSET = /(?:[zZ]|[+-]\d{2}:?\d{2})$/
@@ -1725,6 +1731,12 @@ export function parseSessionWatchSpec(raw: string): SessionWatchSpec | null {
     if (!WATCH_AT_OFFSET.test(rest) || Number.isNaN(Date.parse(rest))) return null
     return { kind: `at`, at: new Date(rest).toISOString() }
   }
+  // #EXP-2582 (eagent lanes.json): `lane:<class>` = this session's own job
+  // was granted that device lane.
+  if (kind === `lane`) {
+    const lane = rest.toLowerCase()
+    return lane === `ios` || lane === `android` || lane === `heavy` || lane === `light` ? { kind: `lane`, lane } : null
+  }
   return null
 }
 
@@ -1734,7 +1746,7 @@ export const sessionWatchSpecSchema = z
   .min(1)
   .max(200)
   .refine((value) => parseSessionWatchSpec(value) !== null, {
-    message: `wakeOn takes session ids, pr:<N>[:closed], issue:<EXP-12>[:<status>], at:<ISO time with offset> or -<id>`,
+    message: `wakeOn takes session ids, pr:<N>[:closed], issue:<EXP-12>[:<status>], at:<ISO time with offset>, lane:<ios|android|heavy|light> or -<id>`,
   })
 
 /** NEW-1: `sessions.send({sessionId, answer})`: the answer to the target's

@@ -17,13 +17,13 @@ import { sessions } from "@/db/schema"
 import { getIssueTeamContext } from "@/lib/team-membership"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { noteAgentIssueActivity } from "@/lib/integrations/pr-actor-claims"
-import { sendSession } from "@/lib/sessions/send"
+import { AGENT_TO_ASSISTANT_MESSAGE, sendSession } from "@/lib/sessions/send"
 import { impliedRootTeam } from "@/lib/sessions/root-team"
 import { createEventTask, createSessionTask, plannedTaskWatch, type TaskCallSpec } from "@/lib/emcp/tasks"
 import type { EmcpToolContext } from "@/lib/emcp/request-context"
 import { assertCanSteer, loadSessionForUser } from "@/lib/sessions/access"
 import { getSessionTree, listSessions } from "@/lib/sessions/tree"
-import { ownAssistantTeam } from "@/lib/sessions/tree-teams"
+import { ownAssistantTeam, personalTeamOf } from "@/lib/sessions/tree-teams"
 import { markTreesReadBy } from "@/lib/sessions/reads"
 import { endSession, stopSession, SUMMARY_DROPPED_WARNING } from "@/lib/sessions/lifecycle"
 import { linkIssues, unlinkIssue } from "@/lib/sessions/issues"
@@ -66,6 +66,12 @@ export function registerSessionTools(scope: ToolScope) {
   /** #EXP-2107: a plain chat's session addresses its member's own
    *  Assistant conversation (personal team) past its tree clamp. */
   async function ownAssistantSession(teamId: string): Promise<boolean> {
+    if (access.origin === `agent`) {
+      // #EXP-2586: a team agent's tree stays out, but hears where to answer.
+      const own = await loadCallerSession()
+      if (own && own.userId === user.id && (await personalTeamOf(user.id)) === teamId) throw new Error(AGENT_TO_ASSISTANT_MESSAGE)
+      return false
+    }
     if (access.origin !== `session`) return false
     const own = await loadCallerSession()
     return !!own && (await ownAssistantTeam(own, user.id)) === teamId
@@ -110,7 +116,7 @@ export function registerSessionTools(scope: ToolScope) {
   server.registerTool(
     `exponential_sessions_send`,
     {
-      description: `sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
+      description: `sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI[:closed], issue:X[:status], at:<ISO>, lane:<class> = your lane.sh job granted) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         teamId: uuidString.optional(),

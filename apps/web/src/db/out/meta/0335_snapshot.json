@@ -1,5 +1,5 @@
 {
-  "id": "08fd5f9b-e8f9-45b3-8e19-4643eb5d3b2d",
+  "id": "43e42d86-1b72-4361-8395-08bf654358c1",
   "prevId": "5bb3c306-2270-419e-a719-ae870b6daa3a",
   "version": "7",
   "dialect": "postgresql",
@@ -65,19 +65,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
-        },
-        "last_run_at": {
-          "name": "last_run_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "run_count": {
-          "name": "run_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "device_id": {
           "name": "device_id",
@@ -13505,19 +13492,6 @@
           "notNull": true,
           "default": 0
         },
-        "last_run_at": {
-          "name": "last_run_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "run_count": {
-          "name": "run_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -16072,12 +16046,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "prompt_id": {
-          "name": "prompt_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "shared": {
           "name": "shared",
           "type": "boolean",
@@ -16523,19 +16491,6 @@
           "tableTo": "repositories",
           "columnsFrom": [
             "repository_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "sessions_prompt_id_prompts_id_fk": {
-          "name": "sessions_prompt_id_prompts_id_fk",
-          "tableFrom": "sessions",
-          "tableTo": "prompts",
-          "columnsFrom": [
-            "prompt_id"
           ],
           "columnsTo": [
             "id"
@@ -17600,6 +17555,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "rotation_accounts": {
+          "name": "rotation_accounts",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
         },
         "created_at": {
           "name": "created_at",

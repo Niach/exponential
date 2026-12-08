@@ -110,6 +110,7 @@ import { detectAgentSignOuts, type AgentSignOut } from "@/lib/agent-sign-out"
 import { reconcileDeviceUsage, type DeviceUsageState } from "@/lib/usage-reconcile"
 import { agentEffortValues, agentModelValues } from "@/lib/coding-launch-prefs"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
+import { LANE_CLASSES, reportLaneGrants } from "@/lib/sessions/lane-grants"
 import {
   createInstallToken,
   installTokenMintLimiter,
@@ -1209,6 +1210,22 @@ export const devicesRouter = router({
   // carries pending commands and (when the device's converged stamp differs)
   // the authoritative launch defaults. A relay `check_in` nudge just means
   // "heartbeat now". Both fields are REQUIRED (EXP-485).
+  // #EXP-2582 (eagent lanes.json WAKE ON GRANT): a machine's job queue
+  // granted waiting sessions their lanes; each one's `lane` watch on that
+  // class fires. Only the session's own host is heard (lane-grants.ts).
+  laneGrants: authedProcedure
+    .input(
+      z.object({
+        grants: z
+          .array(z.object({ sessionId: z.string().uuid(), lane: z.enum(LANE_CLASSES) }))
+          .max(50),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const woken = await reportLaneGrants(ctx.session.user.id, input.grants)
+      return { woken }
+    }),
+
   heartbeat: authedProcedure
     .input(
       z.object({

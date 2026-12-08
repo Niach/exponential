@@ -85,20 +85,39 @@ fn apply_start_pick(
     options: &mut LaunchOptions,
     deps: &CodingDeps,
     check: &ToolCheck,
+    team_id: Option<&str>,
 ) -> Option<crate::account_rotation::StartPick> {
     // Settle the profile first, so the rotation below judges a login that
     // exists (an unlisted launch account is never moved).
     resolve_launch_account(options, deps, check);
     let agent = options.agent;
     let model = Some(options.model.as_str()).filter(|model| !model.is_empty()).map(str::to_string);
+    let allowed = || if crate::account_rotation::rotates(agent) { team_rotation_accounts(deps, team_id) } else { Vec::new() };
     pick_verified_account(
         &mut options.account,
         &deps.data_dir,
         deps.settings.auto_rotate_accounts,
         agent,
         model.as_deref(),
+        &allowed,
         |profile| profile_signed_out(deps, agent, Some(check), profile),
     )
+}
+
+/// #EXP-2593: the team's rotation accounts (`teams.getRotationAccounts`).
+/// BEST-EFFORT: no team or a failed fetch = no list (any login, as before),
+/// logged, never a refused start.
+pub(crate) fn team_rotation_accounts(deps: &CodingDeps, team_id: Option<&str>) -> Vec<String> {
+    let Some(team_id) = team_id.map(str::trim).filter(|id| !id.is_empty()) else {
+        return Vec::new();
+    };
+    match api::teams::teams_get_rotation_accounts(&deps.trpc, team_id) {
+        Ok(names) => names,
+        Err(err) => {
+            log::warn!("coding: rotation accounts for {team_id} unavailable, any login may be picked: {err}");
+            Vec::new()
+        }
+    }
 }
 
 /// EXP-1532 (#FEED-181) — the start pick, VERIFIED. The pick judges logins
@@ -115,9 +134,14 @@ pub(crate) fn pick_verified_account(
     auto_rotate: bool,
     agent: CodingAgent,
     model: Option<&str>,
+    // #EXP-2593: the run's team's rotation accounts (empty = any), read
+    // only when there is a choice (more than one login).
+    allowed: &dyn Fn() -> Vec<String>,
     signed_out: impl Fn(&str) -> bool,
 ) -> Option<crate::account_rotation::StartPick> {
     let requested = account.clone();
+    let own = crate::agent_profiles::profile_id(requested.as_deref());
+    let mut team_allowed: Option<Vec<String>> = None;
     let mut tries = 0usize;
     loop {
         let now_ms = chrono::Utc::now().timestamp_millis();
@@ -128,6 +152,12 @@ pub(crate) fn pick_verified_account(
             &crate::run_registry::live_runs_per_account(data_dir, agent),
             now_ms,
         );
+        let profiles = if profiles.len() > 1 {
+            let allowed = team_allowed.get_or_insert_with(allowed);
+            crate::account_rotation::rotation_candidates(profiles, allowed, Some(own.as_str()).filter(|own| !own.is_empty()))
+        } else {
+            profiles
+        };
         *account = requested.clone();
         // EXP-1107 (owner decision): the last used login is a pin too, so
         // every resolved account rides as named.
@@ -2278,7 +2308,7 @@ fn prepare_session(
     // a signed-in profile; the gate below judges the result.
     let report = run_doctor(&deps.settings, &deps.data_dir);
     let agent = options.agent;
-    let account_pick = apply_start_pick(&mut options, deps, report.check_for(agent));
+    let account_pick = apply_start_pick(&mut options, deps, report.check_for(agent), row.team_id.as_deref());
     note_start_pick(account_pick.as_ref());
     let options = &options;
     let parent_branch = req
@@ -2706,6 +2736,12 @@ fn prepare_session(
     // FEED-73: the team-MCP delegation note rides AFTER the measured
     // layers (the team layer stays the server layers' bytes).
     let system_append = with_delegation_note(system_append, &team_mcp);
+    // #EXP-2584: a claude run over its memory index's limit is told to compact it.
+    let repo_root = workspace.as_ref().map(|workspace| workspace.clone.as_path()).unwrap_or(&cwd);
+    let system_append = crate::memory_index::with_memory_note(
+        system_append,
+        claude_memory_index(deps, agent, profile_dir.as_deref(), repo_root).as_deref(),
+    );
     // EXP-637: a session with no issue of its own owns its worktree (its
     // `exp/session-<id8>` branch is nobody else's), so it also owns cleaning
     // it up when it ends clean and empty. An issue's worktree is the prune's
@@ -3557,6 +3593,11 @@ fn prepare_resume(
     );
     // FEED-73: the team-MCP delegation note rides AFTER the measured layers.
     let system_append = with_delegation_note(system_append, &team_mcp);
+    // #EXP-2584: as on a fresh launch.
+    let system_append = crate::memory_index::with_memory_note(
+        system_append,
+        claude_memory_index(deps, agent, profile_dir.as_deref(), record.clone.as_deref().unwrap_or(&cwd)).as_deref(),
+    );
     Ok(Prepared::Ready(PreparedLaunch {
         session_id: session_id.clone(),
         account_pick: None,
@@ -3721,6 +3762,15 @@ pub fn claude_transcript_exists_in(
 /// FEED-73 — `append` plus, when the run acts through team MCP servers with
 /// a member roster, the [`crate::mcp_servers::delegation_note`], blank-line
 /// separated. Unchanged otherwise.
+/// #EXP-2584: the auto-memory index a claude run on `profile_dir` loads for
+/// `repo_root` ([`crate::memory_index`]); `None` for codex.
+fn claude_memory_index(deps: &CodingDeps, agent: CodingAgent, profile_dir: Option<&Path>, repo_root: &Path) -> Option<PathBuf> {
+    if agent != CodingAgent::Claude {
+        return None;
+    }
+    claude_projects_root_in(deps, profile_dir).map(|root| crate::memory_index::index_path(&root, repo_root))
+}
+
 fn with_delegation_note(append: String, team_mcp: &ResolvedMcp) -> String {
     match crate::mcp_servers::delegation_note(&team_mcp.members, team_mcp.team_servers()) {
         Some(note) => format!("{}\n\n{note}", append.trim_end()),

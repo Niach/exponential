@@ -304,6 +304,29 @@ pub fn repo_settings(trpc: &TrpcClient, repository_id: &str) -> Result<RepoCiSet
     trpc.query_with_input("ci.repoSettings", &RepoRef { repository_id })
 }
 
+/// #EXP-2580 (ci-page.json FLAKY CHECKS): one flake registry row.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CiFlake {
+    pub repository_id: String,
+    pub name: String,
+    pub flakes: i64,
+    pub last_seen_at: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FlakesInput<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repository_id: Option<&'a str>,
+}
+
+/// `ci.flakes{repositoryId?}`: the flake registry of the viewer's teams, or
+/// one repository's (read on open, not synced).
+pub fn flakes(trpc: &TrpcClient, repository_id: Option<&str>) -> Result<Vec<CiFlake>, ApiError> {
+    trpc.query_with_input("ci.flakes", &FlakesInput { repository_id })
+}
+
 /// What `ci.setRepoConfig` changes (`None` = left as is).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

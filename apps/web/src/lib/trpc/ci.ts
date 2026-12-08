@@ -176,6 +176,16 @@ export const ciRouter = router({
       return { runId: result.runId }
     }),
 
+  // #EXP-2580 (ci-page.json FLAKY CHECKS): the flake registry of the
+  // viewer's teams, or one repository's; read on open (not synced).
+  flakes: authedProcedure.input(z.object({ repositoryId: z.string().uuid().optional() })).query(async ({ ctx, input }) => {
+    const { listFlakes } = await import(`@/lib/merge-train/retry`)
+    const { getUserTeamIds } = await import(`@/lib/team-membership`)
+    const teamIds = input.repositoryId ? [(await memberRepo(ctx.session.user.id, input.repositoryId)).teamId] : await getUserTeamIds(ctx.session.user.id)
+    const rows = (await Promise.all(teamIds.map((teamId) => listFlakes({ teamId, repositoryId: input.repositoryId ?? null }, 20)))).flat()
+    return rows.map((row) => ({ repositoryId: row.repositoryId, name: row.name, flakes: row.flakes, lastSeenAt: row.lastSeenAt.toISOString() }))
+  }),
+
   repoSettings: authedProcedure.input(z.object({ repositoryId: z.string().uuid() })).query(async ({ ctx, input }) => {
     const repo = await memberRepo(ctx.session.user.id, input.repositoryId)
     return {

@@ -220,10 +220,11 @@ export async function createEventTask(spec: TaskCallSpec, specs: string[]): Prom
   const teams = (await getUserTeamIds(spec.ctx.principal.userId)).filter((id) => isTeamFullyGranted(spec.access, id))
   const parsed = specs.map((entry) => {
     const watch = parseSessionWatchSpec(entry)
-    if (!watch) throw new Error(`A watch names its pull request or issue, or a time (at).`)
+    // #EXP-2582: a lane grant is a session's own job's; an external caller has none.
+    if (!watch || watch.kind === `lane`) throw new Error(`A watch names its pull request or issue, or a time (at).`)
     return watch
   })
-  const resolved = await db.transaction((tx) => resolveWatchSpecs(tx, { rootId: ``, repositoryId: null }, parsed, new Date(), teams))
+  const resolved = await db.transaction((tx) => resolveWatchSpecs(tx, { id: ``, rootId: ``, repositoryId: null }, parsed, new Date(), teams))
   const created = await insertTask(
     spec,
     { kind: `events`, ref: null, teamId: teams.length === 1 ? teams[0]! : null },

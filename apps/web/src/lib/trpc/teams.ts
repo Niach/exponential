@@ -15,6 +15,7 @@ import { and, arrayContains, asc, eq, gt, inArray, isNull, ne, or } from "drizzl
 import { rankSetupPeople, type SetupPerson } from "@/lib/team-setup-people"
 import { connectRepositoryInTx } from "@/lib/trpc/repositories"
 import { teamColumns } from "@/lib/team-columns"
+import { normalizeRotationAccounts, ROTATION_ACCOUNTS } from "@exp/domain-contract/agent-settings"
 import { deleteStorageObjects } from "@/lib/storage/issue-attachment-cleanup"
 import { collectTeamStorageKeys } from "@/lib/storage/team-storage-keys"
 import {
@@ -218,10 +219,18 @@ export const teamsRouter = router({
         // #EXP-1730: the team's LEAD Assistant, the one every member's
         // Assistant reports to: a member's Assistant (null = none).
         leadAssistantId: z.string().uuid().nullable().optional(),
+        // #EXP-2593: the logins (by name) the device's account rotation may
+        // move this team's runs onto; [] = any. Stored normalized (trimmed,
+        // case-deduped, capped: agent-settings.json `rotationAccounts`).
+        rotationAccounts: z.array(z.string().max(ROTATION_ACCOUNTS.maxLength)).max(100).optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const { teamId: id, agentPrompt, ...updates } = input
+      const { teamId: id, agentPrompt, rotationAccounts, ...rest } = input
+      const updates = {
+        ...rest,
+        ...(rotationAccounts !== undefined ? { rotationAccounts: normalizeRotationAccounts(rotationAccounts) } : {}),
+      }
       await assertTeamOwner(ctx.session.user.id, id)
       if (updates.leadAssistantId) {
         const [lead] = await ctx.db
@@ -291,6 +300,25 @@ export const teamsRouter = router({
         agentPromptUpdatedAt: row.agentPromptUpdatedAt,
         maxBytes: TEAM_AGENT_PROMPT_MAX_BYTES,
       }
+    }),
+
+  // #EXP-2593: the team's rotation accounts, member-readable (the row reads
+  // them read-only), owner-written through `update`. Server-only like the
+  // team prompt: NOT on the teams shape, so this is the one read path for
+  // the settings rows ×4 and for the devices' account rotation.
+  getRotationAccounts: authedProcedure
+    .input(z.object({ teamId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      await assertTeamMember(ctx.session.user.id, input.teamId)
+      const [row] = await ctx.db
+        .select({ rotationAccounts: teams.rotationAccounts })
+        .from(teams)
+        .where(eq(teams.id, input.teamId))
+        .limit(1)
+      if (!row) {
+        throw new TRPCError({ code: `NOT_FOUND` })
+      }
+      return { rotationAccounts: row.rotationAccounts }
     }),
 
   delete: authedProcedure

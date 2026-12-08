@@ -56,6 +56,8 @@ fn base() -> AgentsIndexShot {
         titles: map(&[("s1", "Fix the build"), ("s2", "A session whose title is much longer than the emitter column could ever hope to show in full")]),
         names: map(&[("u1", "Dennis Example")]),
         open_lead: false,
+        rotation: Some(vec!["claude@yourev.at".into()]),
+        reported: vec!["claude@yourev.at".into(), "danny@example.com".into()],
     }
 }
 

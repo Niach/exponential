@@ -217,6 +217,8 @@ vi.mock(`@/routes/api/trpc/$`, () => ({
 }))
 
 vi.mock(`@/db/connection`, () => ({ db: h.db }))
+// #EXP-2583: issue origins are a real-DB read (issue-origin.real-db.test.ts).
+vi.mock(`@/lib/issue-origin`, () => ({ loadIssueOrigins: async () => new Map() }))
 
 vi.mock(`@/lib/team-membership`, () => h.membership)
 

@@ -1,0 +1,124 @@
+{
+  "$comment": "#EXP-2583 (team flow analysis on #EXP-2565: the audit took ~6,500 MCP calls): A BOARD'S FLOW, week by week: `exponential_boards {op: \"flow\"}` (a board, or every board of a team) and the per-board chart read it. Weeks start Monday 00:00 UTC; `weeks` (default defaultWeeks, clamped to 1..maxWeeks) = the last N weeks up to and including the current one, oldest first. Per week: created = issues created in it; closed = issues whose completed_at (done or cancelled) falls in it; open = issues created by the week's end and not completed by then (the current week: by now). Trashed issues never count; an issue moved to another board counts on the board it is on now.",
+  "defaultWeeks": 12,
+  "maxWeeks": 52,
+  "cases": [
+    {
+      "name": "an empty board reads zeros for every week",
+      "now": "2026-12-08T10:00:00Z",
+      "weeks": 3,
+      "issues": [],
+      "expected": [
+        {
+          "weekStart": "2026-11-23",
+          "created": 0,
+          "closed": 0,
+          "open": 0
+        },
+        {
+          "weekStart": "2026-11-30",
+          "created": 0,
+          "closed": 0,
+          "open": 0
+        },
+        {
+          "weekStart": "2026-12-07",
+          "created": 0,
+          "closed": 0,
+          "open": 0
+        }
+      ]
+    },
+    {
+      "name": "weeks start Monday 00:00 UTC; inflow and closure land in their weeks; open = at the week's end, the current week now",
+      "now": "2026-12-08T10:00:00Z",
+      "weeks": 3,
+      "issues": [
+        {
+          "createdAt": "2026-11-23T00:00:00Z",
+          "completedAt": null
+        },
+        {
+          "createdAt": "2026-11-29T23:59:59Z",
+          "completedAt": "2026-12-01T09:00:00Z"
+        },
+        {
+          "createdAt": "2026-11-30T00:00:00Z",
+          "completedAt": "2026-12-08T09:00:00Z"
+        },
+        {
+          "createdAt": "2026-12-07T08:00:00Z",
+          "completedAt": null
+        },
+        {
+          "createdAt": "2026-10-01T08:00:00Z",
+          "completedAt": "2026-11-24T12:00:00Z"
+        }
+      ],
+      "expected": [
+        {
+          "weekStart": "2026-11-23",
+          "created": 2,
+          "closed": 1,
+          "open": 2
+        },
+        {
+          "weekStart": "2026-11-30",
+          "created": 1,
+          "closed": 1,
+          "open": 2
+        },
+        {
+          "weekStart": "2026-12-07",
+          "created": 1,
+          "closed": 1,
+          "open": 2
+        }
+      ]
+    },
+    {
+      "name": "weeks clamp to maxWeeks and at least one",
+      "now": "2026-12-08T10:00:00Z",
+      "weeks": 0,
+      "issues": [
+        {
+          "createdAt": "2026-12-08T09:00:00Z",
+          "completedAt": null
+        }
+      ],
+      "expected": [
+        {
+          "weekStart": "2026-12-07",
+          "created": 1,
+          "closed": 0,
+          "open": 1
+        }
+      ]
+    },
+    {
+      "name": "a Sunday night belongs to the week before Monday",
+      "now": "2026-12-07T00:30:00Z",
+      "weeks": 2,
+      "issues": [
+        {
+          "createdAt": "2026-12-06T23:30:00Z",
+          "completedAt": "2026-12-07T00:10:00Z"
+        }
+      ],
+      "expected": [
+        {
+          "weekStart": "2026-11-30",
+          "created": 1,
+          "closed": 0,
+          "open": 1
+        },
+        {
+          "weekStart": "2026-12-07",
+          "created": 0,
+          "closed": 1,
+          "open": 0
+        }
+      ]
+    }
+  ]
+}

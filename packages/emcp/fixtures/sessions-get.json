@@ -46,7 +46,8 @@
     "branch",
     "lastActivityAt",
     "endedAt",
-    "promptId"
+    "promptId",
+    "endReason"
   ],
   "childKeys": [
     "parentId",

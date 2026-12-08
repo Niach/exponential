@@ -12,6 +12,7 @@
 //!
 //! #EXP-1629: ONE document on eUI's native host binding: the Lead Assistant
 //! as a `row` Select, the two bands with their skeleton and empty states.
+//! #EXP-2593: the Rotation accounts `row` Select (multiple) under the lead.
 
 use std::rc::Rc;
 
@@ -21,7 +22,7 @@ use gpui_component::ActiveTheme as _;
 use serde_json::{json, Value};
 use sync::Store;
 
-use domain::agent_settings::{lead_options, LEAD, LEAD_NONE};
+use domain::agent_settings::{lead_options, rotation_account_options, LEAD, LEAD_NONE, ROTATION_ACCOUNTS};
 use domain::rows::EventRow;
 use domain::session_tree::AgentRow;
 
@@ -102,6 +103,10 @@ pub(crate) struct AgentsIndexShot {
     pub names: std::collections::HashMap<String, String>,
     /// The Lead Assistant menu, opened by a press on its trigger.
     pub open_lead: bool,
+    /// #EXP-2593: the team's rotation accounts (`None` = not read yet) and
+    /// the login names its devices report.
+    pub rotation: Option<Vec<String>>,
+    pub reported: Vec<String>,
 }
 
 /// The data-model path the projection is written at.
@@ -120,6 +125,10 @@ pub struct AgentsIndexPane {
     lead_key: Option<(String, Option<String>)>,
     /// An `agents.setLeadAssistant` is in flight (row disabled).
     lead_busy: bool,
+    /// #EXP-2593: the team's rotation accounts (`teams.getRotationAccounts`):
+    /// `None` = not read yet (row disabled); the team they were read for.
+    rotation: Option<Vec<String>>,
+    rotation_team: Option<String>,
     binding: Entity<Binding<Value>>,
     view: Entity<SurfaceView>,
     /// The bench's state.
@@ -148,11 +157,15 @@ impl AgentsIndexPane {
         let binding = cx.new(|_| {
             let mut binding = Binding::new(PATH, Value::Null, |state: &Value, _| state.clone());
             binding.set_toasts(Rc::new(IdeToasts));
-            for name in ["new", "open", "lead"] {
+            for name in ["new", "open", "lead", "rotation"] {
                 let pane = pane.clone();
                 binding.on_action(name, move |_, event, cx| {
                     let key = event.context.get("key").and_then(Value::as_str).unwrap_or_default().to_string();
                     let value = event.payload.as_ref().and_then(|p| p.get("value")).and_then(Value::as_str).unwrap_or_default().to_string();
+                    // #EXP-2593: the multiple Select's whole new set.
+                    let values: Option<Vec<String>> = event.payload.as_ref().and_then(|p| p.get("value")).and_then(Value::as_array).map(|values| {
+                        values.iter().filter_map(Value::as_str).map(str::to_string).collect()
+                    });
                     let pane = pane.clone();
                     // Deferred: the binding is mid-update.
                     cx.defer(move |cx| {
@@ -164,6 +177,11 @@ impl AgentsIndexPane {
                             "open" => {
                                 select_settings_section(window, cx, SettingsSection::Agent(key));
                                 navigate(window, cx, Screen::Settings);
+                            }
+                            "rotation" => {
+                                if let Some(values) = values {
+                                    let _ = pane.update(cx, |pane, cx| pane.pick_rotation(values, cx));
+                                }
                             }
                             _ => {
                                 let _ = pane.update(cx, |pane, cx| pane.pick_lead(value, cx));
@@ -182,6 +200,8 @@ impl AgentsIndexPane {
             lead: None,
             lead_key: None,
             lead_busy: false,
+            rotation: None,
+            rotation_team: None,
             binding,
             view,
             #[cfg(test)]
@@ -200,6 +220,7 @@ impl AgentsIndexPane {
     #[cfg(test)]
     pub(crate) fn show(&mut self, shot: AgentsIndexShot, cx: &mut gpui::Context<Self>) {
         self.lead = shot.lead.clone();
+        self.rotation = shot.rotation.clone();
         self.shot_press = shot.open_lead.then_some(2);
         self.shot = Some(shot);
         cx.notify();
@@ -346,6 +367,132 @@ impl AgentsIndexPane {
         .detach();
     }
 
+    /// #EXP-2593: read the team's rotation accounts when the pane first
+    /// shows a team (server-only, so no synced row moves them); the team is
+    /// stamped before the fetch, so a failure never loops.
+    fn ensure_rotation(&mut self, team_id: &str, cx: &mut gpui::Context<Self>) {
+        #[cfg(test)]
+        if self.shot.is_some() {
+            return;
+        }
+        if self.rotation_team.as_deref() == Some(team_id) {
+            return;
+        }
+        self.rotation = None;
+        self.rotation_team = Some(team_id.to_string());
+        let Some(trpc) = crate::queries::trpc_client(cx) else { return };
+        let team = team_id.to_string();
+        cx.spawn(async move |this, cx| {
+            let id = team.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { api::teams::teams_get_rotation_accounts(&trpc, &id) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.rotation_team.as_deref() != Some(team.as_str()) {
+                    return;
+                }
+                match result {
+                    Ok(names) => this.rotation = Some(names),
+                    Err(err) => log::warn!("[ui] teams.getRotationAccounts failed: {err}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// #EXP-2593: the multiple Select's new set, saved at once through
+    /// `teams.update` (owner-only server-side); a failure puts the old set
+    /// back and toasts with Retry.
+    fn pick_rotation(&mut self, next: Vec<String>, cx: &mut gpui::Context<Self>) {
+        let Some(team_id) = self.team_id(cx) else { return };
+        if self.rotation.as_ref() == Some(&next) {
+            return;
+        }
+        let Some(trpc) = crate::queries::trpc_client(cx) else {
+            crate::action_error::failed_action("save", "the rotation accounts", None, cx);
+            return;
+        };
+        let previous = self.rotation.replace(next.clone());
+        cx.notify();
+        let view = cx.entity().downgrade();
+        cx.spawn(async move |this, cx| {
+            let (id, names) = (team_id.clone(), next.clone());
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut input = api::teams::TeamsUpdateInput::new(id);
+                    input.rotation_accounts = Some(names);
+                    api::teams::teams_update(&trpc, &input)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(err) = result {
+                    log::warn!("[ui] teams.update rotationAccounts failed: {err}");
+                    if this.rotation_team.as_deref() == Some(team_id.as_str()) {
+                        this.rotation = previous;
+                    }
+                    crate::action_error::failed_action_with_retry(
+                        "save",
+                        "the rotation accounts",
+                        crate::action_error::action_error_description(&err),
+                        move |_, cx| {
+                            let next = next.clone();
+                            let _ = view.update(cx, |this, cx| this.pick_rotation(next, cx));
+                        },
+                        cx,
+                    );
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// #EXP-2593: the login names the devices the viewer syncs report for
+    /// this team (its own, and those shared with the team).
+    fn reported_logins(&self, team_id: &str, cx: &App) -> Vec<String> {
+        #[cfg(test)]
+        if let Some(shot) = &self.shot {
+            return shot.reported.clone();
+        }
+        let Some(store) = Store::try_global(cx) else { return Vec::new() };
+        let me = crate::queries::active_account(cx).map(|account| account.user_id);
+        let devices = store.collections().devices.read(cx);
+        let mut names = Vec::new();
+        for device in devices.iter() {
+            let mine = me.is_some() && device.user_id == me;
+            if !mine && !device.shared_team_ids.iter().any(|team| team == team_id) {
+                continue;
+            }
+            let Some(accounts) = device.agent_accounts.as_ref().and_then(Value::as_object) else { continue };
+            for account in accounts.values() {
+                for profile in account.get("profiles").and_then(Value::as_array).into_iter().flatten() {
+                    if let Some(email) = profile.get("email").and_then(Value::as_str) {
+                        names.push(email.to_string());
+                    }
+                }
+                if let Some(email) = account.get("email").and_then(Value::as_str) {
+                    names.push(email.to_string());
+                }
+            }
+        }
+        names
+    }
+
+    /// #EXP-2593 (agent-settings.json `rotationAccounts`, web
+    /// `RotationAccountsRow`): the picked names over `rotation_account_options`.
+    fn project_rotation(&self, team_id: &str, owner: bool, cx: &App) -> Value {
+        let picked = self.rotation.clone().unwrap_or_default();
+        let reported = self.reported_logins(team_id, cx);
+        let options: Vec<Value> = rotation_account_options(reported.iter().map(String::as_str), picked.iter().map(String::as_str))
+            .into_iter()
+            .map(|name| json!({"label": name, "value": name}))
+            .collect();
+        json!({"value": picked, "options": options, "disabled": !owner || self.rotation.is_none()})
+    }
+
     /// The lead's value: the member's id, or `LEAD_NONE`.
     fn lead_value(&self) -> String {
         self.lead.clone().flatten().unwrap_or_else(|| LEAD_NONE.to_string())
@@ -430,6 +577,7 @@ impl AgentsIndexPane {
     fn project(&self, team_id: Option<&str>, cx: &App) -> Value {
         let Some(team_id) = team_id else {
             return json!({"noTeam": true, "hasTeam": false, "owner": false, "lead": {"value": "", "options": [], "disabled": true},
+                "rotation": {"value": [], "options": [], "disabled": true},
                 "agents": {"rows": [], "hasRows": false, "loading": false, "empty": false},
                 "events": {"rows": [], "hasRows": false, "loading": false, "empty": false}});
         };
@@ -470,6 +618,7 @@ impl AgentsIndexPane {
             "hasTeam": true,
             "owner": owner,
             "lead": self.project_lead(team_id, owner, cx),
+            "rotation": self.project_rotation(team_id, owner, cx),
             "agents": band(agent_rows, agents_ready),
             "events": band(event_rows, events_ready),
         })
@@ -482,6 +631,7 @@ impl Render for AgentsIndexPane {
         let team_id = self.team_id(cx);
         if let Some(team_id) = &team_id {
             self.ensure_lead(team_id, cx);
+            self.ensure_rotation(team_id, cx);
         }
         let projection = self.project(team_id.as_deref(), cx);
         self.binding.update(cx, |binding, cx| binding.update_state(|state| *state = projection, cx));
@@ -579,6 +729,11 @@ fn document(ink: &Ink, list_hover: &str, skeleton_fill: &str) -> Value {
         "props": {"label": LEAD.copy.label, "name": "lead", "triggerVariant": "row", "popupWidth": LEAD_POPUP_WIDTH, "value": path("/pane/lead/value"), "options": path("/pane/lead/options"), "disabled": path("/pane/lead/disabled")},
         "on": {"change": {"event": {"name": "lead"}}}});
 
+    // #EXP-2593: empty reads `Any login` (the placeholder).
+    let rotation = json!({"id": "rotation", "component": "Select",
+        "props": {"label": ROTATION_ACCOUNTS.copy.label, "name": "rotation", "triggerVariant": "row", "multiple": true, "placeholder": ROTATION_ACCOUNTS.copy.any, "popupWidth": LEAD_POPUP_WIDTH, "value": path("/pane/rotation/value"), "options": path("/pane/rotation/options"), "disabled": path("/pane/rotation/disabled")},
+        "on": {"change": {"event": {"name": "rotation"}}}});
+
     let mut agent_name = line(ink, "agent_name", path("name"), &ink.foreground, Some(500));
     agent_name["style"]["flexGrow"] = json!(1);
     let mut agent_row_style = row_style(ink);
@@ -608,7 +763,7 @@ fn document(ink: &Ink, list_hover: &str, skeleton_fill: &str) -> Value {
 
     let page = json!({"id": "page", "component": "Box", "visible": path("/pane/hasTeam"), "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(1.5), "width": "100%", "minWidth": 0},
         "children": [
-            ink.group("lead_group", vec![lead]),
+            ink.group("lead_group", vec![lead, rotation]),
             band_section(ink, "agents", "Agents", Some(new_agent), "agents", "settings-agents", AGENTS_EMPTY, skeleton_fill, agent_row),
             band_section(ink, "events", EVENTS_TITLE, None, "events", "trigger-event", EVENTS_EMPTY, skeleton_fill, event_row),
         ]});

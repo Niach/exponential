@@ -1,0 +1,102 @@
+{
+  "$comment": "#EXP-2583 (team flow analysis on #EXP-2565: 1,973 issues sessions created read `source: user`): WHO CREATED AN ISSUE, derived on read and never stored or synced (no shape or client floor). `exponential_issues {op: \"list\"|\"get\"}` rows carry `createdVia` and `createdBySessionId`. `createdBySessionId` = the session of the issue's `created` event (issue_events.session_id, the X-Exp-Session-Id of the create; null = no session). `createdVia`: `widget` when the stored source is widget; else `user` when no session is behind the create (a person in the app, or an MCP client speaking for no session); else `assistant` when the creating agent (issues.creator_agent_id) is an Assistant and the session is that agent's own conversation root; `agent` when the creating agent is a team agent; else `session` (a plain chat, a child, or a chat the Assistant started, which acts as the Assistant but is its own worker).",
+  "values": [
+    "user",
+    "session",
+    "assistant",
+    "agent",
+    "widget"
+  ],
+  "cases": [
+    {
+      "name": "the feedback widget filed it",
+      "input": {
+        "source": "widget",
+        "sessionId": null,
+        "creatorAgentRole": null,
+        "sessionIsAgentRoot": false
+      },
+      "expected": "widget"
+    },
+    {
+      "name": "a person in the app (no session behind the create)",
+      "input": {
+        "source": "user",
+        "sessionId": null,
+        "creatorAgentRole": null,
+        "sessionIsAgentRoot": false
+      },
+      "expected": "user"
+    },
+    {
+      "name": "an MCP client speaking for no session counts as its person",
+      "input": {
+        "source": "user",
+        "sessionId": null,
+        "creatorAgentRole": "assistant",
+        "sessionIsAgentRoot": false
+      },
+      "expected": "user"
+    },
+    {
+      "name": "the member's Assistant conversation itself",
+      "input": {
+        "source": "user",
+        "sessionId": "s1",
+        "creatorAgentRole": "assistant",
+        "sessionIsAgentRoot": true
+      },
+      "expected": "assistant"
+    },
+    {
+      "name": "a chat the Assistant started (it acts as the Assistant) is a session",
+      "input": {
+        "source": "user",
+        "sessionId": "s2",
+        "creatorAgentRole": "assistant",
+        "sessionIsAgentRoot": false
+      },
+      "expected": "session"
+    },
+    {
+      "name": "a team agent's tree",
+      "input": {
+        "source": "user",
+        "sessionId": "s3",
+        "creatorAgentRole": "agent",
+        "sessionIsAgentRoot": false
+      },
+      "expected": "agent"
+    },
+    {
+      "name": "a team agent's own conversation",
+      "input": {
+        "source": "agent",
+        "sessionId": "s4",
+        "creatorAgentRole": "agent",
+        "sessionIsAgentRoot": true
+      },
+      "expected": "agent"
+    },
+    {
+      "name": "a plain chat or its child",
+      "input": {
+        "source": "user",
+        "sessionId": "s5",
+        "creatorAgentRole": null,
+        "sessionIsAgentRoot": false
+      },
+      "expected": "session"
+    },
+    {
+      "name": "a stored `agent` source with a plain chat behind it is a session",
+      "input": {
+        "source": "agent",
+        "sessionId": "s6",
+        "creatorAgentRole": null,
+        "sessionIsAgentRoot": false
+      },
+      "expected": "session"
+    }
+  ]
+}
