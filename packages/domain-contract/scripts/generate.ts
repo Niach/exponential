@@ -115,6 +115,7 @@ interface Contract {
   messageAuthorKind: Section
   conversationKind: Section
   agentRole: Section
+  agentMemoryType: Section
   messageCardKind: Section
   messageEventKind: Section
   codingAgent: Section
@@ -568,6 +569,7 @@ ${swiftStringArray("sessionIssueSourceValues", contract.sessionIssueSource.value
 ${swiftStringArray("messageAuthorKindValues", contract.messageAuthorKind.values)}
 ${swiftStringArray("conversationKindValues", contract.conversationKind.values)}
 ${swiftStringArray("agentRoleValues", contract.agentRole.values)}
+${swiftStringArray("agentMemoryTypeValues", contract.agentMemoryType.values)}
 ${swiftStringArray("messageCardKindValues", contract.messageCardKind.values)}
 ${swiftStringArray("messageEventKindValues", contract.messageEventKind.values)}
 ${swiftStringArray("codingAgentValues", contract.codingAgent.values)}
@@ -699,6 +701,7 @@ ${swiftNamedValues("sessionIssueSource", contract.sessionIssueSource.values)}
 ${swiftNamedValues("messageAuthorKind", contract.messageAuthorKind.values)}
 ${swiftNamedValues("conversationKind", contract.conversationKind.values)}
 ${swiftNamedValues("agentRole", contract.agentRole.values)}
+${swiftNamedValues("agentMemoryType", contract.agentMemoryType.values)}
 ${swiftNamedValues("messageCardKind", contract.messageCardKind.values)}
 ${swiftNamedValues("messageEventKind", contract.messageEventKind.values)}
 }
@@ -751,6 +754,7 @@ ${kotlinStringArray("sessionIssueSourceValues", contract.sessionIssueSource.valu
 ${kotlinStringArray("messageAuthorKindValues", contract.messageAuthorKind.values)}
 ${kotlinStringArray("conversationKindValues", contract.conversationKind.values)}
 ${kotlinStringArray("agentRoleValues", contract.agentRole.values)}
+${kotlinStringArray("agentMemoryTypeValues", contract.agentMemoryType.values)}
 ${kotlinStringArray("messageCardKindValues", contract.messageCardKind.values)}
 ${kotlinStringArray("messageEventKindValues", contract.messageEventKind.values)}
 ${kotlinStringArray("codingAgentValues", contract.codingAgent.values)}
@@ -882,6 +886,7 @@ ${kotlinNamedValues("sessionIssueSource", contract.sessionIssueSource.values)}
 ${kotlinNamedValues("messageAuthorKind", contract.messageAuthorKind.values)}
 ${kotlinNamedValues("conversationKind", contract.conversationKind.values)}
 ${kotlinNamedValues("agentRole", contract.agentRole.values)}
+${kotlinNamedValues("agentMemoryType", contract.agentMemoryType.values)}
 ${kotlinNamedValues("messageCardKind", contract.messageCardKind.values)}
 ${kotlinNamedValues("messageEventKind", contract.messageEventKind.values)}
 }
@@ -936,6 +941,7 @@ ${rustStrSlice("sessionIssueSourceValues", contract.sessionIssueSource.values)}
 ${rustStrSlice("messageAuthorKindValues", contract.messageAuthorKind.values)}
 ${rustStrSlice("conversationKindValues", contract.conversationKind.values)}
 ${rustStrSlice("agentRoleValues", contract.agentRole.values)}
+${rustStrSlice("agentMemoryTypeValues", contract.agentMemoryType.values)}
 ${rustStrSlice("messageCardKindValues", contract.messageCardKind.values)}
 ${rustStrSlice("messageEventKindValues", contract.messageEventKind.values)}
 ${rustStrSlice("codingAgentValues", contract.codingAgent.values)}
@@ -1072,6 +1078,7 @@ ${rustNamedValues("sessionIssueSource", contract.sessionIssueSource.values)}
 ${rustNamedValues("messageAuthorKind", contract.messageAuthorKind.values)}
 ${rustNamedValues("conversationKind", contract.conversationKind.values)}
 ${rustNamedValues("agentRole", contract.agentRole.values)}
+${rustNamedValues("agentMemoryType", contract.agentMemoryType.values)}
 ${rustNamedValues("messageCardKind", contract.messageCardKind.values)}
 ${rustNamedValues("messageEventKind", contract.messageEventKind.values)}
 `

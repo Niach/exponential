@@ -15,6 +15,11 @@ public struct SurfaceSettings: Sendable, Equatable {
     public enum Contrast: String, Sendable, CaseIterable { case normal, high, system }
     /// VAPP-218: what `@media (form-factor: …)` matches.
     public enum FormFactor: String, Sendable, CaseIterable { case phone, wide }
+    /// #EXP-2427: the APP's form factor for every surface whose settings
+    /// name none (the iOS app sets `.phone` on an iPhone at launch, so the
+    /// phone density never depends on a surface's own width); nil = derived
+    /// from the surface width. Set once at startup, before any surface.
+    nonisolated(unsafe) public static var defaultFormFactor: FormFactor?
 
     /// BCP 47 (`en-US` default): week start, text direction, formatters.
     public var locale: String
@@ -149,7 +154,7 @@ extension SurfaceSettings {
             hoverCloseMs: UInt32(max(0, hoverCloseMs)),
             timeZone: timeZone ?? TimeZone.current.identifier,
             readOnly: readOnly,
-            formFactor: formFactor?.rawValue,
+            formFactor: (formFactor ?? Self.defaultFormFactor)?.rawValue,
             hostedPopups: hostedPopups
         )
     }

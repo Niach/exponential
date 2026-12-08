@@ -226,6 +226,7 @@ mod pr_merge;
 mod pr_checks;
 // #EXP-1804: the CI run page and a device's CI runner section (genUI documents).
 mod ci_page;
+mod board_flow;
 mod ci_run;
 // #EXP-2248: a device's Models block (device-models.json; the pure view is
 // `domain::device_models`).
@@ -498,4 +499,12 @@ fn macos_reduce_motion() -> bool {
         let reduced: BOOL = msg_send![workspace, accessibilityDisplayShouldReduceMotion];
         reduced != NO
     }
+}
+
+/// #EXP-2427: every genUI surface of the desktop app is on the WIDE form
+/// factor (Danny: desktop keeps 32/14), so a narrow pane or card never
+/// matches `@media (form-factor: phone)`; an editor's phone frame still sets
+/// its own. Call once at startup.
+pub fn genui_wide_form_factor() {
+    eui_core::conditions::set_default_form_factor(Some(eui_core::conditions::FormFactor::Wide));
 }

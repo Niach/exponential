@@ -4,7 +4,7 @@
 // GitHub's (scripts/merge-train/compose.ts, ported to `ecode::compose`), so
 // each PR of each unit is squashed onto the train tip with its author, the
 // generated-file resolver rules of the base's `.exponential/merge-train.json`
-// apply (prepend-union, renumber, regenerate, json-union, take-later), and
+// apply (prepend-union, renumber, regenerate, json-union, json-sum, take-later), and
 // the engine picks the checks mode (dispatched, proven, skipped, none). The
 // composed head is published as `exp-train/<train_id>` (the server's ref
 // CAS) and, when the engine dispatched, our CI plans its `merge_train` run

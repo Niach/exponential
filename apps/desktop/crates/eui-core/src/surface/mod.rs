@@ -1158,7 +1158,7 @@ impl Surface {
     pub(crate) fn menu_sheet(&self) -> bool {
         let md = self.breakpoints().get("md").copied().unwrap_or(crate::conditions::DEFAULT_FORM_FACTOR_BREAKPOINT);
         let width = if self.viewport.0 > 0.0 { self.viewport.0 } else { 2000.0 };
-        crate::overlay::menu_presents_as_sheet(width, md, self.settings.form_factor, self.settings.hover, self.settings.hosted_popups, false)
+        crate::overlay::menu_presents_as_sheet(width, md, self.settings.form_factor.or_else(crate::conditions::default_form_factor), self.settings.hover, self.settings.hosted_popups, false)
     }
 
     fn breakpoints(&self) -> IndexMap<String, f32> {

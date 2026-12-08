@@ -89,6 +89,13 @@
       "command": "bun run --filter @exponential_app/eui generate && bun run --filter @exponential_app/eui generate:skills"
     },
     {
+      "name": "eUI size budget file",
+      "paths": [
+        "packages/exponential-ui/release/size-budget.json"
+      ],
+      "strategy": "json-sum"
+    },
+    {
       "name": "lockfiles",
       "paths": [
         "bun.lock",

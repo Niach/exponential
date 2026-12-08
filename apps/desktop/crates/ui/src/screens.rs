@@ -253,7 +253,8 @@ pub(crate) fn build_screen_content(
         Screen::ExponentialUiKitchenSink
         | Screen::ExponentialUiSpecimen { .. }
         | Screen::Specimen { .. }
-        | Screen::CiRun { .. } => {
+        | Screen::CiRun { .. }
+        | Screen::BoardFlow { .. } => {
             cx.new(|_| NeverUndocked).into()
         }
         Screen::Settings => cx.new(|cx| crate::settings::SettingsView::new(window, cx)).into(),
@@ -933,6 +934,8 @@ pub struct ScreensPanel {
     specimen_parked: std::cell::Cell<gpui::Pixels>,
     /// #EXP-1804: the open CI run page.
     ci_run: Option<Entity<crate::ci_run::CiRunView>>,
+    /// #EXP-2583: the board Flow page on screen.
+    board_flow: Option<Entity<crate::board_flow::BoardFlowView>>,
     /// EXP-746: one session screen per session a tab SHOWS, keyed by the
     /// `sessions` row id. Not a shared single instance like the views above:
     /// each one owns a feed (a relay socket, or the local engine's drain), so
@@ -1324,6 +1327,7 @@ impl ScreensPanel {
             specimen_scroll: gpui::ScrollHandle::new(),
             specimen_parked: std::cell::Cell::new(gpui::px(0.)),
             ci_run: None,
+            board_flow: None,
             sessions: HashMap::new(),
             chats: HashMap::new(),
             agents: HashMap::new(),
@@ -1696,6 +1700,7 @@ impl ScreensPanel {
             | Screen::ExponentialUiSpecimen { .. }
             | Screen::Specimen { .. }
             | Screen::CiRun { .. }
+            | Screen::BoardFlow { .. }
             | Screen::Settings => {
                 unreachable!("filtered by holds_tab")
             }
@@ -3120,6 +3125,15 @@ impl Render for ScreensPanel {
                     self.ci_run = Some(cx.new(|cx| crate::ci_run::CiRunView::new(run_id, job, window, cx)));
                 }
                 self.ci_run.clone().expect("built above").into_any_element()
+            }
+            // #EXP-2583: a board's Flow page, full page.
+            Some(Screen::BoardFlow { board_id }) => {
+                let stale = self.board_flow.as_ref().is_none_or(|view| !view.read(cx).shows(board_id));
+                if stale {
+                    let board_id = board_id.clone();
+                    self.board_flow = Some(cx.new(|cx| crate::board_flow::BoardFlowView::new(board_id, window, cx)));
+                }
+                self.board_flow.clone().expect("built above").into_any_element()
             }
             // EXP-1259: one specimen, full-window (dev-only).
             Some(Screen::Specimen { id }) => match crate::specimens::entries::find(id) {
