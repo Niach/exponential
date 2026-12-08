@@ -3380,6 +3380,25 @@ describe(`pull request tools (EXP-1291)`, () => {
     expect(trainEdge).toHaveBeenCalledWith(ROOT)
   })
 
+  it(`#FEED-358: pr_open issueIds [] links none; #EXP-2580: a stacked PR is warned`, async () => {
+    dbRows.current = [callerRow()]
+    prs.openPullRequest.mockResolvedValue({
+      pullRequestId: PR_ID,
+      url: PR.url,
+      number: 7,
+      base: `exp/EXP-11`,
+      head: `exp/EXP-12`,
+      issues: [],
+      stackedOn: { number: 6, defaultBranch: `master` },
+    })
+    const tools = collectTools(USER, SESSION)
+    dbRows.current = [callerRow()]
+    const result = parseOk(await tools.get(`exponential_pr_open`)!({ title: `Step`, issueIds: [] }))
+    expect(prs.openPullRequest).toHaveBeenCalledWith(expect.objectContaining({ issueIds: [] }))
+    expect(result).not.toHaveProperty(`stackedOn`)
+    expect((result as { stacked: string }).stacked).toMatch(/^Stacked on #6: it lands only after #6, then is retargeted onto master\./)
+  })
+
   it(`pr_open holds a confined grant to the repository's team`, async () => {
     vi.mocked(loadRepositoryForTeam).mockResolvedValue({ teamId: WS } as never)
     prs.openPullRequest.mockResolvedValue({ pullRequestId: PR_ID })
