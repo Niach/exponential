@@ -8759,6 +8759,11 @@
           "type": "string",
           "description": "`multiple`: the trigger past one pick (`{count} teams`), unless a preset reads checked."
         },
+        "open": {
+          "$ref": "common_types.json#/$defs/DynamicBoolean",
+          "description": "Whether the popup shows; bind it to open it from the host.",
+          "default": false
+        },
         "searchable": {
           "type": "boolean",
           "description": "Filter field; typing fires `search`. Shown anyway past 8 options.",
@@ -18614,6 +18619,10 @@
         "label": {
           "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Text shown for the option."
+        },
+        "selectedLabel": {
+          "type": "string",
+          "description": "Select: the trigger's text once chosen (`Acme › Web`)."
         },
         "value": {
           "type": "string",

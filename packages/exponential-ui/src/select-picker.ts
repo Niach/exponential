@@ -11,6 +11,8 @@ export const SELECT_SEARCH_AFTER = 8
 export interface SelectPickerOption {
   value: string
   label?: string
+  /** The trigger's text once chosen. */
+  selectedLabel?: string
   disabled?: boolean
   image?: string
 }
@@ -84,5 +86,5 @@ export function selectTriggerText(presets: readonly SelectPreset[], options: rea
   const chosen = options.filter((o) => value.includes(o.value))
   if (chosen.length === 0) return null
   if (chosen.length > 1 && countLabel) return countLabel.replace(`{count}`, String(chosen.length))
-  return chosen.map((o) => o.label ?? o.value).join(`, `)
+  return chosen.map((o) => o.selectedLabel ?? o.label ?? o.value).join(`, `)
 }

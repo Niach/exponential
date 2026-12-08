@@ -3,18 +3,18 @@
   "budgetTokens": 12000,
   "full": {
     "components": 117,
-    "chars": 42077,
-    "tokens": 10520
+    "chars": 42117,
+    "tokens": 10530
   },
   "lite": {
     "components": 75,
-    "chars": 29467,
-    "tokens": 7367
+    "chars": 29507,
+    "tokens": 7377
   },
   "terse": {
     "components": 117,
-    "chars": 29762,
-    "tokens": 7441
+    "chars": 29800,
+    "tokens": 7450
   },
   "index": {
     "components": 117,
@@ -26,8 +26,8 @@
     "tokens": 478
   },
   "perComponent": {
-    "mean": 347,
+    "mean": 349,
     "max": 2113,
-    "meanTokens": 87
+    "meanTokens": 88
   }
 }

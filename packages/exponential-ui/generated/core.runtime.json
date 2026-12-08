@@ -462,6 +462,9 @@
           "required": true,
           "bindable": true
         },
+        "selectedLabel": {
+          "type": "string"
+        },
         "value": {
           "type": "string",
           "required": true
@@ -4641,6 +4644,11 @@
         },
         "countLabel": {
           "type": "string"
+        },
+        "open": {
+          "type": "boolean",
+          "default": false,
+          "bindable": true
         },
         "searchable": {
           "type": "boolean",
