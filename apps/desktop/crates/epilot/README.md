@@ -13,7 +13,7 @@ is emcp's, on emcp's own runtime: two workers plus the blocking pool every
 tool call runs on) and talks to no server.
 
 Exponential links it from the IDE and the `exponential` daemon (through
-`coding::computer`); spezl links it as a git dependency.
+`coding::computer`); other apps link it as a git dependency.
 
 ## Consuming
 

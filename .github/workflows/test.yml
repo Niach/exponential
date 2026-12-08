@@ -400,6 +400,8 @@ jobs:
       # suite) run in release-suite.yml's cloud-host-kvm job.
       # #EXP-76: ONE invocation, ONE feature set, so every crate builds once;
       # eagent, coding, ui and enet-core stay lib-only. None of these crates has a doc test.
+      # #EXP-2415: but eagent's dependency_gate (it only parses Cargo.toml)
+      # runs, so an app-crate dependency reds the PR instead of master.
       - name: eCore, Engine, coding and UI tests
         working-directory: apps/desktop
         # #EXP-1825: the Mint has a GPU, so a missing headless adapter fails
@@ -412,7 +414,7 @@ jobs:
           -p eagent -p history-index -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p git-remote-exp -p eui-shot -p updater
           -p epilot -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner -p cloud-host
           --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
-          -E 'kind(lib) | not (package(eagent) | package(coding) | package(ui) | package(enet-core) | package(steer) | (package(exponential-net-ffi) & binary(facade)) | test(the_sweep_skips_a_download_in_progress_elsewhere))'
+          -E 'kind(lib) | (package(eagent) & binary(dependency_gate)) | not (package(eagent) | package(coding) | package(ui) | package(enet-core) | package(steer) | (package(exponential-net-ffi) & binary(facade)) | test(the_sweep_skips_a_download_in_progress_elsewhere))'
       # #EXP-2444: the domain core's phone facade replays the CI page group's
       # fixtures through its exports (+ exports.json in step); the group's
       # domain replays run twice: as the desktop reads the fixtures, and
@@ -442,7 +444,7 @@ jobs:
       # The vendored gpui-pre-windows' run in check-desktop-windows.yml.
       - name: Vendored gpui-pre-linux patch tests
         working-directory: apps/desktop
-        run: cargo test --locked -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard frame_demand
+        run: cargo test --locked -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard frame_demand x11_connection
 
   # systemd 258 expands `${VAR}` in a scope's argv, which would put agent
   # secrets on `ps`. The Mint's runner container has no systemd, so this runs
@@ -570,7 +572,8 @@ jobs:
         working-directory: apps/android
         env:
           ENET_SKIP_NATIVE: '1'
-        run: ./gradlew :app:assembleProductionDebug :app:testProductionDebugUnitTest --no-daemon
+        # #EXP-2571: one Gradle build at a time on the Mint (mint-gradle-lock.sh).
+        run: $GITHUB_WORKSPACE/.github/scripts/mint-gradle-lock.sh ./gradlew :app:assembleProductionDebug :app:testProductionDebugUnitTest --no-daemon
 
   # #VAPP-267: the Android runner template (apps/runner/android) compiles and
   # its JVM unit tests pass: the bundle reading, deep links and the glue
@@ -614,7 +617,7 @@ jobs:
           restore-keys: gradle-android-
       - name: Compile + unit tests
         working-directory: apps/runner/android
-        run: ../../../packages/exponential-ui-compose/gradlew -p . :app:compileReleaseKotlin :app:testDebugUnitTest --no-daemon
+        run: $GITHUB_WORKSPACE/.github/scripts/mint-gradle-lock.sh ../../../packages/exponential-ui-compose/gradlew -p . :app:compileReleaseKotlin :app:testDebugUnitTest --no-daemon
       # #VAPP-270: `exponential bundle --target android` end to end on a
       # synthetic kit (aapt2 link, zipalign, apksigner, bundletool, jarsigner).
       # bundletool's only release asset is on github.com releases, which 504s

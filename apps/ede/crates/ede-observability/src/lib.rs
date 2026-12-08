@@ -37,6 +37,7 @@
 pub mod config;
 mod group;
 mod limit;
+pub mod blocked;
 mod log_thread;
 pub mod scrub;
 pub mod stats;
@@ -188,6 +189,15 @@ fn places<S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupS
     Places(|crumb| sentry::add_breadcrumb(crumb)).with_filter(LevelFilter::INFO).and_then(ErrorLayer::new().with_filter(OwnErrors))
 }
 
+/// [`Trail::Lines`]' events: every ERROR line but a library's that only
+/// echoes an end we report ourselves (#ERR-38, EDE-6: smithay's X11 event
+/// thread says "Event thread exiting due to connection error" each time an
+/// Xwayland ends, a space's closing ones included; the compositor reports
+/// the ends that are errors). They stay breadcrumbs.
+fn own_and_libraries_errors() -> Targets {
+    Targets::new().with_default(Level::ERROR).with_target("smithay::utils::x11rb", LevelFilter::OFF)
+}
+
 /// [`init_with`] sending every line ([`Trail::Lines`]).
 pub fn init(component: &'static str, default_filter: &str, output: Output) -> Guard {
     init_with(component, default_filter, output, Trail::Lines)
@@ -228,7 +238,7 @@ pub fn init_with(component: &'static str, default_filter: &str, output: Output, 
         SpanLayer::new()
             .with_filter(Targets::new().with_target("ede", Level::INFO))
             .and_then(BreadcrumbLayer::new().with_filter(LevelFilter::INFO))
-            .and_then(ErrorLayer::new().with_filter(LevelFilter::ERROR))
+            .and_then(ErrorLayer::new().with_filter(own_and_libraries_errors()))
             .and_then(LogLayer::new().with_filter(Targets::new().with_default(Level::WARN).with_target("ede", Level::INFO)))
     });
     tracing_subscriber::registry().with(fmt).with(sentry_layers).with(places).init();
@@ -419,6 +429,34 @@ mod tests {
             envelope.to_writer(&mut bytes).unwrap();
             assert!(!String::from_utf8_lossy(&bytes).contains("Lunch"), "the library's text stays home");
         }
+    }
+
+    /// #ERR-38 (EDE-6): smithay's X11 event thread's exit at an Xwayland's
+    /// end is no event; every other ERROR line is.
+    #[test]
+    fn an_x11_event_threads_exit_is_no_event() {
+        use sentry::integrations::tracing::ErrorLayer;
+        struct Collect(Arc<Mutex<Vec<sentry::Envelope>>>);
+        impl sentry::Transport for Collect {
+            fn send_envelope(&self, envelope: sentry::Envelope) {
+                self.0.lock().unwrap().push(envelope);
+            }
+        }
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let collected = sent.clone();
+        let mut options = sentry::ClientOptions::new().transport(move |_: &sentry::ClientOptions| -> Arc<dyn sentry::Transport> { Arc::new(Collect(collected.clone())) });
+        options.dsn = Some("https://publickey@glitchtip.example/9".parse().unwrap());
+        let hub = Arc::new(sentry::Hub::new(Some(Arc::new(sentry::Client::from(options))), Arc::new(sentry::Scope::default())));
+        sentry::Hub::run(hub, || {
+            tracing::subscriber::with_default(tracing_subscriber::registry().with(ErrorLayer::new().with_filter(own_and_libraries_errors())), || {
+                tracing::error!(target: "smithay::utils::x11rb", "Event thread exiting due to connection error The X11 server closed the connection");
+                tracing::error!(target: "smithay::xwayland::xserver", "Xwayland terminated: exit status: 1");
+                tracing::error!("the person's Xwayland on :0 ended");
+            });
+        });
+        let sent = sent.lock().unwrap();
+        let messages: Vec<Option<String>> = sent.iter().filter_map(|envelope| envelope.event()).map(|event| event.message.clone()).collect();
+        assert_eq!(messages, [Some("Xwayland terminated: exit status: 1".to_string()), Some("the person's Xwayland on :0 ended".to_string())]);
     }
 
     /// #ERR-29: reports a closed client could not send stay for the next

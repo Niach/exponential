@@ -3064,7 +3064,8 @@ pub fn chat_row_word_waiting<'a>(
     if wall {
         return Some(ChatRowWord::Wall);
     }
-    waiting.then_some(ChatRowWord::Waiting)
+    // #EXP-2556: a working row (any session of its tree) never waits.
+    (waiting && !busy).then_some(ChatRowWord::Waiting)
 }
 
 /// #FEED-263 (TS `treeWall`, `wallCases`): the wall a tree's row names:

@@ -2,8 +2,9 @@
 # EXP-1393: run one command inside a lane: take the lane's lock, run, release
 # it through release_lock (only ever our own), whatever the exit.
 #
-#   scripts/lanes/lane.sh <ios|android|heavy> <owner> [--own-target] -- <command...>
+#   scripts/lanes/lane.sh <ios|android|heavy|light> <owner> [--own-target] -- <command...>
 #   scripts/lanes/lane.sh heavy my-session -- bun run ios:test
+#   scripts/lanes/lane.sh light my-session -- bun run typecheck
 #   scripts/lanes/lane.sh heavy my-session --own-target -- cargo test -p ui settings_bench
 #   scripts/lanes/lane.sh status     # holders (owner, session, pid, held for) + waiters
 #
@@ -13,6 +14,11 @@
 # Cargo leaves a path crate's directory out of its artifact hash, so two
 # worktrees' `ui` crates share one artifact in a shared target, and a build
 # can count the OTHER worktree's artifact as fresh (README.md).
+#
+# #EXP-2570: light = 3 slots for short jobs (tsc, bun/vitest tests, small
+# scripts), each capped at LANE_LIGHT_MEMORY_MAX (4G); heavy = 1 slot for
+# cargo, gradle, xcodebuild and captures. The light lane refuses a command
+# that names a heavy tool (exit 2; LANE_LIGHT_CHECK=0 skips the check).
 
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -22,7 +28,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # #EXP-1844: who holds each lane, for how long, and who waits.
 lane_status() {
   now=$(date +%s)
-  for lane in ios android heavy; do
+  for lane in ios android heavy light; do
     slots=$(lane_slots "$lane")
     k=1
     while [ "$k" -le "$slots" ]; do
@@ -63,11 +69,37 @@ if [ $# -ge 3 ] && [ "$3" = "--own-target" ]; then
   own_target=1
   a=$1; b=$2; shift 3; set -- "$a" "$b" "$@"
 fi
-[ $# -ge 4 ] && [ "$3" = "--" ] || { echo "usage: $0 <ios|android|heavy> <owner> [--own-target] -- <command...>" >&2; exit 2; }
+[ $# -ge 4 ] && [ "$3" = "--" ] || { echo "usage: $0 <ios|android|heavy|light> <owner> [--own-target] -- <command...>" >&2; exit 2; }
 lane=$1
 dir=$(lane_lock_dir "$lane") || exit 2
 owner=$2
 shift 3
+
+# #EXP-2570: the light lane is for short, small jobs. A command naming a
+# heavy tool (every word of it, `sh -c` strings included) belongs on the
+# heavy lane: refused before it waits for anything.
+lane_heavy_word() {
+  for _lw in $*; do
+    # A binary, by its name wherever it lives.
+    case "${_lw##*/}" in
+      cargo | cargo-* | rustc | gradle | gradlew | xcodebuild | xcrun | fastlane | tuist | emulator | capture.sh)
+        echo "${_lw##*/}"; return 0 ;;
+    esac
+    # A package script (`bun run android`), by the whole word: a path such as
+    # apps/android/… stays light.
+    case "$_lw" in
+      shots | capture:views | ios | ios:test | android | build:android | build:desktop | test:desktop | dev:desktop)
+        echo "$_lw"; return 0 ;;
+    esac
+  done
+  return 1
+}
+if [ "$lane" = light ] && [ "${LANE_LIGHT_CHECK:-1}" != 0 ]; then
+  if heavy_word=$(set -f; lane_heavy_word "$@"); then
+    echo "lane.sh: light: '$heavy_word' is a heavy job: run it on the heavy lane (scripts/lanes/lane.sh heavy $owner -- …)" >&2
+    exit 2
+  fi
+fi
 
 # Traps first: release_lock only frees our own lock, so an interrupt while
 # waiting leaves the holder's lock alone, and none lands between the take
@@ -108,8 +140,9 @@ lane_orphaned() {
 lane_mem_available_gb() {
   LC_ALL=C awk '/^MemAvailable:/ { printf "%.1f", $2 / 1048576; exit }' "${LANE_MEMINFO:-/proc/meminfo}" 2>/dev/null
 }
-if [ "${LANE_MEMORY_WAIT:-1}" != 0 ] && { [ "$lane" = heavy ] || [ "$lane" = android ]; }; then
-  min_avail=${LANE_MIN_AVAILABLE_GB:-8}
+# #EXP-2570: a light job waits for its own cap (LANE_LIGHT_MIN_AVAILABLE_GB, 4).
+if [ "${LANE_MEMORY_WAIT:-1}" != 0 ] && [ "$lane" != ios ]; then
+  if [ "$lane" = light ]; then min_avail=${LANE_LIGHT_MIN_AVAILABLE_GB:-4}; else min_avail=${LANE_MIN_AVAILABLE_GB:-8}; fi
   mem_said=
   mem_waited=0
   while :; do
@@ -122,7 +155,7 @@ if [ "${LANE_MEMORY_WAIT:-1}" != 0 ] && { [ "$lane" = heavy ] || [ "$lane" = and
     fi
     # Said at once, then every 10 minutes of waiting.
     if [ -z "$mem_said" ] || [ "$mem_waited" -ge 600 ]; then
-      echo "lane.sh: $lane: waiting for memory: $avail GB available, below $min_avail GB (LANE_MIN_AVAILABLE_GB; LANE_MEMORY_WAIT=0 skips)" >&2
+      echo "lane.sh: $lane: waiting for memory: $avail GB available, below $min_avail GB ($([ "$lane" = light ] && echo LANE_LIGHT_MIN_AVAILABLE_GB || echo LANE_MIN_AVAILABLE_GB); LANE_MEMORY_WAIT=0 skips)" >&2
       [ -z "$mem_said" ] && lane_log "$(lane_lock_dir "$lane")" "wait-memory owner=$owner session=$(lane_session) available=${avail}GB"
       mem_said=1
       mem_waited=0
@@ -184,7 +217,7 @@ fi
 # shared cargo target if its disk is low (a no-op otherwise; sweep.sh finds
 # a CLI that knows `sweep-target` and says so when there is none). Never a
 # failure.
-if [ -z "$own_target" ] && [ -n "${CARGO_TARGET_DIR:-}" ]; then
+if [ -z "$own_target" ] && [ -n "${CARGO_TARGET_DIR:-}" ] && [ "$lane" != light ]; then
   lane_sweep "$CARGO_TARGET_DIR"
 fi
 # #EXP-2150: a private target this job creates goes with its session (the
@@ -236,9 +269,12 @@ fi
 # run's slice (expbg.slice) and stamps the session: the device ADOPTS it
 # (counted in the slice's cap, never flagged as an escape, stopped once the
 # session has no run left). Never wrap a lane job in systemd-run yourself.
-lane_mem_max=${LANE_MEMORY_MAX:-}
+# #EXP-2570: a light job's scope is capped at LANE_LIGHT_MEMORY_MAX (4G).
+if [ "$lane" = light ]; then lane_mem_max=${LANE_LIGHT_MEMORY_MAX:-}; else lane_mem_max=${LANE_MEMORY_MAX:-}; fi
 if [ -z "$lane_mem_max" ]; then
-  if [ "$(uname -s)" = Linux ]; then lane_mem_max=16G; else lane_mem_max=0; fi
+  if [ "$(uname -s)" != Linux ]; then lane_mem_max=0
+  elif [ "$lane" = light ]; then lane_mem_max=4G
+  else lane_mem_max=16G; fi
 fi
 if [ "$lane" != ios ] && [ "$lane_mem_max" != 0 ] && command -v systemd-run >/dev/null 2>&1 \
   && systemd-run --user --scope --quiet --collect true >/dev/null 2>&1; then

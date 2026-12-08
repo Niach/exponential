@@ -1,3 +1,4 @@
+import ExpCore
 import SwiftUI
 
 /// EXP-1191: the ONE scroll-to-bottom affordance ×4 — a 32pt round,
@@ -7,6 +8,9 @@ import SwiftUI
 /// above its bottom bar / composer and mounts it only while the reader is
 /// scrolled away from the newest row; `.jumpToBottomTransition()` is the
 /// shared fade + scale it enters and leaves with.
+/// #EXP-2520: `unseen` = rows that landed while the reader was up in the
+/// history: THE CountBadge (attention, capped at `Chats.Transcript.hintMax`)
+/// on the circle's top-right corner, 4pt above and 6pt right of it; no copy.
 public struct JumpToBottomButton: View {
     /// The circle's diameter.
     public static let size: CGFloat = 32
@@ -15,9 +19,14 @@ public struct JumpToBottomButton: View {
     /// Between the circle and the top edge of the bar below it.
     public static let bottomGap: CGFloat = 12
 
+    /// The new-messages hint's offset from the circle's top-right corner.
+    public static let hintOffset = CGSize(width: 6, height: -4)
+
+    let unseen: Int
     let action: () -> Void
 
-    public init(action: @escaping () -> Void) {
+    public init(unseen: Int = 0, action: @escaping () -> Void) {
+        self.unseen = unseen
         self.action = action
     }
 
@@ -35,6 +44,12 @@ public struct JumpToBottomButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Jump to bottom")
+        .overlay(alignment: .topTrailing) {
+            CountBadge(count: min(unseen, Chats.Transcript.hintMax), tone: .attention)
+                .offset(Self.hintOffset)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 }
 

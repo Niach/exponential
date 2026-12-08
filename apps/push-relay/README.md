@@ -48,7 +48,7 @@ Errors are JSON `{"error": "…"}`. `400` invalid body, `401` bad or missing bea
 POST /installs
 Content-Type: application/json
 
-{ "platform": "apns", "token": "<64+ hex chars>", "topic": "app.spezl.ios", "environment": "sandbox" }
+{ "platform": "apns", "token": "<64+ hex chars>", "topic": "at.exponential", "environment": "sandbox" }
 ```
 
 - `platform`: `"apns"` or `"fcm"`.

@@ -1,6 +1,6 @@
 # eagent
 
-The single-account agent core shared by **Exponential** and **spezl** (EXP-1426, epic EXP-1420).
+The single-account agent core of **Exponential**, reusable by any host (EXP-1426, epic EXP-1420).
 It spawns the user's own, unmodified `claude` / `codex` binary over the Agent Client Protocol, streams what the agent
 does, lists the CLIs' own session history (with their own session names), runs the agent's login
 in a PTY and wires MCP servers. One local account, no server.
@@ -70,7 +70,7 @@ unauthenticated servers such as llama.cpp. No credentials are read or copied.
 
 Server coupling becomes traits the hosts implement. Each lands with the first module that needs it.
 
-| Trait | What it answers | Exponential (`coding` + `engine`) | spezl / local |
+| Trait | What it answers | Exponential (`coding` + `engine`) | a local host |
 | --- | --- | --- | --- |
 | `LaunchSpec` | what to spawn and how (program, env, cwd, agent, picks, resume, MCP servers, context layers) | `engine::adapters::AdapterSpec` → `LaunchSpec` | built directly |
 | `EventSink` | where mapped events go | the steer publisher | the voice loop / UI |

@@ -401,6 +401,14 @@ fn the_supervisor_logs_a_crashed_shell_as_an_error() {
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_CACHE_HOME", home.join(".cache"))
+        // #EDE-251: a session whose compositor starts its helpers exports
+        // EDE_HELPERS_SPAWNED to the user manager, so a test run on that
+        // machine inherits it, and a supervisor without a channel then
+        // refuses to start ("no channel"). This one is started by hand
+        // on purpose: none of that session's handover reaches it.
+        .env_remove("EDE_HELPERS_SPAWNED")
+        .env_remove("EDE_CONTROL_FD")
+        .env_remove("WAYLAND_SOCKET")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()

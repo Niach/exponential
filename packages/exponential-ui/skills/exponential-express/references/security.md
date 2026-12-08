@@ -17,7 +17,7 @@
 | 9 | **Sync class per record kind**: `local` · `mergeable` · `coordinated` (default `local`) | A5, `express-check.json` `syncCases` |
 | 10 | **The checker runs on the IR**, never on the source: generated and hand-written JSON get the same guarantees | A4 |
 
-Danny's calls (2026-12-02): all ten in v1; unsafe components first-party and reviewed only (the `component` kind is reserved and not loadable in v1); Rerusted merges into this stack; number ranges per device (A6.4); nothing erechner-specific goes upstream (no country packs, no `pack` kind, no invoice/transport ports).
+Danny's calls (2026-12-02): all ten in v1; unsafe components first-party and reviewed only (the `component` kind is reserved and not loadable in v1); number ranges per device (A6.4); nothing erechner-specific goes upstream (no country packs, no `pack` kind, no invoice/transport ports).
 
 ## A8. Labels (the hook, `labelCases`)
 
@@ -32,5 +32,5 @@ Same package + same pre state + same invocation (`args`, `now`, `rand`, `origin`
 - **Canonical value encoding (CVE):** a tag byte + payload (`null 00 · bool 01 · int 02 i64 BE · dec 03 scale u8 + i128 BE · text 04 u32 len + UTF-8 · date 05 i32 · datetime 06 i64 · enum 07 · ref 08 · list 09 u32 count + items · record 0A u32 count + (name, value) sorted by name, nulls omitted · file 0B hash32 + name + mime + u64 size`).
 - **Leaf** = `blake3("exp.leaf.v1" ‖ text(package) ‖ text(kind) ‖ text(id) ‖ CVE(record))`; leaves sorted by (package, kind, id) bytewise; **node** = `blake3("exp.node.v1" ‖ left ‖ right)`, an odd last node is promoted; the empty store's root = `blake3("exp.empty.v1")`.
 - **Entry** (one per committed top-level action):
-  `{v: 1, seq, prev, author, package: "id@blake3:…", action, origin, args, inputs: [{port, op, hash}], now, rand, pre, post, effects: [{key, port, op, args}], declassify: [], imports?: [{package, pre, post}], hash, sig}` (`imports` only when a cross-app call touched another package); `args` and hashes are `blake3(CVE(value))` hex; `hash` = `blake3("exp.entry.v1" ‖ JCS(entry minus hash, sig))`; `sig` = Ed25519 over the 32 hash bytes by the device key (eNet install key / Rerusted device cert), signed by the host, never by the core.
+  `{v: 1, seq, prev, author, package: "id@blake3:…", action, origin, args, inputs: [{port, op, hash}], now, rand, pre, post, effects: [{key, port, op, args}], declassify: [], imports?: [{package, pre, post}], hash, sig}` (`imports` only when a cross-app call touched another package); `args` and hashes are `blake3(CVE(value))` hex; `hash` = `blake3("exp.entry.v1" ‖ JCS(entry minus hash, sig))`; `sig` = Ed25519 over the 32 hash bytes by the device key (eNet install key / a device cert), signed by the host, never by the core.
 - Replay (any peer with the package, the entries and the input values) re-derives `post` and `hash`; a mismatch is a signed contradiction (§4.2 of the stack plan).

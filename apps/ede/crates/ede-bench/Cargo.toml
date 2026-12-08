@@ -1,0 +1,18 @@
+[package]
+name = "ede-bench"
+description = "eDE's input-to-present latency and frame pacing bench (#EXP-2555): a wl_shm test client plus ede-protocol input injection against a private compositor"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ede-protocol = { path = "../../../desktop/crates/ede-protocol" }
+wayland-client = "0.31.10"
+wayland-protocols = { version = "0.32.8", features = ["client"] }
+libc = "0.2"
+serde_json = "1"
+
+[[bin]]
+name = "ede-latency-bench"
+path = "src/main.rs"

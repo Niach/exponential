@@ -17,7 +17,7 @@
 //   surface.messages      // createSurface + updateComponents (+ updateDataModel)
 //   surface.jsonl         // what an agent would send
 
-import { COMPONENT_NAMES, type ComponentName, type ComponentProps } from "./catalog.generated"
+import { COMPONENT_NAMES, type ComponentName, type ComponentProps, type Shapes } from "./catalog.generated"
 import { A2UI_VERSION, CORE_CATALOG_ID } from "./catalog"
 import { reduceSurface } from "./reducer"
 import type { Action, AuthoredAccessibility, DataBinding, ExtensionDef, FlatComponent, FunctionCall, ReduceIssue, UiNode, Visible } from "./types"
@@ -31,8 +31,9 @@ export interface SurfaceNode<C extends ComponentName = ComponentName> {
   style?: Record<string, unknown>
   on?: Record<string, Action>
   visible?: Visible
-  /** Round 9 §5.1: the envelope mixins sit at node level, beside `props`. */
-  "@checks"?: unknown[]
+  /** Round 9 §5.1: the envelope mixins sit at node level, beside `props`.
+   *  #VAPP-309: checks go here (the factories' third argument), never in `props`. */
+  "@checks"?: Shapes["check"][]
   "@accessibility"?: AuthoredAccessibility
   "@metadata"?: Record<string, unknown>
   "@catalogId"?: string
