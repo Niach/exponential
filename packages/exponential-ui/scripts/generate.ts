@@ -315,8 +315,9 @@ function renderTs(icons: string[]): string {
   const shapeTypes = Object.entries(coreCatalog.defs)
     .map(([name, def]) => `  ${name}: { ${Object.entries(def.properties).map(([p, s]) => `${p}${s.required ? `` : `?`}: ${tsPropType(s)}`).join(`; `)} }`)
     .join(`\n`)
+  // #VAPP-309: `checks` is never a typed prop; it rides the node's `@checks` (src/define.ts).
   const propTypes = components
-    .map(([name, def]) => `  ${name}: { ${Object.entries(def.props).map(([p, s]) => `${p}${s.required ? `` : `?`}: ${tsPropType(s)}`).join(`; `)} }`)
+    .map(([name, def]) => `  ${name}: { ${Object.entries(def.props).filter(([p]) => p !== `checks`).map(([p, s]) => `${p}${s.required ? `` : `?`}: ${tsPropType(s)}`).join(`; `)} }`)
     .join(`\n`)
   const enumConsts = Object.entries(coreCatalog.enums)
     .map(([name, values]) => `  ${name}: ${JSON.stringify(values)},`)

@@ -310,25 +310,25 @@ export interface ComponentProps {
   StatTile: { label: string | Dynamic; value: string | Dynamic; delta?: string | Dynamic; tone?: ToneValue | Dynamic; trend?: number[] | Dynamic; pressable?: boolean }
   LogView: { lines: string[] | Dynamic; sections?: Record<string, unknown>[] | Dynamic; open?: number[] | Dynamic; query?: string | Dynamic; selection?: string | Dynamic; follow?: boolean | Dynamic; timestamps?: boolean | Dynamic; maxLines?: number }
   JobGraph: { jobs: Shapes["jobGraphJob"][] | Dynamic; value?: string | Dynamic }
-  Button: { label?: string | Dynamic; icon?: IconName | Dynamic; href?: string; variant?: ButtonVariantValue; size?: SizeValue; tone?: ButtonToneValue; disabled?: boolean | Dynamic; checks?: Shapes["check"][]; loading?: boolean; pendingLabel?: string; submit?: boolean; hold?: boolean; holdingLabel?: string }
+  Button: { label?: string | Dynamic; icon?: IconName | Dynamic; href?: string; variant?: ButtonVariantValue; size?: SizeValue; tone?: ButtonToneValue; disabled?: boolean | Dynamic; loading?: boolean; pendingLabel?: string; submit?: boolean; hold?: boolean; holdingLabel?: string }
   Link: { label: string | Dynamic; href?: string; external?: boolean }
   Toggle: { label: string; icon?: IconName; pressed?: boolean | Dynamic; variant?: "default" | "outline"; size?: ControlSizeValue }
   Form: { name: string; disabled?: boolean | Dynamic; busy?: boolean | Dynamic; summary?: boolean }
   FieldGroup: { columns?: number }
   FormActions: { submit: string | Dynamic; cancel?: boolean; destructive?: boolean }
   SettingsRow: { label: string | Dynamic; description?: string | Dynamic; stackBelow?: CollapseBelowValue }
-  Input: { label: string; name: string; type?: InputTypeValue; placeholder?: string; value?: string | Dynamic; variant?: InputVariantValue; size?: InputSizeValue; disabled?: boolean; checks?: Shapes["check"][]; validateOn?: ValidateOnValue }
-  Textarea: { label: string; name: string; placeholder?: string; rows?: number; autosize?: boolean; maxRows?: number; value?: string | Dynamic; variant?: TextareaVariantValue; disabled?: boolean; checks?: Shapes["check"][]; validateOn?: ValidateOnValue }
-  NumberField: { label: string; name: string; value?: number | Dynamic; min?: number; max?: number; step?: number; precision?: number; unit?: string; placeholder?: string; disabled?: boolean; checks?: Shapes["check"][]; validateOn?: ValidateOnValue }
-  Checkbox: { label: string | Dynamic; name: string; checked?: boolean | Dynamic; indeterminate?: boolean | Dynamic; disabled?: boolean; checks?: Shapes["check"][] }
-  Radio: { label?: string; name: string; options: Shapes["option"][]; value?: string | Dynamic; orientation?: OrientationValue; checks?: Shapes["check"][] }
-  ChoiceTiles: { name: string; options: Shapes["option"][]; type?: GroupTypeValue; value?: string | Dynamic; columns?: number; disabled?: boolean; checks?: Shapes["check"][] }
+  Input: { label: string; name: string; type?: InputTypeValue; placeholder?: string; value?: string | Dynamic; variant?: InputVariantValue; size?: InputSizeValue; disabled?: boolean; validateOn?: ValidateOnValue }
+  Textarea: { label: string; name: string; placeholder?: string; rows?: number; autosize?: boolean; maxRows?: number; value?: string | Dynamic; variant?: TextareaVariantValue; disabled?: boolean; validateOn?: ValidateOnValue }
+  NumberField: { label: string; name: string; value?: number | Dynamic; min?: number; max?: number; step?: number; precision?: number; unit?: string; placeholder?: string; disabled?: boolean; validateOn?: ValidateOnValue }
+  Checkbox: { label: string | Dynamic; name: string; checked?: boolean | Dynamic; indeterminate?: boolean | Dynamic; disabled?: boolean }
+  Radio: { label?: string; name: string; options: Shapes["option"][]; value?: string | Dynamic; orientation?: OrientationValue }
+  ChoiceTiles: { name: string; options: Shapes["option"][]; type?: GroupTypeValue; value?: string | Dynamic; columns?: number; disabled?: boolean }
   Switch: { label: string | Dynamic; name: string; checked?: boolean | Dynamic; description?: string; disabled?: boolean; size?: SwitchSizeValue }
   Slider: { label?: string; min?: number | Dynamic; max: number | Dynamic; step?: number; value?: number | Dynamic; icon?: IconName; endLabel?: string | Dynamic; showValue?: boolean }
   Rating: { value?: number | Dynamic; max?: number; readOnly?: boolean; size?: ControlSizeValue }
-  Select: { label?: string; description?: string; name: string; options?: Shapes["option"][] | Dynamic; source?: string; placeholder?: string; value?: string | Dynamic; multiple?: boolean; searchable?: boolean; emptyText?: string; searchPlaceholder?: string; triggerVariant?: SelectTriggerValue; triggerIcon?: boolean; align?: OverlayAlignValue; popupWidth?: number; popupMinWidth?: number; loading?: boolean | Dynamic; disabled?: boolean; checks?: Shapes["check"][]; validateOn?: ValidateOnValue }
+  Select: { label?: string; description?: string; name: string; options?: Shapes["option"][] | Dynamic; source?: string; placeholder?: string; value?: string | Dynamic; multiple?: boolean; searchable?: boolean; emptyText?: string; searchPlaceholder?: string; triggerVariant?: SelectTriggerValue; triggerIcon?: boolean; align?: OverlayAlignValue; popupWidth?: number; popupMinWidth?: number; loading?: boolean | Dynamic; disabled?: boolean; validateOn?: ValidateOnValue }
   SearchList: { items: Shapes["searchItem"][] | Dynamic; query?: string | Dynamic; placeholder?: string; value?: string | Dynamic; emptyText?: string; maxRows?: number; showCount?: boolean }
-  ChipInput: { label?: string; name: string; values?: string[] | Dynamic; suggestions?: Shapes["option"][] | Dynamic; placeholder?: string; max?: number; disabled?: boolean; checks?: Shapes["check"][] }
+  ChipInput: { label?: string; name: string; values?: string[] | Dynamic; suggestions?: Shapes["option"][] | Dynamic; placeholder?: string; max?: number; disabled?: boolean }
   KeyRecorder: { label: string; value?: string[] | Dynamic; recording?: boolean | Dynamic; pending?: string[] | Dynamic; placeholder?: string; error?: string }
   IconPicker: { value?: string | Dynamic; icons?: IconName[]; color?: string; allowNone?: boolean; open?: boolean | Dynamic }
   ColorPicker: { value?: string | Dynamic; colors?: string[]; open?: boolean | Dynamic; inline?: boolean }
