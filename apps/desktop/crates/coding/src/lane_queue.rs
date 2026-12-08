@@ -100,17 +100,14 @@ fn pid_alive(pid: u32) -> bool {
 
 /// Run `f` on the queue file under its lock and write the result back.
 fn with_queue<T>(dir: &Path, f: impl FnOnce(&mut QueueFile) -> T) -> std::io::Result<T> {
-    use std::os::unix::io::AsRawFd;
     std::fs::create_dir_all(dir)?;
     let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("queue.lock"))?;
+    // flock on unix, LockFileEx on Windows; released when `lock` drops.
     loop {
-        // SAFETY: our own open fd.
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } == 0 {
-            break;
-        }
-        let err = std::io::Error::last_os_error();
-        if err.raw_os_error() != Some(libc::EINTR) {
-            return Err(err);
+        match lock.lock() {
+            Ok(()) => break,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
         }
     }
     let path = dir.join("queue.json");
@@ -151,7 +148,10 @@ fn end_overdue(job: &LaneJob) {
     if job.pid > 1 && pid_alive(job.pid) {
         log::warn!("lane queue: {} held the {} lane past its max hold: ending its lane.sh (pid {})", job.owner, job.class.as_str(), job.pid);
         // SAFETY: a plain signal to the pid the job registered as its own.
-        unsafe { libc::kill(job.pid as i32, libc::SIGTERM) };
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(job.pid as i32, libc::SIGTERM)
+        };
     }
 }
 
