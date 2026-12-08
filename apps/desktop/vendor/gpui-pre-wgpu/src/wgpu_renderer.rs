@@ -1311,6 +1311,20 @@ impl WgpuRenderer {
         // Exponential patch (#EXP-2629): redraw the kept frame where the
         // scene changed, then copy it to the surface (a surface that can't
         // be copied to is drawn whole, as upstream).
+        if crate::damage::redraw_check_enabled() {
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                eprintln!(
+                    "EXP_REDRAW_CHECK: adapter {} ({:?}, {}), surface {:?} {:?}, partial redraw {}",
+                    core.adapter_info.name,
+                    core.adapter_info.backend,
+                    core.adapter_info.driver,
+                    self.surface_config.format,
+                    self.surface_config.usage,
+                    if self.surface_config.usage.contains(wgpu::TextureUsages::COPY_DST) { "on" } else { "off (no COPY_DST)" },
+                );
+            });
+        }
         if self.surface_config.usage.contains(wgpu::TextureUsages::COPY_DST) {
             let fits = self.kept_texture.as_ref().is_some_and(|texture| {
                 texture.size() == frame.texture.size() && texture.format() == frame.texture.format()
