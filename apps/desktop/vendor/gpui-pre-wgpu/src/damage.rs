@@ -361,10 +361,14 @@ impl Damage {
         // The result never overlaps: a batch draws once per rectangle, so
         // an overlap would blend its translucent primitives twice there.
         let mut rects: Vec<DamageRect> = Vec::new();
-        for rect in changed {
-            absorb(&mut rects, rect);
+        for (k, rect) in changed.iter().enumerate() {
+            absorb(&mut rects, *rect);
             if rects.len() > 64 {
-                return Some(Self::full(size));
+                // Many small changes (a scrolled list's rows): their bounding
+                // box, one rectangle (the full-target check below still applies).
+                let all = changed[k..].iter().fold(rects.iter().fold(*rect, |a, b| a.union(b)), |a, b| a.union(b));
+                rects = vec![all];
+                break;
             }
         }
         while rects.len() > Self::MAX_RECTS {

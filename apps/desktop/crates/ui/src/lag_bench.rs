@@ -762,16 +762,19 @@ fn animation_frames_redraw_only_the_animation() {
     // The rest of a person's walk, each step equal to a full redraw: the
     // wheel over the rail, typing into the Assistant's composer, a board
     // opened (its skeleton rows pulse), the window resized (a new target).
-    let mut settle = |cx: &mut HeadlessAppContext, when: &str| {
+    let mut settle = |cx: &mut HeadlessAppContext, when: &str| -> f64 {
+        let mut most = 0.0f64;
         for _ in 0..12 {
             let at = frames(&spans);
             std::thread::sleep(Duration::from_millis(17));
             display_tick(window, cx);
             if frames(&spans) > at {
                 render(cx);
+                most = most.max(gpui_wgpu::last_redrawn_fraction().expect("a rendered frame"));
             }
         }
         same_as_full_redraw(cx, when);
+        most
     };
     let rail = point(px(130.), px(520.));
     for dy in [-40., -40., 80.] {
@@ -780,7 +783,10 @@ fn animation_frames_redraw_only_the_animation() {
         })
         .unwrap();
         drain(&mut cx);
-        settle(&mut cx, &format!("wheel {dy}"));
+        // The sidebar's column, not the window (a list row more used to
+        // shift every later draw order and redraw everything).
+        let most = settle(&mut cx, &format!("wheel {dy}"));
+        assert!(most <= 0.25, "a wheel tick over the sidebar redrew {:.1} % of the window", most * 100.0);
     }
     let field = point(px(1300.), px(866.));
     cx.update_window(window, |_, window, cx| {

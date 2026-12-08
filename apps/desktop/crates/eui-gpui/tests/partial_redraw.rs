@@ -74,3 +74,13 @@ fn many_scattered_changes_stay_disjoint() {
         check(&changed, 400, 300);
     }
 }
+
+/// A scrolled list: hundreds of row-sized changes in one column. They
+/// redraw as the column (one rectangle), not the whole window.
+#[test]
+fn a_scrolled_list_redraws_its_column() {
+    let changed: Vec<Rect> = (0..300u32).flat_map(|row| [(20, 10 + row * 3, 120, 2), (150, 10 + row * 3, 30, 2)]).collect();
+    let rects = damage(&changed, 1600, 1000).unwrap();
+    assert_eq!(rects, vec![(20, 10, 160, 899)]);
+    check(&changed, 1600, 1000);
+}
