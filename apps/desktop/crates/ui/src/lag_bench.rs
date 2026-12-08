@@ -479,9 +479,14 @@ fn lag_bench() {
     // A working session's row changes (every agent turn lands one): the
     // store write, what it wakes and its frame — the main-thread time a
     // keystroke typed meanwhile waits behind.
+    // #EXP-2632: the frames the app draws, as a real window draws them:
+    // the bench forces one only when the write drew none (a forced frame
+    // over a window the write already drew is a second whole frame no real
+    // window draws).
     let mut deltas = Vec::new();
     for k in 0..20 {
         let started = Instant::now();
+        let drawn = frames(&spans);
         cx.update(|cx| {
             let c = sync::Store::global(cx).collections().clone();
             let root = format!("s0-{}", (k * 12) % (ROOTS * 7 / 10));
@@ -492,7 +497,9 @@ fn lag_bench() {
             })], cx);
         });
         cx.run_until_parked();
-        frame(window, &mut cx);
+        if frames(&spans) == drawn {
+            frame(window, &mut cx);
+        }
         deltas.push(started.elapsed().as_secs_f64() * 1e3);
         // The spans name the sample alone, not the frame after the gap.
         spans.pause();
