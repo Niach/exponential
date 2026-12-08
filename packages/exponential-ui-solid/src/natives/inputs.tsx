@@ -114,6 +114,9 @@ function TextFieldNative(props: NativeProps & { multiline: boolean }): JSX.Eleme
   // Textarea: no label part, the label is the field's accessible name.
   const unlabelled = () => !row() && str(props.props.variant, `field`) !== `field`
   const named = (): Attrs => (unlabelled() && label() ? { "aria-label": label() } : {})
+  // #EXP-2549: React's `search` Input: the `field` part is the box, the
+  // `Input.search` glyph (its `icon` part) leads, then the bare input.
+  const search = () => !props.multiline && !row() && str(props.props.variant) !== `code` && str(props.props.type) === `search`
   const input = (attrs: () => Attrs) => (
     <input
       ref={(e) => (el = e)}
@@ -149,7 +152,24 @@ function TextFieldNative(props: NativeProps & { multiline: boolean }): JSX.Eleme
       <Show
         when={props.multiline}
         fallback={
-          <Show when={row()} fallback={input(() => ({ ...part(`field`, ...fieldStates()), ...named() }))}>
+          <Show
+            when={row()}
+            fallback={
+              <Show when={search()} fallback={input(() => ({ ...part(`field`, ...fieldStates()), ...named() }))}>
+                <div
+                  {...part(`field`, ...fieldStates())}
+                  onMouseDown={(e) => {
+                    if (e.target === el) return
+                    e.preventDefault()
+                    el?.focus()
+                  }}
+                >
+                  <BuiltinIcon slot="Input.search" part={part(`icon`)} />
+                  {input(() => ({ class: `xui-Input-searchfield`, ...named() }))}
+                </div>
+              </Show>
+            }
+          >
             <label {...part(`field`, ...fieldStates())} for={id}>
               <TextPart part={part(`label`)} text={label()} id={`${id}-l`} />
               {input(rowAttrs)}

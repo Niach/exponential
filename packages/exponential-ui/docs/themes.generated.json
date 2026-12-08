@@ -4249,7 +4249,8 @@
         "field",
         "placeholder",
         "description",
-        "error"
+        "error",
+        "icon"
       ],
       "props": [
         "type",

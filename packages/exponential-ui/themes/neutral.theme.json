@@ -3005,6 +3005,14 @@
           "style": {
             "fontFamily": "$type.family.mono"
           }
+        },
+        {
+          "when": {
+            "type": "search"
+          },
+          "style": {
+            "gap": "$spacing.sm"
+          }
         }
       ],
       "label": [
@@ -3062,6 +3070,15 @@
             "state": "info"
           },
           "style": {
+            "color": "$color.mutedForeground"
+          }
+        }
+      ],
+      "icon": [
+        {
+          "style": {
+            "width": "$control.iconSm",
+            "height": "$control.iconSm",
             "color": "$color.mutedForeground"
           }
         }

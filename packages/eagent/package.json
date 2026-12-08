@@ -19,6 +19,7 @@
     "./copy": "./src/copy.ts",
     "./overlap": "./src/overlap.ts",
     "./spare": "./src/spare.ts",
+    "./lanes": "./src/lanes.ts",
     "./model": "./src/model.ts",
     "./fixtures/*": "./fixtures/*"
   },
