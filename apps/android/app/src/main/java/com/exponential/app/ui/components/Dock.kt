@@ -118,6 +118,8 @@ internal fun dockIcon(concept: String): ImageVector = when (concept) {
     "trace-background" -> ExpIcons.traceBackground
     // #EXP-1405: a queued session waiting for its device.
     "ui-clock" -> ExpIcons.uiClock
+    // #FEED-354: a watchdog flag (unclaimed, stuck, start_failed).
+    "ui-warning" -> ExpIcons.uiWarning
     else -> ExpIcons.uiInfo
 }
 
