@@ -45,24 +45,36 @@ struct DesignSystemsListPage: View {
                         menuOpen = true
                     })
                     .accessibilityIdentifier(DesignSystems.TestIds.new)
+                    // #EXP-2549: the pill opens THE New menu, so a search
+                    // for any of its entries finds it.
+                    .settingsRow(
+                        DesignSystems.Copy.newMenu["new"] ?? DesignSystems.Copy.new,
+                        description: DesignSystems.newMenu.dropFirst()
+                            .compactMap { DesignSystems.Copy.newMenu[$0] }
+                            .joined(separator: " · ")
+                    )
                 }
                 if let data {
                     let rows = DesignSystems.listRows(data.systems.map(\.listInput), teamDefaultId: data.teamDefaultId)
                     if rows.isEmpty {
                         EmptyState(title: DesignSystems.Copy.empty, icon: AppIcons.settingsDesignSystems, size: .list)
                             .padding(.vertical, 8)
+                            .settingsChrome()
                     }
                     ForEach(rows) { row in
                         DesignSystemListRowView(row: row) {
                             pushRoute(.designSystem(accountId: accountId, teamId: teamId, id: row.id))
                         }
+                        .settingsRow(row.title, description: row.caption)
                     }
                 } else {
                     SkeletonRows(rows: 2, rowHeight: 52)
+                        .settingsChrome()
                 }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(DesignSystems.TestIds.list)
+            .settingsBand()
         }
         .task(id: "\(accountId)/\(teamId)") {
             guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }

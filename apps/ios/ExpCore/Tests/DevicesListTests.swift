@@ -55,6 +55,14 @@ final class DevicesListTests: XCTestCase {
         XCTAssertEqual(declared, try XCTUnwrap(copy as? [String: String]))
     }
 
+    /// #EXP-2519: the device settings page's Danger zone copy.
+    func testDangerZoneMatchesTheFixture() throws {
+        let zone = try XCTUnwrap(try fixture()["dangerZone"] as? [String: Any])
+        XCTAssertEqual(zone["band"] as? String, DevicesList.DangerZone.band)
+        XCTAssertEqual(zone["text"] as? String, DevicesList.DangerZone.text)
+        XCTAssertEqual(zone["button"] as? String, DevicesList.DangerZone.button)
+    }
+
     /// EXP-1560: the card grid's geometry, and the column formula.
     func testCardMatchesTheFixture() throws {
         let card = try XCTUnwrap(try fixture()["card"] as? [String: Any])

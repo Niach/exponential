@@ -548,6 +548,22 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertTrue(try promptsDestructiveTool(tool: "exponential_issues", op: "delete"))
                 XCTAssertFalse(try promptsDestructiveTool(tool: "exponential_sessions_send", op: "endless"))
             },
+            // ── issue_index (#EXP-2562) ──
+            "issue_index_new": { try self.withIssueIndex { XCTAssertNotEqual($0, 0) } },
+            "issue_index_drop": {
+                let handle = try issueIndexNew()
+                XCTAssertTrue(try issueIndexDrop(handle: handle))
+                XCTAssertFalse(try issueIndexDrop(handle: handle))
+            },
+            "issue_index_apply": { try self.withIssueIndex { XCTAssertEqual(try issueIndexApply(handle: $0, patch: self.issuesPatch), 2) } },
+            "issue_index_rank": {
+                try self.withIssueIndex { handle in
+                    _ = try issueIndexApply(handle: handle, patch: self.issuesPatch)
+                    XCTAssertEqual(try issueIndexRank(handle: handle, query: DcIssueRankQuery(query: "café", limit: 0, exclude: [], nowMs: self.chatNowMs)), [7, 3])
+                    XCTAssertEqual(try issueIndexRank(handle: handle, query: DcIssueRankQuery(query: "by:ann", limit: 30, exclude: [], nowMs: self.chatNowMs)), [3])
+                    XCTAssertEqual(try issueIndexRank(handle: handle, query: DcIssueRankQuery(query: "", limit: 30, exclude: ["i1"], nowMs: self.chatNowMs)), [7])
+                }
+            },
             // ── session_index (#EXP-2547) ──
             "session_index_new": { try self.withIndex { XCTAssertNotEqual($0, 0) } },
             "session_index_drop": {
@@ -603,6 +619,20 @@ final class DomainFfiSmokeTests: XCTestCase {
             members: nil,
             devices: nil
         )
+    }
+
+    /// #EXP-2562: the issue index (two issues; tags 3 and 7).
+    var issuesPatch: DcSearchIssuesPatch {
+        DcSearchIssuesPatch(reset: true, rows: [
+            DcSearchIssue(tag: 3, id: "i1", identifier: "EXP-1", title: "Theme", description: "The café menu ü", createdAt: "2026-11-01T10:00:00.000Z", updatedAt: nil, status: "done", statusName: "Done", creatorName: "Ann Lee", creatorEmail: "ann@x.at", creatorAgentName: nil),
+            DcSearchIssue(tag: 7, id: "i2", identifier: "EXP-2", title: "Café thumbnails", description: nil, createdAt: "2026-11-02T10:00:00.000Z", updatedAt: nil, status: "backlog", statusName: "Backlog", creatorName: nil, creatorEmail: nil, creatorAgentName: "Coder"),
+        ], removed: [])
+    }
+
+    func withIssueIndex<T>(_ body: (Int64) throws -> T) throws -> T {
+        let handle = try issueIndexNew()
+        defer { _ = try? issueIndexDrop(handle: handle) }
+        return try body(handle)
     }
 
     func withIndex<T>(_ body: (Int64) throws -> T) throws -> T {

@@ -1,0 +1,110 @@
+# Lag under load: the IDE vs Chrome (#EXP-2561, epic #EXP-2555)
+
+Two rigs measure input-to-paint (scroll, type, hover, click) on the desktop IDE, idle and with every core busy, on the bench's account size (~820 roots, ~4,100 sessions, ~410 PRs, 1,600 CI runs with 41,600 jobs; `crates/ui/src/lag_bench.rs`).
+
+| rig | what it measures | misses |
+|---|---|---|
+| `lag-stress.sh` (headless `lag_bench`) | the main thread: input dispatch + the frame it asks for, with per-span self time (where the frame goes) | the GPU raster, present, X/Wayland, the frame clock |
+| `lag-window.sh` (real window) | XTEST input → the first X DAMAGE that changed the target's pixels, on a private Xvfb; the release IDE next to Chromium on `chrome-page.html` | a real GPU: both apps render in software here (Mesa lavapipe/llvmpipe for the IDE, Chrome's own software path), so use it as a comparison, not as absolute numbers |
+
+## Machine rules (mint)
+
+- Build and run only through the heavy lane: `scripts/lanes/lane.sh heavy <owner> [--own-target] -- …`, with one job at a time.
+- Use `--own-target`, because the shared target can serve another worktree's `ui`. Delete `apps/desktop/target` when you are done.
+- Every run is one capped scope: MemoryMax, no swap, and CPUQuota set to all cores. The scope holds the measured app and its load, and the run ends with a scope kill. Never use pkill.
+- Both scripts refuse to start while a Steam game runs (`app-steam*` scope), and they kill the running scope if one starts.
+- The display is private (`:153` by default). `:0`, `:1` and `:2` are refused. Everything lives under `~/.cache` (`$RIG`).
+- mint's numbers swing up to 2× with the host load. Compare inside one invocation, where idle and stressed are interleaved per round, and old against new binaries back to back.
+
+## Commands
+
+```sh
+cd apps/desktop
+# build (once per change)
+BINDGEN_EXTRA_CLANG_ARGS="-I/usr/lib/gcc/x86_64-linux-gnu/13/include" \
+  ../../scripts/lanes/lane.sh heavy <owner> --own-target -- sh -c \
+  'nice -n 19 cargo test -p ui --release --lib --no-run && nice -n 19 cargo build -p app --release'
+BIN=$(ls -t target/release/deps/ui-* | grep -v '\.d$' | head -1)
+
+# 1. headless, idle vs stressed (EXP_LAG_STRESS=all), 3 rounds → table.md
+../../scripts/lanes/lane.sh heavy <owner> -- scripts/perf/lag-stress.sh "$BIN" 3
+
+# 2. + 3. real window: the IDE and Chromium, idle vs stressed, 2 rounds → table.md
+../../scripts/lanes/lane.sh heavy <owner> -- scripts/perf/lag-window.sh target/release/exp-desktop "$BIN" :153 2
+```
+
+You can also run the headless bench alone: `EXP_LAG_STRESS=<threads|all> cargo test -p ui --release --lib lag_bench -- --ignored --nocapture`. It prints `[lag-summary]` lines with p50/p95/p99/max per scenario. `EXP_LAG_BUDGET=1` makes the session-delta p95 budget (16.7 ms) fail the run.
+
+`lag-window.sh` seeds an isolated data dir with `lag_seed_db`, which writes the bench's account into `accounts/<id>/sync-v2.sqlite`. The IDE opens that account offline, because its server `127.0.0.1:9` refuses connections; the app shows "Can't reach the server, showing cached data". The script then starts `Xvfb -nocursor` at 1600x1000 and runs `x_input_latency.py` per scenario. A sample ends at the first damage that changed the scenario's region (the sidebar, or the composer). The `noise` row counts paints with no input, so it should show all timeouts.
+
+## Baseline (2026-12-07, mint, 32 cores, host load ~17–23 from other sessions)
+
+### Headless `lag_bench` (ms, p50 / p95 / p99 / max, medians of 3 rounds)
+
+| scenario | idle | stressed (32 busy threads) |
+|---|---|---|
+| idle tick | 2.6 / 3.4 / 3.6 / 3.8 | 4.3 / 11.9 / 14.3 / 20.4 |
+| whole redraw | 9.6 / 11.1 / 11.1 / 11.1 | 19.4 / 31.4 / 31.4 / 31.4 |
+| typing (keystroke to frame, 40 ms apart) | 5.2 / 8.1 / 13.6 / 13.6 | 10.0 / 23.7 / 29.0 / 29.0 |
+| typing pause (debounced change + frame; spans incl. the keystrokes) | 2.5 / 2.8 / 3.2 / 3.2 | 6.0 / 8.9 / 11.1 / 11.1 |
+| session delta (write + frame) | 18.9 / 21.6 / 40.1 / 40.1 | 29.9 / 55.5 / 112.3 / 112.3 |
+| sidebar hover | 2.9 / 12.4 / 13.8 / 18.2 | 7.1 / 25.1 / 26.4 / 44.2 |
+| between wheel ticks (Home) | 2.8 / 5.6 / 6.3 / 9.6 | 5.4 / 18.3 / 26.4 / 35.3 |
+| sidebar scroll (Home, widget open) | 19.4 / 22.4 / 23.8 / 24.7 | 37.0 / 79.5 / 99.3 / 116.1 |
+| CI page hover | 1.2 / 6.4 / 8.7 / 12.7 | 1.8 / 10.7 / 29.6 / 77.1 |
+| between wheel ticks (CI page) | 1.2 / 2.4 / 2.5 / 2.7 | 2.2 / 7.4 / 9.3 / 11.1 |
+| sidebar scroll (CI page) | 14.7 / 17.0 / 17.7 / 25.1 | 25.6 / 38.6 / 70.3 / 93.0 |
+
+### Real window, the IDE vs Chromium (ms, p50 / p95 / max)
+
+Medians of 2 interleaved rounds (2026-12-08, host load ~35 from other sessions):
+
+| scenario | IDE idle | IDE stressed | Chrome idle | Chrome stressed |
+|---|---|---|---|---|
+| hover (sidebar row ↔ row) | 17.4 / 48.2 / 73.0 | 101.2 / 321.3 / 427.3 (2/60 no paint) | 4.3 / 6.0 / 7.9 | 10.5 / 34.7 / 113.0 |
+| wheel tick (sidebar) | 19.6 / 56.0 / 66.1 | 85.4 / 280.3 / 338.8 | 14.0 / 15.7 / 21.2 | 16.8 / 33.3 / 198.2 |
+| type (Assistant composer / textarea) | 33.3 / 75.2 / 94.8 | 202.2 / 362.7 / 452.4 | 2.1 / 3.4 / 16.0 | 7.6 / 18.0 / 25.4 |
+| click (row → board / select) | 35.9 / 78.7 / 85.2 | 49.8 / 204.7 / 266.7 | 3.8 / 11.3 / 15.5 | 18.1 / 92.1 / 110.2 |
+| noise (no input) | 30/30 no paint | 30/30 | 30/30 | 30/30 |
+
+An earlier run (2026-12-07, one round with both modes) agrees: IDE idle hover 16.1, wheel 17.1 and click 60.1 ms p50; stressed 98.5, 97.3 and 150 ms p50. That run stopped in round 2 when a Steam game started, by design.
+
+Without a region, the idle IDE damages the whole window about every 130–150 ms with no input: the offline "Syncing…" / "Retrying…" spinners repaint everything.
+
+Chrome's own Event Timing (`chrome-*.event-timing.txt`, the 2026-12-07 run) gives these p50/p95 values: idle keydown 16/16 and pointerover 16/32; stressed keydown 56/120, pointerover 32/136 and click 32/144. Entries start at 16 ms and have 8 ms granularity.
+
+On this rig, both apps rasterise on the CPU, so under stress the IDE's llvmpipe threads compete with the hogs as well. That penalty is real on a GPU-less machine but larger than on a machine with a real GPU. Still, the ordering holds: Chrome stays at 2–14 ms idle where the IDE needs 17–36 ms, and under stress the IDE's p50 is 3–27× Chrome's. Typing is the worst case: 202 ms against 7.6 ms.
+
+## Where the frame goes (headless spans, idle round)
+
+Wheel tick on the sidebar (Home, Assistant widget open), self time over 60 ticks (255 frames), idle round:
+
+| # | where | file | share |
+|---|---|---|---|
+| 1 | gpui `frame.prepaint`: the whole element tree is prepainted every frame (≈ 2.1 ms/frame) | `vendor/gpui-pre-*` window draw | ~51 % |
+| 2 | `eui.layout`: ≈ 17 layout passes per tick (the rail List's window move is O(rows)) | `crates/eui-gpui/src/view/mod.rs:1228`, `crates/eui-core/src/list.rs` (visible_range) | ~17 % |
+| 3 | gpui `frame.paint` (≈ 0.63 ms/frame) | gpui | ~15 % |
+| 4 | The Assistant widget renders on EVERY frame although only the rail moved: SteerSessionView, ChatScreenView, the dock composer, `chat.queues`, `composer.plus`/`element` (≈ 1 ms/frame). A cached view (`AnyView::cached`) would skip it | `ui/src/steer_viewer/render.rs:95`, `render_dock.rs:869`, `session_chat.rs:4920`, `chat_tab_composer.rs:769` | ~10 % |
+| 5 | gpui `frame.layout` | gpui | ~5 % |
+
+Session delta (one working session's row changes, 18.9 ms p50 idle):
+- `rail.derive` costs 3.5 ms each (`ui/src/sidebar.rs:1057`). That covers `rail.gather` at 1.9 ms (`shell_regions.rs:875`), `rail.set_data` at 0.85 ms (`:1147`), `rail.live_roots` (`:362`) and `rail.teams` (`:411`).
+- `steer.sync_list` → `steer.conversation_cards` (`steer_viewer/list_sync.rs:558/612`) and `cards.memo` (`steer_viewer/composer.rs:77`) each cost ≈ 0.7 ms × 3 frames per delta. That is the Assistant widget re-deriving per write (#PERF-32).
+
+Also:
+- The CI page's first hover pays `ci_page.build` (`ui/src/ci_page.rs:1142`): 35 ms idle, 66 ms stressed.
+- An idle offline IDE repaints the whole window about every 150 ms (spinners).
+- The headless idle tick costs 2.6 ms per frame, because the whole tree renders.
+
+## CI budget (proposal)
+
+Not implemented yet. A timing gate on hosted runners would flake: the headless numbers swing 2× with host load, and the bench needs a release `ui` test build (≈ 4–6 min). The proposal comes in two parts:
+
+1. **A count gate, in the PR `gate` when `crates/ui` is touched.** It is machine-independent and does not flake. Run `lag_bench` in a cheap mode with fewer CI runs, and assert:
+   - frames per input stay at 1 (wheel, hover, keystroke);
+   - a sidebar wheel tick renders the Assistant widget 0 times, which today is 1 per frame and becomes enforceable once item 4 above is fixed;
+   - a session delta derives the rail once, as the existing `rail_renders` assert already checks;
+   - the CI page builds once.
+
+   Each assert lands with the fix that makes it true.
+2. **A timing budget, in `release-suite.yml` on the mint self-hosted runner (`EXP_REQUIRE_GPU=1` class), release build.** `EXP_LAG_BUDGET=1` extends to: idle p95 wheel ≤ 25 ms, typing ≤ 16.7 ms, session delta ≤ 25 ms, hover ≤ 16.7 ms. That is today + ~15 %, so it catches a 1.5× regression. Tighten it with each fix toward the epic's 8 ms. Stressed numbers stay report-only (`lag-stress.sh`), because they depend on the host.

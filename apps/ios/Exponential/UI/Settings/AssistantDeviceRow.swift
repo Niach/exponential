@@ -168,6 +168,9 @@ struct AssistantDeviceRow: View {
         )
         .disabled(!canEdit)
         .accessibilityIdentifier("agent-device-row")
+        // #EXP-2549: in a settings search, the row's inset while it shows
+        // (its GlassPickerRowLabel counts it).
+        .settingsFormRow(title, marks: false)
         .background(
             Color.clear
                 .frame(width: 0, height: 0)
@@ -185,6 +188,8 @@ struct AssistantDeviceRow: View {
                 .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("assistant-space-waiting")
+                // #EXP-2549: a note, no row: gone in a settings search.
+                .settingsChrome()
         }
     }
 

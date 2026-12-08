@@ -67,12 +67,20 @@ struct AgentVoiceSection: View {
     }
 
     var body: some View {
-        Section {
+        // #EXP-2549: a settings search draws it as a glass band.
+        SettingsFormSection {
             languageRow
+                .settingsFormRow(Copy.language, marks: false)
             clipRow
+                .settingsFormRow(Copy.clip, marks: false)
             inputRow(.transcript)
+                .settingsFormRow(Copy.transcript)
             inputRow(.wakePhrase)
-            if teamAgent { wakeWordRow }
+                .settingsFormRow(Copy.wakePhrase)
+            if teamAgent {
+                wakeWordRow
+                    .settingsFormRow(AgentSettings.Wake.Copy.wakeWord, description: wakeDetail, marks: false)
+            }
         } header: {
             GlassSectionHeader(Copy.label)
         } footer: {
@@ -87,7 +95,6 @@ struct AgentVoiceSection: View {
                 }
             }
         }
-        .listRowBackground(glassFormRowFill)
         .task(id: teamAgent) { if teamAgent { await observeWake() } }
         .onAppear { reseed(.transcript); reseed(.wakePhrase) }
         // The synced row is the truth once the field is left.

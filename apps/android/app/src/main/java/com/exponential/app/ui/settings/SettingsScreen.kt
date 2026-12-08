@@ -3,7 +3,8 @@ package com.exponential.app.ui.settings
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.PinnedScaffold
-import com.exponential.app.domain.SettingsNav
+import com.exponential.app.domain.SettingsDialog
+import com.exponential.app.domain.SettingsDialogTables
 import com.exponential.app.domain.SettingsNavGroups
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,9 +25,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -35,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,12 +46,22 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import at.exponential.ui.primitives.EmptyStateSize
 import com.exponential.app.AppConstants
 import com.exponential.app.PlayStore
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.auth.ServerAccount
+import com.exponential.app.data.api.SteerDevice
+import com.exponential.app.data.db.TeamEntity
+import com.exponential.app.ui.components.EmptyState
+import com.exponential.app.ui.components.GlassPill
+import com.exponential.app.ui.components.GlassTextField
+import com.exponential.app.ui.components.LocalSettingsFilter
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.PickerValueRow
+import com.exponential.app.ui.components.PillSize
+import com.exponential.app.ui.components.SettingsFilter
+import com.exponential.app.ui.components.SettingsPageLead
 import com.exponential.app.ui.components.picker.Picker
 import com.exponential.app.ui.components.picker.PickerItem
 import com.exponential.app.ui.components.picker.PickerMode
@@ -55,6 +69,7 @@ import com.exponential.app.data.chatstore.ChatStoreSettings
 import com.exponential.app.data.chatstore.KeepToolSteps
 import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.pageEnd
+import com.exponential.app.ui.components.settingsRowShown
 import com.exponential.app.ui.gettingstarted.GettingStartedCopy
 import com.exponential.app.ui.gettingstarted.GettingStartedSheet
 import com.exponential.app.ui.gettingstarted.GettingStartedViewModel
@@ -63,60 +78,114 @@ import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassGroup
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
+/** What the settings list reads about the team in its switcher (#EXP-2109 counts). */
+data class SettingsTeamCounts(val members: Int = 0, val boards: Int = 0, val agents: Int = 0)
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val auth: AuthRepository,
     holder: com.exponential.app.data.db.DatabaseHolder,
     private val chatStoreSettings: ChatStoreSettings,
 ) : ViewModel() {
+    private val dbFlow = com.exponential.app.data.db.accountDatabaseFlow(auth, holder)
+
     val accounts: StateFlow<List<ServerAccount>> = auth.accounts
     val activeAccountId: StateFlow<String?> = auth.activeAccountId
-
-    /** The viewer's synced row (the card's picture). */
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val viewer: StateFlow<com.exponential.app.data.db.UserEntity?> =
-        kotlinx.coroutines.flow.combine(com.exponential.app.data.db.accountDatabaseFlow(auth, holder), auth.userId) { db, me -> db to me }
-            .flatMapLatest { (db, me) -> if (db == null || me == null) kotlinx.coroutines.flow.flowOf(null) else db.userDao().observeById(me) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** #EDE-114 (chat-store.json THE STORAGE SETTING): this device's `Keep tool steps` (null = Forever). */
     val keepToolStepsDays: StateFlow<Int?> = chatStoreSettings.days
 
     fun setKeepToolSteps(days: Int?) = chatStoreSettings.setDays(days)
+
+    /** #EXP-2549: the viewer's teams, in THE team order (the switcher's options). */
+    val teams: StateFlow<List<TeamEntity>> = dbFlow
+        .flatMapLatest { db -> db?.teamDao()?.observeAll()?.map { com.exponential.app.data.crossTeamOrder(it) } ?: flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The teams the viewer owns (`visible: owner` pages). */
+    val ownedTeamIds: StateFlow<Set<String>> = com.exponential.app.data.ownedTeamIdsFlow(dbFlow, auth.userId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    /** #EXP-2549 `devices`: the viewer's OWN devices (devices-list.json `mine`). */
+    val ownDevices: StateFlow<List<SteerDevice>> =
+        com.exponential.app.ui.steer.steerDeviceFlow(dbFlow, flowOf(null), auth.userId, allTeams = true)
+            .map { rows -> rows.orEmpty().filter { it.isMine } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The team in the switcher (null = the first team). */
+    val selectedTeamId = MutableStateFlow<String?>(null)
+
+    /** The Team rows' counts for the switcher's team (Members 8 · Boards 3 · Agents 2). */
+    val counts: StateFlow<SettingsTeamCounts> = combine(dbFlow, selectedTeamId, teams) { db, picked, all ->
+        Triple(db, picked ?: all.firstOrNull()?.id, Unit)
+    }.flatMapLatest { (db, teamId, _) ->
+        if (db == null || teamId == null) {
+            flowOf(SettingsTeamCounts())
+        } else {
+            combine(
+                db.teamMemberDao().observeByTeam(teamId),
+                db.boardDao().observeByTeam(teamId),
+                db.agentDefinitionDao().observeByTeam(teamId),
+            ) { members, boards, agents ->
+                // #EXP-1987: the Agents page lists the team's agents only.
+                SettingsTeamCounts(members.size, boards.size, agents.count { !it.isAssistant })
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsTeamCounts())
 }
 
+private fun conceptGlyph(name: String): ImageVector =
+    ExpIcons.byConcept(name) ?: ExpIcons.byName(name) ?: ExpIcons.uiChevronRight
+
 /**
- * #EXP-2109 (settings-nav.json `phone.settings`): THE SETTINGS TAB, only what is
- * the viewer's: their card (opens Account), then account, Assistant,
- * notifications, security · devices · about, then the servers and General (Getting started in it).
+ * #EXP-2549 (settings-nav.json `dialog`, phones): THE SETTINGS LIST — the
+ * search field, then `phone.groups` as Sections of Rows with a right
+ * chevron: Personal (no caption), Devices (one row per OWN device → its
+ * settings page), Team (the caption's inline team switcher re-scopes the
+ * team rows) and About; under them the servers and General. Reached from
+ * More › Settings and from a team's `…` › Settings ([initialTeamId] in the
+ * switcher, [onBack] the pushed page's back). Typing searches every row:
+ * the results replace the list.
  */
 @Composable
 fun SettingsScreen(
+    /** A page of the dialog: a personal / team page id, or `device:<deviceId>`. */
+    onOpenPage: (page: String, teamId: String?) -> Unit,
     onOpenAccount: (accountId: String) -> Unit,
-    onOpenAssistant: () -> Unit,
-    /** #EXP-1815: the source switches. */
-    onOpenNotifications: () -> Unit,
-    onOpenSecurity: () -> Unit,
-    onOpenDevices: () -> Unit,
-    onOpenAbout: () -> Unit,
     onOpenSyncDiagnostics: () -> Unit,
     onAddServer: () -> Unit,
     /** EXP-1270: Getting started's "Start a run": the composer. */
     onOpenComposer: () -> Unit,
+    /** A pushed list (a team's `…` › Settings) wears the back. */
+    onBack: (() -> Unit)? = null,
+    /** #EXP-2549: a route a search result's page opens (a prompt, an agent, a repo…). */
+    onNavigate: (route: String) -> Unit = {},
+    initialTeamId: String? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
     gettingStartedViewModel: GettingStartedViewModel = hiltViewModel(),
 ) {
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val activeId by viewModel.activeAccountId.collectAsStateWithLifecycle()
-    val viewer by viewModel.viewer.collectAsStateWithLifecycle()
-    com.exponential.app.navigation.TabProbeMark(com.exponential.app.navigation.MainTabs.SETTINGS, com.exponential.app.navigation.TabSwitchProbe.FRAME)
-    com.exponential.app.navigation.TabProbeMark(com.exponential.app.navigation.MainTabs.SETTINGS, com.exponential.app.navigation.TabSwitchProbe.CONTENT, accounts.isNotEmpty())
+    val teams by viewModel.teams.collectAsStateWithLifecycle()
+    val owned by viewModel.ownedTeamIds.collectAsStateWithLifecycle()
+    val ownDevices by viewModel.ownDevices.collectAsStateWithLifecycle()
+    val counts by viewModel.counts.collectAsStateWithLifecycle()
+    val pickedTeam by viewModel.selectedTeamId.collectAsStateWithLifecycle()
+    LaunchedEffect(initialTeamId) { if (initialTeamId != null) viewModel.selectedTeamId.value = initialTeamId }
+    if (onBack == null) {
+        com.exponential.app.navigation.TabProbeMark(com.exponential.app.navigation.MainTabs.SETTINGS, com.exponential.app.navigation.TabSwitchProbe.FRAME)
+        com.exponential.app.navigation.TabProbeMark(com.exponential.app.navigation.MainTabs.SETTINGS, com.exponential.app.navigation.TabSwitchProbe.CONTENT, accounts.isNotEmpty())
+    }
     // EXP-1270: the phones' Getting started ENTRY (web + IDE: the sidebar
     // entry) — the same block in a bottom sheet, gone once complete.
     val gettingStarted by gettingStartedViewModel.state.collectAsStateWithLifecycle()
@@ -124,12 +193,35 @@ fun SettingsScreen(
     val context = LocalContext.current
     val toaster = LocalToaster.current
     val account = accounts.firstOrNull { it.id == activeId }
+    var query by rememberSaveable { mutableStateOf("") }
+
+    val team = teams.firstOrNull { it.id == pickedTeam } ?: teams.firstOrNull()
+    val viewer = SettingsDialog.Viewer(
+        isOwner = team != null && team.id in owned,
+        devices = ownDevices.map { SettingsDialog.Device(it.deviceId, it.deviceLabel.ifBlank { it.deviceId }) },
+        teams = teams.map { it.slug },
+    )
+    val groups = SettingsDialog.groups(viewer)
+    val openPage: (String) -> Unit = { page ->
+        when {
+            page == "account" -> account?.let { onOpenAccount(it.id) }
+            else -> onOpenPage(page, team?.id)
+        }
+    }
 
     Scaffold(containerColor = Color.Transparent) { padding ->
         com.exponential.app.ui.components.PinnedHeaderColumn(
-            modifier = Modifier.padding(padding).fillMaxSize().testTag("settings-tab"),
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .testTag("settings-tab")
+                .then(if (initialTeamId != null) Modifier.testTag(com.exponential.app.ui.teams.TeamsTestIds.TEAM_SETTINGS) else Modifier),
             header = {
-                PageHeader(title = com.exponential.app.domain.Chats.Copy.HEADERS.getValue("settings"))
+                if (onBack != null) {
+                    PageHeader(title = SettingsDialogTables.PHONE_TITLE, onBack = onBack, modifier = Modifier.statusBarsPadding())
+                } else {
+                    PageHeader(title = SettingsDialogTables.PHONE_TITLE)
+                }
             },
         ) {
             Column(
@@ -140,20 +232,76 @@ fun SettingsScreen(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                if (account != null) {
-                    ViewerCard(account, viewer, onClick = { onOpenAccount(account.id) })
+                val clearSearch: (@Composable () -> Unit)? = if (query.isEmpty()) null else ({
+                    Icon(
+                        ExpIcons.uiClose,
+                        contentDescription = "Clear",
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+                        modifier = Modifier.size(18.dp).clickable { query = "" },
+                    )
+                })
+                GlassTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = SettingsDialogTables.Search.PLACEHOLDER,
+                    singleLine = true,
+                    leadingIcon = {
+                        Icon(
+                            ExpIcons.navSearch,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+                        )
+                    },
+                    trailingIcon = clearSearch,
+                    modifier = Modifier.fillMaxWidth().testTag(SettingsDialogTables.TestIds.SEARCH),
+                )
+                if (SettingsDialog.searchWords(query).isNotEmpty()) {
+                    SettingsSearchResults(
+                        query = query,
+                        viewer = viewer,
+                        teamId = team?.id,
+                        accountId = activeId,
+                        onOpen = { page ->
+                            query = ""
+                            openPage(page)
+                        },
+                        onNavigate = onNavigate,
+                    )
+                    return@Column
                 }
-                SettingsNavGroups.phoneSettingsGroups().forEach { group ->
-                    Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
-                        group.forEach { id ->
-                            SettingsPageRow(id) {
-                                when (id) {
-                                    "account" -> account?.let { onOpenAccount(it.id) }
-                                    SettingsNavGroups.ASSISTANT -> onOpenAssistant()
-                                    "notifications" -> onOpenNotifications()
-                                    "security" -> onOpenSecurity()
-                                    SettingsNav.DEVICES -> onOpenDevices()
-                                    "about" -> onOpenAbout()
+                groups.forEach { group ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("settings-group-${group.id}")) {
+                        if (group.id == "team" && team != null) {
+                            SectionHeader(group.label ?: "") {
+                                TeamSwitcher(teams, team) { viewModel.selectedTeamId.value = it }
+                            }
+                        } else if (group.label != null) {
+                            SectionHeader(group.label)
+                        }
+                        Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
+                            group.items.forEach { id ->
+                                val deviceId = SettingsDialog.devicePageDevice(id)
+                                if (deviceId != null) {
+                                    val device = ownDevices.firstOrNull { it.deviceId == deviceId } ?: return@forEach
+                                    SettingsRow(
+                                        // The device's own icon (contract `deviceIcon`: the owner's pick, else its kind default).
+                                        icon = com.exponential.app.ui.components.deviceIcon(device, cloud = device.cloud != null),
+                                        title = device.deviceLabel.ifBlank { device.deviceId },
+                                        onClick = { onOpenPage(id, team?.id) },
+                                        modifier = Modifier.testTag("${SettingsDialogTables.TestIds.NAV_ROW}-device"),
+                                    )
+                                } else {
+                                    DialogPageRow(
+                                        id = id,
+                                        count = when (id) {
+                                            "members" -> counts.members
+                                            "boards" -> counts.boards
+                                            "agents" -> counts.agents
+                                            else -> null
+                                        },
+                                        team = group.id == "team",
+                                        onClick = { openPage(id) },
+                                    )
                                 }
                             }
                         }
@@ -207,51 +355,44 @@ fun SettingsScreen(
     }
 }
 
-/** The viewer's card: avatar, name, email; opens Account. */
+/** The Team caption's trailing control: the inline Select of the viewer's teams. */
 @Composable
-private fun ViewerCard(account: ServerAccount, user: com.exponential.app.data.db.UserEntity?, onClick: () -> Unit) {
-    val name = account.userName?.takeIf { it.isNotBlank() } ?: user?.name?.takeIf { it.isNotBlank() } ?: account.userEmail.orEmpty()
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp)
-            .testTag("settings-viewer"),
-    ) {
-        com.exponential.app.ui.components.UserAvatar(user = user, nameOrEmail = name, size = 56.dp, userId = account.userId)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                name,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = 0.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val email = account.userEmail
-            if (!email.isNullOrBlank() && email != name) {
-                Text(
-                    email,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+private fun TeamSwitcher(teams: List<TeamEntity>, team: TeamEntity, onPick: (String) -> Unit) {
+    Picker(
+        items = teams.map { PickerItem(value = it.id, label = it.name) },
+        mode = PickerMode.Single,
+        value = setOf(team.id),
+        onChange = { picked -> picked.firstOrNull()?.let(onPick) },
+        title = "Team",
+    ) { open ->
+        GlassPill(
+            label = team.name,
+            onClick = open,
+            size = PillSize.Sm,
+            trailing = {
+                Icon(
+                    ExpIcons.uiChevronDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
                 )
-            }
-        }
+            },
+            modifier = Modifier.testTag(SettingsDialogTables.TestIds.SWITCHER),
+        )
     }
 }
 
-/** One `phone.settings` page's row. */
+/** One page's row in the list: its icon + label, a chevron (team rows: their count). */
 @Composable
-private fun SettingsPageRow(id: String, onClick: () -> Unit) {
-    val page = SettingsNavGroups.page(id) ?: return
+private fun DialogPageRow(id: String, count: Int?, team: Boolean, onClick: () -> Unit) {
+    val page = SettingsDialog.page(id) ?: return
     SettingsRow(
-        icon = ExpIcons.byConcept(page.icon) ?: ExpIcons.uiChevronRight,
+        icon = conceptGlyph(page.icon),
         title = page.label,
+        trailingCount = count,
         onClick = onClick,
-        modifier = Modifier.testTag("settings-$id"),
+        // The shots walk + tests address personal rows by id, team rows by the nav row id.
+        modifier = if (team) Modifier.testTag(com.exponential.app.domain.SettingsNav.ROW_TEST_ID) else Modifier.testTag("settings-$id"),
         // #EXP-1987: the brand mark, never the page's concept glyph.
         leading = if (id == SettingsNavGroups.ASSISTANT) {
             { com.exponential.app.ui.components.ExponentialMark(size = 22.dp, tint = MaterialTheme.colorScheme.onSurface) }
@@ -309,6 +450,8 @@ internal fun SettingsRow(
     /** #EXP-2109: a drawn trailing before the chevron (a count badge). */
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    // #EXP-2549: a settings search draws only the matching rows.
+    if (!settingsRowShown(title, subtitle)) return
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -422,101 +565,6 @@ private fun ServerRow(account: ServerAccount, onClick: () -> Unit) {
     }
 }
 
-// ── A team's settings page (#EXP-2109, settings-nav.json `phone.team`) ───────
-
-/** What the team settings page reads about its team. */
-data class TeamSettingsRootState(
-    val members: Int = 0,
-    val boards: Int = 0,
-    val agents: Int = 0,
-    /** The viewer owns the team (settings-nav.json `visible: owner`). */
-    val owner: Boolean = false,
-)
-
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@HiltViewModel
-class TeamSettingsRootViewModel @Inject constructor(
-    savedStateHandle: androidx.lifecycle.SavedStateHandle,
-    auth: AuthRepository,
-    holder: com.exponential.app.data.db.DatabaseHolder,
-) : ViewModel() {
-    val teamId: String = savedStateHandle[com.exponential.app.data.ARG_TEAM] ?: ""
-
-    val state: StateFlow<TeamSettingsRootState> =
-        kotlinx.coroutines.flow.combine(com.exponential.app.data.db.accountDatabaseFlow(auth, holder), auth.userId) { db, me -> db to me }
-            .flatMapLatest { (db, me) ->
-                if (db == null) {
-                    kotlinx.coroutines.flow.flowOf(TeamSettingsRootState())
-                } else {
-                    kotlinx.coroutines.flow.combine(
-                        db.teamMemberDao().observeByTeam(teamId),
-                        db.boardDao().observeByTeam(teamId),
-                        db.agentDefinitionDao().observeByTeam(teamId),
-                    ) { members, boards, agents ->
-                        TeamSettingsRootState(
-                            members = members.size,
-                            boards = boards.size,
-                            // #EXP-1987: the Agents page lists the team's agents only.
-                            agents = agents.count { !it.isAssistant },
-                            owner = me != null && members.any {
-                                it.userId == me && it.role == com.exponential.app.domain.DomainContract.teamRoleOwner
-                            },
-                        )
-                    }
-                }
-            }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TeamSettingsRootState())
-}
-
-/** A team's SETTINGS page (its `…` menu): `phone.team` in order under the
- *  title Settings, each row its own page. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TeamSettingsRootScreen(
-    onBack: () -> Unit,
-    /** A [SettingsNav] row id. */
-    onOpenSection: (teamId: String, section: String) -> Unit,
-    viewModel: TeamSettingsRootViewModel = hiltViewModel(),
-) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    PinnedScaffold(
-        topBar = {
-            PageHeader(
-                title = com.exponential.app.domain.SidebarTree.Copy.SETTINGS,
-                onBack = onBack,
-                modifier = Modifier.statusBarsPadding(),
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .pageEnd()
-                .testTag(com.exponential.app.ui.teams.TeamsTestIds.TEAM_SETTINGS),
-        ) {
-            Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {
-                SettingsNavGroups.phoneTeamRows(isOwner = state.owner).forEach { row ->
-                    SettingsRow(
-                        icon = ExpIcons.byConcept(row.icon) ?: ExpIcons.uiChevronRight,
-                        title = row.label,
-                        trailingCount = when (row.count) {
-                            "members" -> state.members
-                            "boards" -> state.boards
-                            "agents" -> state.agents
-                            else -> null
-                        },
-                        onClick = { onOpenSection(viewModel.teamId, row.id) },
-                        modifier = Modifier.testTag(SettingsNav.ROW_TEST_ID),
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** #EXP-2109 (settings-nav.json `security`): how the account signs in. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -525,9 +573,6 @@ fun SecuritySettingsScreen(
     settings: SettingsViewModel = hiltViewModel(),
     viewModel: ServerDetailViewModel = hiltViewModel(),
 ) {
-    val accounts by settings.accounts.collectAsStateWithLifecycle()
-    val activeId by settings.activeAccountId.collectAsStateWithLifecycle()
-    val account = accounts.firstOrNull { it.id == activeId }
     PinnedScaffold(
         topBar = {
             PageHeader(
@@ -545,10 +590,46 @@ fun SecuritySettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .pageEnd(),
         ) {
-            if (account?.token != null) {
-                LaunchedEffect(account.id, account.token) { viewModel.loadMethods(account.id) }
-                SignInMethodsSection(accountId = account.id, viewModel = viewModel)
-            }
+            SettingsPageLead()
+            SecuritySettingsBody(settings, viewModel)
         }
+    }
+}
+
+/** #EXP-2549: the Security page's content (the page, and the settings search's filter mode). */
+@Composable
+fun SecuritySettingsBody(
+    settings: SettingsViewModel = hiltViewModel(),
+    viewModel: ServerDetailViewModel = hiltViewModel(),
+) {
+    val accounts by settings.accounts.collectAsStateWithLifecycle()
+    val activeId by settings.activeAccountId.collectAsStateWithLifecycle()
+    val account = accounts.firstOrNull { it.id == activeId }
+    if (account?.token != null) {
+        LaunchedEffect(account.id, account.token) { viewModel.loadMethods(account.id) }
+        SignInMethodsSection(accountId = account.id, viewModel = viewModel)
+    }
+}
+
+/**
+ * #EXP-2549: hosts a settings dialog page on phones — provides its head
+ * (`SettingsDialog.pageHead`, `{team}` = [teamId]'s name) so the page draws
+ * the muted description as its first line ([SettingsPageLead]); the title
+ * stays the page's top bar's, ONCE.
+ */
+@Composable
+fun SettingsPageHost(
+    page: String,
+    teamId: String? = null,
+    viewModel: SettingsViewModel = hiltViewModel(),
+    content: @Composable () -> Unit,
+) {
+    val teams by viewModel.teams.collectAsStateWithLifecycle()
+    val id = if (page == "boards" && SettingsDialog.page("boards") == null) "all-boards" else page
+    // #EXP-2549 OPENING: the page last open in this app run (the entry reopens it).
+    LaunchedEffect(id, teamId) { SettingsDialog.lastPage.record(id, teamId) }
+    val head = SettingsDialog.pageHead(id, team = teams.firstOrNull { it.id == teamId }?.name)
+    CompositionLocalProvider(com.exponential.app.ui.components.LocalSettingsPageHead provides head) {
+        content()
     }
 }

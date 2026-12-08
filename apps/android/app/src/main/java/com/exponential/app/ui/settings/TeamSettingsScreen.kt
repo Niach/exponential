@@ -15,6 +15,11 @@ import com.exponential.app.ui.components.picker.PickerItem
 import com.exponential.app.ui.components.picker.PickerMode
 import com.exponential.app.ui.components.PickerValueRow
 import com.exponential.app.ui.components.SectionBand
+import com.exponential.app.ui.components.SettingsBand
+import com.exponential.app.ui.components.SettingsChrome
+import com.exponential.app.ui.components.SettingsFilterRow
+import com.exponential.app.ui.components.settingsBodyArrangement
+import com.exponential.app.ui.components.settingsRowShown
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -248,26 +253,7 @@ fun TeamSettingsScreen(
     onLeftTeam: () -> Unit = onBack,
     viewModel: TeamSettingsViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
     val section = viewModel.section
-
-    // FEED-79: a failed action is an error toast; pop back once the team is
-    // actually deleted (parity with the previous screen's behavior).
-    FailedActionToast(state.transient, onShown = viewModel::consumeTransient)
-    LaunchedEffect(state.teamDeleted) {
-        if (state.teamDeleted) onBack()
-    }
-    val leftTeam by viewModel.leftTeam.collectAsStateWithLifecycle()
-    LaunchedEffect(leftTeam) {
-        if (leftTeam) onLeftTeam()
-    }
-
-    // Owner-only controls are HIDDEN for non-owners (full web parity) — the
-    // server enforces team-owner on these mutations anyway.
-    val isOwner = state.isOwner
-    // A single confirm target, funnelled through the one SettingsConfirmDialog
-    // so no mutation fires without an explicit confirm.
-    var confirm by remember { mutableStateOf<SettingsConfirm?>(null) }
     val title = section?.let { id -> SettingsNav.ROWS.firstOrNull { it.id == id }?.label } ?: "Settings"
 
     PinnedScaffold(
@@ -286,8 +272,51 @@ fun TeamSettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
                 .pageEnd(),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
+            TeamSettingsBody(onDeleted = onBack, onOpenRepo = onOpenRepo, onLeftTeam = onLeftTeam, viewModel = viewModel)
+        }
+    }
+}
+
+/**
+ * #EXP-2549: a team settings page's content (its `section`'s bands) without
+ * the page's top bar or scroll — the page itself, and what the settings
+ * search draws in filter mode.
+ */
+@Composable
+fun TeamSettingsBody(
+    onDeleted: () -> Unit,
+    onOpenRepo: (repositoryId: String) -> Unit = {},
+    onLeftTeam: () -> Unit = onDeleted,
+    viewModel: TeamSettingsViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val section = viewModel.section
+
+    // FEED-79: a failed action is an error toast; pop back once the team is
+    // actually deleted (parity with the previous screen's behavior).
+    FailedActionToast(state.transient, onShown = viewModel::consumeTransient)
+    LaunchedEffect(state.teamDeleted) {
+        if (state.teamDeleted) onDeleted()
+    }
+    val leftTeam by viewModel.leftTeam.collectAsStateWithLifecycle()
+    LaunchedEffect(leftTeam) {
+        if (leftTeam) onLeftTeam()
+    }
+
+    // Owner-only controls are HIDDEN for non-owners (full web parity) — the
+    // server enforces team-owner on these mutations anyway.
+    val isOwner = state.isOwner
+    // A single confirm target, funnelled through the one SettingsConfirmDialog
+    // so no mutation fires without an explicit confirm.
+    var confirm by remember { mutableStateOf<SettingsConfirm?>(null) }
+
+    run {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = settingsBodyArrangement(24.dp),
+        ) {
+            com.exponential.app.ui.components.SettingsPageLead()
             val all = section == null
             if (all || section == SettingsNav.GENERAL) TeamGeneral(state, viewModel)
             if (all || section == SettingsNav.BOARDS) {
@@ -339,8 +368,8 @@ private fun TeamGeneral(state: TeamSettingsState, viewModel: TeamSettingsViewMod
     var name by remember(team.id, team.name) { mutableStateOf(team.name) }
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary)
 
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Column {
+    Column(verticalArrangement = settingsBodyArrangement(20.dp)) {
+        SettingsBand {
             SectionHeader("General")
             Column(Modifier.fillMaxWidth().glassGroup()) {
                 TextFieldRow(
@@ -380,7 +409,7 @@ private fun TeamGeneral(state: TeamSettingsState, viewModel: TeamSettingsViewMod
         }
         // #EXP-1710 (merge-train.json MODE): the merge train's ONE select
         // row (replaces Yolo mode), owners only: Automatic | After approval.
-        Column(Modifier.fillMaxWidth().glassGroup()) {
+        SettingsBand(Modifier.fillMaxWidth().glassGroup()) {
             val modes = remember {
                 listOf(
                     PickerItem(MergeTrain.MODE_AUTO, MergeTrain.Copy.Settings.AUTO),
@@ -405,7 +434,9 @@ private fun TeamGeneral(state: TeamSettingsState, viewModel: TeamSettingsViewMod
                 )
             }
         }
-        Column {
+        SettingsBand {
+            // #EXP-2549: the band IS the Team prompt row.
+            if (!settingsRowShown(TEAM_PROMPT_TITLE)) return@SettingsBand
             val status = when {
                 prompt.saving -> InlineStatusState.Saving
                 prompt.justSaved -> InlineStatusState.Saved
@@ -506,9 +537,11 @@ private fun PutAwayBand(
     caption: (PutAwayBoard) -> String,
     onAction: (PutAwayBoard) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SettingsBand(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeader(title)
         rows.forEach { board ->
+            // #EXP-2549: the row's text = its name and its action.
+            if (!settingsRowShown(board.name, action)) return@forEach
             PutAwayRow(
                 iconName = boardIconName(board.icon, board.repositoryId),
                 color = board.color,
@@ -590,9 +623,10 @@ private fun DeletedIssuesBand(
     if (putAway.deletedIssues.isEmpty()) return
     val actions = IssueTrash.actions(if (isOwner) DomainContract.teamRoleOwner else DomainContract.teamRoleMember)
     val boardById = state.boards.associateBy { it.id }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SettingsBand(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeader(IssueTrash.BAND)
         putAway.deletedIssues.forEach { issue ->
+            if (!settingsRowShown(IssueTrash.rowText(issue.identifier, issue.title), IssueTrash.RESTORE)) return@forEach
             val board = boardById[issue.boardId]
             val busy = putAway.pendingId == issue.id
             PutAwayRow(
@@ -628,7 +662,7 @@ private fun BoardsSection(
     onConfirm: (SettingsConfirm) -> Unit,
 ) {
     var showCreateBoard by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SettingsBand(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Header row: title + board count + a compact "New board" pill — the
         // iOS Boards header's shape (EXP-331), now the shared [SectionHeader]
         // with its own count slot. "New board" is owner-only in team settings
@@ -636,21 +670,24 @@ private fun BoardsSection(
         // stay open (they target the user's default team via getDefault).
         SectionHeader("Boards") {
             if (isOwner) {
-                GlassPill(
-                    "New board",
-                    icon = ExpIcons.uiAdd,
-                    size = PillSize.Sm, // P105: band pills are Sm (iOS)
-                    onClick = { showCreateBoard = true },
-                )
+                SettingsFilterRow("New board") {
+                    GlassPill(
+                        "New board",
+                        icon = ExpIcons.uiAdd,
+                        size = PillSize.Sm, // P105: band pills are Sm (iOS)
+                        onClick = { showCreateBoard = true },
+                    )
+                }
             }
         }
         if (state.boards.isEmpty()) {
-            EmptyState(EmptyStateCopy.teamBoards)
+            SettingsChrome { EmptyState(EmptyStateCopy.teamBoards) }
         }
         // Slim per-row glass cards (iOS parity, EXP-331) instead of one tall
         // grouped section.
         var repoTarget by remember { mutableStateOf<BoardEntity?>(null) }
         state.boards.forEach { board ->
+            if (!settingsRowShown(board.name)) return@forEach
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -816,16 +853,18 @@ private fun RepositoriesSection(
         onPauseOrDispose {}
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SettingsBand(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Always shown (member-level since EXP-557): the picker itself handles
         // the not-configured / not-connected states.
         SectionHeader(GithubCopy.SECTION_TITLE, loading = state.reposRefreshing) {
-            GlassPill(
-                GithubCopy.ADD_REPOSITORY,
-                icon = if (isOwner) ExpIcons.uiAdd else ExpIcons.uiGithub,
-                size = PillSize.Sm, // P105: band pills are Sm (iOS)
-                onClick = { showAddRepo = true },
-            )
+            SettingsFilterRow(GithubCopy.ADD_REPOSITORY) {
+                GlassPill(
+                    GithubCopy.ADD_REPOSITORY,
+                    icon = if (isOwner) ExpIcons.uiAdd else ExpIcons.uiGithub,
+                    size = PillSize.Sm, // P105: band pills are Sm (iOS)
+                    onClick = { showAddRepo = true },
+                )
+            }
         }
         val context = LocalContext.current
         GithubStatusBlock(
@@ -844,16 +883,20 @@ private fun RepositoriesSection(
         // EXP-721: one self-bordered glass row per repository. EXP-1275: the
         // first load = skeleton rows in the repository row's geometry.
         if (!state.reposLoaded) {
-            SkeletonRows(rows = 2, rowHeight = 44.dp, dot = false)
+            SettingsChrome { SkeletonRows(rows = 2, rowHeight = 44.dp, dot = false) }
         } else if (state.repos.isEmpty()) {
             // EXP-1274: the shared list empty state ×4.
-            EmptyState(
-                title = GithubCopy.NO_REPOSITORIES,
-                icon = ExpIcons.settingsRepositories,
-                size = at.exponential.ui.primitives.EmptyStateSize.List,
-            )
+            SettingsChrome {
+                EmptyState(
+                    title = GithubCopy.NO_REPOSITORIES,
+                    icon = ExpIcons.settingsRepositories,
+                    size = at.exponential.ui.primitives.EmptyStateSize.List,
+                )
+            }
         }
         state.repos.forEach { repo ->
+            // #EXP-2549: the row's text = its name, its branch chip.
+            if (!settingsRowShown(repo.fullName, "Default branch ${repo.defaultBranch}")) return@forEach
             RepositoryRow(
                 repo = repo,
                 boards = state.boards,
@@ -1052,7 +1095,8 @@ private fun MembersSection(
     onConfirm: (SettingsConfirm) -> Unit,
     onRevokeInvite: (inviteId: String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = settingsBodyArrangement(8.dp)) {
+    SettingsBand(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Web `members-section.tsx`: the Members band over the roster.
         SectionHeader("Members")
         // A team must always keep at least one owner.
@@ -1072,6 +1116,7 @@ private fun MembersSection(
             val canRemove = isOwner && !isYou
             val hasActions = canMakeOwner || canMakeMember || canLeave || canRemove
             val displayName = userDisplayName(row.user, row.member.userId)
+            if (!settingsRowShown(displayName, listOfNotNull(row.user?.email, row.member.role).joinToString(" "))) return@forEach
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 // EXP-698: 12dp between the avatar, the name column, the
@@ -1210,26 +1255,29 @@ private fun MembersSection(
                 }
             }
         }
+    }
         // EXP-725: minting an invite link is owner-only server-side.
         // Web `InviteControls`: a hairline, the Invite members band over THE
         // invite-by-email form (Send invite · Add without inviting), then the
         // outline Generate invite link.
         val teamId = state.team?.id
         if (isOwner && teamId != null) {
-            GroupDivider()
-            Spacer(Modifier.size(8.dp))
-            InviteMemberForm(viewModel)
-            Spacer(Modifier.size(8.dp))
-            InviteLinkCard(teamId = teamId, bare = true)
+            SettingsChrome {
+                GroupDivider()
+                Spacer(Modifier.size(8.dp))
+            }
+            InviteMemberForm(viewModel, teamId)
         }
         // EXP-1267 ×4 (web `InviteControls`): the open links, owner-only like
         // the invite controls they belong to. Row anatomy = mail/link glyph ·
         // email or "Link invite" · role pill · "Expires Mon D" · revoke.
         if (isOwner && state.pendingInvites.isNotEmpty()) {
-            Spacer(Modifier.size(8.dp))
+            SettingsChrome { Spacer(Modifier.size(8.dp)) }
+            SettingsBand(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionHeader("Pending invites")
             state.pendingInvites.forEach { invite ->
                 val email = invite.email?.takeIf { it.isNotBlank() }
+                if (!settingsRowShown(email ?: "Link invite", invite.role)) return@forEach
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1290,6 +1338,7 @@ private fun MembersSection(
                     )
                 }
             }
+            }
         }
     }
 }
@@ -1302,7 +1351,7 @@ private fun MembersSection(
  * the link to share.
  */
 @Composable
-private fun InviteMemberForm(viewModel: TeamSettingsViewModel) {
+private fun InviteMemberForm(viewModel: TeamSettingsViewModel, teamId: String) {
     val form by viewModel.inviteForm.collectAsStateWithLifecycle()
     val toaster = LocalToaster.current
     var name by remember { mutableStateOf("") }
@@ -1315,8 +1364,13 @@ private fun InviteMemberForm(viewModel: TeamSettingsViewModel) {
     }
     val busy = form.sending || form.adding
     val canSubmit = email.isNotBlank()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SettingsBand(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeader("Invite members")
+        // #EXP-2549: a settings search draws the form with whichever of its
+        // two actions match (the fields go with them), the link on its own.
+        val sendShown = settingsRowShown("Send invite")
+        val addShown = settingsRowShown("Add without inviting")
+        if (sendShown || addShown) {
         GlassTextField(
             value = name,
             onValueChange = { name = it },
@@ -1339,14 +1393,15 @@ private fun InviteMemberForm(viewModel: TeamSettingsViewModel) {
             modifier = Modifier.fillMaxWidth().testTag("invite-email"),
         )
         FieldError(form.emailError)
-        GlassSubmitButton(
+        }
+        if (sendShown) GlassSubmitButton(
             label = if (form.sending) com.exponential.app.domain.FeedbackStates.PENDING_WORDS.getValue("invite") else "Send invite",
             onClick = { viewModel.sendInvite(email, name) { toaster.success(it) } },
             enabled = canSubmit && !busy,
             icon = { Icon(ExpIcons.uiMail, contentDescription = null, modifier = Modifier.size(16.dp)) },
             modifier = Modifier.testTag("invite-send"),
         )
-        GlassOAuthButton(
+        if (addShown) GlassOAuthButton(
             label = "Add without inviting",
             onClick = { if (canSubmit && !busy) viewModel.addWithoutInviting(email, name) { toaster.success(it) } },
             icon = { Icon(ExpIcons.uiInvite, contentDescription = null, modifier = Modifier.size(16.dp)) },
@@ -1355,13 +1410,17 @@ private fun InviteMemberForm(viewModel: TeamSettingsViewModel) {
                 .alpha(if (canSubmit && !busy) 1f else 0.5f)
                 .testTag("invite-add-without-inviting"),
         )
-        form.inviteUrl?.let { url ->
+        if (sendShown || addShown) form.inviteUrl?.let { url ->
             Text(
                 url,
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = ExpMono),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.testTag("invite-url-input"),
             )
+        }
+        SettingsFilterRow("Generate invite link") {
+            SettingsChrome { Spacer(Modifier.size(8.dp)) }
+            InviteLinkCard(teamId = teamId, bare = true)
         }
     }
 }
@@ -1375,22 +1434,25 @@ private fun LabelsSection(
     var showCreate by remember { mutableStateOf(false) }
     // Labels are member-level (not owner-gated) — a confirmation dialog is the
     // only guard on delete.
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SettingsBand(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Header row: title + label count + a compact "New label" pill — the
         // same recipe as the Boards/Repositories headers and iOS (EXP-331).
         SectionHeader("Labels") {
-            GlassPill(
-                "New label",
-                icon = ExpIcons.uiAdd,
-                size = PillSize.Sm, // P105: band pills are Sm (iOS)
-                onClick = { showCreate = true },
-            )
+            SettingsFilterRow("New label") {
+                GlassPill(
+                    "New label",
+                    icon = ExpIcons.uiAdd,
+                    size = PillSize.Sm, // P105: band pills are Sm (iOS)
+                    onClick = { showCreate = true },
+                )
+            }
         }
         if (state.labels.isEmpty()) {
-            EmptyState(EmptyStateCopy.labels)
+            SettingsChrome { EmptyState(EmptyStateCopy.labels) }
         }
         // Slim per-row glass cards (iOS parity, EXP-331).
         state.labels.forEach { label ->
+            if (!settingsRowShown(label.name)) return@forEach
             LabelRow(
                 label = label,
                 viewModel = viewModel,
@@ -1672,6 +1734,8 @@ private fun GithubStatusBlock(
     val open: (String) -> Unit = { url ->
         CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
     }
+    // #EXP-2549: the block reads as ONE settings row (its sentence + its actions).
+    if (!settingsRowShown(githubStatusRowLabel(status, failed), githubStatusRowText(status))) return
     // A failed probe with nothing loaded (FEED-79: quiet, no toast) = the
     // failed line with Retry, iOS parity; loading = nothing.
     if (status == null) {
@@ -1724,6 +1788,30 @@ private fun GithubStatusBlock(
             else -> ConnectedAccounts(status, secondary, tertiary, open, onDisconnect)
         }
     }
+}
+
+/** #EXP-2549: the GitHub block's row label in a settings search (its sentence). */
+private fun githubStatusRowLabel(status: GithubStatusResult?, failed: Boolean): String = when {
+    status == null -> if (failed) GithubCopy.STATUS_FAILED else ""
+    !status.configured -> GithubCopy.NOT_CONFIGURED
+    !status.isLinked -> GithubCopy.CONNECT_GITHUB
+    status.needsReconnect -> GithubCopy.RECONNECT
+    else -> status.login?.let(GithubCopy::connectedAs) ?: GithubCopy.CONNECTED
+}
+
+/** The rest of the block's text (its other lines and actions). */
+private fun githubStatusRowText(status: GithubStatusResult?): String? = when {
+    status == null || !status.configured -> null
+    !status.isLinked -> GithubCopy.NOT_LINKED
+    status.needsReconnect -> "${GithubCopy.RECONNECT_NEEDED} ${GithubCopy.DISCONNECT}"
+    status.installations.isEmpty() -> "${GithubCopy.DISCONNECT} ${GithubCopy.NOT_INSTALLED} ${GithubCopy.INSTALL_APP}"
+    else -> listOf(
+        GithubCopy.DISCONNECT,
+        GithubCopy.ACCOUNTS_HEADER,
+        status.installations.joinToString(" ") { "${installationLabel(it)} ${GithubCopy.CONFIGURE}" },
+        GithubCopy.INSTALLATION_CAPTION,
+        GithubCopy.INSTALL_ANOTHER,
+    ).joinToString(" ")
 }
 
 /** One status line: leading glyph, the sentence, an optional trailing control, and pills that wrap. */

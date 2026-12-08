@@ -5,11 +5,9 @@
 //! [`DevicePageView`] = `Screen::Device`: the header (glyph, name, version,
 //! Online / Offline, Settings), the device's logins with their two limit
 //! bars (`Accounts`), every session running on it across the member's teams
-//! with each row's team mark on its lead (`Running`); on THIS device also the four
-//! This-device blocks that left Settings (settings-nav.json
-//! `nav.desktopNavs.device`: Tools, Coding CLIs, Worktrees, Sessions,
-//! Models),
-//! stacked under the sections.
+//! with each row's team mark on its lead (`Running`). #EXP-2549: THIS
+//! device's settings pages (Tools, Coding CLIs, Worktrees, Sessions, Models
+//! & voice) live in the Settings dialog's This device group.
 //!
 //! [`DeviceSettingsPage`] = `Screen::DeviceSettings`: the old Device settings
 //! dialog's body ([`crate::device_settings::DeviceSettingsView`]) as a page.
@@ -49,7 +47,6 @@ const MARK_PX: f32 = 16.;
 
 const COPY_ACCOUNTS: &str = "Accounts";
 const COPY_RUNNING: &str = "Running";
-const COPY_CODING_CLIS: &str = "Coding CLIs";
 const COPY_ONLINE: &str = "Online";
 const COPY_THIS_DEVICE: &str = "This device";
 const COPY_DEVICE: &str = "Device";
@@ -102,6 +99,13 @@ fn is_this_device(device_id: &str, row: Option<&DeviceRow>, cx: &App) -> bool {
     }
     let Some(own) = own_steer_id(cx) else { return false };
     device_id == own || row.and_then(|row| row.device_id.as_deref()) == Some(own.as_str())
+}
+
+/// #EXP-2549: whether `device_id` (a `devices` row id or a steer id;
+/// empty = this one) names the machine this app runs on.
+pub(crate) fn is_this_device_id(device_id: &str, cx: &App) -> bool {
+    let row = if device_id.is_empty() { None } else { resolve_row(device_id, cx) };
+    is_this_device(device_id, row.as_ref(), cx) || this_device_row_id(cx).as_deref() == Some(device_id)
 }
 
 /// A device's display name: its label, else its steer id.
@@ -237,21 +241,10 @@ fn group_row() -> Div {
 // ---------------------------------------------------------------------------
 
 /// The This-device blocks (settings-nav.json `nav.desktopNavs.device`).
-struct ThisDevicePanes {
-    tools: Entity<crate::settings::tools::ToolsPane>,
-    clis: Entity<crate::settings::agents::AgentsPane>,
-    worktrees: Entity<crate::settings::local_repos::LocalReposPane>,
-    sessions: Entity<crate::settings::sessions::SessionsPane>,
-    /// #EXP-2248: This device › Models (device-models.json).
-    models: Entity<crate::device_models::ModelsSection>,
-}
-
 /// `Screen::Device` (#EXP-2027).
 pub(crate) struct DevicePageView {
     device_id: String,
     scroll: ScrollHandle,
-    /// Built the first time this machine's page shows.
-    panes: Option<ThisDevicePanes>,
     /// #EXP-2161: a team owner's members list on a device they do not own,
     /// and a `devices.dropAssistantTeam` in flight.
     members: Option<Entity<crate::member_spaces::MemberSpacesList>>,
@@ -277,7 +270,7 @@ impl DevicePageView {
             }
         })
         .detach();
-        Self { device_id: String::new(), scroll: ScrollHandle::new(), panes: None, members: None, owner_busy: false, sandbox: None, _subscriptions: subscriptions }
+        Self { device_id: String::new(), scroll: ScrollHandle::new(), members: None, owner_busy: false, sandbox: None, _subscriptions: subscriptions }
     }
 
     /// Point the page at `device_id` (empty = this device); the same id is a
@@ -388,19 +381,6 @@ impl DevicePageView {
         };
         section.update(cx, |section, cx| section.set_input(input, cx));
         Some(section)
-    }
-
-    fn ensure_panes(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        if self.panes.is_some() {
-            return;
-        }
-        self.panes = Some(ThisDevicePanes {
-            tools: cx.new(|cx| crate::settings::tools::ToolsPane::new(window, cx)),
-            clis: cx.new(|cx| crate::settings::agents::AgentsPane::new(window, cx)),
-            worktrees: cx.new(|cx| crate::settings::local_repos::LocalReposPane::new(window, cx)),
-            sessions: cx.new(|cx| crate::settings::sessions::SessionsPane::new(window, cx)),
-            models: cx.new(|cx| crate::device_models::ModelsSection::new_local("device-page-models", window, cx)),
-        });
     }
 
     fn render_header(&self, row: Option<&DeviceRow>, online: bool, mine: bool, cloud: Option<&crate::cloud_device::CloudDeviceView>, cx: &App) -> Div {
@@ -756,23 +736,9 @@ impl Render for DevicePageView {
             }
             column = column.child(self.render_running(row, cx));
         }
-        if this_device {
-            self.ensure_panes(window, cx);
-        }
-        if let Some(panes) = self.panes.as_ref().filter(|_| this_device) {
-            column = column
-                .child(panes.tools.clone())
-                .child(
-                    v_flex()
-                        .w_full()
-                        .min_w_0()
-                        .child(crate::surface::glass_section_header(COPY_CODING_CLIS, None, cx))
-                        .child(panes.clis.clone()),
-                )
-                .child(panes.worktrees.clone())
-                .child(panes.sessions.clone())
-                .child(panes.models.clone());
-        }
+        // #EXP-2549: This device's settings pages (Tools, Coding CLIs,
+        // Worktrees, Sessions, Models & voice) live in the Settings dialog's
+        // This device group now.
         crate::scroll_pane::page_scaffold(
             "device-page-scroll",
             &self.scroll,

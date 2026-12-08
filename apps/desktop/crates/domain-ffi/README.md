@@ -69,6 +69,48 @@ minute tick 3,068 → 27, badges 751 → 193; 5× cold 58,158 → 4,706, a messa
 1,157. `SessionTree.partitionChats` stays Swift (the iPad rail, Home's
 Running band and the sidebar read its groups).
 
+#EXP-2562 (P7) adds the issue search's pool, Android first:
+
+| module | exports | replaces |
+|---|---|---|
+| `issue_index` | `issue_index_new` / `_drop` (a handle), `issue_index_apply` (the issues that changed, each with the caller's `tag`), `issue_index_rank` (a query in, the ranked tags out) | Android: `IssueSearch.rank` in the Search screen (`SearchViewModel`) and the `#` sheet (`IssueRefHandler.menuSearch`, now ranked on Dispatchers.Default), through `IssueIndex` |
+
+The index keeps every row prepared once (`domain::issue_search::HeldRow`:
+lowercased, word-split, timestamps parsed; a description lowercased the
+first time a token reaches it), so a keystroke only scans. Filling it costs
+more than ONE Kotlin rank (5,000 issues: 31.6 ms vs 24.8 ms), so the owner
+fills it beside the pool and `IssueIndex.rank(rows, …)` answers in Kotlin
+until the index holds exactly that pool: no keystroke is slower than the
+port. Release R8 on the emulator, median / p95 µs, Kotlin → core: a
+keystroke over 1,000 issues 5,142 / 9,855 → 493 / 806, over 5,000
+27,761 / 55,303 → 3,044 / 5,139; the `#` sheet (no limit) 5,000 issues
+25,396 / 37,918 → 2,993 / 4,706; a sync of one changed issue (every row a
+fresh instance) and a rank, 5,000 issues 26,618 / 52,449 → 7,741 / 15,860.
+
+### Keep-native list (#EXP-2562)
+
+Every module still ported by hand on Android, with what keeps it there. The
+rule (#EXP-2500): a move ships only where the release build measures it
+equal or faster. Native costs: release R8 on the mint emulator (API 34
+x86_64), median µs per call, ×1 / ×5 data; "—" = not measured, with the
+reason. Core cost "—" = not built: the native cost alone settles it.
+
+| module | runs | native cost | core cost | why it stays |
+|---|---|---|---|---|
+| `IssueSearch.rank`, issue pickers (`IssueCandidates`, `AgentIssuePickerSheet`) | per keystroke, one team's issues, in `remember` on the main thread | 1,000 issues 5,142 (Search's numbers) | via `IssueIndex` 493 | a winner, but the call must leave the main thread first (async rows in the picker): #EXP-2608 |
+| `IssueSearch.rank`, before the index holds the pool | once per pool (opening Search, an account switch) | 4,536 / 24,781 | fill + rank 5,423 / 31,578 | the fill loses to one Kotlin rank: Kotlin answers until the fill is done |
+| `NeedsYou.needsYou` | per sync and per minute, Dispatchers.Default; 200 / 1,000 sessions, 5 digest messages each | 190 / 872 | — | under 1 ms off the main thread; its messages are the Kotlin digest cache's parsed rows. Candidate to ride `session_index` (it holds sessions and digests) |
+| `SessionTree.buildSessionChat` | per sync, every second while a child runs; Default; 11 / 51 sessions, 200 / 1,000 messages | 127 / 640 | — | under 1 ms off the main thread; the window's messages would cross each time |
+| `IssueGraph.blockCounts` | per sync, Default; 1,000 / 5,000 issues, 300 / 1,500 relations | 79 / 469 | — | under 0.5 ms off the main thread; every issue and relation would have to be held |
+| `IssueNesting.nestIssueRows` | per sync, Default; one board (125 / 625 issues) | 22 / 119 | — | cheaper than one crossing of the board's ids |
+| `TranscriptGrouping`, `AskDock` (`feedCalls`, `anchorSessionCards`), `FindInChat` rows, `MessageDelivery` | per feed event, over the loaded feed | — | — | the rows are the Kotlin agent feed's (P8, #EXP-2408): moving them before the feed moves crosses every feed row per event |
+| `SidebarTree`, `SidebarFolders` | per sync / per tap, Default; one team's items (tens to hundreds) | — | — | small lists off the main thread; no measured cost to win |
+| `ActivityFold` | per sync of one issue; tens to hundreds of events | — | — | one issue's events; a crossing per recompose for a sub-ms rule |
+| `SessionScreen`, `WaitingCards`, `Waits`, `NavBadges` (`rowBadge`, `teamBadge`) | per recomposition, one chat's rows / one session's watches / one team's leaves | — | — | small lists; per-row and per-chat rules under the ~5 µs a crossing costs (#EXP-2500) |
+| `SearchList`, `ScopePicker`, `SchedulePicker`, `PlanCard`, `PlanPage`, `DecisionCard`, `ElicitationCard`, `EditCard`, `ChatRowAction`, `ChatExpress`, `ProseLinks`, `ImageActions`, `EntityPreview`, `IssueRefMenu`, `IssueMove`, `IssueEstimate`, `IssueTrash`, `InboxRoute`, `DetailChrome`, `HeaderActions`, `ListItem`, `TreeGuides`, `ComposerAttachments`, `ComposerAgentRow`, `ComposerDraft`, `ComposerSend`, `ReporterReply`, `ViaApp`, `SessionKind`, `SessionTitle`, `MessageSession`, `TeamImage`, `TeamZone`, `TeamLeave`, `TeamSetup`, `StepUp`, `Skills`, `PlaceholderStatus`, `NotificationDelivery`, `WeeklyUsage`, `MemberSpace`, `WorkScreen`, `GenuiModel`, `DeviceModels`, `DeviceSandbox`, `DevicesList`, `CloudDevice`, `CodingReadiness`, `MergeTrain`, `PrChecks`, `RepoPage`, `RepoCi`, `ResultsTab`, `SessionResults` (tile helpers only), `SidebarMenus` | per tap, per row or per card | — | — | one value or a list under ~50: below the crossing (P5's rule: rules under ~5 µs lose through `DcFast`) |
+| `Apps`, `AppRecords`, `AppSources`, `AppActions`, `AppLink`, `AppShare`, `AppExport`, `AppTemplates` | | | | out of scope: wait for the App Express cutover |
+| `AgentFeed` | | | | out of scope: P8 |
+
 **The Android transport (#EXP-2500).** UniFFI's Kotlin calls cost ~4 µs
 empty and ~1 µs per string argument: a `RustBuffer` struct crosses JNA per
 argument and its string writer builds a `CharsetEncoder` per string (a

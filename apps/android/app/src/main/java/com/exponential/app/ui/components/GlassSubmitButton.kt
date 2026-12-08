@@ -234,7 +234,9 @@ fun DangerZoneSection(
     loading: Boolean = false,
     buttonModifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxWidth()) {
+    SettingsBand(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxWidth()) {
+        // #EXP-2549: a settings search draws the Danger zone only when its row matches.
+        if (!settingsRowShown(label, description)) return@SettingsBand
         SectionBand {
             Text(
                 "Danger zone",

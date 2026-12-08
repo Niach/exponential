@@ -23,9 +23,10 @@
 //!   `Section` (#EXP-2176: the mode `Select`, its URL, a non-GitHub remote's
 //!   deploy token, Last synced and a failure's `Alert`), then the `CI`
 //!   `Section` (repo-ci.json): the pipelines' `Row`s with the
-//!   checks `Chip{dot}`, the required checks `ChipInput`, the secrets `Table`
-//!   (delete behind an `AlertDialog`, Add secret = a `Dialog` with a password
-//!   `Input`) and the GitHub-only `Switch`es. Only the repo's managers (its
+//!   checks `Chip{dot}`, the required checks `ChipInput` and the switches,
+//!   then the `Secrets` `Section` (#EXP-2532: a `Row` per secret, delete
+//!   behind an `AlertDialog`, Add secret = the Section's action opening a
+//!   `Dialog` with a password `Input`). Only the repo's managers (its
 //!   sharer or a team owner) change anything (`ci.repoSettings`,
 //!   `ci.setRepoConfig`, `ci.setSecret`, `ci.deleteSecret`).
 //!
@@ -45,7 +46,7 @@ use domain::repo_ci;
 use domain::repo_page::{repo_branches, repo_pr_tree, repo_sync_modes, repo_sync_needs_token, RepoBranch, RepoPr, REPO_PAGE};
 use domain::rows::{CiJobRow, CiRunRow, PullRequestRow};
 
-use crate::navigation::{screen_team_id, Navigation};
+use crate::navigation::{settings_team_id, Navigation};
 use crate::queries;
 
 use super::doc::{failed_state, mount_with, IdeToasts, Ink};
@@ -436,7 +437,7 @@ impl RepoPage {
         if let Some(pinned) = &self.shot {
             return pinned.owner;
         }
-        screen_team_id(&self.nav, cx).is_some_and(|team| super::is_owner(cx, &team))
+        settings_team_id(&self.nav, cx).is_some_and(|team| super::is_owner(cx, &team))
     }
 
     /// #EXP-1617: the repo's managers = its sharer or a team owner.
@@ -564,7 +565,7 @@ impl RepoPage {
         if self.started || self.pinned() {
             return;
         }
-        let (Some(team_id), Some(trpc)) = (screen_team_id(&self.nav, cx), queries::trpc_client(cx)) else { return };
+        let (Some(team_id), Some(trpc)) = (settings_team_id(&self.nav, cx), queries::trpc_client(cx)) else { return };
         self.started = true;
         let key = self.key.clone();
         // #EXP-2171 (repo-page.json): a slug resolves ONLY against the synced
@@ -675,7 +676,7 @@ impl RepoPage {
         if self.pinned() {
             return;
         }
-        let (Some(repo), Some(team_id), Some(trpc)) = (self.repo().cloned(), screen_team_id(&self.nav, cx), queries::trpc_client(cx).map(std::sync::Arc::new)) else { return };
+        let (Some(repo), Some(team_id), Some(trpc)) = (self.repo().cloned(), settings_team_id(&self.nav, cx), queries::trpc_client(cx).map(std::sync::Arc::new)) else { return };
         let listed = cx.background_executor().spawn({
             let (trpc, id) = (trpc.clone(), repo.id.clone());
             async move { fetch_repositories(&trpc, &team_id).ok().map(|rows| rows.into_iter().find(|row| row.id == id).ok_or_else(|| "This repository is gone.".to_string())) }
@@ -1532,9 +1533,9 @@ fn runs_tab(data: &Value) -> Value {
     column("runs", vec![data["runsTree"].clone()])
 }
 
-/// #EXP-1617 the Settings tab's `CI` `Section`: pipelines, required checks,
-/// secrets, the GitHub-only switches.
-fn ci_section(data: &Value) -> Value {
+/// #EXP-1617 the Settings tab's `CI` `Section` (pipelines, required checks,
+/// the switches), then the `Secrets` one (#EXP-2532).
+fn ci_sections(data: &Value) -> Vec<Value> {
     let copy = |path: &str| repo_ci::copy(path);
     let manager = data["manager"].as_bool() == Some(true);
     let mut children = Vec::new();
@@ -1564,38 +1565,52 @@ fn ci_section(data: &Value) -> Value {
             "children": [{"id": "ci_required_input", "component": "ChipInput",
                 "props": {"name": "requiredChecks", "values": {"@path": "/pane/required"}, "placeholder": copy("ci.required.placeholder"), "suggestions": ci["suggestions"], "disabled": !manager},
                 "on": {"change": {"event": {"name": "required"}}}}]}));
-        // The secrets (web `secretsNodes`): an h4 `Heading`, the `Table` (a
-        // ghost "Delete" per row for managers) or the muted empty line, then
-        // the outline Add secret.
-        children.push(json!({"id": "ci_secrets_heading", "component": "Heading", "props": {"text": copy("ci.secrets.title"), "level": "h4"}}));
-        let secrets = ci["secrets"].as_array().cloned().unwrap_or_default();
-        if secrets.is_empty() {
-            children.push(json!({"id": "ci_secrets_none", "component": "Text", "props": {"text": copy("ci.secrets.empty"), "variant": "muted"}}));
-        } else {
-            let mut columns = vec![
-                json!({"key": "name", "label": copy("ci.secrets.columns.name"), "truncate": true}),
-                json!({"key": "updated", "label": copy("ci.secrets.columns.updated"), "type": "relativeTime", "width": 160}),
-            ];
-            let mut table = json!({"id": "ci_secrets_table", "component": "Table", "props": {"rows": secrets, "rowKey": "name"}, "style": {"width": "100%"}});
-            if manager {
-                columns.push(json!({"key": "actions", "label": "", "type": "slot", "slot": "actions", "width": 104, "align": "end"}));
-                table["slots"] = json!({"actions": {"id": "ci_secret_delete", "component": "Button", "props": {"label": copy("ci.secrets.delete"), "variant": "ghost", "size": "sm"},
-                    "on": {"press": {"event": {"name": "secret_delete", "context": {"key": {"@path": "name"}}}}}}});
-            }
-            table["props"]["columns"] = json!(columns);
-            children.push(table);
-        }
-        if manager {
-            children.push(json!({"id": "ci_secret_add", "component": "Button", "props": {"label": copy("ci.secrets.add"), "variant": "outline", "size": "sm"},
-                "style": {"alignSelf": "flex-start"}, "on": {"press": {"event": {"name": "secret_add"}}}}));
-        }
         for switch in data["switches"].as_array().into_iter().flatten().filter_map(Value::as_str) {
             children.push(json!({"id": format!("ci_{switch}"), "component": "SettingsRow", "props": {"label": copy(&format!("ci.{switch}.label")), "description": copy(&format!("ci.{switch}.description"))},
                 "children": [{"id": format!("ci_{switch}_switch"), "component": "Switch", "props": {"label": "", "name": switch, "checked": {"@path": format!("/pane/{switch}")}, "disabled": !manager},
                     "on": {"change": {"event": {"name": "ci_switch", "context": {"key": switch}}}}}]}));
         }
     }
-    json!({"id": "ci", "component": "Section", "props": {"title": copy("ci.section")}, "children": children})
+    let mut sections = vec![json!({"id": "ci", "component": "Section", "props": {"title": copy("ci.section")}, "children": children})];
+    if !ci.is_null() && ci["failed"].as_bool() != Some(true) {
+        sections.push(secrets_section(ci, manager));
+    }
+    sections
+}
+
+/// #EXP-2532 (web `secretsSection`): the Secrets `Section` (count = the
+/// secrets), a `Row` per secret (meta = updated, relative; a ghost sm Delete
+/// trailing for managers) or the muted empty line; Add secret = the
+/// Section's action (managers).
+fn secrets_section(ci: &Value, manager: bool) -> Value {
+    let copy = |path: &str| repo_ci::copy(path);
+    let secrets = ci["secrets"].as_array().cloned().unwrap_or_default();
+    let rows: Vec<Value> = if secrets.is_empty() {
+        vec![json!({"id": "ci_secrets_none", "component": "Text", "props": {"text": copy("ci.secrets.empty"), "variant": "muted"}})]
+    } else {
+        secrets
+            .iter()
+            .enumerate()
+            .map(|(ix, secret)| {
+                let id = format!("ci_secret_{ix}");
+                let mut row = json!({"id": id, "component": "Row", "props": {"title": secret["name"], "meta": {"@call": "formatRelativeTime", "args": {"value": secret["updated"]}}}});
+                if manager {
+                    row["slots"] = json!({"trailing": {"id": format!("{id}_delete"), "component": "Button", "props": {"label": copy("ci.secrets.delete"), "variant": "ghost", "size": "sm"},
+                        "on": {"press": {"event": {"name": "secret_delete", "context": {"key": secret["name"]}}}}}});
+                }
+                row
+            })
+            .collect()
+    };
+    let mut section = json!({"id": "ci_secrets", "component": "Section", "props": {"title": copy("ci.secrets.title")}, "children": rows});
+    if !secrets.is_empty() {
+        section["props"]["count"] = json!(secrets.len());
+    }
+    if manager {
+        section["props"]["actionLabel"] = json!(copy("ci.secrets.add"));
+        section["on"] = json!({"action": {"event": {"name": "secret_add"}}});
+    }
+    section
 }
 
 /// The Add secret `Dialog`: name (validated), the value as a password,
@@ -1692,7 +1707,7 @@ fn settings_tab(data: &Value) -> Value {
             rows.extend(sync_section(data, owner));
         }
     }
-    rows.push(ci_section(data));
+    rows.extend(ci_sections(data));
     // #EXP-2171: removing the repository (its sharer or a team owner) asks
     // first (prompts.json `remove-repository`).
     if data["manager"].as_bool() == Some(true) {
@@ -1755,6 +1770,40 @@ mod tests {
             "pipelines": [{"name": "ci", "state": "pending"}, {"name": "nightly", "state": "failure"}],
             "ci": {"suggestions": [{"label": "lint", "value": "lint"}], "secrets": [{"name": "NPM_TOKEN", "updated": "2026-11-12T09:00:00.000Z"}]},
             "removePrompt": {"title": "Remove acme/web from this team?", "body": "Its pull requests and runs go with it.", "confirm": "Remove"}})
+    }
+
+    /// #EXP-2532: Secrets is its own `Section` after CI: a `Row` per secret
+    /// with a ghost sm Delete, Add secret = the Section's action; no Table.
+    #[test]
+    fn the_secrets_are_their_own_section() {
+        let sections = ci_sections(&ready());
+        let ids: Vec<&str> = sections.iter().filter_map(|s| s["id"].as_str()).collect();
+        assert_eq!(ids, ["ci", "ci_secrets"]);
+        let secrets = &sections[1];
+        assert_eq!(secrets["component"], "Section");
+        assert_eq!(secrets["props"]["title"], repo_ci::copy("ci.secrets.title"));
+        assert_eq!(secrets["props"]["count"], 1);
+        assert_eq!(secrets["props"]["actionLabel"], repo_ci::copy("ci.secrets.add"));
+        assert_eq!(secrets["on"]["action"]["event"]["name"], "secret_add");
+        let row = &secrets["children"][0];
+        assert_eq!(row["component"], "Row");
+        assert_eq!(row["props"]["title"], "NPM_TOKEN");
+        assert_eq!(row["props"]["meta"]["@call"], "formatRelativeTime");
+        let delete = &row["slots"]["trailing"];
+        assert_eq!((delete["props"]["variant"].as_str(), delete["props"]["size"].as_str()), (Some("ghost"), Some("sm")));
+        assert_eq!(delete["on"]["press"]["event"]["context"]["key"], "NPM_TOKEN");
+        let text = serde_json::to_string(&sections).unwrap();
+        assert!(!text.contains("\"Table\"") && !text.contains("\"Heading\""));
+
+        let mut member = ready();
+        member["manager"] = json!(false);
+        member["ci"]["secrets"] = json!([]);
+        let secrets = &ci_sections(&member)[1];
+        assert!(secrets["props"].get("actionLabel").is_none() && secrets["props"].get("count").is_none() && secrets.get("on").is_none());
+        assert_eq!(secrets["children"][0]["id"], "ci_secrets_none");
+        let mut loading = ready();
+        loading["ci"] = Value::Null;
+        assert_eq!(ci_sections(&loading).len(), 1);
     }
 
     #[test]
