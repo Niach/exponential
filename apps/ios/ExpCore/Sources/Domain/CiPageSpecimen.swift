@@ -10,10 +10,10 @@ extension CiPage {
     /// #EXP-2580: ci-page.json `specimenFlakes`, the registry the CI
     /// specimens' Merge queue draws over `scenario` (`CiPageTests` pins it).
     public static let specimenFlakes: [Flake] = [
-        Flake(repositoryId: "repo-engine", name: "desktop", flakes: 16, lastSeenAt: "2027-01-15T08:00:00.000Z"),
-        Flake(repositoryId: "repo-mobile", name: "web / unit (2/4)", flakes: 4, lastSeenAt: "2027-01-14T08:00:00.000Z"),
-        Flake(repositoryId: "repo-engine", name: "ede", flakes: 4, lastSeenAt: "2027-01-15T09:00:00.000Z"),
-        Flake(repositoryId: "repo-engine", name: "android", flakes: 1, lastSeenAt: "2027-01-10T08:00:00.000Z"),
+        Flake(repositoryId: "repo-engine", name: "desktop", flakes: 16, lastSeenAt: "2026-11-27T06:00:00.000Z"),
+        Flake(repositoryId: "repo-mobile", name: "web / unit (2/4)", flakes: 4, lastSeenAt: "2026-11-26T08:00:00.000Z"),
+        Flake(repositoryId: "repo-engine", name: "ede", flakes: 4, lastSeenAt: "2026-11-27T07:00:00.000Z"),
+        Flake(repositoryId: "repo-engine", name: "android", flakes: 1, lastSeenAt: "2026-11-20T08:00:00.000Z"),
     ]
 
     /// `specimen` with `specimenFlakes` (the `ci` / `ci-queue` / `repo-runs` shots).
