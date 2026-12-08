@@ -856,6 +856,10 @@ export const sessionsRouter = router({
           .nullable()
           .optional(),
         branch: z.string().max(255).optional(),
+        // #FEED-348: the branch the device cut the worktree from
+        // (`sessions.base_branch`, server-only), sent with `branch`; the
+        // merge train holds a PR only for a busy descendant feeding it.
+        baseBranch: z.string().min(1).max(255).optional(),
         title: z.string().max(255).optional(),
         // EXP-1458: the CLI's auto-name sealed to the tree (a body
         // envelope; `sessions.sealed_title`), sent instead of `title` once
@@ -1055,6 +1059,7 @@ export const sessionsRouter = router({
             ...(needsInput !== undefined ? { needsInput } : {}),
             ...(nextBlocked !== session.blocked ? { blocked: nextBlocked } : {}),
             ...(input.branch ? { branch: input.branch } : {}),
+            ...(input.baseBranch ? { baseBranch: input.baseBranch } : {}),
             ...(input.account ? { account: input.account } : {}),
             ...(model ? { model } : {}),
             // The CLI's auto-name only fills a blank title (a person's or

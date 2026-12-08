@@ -51,6 +51,8 @@ pub(crate) fn start_timer(loop_handle: &LoopHandle<'static, Ede>) {
             state.sealed_tick();
             state.helpers_tick();
             state.spaces_tick();
+            #[cfg(feature = "xwayland")]
+            state.person_x11_tick();
             TimeoutAction::ToDuration(Duration::from_secs(1))
         })
         .expect("idle timer");

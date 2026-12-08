@@ -41,6 +41,11 @@ export interface McpAccess {
    * labels, members — for issue workflows).
    */
   visibleTeamIds: ReadonlySet<string>
+  /** #FEED-347: the tree clamp of a PERSON-started plain chat (its root has
+   *  no agent_id/started_by_agent_id) on the member's own full credential:
+   *  it may still move files between the member's own machines
+   *  (`assertTransfersAllowed`). Never set for agent trees, OAuth or scoped keys. */
+  ownChat?: boolean
 }
 
 export const FULL_ACCESS: McpAccess = {
@@ -276,6 +281,27 @@ export function assertBoardGranted(
   if (!isBoardGranted(access, boardId, teamId)) {
     throw new Error(deniedMessage(`this board`, access))
   }
+}
+
+/** #FEED-347: mark `clamped` (a session tree's clamp of `base`) as a
+ *  person-started chat on the member's own full credential. `ownCredential`
+ *  = the credential is the member's own (session-bound launcher key, cookie
+ *  or unscoped personal key: no OAuth client, no scoped or agent key). */
+export function markOwnChatAccess(
+  clamped: McpAccess,
+  base: McpAccess,
+  rootAgentId: string | null,
+  ownCredential: boolean
+): McpAccess {
+  if (!ownCredential || !base.full || rootAgentId !== null || clamped.origin !== `session`) return clamped
+  return { ...clamped, ownChat: true }
+}
+
+/** Transfers between the member's own machines (#FEED-347): full access, or
+ *  a person-started chat on the member's own full credential. */
+export function assertTransfersAllowed(access: McpAccess) {
+  if (access.ownChat === true) return
+  assertFullAccess(access)
 }
 
 /** Operations spanning every team (create team, whole inbox). */

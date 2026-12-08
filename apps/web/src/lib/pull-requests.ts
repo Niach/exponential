@@ -291,6 +291,8 @@ export async function openPullRequest(args: {
   head: string
   /** EXP-1377: the issues this PR links (they move on open and merge). */
   issues: string[]
+  /** #EXP-2580: the live PR whose branch this one is based on (a stack). */
+  stackedOn?: { number: number; defaultBranch: string }
 }> {
   const caller = args.callerSessionId
     ? await loadSessionForUser(args.userId, args.callerSessionId)
@@ -302,7 +304,10 @@ export async function openPullRequest(args: {
     explicitIds ??
       (root ? await prDefaultIssueIds(db, { rootId: root.id, sessionId: caller?.id ?? null }) : [])
   )
-  if (explicitIds && candidates.length !== explicitIds.length) fail(`NOT_FOUND`, `Issue not found`)
+  if (explicitIds && candidates.length !== explicitIds.length) {
+    const found = new Set(candidates.map((issue) => issue.id))
+    fail(`NOT_FOUND`, `Issue not found: ${explicitIds.filter((id) => !found.has(id)).join(`, `)}`)
+  }
 
   const repositoryId =
     args.repositoryId ??
@@ -331,8 +336,8 @@ export async function openPullRequest(args: {
   // a PR in ANY of its repositories (issue-lifecycle.json `links`).
   const belongs = (issue: IssueForPr) => issue.teamId === repo.teamId
   if (explicitIds) {
-    const stray = candidates.find((issue) => !belongs(issue))
-    if (stray) fail(`BAD_REQUEST`, `${stray.identifier} is in another team than ${repo.fullName}`)
+    const strays = candidates.filter((issue) => !belongs(issue)).map((issue) => issue.identifier)
+    if (strays.length > 0) fail(`BAD_REQUEST`, `${strays.join(`, `)} ${strays.length === 1 ? `is` : `are`} in another team than ${repo.fullName}`)
   }
   const named = await loadNamedIssuesForPr(
     repo.teamId,
@@ -441,15 +446,14 @@ export async function openPullRequest(args: {
   const defaults = await loadGuardDefaultBranches(db, { teamId: repo.teamId, repoFullName: repo.fullName })
   const defaultBranch =
     linked.find((issue) => issue.boardDefaultBranch && issue.boardRepositoryId === repo.id)?.boardDefaultBranch ?? effectiveDefaultBranch(repo)
+  const live = (await livePullRequestsOfRepo(repo.id)).filter((pr) => pr.head !== head)
   const base =
     args.base ??
     (
       await forge.inferBase(at, {
         head: head!,
         defaultBranch,
-        candidates: (await livePullRequestsOfRepo(repo.id))
-          .filter((pr) => pr.head !== head)
-          .map((pr) => ({ number: pr.number, branch: pr.head })),
+        candidates: live.map((pr) => ({ number: pr.number, branch: pr.head })),
         stopBranches: stackStopBranches(defaults),
       })
     ).base
@@ -478,6 +482,7 @@ export async function openPullRequest(args: {
 
   const recorded = await record({ url: created.url, number: created.number, base: created.base, title: args.title })
   await keepNotRun(recorded.pullRequest.id)
+  const below = live.find((pr) => pr.head === created.base)
   return {
     pullRequestId: recorded.pullRequest.id,
     url: created.url,
@@ -485,6 +490,7 @@ export async function openPullRequest(args: {
     base: created.base,
     head: head!,
     issues: linkedIdentifiers,
+    ...(below && defaultBranch ? { stackedOn: { number: below.number, defaultBranch } } : {}),
   }
 }
 

@@ -1986,6 +1986,11 @@
               "default": null
             },
             {
+              "name": "resume",
+              "type": "Bool?",
+              "default": null
+            },
+            {
               "name": "mentionUserIds",
               "type": "List<Text>?",
               "default": null

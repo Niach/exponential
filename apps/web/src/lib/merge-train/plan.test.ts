@@ -76,20 +76,20 @@ describe(`buildUnits`, () => {
 })
 
 describe(`subtreeIdle`, () => {
-  const s = (id: string, parentId: string | null, status = `idle`, busy = false) => ({ id, parentId, status, busy })
+  const s = (id: string, parentId: string | null, status = `idle`, busy = false) => ({ id, parentId, status, busy, branch: null, baseBranch: null })
   it(`waits for the opener and its descendants only, never the rest of the chat`, () => {
     const tree = [s(`root`, null, `running`, true), s(`opener`, `root`), s(`kid`, `opener`), s(`sibling`, `root`, `queued`)]
-    expect(subtreeIdle(`opener`, tree)).toBe(true)
-    expect(subtreeIdle(`opener`, [...tree.slice(0, 2), s(`kid`, `opener`, `running`, true), tree[3]!])).toBe(false)
-    expect(subtreeIdle(`opener`, [tree[0]!, s(`opener`, `root`, `queued`)])).toBe(false)
-    expect(subtreeIdle(`opener`, [s(`opener`, null, `ended`, true)])).toBe(true)
-    expect(subtreeIdle(null, tree)).toBe(true)
-    expect(subtreeIdle(`gone`, tree)).toBe(true)
+    expect(subtreeIdle(`opener`, `exp/head`, tree)).toBe(true)
+    expect(subtreeIdle(`opener`, `exp/head`, [...tree.slice(0, 2), s(`kid`, `opener`, `running`, true), tree[3]!])).toBe(false)
+    expect(subtreeIdle(`opener`, `exp/head`, [tree[0]!, s(`opener`, `root`, `queued`)])).toBe(false)
+    expect(subtreeIdle(`opener`, `exp/head`, [s(`opener`, null, `ended`, true)])).toBe(true)
+    expect(subtreeIdle(null, `exp/head`, tree)).toBe(true)
+    expect(subtreeIdle(`gone`, `exp/head`, tree)).toBe(true)
   })
 })
 
 describe(`subtreeWorking`, () => {
-  const s = (id: string, parentId: string | null, status = `idle`, busy = false) => ({ id, parentId, status, busy })
+  const s = (id: string, parentId: string | null, status = `idle`, busy = false) => ({ id, parentId, status, busy, branch: null, baseBranch: null })
   it(`#FEED-348: names what a session wait waits on, opener first, never the rest of the chat`, () => {
     const tree = [
       s(`root`, null, `running`, true),
@@ -99,10 +99,29 @@ describe(`subtreeWorking`, () => {
       s(`done`, `opener`, `ended`, true),
       s(`sibling`, `root`, `running`, true),
     ]
-    expect(subtreeWorking(`opener`, tree).map((x) => x.id)).toEqual([`kid`, `grandkid`])
-    expect(subtreeWorking(`root`, tree).map((x) => x.id)).toEqual([`root`, `sibling`, `kid`, `grandkid`])
-    expect(subtreeWorking(null, tree)).toEqual([])
-    expect(subtreeWorking(`gone`, tree)).toEqual([])
+    expect(subtreeWorking(`opener`, `exp/head`, tree).map((x) => x.id)).toEqual([`kid`, `grandkid`])
+    expect(subtreeWorking(`root`, `exp/head`, tree).map((x) => x.id)).toEqual([`root`, `sibling`, `kid`, `grandkid`])
+    expect(subtreeWorking(null, `exp/head`, tree)).toEqual([])
+    expect(subtreeWorking(`gone`, `exp/head`, tree)).toEqual([])
+  })
+  it(`#FEED-348 option C: a busy child cut from another branch never holds the PR; one cut from its head does`, () => {
+    const at = (id: string, parentId: string | null, busy: boolean, branch: string, baseBranch: string | null) => ({
+      id,
+      parentId,
+      status: busy ? `running` : `idle`,
+      busy,
+      branch,
+      baseBranch,
+    })
+    const tree = [
+      at(`root`, null, false, `exp/a`, `master`),
+      at(`android`, `root`, true, `exp/EXP-2382-android`, `master`),
+      at(`part`, `root`, true, `exp/part`, `exp/a`),
+      at(`legacy`, `root`, true, `exp/legacy`, null),
+    ]
+    expect(subtreeWorking(`root`, `exp/a`, tree).map((x) => x.id)).toEqual([`part`, `legacy`])
+    expect(subtreeWorking(`root`, `exp/b`, tree).map((x) => x.id)).toEqual([`legacy`])
+    expect(subtreeIdle(`root`, `exp/b`, tree.slice(0, 2))).toBe(true)
   })
 })
 

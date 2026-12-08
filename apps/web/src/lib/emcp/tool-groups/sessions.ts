@@ -38,7 +38,7 @@ import { ALWAYS_LOAD_META } from "../always-load"
 import { mcpAppToolMeta } from "../apps"
 import { inlineShowResult } from "@exp/mcp-apps/genui-result"
 import { assertBoardGranted, assertTeamFullyGranted } from "../scope"
-import { cardOptionInput, cardPicturesInput, cardSurfaceInput, isRecord, noSessionMessage, pageInput, QUIET_RESULT, READ_ONLY, resolveIssueId, SHOW_INLINE_ONLY_ERROR, SHOW_TOOL_DESCRIPTION, showMessageId, showSurfaceLinkProblem, showSurfaceProblem, strictInput, strictPlan, uuidString, cappedArray, cappedString } from "./shared"
+import { cardOptionInput, cardPicturesInput, cardSurfaceInput, isRecord, noSessionMessage, pageInput, QUIET_RESULT, READ_ONLY, resolveIssueId, SHOW_INLINE_ONLY_ERROR, SHOW_TOOL_DESCRIPTION, showMessageId, showSurfaceLinkProblem, showSurfaceProblem, strictInput, strictPlan, uuidString, cappedArray, cappedString, idRef } from "./shared"
 import type { ToolScope } from "./scope"
 
 export function registerSessionTools(scope: ToolScope) {
@@ -109,14 +109,14 @@ export function registerSessionTools(scope: ToolScope) {
   server.registerTool(
     `exponential_sessions_send`,
     {
-      description: `sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
+      description: `sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         teamId: uuidString.optional(),
-        sessionId: uuidString.optional(),
-        agentId: uuidString.optional(),
+        sessionId: idRef.optional(),
+        agentId: idRef.optional(),
         appId: uuidString.optional(),
-        parentId: uuidString.optional(),
+        parentId: idRef.optional(),
         deviceId: z.string().optional(),
         cli: z.string().optional(),
         account: z.string().optional(),
@@ -132,12 +132,14 @@ export function registerSessionTools(scope: ToolScope) {
         // caller's session (the one it is answering), merged in.
         forwardAttachments: z.boolean().optional(),
         issueIds: z.array(z.string().min(1)).min(1).max(30).optional(),
-        promptId: uuidString.optional(),
-        repositoryId: uuidString.optional(),
+        promptId: idRef.optional(),
+        repositoryId: idRef.optional(),
         // Loose for the context budget; sessionsSendInputSchema validates all.
         answer: z.record(z.string(), z.unknown()).optional(),
         // #NEW-49: a session id, an event watch or `-<id>` (sessionWatchSpecSchema validates each).
         wakeOn: z.array(z.string()).optional(),
+        // #EXP-2581: an ended child continues only with this (else a note).
+        resume: z.boolean().optional(),
         // EXP-1458: a device's sealed send (sessionsSendInputSchema checks
         // them). #VAPP-293: typed, loosely (Claude's directory refuses an
         // untyped parameter); the strict schema still validates each.
@@ -368,7 +370,7 @@ export function registerSessionTools(scope: ToolScope) {
   server.registerTool(
     `exponential_sessions_end`,
     {
-      description: `End a session for good (by UUID; omitted = your own). summary (one paragraph: finished, stopped for a human, or changed nothing) becomes its final message. Agents never end.`,
+      description: `End a session for good (by UUID; omitted = your own). summary (one paragraph: finished, stopped for a human, or changed nothing) becomes its final message. Agents never end. Your own End with your PR open parks you: CI and its merge wake you here.`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         id: uuidString.optional(),
@@ -414,6 +416,8 @@ export function registerSessionTools(scope: ToolScope) {
               }
             : {}),
         })
+        // #EXP-2581: its own End with an open PR parked it: still live, nothing ended.
+        if (ended.parked) return ok({ ok: true, id: target, parked: ended.parked.numbers, warning: ended.parked.warning })
         return ok({
           ok: true,
           id: target,

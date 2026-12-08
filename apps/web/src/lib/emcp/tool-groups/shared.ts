@@ -269,7 +269,7 @@ export function strictPlan(plan: Record<string, unknown>) {
 // S-3: the show tool's description (always-loaded bytes; its own per-tool
 // cap in context-budget.test.ts): the nested node syntax, one example, the
 // reply rule and the component names; props come from the apps catalog.
-export const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components (e.g.): Stack List Row Section Text Markdown Image Icon Badge Alert Chip Progress Table Chart Button Input Select; all + props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
+export const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components (e.g.): Stack List Row Section Text Markdown Image Icon Badge Alert Chip Progress Table Chart Button Input Select; all + props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web-chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
 
 // EXP-1445: the chat already draws every surface in a card, so a Card root
 // is a card in a card; a surface of text alone adds nothing over a plain
@@ -431,6 +431,10 @@ export const issuePriorityEnumSchema = z.enum(issuePriorityValues)
 // 60-name icon enum each repeated across tools were ~10k chars of context, so
 // both validate via refine (runtime-only, invisible to the JSON schema).
 export const uuidString = z.string().refine((v) => UUID_RE.test(v), `Expected a UUID`)
+// #EXP-2592 (emcp ids.json): a verb's id argument the SDK validates before
+// the server resolves it (nouns.ts): a UUID or a friendly id (short id,
+// owner/name, prefix); the resolved value is a UUID by the handler.
+export const idRef = z.string().refine((v) => UUID_RE.test(v) || /^[A-Za-z0-9_./-]{1,200}$/.test(v), `Expected a UUID or a unique 8-character id`)
 export const boardIconEnumSchema = z
   .string()
   .refine(

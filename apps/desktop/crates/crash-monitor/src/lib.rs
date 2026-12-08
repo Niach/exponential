@@ -35,6 +35,11 @@ pub use wire::native_debug_images;
 /// `argv[1]` of a monitor process.
 pub const MONITOR_ARG: &str = "__exp-crash-monitor";
 
+/// The parent's pid, in the monitor's environment (Unix): a parent that
+/// exits before the monitor first reads its own parent id is still seen
+/// as gone.
+pub(crate) const PARENT_ENV: &str = "EXP_CRASH_MONITOR_PARENT";
+
 /// First thing in `main`: when this process was started as a monitor, it
 /// runs the monitor and exits here.
 pub fn run_monitor_if_requested() {
@@ -132,6 +137,8 @@ fn attach(setup: &Setup) -> Result<std::process::Child, String> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    command.env(PARENT_ENV, std::process::id().to_string());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;

@@ -349,6 +349,11 @@ pub struct SessionReport {
     pub blocked: Option<Option<BlockedInput>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// #FEED-348: the branch the worktree was cut from (`origin/<base>`),
+    /// sent with `branch`; the merge train holds an ancestor's PR only for
+    /// a busy session feeding its head. An older server strips the key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_branch: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// EXP-1458: the title sealed to the tree (a body envelope), sent
@@ -908,6 +913,7 @@ mod tests {
                 handled: Some(true),
             })),
             branch: Some("exp/EXP-1".to_string()),
+            base_branch: Some("exp/session-1a2b3c4d".to_string()),
             title: Some("Fix the login".to_string()),
             sealed_title: None,
             account: Some("0a1b2c3d".to_string()),
@@ -924,7 +930,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&input).unwrap(),
-            r#"{"sessionId":"s1","status":"running","needsInput":true,"background":true,"blocked":{"kind":"rate_limit","agent":"claude","window":"session","resetsAt":"2026-10-13T12:00:00Z","since":"2026-10-13T10:00:00Z","handled":true},"branch":"exp/EXP-1","title":"Fix the login","account":"0a1b2c3d","model":"opus","deviceId":"dev-1","interrupted":false,"lost":"process_lost","midTurn":true,"endReason":"stalled"}"#
+            r#"{"sessionId":"s1","status":"running","needsInput":true,"background":true,"blocked":{"kind":"rate_limit","agent":"claude","window":"session","resetsAt":"2026-10-13T12:00:00Z","since":"2026-10-13T10:00:00Z","handled":true},"branch":"exp/EXP-1","baseBranch":"exp/session-1a2b3c4d","title":"Fix the login","account":"0a1b2c3d","model":"opus","deviceId":"dev-1","interrupted":false,"lost":"process_lost","midTurn":true,"endReason":"stalled"}"#
         );
 
         // Some(None) = an explicit null (the wall cleared); a no-reset wall
