@@ -125741,7 +125741,9 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "visible": {
               "@path": "/open"
@@ -126229,7 +126231,9 @@
                   "flexDirection": "column",
                   "gap": "$spacing.xxs",
                   "paddingInlineStart": "$spacing.lg",
-                  "minWidth": 0
+                  "paddingInlineEnd": "$spacing.md",
+                  "minWidth": 0,
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "group",
@@ -127252,7 +127256,9 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "visible": {
               "@path": "/open"
@@ -127693,7 +127699,9 @@
                   "flexDirection": "column",
                   "gap": "$spacing.xxs",
                   "paddingInlineStart": "$spacing.lg",
-                  "minWidth": 0
+                  "paddingInlineEnd": "$spacing.md",
+                  "minWidth": 0,
+                  "@media (max-width: $breakpoint.sm)": {}
                 },
                 "accessibility": {
                   "role": "group",

@@ -107800,7 +107800,9 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -108259,7 +108261,9 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -108867,7 +108871,9 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "visible": {
               "@path": "/open"
@@ -109387,7 +109393,9 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (max-width: $breakpoint.sm)": {}
             },
             "recipe": {
               "macro": "Row",
@@ -109924,7 +109932,11 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (max-width: $breakpoint.sm)": {
+                "paddingInlineEnd": "$spacing.lg"
+              }
             },
             "recipe": {
               "macro": "Row",
@@ -110427,7 +110439,11 @@
               "flexDirection": "column",
               "gap": "$spacing.xxs",
               "paddingInlineStart": "$spacing.lg",
-              "minWidth": 0
+              "paddingInlineEnd": "$spacing.md",
+              "minWidth": 0,
+              "@media (max-width: $breakpoint.sm)": {
+                "paddingInlineEnd": "$spacing.lg"
+              }
             },
             "recipe": {
               "macro": "Row",
@@ -111066,7 +111082,9 @@
                           "flexDirection": "column",
                           "gap": "$spacing.xxs",
                           "paddingInlineStart": "$spacing.none",
-                          "minWidth": 0
+                          "paddingInlineEnd": "$spacing.none",
+                          "minWidth": 0,
+                          "@media (max-width: $breakpoint.sm)": {}
                         },
                         "recipe": {
                           "macro": "Row",

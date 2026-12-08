@@ -2787,7 +2787,34 @@
                       "$spacing.lg"
                     ]
                   },
-                  "minWidth": 0
+                  "paddingInlineEnd": {
+                    "$cond": [
+                      "props.rail",
+                      "$spacing.none",
+                      "$spacing.md"
+                    ]
+                  },
+                  "minWidth": 0,
+                  "@media (max-width: $breakpoint.sm)": {
+                    "$cond": [
+                      "props.rail",
+                      {},
+                      {
+                        "$cond": [
+                          {
+                            "$eq": [
+                              "{props.density|default}",
+                              "compact"
+                            ]
+                          },
+                          {},
+                          {
+                            "paddingInlineEnd": "$spacing.lg"
+                          }
+                        ]
+                      }
+                    ]
+                  }
                 },
                 "children": [
                   "$children"
