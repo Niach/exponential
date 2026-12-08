@@ -93,11 +93,23 @@ fun ScopeSelect(
         val props = if (!multi) node else JsonObject(
             node + ("value" to JsonArray(node.getValue("value").jsonPrimitive.content.split(',').filter { it.isNotEmpty() }.map(::JsonPrimitive))),
         )
-        buildJsonObject {
+        val select = buildJsonObject {
             put("id", NODE)
             put("component", "Select")
             put("props", JsonObject(props + listOfNotNull(if (enabled) null else "disabled" to JsonPrimitive(true))))
             putJsonObject("on") { putJsonObject("change") { putJsonObject("event") { put("name", CHANGE) } } }
+        }
+        // The trigger hugs its text: a start-packed row never stretches it to the slot.
+        buildJsonObject {
+            put("id", "root")
+            put("component", "Box")
+            putJsonObject("style") {
+                put("display", "flex")
+                put("flexDirection", "row")
+                put("alignItems", "center")
+                put("justifyContent", "flex-start")
+            }
+            put("children", JsonArray(listOf(select)))
         }
     }
     val latest = rememberUpdatedState(onChange)
