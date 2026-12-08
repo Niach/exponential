@@ -2353,6 +2353,13 @@
       "when": 1796718740122,
       "tag": "0335_thankful_blob",
       "breakpoints": true
+    },
+    {
+      "idx": 336,
+      "version": "7",
+      "when": 1796731567366,
+      "tag": "0336_yielding_silver_samurai",
+      "breakpoints": true
     }
   ]
 }
