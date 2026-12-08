@@ -72,3 +72,27 @@ pub fn avatars(options: &[PickerOption]) -> Vec<Option<(Option<String>, String)>
         .map(|o| column.then(|| (o.image.clone().filter(|s| !s.is_empty()), crate::avatar::avatar_initials(o.label.as_deref().unwrap_or(&o.value)))))
         .collect()
 }
+
+/// The trigger's text when a preset reads checked: that preset's label.
+pub fn checked_preset_label(props: &crate::types::Props, options: &[serde_json::Value], chosen: &[String]) -> Option<String> {
+    let raw = props.get("presets").and_then(serde_json::Value::as_array)?;
+    let presets: Vec<SelectPreset> = raw
+        .iter()
+        .filter(|p| p.is_object())
+        .map(|p| SelectPreset {
+            label: p.get("label").and_then(serde_json::Value::as_str).unwrap_or_default().to_string(),
+            values: p.get("values").and_then(serde_json::Value::as_array).map(|v| v.iter().filter_map(serde_json::Value::as_str).map(str::to_string).collect()),
+            disabled: p.get("disabled").and_then(serde_json::Value::as_bool).unwrap_or(false),
+        })
+        .collect();
+    let options: Vec<PickerOption> = options
+        .iter()
+        .map(|o| PickerOption {
+            value: o.get("value").and_then(serde_json::Value::as_str).unwrap_or_default().to_string(),
+            label: None,
+            disabled: o.get("disabled").and_then(serde_json::Value::as_bool).unwrap_or(false),
+            image: None,
+        })
+        .collect();
+    preset_states(&presets, &options, chosen).into_iter().zip(presets).find(|((checked, _), _)| *checked).map(|(_, p)| p.label)
+}

@@ -66,3 +66,10 @@ export function selectAvatars(options: readonly SelectPickerOption[]): { avatar:
 export function selectPresentsAsSheet(input: { width: number; hover: boolean; md?: number; formFactor?: `phone` | `wide` | null; hosted?: boolean }): boolean {
   return menuPresentsAsSheet(input)
 }
+
+/** The trigger's text when a preset reads checked: its label. */
+export function selectCheckedPresetLabel(presets: readonly SelectPreset[], options: readonly SelectPickerOption[], value: readonly string[]): string | null {
+  const states = selectPresetStates(presets, options, value)
+  const i = states.findIndex((s) => s.checked)
+  return i >= 0 ? presets[i]!.label : null
+}

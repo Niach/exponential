@@ -437,7 +437,13 @@ impl Builder<'_, '_> {
         let chosen: Vec<String> = if multiple { value.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect() } else { vec![value.clone()].into_iter().filter(|v| !v.is_empty() || label_of(v).is_some()).collect() };
         let shown: Vec<String> = chosen.iter().map(|v| label_of(v).unwrap_or_else(|| v.clone())).collect();
         let placeholder = str_prop(&owner.props, "placeholder").map(str::to_string).unwrap_or_else(|| self.string("choose"));
-        let (text, is_placeholder) = if shown.is_empty() { (placeholder, true) } else { (shown.join(", "), false) };
+        // #EXP-2625: a checked preset names the pick (`All teams`).
+        let preset_label = multiple.then(|| crate::select_picker::checked_preset_label(&owner.props, &options, &chosen)).flatten();
+        let (text, is_placeholder) = match preset_label {
+            Some(label) => (label, false),
+            None if shown.is_empty() => (placeholder, true),
+            None => (shown.join(", "), false),
+        };
         // #EXP-1764: `triggerIcon` = a row leads its value with the chosen
         // option's `icon` (the IDE Account row's agent mark); one value only.
         let value_icon = (row && bool_prop(&owner.props, "triggerIcon") && chosen.len() == 1)

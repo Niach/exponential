@@ -131,6 +131,8 @@ mod surface {
         assert_eq!(all.props.get("selected"), Some(&json!(true)), "All reads checked");
         assert!(s.index_of("sel.itemAvatar.0").is_some() && s.index_of("sel.itemAvatar.1").is_some(), "every row an avatar");
         assert!(s.index_of("sel.search").is_none(), "three options: no field");
+        let trigger_text = s.nodes().into_iter().filter(|n| n.id.starts_with("sel.") && !n.id.starts_with("sel.item")).any(|n| n.props.get("text") == Some(&json!("All teams")));
+        assert!(trigger_text, "the trigger reads the checked preset");
     }
 
     #[test]
