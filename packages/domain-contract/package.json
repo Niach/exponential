@@ -27,6 +27,7 @@
     "./ci-page": "./src/ci-page.ts",
     "./repo-ci": "./src/repo-ci.ts",
     "./merge-train": "./src/merge-train.ts",
+    "./board-flow": "./src/board-flow.ts",
     "./script-card": "./src/script-card.ts",
     "./home-greeting": "./src/home-greeting.ts",
     "./composer-send": "./src/composer-send.ts",

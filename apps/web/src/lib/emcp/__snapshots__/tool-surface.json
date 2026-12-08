@@ -104,6 +104,33 @@
       }
     },
     {
+      "name": "exponential_boards_flow",
+      "title": null,
+      "description": "Weekly issue flow (created, closed, open) of a board (id) or of every board in a team (teamId); weeks 1-52, default 12.",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "weeks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "exponential_boards_create",
       "title": null,
       "description": "Create a board in a team (member; owner/admin to connect a new repo). The repository is optional. Coding features gate on repo presence. Pass repository.repositoryId (registry repo) or repository.fullName (\"owner/name\") to connect one inline; defaultBranch pins the branch this board's coding sessions branch from and its PRs target (omit = the repo's default). icon is a curated icon name.",
@@ -6254,6 +6281,7 @@
         "exponential_teams_get",
         "exponential_boards_list",
         "exponential_boards_get",
+        "exponential_boards_flow",
         "exponential_boards_create",
         "exponential_boards_update",
         "exponential_issues_list",
@@ -6579,6 +6607,7 @@
         "exponential_teams_get",
         "exponential_boards_list",
         "exponential_boards_get",
+        "exponential_boards_flow",
         "exponential_boards_create",
         "exponential_boards_update",
         "exponential_issues_list",
@@ -6938,6 +6967,7 @@
       "ops": {
         "list": "boards_list",
         "get": "boards_get",
+        "flow": "boards_flow",
         "create": "boards_create",
         "update": "boards_update",
         "delete": "boards_delete",
@@ -7715,7 +7745,7 @@
     {
       "name": "exponential_boards",
       "title": "Read boards",
-      "description": "Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository. Writes: exponential_boards_write. op = list{teamId?, limit?, offset?} | get{id}",
+      "description": "Boards of a team: list, get, flow (weekly created/closed/open), create, update, delete (trash), archive/unarchive (owners), set_repository. Writes: exponential_boards_write. op = list{teamId?, limit?, offset?} | get{id} | flow{id?, teamId?, weeks?}",
       "annotations": {
         "title": "Read boards",
         "readOnlyHint": true
@@ -7730,6 +7760,7 @@
             "enum": [
               "list",
               "get",
+              "flow",
               "create",
               "update",
               "delete",
@@ -7748,7 +7779,7 @@
     {
       "name": "exponential_boards_write",
       "title": "Change boards",
-      "description": "Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository. Reads: exponential_boards. Never delete ids from a list result. op = create{teamId, name, prefix, color?, icon?, repository?, defaultBranch?} | update{id, icon?, name?, color?, defaultBranch?} | delete{id} | archive{id} | unarchive{id} | set_repository{id, repositoryId, defaultBranch?}",
+      "description": "Boards of a team: list, get, flow (weekly created/closed/open), create, update, delete (trash), archive/unarchive (owners), set_repository. Reads: exponential_boards. Never delete ids from a list result. op = create{teamId, name, prefix, color?, icon?, repository?, defaultBranch?} | update{id, icon?, name?, color?, defaultBranch?} | delete{id} | archive{id} | unarchive{id} | set_repository{id, repositoryId, defaultBranch?}",
       "annotations": {
         "title": "Change boards",
         "readOnlyHint": false,
