@@ -57,6 +57,14 @@ order = []
 for path in sorted(glob.glob(os.path.join(out, "*.log"))):
     mode = os.path.basename(path).split("-")[0]
     for line in open(path, errors="replace"):
+        # #EXP-2569: frames the app drew per input (one value per run).
+        if line.startswith("[lag-frames] "):
+            name, val = line[len("[lag-frames] "):].rstrip("\n").split("\t")
+            name = f"frames per input: {name}"
+            if name not in order:
+                order.append(name)
+            rows.setdefault((name, mode), []).append([float(val)] * 4)
+            continue
         if not line.startswith("[lag-summary] "):
             continue
         name, *vals = line[len("[lag-summary] "):].rstrip("\n").split("\t")
@@ -67,6 +75,8 @@ def cell(name, mode):
     runs = rows.get((name, mode))
     if not runs:
         return "–"
+    if name.startswith("frames per input"):
+        return f"{statistics.median(r[0] for r in runs):.2f}"
     return " / ".join(f"{statistics.median(r[i] for r in runs):.1f}" for i in range(4))
 table = ["| scenario | idle p50 / p95 / p99 / max (ms) | stressed p50 / p95 / p99 / max (ms) |", "|---|---|---|"]
 table += [f"| {n} | {cell(n, 'idle')} | {cell(n, 'stressed')} |" for n in order]

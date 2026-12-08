@@ -330,6 +330,15 @@ impl SurfaceView {
     }
 
     pub(crate) fn hover(&mut self, id: &str, hovered: bool, cx: &mut Context<Self>) {
+        // #EXP-2569: the wheel turns: the rows moving under a still pointer
+        // flip their hover after every tick's frame (gpui re-checks it after
+        // the paint), a second whole frame per tick plus each flip's
+        // transition. They wait for the wheel to rest ([`Self::wheel_rested`]).
+        if self.wheel_at.is_some() {
+            self.wheel_hover.retain(|(held, _)| held != id);
+            self.wheel_hover.push((id.to_string(), hovered));
+            return;
+        }
         // #EXP-2325: under a pressed-open popup the surface keeps its hover
         // (the web's modal menu: nothing under it hovers): a row's hover `…`
         // stays while the pointer travels into the menu it opened.
@@ -1819,7 +1828,40 @@ impl SurfaceView {
         if self.surface.scroll_to(id, x, y) {
             self.scrolls.insert(index, eui_core::surface::ScrollOutput { offset_x: x, offset_y: y, ..s });
             self.reader_scrolled(index, s.offset_y, y);
+            self.hold_hover_for_wheel(ev.position, cx);
             self.scrolled(cx);
+        }
+    }
+
+    /// #EXP-2569: a wheel tick moved the rows: hover changes wait until no
+    /// tick has come for [`super::WHEEL_HOVER_REST`] (or the pointer leaves
+    /// `at`, or presses: `SurfaceElement::paint`).
+    fn hold_hover_for_wheel(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.wheel_at = Some(self.executor.now());
+        self.wheel_spot.set(Some(at));
+        if self.wheel_rest.is_some() {
+            return;
+        }
+        self.wheel_rest = Some(cx.spawn(async move |this, cx| loop {
+            let Ok(wait) = this.read_with(cx, |v, _| v.wheel_at.map_or(Duration::ZERO, |at| super::WHEEL_HOVER_REST.saturating_sub(v.executor.now().saturating_duration_since(at)))) else { return };
+            if wait.is_zero() {
+                let _ = this.update(cx, |v, cx| v.wheel_rested(cx));
+                return;
+            }
+            cx.background_executor().timer(wait).await;
+        }));
+    }
+
+    /// #EXP-2569: the wheel rested: the held hover changes land (the latest
+    /// per node), one frame for all of them.
+    pub(crate) fn wheel_rested(&mut self, cx: &mut Context<Self>) {
+        self.wheel_at = None;
+        self.wheel_spot.set(None);
+        self.wheel_rest = None;
+        for (id, hovered) in std::mem::take(&mut self.wheel_hover) {
+            if self.cache.index_of(&id).is_some() {
+                self.hover(&id, hovered, cx);
+            }
         }
     }
 

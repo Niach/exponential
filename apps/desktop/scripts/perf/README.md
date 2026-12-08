@@ -98,10 +98,10 @@ Also:
 
 ## CI budget (proposal)
 
-Not implemented yet. A timing gate on hosted runners would flake: the headless numbers swing 2× with host load, and the bench needs a release `ui` test build (≈ 4–6 min). The proposal comes in two parts:
+Part 1 has started: `lag_bench::one_frame_per_input` (#EXP-2569) runs in the gate's ui tests on a small account and asserts one frame per pointer move, per wheel tick (and none between ticks) and per keystroke. `lag-stress.sh` adds `frames per input` rows (the frames the app asked for, the bench's forced ones aside). A timing gate on hosted runners would flake: the headless numbers swing 2× with host load, and the bench needs a release `ui` test build (≈ 4–6 min). The proposal comes in two parts:
 
 1. **A count gate, in the PR `gate` when `crates/ui` is touched.** It is machine-independent and does not flake. Run `lag_bench` in a cheap mode with fewer CI runs, and assert:
-   - frames per input stay at 1 (wheel, hover, keystroke);
+   - frames per input stay at 1 (wheel, hover, keystroke): done, `one_frame_per_input`;
    - a sidebar wheel tick renders the Assistant widget 0 times, which today is 1 per frame and becomes enforceable once item 4 above is fixed;
    - a session delta derives the rail once, as the existing `rail_renders` assert already checks;
    - the CI page builds once.
