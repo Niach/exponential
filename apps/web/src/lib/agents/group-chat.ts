@@ -99,6 +99,7 @@ export async function endPrivateConversationsInTx(
     .update(sessions)
     .set({
       status: `ended`,
+      endReason: `stopped`,
       endedAt: sql`coalesce(${sessions.endedAt}, ${now})`,
       busy: false,
       background: false,

@@ -26,6 +26,7 @@ import { createSchemaFactory } from "drizzle-zod"
 import { z } from "zod"
 import {
   type CodingSessionBlocked,
+  type SessionEndReason,
   type SessionVoiceCall,
   type AgentTrigger,
   type AgentVoice,
@@ -2591,6 +2592,11 @@ export const sessions = pgTable(
     // stopped turn's half-done work never merges.
     stoppedAt: timestamp(`stopped_at`, { withTimezone: true }),
     endedAt: timestamp(`ended_at`, { withTimezone: true }),
+    // #EXP-2583 (eagent fixtures/end-reasons.json): why it ended, stamped as
+    // the row flips (done | usage | login | offline | watchdog | stopped |
+    // gone); NULL = live, or ended before it existed. Server-only,
+    // shape-excluded (MCP sessions list/get read it): no client floor.
+    endReason: varchar(`end_reason`, { length: 16 }).$type<SessionEndReason>(),
     // ── visibility ── (stamped at creation, never changes)
     shared: boolean().notNull().default(false),
     // #EXP-2231 (device-sandbox.json): runs in its device's sandbox, decided

@@ -1,0 +1,122 @@
+{
+  "$comment": "#EXP-2583 (team flow analysis on #EXP-2565): WHY A SESSION ENDED, the typed `sessions.end_reason` the server stamps as a row flips to ended (server-only: behind the sessions shape's columns allowlist, never synced, so no client floor; MCP `sessions` list/get carry it as `endReason`, null on a live row or one ended before it existed). The END PATH names a base: `done` = an End with its own summary or sealed report (and a voice call's end); `stopped` = a person's or a parent's End, a Stop of unstarted work, a cascade, a hosted share going away; `watchdog` = its device ended a turn that stalled (`sessions.report` endReason stalled); `gone` = its process went away without a reason. The row's state at that moment then wins, first match: its usage wall (`blocked.kind` rate_limit) = `usage`; its login (the host device's profile health for its account) signed_out or needs_relogin = `login`; a watchdog flag device_offline or unclaimed = `offline`; stuck, restarted or start_failed = `watchdog`; anything else keeps the base.",
+  "values": [
+    "done",
+    "usage",
+    "login",
+    "offline",
+    "watchdog",
+    "stopped",
+    "gone"
+  ],
+  "cases": [
+    {
+      "name": "an End with its own summary or report",
+      "input": {
+        "base": "done",
+        "blockedKind": null,
+        "accountHealth": "ok"
+      },
+      "expected": "done"
+    },
+    {
+      "name": "a usage wall at the end wins over the End",
+      "input": {
+        "base": "done",
+        "blockedKind": "rate_limit",
+        "accountHealth": "ok"
+      },
+      "expected": "usage"
+    },
+    {
+      "name": "a signed-out login",
+      "input": {
+        "base": "stopped",
+        "blockedKind": null,
+        "accountHealth": "signed_out"
+      },
+      "expected": "login"
+    },
+    {
+      "name": "a login that needs a relogin",
+      "input": {
+        "base": "gone",
+        "blockedKind": "start_failed",
+        "accountHealth": "needs_relogin"
+      },
+      "expected": "login"
+    },
+    {
+      "name": "its device was offline",
+      "input": {
+        "base": "stopped",
+        "blockedKind": "device_offline",
+        "accountHealth": "ok"
+      },
+      "expected": "offline"
+    },
+    {
+      "name": "never claimed by its device",
+      "input": {
+        "base": "stopped",
+        "blockedKind": "unclaimed",
+        "accountHealth": null
+      },
+      "expected": "offline"
+    },
+    {
+      "name": "a watchdog flag: stuck",
+      "input": {
+        "base": "stopped",
+        "blockedKind": "stuck",
+        "accountHealth": "ok"
+      },
+      "expected": "watchdog"
+    },
+    {
+      "name": "a watchdog flag: a failed start",
+      "input": {
+        "base": "stopped",
+        "blockedKind": "start_failed",
+        "accountHealth": "ok"
+      },
+      "expected": "watchdog"
+    },
+    {
+      "name": "its device ended a stalled turn",
+      "input": {
+        "base": "watchdog",
+        "blockedKind": null,
+        "accountHealth": "ok"
+      },
+      "expected": "watchdog"
+    },
+    {
+      "name": "a person's or parent's End without a report of its own",
+      "input": {
+        "base": "stopped",
+        "blockedKind": null,
+        "accountHealth": "ok"
+      },
+      "expected": "stopped"
+    },
+    {
+      "name": "its process went away without a reason",
+      "input": {
+        "base": "gone",
+        "blockedKind": null,
+        "accountHealth": null
+      },
+      "expected": "gone"
+    },
+    {
+      "name": "an unknown flag keeps the base",
+      "input": {
+        "base": "stopped",
+        "blockedKind": "restarted_v2",
+        "accountHealth": "ok"
+      },
+      "expected": "stopped"
+    }
+  ]
+}

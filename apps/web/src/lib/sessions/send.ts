@@ -1657,7 +1657,7 @@ async function messageSession(
       await postMovedMessage(tx, target, movedText(fromName, move.target.name))
       const ended = await tx
         .update(sessions)
-        .set({ status: `ended`, endedAt: new Date(), busy: false, background: false, needsInput: false, blocked: null, updatedAt: new Date() })
+        .set({ status: `ended`, endedAt: new Date(), endReason: `stopped`, busy: false, background: false, needsInput: false, blocked: null, updatedAt: new Date() })
         .where(eq(sessions.id, target.id))
         .returning({ id: sessions.id })
       await closeAskMirrorsOf(tx, [target.id])
