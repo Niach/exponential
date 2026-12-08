@@ -2325,6 +2325,18 @@
         "command": "bun install --lockfile-only --ignore-scripts && cargo update --workspace --manifest-path apps/desktop/Cargo.toml && cargo update --workspace --manifest-path apps/ede/Cargo.toml"
       },
       {
+        "name": "eUI size budget",
+        "paths": [],
+        "strategy": "regenerate",
+        "command": "bun packages/exponential-ui/release/size.ts npm --absorb",
+        "inputs": [
+          "packages/exponential-ui/**",
+          "packages/exponential-ui-react/**",
+          "packages/exponential-ui-solid/**",
+          "packages/exponential-ui-element/**"
+        ]
+      },
+      {
         "name": "shots index",
         "paths": [
           "shots/index.json"
@@ -2699,6 +2711,29 @@
       "expected": [
         "licence notices"
       ]
+    },
+    {
+      "name": "#EXP-2580: two eUI changes re-measure the composed SDK against its size budget (a rule with no path, inputs only)",
+      "ours": [
+        "packages/exponential-ui-react/src/natives/row.tsx"
+      ],
+      "theirs": [
+        "packages/exponential-ui/src/web/primitives/dialog.ts",
+        "packages/exponential-ui/release/size-budget.json"
+      ],
+      "expected": [
+        "eUI size budget"
+      ]
+    },
+    {
+      "name": "#EXP-2580: one side's eUI change alone measures nothing",
+      "ours": [
+        "packages/exponential-ui-react/src/natives/row.tsx"
+      ],
+      "theirs": [
+        "apps/web/src/lib/sessions/send.ts"
+      ],
+      "expected": []
     }
   ],
   "pipeline": {
