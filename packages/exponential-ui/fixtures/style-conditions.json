@@ -551,6 +551,55 @@
           "gap": 4
         }
       ]
+    },
+    {
+      "name": "#EXP-2427 phone density: a Row's root and title below sm (rows 44, inset 16, body 16/24)",
+      "style": {
+        "minHeight": "$control.row",
+        "paddingHorizontal": "$spacing.md",
+        "fontSize": "$type.size.sm",
+        "lineHeight": "$type.lineHeight.sm",
+        "@media (max-width: $breakpoint.sm)": {
+          "minHeight": 44,
+          "paddingHorizontal": "$spacing.lg",
+          "fontSize": "$type.size.base",
+          "lineHeight": "$type.lineHeight.base"
+        }
+      },
+      "contexts": [
+        {
+          "label": "phone 320",
+          "width": 320
+        },
+        {
+          "label": "phone 390",
+          "width": 390
+        },
+        {
+          "label": "wide 1024",
+          "width": 1024
+        }
+      ],
+      "expected": [
+        {
+          "minHeight": 44,
+          "paddingHorizontal": "$spacing.lg",
+          "fontSize": "$type.size.base",
+          "lineHeight": "$type.lineHeight.base"
+        },
+        {
+          "minHeight": 44,
+          "paddingHorizontal": "$spacing.lg",
+          "fontSize": "$type.size.base",
+          "lineHeight": "$type.lineHeight.base"
+        },
+        {
+          "minHeight": "$control.row",
+          "paddingHorizontal": "$spacing.md",
+          "fontSize": "$type.size.sm",
+          "lineHeight": "$type.lineHeight.sm"
+        }
+      ]
     }
   ]
 }

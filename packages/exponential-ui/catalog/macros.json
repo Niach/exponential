@@ -2226,9 +2226,12 @@
                       "compact"
                     ]
                   },
-                  {},
                   {
-                    "minHeight": 44
+                    "paddingHorizontal": "$spacing.lg"
+                  },
+                  {
+                    "minHeight": 44,
+                    "paddingHorizontal": "$spacing.lg"
                   }
                 ]
               }
@@ -2310,6 +2313,23 @@
                   "variant": "body",
                   "lines": 1,
                   "highlight": "{props.highlight}"
+                },
+                "style": {
+                  "@media (max-width: $breakpoint.sm)": {
+                    "$cond": [
+                      {
+                        "$eq": [
+                          "{props.density|default}",
+                          "compact"
+                        ]
+                      },
+                      {},
+                      {
+                        "fontSize": "$type.size.base",
+                        "lineHeight": "$type.lineHeight.base"
+                      }
+                    ]
+                  }
                 }
               },
               {
@@ -2372,6 +2392,23 @@
               },
               "lines": 1,
               "align": "end"
+            },
+            "style": {
+              "@media (max-width: $breakpoint.sm)": {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "{props.density|default}",
+                      "compact"
+                    ]
+                  },
+                  {},
+                  {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                ]
+              }
             }
           },
           {
@@ -6063,6 +6100,12 @@
                 "props": {
                   "text": "{props.label}",
                   "variant": "label"
+                },
+                "style": {
+                  "@media (max-width: $breakpoint.sm)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
                 }
               },
               {

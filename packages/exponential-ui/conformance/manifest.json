@@ -172,7 +172,7 @@
         "fixtures/style-conditions.json"
       ],
       "unit": "case",
-      "cases": 11,
+      "cases": 12,
       "check": "Flatten the style for every context: equal to `expected` (key order irrelevant)."
     },
     {

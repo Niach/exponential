@@ -604,6 +604,12 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (max-width: $breakpoint.sm)": {
+                        "fontSize": "$type.size.base",
+                        "lineHeight": "$type.lineHeight.base"
+                      }
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -645,7 +651,8 @@
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
               "@media (max-width: $breakpoint.sm)": {
-                "minHeight": 44
+                "minHeight": 44,
+                "paddingHorizontal": "$spacing.lg"
               }
             },
             "recipe": {
@@ -3240,6 +3247,12 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (max-width: $breakpoint.sm)": {
+                        "fontSize": "$type.size.base",
+                        "lineHeight": "$type.lineHeight.base"
+                      }
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -3346,7 +3359,8 @@
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
               "@media (max-width: $breakpoint.sm)": {
-                "minHeight": 44
+                "minHeight": 44,
+                "paddingHorizontal": "$spacing.lg"
               }
             },
             "recipe": {
@@ -4819,6 +4833,12 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (max-width: $breakpoint.sm)": {
+                        "fontSize": "$type.size.base",
+                        "lineHeight": "$type.lineHeight.base"
+                      }
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -4925,7 +4945,8 @@
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.lg",
               "@media (max-width: $breakpoint.sm)": {
-                "minHeight": 44
+                "minHeight": 44,
+                "paddingHorizontal": "$spacing.lg"
               }
             },
             "recipe": {
@@ -5976,6 +5997,9 @@
                       "lines": 1
                     },
                     "children": [],
+                    "style": {
+                      "@media (max-width: $breakpoint.sm)": {}
+                    },
                     "recipe": {
                       "macro": "Row",
                       "part": "title",
@@ -6020,7 +6044,9 @@
               "minHeight": "$control.rowCompact",
               "paddingHorizontal": "$spacing.md",
               "borderRadius": "$radius.md",
-              "@media (max-width: $breakpoint.sm)": {}
+              "@media (max-width: $breakpoint.sm)": {
+                "paddingHorizontal": "$spacing.lg"
+              }
             },
             "recipe": {
               "macro": "Row",
@@ -6114,6 +6140,12 @@
                         "lines": 1
                       },
                       "children": [],
+                      "style": {
+                        "@media (max-width: $breakpoint.sm)": {
+                          "fontSize": "$type.size.base",
+                          "lineHeight": "$type.lineHeight.base"
+                        }
+                      },
                       "recipe": {
                         "macro": "Row",
                         "part": "title",
@@ -6155,7 +6187,8 @@
                 "paddingHorizontal": "$spacing.md",
                 "borderRadius": "$radius.md",
                 "@media (max-width: $breakpoint.sm)": {
-                  "minHeight": 44
+                  "minHeight": 44,
+                  "paddingHorizontal": "$spacing.lg"
                 }
               },
               "recipe": {
@@ -6258,6 +6291,12 @@
                         "lines": 1
                       },
                       "children": [],
+                      "style": {
+                        "@media (max-width: $breakpoint.sm)": {
+                          "fontSize": "$type.size.base",
+                          "lineHeight": "$type.lineHeight.base"
+                        }
+                      },
                       "recipe": {
                         "macro": "Row",
                         "part": "title",
@@ -6330,7 +6369,8 @@
                 "paddingHorizontal": "$spacing.md",
                 "borderRadius": "$radius.md",
                 "@media (max-width: $breakpoint.sm)": {
-                  "minHeight": 44
+                  "minHeight": 44,
+                  "paddingHorizontal": "$spacing.lg"
                 }
               },
               "recipe": {
