@@ -611,7 +611,7 @@ function Combobox({ node, sheet, props, rootProps, part, id, listId, multiple, s
   const menuNode = useMemo(() => ({ ...node, component: `Menu`, recipe: undefined }), [node])
   const menuPart = useParts(menuNode, MENU_PROPS)
   const [content, setContent] = useState<HTMLDivElement | null>(null)
-  useInsetNudge(content, triggerRef, geometry)
+  useInsetNudge(sheet ? null : content, triggerRef, geometry)
   const shownValue = <span>{presetLabel !== null || chosen.length ? <span {...(part.with(`value`, { disabled }, inButton) as Record<string, string>)}>{presetLabel ?? chosen.map((o) => str(o.label)).join(`, `)}</span> : <span {...(part.with(`placeholder`, { disabled }, inButton) as Record<string, string>)}>{placeholder}</span>}</span>
   return (
     <div {...(rootProps as Record<string, unknown>)} data-source={source || undefined}>
