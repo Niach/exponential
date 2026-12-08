@@ -5,6 +5,7 @@ import { isPersistent, linksIssues } from "@exp/domain-contract/session-kind"
 import { isBlankText } from "@exp/domain-contract/transcript-grouping"
 import { wakeCloudDeviceAfterSend, wakeCloudDeviceForSend } from "@/lib/cloud/wake"
 import { TRPCError } from "@trpc/server"
+import { assertParentBranchPublished } from "@/lib/sessions/parent-branch"
 import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm"
 import { UUID_RE } from "@exp/db-schema/domain"
 import { sendDeviceId } from "@exp/domain-contract/send-device"
@@ -1010,6 +1011,15 @@ async function applyWakeOn(tx: Tx, caller: Session | null, input: SessionsSendIn
  *  `copy.startNeedsWork`. */
 export const START_NEEDS_WORK = `Name the session to message (sessionId, agentId, appId or parentId), or give the new session a text or issues; wakeOn alone watches from your own session`
 
+/** #EXP-2581: the warning of a note left on an ended child (eagent rules
+ *  `copy.endedNote`, drift-gated). */
+export const ENDED_NOTE = (id: string) =>
+  `${id} has ended: your message is kept there as a note and runs nothing. To continue its work, send it again with resume: true.`
+/** #EXP-2600 (eagent tree.json): a start naming no session that carries
+ *  `wakeOn` is a mistaken self-wake, refused: never a new root. Spec copy:
+ *  packages/eagent rules `copy.wakeOnNeedsTarget`. */
+export const WAKE_ON_NEEDS_TARGET = `wakeOn never starts a session: pass sessionId (your own, without text, to wake yourself; or the session you message) or parentId`
+
 function startsNothing(input: SessionsSendInput): boolean {
   if (input.sessionId || input.agentId || input.appId || input.designSystemId || input.parentId) return false
   return !input.text?.trim() && !input.attachmentIds?.length && !input.promptId && !input.issueIds?.length
@@ -1151,6 +1161,8 @@ async function sendSessionAs(
       outcome = await startChild(starter, uploaderIds, input, caller, extras, args.viaMcp === true)
     } else if (startsNothing(input)) {
       outcome = await watchOnly(caller, input)
+    } else if (input.wakeOn?.length) {
+      throw new TRPCError({ code: `BAD_REQUEST`, message: WAKE_ON_NEEDS_TARGET })
     } else {
       outcome = await startRoot(starter, uploaderIds, input, caller, args.viaMcp === true)
     }
@@ -1796,6 +1808,19 @@ async function messageSession(
     })
   }
 
+  // #EXP-2581 (eagent tree.json NOTE): another session's message to an
+  // ended child is a NOTE there unless it asks to `resume`: kept on the
+  // ended row, consumed at once (nothing wakes, nothing starts), so an FYI
+  // never spawns a continuation. A person's message continues it.
+  if (from?.asSession && sent.resume !== true) {
+    return db.transaction(async (tx) => {
+      const txid = await generateTxId(tx)
+      const messageId = await postSendMessage(tx, target, input, userId, uploaderIds, from, null)
+      if (messageId) await tx.update(messages).set({ consumedAt: new Date() }).where(eq(messages.id, messageId))
+      await applyWakeOn(tx, caller, input)
+      return { sessionId: target.id, messageId, status: target.status, txid, queued: null, warning: ENDED_NOTE(target.id) }
+    })
+  }
   // #EXP-2437: a calling session whose input still holds this child's END
   // REPORT unread has not seen it end (a stop and a text racing its end):
   // refused, never a revival.
@@ -2283,6 +2308,8 @@ async function startChild(
   // #EXP-1731: the CLI's subagents attach to the session that runs the CLI.
   if (parent.subagentKey !== null) throw new TRPCError({ code: `BAD_REQUEST`, message: SUBAGENT_NO_CHILDREN })
   await assertCanSteer(userId, parent)
+  // #EXP-2597: a session's child bases on a branch that is on origin.
+  if (caller) await assertParentBranchPublished(parent)
   const teamId = await childTeam(input, parent)
   await assertTeamMember(userId, teamId)
   const deviceId = input.deviceId ?? parent.deviceId

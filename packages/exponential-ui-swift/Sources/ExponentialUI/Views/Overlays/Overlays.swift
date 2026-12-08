@@ -326,7 +326,7 @@ struct RowLongPress: ViewModifier {
 
     func body(content: Content) -> some View {
         #if canImport(UIKit)
-        if node.macroName == "Row", node.owner == nil, node.pressable || model.rowMenu(node.index) != nil {
+        if model.isRowRoot(node), node.pressable || model.rowMenu(node.index) != nil {
             content.simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                 #if os(iOS)
                 if model.rowMenu(node.index) != nil { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }

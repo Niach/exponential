@@ -71,6 +71,7 @@
 //!
 //! gpui-free, like the rest of `domain`.
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::HashSet;
 
@@ -458,7 +459,7 @@ struct Prepared<'a> {
     number: Option<String>,
     title: String,
     title_words: Vec<String>,
-    raw_description: &'a str,
+    raw_description: Cow<'a, str>,
     description: OnceCell<String>,
     description_words: OnceCell<Vec<String>>,
     /// #NEW-21: the member's and the agent's name words, and the email.
@@ -489,7 +490,7 @@ fn prepare<'a>(row: &SearchRow<'a>) -> Prepared<'a> {
         number: identifier_tail(row.identifier).map(str::to_string),
         title_words: words(&title).into_iter().map(str::to_string).collect(),
         title,
-        raw_description: row.description.unwrap_or(""),
+        raw_description: Cow::Borrowed(row.description.unwrap_or("")),
         description: OnceCell::new(),
         description_words: OnceCell::new(),
         creator_words: words(&row.creator_name.unwrap_or("").to_lowercase())
@@ -561,11 +562,14 @@ fn in_ranges(ms: Option<i64>, ranges: &[SearchRange]) -> bool {
 
 /// #NEW-21 + #NEW-132: whether a row passes every filter token.
 fn matches_filters(row: &SearchRow<'_>, parsed: &ParsedQuery) -> bool {
-    let prepared = prepare(row);
-    if !matches_creators(&prepared, &parsed.creators) {
+    matches_prepared(&prepare(row), row.status, parsed)
+}
+
+fn matches_prepared(prepared: &Prepared<'_>, status: Option<&str>, parsed: &ParsedQuery) -> bool {
+    if !matches_creators(prepared, &parsed.creators) {
         return false;
     }
-    let open = is_open(row.status);
+    let open = is_open(status);
     if !parsed.states.iter().all(|&state| state == open) {
         return false;
     }
@@ -700,6 +704,179 @@ pub fn merge_server_hits<T, H>(
         }
     }
     merged
+}
+
+// ---------------------------------------------------------------------------
+// Held rows (#EXP-2562): a pool prepared ONCE per row change
+// ---------------------------------------------------------------------------
+
+/// One row prepared once and kept (the phones' Rust-held search index,
+/// fed only the rows that change): a keystroke ranks without lowercasing,
+/// word-splitting or parsing a timestamp again. The description is still
+/// lowercased lazily (on the first token that reaches it) and then kept.
+pub struct HeldRow {
+    id: String,
+    identifier: String,
+    status: Option<String>,
+    prepared: Prepared<'static>,
+}
+
+impl HeldRow {
+    pub fn new(row: &SearchRow<'_>) -> Self {
+        let mut prepared = prepare(row);
+        let prepared = Prepared {
+            raw_description: Cow::Owned(std::mem::take(&mut prepared.raw_description).into_owned()),
+            identifier: prepared.identifier,
+            number: prepared.number,
+            title: prepared.title,
+            title_words: prepared.title_words,
+            description: OnceCell::new(),
+            description_words: OnceCell::new(),
+            creator_words: prepared.creator_words,
+            creator_email: prepared.creator_email,
+            status_words: prepared.status_words,
+            created_ms: prepared.created_ms,
+            updated_ms: prepared.updated_ms,
+        };
+        Self {
+            id: row.id.to_string(),
+            identifier: row.identifier.to_string(),
+            status: row.status.map(str::to_string),
+            prepared,
+        }
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn open(&self) -> bool {
+        is_open(self.status.as_deref())
+    }
+
+    fn created(&self) -> i64 {
+        self.prepared.created_ms.unwrap_or(i64::MIN)
+    }
+
+    fn updated(&self) -> i64 {
+        self.prepared.updated_ms.unwrap_or(i64::MIN)
+    }
+}
+
+/// Whether any word of `text` (maximal alphanumeric runs, [`words`]) starts
+/// with `token`: [`words`]`(text).any(starts_with)` without allocating.
+fn has_word_prefix(text: &str, token: &str) -> bool {
+    if token.is_empty() {
+        return !words(text).is_empty();
+    }
+    if !token.chars().all(char::is_alphanumeric) {
+        return false;
+    }
+    let mut boundary = true;
+    for (at, c) in text.char_indices() {
+        if c.is_alphanumeric() {
+            if boundary && text[at..].starts_with(token) {
+                return true;
+            }
+            boundary = false;
+        } else {
+            boundary = true;
+        }
+    }
+    false
+}
+
+/// [`token_score`] over a held row: the description's word prefix scans the
+/// kept lowercase text instead of a kept word list (a pool of thousands of
+/// descriptions would otherwise hold every word).
+fn held_token_score(row: &Prepared<'_>, token: &str) -> Option<i32> {
+    let number = row.number.as_deref();
+    if row.identifier == token || number == Some(token) {
+        return Some(SCORE_IDENTIFIER_EXACT);
+    }
+    if row.identifier.starts_with(token)
+        || (is_digits(token) && number.is_some_and(|number| number.starts_with(token)))
+    {
+        return Some(SCORE_IDENTIFIER_PREFIX);
+    }
+    if row.identifier.contains(token) {
+        return Some(SCORE_IDENTIFIER_CONTAINS);
+    }
+    if row.title_words.iter().any(|word| word.starts_with(token)) {
+        return Some(SCORE_TITLE_WORD_PREFIX);
+    }
+    if row.title.contains(token) {
+        return Some(SCORE_TITLE_CONTAINS);
+    }
+    if !row.raw_description.is_empty() {
+        let description = row.description();
+        if has_word_prefix(description, token) {
+            return Some(SCORE_DESCRIPTION_WORD_PREFIX);
+        }
+        if description.contains(token) {
+            return Some(SCORE_DESCRIPTION_CONTAINS);
+        }
+    }
+    if row.creator_words.iter().any(|word| word.starts_with(token)) {
+        return Some(SCORE_CREATOR_WORD_PREFIX);
+    }
+    None
+}
+
+/// [`rank_at`] over held rows (same order, same answer): their INDICES.
+/// `rows` are the rows or references to them.
+pub fn rank_held<R: std::borrow::Borrow<HeldRow>>(
+    rows: &[R],
+    query: &str,
+    limit: usize,
+    exclude: &HashSet<String>,
+    now: i64,
+) -> Vec<usize> {
+    let parsed = parse_query_at(query, now);
+    if !parsed.similar.is_empty() {
+        return Vec::new();
+    }
+    let filtered = parsed.has_filters();
+    let query_tokens = &parsed.words;
+    let pool = rows.iter().map(R::borrow).enumerate().filter(|(_, row)| {
+        (exclude.is_empty() || !exclude.contains(&row.id))
+            && (!filtered || matches_prepared(&row.prepared, row.status.as_deref(), &parsed))
+    });
+    fn created(a: &HeldRow, b: &HeldRow) -> std::cmp::Ordering {
+        b.created()
+            .cmp(&a.created())
+            .then_with(|| identifier_number(&b.identifier).cmp(&identifier_number(&a.identifier)))
+            .then_with(|| b.identifier.cmp(&a.identifier))
+    }
+    if query_tokens.is_empty() {
+        let mut ordered: Vec<(usize, &HeldRow)> = pool.collect();
+        ordered.sort_by(|(_, a), (_, b)| b.open().cmp(&a.open()).then_with(|| created(a, b)));
+        ordered.truncate(limit);
+        return ordered.into_iter().map(|(ix, _)| ix).collect();
+    }
+    let mut scored: Vec<(usize, &HeldRow, Scored)> = pool
+        .filter_map(|(ix, row)| {
+            let mut total = 0;
+            let mut exact = false;
+            for token in query_tokens {
+                let score = held_token_score(&row.prepared, token)?;
+                exact |= score == SCORE_IDENTIFIER_EXACT;
+                total += score;
+            }
+            Some((ix, row, Scored { total, exact }))
+        })
+        .collect();
+    scored.sort_by(|(_, a, a_score), (_, b, b_score)| {
+        b_score
+            .exact
+            .cmp(&a_score.exact)
+            .then_with(|| b.open().cmp(&a.open()))
+            .then_with(|| b_score.total.cmp(&a_score.total))
+            .then_with(|| b.updated().cmp(&a.updated()))
+            .then_with(|| created(a, b))
+    });
+    scored.truncate(limit);
+    scored.into_iter().map(|(ix, _, _)| ix).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -946,6 +1123,64 @@ mod tests {
             };
             let ids: Vec<&str> = merged.iter().map(|row| row.id.as_str()).collect();
             assert_eq!(ids, case.expected, "case: {}", case.name);
+        }
+    }
+
+    /// #EXP-2562: the held rows rank exactly like [`rank_at`]: every
+    /// fixture case and a generated corpus under many queries.
+    #[test]
+    fn held_rows_rank_like_the_stateless_rank() {
+        let cases: Vec<FixtureCase> = serde_json::from_str(FIXTURE).unwrap();
+        for case in &cases {
+            let exclude: HashSet<String> = case.exclude.clone().unwrap_or_default().into_iter().collect();
+            let limit = case.limit.unwrap_or(DEFAULT_LIMIT);
+            let views: Vec<SearchRow<'_>> = case.rows.iter().map(view).collect();
+            let held: Vec<HeldRow> = views.iter().map(HeldRow::new).collect();
+            let now = case.now.as_deref().and_then(parse_instant).unwrap_or(1_793_000_000_000);
+            assert_eq!(
+                rank_held(&held, &case.query, limit, &exclude, now),
+                rank_at(&views, &case.query, limit, &exclude, now),
+                "case: {}",
+                case.name
+            );
+        }
+        let words = ["cart", "Carton", "thumbnail", "Über", "dark", "theme", "flaky", "ci", "x-ray", "café", "tab"];
+        let rows: Vec<FixtureRow> = (0..400)
+            .map(|i| FixtureRow {
+                id: format!("i{i}"),
+                identifier: format!("{}-{}", ["EXP", "NEW", "ede"][i % 3], i * 7 % 101),
+                title: format!("{} {} {}", words[i % 11], words[i * 3 % 11], i),
+                description: (i % 4 != 0).then(|| format!("Body {} ({}). {}-{}", words[i * 5 % 11], i % 9, words[i % 7], i)),
+                created_at: (i % 13 != 0).then(|| format!("2026-1{}-{:02}T10:00:00Z", i % 3, i % 28 + 1)),
+                updated_at: (i % 11 != 0).then(|| format!("2026-11-{:02} 0{}:00:00+00", i % 28 + 1, i % 9)),
+                status: [None, Some("done"), Some("in_progress"), Some("cancelled")][i % 4].map(str::to_string),
+                creator_name: (i % 3 == 0).then(|| "Ann Lee".to_string()),
+                creator_email: (i % 3 == 0).then(|| "ann@x.at".to_string()),
+                creator_agent_name: (i % 5 == 0).then(|| "Coder".to_string()),
+                status_name: (i % 2 == 0).then(|| "In Review".to_string()),
+            })
+            .collect();
+        let views: Vec<SearchRow<'_>> = rows.iter().map(view).collect();
+        let held: Vec<HeldRow> = views.iter().map(HeldRow::new).collect();
+        let exclude: HashSet<String> = ["i3".to_string(), "i40".to_string()].into_iter().collect();
+        for query in [
+            "", "c", "ca", "cart", "cart th", "EXP-1", "#7", "7", "über", "x-r", "x", "body 3", "(4)",
+            "by:ann", "is:open cart", "is:done", "status:in", "created:2026-11", "updated:7d tab", "coder", "zzz", "similar:EXP-1",
+        ] {
+            for (limit, ex) in [(DEFAULT_LIMIT, &HashSet::new()), (usize::MAX, &exclude)] {
+                assert_eq!(
+                    rank_held(&held, query, limit, ex, 1_793_000_000_000),
+                    rank_at(&views, query, limit, ex, 1_793_000_000_000),
+                    "query {query:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn word_prefix_matches_the_word_list() {
+        for (text, token) in [("ab cd", "c"), ("ab-cd", "cd"), ("abcd", "cd"), ("", "a"), ("a b", ""), ("über x", "üb"), ("x-ray", "x-r"), ("é1 2", "1")] {
+            assert_eq!(has_word_prefix(text, token), words(text).iter().any(|w| w.starts_with(token)), "{text:?} {token:?}");
         }
     }
 

@@ -661,14 +661,14 @@ private fun toggleTooltip(model: SurfaceModel, target: String) {
  * their taps.
  */
 internal fun rowMenu(node: NodeInfo, model: SurfaceModel): String? {
-    if (node.macroName != "Row" || node.owner != null) return null
+    if (!isRowRoot(node, model)) return null
     var found: String? = null
     val stack = ArrayDeque(node.children.reversed())
     var guard = 0
     while (stack.isNotEmpty() && guard < 10_000) {
         guard += 1
         val c = model.node(stack.removeLast()) ?: continue
-        if (c.removed || c.layer != node.layer || (c.macroName == "Row" && c.owner == null)) continue
+        if (c.removed || c.layer != node.layer || isRowRoot(c, model)) continue
         if (c.component == "Menu" && c.part == null && !c.isContextMenu) {
             found = c.id
             continue
@@ -679,13 +679,26 @@ internal fun rowMenu(node: NodeInfo, model: SurfaceModel): String? {
 }
 
 /**
+ * #EXP-2460: a Row's ROOT, not one of its parts: the parts carry the macro's
+ * name too, but their ids extend their parent's (`<row>.trailing`,
+ * `<row>.body.title`); a Row nested in a slot has an id of its own
+ * (#EXP-2533: the trailing slot sits in a part).
+ */
+internal fun isRowRoot(node: NodeInfo, model: SurfaceModel): Boolean {
+    if (node.macroName != "Row" || node.owner != null) return false
+    val parent = node.parent?.let { model.node(it) } ?: return true
+    if (parent.macroName != "Row" || parent.owner != null) return true
+    return !node.id.startsWith("${parent.id}.")
+}
+
+/**
  * #EXP-2460: the long press of a Row root: its trailing Menu opens (the
  * core's `contextmenu` on the row; without one the core walks on to an
  * enclosing context Menu, else nothing); either way the release after it is
  * no `press` (interactions-round1.json `rowLongPress`). Null off a Row root.
  */
 private fun rowLongPress(index: Int, node: NodeInfo, model: SurfaceModel): (() -> Unit)? {
-    if (node.macroName != "Row" || node.owner != null) return null
+    if (!isRowRoot(node, model)) return null
     if (rowMenu(node, model) != null) return { model.fire(index, "contextmenu") }
     return imageOrContextMenu(node, model) ?: { model.fire(index, "contextmenu") }
 }

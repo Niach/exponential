@@ -35,8 +35,11 @@ pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// died without disconnecting. A crash being handled is synchronous in the
 /// server loop, so this never cuts a report short.
 fn watch(connected: Arc<AtomicBool>, shutdown: Arc<AtomicBool>) {
+    // The pid the parent passed, not `parent_id()` now: a parent that
+    // exited between spawning us and this line already left us reparented,
+    // and we would wait out `CONNECT_TIMEOUT` as an orphan.
     #[cfg(unix)]
-    let parent = std::os::unix::process::parent_id();
+    let parent = std::env::var(crate::PARENT_ENV).ok().and_then(|pid| pid.parse::<u32>().ok()).unwrap_or_else(std::os::unix::process::parent_id);
     let started = Instant::now();
     let _ = std::thread::Builder::new().name("exp-crash-watch".into()).spawn(move || loop {
         std::thread::sleep(Duration::from_millis(500));

@@ -12,6 +12,7 @@ import com.exponential.app.data.db.IssueStatusEntity
 import com.exponential.app.data.db.TeamEntity
 import com.exponential.app.data.crossTeamOrder
 import com.exponential.app.data.db.scopedQuery
+import com.exponential.app.domain.IssueIndex
 import com.exponential.app.domain.IssueRefMenu
 import com.exponential.app.domain.IssueSearch
 import com.exponential.app.domain.IssueStatusResolver
@@ -19,7 +20,11 @@ import com.exponential.app.domain.ResolvedIssueStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 
@@ -141,7 +146,8 @@ class IssueRefHandler(
      */
     fun menuSearch(query: String, hits: List<IssueRefTarget>): List<IssueRefMenu.Entry<IssueRefTarget>> {
         val pool = menu ?: return searchWith(query, hits, ISSUE_REF_MENU_LIMIT).map { IssueRefMenu.Entry(it, null) }
-        val local = IssueSearch.rank(pool.targets, query, limit = Int.MAX_VALUE)
+        val local = pool.index?.rank(pool.targets, query, limit = Int.MAX_VALUE)
+            ?: IssueSearch.rank(pool.targets, query, limit = Int.MAX_VALUE)
         val merged = if (hits.isEmpty()) {
             local
         } else {
@@ -268,6 +274,8 @@ data class IssueRefMenuPool(
     val teams: List<IssueRefMenu.Team> = emptyList(),
     val boardTeams: Map<String, String> = emptyMap(),
     val homeTeamId: String? = null,
+    /** #EXP-2562: [targets] held by the shared core once it has them ([issueRefMenuFlow]). */
+    val index: IssueIndex<IssueRefTarget>? = null,
 ) {
     companion object {
         val EMPTY = IssueRefMenuPool()
@@ -300,13 +308,30 @@ fun issueRefMenuFlow(
     dbFlow: Flow<ExponentialDatabase?>,
     homeTeamId: Flow<String?>,
     issues: Flow<List<IssueEntity>> = dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() },
-): Flow<IssueRefMenuPool> = combine(
-    issues,
-    dbFlow.scopedQuery(emptyList<BoardEntity>()) { it.boardDao().observeAll() },
-    dbFlow.scopedQuery(emptyList<IssueStatusEntity>()) { it.issueStatusDao().observeAll() },
-    dbFlow.scopedQuery(emptyList<TeamEntity>()) { it.teamDao().observeAll() },
-    homeTeamId,
-) { rows, boards, statusRows, teams, home -> issueRefMenuPool(rows, boards, statusRows, teams, home) }
+): Flow<IssueRefMenuPool> = channelFlow {
+    // #EXP-2562: one core index per collection, filled BESIDE the pools
+    // (Dispatchers.Default): until it holds a pool's targets, that pool
+    // ranks in Kotlin (IssueIndex.rank).
+    val index = IssueIndex<IssueRefTarget>()
+    val toSync = Channel<List<IssueRefTarget>>(Channel.CONFLATED)
+    launch(Dispatchers.Default) { for (targets in toSync) runCatching { index.sync(targets) } }
+    try {
+        combine(
+            issues,
+            dbFlow.scopedQuery(emptyList<BoardEntity>()) { it.boardDao().observeAll() },
+            dbFlow.scopedQuery(emptyList<IssueStatusEntity>()) { it.issueStatusDao().observeAll() },
+            dbFlow.scopedQuery(emptyList<TeamEntity>()) { it.teamDao().observeAll() },
+            homeTeamId,
+        ) { rows, boards, statusRows, teams, home -> issueRefMenuPool(rows, boards, statusRows, teams, home).copy(index = index) }
+            .collect { pool ->
+                send(pool)
+                toSync.trySend(pool.targets)
+            }
+    } finally {
+        toSync.close()
+        index.close()
+    }
+}
 
 /** #EXP-2278: the `#` menu's server pass — ONE `issues.search` over every
  *  member team (`teamIds`); a hit carries its team via its board. Failures

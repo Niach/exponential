@@ -960,3 +960,162 @@ fn the_persons_xwayland_starts_again_when_it_dies() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// #PERF-37: the person's Xwayland stops answering (stopped by its pid)
+/// with a new window's events already sent to its window manager. The
+/// compositor never waits for it: commands run at once, input is
+/// dispatched, the frame clock ticks, a configure of an X11 window goes
+/// out; the window manager waits, off the loop. It is never cut off: once
+/// the server runs again, the window that waited maps with its title, and
+/// a new one after it.
+#[test]
+fn a_persons_xwayland_that_stops_answering_never_stops_the_compositor() {
+    use std::sync::{
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        Arc,
+    };
+    let (h, _dir) = start_with_spaces(&[(800, 600)]);
+    let Some(conn) = xwayland(&h) else { return };
+    let conn = Arc::new(conn);
+    let display = h.with(|state| state.xdisplay).unwrap();
+    let pid = xwayland_pid(display).expect("the person's Xwayland process");
+    let mapped = |h: &Harness, win: u32| h.with(move |state| state.desk.space.elements().any(|w| w.x11_surface().is_some_and(|x| x.window_id() == win)));
+    let first = x11_window(&conn, RED);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !mapped(&h, first) {
+        assert!(Instant::now() < deadline, "the first X11 window never mapped");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // The frame clock's stand-in: a 16 ms timer on the loop.
+    let ticks = Arc::new(AtomicU32::new(0));
+    let counted = ticks.clone();
+    h.with(move |state| {
+        state
+            .loop_handle
+            .insert_source(smithay::reexports::calloop::timer::Timer::from_duration(Duration::from_millis(16)), move |_, _, _| {
+                counted.fetch_add(1, Ordering::Relaxed);
+                smithay::reexports::calloop::timer::TimeoutAction::ToDuration(Duration::from_millis(16))
+            })
+            .unwrap();
+    });
+
+    // While the loop is held: a client makes a window (with a title) and
+    // maps it, the server takes both in (the client's round trip), then
+    // stops. Its CreateNotify and MapRequest wait in the window manager's
+    // socket; asking about the window gets no answer. The client's reply
+    // and the window manager's events leave the server in the same flush,
+    // in no set order: stopped in between (a loaded machine), the window
+    // manager has nothing to ask about. So the stop counts once it asks
+    // (it reads and asks off the loop, within ms); otherwise the server
+    // runs again, that window maps, and a new one tries again.
+    let mut second = None;
+    for _ in 0..5 {
+        let theirs = conn.clone();
+        let win = h.with(move |_| {
+            let root = theirs.setup().roots[0].root;
+            let win = theirs.generate_id().unwrap();
+            let aux = CreateWindowAux::new().background_pixel(BLUE);
+            theirs.create_window(x11rb::COPY_DEPTH_FROM_PARENT, win, root, 0, 0, 200, 150, 0, WindowClass::INPUT_OUTPUT, 0, &aux).unwrap();
+            theirs.change_property8(PropMode::REPLACE, win, AtomEnum::WM_NAME, AtomEnum::STRING, b"waited").unwrap();
+            theirs.map_window(win).unwrap();
+            theirs.get_input_focus().unwrap().reply().unwrap();
+            // SAFETY: a signal to our own child.
+            assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGSTOP) }, 0);
+            win
+        });
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let asking = loop {
+            if h.with(|state| state.xwm.as_ref().and_then(|wm| wm.unanswered_since()).is_some()) {
+                break true;
+            }
+            if Instant::now() >= deadline {
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        if asking {
+            second = Some(win);
+            break;
+        }
+        eprintln!("the server stopped before the window manager had window {win:#x}'s events: again");
+        // SAFETY: a signal to our own child.
+        assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGCONT) }, 0);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !mapped(&h, win) {
+            assert!(Instant::now() < deadline, "an X11 window made before a stop that came too early never mapped");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let Some(second) = second else {
+        // SAFETY: a signal to our own child.
+        unsafe { libc::kill(pid as i32, libc::SIGCONT) };
+        panic!("the window manager never asked about a window made right before its server stopped (5 tries)");
+    };
+    // Whatever happens below, the server runs again: a compositor that
+    // waits for it would wait for good, and the test is to fail, not hang.
+    let resumed = Arc::new(AtomicBool::new(false));
+    let guard = {
+        let resumed = resumed.clone();
+        std::thread::spawn(move || {
+            let until = Instant::now() + Duration::from_secs(15);
+            while !resumed.load(Ordering::Relaxed) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            // SAFETY: a signal to our own child.
+            unsafe { libc::kill(pid as i32, libc::SIGCONT) };
+        })
+    };
+
+    let stopped_at = Instant::now();
+    let ticks_before = ticks.load(Ordering::Relaxed);
+    let mut slowest = Duration::ZERO;
+    let mut x = 100.0;
+    while stopped_at.elapsed() < Duration::from_secs(3) {
+        let asked = Instant::now();
+        x = if x > 600.0 { 100.0 } else { x + 7.0 };
+        let at = h.with(move |state| {
+            // Input: the pointer moves (over the X11 window too).
+            state.pointer_motion_to((x, 300.0).into(), 0);
+            // An X11 window's configure goes to the stopped server.
+            if let Some(surface) = state.desk.space.elements().find_map(|w| w.x11_surface().filter(|s| s.window_id() == first).cloned()) {
+                let mut geometry = surface.geometry();
+                geometry.size.w = 200 + (x as i32 % 50);
+                let _ = surface.configure(geometry);
+            }
+            state.desk.seat.get_pointer().unwrap().current_location().x
+        });
+        slowest = slowest.max(asked.elapsed());
+        assert_eq!(at, x, "the pointer did not move");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let ticked = ticks.load(Ordering::Relaxed) - ticks_before;
+    let waiting = h.with(|state| state.xwm.as_ref().and_then(|wm| wm.unanswered_since()).map(|since| since.elapsed()));
+    let mapped_while_stopped = mapped(&h, second);
+    resumed.store(true, Ordering::Relaxed);
+    guard.join().unwrap();
+
+    assert!(slowest < Duration::from_millis(500), "the compositor waited {slowest:?} for the stopped Xwayland");
+    assert!(ticked >= 60, "the frame clock ticked {ticked} times in 3 s while Xwayland was stopped");
+    assert!(waiting.is_some_and(|w| w >= Duration::from_secs(2)), "the window manager was not waiting for the stopped server ({waiting:?})");
+    assert!(!mapped_while_stopped, "the window mapped while its server was stopped");
+
+    // Running again: the window that waited maps, with its title; the
+    // window manager is the same one (never cut off).
+    let id = h.with(|state| state.xwm.as_ref().map(|wm| wm.id()));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !mapped(&h, second) {
+        assert!(Instant::now() < deadline, "the X11 window made while Xwayland was stopped never mapped");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let title = h.with(move |state| state.desk.space.elements().find_map(|w| w.x11_surface().filter(|s| s.window_id() == second).map(|s| s.title())));
+    assert_eq!(title.as_deref(), Some("waited"));
+    let third = x11_window(&conn, RED);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !mapped(&h, third) {
+        assert!(Instant::now() < deadline, "a new X11 window never mapped after Xwayland ran again");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(h.with(|state| state.xwm.as_ref().map(|wm| wm.id())), id, "the window manager was replaced");
+    assert!(h.with(|state| state.xwm.as_ref().and_then(|wm| wm.unanswered_since())).is_none(), "the window manager still waits");
+}

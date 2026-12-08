@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ecode_core::{
-    file_number, json_union, lockfile_duplicates, prepend_union, resolve_conflicts, rule_of, same_contents, train_checks_mode, train_glob_match,
+    file_number, json_union, lockfile_duplicates, prepend_union, resolve_conflicts, rule_of, same_contents, stale_rules, train_checks_mode, train_glob_match,
     Against, ChecksModeInput, ResolveStrategy, ResolveVerdict, TrainChecksMode, TrainMode, TrainPipelineOutcome, TrainPipelineUnit,
     TrainRepoConfig, TrainUnitOutcome, UnitOutcome,
 };
@@ -341,30 +341,27 @@ impl Engine<'_> {
             let detail = if merge.stderr.trim().is_empty() { merge.stdout } else { merge.stderr };
             return Err(Fail::Error(Error::git(format!("git merge --squash {head}"), detail.trim())));
         }
-        // A regenerate/renumber rule whose paths BOTH the train and this unit
-        // changed is stale even when git merged it cleanly: it runs too.
+        // A regenerate/renumber rule BOTH the train and this unit touched (a
+        // claimed path or one of its `inputs`, #EXP-2580) is stale even when
+        // git merged it cleanly: it runs too, with or without a path of the unit's.
         let merge_base = git.must(&["merge-base", &tip, head])?;
         let our_changes = git.lines(&["diff", "--name-only", &merge_base, &tip])?;
         let their_changes = git.lines(&["diff", "--name-only", &merge_base, head])?;
         let generated = self.config.generated.clone();
         let rule = |p: &str| rule_of(p, &generated);
+        let rules = stale_rules(&generated, &our_changes, &their_changes);
         let stale: Vec<String> = their_changes
             .iter()
-            .filter(|p| {
-                let Some(r) = rule(p) else { return false };
-                !conflicted.contains(p)
-                    && matches!(generated[r].strategy, ResolveStrategy::Regenerate | ResolveStrategy::Renumber)
-                    && our_changes.iter().any(|q| rule(q) == Some(r))
-            })
+            .filter(|p| !conflicted.contains(p) && rule(p).is_some_and(|r| rules.contains(&generated[r].name)))
             .cloned()
             .collect();
-        if conflicted.is_empty() && stale.is_empty() {
+        if conflicted.is_empty() && rules.is_empty() {
             self.broken_locks(&our_changes, &their_changes)?;
             return Ok((vec![], self.lock_drift(head, &our_changes, &their_changes)?));
         }
 
         let all: Vec<String> = conflicted.iter().chain(&stale).cloned().collect();
-        let steps = match resolve_conflicts(&all, &generated) {
+        let steps = match resolve_conflicts(&all, &generated, &rules) {
             ResolveVerdict::Conflict(files) => return Err(Fail::Conflict(files)),
             ResolveVerdict::Resolved(steps) => steps,
         };

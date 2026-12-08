@@ -1,3 +1,4 @@
+import { idResolver, resolveIdArgs } from "@/lib/emcp/id-resolve"
 import { MEMBER_SPACE } from "@exp/domain-contract/member-space"
 import { currentSpace } from "@/lib/spaces/context"
 import { z } from "zod"
@@ -176,13 +177,15 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `boards`,
     label: `boards`,
     group: `tracker`,
-    blurb: `Boards of a team: list, get, create, update, delete (trash), set_repository.`,
+    blurb: `Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository.`,
     ops: {
       list: `boards_list`,
       get: `boards_get`,
       create: `boards_create`,
       update: `boards_update`,
       delete: `boards_delete`,
+      archive: `boards_archive`,
+      unarchive: `boards_unarchive`,
       set_repository: `boards_set_repository`,
     },
   },
@@ -742,6 +745,7 @@ export function registerNounTools(
   // client (the Claude connector) the read tool still routes it. An OAuth
   // client's read tool takes reads only and names the twin for a write.
   const legacyWrites = access.origin !== `oauth`
+  const ids = idResolver(user.id, access)
   for (const listed of NOUN_TOOLS) {
     const spec = visibleNoun(listed, gates)
     if (spec.verb) {
@@ -761,7 +765,13 @@ export function registerNounTools(
         ? async (wireArgs, sdkExtra) => {
             const extra = ctxOf(sdkExtra, wire, wireArgs)
             // #FEED-334: an app's new root starts in the app's team.
-            const args = await withAppTeam(request, spec.verb!, shape.def.inputSchema, wireArgs, !access.full)
+            // #EXP-2592 (ids.json): a short id, owner/name, a prefix → its UUID.
+            let args: Record<string, unknown>
+            try {
+              args = await withAppTeam(request, spec.verb!, shape.def.inputSchema, await resolveIdArgs(ids, spec.name, null, wireArgs), !access.full)
+            } catch (e) {
+              return err(e) as ToolResult
+            }
             // #NEW-147 (elicitation.json): the stop confirm and the start's
             // team and device picks, for an external host that declared them.
             const gate = await elicitBeforeCall(extra, { tool: wire, args, userId: user.id, access, external: sessionId === null })
@@ -840,7 +850,14 @@ export function registerNounTools(
           // #FEED-334: an app's call defaults its team to the app's (app-team.ts).
           const callArgs = await withAppTeam(request, spec.ops![String(op)]!, tool.def.inputSchema, fileRoute?.kind === `args` ? fileRoute.args : rest, !access.full)
           const schema = tool.def.inputSchema ?? z.strictObject({})
-          const parsed = schema.safeParse(coerceScalars(callArgs, kinds.get(String(op)) ?? new Map()))
+          // #EXP-2592 (ids.json): a short id, owner/name, a prefix, EXP-123 → its UUID, before validation.
+          let resolvedArgs: Record<string, unknown>
+          try {
+            resolvedArgs = await resolveIdArgs(ids, spec.name, String(op), callArgs)
+          } catch (e) {
+            return err(e)
+          }
+          const parsed = schema.safeParse(coerceScalars(resolvedArgs, kinds.get(String(op)) ?? new Map()))
           if (!parsed.success) {
             const issues = parsed.error.issues
               .map((issue) => `${issue.path.join(`.`) || `(root)`}: ${issue.message}`)

@@ -35,7 +35,7 @@ export interface ReadinessInput {
   draft: boolean
   /** contract prChecksState of the PR's own head. */
   checksState: string | null
-  /** The opener and every descendant of it are idle (not queued, not busy). */
+  /** Nothing of the opener's subtree holds it (`subtreeHolders`). */
   subtreeIdle: boolean
   mode: TeamMergeMode
   /** A person pressed Needs approval (approval mode only). */
@@ -55,6 +55,68 @@ export function mergeWait(input: ReadinessInput): MergeWait | null {
   if (input.mode === `approval` && !input.approved) return `approval`
   if (input.stacked && !input.withStack) return `stack`
   return null
+}
+
+export interface HolderSession {
+  id: string
+  parentId: string | null
+  status: string
+  busy: boolean
+  branch: string | null
+  /** #FEED-348: the branch its device cut the worktree from; null = not
+   *  recorded (queued, or a client below the floor). */
+  baseBranch: string | null
+}
+
+/** merge-train.json `holders` (#FEED-348 option C): the sessions of the
+ *  opener's subtree that hold a PR whose head is `head` at `session`,
+ *  opener first, then by depth. A descendant holds only when it works and
+ *  feeds the head (its recorded base or its own branch is a feeding
+ *  branch); an unrecorded base holds and feeds, as before. */
+export function subtreeHolders<T extends HolderSession>(input: {
+  openerId: string | null
+  head: string | null
+  sessions: readonly T[]
+}): T[] {
+  const { openerId, head, sessions } = input
+  if (!openerId) return []
+  const opener = sessions.find((s) => s.id === openerId)
+  if (!opener) return []
+  const kids = new Map<string, T[]>()
+  for (const s of sessions) if (s.parentId) kids.set(s.parentId, [...(kids.get(s.parentId) ?? []), s])
+  const order: T[] = []
+  const seen = new Set<string>()
+  let frontier = [opener]
+  while (frontier.length > 0) {
+    const next: T[] = []
+    for (const s of frontier) {
+      if (seen.has(s.id)) continue
+      seen.add(s.id)
+      order.push(s)
+      next.push(...(kids.get(s.id) ?? []))
+    }
+    frontier = next
+  }
+  const descendants = order.slice(1)
+  const feeding = new Set<string>(head ? [head] : [])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const s of descendants) {
+      if (!s.branch || feeding.has(s.branch)) continue
+      if (s.baseBranch === null || feeding.has(s.baseBranch)) {
+        feeding.add(s.branch)
+        grew = true
+      }
+    }
+  }
+  const works = (s: T) => s.status === `queued` || (s.status !== `ended` && s.busy)
+  const feeds = (s: T) =>
+    head === null ||
+    s.baseBranch === null ||
+    feeding.has(s.baseBranch) ||
+    (s.branch !== null && feeding.has(s.branch))
+  return order.filter((s) => works(s) && (s === opener || feeds(s)))
 }
 
 /** The pre-train state a readiness verdict maps to. */
@@ -392,6 +454,10 @@ export interface ResolveRule {
   paths: string[]
   strategy: ResolveStrategy
   command?: string
+  /** #EXP-2580: what the command derives its paths from (a regenerate or
+   *  renumber rule's lockfiles, manifests, sources): touching one counts
+   *  as touching the rule (`staleRules`). */
+  inputs?: string[]
 }
 
 export type ResolveVerdict =
@@ -419,11 +485,26 @@ export function globMatch(glob: string, path: string): boolean {
   return new RegExp(`^${re}$`).test(path)
 }
 
+/** #EXP-2580 (`staleRules`): the regenerate/renumber rules BOTH the train
+ *  (`ours`) and the unit (`theirs`) touched since their merge base, in
+ *  policy order: a side touches a rule by changing a path the rule claims
+ *  (first rule wins) or one of its `inputs`. Each output is stale on the
+ *  composed tree even when git merged everything cleanly. */
+export function staleRules(policy: readonly ResolveRule[], ours: readonly string[], theirs: readonly string[]): string[] {
+  const claim = (path: string) => policy.find((rule) => rule.paths.some((glob) => globMatch(glob, path)))
+  const touches = (rule: ResolveRule, changes: readonly string[]) =>
+    changes.some((path) => claim(path) === rule || (rule.inputs ?? []).some((glob) => globMatch(glob, path)))
+  return policy
+    .filter((rule) => (rule.strategy === `regenerate` || rule.strategy === `renumber`) && touches(rule, ours) && touches(rule, theirs))
+    .map((rule) => rule.name)
+}
+
 /** The conflicted paths of one unit against the train under the repo's
  *  policy: every path matched (first rule wins) = resolved, one step per
  *  rule in policy order with its paths in input order; ANY unmatched path
- *  = `conflict`, naming only the unmatched files (the unit bounces). */
-export function resolveConflicts(paths: readonly string[], policy: readonly ResolveRule[]): ResolveVerdict {
+ *  = `conflict`, naming only the unmatched files (the unit bounces).
+ *  `rules` (#EXP-2580, `staleRules`) run too, with no path of their own. */
+export function resolveConflicts(paths: readonly string[], policy: readonly ResolveRule[], rules: readonly string[] = []): ResolveVerdict {
   const unmatched: string[] = []
   const byRule = new Map<number, string[]>()
   for (const path of paths) {
@@ -435,8 +516,8 @@ export function resolveConflicts(paths: readonly string[], policy: readonly Reso
   return {
     ok: true,
     steps: policy.flatMap((rule, index) =>
-      byRule.has(index)
-        ? [{ name: rule.name, strategy: rule.strategy, paths: byRule.get(index)!, command: rule.command ?? null }]
+      byRule.has(index) || rules.includes(rule.name)
+        ? [{ name: rule.name, strategy: rule.strategy, paths: byRule.get(index) ?? [], command: rule.command ?? null }]
         : []
     ),
   }
@@ -588,6 +669,25 @@ export function trainVerdict(input: {
     else if (!PASSING.has(c.conclusion ?? ``)) return { state: `red`, ...base }
   }
   return { state: pending ? `pending` : `green`, ...base }
+}
+
+/** #EXP-2595 (`pipeline.landGuard`): the landing invariant, the last read
+ *  before a fast-forward: never land without a green run on the composed
+ *  head. Null = it may land, else why not. */
+export function landRefusal(input: {
+  verdict: TrainVerdict[`state`]
+  verdictHead: string | null
+  head: string
+  checks: TrainChecksMode
+  mode: `test` | `untested`
+  /** The worker proved the lone unit's head (its required checks green). */
+  proven: boolean
+}): string | null {
+  if (input.verdict !== `green`) return `the run is ${input.verdict}, not green`
+  if (input.verdictHead !== input.head) return `the verdict is for ${input.verdictHead ?? `no head`}, not ${input.head}`
+  if (input.checks === `proven` && !input.proven) return `the pipeline said proven, nothing proves ${input.head}`
+  if (input.checks === `skipped` && input.mode !== `untested`) return `a test run skipped CI`
+  return null
 }
 
 // ── the GitHub mirror bridge (#EXP-2534, `pipeline.mirrorBridge`) ─────────

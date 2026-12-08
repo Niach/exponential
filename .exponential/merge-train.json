@@ -37,10 +37,15 @@
       "paths": [
         "**/DomainContract.generated.*",
         "**/contract.generated.rs",
-        "**/SettingsNav.generated.*"
+        "**/SettingsNav.generated.*",
+        "packages/domain-contract/fixtures-runtime/*.json"
       ],
       "strategy": "regenerate",
-      "command": "bun run --filter @exp/domain-contract generate"
+      "command": "bun run --filter @exp/domain-contract generate",
+      "inputs": [
+        "packages/domain-contract/contract.json",
+        "packages/domain-contract/fixtures/*.json"
+      ]
     },
     {
       "name": "icon bindings",
@@ -113,7 +118,11 @@
         "packages/licenses/inventory/npm-*.json"
       ],
       "strategy": "regenerate",
-      "command": "bun install --ignore-scripts && bun run notices:collect:npm"
+      "command": "bun install --ignore-scripts && bun run notices:collect:npm",
+      "inputs": [
+        "bun.lock",
+        "**/package.json"
+      ]
     },
     {
       "name": "rust licence inventory",
@@ -123,7 +132,11 @@
         "packages/licenses/inventory/rust-runner-*.json"
       ],
       "strategy": "regenerate",
-      "command": "CARGO_HTTP_MULTIPLEXING=false CARGO_NET_RETRY=10 bun run notices:collect:rust"
+      "command": "CARGO_HTTP_MULTIPLEXING=false CARGO_NET_RETRY=10 bun run notices:collect:rust",
+      "inputs": [
+        "**/Cargo.lock",
+        "**/Cargo.toml"
+      ]
     },
     {
       "name": "licence notices",
@@ -131,7 +144,10 @@
         "**/NOTICES.txt"
       ],
       "strategy": "regenerate",
-      "command": "bun run notices"
+      "command": "bun run notices",
+      "inputs": [
+        "packages/licenses/inventory/*.json"
+      ]
     }
   ],
   "lockfiles": {
