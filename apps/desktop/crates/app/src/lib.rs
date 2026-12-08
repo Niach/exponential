@@ -234,6 +234,10 @@ pub fn run(mode: Mode) {
         }
     });
 
+    // #EXP-2555: the main thread (event loop + renderer) above same-weight
+    // work in its cgroup; threads it spawns from here on start at nice 0.
+    thread_priority::ui();
+
     app.run(move |cx| {
         // MUST be first — installs the component globals + base keys (§3.3).
         gpui_component::init(cx);

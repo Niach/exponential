@@ -380,6 +380,7 @@ dependencies = [
  "sync",
  "terminal",
  "theme",
+ "thread-priority",
  "tracing",
  "ui",
  "updater",
@@ -2931,6 +2932,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "thread-priority",
  "tokio",
  "toml 0.8.23",
  "url",
@@ -3098,6 +3100,7 @@ dependencies = [
  "serde_json",
  "sync",
  "tempfile",
+ "thread-priority",
  "toml 0.8.23",
  "tracing",
  "uicore-data",
@@ -12819,6 +12822,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "thread-priority",
  "tracing",
 ]
 
@@ -13108,6 +13112,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.4",
+]
+
+[[package]]
+name = "thread-priority"
+version = "0.14.198"
+dependencies = [
+ "libc",
+ "log",
+ "zbus",
 ]
 
 [[package]]

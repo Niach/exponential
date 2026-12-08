@@ -74,6 +74,19 @@ Each is marked `Exponential patch (#ERR-…)` in the source.
   (`COLLECTION_RECHECK`), not on every miss. Tests:
   `direct_write::exponential_patch_tests_font_fallbacks`.
 
+## Background runnables below normal priority (#EXP-2555)
+
+Marked `Exponential patch (#EXP-2555)` in the source.
+
+- **`src/dispatcher.rs`:** `run_work_callback` puts the thread-pool thread
+  that runs a background runnable at
+  `THREAD_PRIORITY_BELOW_NORMAL`, once per thread (a thread-local flag).
+  Upstream ran them at normal priority, level with the UI thread, so the
+  app's own background work (sync, DB, indexing) competed with the thread
+  that paints. The process pool's threads are reused, so the priority
+  stays on them. `run_timer_callback` puts a lowered thread back to
+  normal first: a timer's wake-up resumes tasks the UI waits on.
+
 ## Packaging
 
 `Cargo.toml` stays the crates.io-normalised manifest. Dropped from the

@@ -16,6 +16,23 @@
 # DAMAGE on the root window (x_input_latency.py), the same for both apps.
 # Everything lives under $RIG (default ~/.cache/exp-lag-window); the display
 # is refused when it is :0/:1/:2 or unset, and a Steam game stops the run.
+#
+# #EXP-2555 (workstream 3) knobs:
+#   LAG_MODES   modes per round (default "idle stressed"); `own` = no outside
+#               hogs, the app's OWN background busy instead (EXP_LAG_BG_STRESS
+#               = one busy gpui background task per hog, `lag_load.rs`).
+#   LAG_APP_B   a second IDE binary measured right after the first in every
+#               (round, mode): old vs new back to back, labels `app` / `appb`.
+#   LAG_CHROME  0 = skip Chromium.
+#   LAG_CPUS    pin the scope (app + hogs) to these CPUs (e.g. 8-15):
+#               hogs = 2 per CPU, CPUQuota = 100 % per CPU.
+#   LAG_MEM     the scope's MemoryMax (default 12G).
+#   LAG_UNIT    `service` = each (app, mode) a transient user SERVICE instead
+#               of a scope: started by the user manager, so the app and its
+#               hogs run at nice 0 like a person's launched app. A scope
+#               keeps the caller's nice: inside the heavy lane that is 19
+#               for everything, and a thread's nice +10 or rtkit's -10 then
+#               measures 19 against 19 or -10 against 19.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 app=${1:?usage: lag-window.sh <exp-desktop> <ui test binary> [display] [rounds]}
@@ -26,7 +43,20 @@ case "$D" in ""|:0|:1|:2|:0.0|:1.0) echo "lag-window: refusing display '$D'" >&2
 RIG=${RIG:-${XDG_CACHE_HOME:-$HOME/.cache}/exp-lag-window}
 CHROME=${CHROME:-$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1)}
 cores=$(nproc)
+cpus=${LAG_CPUS:-}
+pin=
+quota_cpus=$cores
+hogs_n=$cores
+if [ -n "$cpus" ]; then
+  pin="taskset -c $cpus"
+  quota_cpus=$(python3 -I -c 'import sys; n=0
+for p in sys.argv[1].split(","):
+    a, _, b = p.partition("-"); n += int(b or a) - int(a) + 1
+print(n)' "$cpus")
+  hogs_n=$((quota_cpus * 2))
+fi
 slice=${LAG_SLICE:-expbg.slice}
+kind=${LAG_UNIT:-scope}
 out="$RIG/results/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$RIG/home" "$RIG/run" "$out"
 chmod 700 "$RIG/run"
@@ -57,19 +87,32 @@ env -u DISPLAY -u WAYLAND_DISPLAY Xvfb "$D" -screen 0 1600x1000x24 -nocursor -no
 xvfb_pid=$!
 sleep 1
 
-start() { # <unit> <stress 0|1> <command...>: the scope, in the background
+start() { # <unit> <stress 0|1> <command...>: the scope (or service), in the background
   unit=$1 stress=$2
   shift 2
   hogs=0
-  [ "$stress" = 1 ] && hogs=$cores
+  [ "$stress" = 1 ] && hogs=$hogs_n
+  if [ "$kind" = service ]; then
+    # Foreground (`--wait --pipe`): this script's systemd-run waits on it
+    # for the whole measurement; `stop` kills it by name and waits until
+    # it is gone.
+    systemd-run --user --quiet --wait --pipe --collect --expand-environment=no --unit="$unit" --slice="$slice" \
+      -p MemoryMax="${LAG_MEM:-12G}" -p MemorySwapMax=0 -p CPUQuota="$((quota_cpus * 100))%" \
+      $pin sh -c 'n=$1; shift; i=0; while [ "$i" -lt "$n" ]; do sh -c "while :; do :; done" & i=$((i + 1)); done; exec "$@"' hogs "$hogs" "$@" \
+      > "$out/$unit.log" 2>&1 < /dev/null &
+    return
+  fi
   systemd-run --user --scope --quiet --unit="$unit" --slice="$slice" \
-    -p MemoryMax=12G -p MemorySwapMax=0 -p CPUQuota="$((cores * 100))%" \
-    sh -c 'n=$1; shift; i=0; while [ "$i" -lt "$n" ]; do sh -c "while :; do :; done" & i=$((i + 1)); done; exec "$@"' hogs "$hogs" "$@" \
+    -p MemoryMax="${LAG_MEM:-12G}" -p MemorySwapMax=0 -p CPUQuota="$((quota_cpus * 100))%" \
+    $pin sh -c 'n=$1; shift; i=0; while [ "$i" -lt "$n" ]; do sh -c "while :; do :; done" & i=$((i + 1)); done; exec "$@"' hogs "$hogs" "$@" \
     > "$out/$unit.log" 2>&1 &
 }
 
 stop() { # <unit>
-  systemctl --user kill --signal=KILL "$1.scope" 2>/dev/null || true
+  systemctl --user kill --signal=KILL "$1.$kind" 2>/dev/null || true
+  i=0
+  while systemctl --user is-active -q "$1.$kind" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 0.5; i=$((i + 1)); done
+  systemctl --user is-active -q "$1.$kind" 2>/dev/null && echo "lag-window: $1.$kind is still there" >&2
   sleep 1
 }
 
@@ -111,20 +154,26 @@ measure_chrome() { # <label>
 
 r=1
 while [ "$r" -le "$rounds" ]; do
-  for mode in idle stressed; do
-    stress=0
+  for mode in ${LAG_MODES:-idle stressed}; do
+    stress=0 own=0
     [ "$mode" = stressed ] && stress=1
-    guard
-    unit="exp-lagwin-app-$mode-$r-$$"
-    start "$unit" "$stress" "$here/lag-window-env.sh" "$RIG" "$D" \
-      EXP_DATA_DIR="$data" EXP_WINDOW_SIZE=1600x1000 GPUI_X11_SCALE_FACTOR=1 EXP_SKIP_ONBOARDING=1 EXP_DEV_ASSISTANT_OPEN=1 RUST_LOG=warn \
-      dbus-run-session -- "$app"
-    window "Exponential" > /dev/null || { echo "lag-window: no IDE window" >&2; stop "$unit"; exit 5; }
-    sleep "${LAG_WARMUP:-15}"
-    [ -z "${LAG_SHOT:-}" ] || DISPLAY=$D import -window root "$out/app-$mode-$r.png"
-    guard
-    measure_app "app-$mode"
-    stop "$unit"
+    [ "$mode" = own ] && own=$hogs_n
+    for which in app${LAG_APP_B:+ appb}; do
+      bin=$app
+      [ "$which" = appb ] && bin=$LAG_APP_B
+      guard
+      unit="exp-lagwin-$which-$mode-$r-$$"
+      start "$unit" "$stress" "$here/lag-window-env.sh" "$RIG" "$D" \
+        EXP_DATA_DIR="$data" EXP_WINDOW_SIZE=1600x1000 GPUI_X11_SCALE_FACTOR=1 EXP_SKIP_ONBOARDING=1 EXP_DEV_ASSISTANT_OPEN=1 RUST_LOG=warn \
+        EXP_LAG_BG_STRESS="$own" dbus-run-session -- "$bin"
+      window "Exponential" > /dev/null || { echo "lag-window: no IDE window" >&2; stop "$unit"; exit 5; }
+      sleep "${LAG_WARMUP:-15}"
+      [ -z "${LAG_SHOT:-}" ] || DISPLAY=$D import -window root "$out/$which-$mode-$r.png"
+      guard
+      measure_app "$which-$mode"
+      stop "$unit"
+    done
+    [ "${LAG_CHROME:-1}" = 1 ] || continue
 
     guard
     unit="exp-lagwin-chrome-$mode-$r-$$"
@@ -162,10 +211,12 @@ def cell(key):
         return "–"
     med = [statistics.median(r[i] for r in runs) for i in range(6)]
     return f"{med[0]:.1f} / {med[1]:.1f} / {med[3]:.1f}" + (f" ({med[4]:.0f}/{med[5]:.0f} no paint)" if med[4] else "")
-head = "| scenario | IDE idle | IDE stressed | Chrome idle | Chrome stressed |"
-lines = [head, "|---|---|---|---|---|"]
+cols = [(a, m) for a in ("app", "appb", "chrome") for m in ("idle", "stressed", "own") if any(k[1:] == (a, m) for k in rows)]
+names = {"app": "IDE", "appb": "IDE B", "chrome": "Chrome"}
+head = "| scenario | " + " | ".join(f"{names[a]} {m}" for a, m in cols) + " |"
+lines = [head, "|---" * (len(cols) + 1) + "|"]
 for s in order:
-    lines.append(f"| {s} | " + " | ".join(cell((s, a, m)) for a in ("app", "chrome") for m in ("idle", "stressed")) + " |")
+    lines.append(f"| {s} | " + " | ".join(cell((s, a, m)) for a, m in cols) + " |")
 text = "\n".join(lines) + "\n\np50 / p95 / max ms, input (XTEST) to the next damage on the screen; `noise` = spontaneous paints with no input (a paint there is a false positive)."
 open(os.path.join(out, "table.md"), "w").write(text + "\n")
 print(text)
