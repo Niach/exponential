@@ -153,6 +153,14 @@ input's frame waited behind it (#EXP-2619).
   the kept frame.
 - **`src/wgpu_atlas.rs`:** `WgpuAtlas` counts removals and clears (`epoch`).
 
+The damage's rectangles never overlap: every batch draws once per rectangle,
+so an overlap would blend translucent primitives twice
+(`apps/desktop/crates/eui-gpui/tests/partial_redraw.rs`).
+`EXP_REDRAW_CHECK=1` is a diagnostic for drivers the tests never saw. It also
+draws every window frame whole, reads both back, logs any frame whose kept
+pixels differ (stderr), and names the adapter and whether partial redraw runs.
+It is slow and meant for a person checking a machine.
+
 A pixel outside the damage is covered by the same primitives at the same draw
 orders as in the previous frame, so it keeps its colour. The frame equals a
 full redraw: `apps/desktop/crates/ui/src/lag_bench.rs`
