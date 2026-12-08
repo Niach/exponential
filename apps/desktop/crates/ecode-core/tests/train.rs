@@ -21,8 +21,23 @@ fn resolver_cases_replay() {
     assert!(!cases.is_empty());
     for case in cases {
         let paths: Vec<String> = serde_json::from_value(case["paths"].clone()).unwrap();
-        let verdict = serde_json::to_value(resolve_conflicts(&paths, &policy.generated)).unwrap();
+        let rules: Vec<String> = serde_json::from_value(case.get("rules").cloned().unwrap_or(json!([]))).unwrap();
+        let verdict = serde_json::to_value(resolve_conflicts(&paths, &policy.generated, &rules)).unwrap();
         assert_eq!(verdict, case["expected"], "resolver: {}", case["name"]);
+    }
+}
+
+#[test]
+fn stale_rules_replay() {
+    // #EXP-2580: `staleRules`, the same cases.
+    let f = fixture();
+    let policy: TrainRepoConfig = serde_json::from_value(f["repoPolicy"].clone()).unwrap();
+    let cases = f["staleRules"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let ours: Vec<String> = serde_json::from_value(case["ours"].clone()).unwrap();
+        let theirs: Vec<String> = serde_json::from_value(case["theirs"].clone()).unwrap();
+        assert_eq!(json!(stale_rules(&policy.generated, &ours, &theirs)), case["expected"], "stale rules: {}", case["name"]);
     }
 }
 

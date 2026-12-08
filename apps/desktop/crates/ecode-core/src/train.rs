@@ -33,6 +33,10 @@ pub struct ResolveRule {
     pub command: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify: Option<Vec<String>>,
+    /// #EXP-2580: what the command derives its paths from; touching one
+    /// counts as touching the rule (`stale_rules`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -280,10 +284,27 @@ pub fn rule_of(path: &str, policy: &[ResolveRule]) -> Option<usize> {
     policy.iter().position(|rule| rule.paths.iter().any(|glob| train_glob_match(glob, path)))
 }
 
+/// #EXP-2580 (`staleRules`): the regenerate/renumber rules BOTH the train
+/// (`ours`) and the unit (`theirs`) touched, in policy order: a side
+/// touches a rule by changing a path it claims (first rule wins) or one of
+/// its `inputs`.
+pub fn stale_rules(policy: &[ResolveRule], ours: &[String], theirs: &[String]) -> Vec<String> {
+    let touches = |i: usize, changes: &[String]| {
+        let inputs = policy[i].inputs.as_deref().unwrap_or_default();
+        changes.iter().any(|p| rule_of(p, policy) == Some(i) || inputs.iter().any(|g| train_glob_match(g, p)))
+    };
+    (0..policy.len())
+        .filter(|&i| matches!(policy[i].strategy, ResolveStrategy::Regenerate | ResolveStrategy::Renumber))
+        .filter(|&i| touches(i, ours) && touches(i, theirs))
+        .map(|i| policy[i].name.clone())
+        .collect()
+}
+
 /// A unit's conflicted paths under the policy: every path matched (first
 /// rule wins) = one step per rule in policy order, its paths in input
 /// order; ANY unmatched path = a conflict naming only the unmatched files.
-pub fn resolve_conflicts(paths: &[String], policy: &[ResolveRule]) -> ResolveVerdict {
+/// `rules` (#EXP-2580, `stale_rules`) run too, with no path of their own.
+pub fn resolve_conflicts(paths: &[String], policy: &[ResolveRule], rules: &[String]) -> ResolveVerdict {
     let mut unmatched = vec![];
     let mut by_rule: Vec<Vec<String>> = vec![vec![]; policy.len()];
     for path in paths {
@@ -299,7 +320,7 @@ pub fn resolve_conflicts(paths: &[String], policy: &[ResolveRule]) -> ResolveVer
         policy
             .iter()
             .zip(by_rule)
-            .filter(|(_, paths)| !paths.is_empty())
+            .filter(|(rule, paths)| !paths.is_empty() || rules.contains(&rule.name))
             .map(|(rule, paths)| ResolveStep { name: rule.name.clone(), strategy: rule.strategy, paths, command: rule.command.clone() })
             .collect(),
     )
