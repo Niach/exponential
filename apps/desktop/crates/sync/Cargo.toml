@@ -32,6 +32,8 @@ reqwest.workspace = true
 flume.workspace = true
 log = "0.4"
 tracing = "0.1"
+# #EXP-2555: the shape threads below the UI thread.
+thread-priority = { path = "../thread-priority" }
 # EXP-1459: opens sealed session content (`sealed.rs`); the push-only build
 # (no iroh), the node feature comes from the hosts' own edge.
 enet-core = { path = "../enet-core", default-features = false }

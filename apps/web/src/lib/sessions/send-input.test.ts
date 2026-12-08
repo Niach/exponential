@@ -77,6 +77,9 @@ describe(`sessionsSendInputSchema — a message`, () => {
     expect(parseSessionWatchSpec(`issue:exp-12:Done`)).toEqual({ kind: `issue`, ref: `exp-12`, status: `Done` })
     expect(parseSessionWatchSpec(`at:2026-11-16T15:30:00+01:00`)).toEqual({ kind: `at`, at: `2026-11-16T14:30:00.000Z` })
     expect(parseSessionWatchSpec(SESSION.toUpperCase())).toEqual({ kind: `session`, id: SESSION })
+    // #EXP-2582: a lane grant (eagent lanes.json), the four classes only.
+    expect(parseSessionWatchSpec(`lane:Heavy`)).toEqual({ kind: `lane`, lane: `heavy` })
+    expect(parseSessionWatchSpec(`lane:gpu`)).toBeNull()
   })
 
   it(`takes a device alone (EXP-1252: a move), with an account too`, () => {

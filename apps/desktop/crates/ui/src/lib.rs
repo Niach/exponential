@@ -49,6 +49,7 @@ mod trigger_editor;
 mod schedule_fields;
 mod board;
 mod font_warm;
+mod lag_load;
 mod lazy_rows;
 mod board_form;
 mod changelog;
@@ -422,6 +423,8 @@ pub fn init(cx: &mut App) {
     navigation::init(cx);
     navigation::start_dev_tour(cx);
     navigation::start_dev_call(cx);
+    // #EXP-2555: the lag rig's own-background load (dev only, env-gated).
+    lag_load::start(cx);
     // #FEED-237: the outbox's unacked entries go out again on start.
     session_outbox::init(cx);
     // EXP-105: quit-time sweep ending every `sessions` row this process

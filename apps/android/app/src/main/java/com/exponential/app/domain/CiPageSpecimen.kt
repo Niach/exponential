@@ -100,4 +100,13 @@ object CiPageSpecimen {
         now = "2026-11-27T10:30:00.000Z",
         utcOffsetMinutes = 60,
     )
+
+    /** #EXP-2580: ci-page.json `specimenFlakes`, the registry the CI
+     *  specimen's Merge queue draws over [INPUT] (`CiPageTest` proves it). */
+    val FLAKES: List<CiPage.Flake> = listOf(
+        CiPage.Flake(repositoryId = "repo-engine", name = "desktop", flakes = 16, lastSeenAt = "2026-11-27T06:00:00.000Z"),
+        CiPage.Flake(repositoryId = "repo-mobile", name = "web / unit (2/4)", flakes = 4, lastSeenAt = "2026-11-26T08:00:00.000Z"),
+        CiPage.Flake(repositoryId = "repo-engine", name = "ede", flakes = 4, lastSeenAt = "2026-11-27T07:00:00.000Z"),
+        CiPage.Flake(repositoryId = "repo-engine", name = "android", flakes = 1, lastSeenAt = "2026-11-20T08:00:00.000Z"),
+    )
 }

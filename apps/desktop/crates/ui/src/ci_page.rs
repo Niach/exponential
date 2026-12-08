@@ -521,7 +521,48 @@ fn quiet_section(repos: &[&CiQueueRepo], phone: bool) -> Option<Value> {
     }))
 }
 
+/// #EXP-2580 (ci-page.json FLAKY CHECKS): the flake registry under the
+/// queue, compact rows (check, repository, last seen, the count's Badge);
+/// none = no Section.
+fn flakes_section(input: &CiPageInput, repository_id: Option<&str>) -> Option<Value> {
+    let rows = model::ci_flake_rows(input, repository_id);
+    if rows.is_empty() {
+        return None;
+    }
+    let row_id = model::test_id("flakeRow");
+    let children: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            let id = format!("{row_id}.{}", row.id);
+            let mut props = json!({"title": row.title, "meta": relative(&row.last_seen_at), "density": "compact"});
+            if let Some(repo) = &row.repo {
+                props["subtitle"] = json!(repo);
+            }
+            json!({
+                "id": id,
+                "component": "Row",
+                "props": props,
+                "slots": {"trailing": {"id": format!("{id}.count"), "component": "Badge", "props": {"text": row.badge, "variant": "outline"}}},
+            })
+        })
+        .collect();
+    Some(json!({
+        "id": model::test_id("queueFlakes"),
+        "component": "Section",
+        "props": {"title": model::copy("flakes.title"), "count": rows.len()},
+        "children": children,
+    }))
+}
+
 fn queue_panel(input: &CiPageInput, phone: bool, repository_id: Option<&str>) -> Value {
+    let panel = queue_repos_panel(input, phone, repository_id);
+    match flakes_section(input, repository_id) {
+        Some(flakes) => vstack(&format!("{}.flaky", model::test_id("queue")), "xl", vec![panel, flakes]),
+        None => panel,
+    }
+}
+
+fn queue_repos_panel(input: &CiPageInput, phone: bool, repository_id: Option<&str>) -> Value {
     let id = model::test_id("queue");
     let repos: Vec<CiQueueRepo> =
         model::ci_queue(input).into_iter().filter(|repo| repository_id.is_none_or(|wanted| repo.repository_id == wanted)).collect();
@@ -779,6 +820,80 @@ pub(crate) fn page_job(job: &domain::rows::CiJobRow) -> CiPageJob {
     }
 }
 
+/// #EXP-2580 (ci-page.json FLAKY CHECKS): the flake registry (`ci.flakes`,
+/// not synced) per asked repository (None = every team's): read when a CI
+/// tree first asks, and again every [`FLAKES_EVERY`] while one is drawn
+/// (the fetch's end and its timer redraw the windows; a drawn tree asks
+/// again, a stale read fetches).
+#[derive(Default)]
+struct CiFlakes {
+    reads: std::collections::HashMap<Option<String>, FlakeRead>,
+    revision: u64,
+}
+
+#[derive(Default)]
+struct FlakeRead {
+    rows: Vec<model::CiPageFlake>,
+    at: Option<std::time::Instant>,
+    inflight: bool,
+}
+
+impl gpui::Global for CiFlakes {}
+
+const FLAKES_EVERY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// Reads `ci.flakes` for `repository_id` when never read or older than
+/// [`FLAKES_EVERY`]; a failed read keeps the rows it had.
+pub(crate) fn watch_flakes(repository_id: Option<&str>, cx: &mut App) {
+    let key = repository_id.map(str::to_string);
+    let due = cx
+        .try_global::<CiFlakes>()
+        .and_then(|flakes| flakes.reads.get(&key))
+        .is_none_or(|read| !read.inflight && read.at.is_none_or(|at| at.elapsed() >= FLAKES_EVERY));
+    if !due {
+        return;
+    }
+    let Some(trpc) = crate::queries::trpc_client(cx) else { return };
+    cx.default_global::<CiFlakes>().reads.entry(key.clone()).or_default().inflight = true;
+    let read = cx.background_executor().spawn({
+        let key = key.clone();
+        async move { api::ci::flakes(&trpc, key.as_deref()) }
+    });
+    cx.spawn(async move |cx| {
+        let result = read.await;
+        let _ = cx.update(|cx| {
+            let flakes = cx.default_global::<CiFlakes>();
+            let read = flakes.reads.entry(key).or_default();
+            read.inflight = false;
+            read.at = Some(std::time::Instant::now());
+            if let Ok(rows) = result {
+                let rows: Vec<model::CiPageFlake> = rows
+                    .into_iter()
+                    .map(|row| model::CiPageFlake { repository_id: row.repository_id, name: row.name, flakes: row.flakes, last_seen_at: row.last_seen_at })
+                    .collect();
+                if read.rows != rows {
+                    read.rows = rows;
+                    flakes.revision += 1;
+                }
+            }
+            cx.refresh_windows();
+        });
+        cx.background_executor().timer(FLAKES_EVERY).await;
+        let _ = cx.update(|cx| cx.refresh_windows());
+    })
+    .detach();
+}
+
+/// The last read of `repository_id`'s flake registry (empty before one).
+pub(crate) fn flakes(repository_id: Option<&str>, cx: &App) -> Vec<model::CiPageFlake> {
+    let key = repository_id.map(str::to_string);
+    cx.try_global::<CiFlakes>().and_then(|flakes| flakes.reads.get(&key)).map(|read| read.rows.clone()).unwrap_or_default()
+}
+
+fn flakes_revision(cx: &App) -> u64 {
+    cx.try_global::<CiFlakes>().map(|flakes| flakes.revision).unwrap_or_default()
+}
+
 /// Every synced row the page reads, as [`CiPageInput`] (`None` = no store).
 pub(crate) fn live_input(cx: &App) -> Option<CiPageInput> {
     synced_input(page_repos(cx), cx)
@@ -830,7 +945,8 @@ pub(crate) fn synced_input(repos: Vec<CiPageRepo>, cx: &App) -> Option<CiPageInp
         .collect();
     let now = crate::exponential_ui_host::now_iso();
     let utc_offset_minutes = i64::from(chrono::Local::now().offset().local_minus_utc() / 60);
-    Some(CiPageInput { runs, jobs, repos, pull_requests, sessions, runners, users, trains, train_events, viewer_id, now, utc_offset_minutes })
+    let flakes = flakes(None, cx);
+    Some(CiPageInput { runs, jobs, repos, pull_requests, sessions, runners, users, trains, train_events, viewer_id, now, utc_offset_minutes, flakes })
 }
 
 /// The sidebar row's badge (nav-badges.json destination `ci`).
@@ -912,6 +1028,7 @@ pub(crate) fn ci_badge(cx: &mut App) -> CountBadgeValue {
         viewer_id,
         now: String::new(),
         utc_offset_minutes: 0,
+        flakes: Vec::new(),
     };
     let badge = model::ci_badge(&input);
     MEMO.with(|memo| *memo.borrow_mut() = Some((key, badge)));
@@ -968,6 +1085,7 @@ fn tree_key(source: Source, state: &PageState, cx: &App) -> TreeKey {
                 c.devices.read(cx).revision(),
                 c.users.read(cx).revision(),
                 c.repositories.read(cx).revision(),
+                flakes_revision(cx),
             ]
         }
         _ => Vec::new(),
@@ -1056,7 +1174,8 @@ impl CiPageView {
 
     fn input(&self, cx: &mut Context<Self>) -> Option<CiPageInput> {
         match self.source {
-            Source::Specimen => Some(model::scenario()),
+            // #EXP-2580: the specimen's Merge queue draws `specimenFlakes`.
+            Source::Specimen => Some(CiPageInput { flakes: model::specimen_flakes(), ..model::scenario() }),
             Source::Live => live_input(cx),
         }
     }
@@ -1137,6 +1256,9 @@ pub(crate) fn open_pull_request(pr_id: &str, cx: &mut App) {
 impl Render for CiPageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "CiPageView").entered();
+        if self.source == Source::Live {
+            watch_flakes(None, cx);
+        }
         let key = tree_key(self.source, &self.state, cx);
         if self.built.as_ref().is_none_or(|(built, _, _)| *built != key) {
             let _span = tracing::trace_span!("ci_page.build").entered();
@@ -1263,10 +1385,39 @@ mod tests {
         }
     }
 
+    /// #EXP-2580: ci-page-view.json `flakeCases`: the same worlds plus the
+    /// flake registry (the Merge queue's Flaky checks Section).
+    #[test]
+    fn the_flaky_checks_replay_ci_page_view() {
+        let fixture: Value = serde_json::from_str(VIEW_FIXTURE).unwrap();
+        let cases = fixture["flakeCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let mut world = world(case["world"].as_str().unwrap());
+            world.flakes = serde_json::from_value(case["flakes"].clone()).unwrap();
+            let phone = case["phone"].as_bool() == Some(true);
+            let got = if let Some(repository_id) = case["repositoryId"].as_str() {
+                let tab = case["tab"].as_str().and_then(CiTab::parse).unwrap_or_default();
+                repo_runs_tree(&world, repository_id, tab, phone)
+            } else {
+                let state = PageState {
+                    tab: CiTab::parse(case["tab"].as_str().unwrap()).unwrap(),
+                    filter: serde_json::from_value(case["filter"].clone()).unwrap(),
+                    kind: case["kind"].as_str().and_then(model::CiRunKind::parse),
+                    phone,
+                };
+                page_tree(&world, &state)
+            };
+            if let Some(drift) = first_drift("", &normalized(&got), &normalized(&case["tree"])) {
+                panic!("{}: {drift}", case["name"]);
+            }
+        }
+    }
+
     #[test]
     fn every_fixture_tree_mounts() {
         let fixture: Value = serde_json::from_str(VIEW_FIXTURE).unwrap();
-        for case in fixture["cases"].as_array().unwrap() {
+        for case in fixture["cases"].as_array().unwrap().iter().chain(fixture["flakeCases"].as_array().unwrap()) {
             let nested: eui_core::NestedNode = serde_json::from_value(case["tree"].clone()).expect("a nested node");
             let mut surface = eui_core::surface::Surface::new("ci", Default::default());
             let outcome = surface.set_nested(nested);

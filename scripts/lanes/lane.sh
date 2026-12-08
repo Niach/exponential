@@ -24,6 +24,7 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lock.sh"
 . "$here/sweep.sh"
+. "$here/queue.sh"
 
 # #EXP-1844: who holds each lane, for how long, and who waits.
 lane_status() {
@@ -55,6 +56,11 @@ lane_status() {
     echo "  $w_dir: $w_owner (session $w_session, pid $w_pid) for $(lane_age $((now - w_since)))"
   done
   [ "$waiting" -eq 0 ] && echo "waiting: nobody"
+  # #EXP-2582: the device job queue's own view (queue.sh).
+  if q_status_cli=$(lane_queue_cli); then
+    echo "queue:"
+    "$q_status_cli" lane status 2>/dev/null | sed 's/^/  /'
+  fi
   echo "log: $(lane_log_file)"
   return 0
 }
@@ -109,13 +115,15 @@ fi
 watchdog=
 orphan_watch=
 job=
+queue_cli=
+queue_job=
 lane_end_job() {
   [ -n "$job" ] || return 0
   lane_end_tree "$job" "$LANE_KILL_GRACE_SECONDS" || echo "lane.sh: $lane: part of the command (pid $job) did not end" >&2
   wait "$job" 2>/dev/null
   job=
 }
-trap '[ -n "$watchdog" ] && kill "$watchdog" 2>/dev/null; [ -n "$orphan_watch" ] && kill "$orphan_watch" 2>/dev/null; lane_end_job; lane_wait_end; session_manifest_remove lane "$$" 2>/dev/null; release_lock "$dir" "$owner" 2>/dev/null' EXIT
+trap '[ -n "$watchdog" ] && kill "$watchdog" 2>/dev/null; [ -n "$orphan_watch" ] && kill "$orphan_watch" 2>/dev/null; lane_end_job; lane_wait_end; session_manifest_remove lane "$$" 2>/dev/null; [ -n "$queue_cli" ] && "$queue_cli" lane release --job "$queue_job" >/dev/null 2>&1; release_lock "$dir" "$owner" 2>/dev/null' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -165,6 +173,17 @@ if [ "${LANE_MEMORY_WAIT:-1}" != 0 ] && [ "$lane" != ios ]; then
     mem_waited=$((mem_waited + poll))
   done
   [ -n "$mem_said" ] && echo "lane.sh: $lane: $avail GB of memory available: going on" >&2
+fi
+# #EXP-2582: the device job queue first (queue.sh): it orders the jobs and
+# wakes a waiting session on its grant; the lock below is still taken.
+if queue_cli=$(lane_queue_cli); then
+  queue_job="$owner-$$"
+  lane_queue_take "$queue_cli" "$lane" "$queue_job" "$owner"
+  queue_rc=$?
+  [ "$queue_rc" -eq 75 ] && exit 75
+  [ "$queue_rc" -eq 0 ] || queue_cli=
+else
+  queue_cli=
 fi
 slots=$(lane_slots "$lane")
 # Any free slot of the lane (lane_slots; slot 1 = lane_lock_dir); `dir`

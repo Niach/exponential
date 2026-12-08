@@ -39,6 +39,7 @@ impl LinuxDispatcher {
                 std::thread::Builder::new()
                     .name(format!("Worker-{i}"))
                     .spawn(move || {
+                        background_priority();
                         for runnable in receiver.iter() {
                             let location = runnable.metadata().location;
                             let spawned = runnable.metadata().spawned;
@@ -101,6 +102,27 @@ impl LinuxDispatcher {
             background_sender,
             _background_threads: background_threads,
             main_thread_id: thread::current().id(),
+        }
+    }
+}
+
+/// Exponential patch (#EXP-2555): the background executor's workers run
+/// at nice 10 (weight 110 against the main thread's
+/// 1024 in the same cgroup), so the app's own background work (sync, DB,
+/// indexing, every `background_spawn`) never takes a core from the thread
+/// that paints. Never raises a thread that already runs lower; a refusal
+/// leaves it as it was. Mirrors `thread_priority::background` (crates/).
+/// Not the `Timer` thread: its wake-ups resume foreground tasks (debounces,
+/// hover delays, animations) the UI is waiting on.
+fn background_priority() {
+    const NICE: i32 = 10;
+    // SAFETY: gettid/getpriority/setpriority on the calling thread only.
+    unsafe {
+        let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
+        *libc::__errno_location() = 0;
+        let now = libc::getpriority(libc::PRIO_PROCESS, tid);
+        if *libc::__errno_location() == 0 && now < NICE {
+            libc::setpriority(libc::PRIO_PROCESS, tid, NICE);
         }
     }
 }
@@ -367,5 +389,28 @@ mod tests {
 
         assert!(data.got_msg);
         assert!(data.got_closed);
+    }
+}
+
+/// Exponential patch (#EXP-2555).
+#[cfg(test)]
+mod background_priority_tests {
+    fn nice() -> i32 {
+        unsafe { libc::getpriority(libc::PRIO_PROCESS, libc::syscall(libc::SYS_gettid) as libc::id_t) }
+    }
+
+    #[test]
+    fn a_worker_runs_at_nice_10_and_never_higher() {
+        std::thread::spawn(|| {
+            let before = nice();
+            super::background_priority();
+            assert_eq!(nice(), before.max(10));
+            let low = nice().max(15).min(19);
+            unsafe { libc::setpriority(libc::PRIO_PROCESS, libc::syscall(libc::SYS_gettid) as libc::id_t, low) };
+            super::background_priority();
+            assert_eq!(nice(), low);
+        })
+        .join()
+        .unwrap();
     }
 }

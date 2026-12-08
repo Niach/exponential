@@ -5,6 +5,62 @@ import Foundation
 /// page's context. #EXP-2453: the core's (`ci_page_queue`,
 /// `ci_page_run_context`…), one call over the whole input.
 extension CiPage {
+    // MARK: - Flaky checks (#EXP-2580, fixture FLAKY CHECKS, `flakeCases`)
+
+    /// One registry row (`ci.flakes`): a train check that passed on its retry.
+    public struct Flake: Equatable, Sendable, Decodable {
+        public let repositoryId: String
+        public let name: String
+        public let flakes: Int
+        public let lastSeenAt: String
+
+        public init(repositoryId: String, name: String, flakes: Int, lastSeenAt: String) {
+            self.repositoryId = repositoryId
+            self.name = name
+            self.flakes = flakes
+            self.lastSeenAt = lastSeenAt
+        }
+    }
+
+    /// A row of the merge queue tab's Flaky checks Section.
+    public struct FlakeRow: Equatable, Sendable {
+        public let id: String
+        public let title: String
+        /// The repository's last segment; nil on the repo page (one repository).
+        public let repo: String?
+        /// copy.flakes.one | copy.flakes.other with {count}.
+        public let badge: String
+        public let lastSeenAt: String
+    }
+
+    /// ci-page.json `limits.flakes`.
+    public static let flakesLimit = 20
+
+    /// The flaky checks, most flakes first (then the newest, then by name),
+    /// at most `limits.flakes`; one repository's on the repo page. A port of
+    /// the TS reference `ciFlakeRows` (`CiPageTests` replays `flakeCases`).
+    public static func flakeRows(_ input: Input, repositoryId: String? = nil) -> [FlakeRow] {
+        let copy = Copy.Flakes.self
+        return input.flakes
+            .filter { repositoryId == nil || $0.repositoryId == repositoryId }
+            .sorted { a, b in
+                if a.flakes != b.flakes { return a.flakes > b.flakes }
+                if a.lastSeenAt != b.lastSeenAt { return a.lastSeenAt > b.lastSeenAt }
+                return a.name < b.name
+            }
+            .prefix(flakesLimit)
+            .map { flake in
+                let full = repoName(input.repos, flake.repositoryId)
+                return FlakeRow(
+                    id: "\(flake.repositoryId):\(flake.name)",
+                    title: flake.name,
+                    repo: repositoryId == nil ? (full.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? full) : nil,
+                    badge: flake.flakes == 1 ? copy.one : copy.other.replacingOccurrences(of: "{count}", with: String(flake.flakes)),
+                    lastSeenAt: flake.lastSeenAt
+                )
+            }
+    }
+
     // MARK: - Merge queue tab
 
     public struct QueueMember: Equatable, Sendable {

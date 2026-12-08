@@ -46,7 +46,7 @@ struct CiRunSpecimens: View {
 }
 
 /// #EXP-2172 (`sg_ci`): ci-page.json `scenario`, #EXP-2247 the Overview tab
-/// (or `tab`: `ci-queue` = the Merge queue), as a phone draws it under the route's own pushed header
+/// (or `tab`: `ci-queue` = the Merge queue, #EXP-2580 with `specimenFlakes`), as a phone draws it under the route's own pushed header
 /// (#EXP-2169: Devices' header); the tabs and filters work.
 struct CiPageSpecimens: View {
     @State private var state: CiPageView.State
@@ -59,7 +59,7 @@ struct CiPageSpecimens: View {
         PushedSpecimen {
             ZStack {
                 AppBackground()
-                CiPagePage(input: CiPage.specimen, state: state, onState: { state = $0 })
+                CiPagePage(input: CiPage.specimenWithFlakes, state: state, onState: { state = $0 })
             }
             .pageHeader(CiPage.Copy.title, pushed: true)
         }
@@ -114,7 +114,7 @@ struct RepoRunsSpecimens: View {
                 VStack(spacing: 0) {
                     RepoTabStrip(tab: .runs)
                     ScrollView {
-                        RepoRunsView(input: CiPage.specimen, repositoryId: "repo-engine", tab: tab, onTab: { tab = $0 })
+                        RepoRunsView(input: CiPage.specimenWithFlakes, repositoryId: "repo-engine", tab: tab, onTab: { tab = $0 })
                             .padding(16)
                     }
                 }

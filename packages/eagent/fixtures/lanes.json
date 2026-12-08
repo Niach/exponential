@@ -1,0 +1,1340 @@
+{
+  "$comment": "#EXP-2582 THE DEVICE JOB QUEUE (lanes as a product; plan approved 2026-12-08). One queue per device, hosted by its daemon (`exponential` CLI; the desktop app asks the daemon), replayed by `src/lanes.ts` and crate `eagent` (`lanes`). `scripts/lanes/lane.sh` is its thin client while the daemon runs, else the lock files as before (EXP-2570). CLASSES `rules.classes` (ios = the simulator, android = the emulator, heavy = cargo/gradle/xcodebuild/captures, light = tsc and unit tests), each with `slots` (a device's `lane-slots` overrides, light 3 by default). A JOB = {id, class, sessionId (null = a person's shell), owner, pid}. EVENTS: `ask` (a job wants a slot), `release` (its command ended), `tick` (every few seconds, with the device's reading). Every event carries the device's reading {availableGb (MemAvailable), freeGb (the build disk), memoryHigh (its session slice is at `memory.high`), alive (the live pids)}. AN ASK under `minFreeGb` free is REFUSED (`refused disk`, lane.sh exit 75: delete your own targets first; #EXP-2150); otherwise the job takes a ticket at the END of its class's queue and the queue settles: the answer is `granted` or `queued` with its place (1 = next). SETTLING (every event): holders and waiters whose pid is gone leave (a holder with `end dead`); a holder past its class's `maxHoldSeconds` (heavy, light: 45 min; ios, android: none) is ENDED (`end overdue`: lane.sh ends its process tree, #FEED-306) only while someone waits in its class; then per class in `rules.classes` order the queue's HEAD is granted while a slot is free (lowest slot first) and memory ADMITS the class: ios always, the others not while the slice is at memory.high nor under their `minAvailableGb` (heavy, android 8, light 4; #EXP-2354). A head that cannot go blocks its class: nobody overtakes it (#EXP-2055). WAKE ON GRANT: a grant to a QUEUED job with a session = `wake {sessionId, watch: lane:<class>}`: the daemon reports it on an immediate heartbeat and the server fires that session's `lane` watch (wakeups.json; `sessions_send {wakeOn: [\"lane:heavy\"]}`), so a session asks, ends its turn and is woken holding the slot. A job granted at its ask hears it in the answer, never as a wake. SATURATED (`saturated(device)`, `saturatedCases`): `disk` under minFreeGb (named first), else `memory` while the slice is at memory.high, else null. A saturated device takes NO NEW SESSION START (its pickup holds the claim like an update drain: the row stays queued, nothing is lost) and says so: doctor item `saturated`, the device row's `saturated` and the Devices list badge. Running turns go on. VISIBLE: the daemon reports {holders, waiters} (class, slot, sessionId, owner, since, place) and `saturated` on its heartbeat; coordinators read them in `exponential_devices list` and the device's settings page (Lanes). Times are unix ms; `cases[].expect` is the state after the last step.",
+  "rules": {
+    "classes": [
+      "ios",
+      "android",
+      "heavy",
+      "light"
+    ],
+    "defaults": {
+      "slots": {
+        "ios": 1,
+        "android": 1,
+        "heavy": 1,
+        "light": 3
+      },
+      "minFreeGb": 30,
+      "minAvailableGb": {
+        "ios": null,
+        "android": 8,
+        "heavy": 8,
+        "light": 4
+      },
+      "maxHoldSeconds": {
+        "ios": null,
+        "android": null,
+        "heavy": 2700,
+        "light": 2700
+      }
+    }
+  },
+  "saturatedCases": [
+    {
+      "name": "room on disk and in memory",
+      "device": {
+        "freeGb": 200,
+        "memoryHigh": false
+      },
+      "expected": null
+    },
+    {
+      "name": "the slice at memory.high",
+      "device": {
+        "freeGb": 200,
+        "memoryHigh": true
+      },
+      "expected": "memory"
+    },
+    {
+      "name": "under the disk floor, the disk is named first",
+      "device": {
+        "freeGb": 29,
+        "memoryHigh": true
+      },
+      "expected": "disk"
+    }
+  ],
+  "cases": [
+    {
+      "name": "a free slot is granted at once; a second heavy job queues first in line",
+      "steps": [
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "j1",
+              "class": "heavy",
+              "sessionId": "s1",
+              "owner": "j1",
+              "pid": 11
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "j1",
+              "class": "heavy",
+              "slot": 1
+            }
+          ],
+          "saturated": null,
+          "result": {
+            "granted": true
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 1000,
+            "job": {
+              "id": "j2",
+              "class": "heavy",
+              "sessionId": "s2",
+              "owner": "j2",
+              "pid": 12
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": null,
+          "result": {
+            "queued": 1
+          }
+        }
+      ],
+      "expect": {
+        "next": 3,
+        "holders": [
+          {
+            "id": "j1",
+            "class": "heavy",
+            "sessionId": "s1",
+            "owner": "j1",
+            "pid": 11,
+            "slot": 1,
+            "since": 0
+          }
+        ],
+        "waiters": [
+          {
+            "id": "j2",
+            "class": "heavy",
+            "sessionId": "s2",
+            "owner": "j2",
+            "pid": 12,
+            "ticket": 2,
+            "since": 1000
+          }
+        ]
+      }
+    },
+    {
+      "name": "a release grants the queue head and wakes its session on lane:<class>",
+      "steps": [
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "j1",
+              "class": "heavy",
+              "sessionId": "s1",
+              "owner": "j1",
+              "pid": 11
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "j1",
+              "class": "heavy",
+              "slot": 1
+            }
+          ],
+          "saturated": null,
+          "result": {
+            "granted": true
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 1000,
+            "job": {
+              "id": "j2",
+              "class": "heavy",
+              "sessionId": "s2",
+              "owner": "j2",
+              "pid": 12
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": null,
+          "result": {
+            "queued": 1
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 2000,
+            "job": {
+              "id": "j3",
+              "class": "heavy",
+              "sessionId": null,
+              "owner": "j3",
+              "pid": 13
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": null,
+          "result": {
+            "queued": 2
+          }
+        },
+        {
+          "event": {
+            "kind": "release",
+            "at": 300000,
+            "jobId": "j1",
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "j2",
+              "class": "heavy",
+              "slot": 1
+            },
+            {
+              "kind": "wake",
+              "sessionId": "s2",
+              "watch": "lane:heavy"
+            }
+          ],
+          "saturated": null
+        }
+      ],
+      "expect": {
+        "next": 4,
+        "holders": [
+          {
+            "id": "j2",
+            "class": "heavy",
+            "sessionId": "s2",
+            "owner": "j2",
+            "pid": 12,
+            "slot": 1,
+            "since": 300000
+          }
+        ],
+        "waiters": [
+          {
+            "id": "j3",
+            "class": "heavy",
+            "sessionId": null,
+            "owner": "j3",
+            "pid": 13,
+            "ticket": 3,
+            "since": 2000
+          }
+        ]
+      }
+    },
+    {
+      "name": "light has three slots beside heavy; a light job never waits behind a heavy one",
+      "steps": [
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "h1",
+              "class": "heavy",
+              "sessionId": "s1",
+              "owner": "h1",
+              "pid": 11
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "h1",
+              "class": "heavy",
+              "slot": 1
+            }
+          ],
+          "saturated": null,
+          "result": {
+            "granted": true
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "l1",
+              "class": "light",
+              "sessionId": "s2",
+              "owner": "l1",
+              "pid": 12
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "l1",
+              "class": "light",
+              "slot": 1
+            }
+          ],
+          "saturated": null,
+          "result": {
+            "granted": true
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "l2",
+              "class": "light",
+              "sessionId": "s3",
+              "owner": "l2",
+              "pid": 13
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "l2",
+              "class": "light",
+              "slot": 2
+            }
+          ],
+          "saturated": null,
+          "result": {
+            "granted": true
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "l3",
+              "class": "light",
+              "sessionId": "s4",
+              "owner": "l3",
+              "pid": 14
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "l3",
+              "class": "light",
+              "slot": 3
+            }
+          ],
+          "saturated": null,
+          "result": {
+            "granted": true
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "l4",
+              "class": "light",
+              "sessionId": "s5",
+              "owner": "l4",
+              "pid": 15
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": null,
+          "result": {
+            "queued": 1
+          }
+        }
+      ],
+      "expect": {
+        "next": 6,
+        "holders": [
+          {
+            "id": "h1",
+            "class": "heavy",
+            "sessionId": "s1",
+            "owner": "h1",
+            "pid": 11,
+            "slot": 1,
+            "since": 0
+          },
+          {
+            "id": "l1",
+            "class": "light",
+            "sessionId": "s2",
+            "owner": "l1",
+            "pid": 12,
+            "slot": 1,
+            "since": 0
+          },
+          {
+            "id": "l2",
+            "class": "light",
+            "sessionId": "s3",
+            "owner": "l2",
+            "pid": 13,
+            "slot": 2,
+            "since": 0
+          },
+          {
+            "id": "l3",
+            "class": "light",
+            "sessionId": "s4",
+            "owner": "l3",
+            "pid": 14,
+            "slot": 3,
+            "since": 0
+          }
+        ],
+        "waiters": [
+          {
+            "id": "l4",
+            "class": "light",
+            "sessionId": "s5",
+            "owner": "l4",
+            "pid": 15,
+            "ticket": 5,
+            "since": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "under the disk floor an ask is refused and the device reads saturated",
+      "steps": [
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "j1",
+              "class": "ios",
+              "sessionId": "s1",
+              "owner": "j1",
+              "pid": 11
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 12,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "refused",
+              "jobId": "j1",
+              "why": "disk"
+            }
+          ],
+          "saturated": "disk",
+          "result": {
+            "refused": "disk"
+          }
+        }
+      ],
+      "expect": {
+        "next": 1,
+        "holders": [],
+        "waiters": []
+      }
+    },
+    {
+      "name": "memory: heavy waits under 8 GB available, light under 4, ios never; the slice at memory.high holds all but ios",
+      "steps": [
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "h1",
+              "class": "heavy",
+              "sessionId": "s1",
+              "owner": "h1",
+              "pid": 11
+            },
+            "device": {
+              "availableGb": 6,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": null,
+          "result": {
+            "queued": 1
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "l1",
+              "class": "light",
+              "sessionId": "s2",
+              "owner": "l1",
+              "pid": 12
+            },
+            "device": {
+              "availableGb": 6,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "l1",
+              "class": "light",
+              "slot": 1
+            }
+          ],
+          "saturated": null,
+          "result": {
+            "granted": true
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "l2",
+              "class": "light",
+              "sessionId": "s3",
+              "owner": "l2",
+              "pid": 13
+            },
+            "device": {
+              "availableGb": 30,
+              "freeGb": 200,
+              "memoryHigh": true,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": "memory",
+          "result": {
+            "queued": 1
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "i1",
+              "class": "ios",
+              "sessionId": "s4",
+              "owner": "i1",
+              "pid": 14
+            },
+            "device": {
+              "availableGb": 1,
+              "freeGb": 200,
+              "memoryHigh": true,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "i1",
+              "class": "ios",
+              "slot": 1
+            }
+          ],
+          "saturated": "memory",
+          "result": {
+            "granted": true
+          }
+        },
+        {
+          "event": {
+            "kind": "tick",
+            "at": 60000,
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "h1",
+              "class": "heavy",
+              "slot": 1
+            },
+            {
+              "kind": "wake",
+              "sessionId": "s1",
+              "watch": "lane:heavy"
+            },
+            {
+              "kind": "grant",
+              "jobId": "l2",
+              "class": "light",
+              "slot": 2
+            },
+            {
+              "kind": "wake",
+              "sessionId": "s3",
+              "watch": "lane:light"
+            }
+          ],
+          "saturated": null
+        }
+      ],
+      "expect": {
+        "next": 5,
+        "holders": [
+          {
+            "id": "l1",
+            "class": "light",
+            "sessionId": "s2",
+            "owner": "l1",
+            "pid": 12,
+            "slot": 1,
+            "since": 0
+          },
+          {
+            "id": "i1",
+            "class": "ios",
+            "sessionId": "s4",
+            "owner": "i1",
+            "pid": 14,
+            "slot": 1,
+            "since": 0
+          },
+          {
+            "id": "h1",
+            "class": "heavy",
+            "sessionId": "s1",
+            "owner": "h1",
+            "pid": 11,
+            "slot": 1,
+            "since": 60000
+          },
+          {
+            "id": "l2",
+            "class": "light",
+            "sessionId": "s3",
+            "owner": "l2",
+            "pid": 13,
+            "slot": 2,
+            "since": 60000
+          }
+        ],
+        "waiters": []
+      }
+    },
+    {
+      "name": "a holder past its max hold is ended only once someone waits; the waiter takes the slot",
+      "steps": [
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "j1",
+              "class": "heavy",
+              "sessionId": "s1",
+              "owner": "j1",
+              "pid": 11
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "j1",
+              "class": "heavy",
+              "slot": 1
+            }
+          ],
+          "saturated": null,
+          "result": {
+            "granted": true
+          }
+        },
+        {
+          "event": {
+            "kind": "tick",
+            "at": 3000000,
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": null
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 3000000,
+            "job": {
+              "id": "j2",
+              "class": "heavy",
+              "sessionId": "s2",
+              "owner": "j2",
+              "pid": 12
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "end",
+              "jobId": "j1",
+              "why": "overdue"
+            },
+            {
+              "kind": "grant",
+              "jobId": "j2",
+              "class": "heavy",
+              "slot": 1
+            }
+          ],
+          "saturated": null,
+          "result": {
+            "granted": true
+          }
+        }
+      ],
+      "expect": {
+        "next": 3,
+        "holders": [
+          {
+            "id": "j2",
+            "class": "heavy",
+            "sessionId": "s2",
+            "owner": "j2",
+            "pid": 12,
+            "slot": 1,
+            "since": 3000000
+          }
+        ],
+        "waiters": []
+      }
+    },
+    {
+      "name": "the emulator lane has no max hold",
+      "steps": [
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "a1",
+              "class": "android",
+              "sessionId": "s1",
+              "owner": "a1",
+              "pid": 11
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "a1",
+              "class": "android",
+              "slot": 1
+            }
+          ],
+          "saturated": null,
+          "result": {
+            "granted": true
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 1000,
+            "job": {
+              "id": "a2",
+              "class": "android",
+              "sessionId": "s2",
+              "owner": "a2",
+              "pid": 12
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": null,
+          "result": {
+            "queued": 1
+          }
+        },
+        {
+          "event": {
+            "kind": "tick",
+            "at": 18000000,
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": null
+        }
+      ],
+      "expect": {
+        "next": 3,
+        "holders": [
+          {
+            "id": "a1",
+            "class": "android",
+            "sessionId": "s1",
+            "owner": "a1",
+            "pid": 11,
+            "slot": 1,
+            "since": 0
+          }
+        ],
+        "waiters": [
+          {
+            "id": "a2",
+            "class": "android",
+            "sessionId": "s2",
+            "owner": "a2",
+            "pid": 12,
+            "ticket": 2,
+            "since": 1000
+          }
+        ]
+      }
+    },
+    {
+      "name": "a dead holder is ended and its slot granted; a dead waiter leaves the queue silently",
+      "steps": [
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "j1",
+              "class": "heavy",
+              "sessionId": "s1",
+              "owner": "j1",
+              "pid": 11
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "j1",
+              "class": "heavy",
+              "slot": 1
+            }
+          ],
+          "saturated": null,
+          "result": {
+            "granted": true
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 1000,
+            "job": {
+              "id": "j2",
+              "class": "heavy",
+              "sessionId": "s2",
+              "owner": "j2",
+              "pid": 12
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": null,
+          "result": {
+            "queued": 1
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 2000,
+            "job": {
+              "id": "j3",
+              "class": "heavy",
+              "sessionId": "s3",
+              "owner": "j3",
+              "pid": 13
+            },
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": null,
+          "result": {
+            "queued": 2
+          }
+        },
+        {
+          "event": {
+            "kind": "tick",
+            "at": 60000,
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                13
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "end",
+              "jobId": "j1",
+              "why": "dead"
+            },
+            {
+              "kind": "grant",
+              "jobId": "j3",
+              "class": "heavy",
+              "slot": 1
+            },
+            {
+              "kind": "wake",
+              "sessionId": "s3",
+              "watch": "lane:heavy"
+            }
+          ],
+          "saturated": null
+        }
+      ],
+      "expect": {
+        "next": 4,
+        "holders": [
+          {
+            "id": "j3",
+            "class": "heavy",
+            "sessionId": "s3",
+            "owner": "j3",
+            "pid": 13,
+            "slot": 1,
+            "since": 60000
+          }
+        ],
+        "waiters": []
+      }
+    },
+    {
+      "name": "queued jobs go in ticket order once memory admits them",
+      "steps": [
+        {
+          "event": {
+            "kind": "ask",
+            "at": 0,
+            "job": {
+              "id": "l1",
+              "class": "light",
+              "sessionId": "s1",
+              "owner": "l1",
+              "pid": 11
+            },
+            "device": {
+              "availableGb": 2,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": null,
+          "result": {
+            "queued": 1
+          }
+        },
+        {
+          "event": {
+            "kind": "ask",
+            "at": 1000,
+            "job": {
+              "id": "l2",
+              "class": "light",
+              "sessionId": "s2",
+              "owner": "l2",
+              "pid": 12
+            },
+            "device": {
+              "availableGb": 3,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [],
+          "saturated": null,
+          "result": {
+            "queued": 2
+          }
+        },
+        {
+          "event": {
+            "kind": "tick",
+            "at": 60000,
+            "device": {
+              "availableGb": 40,
+              "freeGb": 200,
+              "memoryHigh": false,
+              "alive": [
+                11,
+                12,
+                13,
+                14,
+                15
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "grant",
+              "jobId": "l1",
+              "class": "light",
+              "slot": 1
+            },
+            {
+              "kind": "wake",
+              "sessionId": "s1",
+              "watch": "lane:light"
+            },
+            {
+              "kind": "grant",
+              "jobId": "l2",
+              "class": "light",
+              "slot": 2
+            },
+            {
+              "kind": "wake",
+              "sessionId": "s2",
+              "watch": "lane:light"
+            }
+          ],
+          "saturated": null
+        }
+      ],
+      "expect": {
+        "next": 3,
+        "holders": [
+          {
+            "id": "l1",
+            "class": "light",
+            "sessionId": "s1",
+            "owner": "l1",
+            "pid": 11,
+            "slot": 1,
+            "since": 60000
+          },
+          {
+            "id": "l2",
+            "class": "light",
+            "sessionId": "s2",
+            "owner": "l2",
+            "pid": 12,
+            "slot": 2,
+            "since": 60000
+          }
+        ],
+        "waiters": []
+      }
+    }
+  ]
+}
