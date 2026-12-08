@@ -3,9 +3,9 @@ import ExpUI
 import SwiftUI
 
 // #EXP-2582 (devices-list.json `lanes`): a device's job queue as THE genUI
-// Section of Rows (`DevicesList.lanesTree`), right after the readiness block
-// of the device's settings. No `doctor.lanes` = no section. The times run on
-// this phone's clock (`DevicesList.laneRows`), ticking every second.
+// Section of Rows (`DevicesList.lanesTree`), after the readiness block and
+// the genUI model block of the device's settings. No `doctor.lanes` = no
+// section. The times run on this phone's clock (`DevicesList.laneRows`), ticking every second.
 
 struct DeviceLanesSection: View {
     let lanes: [DeviceDoctor.Lane]?
