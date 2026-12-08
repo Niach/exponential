@@ -24,18 +24,25 @@
 // options' trailing run, `searchPlaceholder`, the `searchIcon` part.
 // #EXP-1764: a `triggerIcon` row's `valueIcon` (the chosen option's `icon`)
 // before its value.
+// #EXP-2625 (React's; fixtures/select-picker.json, the rules =
+// src/select-picker.ts): search past 8 options, a `multiple` Select's
+// presets + the Menu's hairline, the checked preset's trigger label, the
+// `itemAvatar` column, the phone sheet (`createMenuSheet`) with `done`.
 
 import { For, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, untrack, type Accessor, type JSX } from "solid-js"
 import { boundPath, propColor, firstEnabledIndex, listMoreBelow, openingCursorIndex, revealOption, selectClearSize, selectItemJoins, selectLoadingNode, selectOpensWithoutCursor, selectPopupGeometry, selectSectionHeading, selectSectionOrder } from "@exponential_app/eui/web"
-import { nativeRecipeProps, resolveRecipe } from "@exponential_app/eui"
+import { nativeRecipeProps, resolveRecipe, selectAvatars, selectCheckedPresetLabel, selectPresetPress, selectPresetStates, selectShowsSearch, type SelectPreset, type UiNode } from "@exponential_app/eui"
 import { useSurfaceContext } from "../context"
 import { DEBOUNCE_MS } from "../inputs"
 import { FieldErrors, createField, joinIds, type FieldState } from "../form"
 import { IconGlyph } from "../icons"
-import { NodeView, type NativeProps } from "../node-view"
+import { NodeView, createRootProps, type NativeProps } from "../node-view"
+import { ButtonNative } from "./actions"
+import { AvatarNative } from "./media"
+import { createMenuSheet } from "./overlays"
 import { createBoundState } from "./bound"
 import { bool, BuiltinIcon, css, objects, parts, str, TextPart, type PartFn } from "./shared"
-import { createListNavigation, dismissable, findNextItem, mountIn, NativeSelect, OPEN_KEYS, popperWrapper, radixTypeahead, SELECTION_KEYS } from "../behaviors"
+import { createDragToDismiss, createListNavigation, dismissable, findNextItem, mountIn, NativeSelect, OPEN_KEYS, popperWrapper, radixTypeahead, SELECTION_KEYS } from "../behaviors"
 
 export interface SelectOption {
   label: string
@@ -54,6 +61,8 @@ export interface SelectOption {
   hint?: string
   /** #EXP-2161: the heading its run of options sits under (web's picker group). */
   section?: string
+  /** #EXP-2625: the row's avatar picture (any `image` key = the avatar column). */
+  image?: string
 }
 
 /** #EXP-2161: the `sectionHeading` over option `i` of the (section-ordered)
@@ -121,6 +130,10 @@ interface SelectState {
   searchPlaceholder: () => string
   /** The node's resolved props (#EXP-1765: the clear button's recipe). */
   props: () => Record<string, unknown>
+  /** #EXP-2625: the Drawer parts while the popup is the phone sheet, else null. */
+  sheet: () => PartFn | null
+  /** #EXP-2625: the Menu's parts (the presets' `separator`). */
+  menuPart: PartFn
 }
 
 export function SelectNative(props: NativeProps): JSX.Element {
@@ -129,7 +142,6 @@ export function SelectNative(props: NativeProps): JSX.Element {
   const id = createUniqueId()
   const listId = `${id}-list`
   const multiple = () => bool(props.props.multiple)
-  const searchable = () => bool(props.props.searchable)
   const placeholder = () => str(props.props.placeholder) || ctx.t(`choose`)
   const raw = () => props.props.value
   const [value, setValue] = createBoundState<string | string[]>(() => props.node, () => props.scope, `value`, () => (multiple() ? asList(raw()) : str(raw())))
@@ -141,6 +153,19 @@ export function SelectNative(props: NativeProps): JSX.Element {
   const source = () => str(props.props.source)
   const optionsBound = () => boundPath(props.node.props, `options`, props.scope) !== undefined
   const [sourced, setSourced] = createSignal<SelectOption[] | null>(null)
+  const inline = createMemo(() => objects<SelectOption>(props.props.options))
+  // #EXP-2161: the unsectioned options first, then each section's run.
+  const options = createMemo(() => selectSectionOrder(sourced() ?? inline()))
+  // #EXP-2625: the filter field shows past `SELECT_SEARCH_AFTER` options too.
+  const searchable = () => selectShowsSearch(bool(props.props.searchable), options().length)
+  // #EXP-2625: on a touch phone the popup is the Menu's bottom sheet.
+  const sheet = createMenuSheet(() => props.node)
+  const menuPart = parts({
+    get node() {
+      return { ...props.node, component: `Menu`, recipe: undefined }
+    },
+    props: {},
+  })
   // Every optionSource request is numbered; a response that is not the
   // latest one is dropped (an older query resolving last must not win).
   let request = 0
@@ -157,9 +182,6 @@ export function SelectNative(props: NativeProps): JSX.Element {
     else take(r as SelectOption[])
   }
   onCleanup(() => request++)
-  const inline = createMemo(() => objects<SelectOption>(props.props.options))
-  // #EXP-2161: the unsectioned options first, then each section's run.
-  const options = createMemo(() => selectSectionOrder(sourced() ?? inline()))
   const commit = (next: string | string[]) => {
     const r = untrack(raw)
     const out = untrack(multiple) && !Array.isArray(r) && typeof r === `string` ? (next as string[]).join(`,`) : next
@@ -246,13 +268,13 @@ export function SelectNative(props: NativeProps): JSX.Element {
   const loading = () => bool(props.props.loading)
   const skeleton = createMemo(() => selectLoadingNode(props.node.id))
   const searchPlaceholder = () => str(props.props.searchPlaceholder) || ctx.t(`search`)
-  const state: SelectState = { ValueIcon, part, id, listId, multiple, searchable, placeholder, options, value, commit, open, setOpen, query, setQuery, disabled, setTrigger, trigger, source, localFilter: () => !optionsBound() && !source(), field: f, rowLabel, spacer, End, describedBy, setValueEl, valueEl, chevronSlot, inButton, geometry, ariaLabel, byPointer, bare, loading, skeleton, searchPlaceholder, props: () => props.props }
+  const state: SelectState = { ValueIcon, part, id, listId, multiple, searchable, placeholder, options, value, commit, open, setOpen, query, setQuery, disabled, setTrigger, trigger, source, localFilter: () => !optionsBound() && !source(), field: f, rowLabel, spacer, End, describedBy, setValueEl, valueEl, chevronSlot, inButton, geometry, ariaLabel, byPointer, bare, loading, skeleton, searchPlaceholder, props: () => props.props, sheet, menuPart }
   return (
     <div {...props.rootProps} data-source={source() || undefined}>
       <Show when={!row() && !pill()}>
         <TextPart part={part(`label`)} text={props.props.label} as="label" htmlFor={id} />
       </Show>
-      <Show when={!multiple() && !searchable()} fallback={<Combobox s={state} emptyText={str(props.props.emptyText)} />}>
+      <Show when={!multiple() && !searchable() && !sheet()} fallback={<Combobox s={state} emptyText={str(props.props.emptyText)} />}>
         <PlainSelect s={state} name={str(props.props.name, props.node.id)} emptyText={str(props.props.emptyText)} />
       </Show>
       <Show when={!row() && !pill()}>
@@ -587,6 +609,13 @@ function Combobox(props: { s: SelectState; emptyText: string }): JSX.Element {
     return s.multiple() ? (v as string[]) : v ? [v as string] : []
   }
   const chosen = () => s.options().filter((o) => selected().includes(o.value))
+  // #EXP-2625: a multiple Select's presets lead the list while the search
+  // is empty (rows 0..P-1, then the options); a checked one names the pick.
+  const presets = createMemo(() => (s.multiple() ? objects<SelectPreset>(s.props().presets) : []))
+  const presetRows = createMemo(() => (!s.query() && !s.loading() ? presets() : []))
+  const presetStates = createMemo(() => selectPresetStates(presetRows(), s.options(), selected()))
+  const P = () => presetRows().length
+  const presetLabel = () => (s.multiple() ? selectCheckedPresetLabel(presets(), s.options(), selected()) : null)
   const shown = createMemo(() => {
     const q = s.query()
     // #EXP-1765: while `loading` the list holds the skeleton, no option.
@@ -594,8 +623,16 @@ function Combobox(props: { s: SelectState; emptyText: string }): JSX.Element {
     return q && s.localFilter() ? s.options().filter((o) => str(o.label).toLowerCase().includes(q.toLowerCase())) : s.options()
   })
   let listEl: HTMLDivElement | undefined
+  const count = () => P() + shown().length
+  const rowDisabled = (i: number) => (i < P() ? presetStates()[i]!.disabled : bool(shown()[i - P()]?.disabled))
   const pick = (i: number) => {
-    const o = shown()[i]
+    if (i < P()) {
+      // #EXP-2625: the whole set (option order); the popup stays open.
+      const next = selectPresetPress(presetRows()[i]!, s.options())
+      if (next) s.commit(next)
+      return
+    }
+    const o = shown()[i - P()]
     if (!o || bool(o.disabled)) return
     if (s.multiple()) {
       const sel = selected()
@@ -605,12 +642,12 @@ function Combobox(props: { s: SelectState; emptyText: string }): JSX.Element {
       s.setOpen(false)
     }
   }
-  const nav = createListNavigation({ count: () => shown().length, isDisabled: (i) => bool(shown()[i]?.disabled), labelOf: (i) => str(shown()[i]?.label), onPick: pick, typeahead: () => !s.searchable() })
+  const nav = createListNavigation({ count, isDisabled: rowDisabled, labelOf: (i) => (i < P() ? presetRows()[i]!.label : str(shown()[i - P()]?.label)), onPick: pick, typeahead: () => !s.searchable() })
   createEffect(
     on(
       s.open,
       (o) => {
-        if (o) nav.setActive(s.bare() ? -1 : openingCursorIndex(shown().length, (i) => bool(shown()[i]?.disabled), s.multiple() ? (i) => selected().includes(shown()[i]!.value) : undefined))
+        if (o) nav.setActive(s.bare() ? -1 : openingCursorIndex(count(), rowDisabled, s.multiple() ? (i) => (i < P() ? presetStates()[i]!.checked : selected().includes(shown()[i - P()]!.value)) : undefined))
         else s.setQuery(``)
       }
     )
@@ -620,13 +657,13 @@ function Combobox(props: { s: SelectState; emptyText: string }): JSX.Element {
       s.query,
       () => {
         if (!untrack(s.searchable) || !untrack(s.open)) return
-        nav.setActive(untrack(shown).findIndex((x) => !bool(x.disabled)))
+        nav.setActive(untrack(() => Array.from({ length: count() }, (_, i) => i).find((i) => !rowDisabled(i)) ?? -1))
       },
       { defer: true }
     )
   )
   const optionId = (i: number) => `${s.listId}-${i}`
-  const activeId = () => (nav.active() >= 0 && nav.active() < shown().length ? optionId(nav.active()) : undefined)
+  const activeId = () => (nav.active() >= 0 && nav.active() < count() ? optionId(nav.active()) : undefined)
   // #EXP-1629: the list (never the page) scrolls to the cursor.
   createEffect(() => {
     const a = activeId()
@@ -662,15 +699,34 @@ function Combobox(props: { s: SelectState; emptyText: string }): JSX.Element {
         {s.spacer()}
         <s.End>
           <s.ValueIcon />
-          <span ref={s.setValueEl}>{chosen().length ? <span {...part.with(`value`, { disabled: s.disabled() }, s.inButton())}>{chosen().map((o) => str(o.label)).join(`, `)}</span> : <span {...part.with(`placeholder`, { disabled: s.disabled() }, s.inButton())}>{s.placeholder()}</span>}</span>
+          <span ref={s.setValueEl}>{presetLabel() !== null || chosen().length ? <span {...part.with(`value`, { disabled: s.disabled() }, s.inButton())}>{presetLabel() ?? chosen().map((o) => str(o.label)).join(`, `)}</span> : <span {...part.with(`placeholder`, { disabled: s.disabled() }, s.inButton())}>{s.placeholder()}</span>}</span>
           <BuiltinIcon slot={s.chevronSlot()} part={part(`chevron`, s.inButton())} />
         </s.End>
       </button>
       <Show when={s.open()}>
-        <ComboboxContent s={s} contentId={contentId} shown={shown} selected={selected} nav={nav} pick={pick} optionId={optionId} activeId={activeId} emptyText={props.emptyText} listRef={(el) => (listEl = el)} />
+        <ComboboxContent s={s} contentId={contentId} shown={shown} selected={selected} presetRows={presetRows} presetStates={presetStates} nav={nav} pick={pick} optionId={optionId} activeId={activeId} emptyText={props.emptyText} listRef={(el) => (listEl = el)} />
       </Show>
     </>
   )
+}
+
+/** #EXP-2625: an option row's 20 px avatar (`itemAvatar`): THE Avatar, size
+ *  sm, the picture else the label's initials on its stable hue (React's). */
+function ItemAvatar(p: { id: string; name: string; src: string | null }): JSX.Element {
+  const ctx = useSurfaceContext()
+  const node: UiNode = { id: p.id, component: `Avatar`, props: {}, children: [] }
+  const avatarProps = () => (p.src ? { name: p.name, src: p.src, size: `sm` } : { name: p.name, size: `sm` })
+  const rootProps = createRootProps(() => node, avatarProps)
+  return <AvatarNative node={node} props={avatarProps()} rootProps={{ ...rootProps(), "aria-hidden": true, style: css({ width: 20, height: 20, flexShrink: 0 }) }} theme={ctx.theme} mode={ctx.mode} tokens={ctx.theme.tokens} slots={{}} emit={() => undefined} scope="" domId={p.id} />
+}
+
+/** #EXP-2625: the sheet's `done`: THE default Button, full width, closing it. */
+function SheetDone(p: { id: string; onPress: () => void }): JSX.Element {
+  const ctx = useSurfaceContext()
+  const node: UiNode = { id: p.id, component: `Button`, props: {}, children: [] }
+  const buttonProps = () => ({ label: ctx.t(`done`), variant: `default` })
+  const rootProps = createRootProps(() => node, buttonProps)
+  return <ButtonNative node={node} props={buttonProps()} rootProps={{ ...rootProps(), style: css({ alignSelf: `stretch`, flexShrink: 0 }) }} theme={ctx.theme} mode={ctx.mode} tokens={ctx.theme.tokens} slots={{}} emit={(event) => (event === `press` ? p.onPress() : undefined)} scope="" domId={p.id} />
 }
 
 function ComboboxContent(props: {
@@ -678,6 +734,8 @@ function ComboboxContent(props: {
   contentId: string
   shown: Accessor<SelectOption[]>
   selected: Accessor<string[]>
+  presetRows: Accessor<SelectPreset[]>
+  presetStates: Accessor<{ checked: boolean; disabled: boolean }[]>
   nav: ReturnType<typeof createListNavigation>
   pick: (i: number) => void
   optionId: (i: number) => string
@@ -706,7 +764,15 @@ function ComboboxContent(props: {
   const geometry = untrack(() => s.geometry(`--radix-popover-trigger-width`))
   const [moreBelow, setMoreBelow] = createSignal(false)
   const measure = () => setMoreBelow(listMoreBelow(listEl))
-  createEffect(on(() => props.shown().length, () => measure()))
+  const P = () => props.presetRows().length
+  createEffect(on(() => P() + props.shown().length, () => measure()))
+  const sheet = untrack(s.sheet)
+  const drag = createDragToDismiss(() => `bottom`, () => !!sheet, close, () => ctx.reducedMotion)
+  // #EXP-2625: any option with `image` = every row leads with an avatar.
+  const avatars = createMemo(() => {
+    const column = selectAvatars(s.options())
+    return new Map(s.options().map((o, i) => [o.value, { ...column[i]!, index: i }]))
+  })
   const wrapper = popperWrapper({
     anchor: () => (geometry.anchorValue ? (s.valueEl() ?? s.trigger()) : s.trigger()),
     sideOffset: geometry.sideOffset,
@@ -717,22 +783,24 @@ function ComboboxContent(props: {
     dir: () => undefined,
     content: (placed, ref) => (
       <div
-        data-side={placed().side}
-        data-align={placed().align}
+        data-side={sheet ? `bottom` : placed().side}
+        data-align={sheet ? `start` : placed().align}
         data-state="open"
         role="dialog"
         id={props.contentId}
-        {...part(`content`, `open`)}
+        {...(sheet ? sheet(`content`, `open`) : part(`content`, `open`))}
+        data-xui-sheet={sheet ? `` : undefined}
         dir={ctx.direction}
         data-xui-overlay="Select"
         tabindex={-1}
         ref={(el) => {
           content = el
           ref(el)
+          drag.setPanel(el)
         }}
         style={css({
-          minWidth: geometry.minWidth,
-          width: geometry.width,
+          minWidth: sheet ? undefined : geometry.minWidth,
+          width: sheet ? undefined : geometry.width,
           animation: placed().positioned ? undefined : `none`,
           "--radix-popover-content-transform-origin": `var(--radix-popper-transform-origin)`,
           "--radix-popover-content-available-width": `var(--radix-popper-available-width)`,
@@ -741,6 +809,7 @@ function ComboboxContent(props: {
           "--radix-popover-trigger-height": `var(--radix-popper-anchor-height)`,
         })}
       >
+        {sheet ? <div {...sheet(`handle`)} aria-hidden="true" onPointerDown={drag.onPointerDown} onPointerMove={drag.onPointerMove} onPointerUp={drag.onPointerUp} on:pointercancel={drag.onPointerCancel} /> : null}
         {s.searchable() ? (
           // #EXP-1629: the `search` part is the whole box (glyph + field, one hairline).
           <div {...part(`search`)} class={`${part(`search`).class as string} xui-Select-searchbox`}>
@@ -795,27 +864,59 @@ function ComboboxContent(props: {
             if (!s.searchable()) props.nav.onKeyDown(e)
           }}
         >
+          <For each={props.presetRows()}>
+            {(preset, k) => {
+              const state = () => props.presetStates()[k()] ?? { checked: false, disabled: false }
+              const isActive = () => k() === props.nav.active()
+              return (
+                <div
+                  id={props.optionId(k())}
+                  role="option"
+                  aria-selected={state().checked}
+                  aria-disabled={state().disabled || undefined}
+                  data-active={isActive() ? `` : undefined}
+                  data-preset=""
+                  {...part.at(`item`, `preset${k()}`, state().checked && `selected`, state().disabled && `disabled`, isActive() && `hover`)}
+                  onPointerMove={() => props.nav.setActive(k())}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => props.pick(k())}
+                >
+                  {str(preset.icon) ? <span {...part(`itemIcon`)}><IconGlyph icons={ctx.host.icons} name={str(preset.icon)} /></span> : null}
+                  <span>{str(preset.label)}</span>
+                  {state().checked ? (
+                    <span {...part(`check`)} class={`${part(`check`).class as string} xui-Select-check`}>
+                      <BuiltinIcon slot="Select.check" size={16} />
+                    </span>
+                  ) : null}
+                </div>
+              )
+            }}
+          </For>
+          <Show when={P()}>
+            <div {...s.menuPart(`separator`)} role="separator" data-xui-id={`${part.domId}.separator`} />
+          </Show>
           {s.loading() ? <NodeView node={s.skeleton()} /> : props.shown().length === 0 ? <div {...part(`empty`)}>{props.emptyText || ctx.t(`noResults`)}</div> : null}
           <For each={props.shown()}>
             {(o, i) => {
               const isSel = () => props.selected().includes(o.value)
-              const isActive = () => i() === props.nav.active()
+              const isActive = () => P() + i() === props.nav.active()
+              const avatar = () => avatars().get(o.value)
               return (
                 <>
                 <SectionHeading list={props.shown()} i={i()} part={part} />
                 <div
-                  id={props.optionId(i())}
+                  id={props.optionId(P() + i())}
                   role="option"
                   aria-selected={isSel()}
                   aria-disabled={bool(o.disabled) || undefined}
                   data-active={isActive() ? `` : undefined}
                   {...part.with(`item`, selectItemJoins(s.multiple(), props.shown().length, (j) => props.selected().includes(props.shown()[j]!.value), i(), (j) => selectSectionHeading(props.shown(), j) !== undefined), isSel() && `selected`, bool(o.disabled) && `disabled`, isActive() && `hover`)}
                   data-mono={bool(o.mono) ? `` : undefined}
-                  onPointerMove={() => props.nav.setActive(i())}
+                  onPointerMove={() => props.nav.setActive(P() + i())}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => props.pick(i())}
+                  onClick={() => props.pick(P() + i())}
                 >
-                  {o.icon ? <span {...part(`itemIcon`)} style={propColor(o.iconColor) ? { color: propColor(o.iconColor) } : undefined}><IconGlyph icons={ctx.host.icons} name={o.icon} /></span> : null}
+                  {avatar()?.avatar ? <ItemAvatar id={`${part.domId}.itemAvatar.${avatar()!.index}`} name={str(o.label)} src={avatar()!.src} /> : o.icon ? <span {...part(`itemIcon`)} style={propColor(o.iconColor) ? { color: propColor(o.iconColor) } : undefined}><IconGlyph icons={ctx.host.icons} name={o.icon} /></span> : null}
                   {str(o.description) ? (
                     <span {...part(`itemText`)}>
                       <span {...part(`itemLabel`)}>{str(o.label)}{trailingText(o)}</span>
@@ -841,9 +942,14 @@ function ComboboxContent(props: {
           <div {...part(`fade`)} aria-hidden="true" />
         </Show>
         </div>
+        {sheet && s.multiple() ? <SheetDone id={`${part.domId}.done`} onPress={close} /> : null}
       </div>
     ),
   })
+  if (sheet) {
+    const backdrop = (<div data-state="open" {...sheet(`overlay`, `open`)} data-xui-overlay-backdrop="Select" style={{ "pointer-events": `auto` }} aria-hidden="true" />) as HTMLElement
+    mountIn(ctx.portal ?? document.body, backdrop)
+  }
   mountIn(ctx.portal ?? document.body, wrapper)
   onMount(() => {
     if (s.searchable()) content?.querySelector<HTMLInputElement>(`input`)?.focus()

@@ -325,6 +325,9 @@ ${TOUCH_CSS}
 [data-radix-popper-content-wrapper]:has(>[data-xui-sheet]){position:fixed!important;inset:auto 0 0 0!important;transform:none!important;min-width:0!important}
 .xui-Drawer-content[data-xui-sheet]{max-height:85dvh!important}
 .xui-Drawer-content[data-xui-sheet]>.xui-Menu-item{white-space:normal;flex-shrink:0}
+.xui-Drawer-content[data-xui-sheet]>.xui-Select-body{flex:1 1 auto}
+.xui-Drawer-content[data-xui-sheet] .xui-Select-listbox{max-height:none;flex:1 1 auto;min-height:0}
+.xui-Select-listbox>.xui-Menu-separator{margin:var(--xui-spacing-xs) 0}
 @media (hover:none){[data-xui-part="Row/root"]:has([data-xui-c="Menu"][data-r-open-on="press"]){-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}}
 .xui-trigger{display:flex;flex-direction:row;align-items:stretch;flex:1 1 auto;min-width:0}
 .xui-Tooltip-anchor{display:flex;flex-direction:row;flex:1 1 auto;min-width:0}
