@@ -98,6 +98,11 @@ export async function composeSessionBrief(sessionId: string): Promise<{
   /** #EXP-1961: a CALL session (voice-call.json `callSession`): its brief
    *  has the Call section and its launch adds the voice section. */
   call: boolean
+  /** #EXP-2631 (chat-express.json THE AGENT LEARNS THE FORMAT): nobody
+   *  reads this session in person: a child, or a root another live session
+   *  watches (the MCP instructions' rule), never a team agent's
+   *  conversation. Its launch carries no Express layer. */
+  unattended: boolean
   /** #EXP-2328 (design-systems.json `pickup`): the design system this
    *  session pinned at its first brief (null = none). Its `## Design
    *  system` section already rides `teamPrompt`, so every launcher (old
@@ -169,6 +174,7 @@ export async function composeSessionBrief(sessionId: string): Promise<{
   // #EXP-2329: a design system's editor chat (its root names the system).
   const editing = await designSystemEditorBlock(session.parentId ? null : session.designSystemId)
   const teamPrompt = [team?.agentPrompt?.trim(), design.block, editing].filter(Boolean).join(`\n\n`) || null
+  const unattended = session.parentId !== null || (session.agentId === null && (await isWatched(session.id)))
   return {
     brief: composeBrief(input),
     awaitsMessage: briefAwaitsMessage(input, {
@@ -176,6 +182,7 @@ export async function composeSessionBrief(sessionId: string): Promise<{
       sealedText,
     }),
     call: session.voiceCall !== null,
+    unattended,
     sealedText,
     sealedAttachments,
     voicePolicy,
@@ -194,6 +201,18 @@ export async function composeSessionBrief(sessionId: string): Promise<{
     // #EXP-1383: a conversation's agent, or the agent that started the root.
     rootAgentId: root.agentId ?? root.startedByAgentId ?? null,
   }
+}
+
+/** #EXP-2631: a live session watches this one: gates.ts
+ *  `watchedByLiveSession`'s rule over the id itself (that fragment names
+ *  `sessions.id` unqualified on a single-table select, ambiguous beside its
+ *  own `sessions w`). */
+async function isWatched(sessionId: string): Promise<boolean> {
+  const result = await db.execute(sql`
+    SELECT EXISTS (SELECT 1 FROM session_watches sw JOIN sessions w ON w.id = sw.session_id
+      WHERE w.status <> 'ended' AND sw.kind = 'session' AND sw.subject_id = ${sessionId}) AS watched
+  `)
+  return (result.rows[0] as { watched?: boolean } | undefined)?.watched === true
 }
 
 /** A ROOT agent conversation whose agent is its member's voice agent

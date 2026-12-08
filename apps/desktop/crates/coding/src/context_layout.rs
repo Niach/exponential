@@ -104,6 +104,7 @@ fn fixed_bytes(system_append: &str) -> usize {
                                 dispatch,
                                 voice_call,
                                 genui,
+                                unattended: false,
                             }));
                         }
                     }
@@ -113,6 +114,7 @@ fn fixed_bytes(system_append: &str) -> usize {
                         dispatch,
                         voice_call,
                         genui,
+                        unattended: false,
                     }));
                 }
             }
@@ -300,12 +302,12 @@ mod tests {
         use crate::skill::ComputerUse;
         for extras in [
             Extras { computer_use: Some(ComputerUse::Screen("haiku".into())), ..Extras::NONE },
-            Extras { computer_use: Some(ComputerUse::Screen("opus".into())), code_mode: true, dispatch: false, voice_call: false, genui: false },
+            Extras { computer_use: Some(ComputerUse::Screen("opus".into())), code_mode: true, dispatch: false, voice_call: false, genui: false, unattended: false },
             // #EXP-1514: the space section and row 5's line are fixed text too.
             Extras { computer_use: Some(ComputerUse::Space("sonnet".into())), ..Extras::NONE },
             Extras { computer_use: Some(ComputerUse::Space("haiku".into())), dispatch: true, voice_call: true, ..Extras::NONE },
             Extras { computer_use: Some(ComputerUse::Unavailable("No display session (DISPLAY is not set).".into())), ..Extras::NONE },
-            Extras { computer_use: Some(ComputerUse::Unavailable("eDE's control socket is missing (/run/user/1000/ede.sock).".into())), code_mode: true, dispatch: true, voice_call: true, genui: true },
+            Extras { computer_use: Some(ComputerUse::Unavailable("eDE's control socket is missing (/run/user/1000/ede.sock).".into())), code_mode: true, dispatch: true, voice_call: true, genui: true, unattended: true },
             Extras { code_mode: true, ..Extras::NONE },
             Extras { dispatch: true, ..Extras::NONE },
             Extras { code_mode: true, dispatch: true, ..Extras::NONE },

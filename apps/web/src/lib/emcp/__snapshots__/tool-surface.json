@@ -1842,7 +1842,7 @@
     {
       "name": "exponential_sessions_quiet",
       "title": null,
-      "description": "Nothing to say this turn (a quiet tick or a routine event): call it, then end your turn with no text at all. Writes nothing.",
+      "description": "Optional: ends this turn with nothing to say. Ending a turn with no text does the same. Writes nothing.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {

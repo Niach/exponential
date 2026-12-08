@@ -1477,10 +1477,16 @@ impl Mapper {
                 &format!("Agent error: {}", error.trim()),
                 REPLY_BODY_MAX,
             )));
-        } else if self.turn_live && !self.turn_output && !self.last_turn_interrupted {
+        } else if self.turn_live
+            && !self.turn_output
+            && !self.last_turn_interrupted
+            && self.turn_stop != Some(StopReason::EndTurn)
+        {
             // S-3: a turn that said, thought and did nothing ("the agent
             // doesn't answer") leaves one neutral line naming its stopReason,
             // so the silence is diagnosable from the transcript and the log.
+            // #EXP-2631: a plain `end_turn` with nothing in it is the agent's
+            // quiet answer (session-chat.json): no line, like `quiet`.
             let reason = self.turn_stop.map_or_else(|| "unknown".to_string(), stop_reason_name);
             log::warn!("engine: turn ended empty (stopReason {reason})");
             self.on_notice(

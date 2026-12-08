@@ -615,6 +615,19 @@ async fn drive_spec_until(
     elicitation: ElicitationAnswer,
     logged: fn(&[Value]) -> bool,
 ) -> Run {
+    drive_spec_meta(spec, work, prompt, None, permission, elicitation, logged).await
+}
+
+/// [`drive_spec_until`] whose prompt carries a `_meta` (#EXP-2631).
+async fn drive_spec_meta(
+    spec: AdapterSpec,
+    work: &Path,
+    prompt: &str,
+    meta: Option<serde_json::Map<String, Value>>,
+    permission: PermissionAnswer,
+    elicitation: ElicitationAnswer,
+    logged: fn(&[Value]) -> bool,
+) -> Run {
     let log_dir = work.to_path_buf();
     let adapter = ClaudeAgent::new(spec).expect("the adapter builds");
     let updates: Arc<Mutex<Vec<SessionNotification>>> = Arc::new(Mutex::new(Vec::new()));
@@ -668,13 +681,15 @@ async fn drive_spec_until(
                 .send_request(NewSessionRequest::new(std::env::temp_dir()))
                 .block_task()
                 .await?;
-            let response = cx
-                .send_request(PromptRequest::new(
-                    session.session_id.clone(),
-                    vec![ContentBlock::Text(TextContent::new(prompt))],
-                ))
-                .block_task()
-                .await?;
+            let request = PromptRequest::new(
+                session.session_id.clone(),
+                vec![ContentBlock::Text(TextContent::new(prompt))],
+            );
+            let request = match meta {
+                Some(meta) => request.meta(meta),
+                None => request,
+            };
+            let response = cx.send_request(request).block_task().await?;
             *count_at_settle.lock().expect("the settle count") =
                 counted_updates.lock().expect("updates").len();
             while !logged(&logged_stdin(&log_dir)) {
@@ -1567,6 +1582,22 @@ async fn the_nudged_filler_of_a_tick_stays_off_the_chat() {
         "a person's turn keeps its reply: {:?}",
         run.shape()
     );
+}
+
+/// #EXP-2631 (eagent bus.json, A SILENT TURN END IS QUIET): any input
+/// that is not the person's own (the host marks it
+/// `exponentialMayEndSilent`: a child's report, a CI wake) may end with no
+/// text, so the nudge's filler stays off the chat like a tick's.
+#[tokio::test]
+async fn the_nudged_filler_of_a_non_person_input_stays_off_the_chat() {
+    let _session = one_session_at_a_time();
+    let work = workdir("bus-nudge");
+    let mut meta = serde_json::Map::new();
+    meta.insert(eagent::engine::launch::MAY_END_SILENT_META_KEY.to_string(), Value::Bool(true));
+    let spec = spec_env(&Path::new(FIXTURES).join("tick-nudge"), &work.0, false, &[]);
+    let run = drive_spec_meta(spec, &work.0, "PR #12: CI passed.", Some(meta), reject_all(), cancel_elicitations(), |_| true).await;
+    let shape = run.shape();
+    assert!(!shape.iter().any(|row| row.starts_with("agent:")), "no filler: {shape:?}");
 }
 
 /// #FEED-274 regression, measured on a worker moved to another device

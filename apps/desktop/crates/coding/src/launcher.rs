@@ -336,6 +336,13 @@ pub fn is_child_session(row: &SessionRow) -> bool {
     row.parent_id.as_deref().is_some_and(|parent| !parent.trim().is_empty())
 }
 
+/// #EXP-2631 (`chat-express.json`): nobody reads the session in person: the
+/// server says so (`sessions.brief` `unattended`: a child, or a root another
+/// live session watches), or the row is a child (an older server).
+fn unattended(row: &SessionRow, brief: &SessionBrief) -> bool {
+    brief.unattended || is_child_session(row)
+}
+
 /// EXP-1292 — the session's OWN branch, `exp/session-<id8>`
 /// ([`SESSION_BRANCH_PREFIX`]): nobody else's, so the session owns (and may
 /// reclaim) its worktree.
@@ -1943,6 +1950,7 @@ fn run_extras(
     dispatch: bool,
     voice_call: bool,
     genui: bool,
+    unattended: bool,
 ) -> crate::skill::Extras {
     use crate::computer_place::Placed;
     use crate::skill::ComputerUse;
@@ -1958,6 +1966,7 @@ fn run_extras(
         dispatch,
         voice_call,
         genui,
+        unattended,
     }
 }
 
@@ -2721,7 +2730,7 @@ fn prepare_session(
     let system_append = crate::skill::system_append_layers(
         req.brief.team_prompt.as_deref(),
         req.brief.agent_instructions.as_deref(),
-        &run_extras(deps, &computer_use, code_mode, dispatches(row), req.brief.call, genui),
+        &run_extras(deps, &computer_use, code_mode, dispatches(row), req.brief.call, genui, unattended(row, &req.brief)),
     );
     // EXP-1051: a fresh session carries no base from anywhere — every layer
     // is one this launch just built.
@@ -3580,7 +3589,15 @@ fn prepare_resume(
     let system_append = crate::skill::system_append_layers(
         req.brief.team_prompt.as_deref(),
         req.brief.agent_instructions.as_deref(),
-        &run_extras(deps, &computer_use, code_mode, record.kind.is_persistent() || dispatches(row), req.brief.call, genui),
+        &run_extras(
+            deps,
+            &computer_use,
+            code_mode,
+            record.kind.is_persistent() || dispatches(row),
+            req.brief.call,
+            genui,
+            unattended(row, &req.brief),
+        ),
     );
     // EXP-1051: a NATIVE resume re-enters a transcript whose base context
     // this launch never built, so the recorded measured number is the only
