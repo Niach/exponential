@@ -32,9 +32,9 @@ fn row(width: f32, own: Option<FormFactor>) -> (f32, f64, f32) {
         let i = s.index_of(id).unwrap_or_else(|| panic!("no node {id}"));
         out.frames.iter().find(|f| f.index == i).copied().unwrap_or_else(|| panic!("{id} not drawn"))
     };
-    let title = s.index_of("r.title").expect("title");
+    let title = s.index_of("r.body.title").expect("title");
     let font = s.text_style(title).map(|t| t.font_size as f64).unwrap_or(0.0);
-    (frame("r").h, font, frame("r.title").x)
+    (frame("r").h, font, frame("r.body.title").x)
 }
 
 #[test]
