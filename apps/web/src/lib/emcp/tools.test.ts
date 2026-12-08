@@ -28,7 +28,7 @@ const h = vi.hoisted(() => {
       // #FEED-326
       move: vi.fn(),
     },
-    boards: { delete: vi.fn(), setRepository: vi.fn() },
+    boards: { delete: vi.fn(), setRepository: vi.fn(), archive: vi.fn(), unarchive: vi.fn() },
     teams: { create: vi.fn(), update: vi.fn(), getAgentPrompt: vi.fn() },
     teamInvites: { create: vi.fn(), list: vi.fn(), revoke: vi.fn() },
     // FEED-108: the by-hand placeholder member.
@@ -639,6 +639,25 @@ const descriptors: Array<Descriptor> = [
     args: { id: PROJ },
     resolved: { ok: true, txId: 1 },
     expected: { ok: true, id: PROJ },
+    calledWith: { boardId: PROJ },
+  },
+  {
+    // #EXP-2606: the web's Board settings › Archive (owners; the router checks).
+    tool: `exponential_boards_archive`,
+    pick: () => caller.boards.archive,
+    args: { id: PROJ },
+    rows: [{ id: PROJ, teamId: WS }],
+    resolved: { ok: true, txId: 1 },
+    expected: { ok: true, id: PROJ, archived: true },
+    calledWith: { boardId: PROJ },
+  },
+  {
+    tool: `exponential_boards_unarchive`,
+    pick: () => caller.boards.unarchive,
+    args: { id: PROJ },
+    rows: [{ id: PROJ, teamId: WS }],
+    resolved: { ok: true, txId: 1 },
+    expected: { ok: true, id: PROJ, archived: false },
     calledWith: { boardId: PROJ },
   },
   {

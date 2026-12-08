@@ -114,6 +114,8 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_attachments_upload: [`attachment`],
   exponential_boards_create: [`board`],
   exponential_boards_delete: [],
+  exponential_boards_archive: [],
+  exponential_boards_unarchive: [],
   exponential_boards_get: [`board`],
   exponential_boards_list: [`list`, `board`],
   exponential_boards_set_repository: [`board`],

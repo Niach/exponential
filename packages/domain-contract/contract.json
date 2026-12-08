@@ -1032,6 +1032,28 @@
         "result": "board"
       },
       {
+        "name": "boards_archive",
+        "title": "Archive board",
+        "blurb": "Hides a board and its issues until an owner unarchives it; nothing is deleted.",
+        "progressive": "Archiving board",
+        "done": "Archived board",
+        "progressiveMany": "Archiving {n} boards",
+        "doneMany": "Archived {n} boards",
+        "subjectKey": "id",
+        "result": "none"
+      },
+      {
+        "name": "boards_unarchive",
+        "title": "Unarchive board",
+        "blurb": "Brings an archived board and its issues back.",
+        "progressive": "Unarchiving board",
+        "done": "Unarchived board",
+        "progressiveMany": "Unarchiving {n} boards",
+        "doneMany": "Unarchived {n} boards",
+        "subjectKey": "id",
+        "result": "none"
+      },
+      {
         "name": "labels_list",
         "title": "List labels",
         "blurb": "Lists a team's labels.",
@@ -2502,6 +2524,8 @@
       { "name": "boards_update", "refs": "board@" },
       { "name": "boards_delete", "refs": "" },
       { "name": "boards_set_repository", "refs": "board@" },
+      { "name": "boards_archive", "refs": "" },
+      { "name": "boards_unarchive", "refs": "" },
       { "name": "labels_list", "refs": "list:label@" },
       { "name": "labels_get", "refs": "label@" },
       { "name": "labels_create", "refs": "label@" },

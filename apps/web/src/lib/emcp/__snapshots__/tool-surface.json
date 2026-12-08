@@ -5751,6 +5751,46 @@
       }
     },
     {
+      "name": "exponential_boards_archive",
+      "title": null,
+      "description": "Archive a board (owner only): it and its issues leave every list and sync until unarchived; nothing is deleted.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "exponential_boards_unarchive",
+      "title": null,
+      "description": "Unarchive a board (owner only): it and its issues come back.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "exponential_boards_set_repository",
       "title": null,
       "description": "Set a board's (UUID) DEFAULT repository (same team), or repositoryId: null to clear it. Owner/admin only. New chats on its issues without a pick or a live PR use it. The branch pin resets unless defaultBranch is passed.",
@@ -6300,6 +6340,8 @@
         "exponential_events_emit",
         "exponential_events_list",
         "exponential_boards_delete",
+        "exponential_boards_archive",
+        "exponential_boards_unarchive",
         "exponential_boards_set_repository",
         "exponential_teams_create",
         "exponential_teams_update",
@@ -6642,6 +6684,8 @@
         "exponential_events_emit",
         "exponential_events_list",
         "exponential_boards_delete",
+        "exponential_boards_archive",
+        "exponential_boards_unarchive",
         "exponential_boards_set_repository",
         "exponential_teams_create",
         "exponential_teams_update",
@@ -6876,6 +6920,8 @@
         "create": "boards_create",
         "update": "boards_update",
         "delete": "boards_delete",
+        "archive": "boards_archive",
+        "unarchive": "boards_unarchive",
         "set_repository": "boards_set_repository"
       }
     },
@@ -7661,7 +7707,7 @@
     {
       "name": "exponential_boards",
       "title": "Read boards",
-      "description": "Boards of a team: list, get, create, update, delete (trash), set_repository. Writes: exponential_boards_write. op = list{teamId?, limit?, offset?} | get{id}",
+      "description": "Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository. Writes: exponential_boards_write. op = list{teamId?, limit?, offset?} | get{id}",
       "annotations": {
         "title": "Read boards",
         "readOnlyHint": true
@@ -7679,6 +7725,8 @@
               "create",
               "update",
               "delete",
+              "archive",
+              "unarchive",
               "set_repository"
             ]
           }
@@ -7692,7 +7740,7 @@
     {
       "name": "exponential_boards_write",
       "title": "Change boards",
-      "description": "Boards of a team: list, get, create, update, delete (trash), set_repository. Reads: exponential_boards. Never delete ids from a list result. op = create{teamId, name, prefix, color?, icon?, repository?, defaultBranch?} | update{id, icon?, name?, color?, defaultBranch?} | delete{id} | set_repository{id, repositoryId, defaultBranch?}",
+      "description": "Boards of a team: list, get, create, update, delete (trash), archive/unarchive (owners), set_repository. Reads: exponential_boards. Never delete ids from a list result. op = create{teamId, name, prefix, color?, icon?, repository?, defaultBranch?} | update{id, icon?, name?, color?, defaultBranch?} | delete{id} | archive{id} | unarchive{id} | set_repository{id, repositoryId, defaultBranch?}",
       "annotations": {
         "title": "Change boards",
         "readOnlyHint": false,
@@ -7709,6 +7757,8 @@
               "create",
               "update",
               "delete",
+              "archive",
+              "unarchive",
               "set_repository"
             ]
           }
