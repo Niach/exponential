@@ -191,6 +191,7 @@ impl SteerSessionView {
             background_seen: HashMap::new(),
             queue_completed_open: false,
             open_work_folds: HashSet::new(),
+            work_holds: Default::default(),
             duplicates: Vec::new(),
             expanded_cards: HashSet::new(),
             duplicates_notified: HashSet::new(),

@@ -3,6 +3,7 @@ import type { IconConcept } from "@exp/icons"
 import {
   WORK_CARD_GEOMETRY,
   WORK_CARD_SEPARATOR,
+  workCardRowsHeight,
   type WorkCard as WorkCardModel,
   type WorkCardLane,
   type WorkCardRow,
@@ -137,13 +138,16 @@ function Trailing({ children }: { children: ReactNode }) {
 function FoldedRow({
   row,
   phases,
+  open,
+  onToggle,
   onOpenLane,
 }: {
   row: Extract<WorkCardRow, { type: `folded` }>
   phases?: readonly WorkCardFoldedPhase[]
+  open: boolean
+  onToggle: () => void
   onOpenLane?: (target: WorkCardLaneTarget) => void
 }) {
-  const [open, setOpen] = useState(false)
   const expandable = phases !== undefined && phases.length > 0
   const head = (
     <>
@@ -171,7 +175,7 @@ function FoldedRow({
           aria-expanded={open}
           className="flex w-full min-w-0 items-center gap-2 px-3 text-left hover:bg-glass-active/50"
           style={{ height: G.row }}
-          onClick={() => setOpen((value) => !value)}
+          onClick={onToggle}
         >
           {head}
         </button>
@@ -246,8 +250,24 @@ function PhaseRow({
           }
         />
       ))}
+      {row.more && (
+        <div
+          data-testid={TEST_IDS.more}
+          className="flex min-w-0 items-center gap-2 pr-3 text-muted-foreground"
+          // The label's x: the lane indent + the 6px dot + its 8px gap.
+          style={{ height: G.lane, paddingLeft: G.laneIndent + 14 }}
+        >
+          <span className="min-w-0 truncate">{row.more}</span>
+        </div>
+      )}
     </div>
   )
+}
+
+/** The lane-height lines the folded row's chevron opens in place: each
+ *  phase's title line plus its lanes. */
+function openedFoldedLines(phases: readonly WorkCardFoldedPhase[] | undefined): number {
+  return (phases ?? []).reduce((sum, phase) => sum + 1 + phase.lanes.length, 0)
 }
 
 /** The phase POSITION each row stands for: a leading folded row covers the
@@ -413,6 +433,7 @@ export function WorkCard({
   foldedPhases,
   onOpenLane,
   onOpenSubagent,
+  hold,
   children,
   className,
 }: {
@@ -425,6 +446,9 @@ export function WorkCard({
   onOpenLane?: (target: WorkCardLaneTarget) => void
   /** A subagent card was picked: open its transcript. */
   onOpenSubagent?: () => void
+  /** #EXP-2630 HOLD: the rows height the host keeps for this workflow
+   *  (`workCardHold`, per workflow id); absent = rows height + `reserve`. */
+  hold?: number
   /** Rows the host appends under the card's own (an amber duplicate
    *  warning); never report text. */
   children?: ReactNode
@@ -435,6 +459,16 @@ export function WorkCard({
     .join(WORK_CARD_SEPARATOR)
   const phases = card.kind === `workflow` ? rowPhases(card) : []
   const subagentOpens = card.kind === `subagent` && onOpenSubagent !== undefined
+  const [foldedOpen, setFoldedOpen] = useState(false)
+  // #EXP-2630 RESERVE + HOLD: blank space under the rows while a workflow
+  // runs = the held rows height − the rows height now; lanes opened in place
+  // under the folded row take from it first.
+  const opened =
+    foldedOpen && foldedPhases && foldedPhases.length > 0
+      ? openedFoldedLines(foldedPhases) * G.lane
+      : 0
+  const rowsHeight = workCardRowsHeight(card)
+  const reserve = Math.max(0, (hold ?? rowsHeight + card.reserve) - rowsHeight - opened)
 
   const header = (
     <WorkCardHeader
@@ -501,6 +535,8 @@ export function WorkCard({
                   key={`folded`}
                   row={row}
                   phases={foldedPhases}
+                  open={foldedOpen}
+                  onToggle={() => setFoldedOpen((value) => !value)}
                   onOpenLane={onOpenLane}
                 />
               )
@@ -540,6 +576,9 @@ export function WorkCard({
         </div>
       )}
       {children}
+      {reserve > 0 && (
+        <div aria-hidden data-slot="work-card-reserve" style={{ height: reserve }} />
+      )}
     </div>
   )
 }

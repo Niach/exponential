@@ -12,7 +12,8 @@
     "calls": "calls",
     "running": "running",
     "done": "done",
-    "failed": "failed"
+    "failed": "failed",
+    "more": "more"
   },
   "icons": {
     "workflow": "session-tree",
@@ -22,7 +23,8 @@
   "testIds": {
     "card": "work-card",
     "lane": "work-card-lane",
-    "folded": "work-card-folded"
+    "folded": "work-card-folded",
+    "more": "work-card-more"
   },
   "geometry": {
     "header": 40,
@@ -30,7 +32,8 @@
     "lane": 28,
     "laneIndent": 28,
     "segmentHeight": 3,
-    "segmentGap": 4
+    "segmentGap": 4,
+    "lanesShown": 6
   },
   "caption": {}
 }

@@ -823,6 +823,10 @@ pub(crate) struct SteerSessionView {
     /// EXP-1240: the workflow Work cards whose folded row is open (keyed by
     /// workflow id). VIEW state, never persisted.
     open_work_folds: HashSet<String>,
+    /// #EXP-2630 HOLD (work-card.json): each running workflow's tallest
+    /// rows (+ reserve) drawn this run, by its id: its card never shrinks
+    /// mid-run (phases side by side folding).
+    work_holds: std::cell::RefCell<HashMap<String, f32>>,
     /// EXP-884: the §4 duplicate edges, asked per workflow row.
     duplicates: Vec<crate::session_rows::DuplicateWarning>,
     /// EXP-916: the edited-files cards whose `{n} more` half is unfolded,
