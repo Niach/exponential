@@ -1000,7 +1000,7 @@
     "button": "Remove device"
   },
   "saturated": {
-    "$comment": "#EXP-2582 THE SATURATED BADGE ×4: a device whose doctor (device-doctor.json) carries the storage row `doctorKey` takes no new session start (lanes.json SATURATED: its runs' slice at memory.high, or its build disk under the lanes' minFreeGb); its CARD says so with ONE genUI Badge after the status line's tags (`This device` / `Shared`): variant `destructive`, icon `triangle-alert`, text `copy.label`. Only an ONLINE card shows it (an offline device's doctor is stale). The badge carries no action; the reason is the row's detail in the device's settings (its Storage band). `cases` lock it: {online, doctorKeys} → badge (null = none).",
+    "$comment": "#EXP-2582 THE SATURATED BADGE ×4: a device whose doctor (device-doctor.json) carries the storage row `doctorKey` takes no new session start (lanes.json SATURATED: its runs' slice at memory.high, or its build disk under the lanes' minFreeGb); its CARD says so with ONE genUI Badge after the status line's tags (`This device` / `Shared`): variant `destructive`, icon `triangle-alert`, text `copy.label`. Where a client draws no device cards (web md+ and the desktop IDE: their sidebar device rows open the device page), the device page's header wears the same badge beside the sandbox badge. Only an ONLINE device shows it (an offline device's doctor is stale). The badge carries no action; the reason is the row's detail in the device's settings (its Storage band). `cases` lock it: {online, doctorKeys} → badge (null = none).",
     "doctorKey": "saturated",
     "copy": {
       "label": "Saturated"
