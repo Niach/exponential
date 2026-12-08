@@ -38,7 +38,7 @@ import { ALWAYS_LOAD_META } from "../always-load"
 import { mcpAppToolMeta } from "../apps"
 import { inlineShowResult } from "@exp/mcp-apps/genui-result"
 import { assertBoardGranted, assertTeamFullyGranted } from "../scope"
-import { cardOptionInput, cardPicturesInput, cardSurfaceInput, isRecord, noSessionMessage, pageInput, QUIET_RESULT, READ_ONLY, resolveIssueId, SHOW_INLINE_ONLY_ERROR, SHOW_TOOL_DESCRIPTION, showMessageId, showSurfaceLinkProblem, showSurfaceProblem, strictInput, strictPlan, uuidString } from "./shared"
+import { cardOptionInput, cardPicturesInput, cardSurfaceInput, isRecord, noSessionMessage, pageInput, QUIET_RESULT, READ_ONLY, resolveIssueId, SHOW_INLINE_ONLY_ERROR, SHOW_TOOL_DESCRIPTION, showMessageId, showSurfaceLinkProblem, showSurfaceProblem, strictInput, strictPlan, uuidString, idRef } from "./shared"
 import type { ToolScope } from "./scope"
 
 export function registerSessionTools(scope: ToolScope) {
@@ -113,10 +113,10 @@ export function registerSessionTools(scope: ToolScope) {
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         teamId: uuidString.optional(),
-        sessionId: uuidString.optional(),
-        agentId: uuidString.optional(),
+        sessionId: idRef.optional(),
+        agentId: idRef.optional(),
         appId: uuidString.optional(),
-        parentId: uuidString.optional(),
+        parentId: idRef.optional(),
         deviceId: z.string().optional(),
         cli: z.string().optional(),
         account: z.string().optional(),
@@ -132,8 +132,8 @@ export function registerSessionTools(scope: ToolScope) {
         // caller's session (the one it is answering), merged in.
         forwardAttachments: z.boolean().optional(),
         issueIds: z.array(z.string().min(1)).min(1).max(30).optional(),
-        promptId: uuidString.optional(),
-        repositoryId: uuidString.optional(),
+        promptId: idRef.optional(),
+        repositoryId: idRef.optional(),
         // Loose for the context budget; sessionsSendInputSchema validates all.
         answer: z.record(z.string(), z.unknown()).optional(),
         // #NEW-49: a session id, an event watch or `-<id>` (sessionWatchSpecSchema validates each).

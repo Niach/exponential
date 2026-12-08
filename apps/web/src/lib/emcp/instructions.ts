@@ -78,7 +78,7 @@ export function mcpServerInstructions(gates: {
   // is server-written (a summary + the pictures by platform).
   if (gates.inSession && !gates.agent) {
     paragraphs.push(
-      `Show your work as results: exponential_show with pictures (label = platform-prefixed: 'web …', 'ios …') before exponential_pr_write {op: "open"}; the PR body is written for you.`
+      `Show your work as results: exponential_show with pictures (label = platform-prefixed: 'web-chats', 'ios-chats') before exponential_pr_write {op: "open"}; the PR body is written for you.`
     )
   }
   return paragraphs.join(`\n\n`)

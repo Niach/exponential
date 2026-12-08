@@ -302,7 +302,10 @@ export async function openPullRequest(args: {
     explicitIds ??
       (root ? await prDefaultIssueIds(db, { rootId: root.id, sessionId: caller?.id ?? null }) : [])
   )
-  if (explicitIds && candidates.length !== explicitIds.length) fail(`NOT_FOUND`, `Issue not found`)
+  if (explicitIds && candidates.length !== explicitIds.length) {
+    const found = new Set(candidates.map((issue) => issue.id))
+    fail(`NOT_FOUND`, `Issue not found: ${explicitIds.filter((id) => !found.has(id)).join(`, `)}`)
+  }
 
   const repositoryId =
     args.repositoryId ??
@@ -331,8 +334,8 @@ export async function openPullRequest(args: {
   // a PR in ANY of its repositories (issue-lifecycle.json `links`).
   const belongs = (issue: IssueForPr) => issue.teamId === repo.teamId
   if (explicitIds) {
-    const stray = candidates.find((issue) => !belongs(issue))
-    if (stray) fail(`BAD_REQUEST`, `${stray.identifier} is in another team than ${repo.fullName}`)
+    const strays = candidates.filter((issue) => !belongs(issue)).map((issue) => issue.identifier)
+    if (strays.length > 0) fail(`BAD_REQUEST`, `${strays.join(`, `)} ${strays.length === 1 ? `is` : `are`} in another team than ${repo.fullName}`)
   }
   const named = await loadNamedIssuesForPr(
     repo.teamId,
