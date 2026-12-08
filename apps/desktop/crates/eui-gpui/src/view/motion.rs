@@ -104,6 +104,13 @@ fn progress(start: Instant, duration_ms: f32, easing: [f32; 4], now: Instant) ->
 }
 
 impl Motion {
+    /// #EXP-2569: slot `index` holds a node that just entered: whatever
+    /// eased there was the previous holder's.
+    pub fn entered(&mut self, index: u32) {
+        self.styles.remove(&index);
+        self.frames.remove(&index);
+    }
+
     /// A node's resolved style changed: animate from what it showed.
     pub fn style_changed(&mut self, index: u32, old: &PaintStyle, new: &PaintStyle, now: Instant) {
         let Some(t) = new.transition.or(old.transition) else {

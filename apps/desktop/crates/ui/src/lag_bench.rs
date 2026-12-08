@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use gpui::{point, px, size, AnyWindowHandle, AppContext as _, Entity, HeadlessAppContext, Keystroke, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, Window};
 use serde_json::{json, Value};
 
-use crate::shell_bench::headless;
+use crate::shell_bench::{gpu_or_skip, headless};
 use crate::transcript_bench::percentile;
 
 const ME: &str = "u1";
@@ -64,6 +64,12 @@ fn digest(root: &str, n: usize, waiting: bool) -> Value {
 
 /// The account (the viewer `u1`, active team `t0`), as shape rows.
 fn seed_shapes() -> Vec<(&'static str, Vec<Value>)> {
+    seed_shapes_of(ROOTS, RUNS)
+}
+
+/// The account with `roots` roots and `runs` CI runs (the gate's frame
+/// count runs on a small one: [`one_frame_per_input`]).
+fn seed_shapes_of(roots_total: usize, runs_total: usize) -> Vec<(&'static str, Vec<Value>)> {
     let teams: Vec<Value> = (0..TEAMS).map(|t| json!({"id": format!("t{t}"), "name": format!("Team {t}"), "slug": format!("team-{t}")})).collect();
     let users = vec![json!({"id": ME, "name": "Me", "email": "me@example.test"})];
     let members: Vec<Value> = (0..TEAMS).map(|t| json!({"id": format!("tm{t}"), "team_id": format!("t{t}"), "user_id": ME, "role": "owner"})).collect();
@@ -91,7 +97,7 @@ fn seed_shapes() -> Vec<(&'static str, Vec<Value>)> {
                 "created_at": at(n), "updated_at": at(n), "digest": digest(&format!("conv{t}-{a}"), n, false),
             }));
         }
-        let roots = if t == 0 { ROOTS * 7 / 10 } else { ROOTS / 10 };
+        let roots = if t == 0 { roots_total * 7 / 10 } else { roots_total / 10 };
         for r in 0..roots {
             n += 1;
             let root = format!("s{t}-{r}");
@@ -135,7 +141,7 @@ fn seed_shapes() -> Vec<(&'static str, Vec<Value>)> {
     }
     // CI: runs over the PRs and the default branches, a dozen jobs each.
     let pr_count = pulls.len();
-    for r in 0..RUNS {
+    for r in 0..runs_total {
         let pr = &pulls[r % pr_count];
         let team = pr["team_id"].as_str().unwrap().to_string();
         let state = match r % 20 { 0 => "running", 1 => "queued", 2 | 3 => "failed", _ => "passed" };
@@ -179,10 +185,10 @@ fn seed_shapes() -> Vec<(&'static str, Vec<Value>)> {
 }
 
 /// The account, seeded into the in-memory collections.
-fn seed(cx: &mut gpui::App) -> usize {
+fn seed(shapes: Vec<(&'static str, Vec<Value>)>, cx: &mut gpui::App) -> usize {
     let c = sync::Store::global(cx).collections().clone();
     let mut total = 0;
-    for (shape, rows) in seed_shapes() {
+    for (shape, rows) in shapes {
         match shape {
             "teams" => seed_rows(&c.teams, rows, cx),
             "users" => seed_rows(&c.users, rows, cx),
@@ -241,8 +247,75 @@ fn lag_seed_db() {
     }
 }
 
+/// A frame the bench forces (the window may be clean: a test app draws a
+/// dirty window by itself at the end of every update, [`frames`]).
 fn frame(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
+    FORCED.with(|n| n.set(n.get() + 1));
     cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx)).expect("a frame draws");
+}
+
+thread_local! {
+    static FORCED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// #EXP-2569: the frames the app asked for (a notify dirtied the window),
+/// not the ones the bench forced: what a real window draws.
+/// Read as a difference over a stretch without a `spans.reset()`.
+fn frames(spans: &crate::span_clock::SpanClock) -> i64 {
+    spans.entries("frame.prepaint") as i64 - FORCED.with(|n| n.get()) as i64
+}
+
+/// #EXP-2569: one display tick of a real window's frame loop: the clock
+/// moves 16.7 ms, what fell due runs, then the next-frame callbacks
+/// (animations); a test app draws whatever they dirtied.
+fn display_tick(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
+    cx.advance_clock(Duration::from_micros(16_667));
+    drain(cx);
+    cx.update_window(window, |_, window, cx| window.simulate_next_frame(cx)).unwrap();
+}
+
+/// The whole `Shell` (1600×1000, the Assistant widget open) over the
+/// account `shapes`, settled; the data dir lives as long as the guard.
+fn open_shell(shapes: Vec<(&'static str, Vec<Value>)>) -> (HeadlessAppContext, AnyWindowHandle, tempfile::TempDir) {
+    // The widget opens by itself, its composer takes the focus.
+    std::env::set_var("EXP_DEV_ASSISTANT_OPEN", "1");
+    std::env::set_var("EXP_SKIP_ONBOARDING", "1");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("accounts.json"),
+        json!({"accounts": [{"id": "acc", "instanceUrl": "https://example.test", "userId": ME, "email": "me@example.test", "name": "Me"}]}).to_string(),
+    )
+    .unwrap();
+    let db = dir.path().join("local.sqlite");
+    let data = dir.path().to_path_buf();
+    let mut cx = headless();
+    let (changes, rx) = flume::unbounded::<(String, Vec<String>)>();
+    std::mem::forget(changes);
+    let seeding = Instant::now();
+    let sessions = cx.update(|cx| {
+        crate::init(cx);
+        cx.set_global(crate::AuthContext { auth: api::AuthStore::load(data.clone()), client: std::sync::Arc::new(api::AuthClient::new()), data_dir: data });
+        let store = sync::Store::open(cx, None, None);
+        cx.set_global(store);
+        sync::Store::global(cx).clone().connect_local("acc", &db, rx, cx).expect("the store");
+        seed(shapes, cx)
+    });
+    cx.run_until_parked();
+    println!("[lag] seeded {sessions} sessions in {:.0} ms", seeding.elapsed().as_secs_f64() * 1e3);
+    let handle = cx
+        .open_window(size(px(1600.), px(1000.)), |window: &mut Window, cx| {
+            let shell = cx.new(|cx| crate::Shell::new(0, window, cx));
+            cx.new(|cx| gpui_component::Root::new(shell, window, cx))
+        })
+        .expect("a headless window");
+    let window: AnyWindowHandle = handle.into();
+    cx.update_window(window, |_, window, _| window.activate_window()).unwrap();
+    for _ in 0..30 {
+        frame(window, &mut cx);
+        cx.advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+    (cx, window, dir)
 }
 
 /// One input: its dispatch, what it woke, and the frame it asks for.
@@ -324,45 +397,9 @@ fn report(name: &str, ms: &[f64], spans: &crate::span_clock::SpanClock) {
 #[test]
 #[ignore = "a release bench: run with --ignored --nocapture"]
 fn lag_bench() {
-    // The widget opens by itself, its composer takes the focus.
-    std::env::set_var("EXP_DEV_ASSISTANT_OPEN", "1");
-    std::env::set_var("EXP_SKIP_ONBOARDING", "1");
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(
-        dir.path().join("accounts.json"),
-        json!({"accounts": [{"id": "acc", "instanceUrl": "https://example.test", "userId": ME, "email": "me@example.test", "name": "Me"}]}).to_string(),
-    )
-    .unwrap();
-    let db = dir.path().join("local.sqlite");
-    let data = dir.path().to_path_buf();
     println!("[lag] stress: {} busy threads", stress());
     let (spans, _spans) = crate::span_clock::SpanClock::install();
-    let mut cx = headless();
-    let (_changes, rx) = flume::unbounded::<(String, Vec<String>)>();
-    let seeding = Instant::now();
-    let sessions = cx.update(|cx| {
-        crate::init(cx);
-        cx.set_global(crate::AuthContext { auth: api::AuthStore::load(data.clone()), client: std::sync::Arc::new(api::AuthClient::new()), data_dir: data });
-        let store = sync::Store::open(cx, None, None);
-        cx.set_global(store);
-        sync::Store::global(cx).clone().connect_local("acc", &db, rx, cx).expect("the store");
-        seed(cx)
-    });
-    cx.run_until_parked();
-    println!("[lag] seeded {sessions} sessions in {:.0} ms", seeding.elapsed().as_secs_f64() * 1e3);
-    let handle = cx
-        .open_window(size(px(1600.), px(1000.)), |window: &mut Window, cx| {
-            let shell = cx.new(|cx| crate::Shell::new(0, window, cx));
-            cx.new(|cx| gpui_component::Root::new(shell, window, cx))
-        })
-        .expect("a headless window");
-    let window: AnyWindowHandle = handle.into();
-    cx.update_window(window, |_, window, _| window.activate_window()).unwrap();
-    for _ in 0..30 {
-        frame(window, &mut cx);
-        cx.advance_clock(Duration::from_millis(50));
-        cx.run_until_parked();
-    }
+    let (mut cx, window, dir) = open_shell(seed_shapes());
     spans.reset();
 
     // Idle, focused, working marks in the sidebar: one simulated second in
@@ -398,6 +435,7 @@ fn lag_bench() {
     let focused = cx.update_window(window, |_, window, cx| window.focused(cx).is_some()).unwrap();
     println!("[lag] composer focused: {focused}");
     let mut typing = Vec::new();
+    let drawn = frames(&spans);
     for k in 0..40 {
         let key = ["a", "b", "c", "d", "e", "space"][k % 6];
         typing.push(input(window, &mut cx, |window, cx| {
@@ -406,6 +444,7 @@ fn lag_bench() {
         cx.advance_clock(Duration::from_millis(40));
         cx.run_until_parked();
     }
+    println!("[lag-frames] keystroke\t{:.2}", (frames(&spans) - drawn) as f64 / 40.0);
     report("typing (keystroke to frame, 40 ms apart)", &typing, &spans);
     // The 150 ms debounce's change reaching the host, and its frame.
     let mut flush = Vec::new();
@@ -478,12 +517,14 @@ fn lag_bench() {
 
     // The pointer moving down the sidebar's rows (no scroll).
     let mut hover = Vec::new();
+    let drawn = frames(&spans);
     for k in 0..60 {
         let at = point(px(130.), px(300. + (k as f32) * 9.));
         hover.push(input(window, &mut cx, |window, cx| {
             window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
         }));
     }
+    println!("[lag-frames] sidebar hover\t{:.2}", (frames(&spans) - drawn) as f64 / 60.0);
     report("sidebar hover", &hover, &spans);
     if std::env::var_os("EXP_UI_TRACE").is_some() {
         eprintln!("[lag] ---- scroll starts");
@@ -492,6 +533,7 @@ fn lag_bench() {
     // (1) Wheel scrolling over the sidebar's rows.
     let rail = point(px(130.), px(520.));
     let (mut scroll, mut between) = (Vec::new(), Vec::new());
+    let drawn = frames(&spans);
     for k in 0..60 {
         let dy = if k < 40 { -40. } else { 40. };
         // A wheel turned steadily: a tick every 25 ms.
@@ -499,6 +541,8 @@ fn lag_bench() {
         scroll.push(tick);
         between.push(gap);
     }
+    // #EXP-2569: the frames the app asked for, the bench's own two per tick aside.
+    println!("[lag-frames] wheel tick (Home)\t{:.2}", (frames(&spans) - drawn) as f64 / 60.0);
     println!("[lag] between wheel ticks: {}", stats(&between));
     summary("between wheel ticks (Home)", &between);
     let settle = input(window, &mut cx, |_, _| {});
@@ -542,4 +586,111 @@ fn lag_bench() {
     }
     std::mem::forget(cx);
     std::mem::forget(dir);
+}
+
+/// #EXP-2569 (the PR gate's frame count, machine-independent): ONE frame
+/// per input. A wheel tick drew two whole frames (the scroll's, then the
+/// hover gpui re-checks after the paint flipping to the row now under the
+/// still pointer) plus that flip's hover transition; now the hover waits
+/// for the wheel to rest (eUI's `WHEEL_HOVER_REST`). A pointer move and a
+/// keystroke draw one frame each (animation frames aside: a hover's
+/// transition is a real animation). A small account: the count does not
+/// depend on its size.
+#[test]
+fn one_frame_per_input() {
+    if !gpu_or_skip("one_frame_per_input") {
+        return;
+    }
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    // Nothing working or waiting: a run mark's spinner is a real animation
+    // (a frame per display tick while one shows), not the input's.
+    let mut shapes = seed_shapes_of(120, 20);
+    for (shape, rows) in &mut shapes {
+        if *shape == "sessions" {
+            for row in rows.iter_mut() {
+                row["status"] = json!(if row["status"] == "ended" { "ended" } else { "idle" });
+                row["busy"] = json!(false);
+                row["needs_input"] = json!(false);
+                if let Some(digest) = row["digest"].as_object_mut() {
+                    digest.remove("waiting");
+                    digest.remove("waits");
+                }
+            }
+        }
+    }
+    let (mut cx, window, _dir) = open_shell(shapes);
+    // Settled: the frame loop runs until nothing more is drawn.
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let still = frames(&spans);
+    for _ in 0..10 {
+        display_tick(window, &mut cx);
+    }
+    assert_eq!(frames(&spans) - still, 0, "an idle window draws nothing");
+    let mv = |at: gpui::Point<gpui::Pixels>| {
+        move |window: &mut Window, cx: &mut gpui::App| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        }
+    };
+    // `input` then display ticks: (frames the input's dispatch drew,
+    // frames over the ticks after it).
+    let follow = |cx: &mut HeadlessAppContext, ticks: usize, event: &dyn Fn(&mut Window, &mut gpui::App)| -> (i64, i64) {
+        let at = frames(&spans);
+        cx.update_window(window, |_, window, cx| event(window, cx)).unwrap();
+        drain(cx);
+        let dispatched = frames(&spans) - at;
+        for _ in 0..ticks {
+            display_tick(window, cx);
+        }
+        (dispatched, frames(&spans) - at - dispatched)
+    };
+
+    // The pointer down the sidebar's rows: one frame each (+ the hover's
+    // transition, an animation).
+    for k in 0..4 {
+        let (drawn, _) = follow(&mut cx, 20, &mv(point(px(130.), px(300. + k as f32 * 28.))));
+        assert_eq!(drawn, 1, "pointer move {k} drew {drawn} frames");
+    }
+
+    // A wheel turned steadily over the rows, a tick every 2 display ticks:
+    // one frame per tick, nothing else until it rests (before: two, and the
+    // hover transitions' frames between them).
+    let rail = point(px(130.), px(520.));
+    follow(&mut cx, 20, &mv(rail));
+    let tick = move |window: &mut Window, cx: &mut gpui::App| {
+        window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: rail, delta: ScrollDelta::Pixels(point(px(0.), px(-40.))), ..Default::default() }), cx);
+    };
+    // The first tick fades the overlay scrollbar in (gpui-component's
+    // 300 ms entrance, a real animation on the WALL clock, not the test's):
+    // over before the count.
+    follow(&mut cx, 24, &tick);
+    std::thread::sleep(Duration::from_millis(400));
+    follow(&mut cx, 2, &|_: &mut Window, _: &mut gpui::App| {});
+    let per_tick: Vec<(i64, i64)> = (0..8).map(|_| follow(&mut cx, 2, &tick)).collect();
+    assert_eq!(per_tick, vec![(1, 0); 8], "(frames per wheel tick, frames between ticks)");
+    // At rest, the hover lands: once (+ its transition).
+    let (_, rest) = follow(&mut cx, 20, &|_: &mut Window, _: &mut gpui::App| {});
+    assert!(rest >= 1, "the hover lands once the wheel rests");
+
+    // Typing into the widget's composer: one frame per keystroke.
+    let field = point(px(1300.), px(866.));
+    follow(&mut cx, 20, &move |window: &mut Window, cx: &mut gpui::App| {
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: field, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1 }), cx);
+    });
+    // The first key after the pointer ends gpui's pointer modality (a
+    // whole refresh): typed before the count.
+    follow(&mut cx, 2, &|window: &mut Window, cx: &mut gpui::App| {
+        window.dispatch_keystroke(Keystroke::parse("x").unwrap(), cx);
+    });
+    for key in ["a", "b", "c", "d"] {
+        let (drawn, after) = follow(&mut cx, 2, &move |window: &mut Window, cx: &mut gpui::App| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        });
+        assert_eq!((drawn, after), (1, 0), "keystroke {key}: (frames, frames after)");
+    }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
 }
