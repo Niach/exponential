@@ -24,7 +24,8 @@ describe(`mainActions`, () => {
 describe(`parityArgs`, () => {
   test(`create leaves optionals empty as a form does; edit fills every param`, () => {
     const params = actionParams(tracker.body, `edit`)
-    expect(parityArgs(actionParams(tracker.body, `log`), `create`)).toEqual({ date: `2026-02-28`, hours: 7.25, note: ``, project: `` })
+    // #VAPP-334: no open entry = "" (the dialog's create).
+    expect(parityArgs(actionParams(tracker.body, `log`), `create`)).toEqual({ date: `2026-02-28`, hours: 7.25, note: ``, project: ``, entry: `` })
     // #VAPP-337: an edit's plain Text is uuid-shaped (a host must leave it as text).
     expect(parityArgs(params, `edit`, { Entry: `r1` })).toEqual({ date: `2026-12-31`, hours: 0.1, note: PARITY_UUID, project: PARITY_UUID, entry: `r1` })
     expect(parityArgs([{ name: `stage`, type: `enum(lead, active, churned)` }], `edit`)).toEqual({ stage: `active` })
