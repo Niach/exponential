@@ -7021,15 +7021,15 @@
         "file": "shots/repo-ci/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 41482,
-        "sha256": "a7737268954a34cf0ce811946ede9de83c8c1fa18a3a920dc1e5e42c497c9d59"
+        "bytes": 54118,
+        "sha256": "e7f00569b5d07c9a6ae213e28faef88cdd94679c5db66a9abb7eff110a1639c7"
       },
       "desktop": {
         "file": "shots/repo-ci/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 35080,
-        "sha256": "ca0e02eb97b3079977ae2e81f43104205af9169677845395754692163a8cf3a3"
+        "bytes": 42036,
+        "sha256": "728f87ee1466e03cdc6637a310e87af86e0f030eb1d75d9377aa46c81b6f7fcf"
       },
       "ios": {
         "file": "shots/repo-ci/ios.webp",
@@ -7042,15 +7042,15 @@
         "file": "shots/repo-ci/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 55978,
-        "sha256": "a744924f173ffd315fd89b6e9bc1e280f059a8a2192f4f783d072ce666f01ec4"
+        "bytes": 64310,
+        "sha256": "3683cf94279e496a01335db21e6cdd68c3b5103e8f92e3d8d1df51dc921eafd3"
       },
       "web-mobile": {
         "file": "shots/repo-ci/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 53354,
-        "sha256": "2863aefa54e65d28eb0e15acb72ee3891bdbf6ca28d5879cd6622af36145f085"
+        "bytes": 52250,
+        "sha256": "b4e2812d4eecb1a30e6e21d8c03bbb52762a6b7e8aba183dd2b58bd31bc80265"
       }
     },
     "repo-code": {

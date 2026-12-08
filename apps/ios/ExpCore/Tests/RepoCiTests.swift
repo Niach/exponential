@@ -199,31 +199,36 @@ final class RepoCiTests: XCTestCase {
             actionsRunners: false,
             manager: true
         )
-        XCTAssertEqual(id(tree), RepoCi.TestIds.ci)
-        XCTAssertEqual(object(object(tree)["props"])["title"], .string("CI"))
-        XCTAssertEqual(children(tree).map(id), [
-            "repo-ci-pipelines", "repo-ci-required-row", "repo-ci-secrets-heading", "repo-ci-secrets",
-            "repo-ci-add-secret-row", "repo-ci-github-statuses-row", "repo-ci-actions-runners-row",
+        // #EXP-2532: two Sections, CI then Secrets.
+        XCTAssertEqual(component(tree), "Stack")
+        XCTAssertEqual(children(tree).map(id), [RepoCi.TestIds.ci, RepoCi.TestIds.secrets])
+        let ci = children(tree)[0]
+        XCTAssertEqual(object(object(ci)["props"])["title"], .string("CI"))
+        XCTAssertEqual(children(ci).map(id), [
+            "repo-ci-pipelines", "repo-ci-required-row", "repo-ci-github-statuses-row", "repo-ci-actions-runners-row",
             "repo-ci-pull-request-secrets-row",
         ])
-        let pipelines = children(children(tree)[0])
+        let pipelines = children(children(ci)[0])
         XCTAssertEqual(pipelines.map(id), ["repo-ci-pipelines.r13", "repo-ci-pipelines.r11"])
         let chip = object(object(object(pipelines[0])["slots"])["trailing"])
         XCTAssertEqual(object(chip["props"])["label"], .string("Running"))
         XCTAssertEqual(object(chip["props"])["dot"], .string("$color.warning"))
-        // #EXP-1813: the button keeps its own width in a horizontal row.
-        XCTAssertEqual(object(object(children(tree)[4])["props"]), ["direction": .string("horizontal")])
-        let add = object(children(children(tree)[4])[0])
-        XCTAssertEqual(object(add["props"]), ["label": .string("Add secret"), "variant": .string("outline"), "size": .string("sm")])
-        let secret = children(children(tree)[3])[0]
-        let delete = object(object(object(secret)["slots"])["trailing"])
-        XCTAssertEqual(object(delete["props"]), ["label": .string("Delete"), "variant": .string("ghost"), "size": .string("sm")])
-        let statuses = object(children(children(tree)[5]).first)
+        let statuses = object(children(children(ci)[2]).first)
         XCTAssertEqual(object(statuses["props"])["checked"], .bool(true))
         XCTAssertEqual(object(statuses["props"])["disabled"], .bool(false))
-        let prSecrets = object(children(children(tree)[7]).first)
+        let prSecrets = object(children(children(ci)[4]).first)
         XCTAssertEqual(object(prSecrets["props"])["checked"], .bool(false))
         XCTAssertEqual(object(prSecrets["props"])["name"], .string("repo-ci-pull-request-secrets"))
+        // Secrets: a Row per secret with a compact Delete; Add secret = the Section's action.
+        let secrets = children(tree)[1]
+        XCTAssertEqual(component(secrets), "Section")
+        XCTAssertEqual(object(object(secrets)["props"]), [
+            "title": .string("Secrets"), "count": .number(Double(RepoCi.specimenSecrets.count)), "actionLabel": .string("Add secret"),
+        ])
+        XCTAssertEqual(object(object(object(object(secrets)["on"])["action"])["event"])["name"], .string(RepoCiView.Events.addSecret))
+        XCTAssertEqual(children(secrets).map(component), RepoCi.specimenSecrets.map { _ in "Row" })
+        let delete = object(object(object(children(secrets)[0])["slots"])["trailing"])
+        XCTAssertEqual(object(delete["props"]), ["label": .string("Delete"), "variant": .string("ghost"), "size": .string("sm")])
     }
 
     func testSectionTreeMemberAndEcode() {
@@ -231,19 +236,23 @@ final class RepoCiTests: XCTestCase {
             provider: "ecode", pipelines: [], suggestions: [], secrets: [],
             githubStatuses: false, actionsRunners: false, manager: false
         )
-        XCTAssertEqual(children(tree).map(id), [
-            "repo-ci-pipelines", "repo-ci-required-row", "repo-ci-secrets-heading", "repo-ci-secrets",
-            "repo-ci-pull-request-secrets-row",
-        ])
-        XCTAssertEqual(component(children(tree)[0]), "Text")
-        let chipInput = object(children(children(tree)[1]).first)
+        XCTAssertEqual(children(tree).map(id), [RepoCi.TestIds.ci, RepoCi.TestIds.secrets])
+        let ci = children(tree)[0]
+        XCTAssertEqual(children(ci).map(id), ["repo-ci-pipelines", "repo-ci-required-row", "repo-ci-pull-request-secrets-row"])
+        XCTAssertEqual(component(children(ci)[0]), "Text")
+        let chipInput = object(children(children(ci)[1]).first)
         XCTAssertEqual(object(chipInput["props"])["disabled"], .bool(true))
-        // Loading: the secrets block waits.
+        // Not a manager, no secrets: the muted Text, no count, no action.
+        let secrets = children(tree)[1]
+        XCTAssertEqual(object(object(secrets)["props"]), ["title": .string("Secrets")])
+        XCTAssertNil(object(secrets)["on"])
+        XCTAssertEqual(children(secrets).map(id), ["repo-ci-secrets-empty"])
+        // Loading: the Secrets Section waits.
         let loading = RepoCiView.sectionTree(
             provider: "ecode", pipelines: [], suggestions: [], secrets: nil,
             githubStatuses: false, actionsRunners: false, manager: true
         )
-        XCTAssertEqual(children(loading).map(id), ["repo-ci-pipelines", "repo-ci-required-row", "repo-ci-pull-request-secrets-row"])
+        XCTAssertEqual(children(loading).map(id), [RepoCi.TestIds.ci])
     }
 
     func testRequiredFrom() {

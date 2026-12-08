@@ -2129,6 +2129,10 @@ class StyleguideScreenshotsTest {
         show(RepoRunsSpecimenTestId) { RepoRunsSpecimenScreen() }
         flow.screenshot("sg_repo-runs")
         show(RepoCiSpecimenTestId) { RepoCiSpecimenScreen() }
+        // #EXP-2532: the Sync section sits above CI now; scroll to the end so
+        // the CI rows AND the Secrets Section (its own header) share the frame.
+        repeat(2) { composeRule.onNode(hasTestTag(RepoCiSpecimenTestId)).performTouchInput { swipeUp() } }
+        composeRule.waitForIdle()
         flow.screenshot("sg_repo-ci")
 
         // --- Session 58cb32df (fixtures/chats.json): the Chats screen over
