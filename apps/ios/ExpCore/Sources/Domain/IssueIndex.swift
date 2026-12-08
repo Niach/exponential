@@ -14,11 +14,10 @@ import Foundation
 /// by the first `sync` / `rank` (never by `init`, which the main actor may
 /// run) and dropped on a background queue. Thread-safe.
 ///
-/// Filling it costs more than one Swift rank, so its owner keeps answering
-/// with the Swift engine until a `sync` of the rows on screen has finished
-/// (domain-ffi README): no keystroke is slower than the port.
+/// Until a `sync` has landed (or when one fails) the owner answers with the
+/// Swift engine, `IssueSearch.Index`; `swiftRank` is that engine over the
+/// rows held here, for a `rank` that fails.
 public final class IssueIndex<T: Sendable>: @unchecked Sendable {
-    private let projection: (T) -> IssueSearch.Row
     private let lock = NSLock()
     /// 0 = not made yet, -1 = dropped.
     private var handle: Int64 = 0
@@ -30,9 +29,7 @@ public final class IssueIndex<T: Sendable>: @unchecked Sendable {
     private var free: [Int32] = []
     private var synced = false
 
-    public init(projection: @escaping (T) -> IssueSearch.Row) {
-        self.projection = projection
-    }
+    public init() {}
 
     deinit {
         let made = handle
@@ -46,23 +43,23 @@ public final class IssueIndex<T: Sendable>: @unchecked Sendable {
         return handle
     }
 
-    /// Makes the core's pool exactly `rows` (only the changed ones cross; a
-    /// repeated id keeps its first row).
-    public func sync(_ rows: [T]) throws {
+    /// Makes the core's pool exactly `values` as `projection` reads them
+    /// (only the changed rows cross; a repeated id keeps its first row).
+    public func sync(_ values: [T], projection: (T) -> IssueSearch.Row) throws {
         lock.lock()
         defer { lock.unlock() }
         let whole = !synced
         // A failure leaves the core unknown: the next call resends every row.
         synced = false
         do {
-            if let patch = patch(rows, whole: whole) { _ = try issueIndexApply(handle: made(), patch: patch) }
+            if let patch = patch(values, projection, whole: whole) { _ = try issueIndexApply(handle: made(), patch: patch) }
         } catch DcError.Stale {
-            if let patch = patch(rows, whole: true) { _ = try issueIndexApply(handle: made(), patch: patch) }
+            if let patch = patch(values, projection, whole: true) { _ = try issueIndexApply(handle: made(), patch: patch) }
         }
         synced = true
     }
 
-    private func patch(_ next: [T], whole: Bool) -> DcSearchIssuesPatch? {
+    private func patch(_ next: [T], _ projection: (T) -> IssueSearch.Row, whole: Bool) -> DcSearchIssuesPatch? {
         if whole {
             values.removeAll(keepingCapacity: true)
             rows.removeAll(keepingCapacity: true)
@@ -108,6 +105,13 @@ public final class IssueIndex<T: Sendable>: @unchecked Sendable {
         return DcSearchIssuesPatch(reset: whole, rows: changed, removed: removed)
     }
 
+    /// The synced row with this id.
+    public func value(id: String) -> T? {
+        lock.lock()
+        defer { lock.unlock() }
+        return tags[id].flatMap { values[Int($0)] }
+    }
+
     /// `IssueSearch.rank` over the synced rows (call `sync` first).
     public func rank(
         query: String,
@@ -131,6 +135,19 @@ public final class IssueIndex<T: Sendable>: @unchecked Sendable {
             if let value = values[Int(tag)] { out.append(value) }
         }
         return out
+    }
+
+    /// The Swift engine over the rows held here (a `rank` that failed).
+    public func swiftRank(
+        query: String,
+        limit: Int = IssueSearch.defaultLimit,
+        exclude: Set<String> = [],
+        now: Date = Date()
+    ) -> [T] {
+        lock.lock()
+        let held = zip(values, rows).compactMap { value, row in value.flatMap { v in row.map { (v, $0) } } }
+        lock.unlock()
+        return IssueSearch.rank(held, query: query, limit: limit, exclude: exclude, now: now, projection: { $0.1 }).map(\.0)
     }
 
     private static func core(_ r: IssueSearch.Row, tag: Int32) -> DcSearchIssue {

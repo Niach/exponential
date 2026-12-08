@@ -14,7 +14,9 @@ import XCTest
 // keystroke), `hash` (the `#` sheet: `c` … `cart`, no limit, title and
 // identifier only), `nomatch` (reads every description), `filters`
 // (`by:ann is:open page`), `empty` (recent work), `change` (one issue
-// changes in a fresh snapshot, then a rank), `cold` (the first search: build
+// changes in a fresh snapshot, then a rank), `hashsync` (swift: the `#`
+// sheet opening, the empty query; core: what a held `#` pool adds per
+// synced change, a re-fetch of every slim row + the sync), `cold` (the first search: build
 // or fill, then a rank). Warm (10 discarded rounds), n = 40, Swift and core
 // interleaved with the order alternating per round; prints
 // `PERF <name> swift|core median p95` in µs.
@@ -176,8 +178,8 @@ final class IssueIndexPerfTests: XCTestCase {
         let issues = Self.issues(1_000 * scale)
         let tag = "x\(scale)"
         let index = IssueSearch.Index(issues, projection: Self.searchRow)
-        let core = IssueIndex<IssueEntity>(projection: Self.searchRow)
-        try core.sync(issues)
+        let core = IssueIndex<IssueEntity>()
+        try core.sync(issues, projection: Self.searchRow)
 
         // Equality first: the core answers what the Swift engine answers.
         for query in Self.typing + ["zzqx", "by:ann is:open page", "", "status:review café", "created:<2026-11-20 sync"] {
@@ -204,8 +206,8 @@ final class IssueIndexPerfTests: XCTestCase {
         // The `#` sheet as iOS runs it (SQL pre-pass + rank) vs a held pool of
         // the same title / identifier rows.
         let queue = try Self.database(issues)
-        let hash = IssueIndex<IssueEntity>(projection: Self.hashRow)
-        try hash.sync(issues)
+        let hash = IssueIndex<IssueEntity>()
+        try hash.sync(issues, projection: Self.hashRow)
         for q in Self.hashTyping {
             let viaSql = try Self.hashMenu(queue, q)
             let viaCore = try hash.rank(query: q, limit: Int.max, now: Self.now).map(\.id)
@@ -215,6 +217,29 @@ final class IssueIndexPerfTests: XCTestCase {
         try pair("hash \(tag)", prepare: { _ in () },
                  swift: { _ in for q in Self.hashTyping { try sample { _ = try Self.hashMenu(queue, q) } } },
                  core: { _ in for q in Self.hashTyping { try sample { _ = try hash.rank(query: q, limit: Int.max, now: Self.now).map(\.id) } } })
+
+        // What a held `#` pool would add per synced change: re-fetching the
+        // slim rows (the pre-pass's columns, every issue) and syncing them.
+        var round = 0
+        try pair("hashsync \(tag)", prepare: { _ in () },
+                 swift: { _ in try sample { _ = try Self.hashMenu(queue, "") } },
+                 core: { _ in
+                     round += 1
+                     try queue.write { try $0.execute(sql: "UPDATE issues SET title = title || ' x' WHERE id = ?", arguments: ["issue-\(round % issues.count)"]) }
+                     try sample {
+                         let slim = try queue.read { db in
+                             try Row.fetchAll(db, sql: "SELECT i.id, i.identifier, i.title, i.status, i.status_id, i.created_at, i.updated_at, p.team_id FROM issues i JOIN boards p ON p.id = i.board_id")
+                         }
+                         try hash.sync(slim.map { row in
+                             IssueEntity(
+                                 id: row["id"], boardId: "b1", number: nil, identifier: row["identifier"], title: row["title"],
+                                 description: nil, status: row["status"], statusId: row["status_id"], priority: "medium",
+                                 assigneeId: nil, creatorId: nil, source: nil, dueDate: nil, sortOrder: nil, completedAt: nil,
+                                 duplicateOfId: nil, createdAt: row["created_at"], updatedAt: row["updated_at"]
+                             )
+                         }, projection: Self.hashRow)
+                     }
+                 })
 
         // One issue changes (a fresh snapshot: every row a new value) + a rank.
         var swiftPool = index
@@ -227,7 +252,9 @@ final class IssueIndexPerfTests: XCTestCase {
                  },
                  core: { next in
                      try sample {
-                         try core.sync(next)
+                         try core.sync(next, projection: Self.searchRow)
+                         // SearchViewModel's id lookup for the server merge.
+                         _ = Dictionary(next.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                          _ = try core.rank(query: "cart", now: Self.now)
                      }
                  })
@@ -239,8 +266,9 @@ final class IssueIndexPerfTests: XCTestCase {
                  },
                  core: { _ in
                      try sample {
-                         let fresh = IssueIndex<IssueEntity>(projection: Self.searchRow)
-                         try fresh.sync(issues)
+                         let fresh = IssueIndex<IssueEntity>()
+                         try fresh.sync(issues, projection: Self.searchRow)
+                         _ = Dictionary(issues.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                          _ = try fresh.rank(query: "cart", now: Self.now)
                      }
                  })
