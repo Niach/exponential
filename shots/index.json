@@ -4059,8 +4059,8 @@
         "file": "shots/exponential-ui-kitchen-sink/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 41470,
-        "sha256": "718a936660470d69b9beedfcf6b78559f7ac27042ff3c1cc7b869bf61c84661e"
+        "bytes": 37796,
+        "sha256": "4477d8ac04b42fa1e637e53015889309a40ce806bd7059829e4494a63f5978b1"
       },
       "web": {
         "file": "shots/exponential-ui-kitchen-sink/web.webp",
@@ -4260,8 +4260,8 @@
         "file": "shots/exponential-ui-message-bubble/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 40470,
-        "sha256": "7eacd8f8b02ffc859276648667502ec18f1c0cfd4092a0253b56fa132ff03f9e"
+        "bytes": 40256,
+        "sha256": "f67da8cc7de0a90138e16fe86a8242bded24ba7d2346a74f764d7a9959d29c90"
       },
       "web": {
         "file": "shots/exponential-ui-message-bubble/web.webp",
@@ -4604,8 +4604,8 @@
         "file": "shots/exponential-ui-qr-code/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 17552,
-        "sha256": "6cca8bf579bc55891e85939fbb15e21ee4646bbfca8bb8a2945cc3510e791032"
+        "bytes": 17656,
+        "sha256": "92a1a4b40db49d612cc49f1de7f03f28320caf03b7af55c9e48778ded53c615b"
       },
       "web": {
         "file": "shots/exponential-ui-qr-code/web.webp",
