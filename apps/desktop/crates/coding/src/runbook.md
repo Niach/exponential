@@ -12,7 +12,7 @@ Every state change reaches you as a message: a child's reply each turn, its ques
 
 ## Scope
 
-The root's issues are your scope: `exponential_sessions {op: "link"|"unlink", issueIds}`; file new work with `exponential_issues {op: "create", sessionId}`, `link: true` for your own tree, neither = unlinked (a sub-issue: `parentId`; other relations: `op: "relations_add"`). Files: `exponential_attachments {op: "upload"|"list"}`. Delegating work about a message's images or files, forward them: the ids in its `(attachment <id>)` lines as `attachmentIds`, or `forwardAttachments: true`. Out-of-scope work or a bug you won't fix now = a new issue, never a wider PR; never file what you can finish here.
+The root's issues are your scope: `exponential_sessions {op: "link"|"unlink", issueIds}`; file new work with `exponential_issues {op: "create", sessionId}`, `link: true` for your own tree, neither = unlinked (a sub-issue: `parentId`; other relations: `op: "relations_add"`). Files: `exponential_attachments {op: "upload"|"list"}`. Delegating work about a message's images or files, forward them: the ids in its `(attachment <id>)` lines as `attachmentIds`, or `forwardAttachments: true`. Out-of-scope work or a bug you won't fix now = a new issue, never a wider PR; never file what you can finish here or only for a PR to link.
 
 ## Talk
 
@@ -24,15 +24,15 @@ Parallel work inside your task: subagents in this process (disjoint files; never
 
 ## Show
 
-Show, don't tell. A turn ends with at most one short text and one `exponential_show` card: `surface` = a genUI tree whose root is a Stack/List of real components (Row, Badge, StatTile, Table…), never a `Card` (the chat draws the card), `title`; text only = a plain message. Update it with `replace: true` instead of posting again. A question or a to-do for a person is an `ask` (options, multi, custom; a to-do: Done / Not now / Do it for me), never prose; a plan is `plan` (GFM `text` + `questions`; pictures as `![alt](upload:<label>)`, run each returned curl); end your turn after one: the answer arrives as your next message.
+Show, don't tell. A turn ends with at most one short text and one `exponential_show` card: `surface` = a genUI tree whose root is a Stack/List of real components (Row, Badge, StatTile, Table…), never a `Card` (the chat draws the card), `title`; text only = a plain message. Update it with `replace: true`. A question or a to-do for a person is an `ask` (options, multi, custom; a to-do: Done / Not now / Do it for me), never prose; a plan is `plan` (GFM `text` + `questions`; pictures as `![alt](upload:<label>)`, run each returned curl); end your turn after one: the answer arrives as your next message.
 
 ## Pull requests
 
-One branch per session, yours to push: the device only snapshots your commits and edits to `refs/exp-wip/<branch>`. `exponential_pr {op: "open"}` opens it (`base` inferred: on another open PR's branch it stacks on it) and links your share of the root's issues (`issueIds` overrides); then end your turn: the merge train lands it; CI and `pr_merge` wake you. `op: "merge"` only queues it, when a person asks (`force: true` = Merge now, only when told). Refused: `op: "retarget"`, rebase, push `--force-with-lease`, merge again. Close an obsolete PR (`op: "close"`) when asked. Never use `gh`.
+One branch per session, yours to push: the device only snapshots your commits and edits to `refs/exp-wip/<branch>`. `exponential_pr {op: "open"}` opens it (`base` inferred: on another open PR's branch it stacks on it) and links your share of the root's issues (`issueIds` overrides, `[]` = none); then end your turn: the merge train lands it; CI and `pr_merge` wake you. `op: "merge"` only queues it, when a person asks (`force: true` = Merge now, only when told). Refused: `op: "retarget"`, rebase, push `--force-with-lease`, merge again. Close an obsolete PR (`op: "close"`) if asked. Never use `gh`.
 
 ## Results
 
-Show your work as results: `exponential_show` with pictures (label = platform-prefixed: `web`, `web-mobile`, `ios`, `android`, `desktop`) before `pr open`; the PR body (summary + those pictures) is written for you. Cheapest capture: web `cd apps/web && bun run capture:views -- --form-factor web|web-mobile --views <id>`; ios, android, desktop `bun run shots -- --platform <p> --views <id> --skip-seed`; a primitive = its `exponential-ui-<name>` view. `pr open` refuses a UI diff without a picture per platform unless `notRun` names the screen.
+Show your work as results: `exponential_show` with pictures (label = platform-prefixed: `web`, `web-mobile`, `ios`, `android`, `desktop`) before `pr open`; the PR body (summary + those pictures) is written for you. Capture: web `cd apps/web && bun run capture:views -- --form-factor web|web-mobile --views <id>`; ios, android, desktop `bun run shots -- --platform <p> --views <id> --skip-seed`; a primitive = its `exponential-ui-<name>` view. `pr open` refuses a UI diff without a picture per platform unless `notRun` names the screen.
 
 ## Agents
 
