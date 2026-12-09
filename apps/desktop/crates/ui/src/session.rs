@@ -69,12 +69,16 @@ pub fn upgrade_required_handler(cx: &mut App) -> sync::UpgradeRequiredFn {
 /// row on this device that has not ended. An idle chat's scratch dir, run
 /// record and journal ARE its transcript and its resume; purging them left
 /// the view on "The agent is starting" forever.
-fn sweep_scratch_dirs(cx: &mut App) {
+///
+/// #EXP-2653: the EXP-229 reconcile runs first on the same background
+/// thread (a file plus a pid probe per entry, `tasklist` on Windows): the
+/// sessions it hands to the re-claim are in the keep set before the sweep.
+fn reconcile_and_sweep(account: &api::Account, cx: &mut App) {
+    let registry_dir = AuthContext::global(cx).data_dir.clone();
+    let account_id = account.id.clone();
     let data_dir = crate::coding_flow::coding_data_dir(cx);
-    let mut live: Vec<String> = crate::coding_flow::LocalSessions::global_ref(cx)
-        .map(|sessions| sessions.read(cx).session_ids())
-        .unwrap_or_default();
-    live.extend(crate::session_registry::left_behind());
+    let mut live: Vec<String> = crate::session_registry::live_local_ids(cx);
+    let local = live.clone();
     let device_id = crate::queries::own_device_id(cx);
     if let Some(store) = Store::try_global(cx) {
         live.extend(
@@ -89,6 +93,8 @@ fn sweep_scratch_dirs(cx: &mut App) {
     }
     cx.background_executor()
         .spawn(async move {
+            crate::session_registry::reconcile_stale_sessions(&registry_dir, &account_id, &local);
+            live.extend(crate::session_registry::left_behind());
             // EXP-1794: every claude login onto the one conversation store
             // (whichever host starts first; spawns wait for its lock).
             coding::agent_profiles::migrate_claude_store(&data_dir);
@@ -146,14 +152,13 @@ pub fn connect_account(account: &api::Account, cx: &mut App) -> bool {
             // sign-in path (warm start, dev inject, OAuth, login form) runs
             // through, so orphans heal on the next connect instead of
             // blocking "coding now" for the server sweep's 2h window.
-            crate::session_registry::reconcile_stale_sessions(account, cx);
             // EXP-757/764: reclaim the scratch dirs of the repo-less runs
             // nothing is running any more — crashes, older builds — and
             // their claude trust entries (#EXP-2138: never a run record or a
             // journal). Live runs, ours and a sibling
             // daemon's, are the keep set. Background: a dir walk plus a
             // `~/.claude.json` rewrite.
-            sweep_scratch_dirs(cx);
+            reconcile_and_sweep(account, cx);
             // EXP-369: give the account a clock for its daily digest.
             claim_timezone(account, cx);
             // #EDE-105: the account's chat store opens and starts filling.
