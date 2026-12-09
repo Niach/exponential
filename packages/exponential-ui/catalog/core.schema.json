@@ -14265,6 +14265,14 @@
           "description": "Filter field hint.",
           "default": "$string.search"
         },
+        "title": {
+          "type": "string",
+          "description": "Phone sheet's title row; the popover shows none."
+        },
+        "createLabel": {
+          "type": "string",
+          "description": "Row after the options while the search names none (`Create \"{query}\"`); fires `create`."
+        },
         "triggerVariant": {
           "enum": [
             "field",
@@ -14341,7 +14349,8 @@
             "events": [
               "change",
               "search",
-              "open"
+              "open",
+              "create"
             ]
           }
         }
@@ -26467,6 +26476,10 @@
           "type": "string",
           "description": "Small muted text at the row's end (Select popup)."
         },
+        "identifier": {
+          "type": "string",
+          "description": "Select: mono id before the label (`EXP-12`); the search matches it."
+        },
         "section": {
           "type": "string",
           "description": "Popup heading it sits under."
@@ -31972,6 +31985,9 @@
           "$ref": "#/$defs/EuiAction"
         },
         "open": {
+          "$ref": "#/$defs/EuiAction"
+        },
+        "create": {
           "$ref": "#/$defs/EuiAction"
         }
       },

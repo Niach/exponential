@@ -3,7 +3,7 @@
 
 use eui_core::conditions::{FormFactor, DEFAULT_FORM_FACTOR_BREAKPOINT};
 use eui_core::overlay::menu_presents_as_sheet;
-use eui_core::select_picker::{avatars, preset_press, preset_states, shows_search, trigger_text, PickerOption, SelectPreset, SELECT_SEARCH_AFTER};
+use eui_core::select_picker::{avatars, create_row, option_matches, preset_press, preset_states, shows_search, trigger_text, PickerOption, SelectPreset, SELECT_SEARCH_AFTER};
 use serde_json::Value;
 
 const FIXTURE: &str = include_str!("../../../../../packages/exponential-ui/fixtures/select-picker.json");
@@ -69,6 +69,15 @@ fn the_select_picker_cases_replay() {
     for c in fx["triggerCases"].as_array().unwrap() {
         let got = trigger_text(&presets(&c["presets"]), &options(&c["options"]), &strings(&c["value"]), c["countLabel"].as_str());
         assert_eq!(got.as_deref(), c["expected"].as_str(), "{}", c["name"]);
+    }
+    for c in fx["createCases"].as_array().unwrap() {
+        let got = create_row(c["createLabel"].as_str(), c["query"].as_str().unwrap(), &options(&c["options"]));
+        assert_eq!(got.as_deref(), c["expected"].as_str(), "{}", c["name"]);
+    }
+    for c in fx["matchCases"].as_array().unwrap() {
+        let o = &c["option"];
+        let field = |k: &str| o[k].as_str().unwrap_or_default().to_string();
+        assert_eq!(option_matches(&field("label"), &field("identifier"), &field("hint"), c["query"].as_str().unwrap()), c["expected"].as_bool().unwrap(), "{}", c["name"]);
     }
     for c in fx["sheetCases"].as_array().unwrap() {
         let ff = match c["formFactor"].as_str() {
@@ -203,5 +212,104 @@ mod trigger {
         s.set_data("/open", Some(json!(true))).expect("data");
         s.layout(&mut m);
         assert!(s.index_of("sel.list").is_some(), "the host opened it");
+    }
+}
+
+mod create_title_identifier {
+    //! #EXP-2628: the sheet's title, the create row, the issue rows'
+    //! identifier column and the search over label, identifier and hint.
+    use std::collections::HashMap;
+
+    use eui_core::measure::FixedMeasure;
+    use eui_core::surface::{OutEvent, Surface, SurfaceOptions, SurfaceSettings};
+    use eui_core::types::NestedNode;
+    use serde_json::{json, Value};
+
+    fn fixed() -> FixedMeasure {
+        FixedMeasure { sizes: HashMap::new(), wrap: true }
+    }
+
+    fn issues() -> Value {
+        json!([{"label": "Fix login", "value": "i1", "identifier": "EXP-12"}, {"label": "Ship the picker", "value": "i2", "identifier": "EXP-13", "hint": "Todo"}])
+    }
+
+    fn open(props: Value, phone: bool) -> Surface {
+        let mut p = json!({"label": "Issue", "name": "issue", "title": "Link issue", "createLabel": "Create issue \"{query}\"", "options": issues()});
+        for (k, v) in props.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let tree: NestedNode = serde_json::from_value(json!({"id": "root", "component": "Box", "children": [
+            {"id": "sel", "component": "Select", "props": p, "on": {"create": {"event": {"name": "made"}}}}]})).expect("tree");
+        let mut s = Surface::new("t", SurfaceOptions::default());
+        assert!(s.set_nested(tree).issues.is_empty());
+        if phone {
+            s.set_settings(SurfaceSettings { hover: false, ..SurfaceSettings::default() });
+            s.set_viewport(440.0, 956.0, None);
+        } else {
+            s.set_viewport(760.0, 900.0, None);
+        }
+        s.layout(&mut fixed());
+        let t = s.index_of("sel.trigger").expect("the trigger");
+        s.event(t, "press", None);
+        s.layout(&mut fixed());
+        s
+    }
+
+    fn typed(s: &mut Surface, q: &str) {
+        let f = s.index_of("sel.search").expect("a createLabel shows the field");
+        s.event(f, "change", Some(json!({"value": q})));
+        s.layout(&mut fixed());
+    }
+
+    fn text(s: &mut Surface, id: &str) -> Option<Value> {
+        s.nodes().into_iter().find(|n| n.id == id).and_then(|n| n.props.get("text").cloned())
+    }
+
+    #[test]
+    fn the_title_shows_on_the_phone_sheet_only() {
+        let mut s = open(json!({}), true);
+        assert_eq!(text(&mut s, "sel.title"), Some(json!("Link issue")), "the sheet's title row");
+        let ids: Vec<String> = s.nodes().into_iter().map(|n| n.id).filter(|id| ["sel.handle", "sel.title", "sel.search"].contains(&id.as_str())).collect();
+        assert_eq!(ids, ["sel.handle", "sel.title", "sel.search"], "handle, title, then the search field");
+        let s = open(json!({}), false);
+        assert!(s.index_of("sel.title").is_none(), "the popover shows none");
+    }
+
+    #[test]
+    fn identifiers_lead_the_labels_and_the_search_matches_them() {
+        let mut s = open(json!({}), false);
+        assert_eq!(text(&mut s, "sel.itemIdentifier.0"), Some(json!("EXP-12")));
+        assert_eq!(text(&mut s, "sel.itemLabel.0"), Some(json!("Fix login")));
+        typed(&mut s, "exp-13");
+        assert!(s.index_of("sel.item.0").is_none() && s.index_of("sel.item.1").is_some(), "the identifier matched");
+        typed(&mut s, "todo");
+        assert!(s.index_of("sel.item.1").is_some(), "the hint matched");
+    }
+
+    #[test]
+    fn the_create_row_fires_create_and_a_single_select_closes() {
+        let mut s = open(json!({}), false);
+        assert!(s.index_of("sel.item.create").is_none(), "no query: no row");
+        typed(&mut s, "fix LOGIN");
+        assert!(s.index_of("sel.item.create").is_none(), "an exact label: no row");
+        typed(&mut s, "  Docs ");
+        assert_eq!(text(&mut s, "sel.item.create"), Some(json!("Create issue \"Docs\"")));
+        assert!(s.index_of("sel.empty").is_none(), "the row replaces empty");
+        let row = s.index_of("sel.item.create").unwrap();
+        let out = s.event(row, "press", None);
+        let made: Vec<Value> = out.iter().filter_map(|e| match e { OutEvent::Action { name, payload, .. } if name == "made" => payload.clone(), _ => None }).collect();
+        assert_eq!(made, [json!({"query": "Docs"})]);
+        s.layout(&mut fixed());
+        assert!(s.index_of("sel.list").is_none(), "a single Select closed");
+    }
+
+    #[test]
+    fn a_multiple_select_stays_open_after_create() {
+        let mut s = open(json!({"multiple": true}), false);
+        typed(&mut s, "Docs");
+        let row = s.index_of("sel.item.create").unwrap();
+        s.event(row, "press", None);
+        s.layout(&mut fixed());
+        assert!(s.index_of("sel.list").is_some(), "still open");
     }
 }
