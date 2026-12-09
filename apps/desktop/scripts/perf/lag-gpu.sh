@@ -24,6 +24,10 @@
 #   app and, stressed, one busy loop per CPU at the same weight. It ends
 #   with the unit. Never beside a game; never a person's display (its own
 #   XDG_RUNTIME_DIR, HOME and session bus; no DISPLAY).
+# - Stressed arms run the compositor's threads at nice -10 (rtkit), as a
+#   shipped eDE asks for itself since #4232; the installed compositor may
+#   predate that, and at nice 0 beside the busy loops it was starved
+#   (`LAG_COMP_NICE=0` keeps nice 0; `1` also applies it idle).
 # Binaries: EDE_BENCH_COMPOSITOR (default the installed
 # /usr/bin/exponential-compositor), EDE_BENCH_BIN (ede-latency-bench),
 # CHROME (default Playwright's newest chromium).
@@ -97,7 +101,7 @@ if [ -z "${LAG_GPU_UNIT:-}" ]; then
   systemd-run --user --wait --pipe --collect --quiet --unit="$unit" --slice=app.slice \
     -p MemoryMax=6G -p MemorySwapMax=0 -p CPUQuota="$((ncpu * 100))%" \
     --setenv=LAG_GPU_UNIT="$unit" --setenv=EDE_BENCH_BIN="$bench" --setenv=EDE_BENCH_COMPOSITOR="$comp" \
-    --setenv=EDE_BENCH_CTL="$ctl" --setenv=CHROME="$CHROME" --setenv=HOME="$HOME" \
+    --setenv=EDE_BENCH_CTL="$ctl" --setenv=LAG_COMP_NICE="${LAG_COMP_NICE:-}" --setenv=CHROME="$CHROME" --setenv=HOME="$HOME" \
     taskset -c "$cpus" "$here/$(basename "$0")" "${args[@]}"
   rc=$?
   set -e
@@ -149,6 +153,17 @@ done
 c() { env -i "${envs[@]}" WAYLAND_DISPLAY="$sock" "$@"; }
 for _ in $(seq 1 120); do c "$ctl" windows 2>/dev/null | grep -q . && break; sleep 0.5; done
 c "$ctl" windows > "$out/$tag.windows.json" 2>&1 || true
+# #EXP-2555: the compositor's threads at nice -10 through rtkit (stressed
+# arms by default), recorded in <tag>.compositor-nice.txt.
+if [ "${LAG_COMP_NICE:-$([ "$mode" = stressed ] && echo 1 || echo 0)}" = 1 ]; then
+  for p in $(ps -eo pid=,pgid=,comm= | awk -v g="${groups[0]}" '$2 == g && $3 ~ /^exponential-com/ {print $1}'); do
+    for t in /proc/"$p"/task/*; do
+      busctl --system call org.freedesktop.RealtimeKit1 /org/freedesktop/RealtimeKit1 org.freedesktop.RealtimeKit1 \
+        MakeThreadHighPriorityWithPID tti -- "$p" "${t##*/}" -10 >/dev/null 2>&1 || echo "lag-gpu: rtkit refused thread ${t##*/}" >&2
+    done
+    echo "compositor $p nice: $(awk '{print $19}' /proc/"$p"/stat)" >> "$out/$tag.compositor-nice.txt"
+  done
+fi
 sleep "$([ "$app" = ide ] && echo "${LAG_WARMUP:-15}" || echo 5)"
 # Which GPU each process holds (a render node fd = drawing on it).
 for p in $(pgrep -g "${groups[0]}" 2>/dev/null); do
