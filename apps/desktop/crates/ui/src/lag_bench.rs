@@ -905,3 +905,45 @@ fn one_frame_per_session_write() {
     std::mem::forget(cx);
     std::mem::forget(_dir);
 }
+
+/// #EXP-2555: a streamed message (an agent turn's transcript row, outside
+/// any open chat) re-renders neither the cached dock (`ScreensPanel`, the
+/// page behind it) nor the tab band: they read the session rows, not the
+/// transcripts. Each one re-rendered per delta, the active page with them.
+#[test]
+fn a_streamed_message_renders_no_dock_or_band() {
+    if !gpu_or_skip("a_streamed_message_renders_no_dock_or_band") {
+        return;
+    }
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let write = |cx: &mut HeadlessAppContext, k: usize| {
+        cx.update(|cx| {
+            let c = sync::Store::global(cx).collections().clone();
+            seed_rows(&c.messages, vec![json!({"id": format!("stream{k:06}"), "session_id": "s1-10", "author_kind": "agent", "body": format!("Streaming {k}"), "created_at": at(90_000 + k)})], cx);
+        });
+    };
+    write(&mut cx, 0);
+    for _ in 0..20 {
+        display_tick(window, &mut cx);
+    }
+    let mut renders = Vec::new();
+    let mut ms = Vec::new();
+    for k in 1..=20 {
+        spans.reset();
+        let started = Instant::now();
+        write(&mut cx, k);
+        drain(&mut cx);
+        display_tick(window, &mut cx);
+        ms.push(started.elapsed().as_secs_f64() * 1e3);
+        renders.push((spans.entries("render(ScreensPanel)"), spans.entries("render(TabBarRegion)")));
+    }
+    summary("streamed message", &ms);
+    println!("[lag] (ScreensPanel, TabBarRegion) renders per streamed message: {renders:?}");
+    assert_eq!(renders, vec![(0, 0); 20], "(ScreensPanel, TabBarRegion) renders per streamed message");
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
