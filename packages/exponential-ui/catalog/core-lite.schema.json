@@ -8800,9 +8800,10 @@
             "row",
             "pill",
             "button",
-            "inline"
+            "inline",
+            "subtle"
           ],
-          "description": "`row` = Group row; `pill` = capsule; `inline` = text + chevron.",
+          "description": "`row` = Group row; `pill` = capsule; `inline` = text + chevron; `subtle` = quiet muted text + chevron.",
           "default": "field"
         },
         "triggerIcon": {
@@ -8834,6 +8835,11 @@
         "disabled": {
           "type": "boolean",
           "description": "Shows it inert.",
+          "default": false
+        },
+        "readOnly": {
+          "type": "boolean",
+          "description": "Shows the value only: no chevron, no hover; never opens.",
           "default": false
         },
         "validateOn": {

@@ -125,7 +125,10 @@ private struct NodeBody: View {
         let style = model.style(index)
         let size = frame.size
         let interactive = !style.pointerNone && !style.invisible
-        let pressable = node.pressable && !selfHandling(node) && interactive
+        // #EXP-2668: a `readOnly` Select's trigger is static text: no press,
+        // no hover, never opens (whatever the node record says).
+        let readOnly = SelectTrigger.isReadOnlyTrigger(node, model: model)
+        let pressable = node.pressable && !selfHandling(node) && interactive && !readOnly
         let animation = style.transition?.animation(reduceMotion: model.reducedMotion)
         // An Icon NODE mirrors at its box, outside its own transform
         // (contract §4); its content then never flips again.
@@ -134,7 +137,7 @@ private struct NodeBody: View {
         // hover triggers and boxes with a transition report `hover`.
         // Round 2: the core marks nodes that restyle under the pointer
         // (`hoverStyled`: a `:hover` block or a recipe `hover` rule).
-        let hovers = interactive && (node.pressable || node.isFocusable || node.triggerFor != nil || node.hoverStyled || style.transition != nil)
+        let hovers = interactive && !readOnly && (node.pressable || node.isFocusable || node.triggerFor != nil || node.hoverStyled || style.transition != nil)
         // #EXP-2303: on a phone a pressable smaller than the touch target
         // is hit over 44 pt, centred (the content shape only: the painted
         // box and the layout stay); wide = the box's own shape.
@@ -174,7 +177,7 @@ private struct NodeBody: View {
         // genUI round 4: the path to the List a drag paints over stays on top.
         .zIndex(model.isListDragPath(index) ? 1 : 0)
         .modifier(TabSwipeModifier(node: node, model: model, enabled: interactive))
-        .modifier(CursorModifier(cursor: interactive ? style.cursor : nil))
+        .modifier(CursorModifier(cursor: interactive && !readOnly ? style.cursor : nil))
         .modifier(AccessibilityModifier(node: node, model: model, style: style))
         .modifier(PaintOnly(style: style, animation: animation, mirror: mirrorIcon))
         // Round 2: keyframe animations from the core's frames, outside the

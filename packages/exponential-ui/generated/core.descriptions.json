@@ -2497,7 +2497,7 @@
           "description": "Row after the options while the search names none (`Create \"{query}\"`); fires `create`."
         },
         "triggerVariant": {
-          "description": "`row` = Group row; `pill` = capsule; `inline` = text + chevron."
+          "description": "`row` = Group row; `pill` = capsule; `inline` = text + chevron; `subtle` = quiet muted text + chevron."
         },
         "triggerIcon": {
           "description": "`row`: chosen option's `icon` before the value."
@@ -2516,6 +2516,9 @@
         },
         "disabled": {
           "description": "Shows it inert."
+        },
+        "readOnly": {
+          "description": "Shows the value only: no chevron, no hover; never opens."
         },
         "checks": {
           "description": "Validation rules."

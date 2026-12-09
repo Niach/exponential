@@ -1460,6 +1460,23 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
       ],
     },
   }, {
+    // #EXP-2668: the composer's context row: quiet `subtle` triggers (team
+    // left; device · account right), an agent's account `readOnly` (no
+    // chevron, no hover, never opens).
+    label: `triggerVariant · subtle + readOnly`,
+    node: {
+      id: `context_row`,
+      component: `Stack`,
+      props: { direction: `horizontal`, gap: `xs`, align: `center`, justify: `between` },
+      children: [
+        { id: `ctx_team`, component: `Select`, props: { label: `Team`, name: `team`, triggerVariant: `subtle`, value: `t1`, options: [{ label: `Exponential`, value: `t1` }, { label: `Acme`, value: `t2` }] } },
+        { id: `ctx_right`, component: `Stack`, props: { direction: `horizontal`, gap: `xs`, align: `center` }, children: [
+          { id: `ctx_device`, component: `Select`, props: { label: `Device`, name: `device`, triggerVariant: `subtle`, align: `end`, value: `d1`, options: [{ label: `Alex's MacBook Pro`, value: `d1`, icon: `laptop` }, { label: `Acme build server`, value: `d2`, icon: `server` }] } },
+          { id: `ctx_account`, component: `Select`, props: { label: `Account`, name: `account`, triggerVariant: `subtle`, readOnly: true, value: `a1`, options: [{ label: `demo@acme.dev`, value: `a1` }] } },
+        ] },
+      ],
+    },
+  }, {
     // #EXP-1629: a locked row (the IDE's Effort row under ultracode): the
     // value and the chevron at 0.35 (the 0.7 value tone halved).
     label: `triggerVariant · row + description, disabled`,

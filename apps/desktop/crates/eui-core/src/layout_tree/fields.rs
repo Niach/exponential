@@ -326,7 +326,9 @@ impl Builder<'_, '_> {
     /// that IS the control) gets the `invalid` state.
     fn field_close(&mut self, owner: &LNode, control: Option<u32>) {
         // #EXP-1629: a `row` Select's description sits in its trigger.
-        let row_select = owner.component == "Select" && owner.props.get("triggerVariant").and_then(Value::as_str) == Some("row");
+        // #EXP-2668: a `subtle` one shows none (the pill rule); a `readOnly`
+        // one's is its tooltip (the a11y description).
+        let row_select = owner.component == "Select" && (matches!(owner.props.get("triggerVariant").and_then(Value::as_str), Some("row" | "subtle")) || bool_prop(&owner.props, "readOnly"));
         if let Some(d) = str_prop(&owner.props, "description").filter(|_| !row_select) {
             self.text_part(owner.index, owner, "description", d, "muted", "");
         }
@@ -390,7 +392,8 @@ impl Builder<'_, '_> {
         props["icon"] = json!(super::builtin_icon(glyph).unwrap_or("ui-selector"));
         // #EXP-1765: a `pill` Select's capsule sizes to its content.
         // #EXP-1629: so does an `inline` one (the chromeless text trigger).
-        let pill = owner.component == "Select" && matches!(owner.props.get("triggerVariant").and_then(Value::as_str), Some("pill" | "inline"));
+        // #EXP-2668: and a `subtle` one (the context row's quiet trigger).
+        let pill = owner.component == "Select" && matches!(owner.props.get("triggerVariant").and_then(Value::as_str), Some("pill" | "inline" | "subtle"));
         let t = self.part(owner, "trigger", &owner.component, NodeKind::Leaf, json!({"alignSelf": if pill { "flex-start" } else { "stretch" }}), props);
         let disabled = bool_prop(&owner.props, "disabled");
         self.nodes[t as usize].pressable = !disabled;
@@ -426,7 +429,22 @@ impl Builder<'_, '_> {
         // chrome, the value then the `Select.dropdown` glyph, hugging its
         // content; the label names it; its popup is the field's.
         let inline = variant == "inline";
-        let owner = self.field_open_with(index, !row && !pill && !button && !inline);
+        // #EXP-2668 (select-picker.json (12)): a `subtle` trigger is the
+        // context row's quiet one: chrome-less as a pill (no label, no hint),
+        // the chosen option's `icon` leading a single value as a button's.
+        let subtle = variant == "subtle";
+        // #EXP-2668 (13): `readOnly` = the trigger at rest without the
+        // chevron, never a press, a tab stop or a popup; static text named
+        // `<label>: <text>` (`select_picker::read_only`), its `description`
+        // the a11y description (a field keeps its visible label, hidden from
+        // AT since the name holds it; no hint line).
+        let read_only = bool_prop(&self.nodes[index as usize].props, "readOnly");
+        let owner = self.field_open_with(index, !row && !pill && !button && !inline && !subtle);
+        if read_only {
+            if let Some(label) = self.slot_of_id(&format!("{}.label", owner.id)) {
+                self.nodes[label as usize].accessibility = Some(json!({"hidden": true}));
+            }
+        }
         // VAPP-103: only OBJECT options paint (`options: [null]` skips the entry).
         let options: Vec<Value> = owner.props.get("options").and_then(Value::as_array).map(|a| a.iter().filter(|o| o.is_object()).cloned().collect()).unwrap_or_default();
         let multiple = bool_prop(&owner.props, "multiple");
@@ -448,15 +466,50 @@ impl Builder<'_, '_> {
         });
         let (text, is_placeholder) = match preset_label {
             Some(label) => (label, false),
-            None if shown.is_empty() => (placeholder, true),
+            None if shown.is_empty() => (placeholder.clone(), true),
             None => (shown.join(", "), false),
+        };
+        // #EXP-2668: a read-only Select's text and name: the core's rule.
+        let read_only_shown = read_only.then(|| {
+            let picker: Vec<crate::select_picker::PickerOption> = options
+                .iter()
+                .map(|o| crate::select_picker::PickerOption {
+                    value: o.get("value").map(js).unwrap_or_default(),
+                    label: o.get("label").map(js),
+                    selected_label: o.get("selectedLabel").map(js).filter(|l| !l.is_empty()),
+                    disabled: o.get("disabled").and_then(Value::as_bool).unwrap_or(false),
+                    image: None,
+                })
+                .collect();
+            let presets: Vec<crate::select_picker::SelectPreset> = owner
+                .props
+                .get("presets")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter(|p| p.is_object())
+                        .map(|p| crate::select_picker::SelectPreset {
+                            label: p.get("label").map(js).unwrap_or_default(),
+                            values: p.get("values").and_then(Value::as_array).map(|v| v.iter().map(js).collect()),
+                            disabled: p.get("disabled").and_then(Value::as_bool).unwrap_or(false),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let known = chosen.iter().any(|v| picker.iter().any(|o| &o.value == v));
+            let (text, name) = crate::select_picker::read_only(multiple, &picker, &chosen, &presets, str_prop(&owner.props, "countLabel"), Some(placeholder.as_str()), str_prop(&owner.props, "label"));
+            (text, name, !known)
+        });
+        let (text, is_placeholder) = match &read_only_shown {
+            Some((t, _, ph)) => (t.clone(), *ph),
+            None => (text, is_placeholder),
         };
         // #EXP-1764: `triggerIcon` = a row leads its value with the chosen
         // option's `icon` (the IDE Account row's agent mark); one value only.
         let value_icon = (row && bool_prop(&owner.props, "triggerIcon") && chosen.len() == 1)
             .then(|| options.iter().find(|o| o.get("value").map(js).as_deref() == Some(chosen[0].as_str())).and_then(|o| o.get("icon")).and_then(Value::as_str).filter(|i| !i.is_empty()).map(str::to_string))
             .flatten();
-        let (trigger, value_node) = if row { self.row_trigger(&owner, &text, is_placeholder, value_icon.as_deref()) } else { (self.trigger(&owner, &text, is_placeholder, if pill || button || inline { "Select.dropdown" } else { "Select.trigger" }), None) };
+        let (trigger, value_node) = if row { self.row_trigger(&owner, &text, is_placeholder, value_icon.as_deref()) } else { (self.trigger(&owner, &text, is_placeholder, if pill || button || inline || subtle { "Select.dropdown" } else { "Select.trigger" }), None) };
         // #EXP-1629: the chosen option's `iconColor` tints its `valueIcon`.
         if value_icon.is_some() {
             let color = options.iter().find(|o| o.get("value").map(js).as_deref() == Some(chosen[0].as_str())).and_then(|o| o.get("iconColor")).cloned();
@@ -466,7 +519,8 @@ impl Builder<'_, '_> {
         }
         // #EXP-1629: a `button` trigger leads with the picked option's own
         // glyph (web's PR trigger): the one source is the option, no prop.
-        if button && chosen.len() == 1 {
+        // #EXP-2668: a `subtle` single Select's too.
+        if (button || (subtle && !multiple)) && chosen.len() == 1 {
             if let Some(option) = options.iter().find(|o| o.get("value").map(js).as_deref() == Some(chosen[0].as_str())) {
                 if let Some(icon) = option.get("icon").filter(|i| i.as_str().is_some_and(|i| !i.is_empty())).cloned() {
                     let color = option.get("iconColor").filter(|c| c.is_string()).cloned();
@@ -478,10 +532,17 @@ impl Builder<'_, '_> {
                 }
             }
         }
-        if let Some(label) = str_prop(&owner.props, "label").filter(|l| (pill || button || inline) && !l.is_empty()) {
+        if let Some((_, name, _)) = read_only_shown {
+            self.read_only_trigger(&owner, trigger, &name);
+        }
+        if let Some(label) = str_prop(&owner.props, "label").filter(|l| (pill || button || inline || subtle) && !l.is_empty()) {
             self.default_a11y(trigger, "label", json!(label));
         }
         self.field_close(&owner, Some(trigger));
+        // #EXP-2668: a read-only Select never opens (a bound `open` too).
+        if read_only {
+            return;
+        }
         // #EXP-2625: a bound `open` opens it from the host (a shortcut).
         if !self.is_open(&owner.id, &owner.props, false) {
             return;
@@ -759,6 +820,25 @@ impl Builder<'_, '_> {
         self.finish_select_popup(&owner, layer, root, sheet, multiple, value_node.unwrap_or(trigger), align, width.is_none() && min_width.is_none(), list, pill, button, value_node.is_some());
     }
 
+    /// #EXP-2668 (select-picker.json (13)): a `readOnly` Select's trigger:
+    /// no press, no tab stop, no popup (`trigger_for` unset), no `open`; the
+    /// static text named `name` (gpui: a label role), its `description` the
+    /// a11y description (the pointer tooltip has no gpui mechanism here).
+    fn read_only_trigger(&mut self, owner: &LNode, trigger: u32, name: &str) {
+        let n = &mut self.nodes[trigger as usize];
+        n.pressable = false;
+        n.trigger_for = None;
+        for q in [&mut n.part_query, &mut n.macro_query].into_iter().flatten() {
+            q.states.retain(|s| s != "open");
+        }
+        n.props.insert("readOnly".to_string(), json!(true));
+        n.props.shift_remove("icon");
+        self.default_a11y(trigger, "label", json!(name));
+        if let Some(d) = str_prop(&owner.props, "description").filter(|d| !d.is_empty()) {
+            self.default_a11y(trigger, "description", json!(d));
+        }
+    }
+
     /// Push the Select's popup layer: anchored at the trigger (its value on
     /// a `row`), or #EXP-2625 the bottom sheet on a touch phone (Drawer
     /// chrome; a `multiple` pins `$string.done` at its bottom).
@@ -854,7 +934,10 @@ impl Builder<'_, '_> {
             self.part_in(button, owner, "valueIcon", "Icon", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"name": icon}), "");
         }
         let value = self.part_in(button, owner, if placeholder { "placeholder" } else { "value" }, "Text", NodeKind::Leaf, json!({"minWidth": 0, "flexShrink": 1, "maxWidth": crate::layout::SELECT_ROW_VALUE_MAX_WIDTH}), json!({"text": text, "lines": 1}), "");
-        self.part_in(button, owner, "chevron", "Icon", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"name": super::builtin_icon("Select.chevron")}), "");
+        // #EXP-2668: a `readOnly` row shows no chevron.
+        if !bool_prop(&owner.props, "readOnly") {
+            self.part_in(button, owner, "chevron", "Icon", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"name": super::builtin_icon("Select.chevron")}), "");
+        }
         value
     }
 

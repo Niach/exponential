@@ -478,6 +478,9 @@ pub fn role_of(n: &PlacedNode, parent_component: Option<&str>, macro_root: Optio
         ("Box", Some("list")) if owner == "Tabs" => Role::TabList,
         ("Box", Some("content")) if owner == "Tabs" => Role::TabPanel,
         ("Text", Some("trigger")) => Role::Button,
+        // #EXP-2668 (select-picker.json (13)): a `readOnly` Select is static
+        // text named `<label>: <text>` (no combobox).
+        ("Select", Some("trigger")) if n.props.get("readOnly").and_then(Value::as_bool) == Some(true) => Role::Label,
         ("Select", Some("trigger")) | ("TimePicker", Some("trigger")) => Role::ComboBox,
         ("DatePicker" | "DateRangePicker", Some("trigger")) => Role::DateInput,
         ("Select", Some("search")) => Role::SearchInput,

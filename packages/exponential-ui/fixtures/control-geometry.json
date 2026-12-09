@@ -986,6 +986,19 @@
               "borderWidth": 0,
               "borderRadius": 0
             }
+          },
+          "triggerVariant=subtle": {
+            "props": {
+              "multiple": false,
+              "searchable": false,
+              "disabled": false,
+              "triggerVariant": "subtle"
+            },
+            "geometry": {
+              "paddingHorizontal": 12,
+              "borderWidth": 1,
+              "borderRadius": 8
+            }
           }
         }
       },
@@ -2746,6 +2759,23 @@
               "borderWidth": 0,
               "borderRadius": 0
             }
+          },
+          "triggerVariant=subtle": {
+            "props": {
+              "multiple": false,
+              "searchable": false,
+              "disabled": false,
+              "triggerVariant": "subtle"
+            },
+            "geometry": {
+              "height": 24,
+              "minHeight": 24,
+              "paddingHorizontal": 6,
+              "paddingVertical": 0,
+              "gap": 4,
+              "borderWidth": 0,
+              "borderRadius": 10
+            }
           }
         }
       },
@@ -4493,6 +4523,19 @@
               "gap": 4,
               "borderWidth": 0,
               "borderRadius": 0
+            }
+          },
+          "triggerVariant=subtle": {
+            "props": {
+              "multiple": false,
+              "searchable": false,
+              "disabled": false,
+              "triggerVariant": "subtle"
+            },
+            "geometry": {
+              "paddingHorizontal": 16,
+              "borderWidth": 3,
+              "borderRadius": 9999
             }
           }
         }
@@ -6256,6 +6299,23 @@
               "gap": 8,
               "borderWidth": 0,
               "borderRadius": 0
+            }
+          },
+          "triggerVariant=subtle": {
+            "props": {
+              "multiple": false,
+              "searchable": false,
+              "disabled": false,
+              "triggerVariant": "subtle"
+            },
+            "geometry": {
+              "height": 24,
+              "minHeight": 24,
+              "paddingHorizontal": 6,
+              "paddingVertical": 0,
+              "gap": 4,
+              "borderWidth": 0,
+              "borderRadius": 10
             }
           }
         }

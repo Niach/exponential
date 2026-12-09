@@ -468,6 +468,16 @@ internal fun SurfaceModel.setMirror(ownerId: String, external: JsonValue, local:
 
 private fun lastSegment(id: String): String = id.split('.').lastOrNull() ?: ""
 
+/**
+ * #EXP-2668 (select-picker.json (13)): is [n] the trigger of a `readOnly`
+ * Select (a `row` one's value button included)? It takes no hover, press or
+ * focus and never opens.
+ */
+fun SurfaceModel.isReadOnlySelectTrigger(n: NodeInfo): Boolean {
+    if (n.part != "trigger" || (n.component != "Select" && n.ownerComponent != "Select")) return false
+    return n.props["readOnly"]?.bool ?: (ownerProps(n.index)["readOnly"]?.bool == true)
+}
+
 /** A full press of node `index` (a tap, Enter / Space). */
 fun SurfaceModel.press(index: Int) {
     // EXP-1832: a List drag's release is no press.
@@ -475,6 +485,8 @@ fun SurfaceModel.press(index: Int) {
     if (isDisabled(index)) return
     val n = node(index) ?: return
     val owner = owner(index) ?: n
+    // #EXP-2668: a `readOnly` Select's trigger never opens (no `open`, no press).
+    if (isReadOnlySelectTrigger(n)) return
     // A Select / DatePicker trigger under native overlays opens the platform
     // picker (`popup`); otherwise (painted overlays, a painted Select, the
     // other pickers) the core opens the owner's popup layer.

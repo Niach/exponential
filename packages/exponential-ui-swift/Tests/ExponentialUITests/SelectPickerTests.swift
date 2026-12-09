@@ -121,5 +121,119 @@ final class SelectPickerTests: XCTestCase {
         XCTAssertEqual(host.actions.filter { $0.name == "create" }.map { $0.payload?["query"]?.string }, ["exp-13"])
         XCTAssertNil(m.layers.first { $0.owner == "sel" }, "a single Select closed")
     }
+
+    /// #EXP-2668 (13) `readOnlyCases`: a `readOnly` Select's trigger reads
+    /// what it would (the chosen option's `selectedLabel` / `label`, the
+    /// `triggerCases` rule, else the `placeholder`) and is ONE static text
+    /// element named `<label>: <text>` (no button / combobox trait).
+    func testReadOnlyCasesReplay() throws {
+        let cases = try Fixtures.json("select-picker.json")["readOnlyCases"]?.array ?? []
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases {
+            let name = c["name"]?.string ?? ""
+            let multiple = c["multiple"]?.bool ?? false
+            let values = (c["value"]?.array ?? []).compactMap(\.string)
+            var props: [String: JSONValue] = [
+                "name": .string("sel"), "readOnly": .bool(true), "multiple": .bool(multiple),
+                "options": c["options"] ?? .array([]),
+                "value": .string(multiple ? values.joined(separator: ",") : values.first ?? ""),
+            ]
+            for key in ["presets", "countLabel", "placeholder", "label"] {
+                if let v = c[key] { props[key] = v }
+            }
+            let m = try readOnlySurface(props)
+            let trigger = try XCTUnwrap(m.index(of: "sel.trigger"), name)
+            let t = try XCTUnwrap(m.node(trigger))
+            XCTAssertEqual(t.props.text("text"), c["expected"]?["text"]?.string, name)
+            let a = A11yInfo.of(t, model: m, style: m.style(trigger))
+            XCTAssertEqual(a.role, "text", name)
+            XCTAssertEqual(a.label, c["expected"]?["a11yName"]?.string, name)
+            XCTAssertFalse(a.traits.contains(.isButton), name)
+            XCTAssertNil(a.value, "\(name): no expanded / collapsed")
+        }
+        XCTAssertEqual(SelectTrigger.readOnlyName(text: "Claude", label: "Account"), "Account: Claude")
+        XCTAssertEqual(SelectTrigger.readOnlyName(text: "2 teams", label: ""), "2 teams")
+    }
+
+    /// #EXP-2668 (13): a `readOnly` trigger keeps its variant's parts but
+    /// draws no chevron (the measured box loses the glyph and its gap),
+    /// never opens (a press, an `open` write), fires no `change`; its
+    /// `description` is the hint.
+    func testReadOnlyTriggerNeverOpensAndDropsTheChevron() throws {
+        let options: JSONValue = .array([
+            .object(["label": .string("Alex's MacBook Pro"), "value": .string("d1"), "icon": .string("ui-check")]),
+            .object(["label": .string("Acme build server"), "value": .string("d2")]),
+        ])
+        let base: [String: JSONValue] = [
+            "label": .string("Runs on"), "name": .string("device"), "triggerVariant": .string("pill"),
+            "value": .string("d2"), "options": options,
+        ]
+        let host = Round1Host()
+        var fixed = base
+        fixed["readOnly"] = .bool(true)
+        fixed["description"] = .string("Set by Triage")
+        let m = try readOnlySurface(fixed, host: host)
+        let live = try readOnlySurface(base)
+        let trigger = try XCTUnwrap(m.index(of: "sel.trigger"))
+        let liveTrigger = try XCTUnwrap(live.index(of: "sel.trigger"))
+        let t = try XCTUnwrap(m.node(trigger))
+        XCTAssertTrue(SelectTrigger.isReadOnly(t.props, owner: m.ownerProps(trigger)))
+        XCTAssertTrue(SelectTrigger.isReadOnlyTrigger(t, model: m))
+        XCTAssertFalse(SelectTrigger.isReadOnlyTrigger(try XCTUnwrap(live.node(liveTrigger)), model: live))
+        let glyph = SelectTrigger.glyphSize(live.part("Select", "chevron", props: live.ownerProps(liveTrigger)))
+        XCTAssertLessThan(m.frame(trigger).width, live.frame(liveTrigger).width - glyph + 0.5, "no chevron, no gap before it")
+
+        m.press(id: "sel.trigger")
+        m.pass()
+        XCTAssertNil(m.layers.first { $0.owner == "sel" }, "a press never opens it")
+        m.setOpen("sel", true)
+        m.pass()
+        XCTAssertNil(m.layers.first { $0.owner == "sel" }, "an open write is ignored")
+        XCTAssertTrue(host.actions.isEmpty, "no change / open event")
+        XCTAssertTrue(host.inputs.filter { $0.componentId == "sel" }.isEmpty, "no change")
+
+        let a = A11yInfo.of(t, model: m, style: m.style(trigger))
+        XCTAssertEqual(a.role, "text")
+        XCTAssertEqual(a.label, "Runs on: Acme build server")
+        XCTAssertEqual(a.hint, "Set by Triage")
+        XCTAssertTrue(a.traits.contains(.isStaticText))
+        XCTAssertFalse(a.traits.contains(.isButton))
+
+        // The live one still opens.
+        live.press(id: "sel.trigger")
+        live.pass()
+        XCTAssertNotNil(live.layers.first { $0.owner == "sel" })
+    }
+
+    /// #EXP-2668 (12): `subtle` is pill-like (no label part, the
+    /// `Select.dropdown` glyph), its chevron and value icon the recipe's
+    /// 12 / 14 px.
+    func testSubtleTriggerIsPillLike() throws {
+        let options: JSONValue = .array([.object(["label": .string("Claude"), "value": .string("c"), "icon": .string("ui-check")])])
+        let m = try readOnlySurface(["label": .string("Agent"), "triggerVariant": .string("subtle"), "value": .string("c"), "options": options])
+        let trigger = try XCTUnwrap(m.index(of: "sel.trigger"))
+        let t = try XCTUnwrap(m.node(trigger))
+        XCTAssertTrue(SelectTrigger.isSubtle(t.props, owner: m.ownerProps(trigger)))
+        XCTAssertTrue(SelectTrigger.isPillLike(t.props, owner: m.ownerProps(trigger)))
+        XCTAssertFalse(SelectTrigger.isPill(t.props, owner: m.ownerProps(trigger)), "the pill's own popup rules stay the pill's")
+        XCTAssertNil(m.index(of: "sel.label"), "no label part")
+        XCTAssertEqual(SelectTrigger.glyphSize(m.part("Select", "chevron", props: m.ownerProps(trigger))), 12)
+        XCTAssertEqual(SelectTrigger.glyphSize(m.part("Select", "valueIcon", props: m.ownerProps(trigger))), 14)
+        XCTAssertEqual(t.props.str("valueIcon"), "ui-check", "the chosen option's icon leads a single Select's value")
+    }
+
+    /// A Select `sel` in a Stack, laid out at 390 wide (dark, exponential).
+    private func readOnlySurface(_ props: [String: JSONValue], host: HostPlugin = NoHost()) throws -> SurfaceModel {
+        var o = SurfaceOptions()
+        o.theme = ThemeHandle.builtin("exponential")
+        o.mode = .dark
+        let m = try SurfaceModel(id: "picker", options: o, host: host)
+        let select: JSONValue = .object(["id": .string("sel"), "component": .string("Select"), "props": .object(props)])
+        let root: JSONValue = .object(["id": .string("root"), "component": .string("Stack"), "children": .array([select])])
+        try m.setNested(json: root.json)
+        m.setViewport(width: 390, height: 800)
+        m.pass()
+        return m
+    }
 }
 #endif

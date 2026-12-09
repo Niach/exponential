@@ -106,6 +106,77 @@ internal fun selectOptionMatches(label: String, identifier: String, hint: String
     return needle.isEmpty() || listOf(label, identifier, hint).any { it.lowercase().contains(needle) }
 }
 
+/** #EXP-2668 (select-picker.json `readOnlyCases`): a `readOnly` Select's trigger [text] and its accessible name. */
+internal data class SelectReadOnlyText(val text: String, val a11yName: String)
+
+/**
+ * #EXP-2668 (select-picker.json (13), `readOnlyCases`): what a `readOnly`
+ * Select's trigger reads: a single Select the chosen option's
+ * `selectedLabel` / `label` (an unknown value = nothing chosen), a multiple
+ * one the `triggerCases` rule (a checked preset's label, past one pick the
+ * `countLabel`, else the joined labels); nothing chosen = the
+ * [placeholder]. Its accessible name = `<label>: <text>` (the text alone
+ * without a [label]). The TS reference's `selectReadOnly`.
+ */
+internal fun selectReadOnlyText(multiple: Boolean, options: List<JsonValue>, value: List<String>, presets: List<JsonValue>, countLabel: String?, placeholder: String?, label: String?): SelectReadOnlyText {
+    val objects = options.filterIsInstance<JsonValue.Obj>()
+    fun valueOf(o: JsonValue.Obj): String = o["value"]?.displayText.orEmpty()
+    fun shownOf(o: JsonValue.Obj): String = o["selectedLabel"]?.string?.takeIf { it.isNotEmpty() } ?: o["label"]?.string ?: valueOf(o)
+    val shown: String? = if (multiple) {
+        // A preset's set: its `values` naming an option (option order); no `values` = every enabled option.
+        val known = objects.map(::valueOf).toSet()
+        val chosen = value.filter { it in known }.toSet()
+        val preset = presets.filterIsInstance<JsonValue.Obj>().firstOrNull { p ->
+            val wanted = p["values"]?.array?.map { it.displayText }?.toSet()
+            val set = objects.filter { o -> if (wanted == null) o["disabled"]?.bool != true else valueOf(o) in wanted }.map(::valueOf)
+            set.isNotEmpty() && set.toSet() == chosen && set.size == chosen.size
+        }
+        preset?.get("label")?.string ?: run {
+            val picked = objects.filter { valueOf(it) in value }
+            when {
+                picked.isEmpty() -> null
+                picked.size > 1 && !countLabel.isNullOrEmpty() -> countLabel.replace("{count}", picked.size.toString())
+                else -> picked.joinToString(", ", transform = ::shownOf)
+            }
+        }
+    } else {
+        value.firstOrNull()?.let { v -> objects.firstOrNull { valueOf(it) == v } }?.let(::shownOf)
+    }
+    val text = shown ?: placeholder.orEmpty()
+    return SelectReadOnlyText(text, if (label.isNullOrEmpty()) text else "$label: $text")
+}
+
+/** #EXP-2668: [selectReadOnlyText] of a Select trigger's [props] (the owner's, the core's copy) named by its owner's [label]. */
+internal fun selectReadOnlyText(props: Props, label: String): SelectReadOnlyText = selectReadOnlyText(
+    multiple = props.flag("multiple"),
+    options = props.list("options"),
+    value = selectValues(props["value"] ?: JsonValue.Null),
+    presets = props.list("presets"),
+    countLabel = props.str("countLabel").ifEmpty { null },
+    placeholder = props.str("placeholder").ifEmpty { null },
+    label = label.ifEmpty { null },
+)
+
+/** #EXP-2668: is this Select `readOnly` (the trigger's props, else the owner's)? */
+internal fun selectReadOnly(props: Props, ownerProps: Props = emptyMap()): Boolean =
+    props["readOnly"]?.bool ?: ownerProps.flag("readOnly")
+
+/**
+ * #EXP-1629 / #EXP-2668: the glyph leading a Select trigger's value and its
+ * tint: the core's `valueIcon`, else (a `button` or `subtle` single Select)
+ * the chosen option's `icon` and `iconColor`; null = none.
+ */
+internal fun selectTriggerValueIcon(props: Props, ownerProps: Props = emptyMap()): Pair<String, String?>? {
+    props.str("valueIcon").takeIf { it.isNotEmpty() }?.let { return it to props["iconColor"]?.string }
+    if (!(selectButtonVariant(props, ownerProps) || selectSubtleVariant(props, ownerProps))) return null
+    val source = if (props.containsKey("options")) props else ownerProps
+    if (source.flag("multiple")) return null
+    val v = source["value"]?.takeIf { !it.isNull }?.displayText ?: return null
+    val option = source.list("options").firstOrNull { it is JsonValue.Obj && it["value"]?.displayText == v } ?: return null
+    val icon = option["icon"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+    return icon to option["iconColor"]?.string
+}
+
 /**
  * A Select's OBJECT options [selectOptionMatches] keeps for [query] (empty
  * = all); #EXP-1629: an option's `trailing` reads on after its label (the
