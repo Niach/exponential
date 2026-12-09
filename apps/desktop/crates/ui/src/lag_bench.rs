@@ -278,8 +278,10 @@ fn display_tick(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
 /// account `shapes`, settled; the data dir lives as long as the guard.
 fn open_shell(shapes: Vec<(&'static str, Vec<Value>)>) -> (HeadlessAppContext, AnyWindowHandle, tempfile::TempDir) {
     // The widget opens by itself, its composer takes the focus.
-    std::env::set_var("EXP_DEV_ASSISTANT_OPEN", "1");
-    std::env::set_var("EXP_SKIP_ONBOARDING", "1");
+    // #EXP-2637: per test thread, never `set_var` (it leaked into every
+    // parallel test of the process: the FAB live tests' widgets opened).
+    crate::assistant_fab::dev_open_for_test(true);
+    crate::onboarding::skip_for_test(true);
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("accounts.json"),
