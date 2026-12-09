@@ -113,3 +113,32 @@ fn a_read_only_unknown_value_reads_the_placeholder() {
     assert_eq!(t.props.get("placeholder"), Some(&json!(true)));
     assert_eq!(a11y(&t, "label"), Some("No device"));
 }
+
+#[test]
+fn a_subtle_select_in_a_tight_row_shrinks_and_never_overflows() {
+    // The phone context row: the team keeps its width, device and account
+    // share the rest; each trigger stays inside its Select (the value ellipsizes).
+    let long = json!([{"label": "Alex's very long MacBook Pro name", "value": "d1"}]);
+    let tree: NestedNode = serde_json::from_value(json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "width": 220}, "children": [
+        {"id": "team", "component": "Select", "style": {"flexShrink": 0}, "props": {"label": "Team", "name": "t", "triggerVariant": "subtle", "value": "t", "options": [{"label": "Exponential", "value": "t"}]}},
+        {"id": "dev", "component": "Select", "props": {"label": "Device", "name": "d", "triggerVariant": "subtle", "value": "d1", "options": long}},
+        {"id": "acc", "component": "Select", "props": {"label": "Account", "name": "a", "triggerVariant": "subtle", "readOnly": true, "value": "a", "options": [{"label": "someone.with.a.long@example.com", "value": "a"}]}}]}))
+    .expect("tree");
+    let mut s = Surface::new("t", SurfaceOptions::default());
+    assert!(s.set_nested(tree).issues.is_empty());
+    s.set_viewport(390.0, 900.0, None);
+    let out = s.layout(&mut fixed());
+    let frame = |s: &Surface, id: &str| {
+        let i = s.index_of(id).unwrap_or_else(|| panic!("{id}"));
+        let f = out.frames.iter().find(|f| f.index == i).unwrap_or_else(|| panic!("{id} framed"));
+        (f.x, f.w)
+    };
+    let (_, team) = frame(&s, "team.trigger");
+    let (dx, dw) = frame(&s, "dev");
+    let (tx, tw) = frame(&s, "dev.trigger");
+    let (ax, aw) = frame(&s, "acc");
+    let (atx, atw) = frame(&s, "acc.trigger");
+    assert!(team > 0.0, "the team keeps its trigger");
+    assert!(ax + aw <= 220.5, "the row fits: account ends at {}", ax + aw);
+    assert!(tx + tw <= dx + dw + 0.5 && atx + atw <= ax + aw + 0.5, "each trigger stays inside its Select");
+}

@@ -15974,6 +15974,9 @@
                   {
                     "id": "c3_ctx_team",
                     "component": "Select",
+                    "style": {
+                      "flexShrink": 0
+                    },
                     "props": {
                       "label": "Team",
                       "name": "team",
@@ -15994,6 +15997,9 @@
                   {
                     "id": "c3_ctx_right",
                     "component": "Stack",
+                    "style": {
+                      "minWidth": 0
+                    },
                     "props": {
                       "direction": "horizontal",
                       "gap": "xs",

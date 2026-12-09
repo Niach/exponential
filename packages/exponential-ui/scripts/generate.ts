@@ -1353,8 +1353,8 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
       component: `Stack`,
       props: { direction: `horizontal`, gap: `xs`, align: `center`, justify: `between` },
       children: [
-        { id: `ctx_team`, component: `Select`, props: { label: `Team`, name: `team`, triggerVariant: `subtle`, value: `t1`, options: [{ label: `Exponential`, value: `t1` }, { label: `Acme`, value: `t2` }] } },
-        { id: `ctx_right`, component: `Stack`, props: { direction: `horizontal`, gap: `xs`, align: `center` }, children: [
+        { id: `ctx_team`, component: `Select`, style: { flexShrink: 0 }, props: { label: `Team`, name: `team`, triggerVariant: `subtle`, value: `t1`, options: [{ label: `Exponential`, value: `t1` }, { label: `Acme`, value: `t2` }] } },
+        { id: `ctx_right`, component: `Stack`, style: { minWidth: 0 }, props: { direction: `horizontal`, gap: `xs`, align: `center` }, children: [
           { id: `ctx_device`, component: `Select`, props: { label: `Device`, name: `device`, triggerVariant: `subtle`, align: `end`, value: `d1`, options: [{ label: `Alex's MacBook Pro`, value: `d1`, icon: `laptop` }, { label: `Acme build server`, value: `d2`, icon: `server` }] } },
           { id: `ctx_account`, component: `Select`, props: { label: `Account`, name: `account`, triggerVariant: `subtle`, readOnly: true, value: `a1`, options: [{ label: `demo@acme.dev`, value: `a1` }] } },
         ] },

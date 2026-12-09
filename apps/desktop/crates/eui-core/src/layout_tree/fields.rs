@@ -394,7 +394,11 @@ impl Builder<'_, '_> {
         // #EXP-1629: so does an `inline` one (the chromeless text trigger).
         // #EXP-2668: and a `subtle` one (the context row's quiet trigger).
         let pill = owner.component == "Select" && matches!(owner.props.get("triggerVariant").and_then(Value::as_str), Some("pill" | "inline" | "subtle"));
-        let t = self.part(owner, "trigger", &owner.component, NodeKind::Leaf, json!({"alignSelf": if pill { "flex-start" } else { "stretch" }}), props);
+        // #EXP-2668: a `subtle` one never outgrows its Select (whose own
+        // `minWidth` is 0): in a tight row its value ellipsizes.
+        let subtle = owner.component == "Select" && owner.props.get("triggerVariant").and_then(Value::as_str) == Some("subtle");
+        let style = if subtle { json!({"alignSelf": "flex-start", "maxWidth": "100%", "minWidth": 0}) } else { json!({"alignSelf": if pill { "flex-start" } else { "stretch" }}) };
+        let t = self.part(owner, "trigger", &owner.component, NodeKind::Leaf, style, props);
         let disabled = bool_prop(&owner.props, "disabled");
         self.nodes[t as usize].pressable = !disabled;
         self.nodes[t as usize].trigger_for = Some(owner.id.clone());
@@ -439,6 +443,9 @@ impl Builder<'_, '_> {
         // the a11y description (a field keeps its visible label, hidden from
         // AT since the name holds it; no hint line).
         let read_only = bool_prop(&self.nodes[index as usize].props, "readOnly");
+        if subtle {
+            self.style_default(index, &[("minWidth", json!(0))]);
+        }
         let owner = self.field_open_with(index, !row && !pill && !button && !inline && !subtle);
         if read_only {
             if let Some(label) = self.slot_of_id(&format!("{}.label", owner.id)) {
