@@ -696,11 +696,12 @@ impl SurfaceView {
         let window_band = self.code_block_window(index, n);
         let cull = self.list_cull_band(index);
         let keep = if cull.is_some() { self.cull_keepers(index) } else { Vec::new() };
-        // #EXP-2681: a List's rows paint through their cached views
-        // (`view/rows.rs`), each in a wrapper as big as the List's box.
-        let cached = !pins && self.lists.contains_key(&index) && self.caches_rows(window);
+        // #EXP-2681 / #PERF-18: a List's rows and the containers among
+        // several siblings paint through their cached views (`view/rows.rs`),
+        // each in a wrapper as big as the parent's box; the rest in place.
+        let cached = !pins && self.caches_rows(window);
         let list_box = self.frames.get(index as usize).map_or((0.0, 0.0), |f| (f.w, f.h));
-        let mut rows: Vec<u32> = Vec::new();
+        let mut kids: Vec<(u32, bool)> = Vec::new();
         for &c in &n.children {
             let Some(child) = self.cache.node(c) else { continue };
             if child.hidden || child.layer != layer {
@@ -725,9 +726,7 @@ impl SurfaceView {
                 }
             }
             if cached {
-                if self.cache.node(c).is_some_and(|n| !n.hidden) {
-                    rows.push(c);
-                }
+                kids.push((c, self.is_unit(c)));
                 continue;
             }
             let Some(el) = self.paint_node(c, place, window, cx) else { continue };
@@ -742,13 +741,18 @@ impl SurfaceView {
                 out.push(el);
             }
         }
-        if !rows.is_empty() {
-            // Most rows paint anew anyway (a scroll moved them all): built
-            // in place, without a cached view's cost per row.
-            let stale = rows.iter().filter(|&&c| self.row_stale(c, &place)).count();
-            let inline = stale * 2 > rows.len();
-            for c in rows {
-                out.extend(self.cached_row(c, place, list_box, inline, window, cx));
+        if !kids.is_empty() {
+            // Most units paint anew anyway (a scroll moved them all): built
+            // in place, without a cached view's cost per unit.
+            let units = kids.iter().filter(|k| k.1).count();
+            let stale = kids.iter().filter(|k| k.1 && self.row_stale(k.0, &place)).count();
+            let inline = stale * 2 > units;
+            for (c, unit) in kids {
+                if unit {
+                    out.extend(self.cached_row(c, place, list_box, inline, window, cx));
+                } else {
+                    out.extend(self.paint_node(c, place, window, cx));
+                }
             }
         }
         if !members.is_empty() {

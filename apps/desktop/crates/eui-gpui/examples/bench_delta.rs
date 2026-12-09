@@ -13,6 +13,7 @@
 //!
 //! ```text
 //! RUSTUP_TOOLCHAIN=1.96.0 cargo run --release -p eui-gpui --example bench_delta
+//! BENCH_CACHE=0 …   # #PERF-18: without the painter's node cache
 //! ```
 
 #![allow(dead_code)]
@@ -79,7 +80,18 @@ mod linux {
             width: Some(w),
             ..Default::default()
         };
-        let window = cx.open_window(size(px(w), px(h)), move |window, cx| cx.new(|cx| SurfaceView::new(options, window, cx))).expect("a headless window");
+        // #PERF-18: the painter's node cache (`BENCH_CACHE=0`: off, every
+        // frame builds every node as before).
+        let cache = std::env::var("BENCH_CACHE").map_or(true, |v| v != "0");
+        let window = cx
+            .open_window(size(px(w), px(h)), move |window, cx| {
+                cx.new(|cx| {
+                    let mut view = SurfaceView::new(options, window, cx);
+                    view.set_row_cache(cache, cx);
+                    view
+                })
+            })
+            .expect("a headless window");
 
         let t = Instant::now();
         window
@@ -102,7 +114,7 @@ mod linux {
             ("paint-only style", |k| json!({"id": "c17", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": 4, "width": 196, "padding": 8, "borderWidth": 1, "borderColor": if k % 2 == 0 { "$color.primary" } else { "$color.border" }, "borderRadius": 8}, "children": ["t17", "r17", "b17"]})),
             ("button label", |k| json!({"id": "b17", "component": "Button", "label": format!("Open {k}"), "variant": "outline", "size": "sm"})),
         ];
-        println!("gpui delta (250 components, bench_delta.json, headless frames, ms mean / median / p95 of 200); first frame {first:.1} ms");
+        println!("gpui delta (250 components, bench_delta.json, headless frames, ms mean / median / p95 of 200, node cache {}); first frame {first:.1} ms", if cache { "on" } else { "off" });
         for (name, make) in cases {
             if only.as_deref().is_some_and(|o| o != name) {
                 continue;
@@ -121,7 +133,12 @@ mod linux {
                         let stats = view.layout_now(window, cx);
                         s.core = stats.layout_ns as f64 / 1e6;
                         s.pass = p.elapsed().as_secs_f64() * 1000.0;
-                        cx.notify();
+                        // `update_components` asked for the frame already
+                        // (with the cache, a notify of the view would
+                        // repaint everything: a host's own state changed).
+                        if !cache {
+                            cx.notify();
+                        }
                         Instant::now()
                     })
                     .unwrap();

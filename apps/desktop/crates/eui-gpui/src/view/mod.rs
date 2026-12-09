@@ -860,7 +860,8 @@ impl SurfaceView {
         self.changed = true;
         self.data_gen += 1;
         let out = self.surface.apply(message);
-        cx.notify();
+        // #PERF-18: the pass names the nodes a message changed.
+        self.notify_tracked(cx);
         out
     }
 
@@ -881,8 +882,8 @@ impl SurfaceView {
         let out = self.surface.update_components(components);
         // #PERF-15: the pass patches the node cache with the core's delta
         // (a rebuild or a renumbering included): only the changed nodes'
-        // caches and styles move.
-        cx.notify();
+        // caches and styles move; #PERF-18: and only their paint.
+        self.notify_tracked(cx);
         out
     }
 

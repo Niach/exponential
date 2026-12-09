@@ -147,17 +147,40 @@ impl SurfaceView {
         }
     }
 
-    /// The List child holding node `index` (`None`: outside every List).
-    pub(crate) fn row_of(&self, index: u32) -> Option<u32> {
-        let mut at = index;
-        loop {
-            let n = self.cache.node(at)?;
-            let parent = n.parent?;
-            if self.lists.contains_key(&parent) {
-                return Some(at);
-            }
-            at = parent;
+    /// Does node `index` paint through a cached view of its own? A List's
+    /// row, and (#PERF-18) a container among two or more children (a card
+    /// of a grid, a section of a page): what a one-prop change leaves alone
+    /// replays. A leaf, an only child or the root paints in place (its
+    /// parent's element is built anyway).
+    pub(crate) fn is_unit(&self, index: u32) -> bool {
+        let Some(n) = self.cache.node(index) else { return false };
+        let Some(p) = n.parent else { return false };
+        if n.hidden {
+            return false;
         }
+        if self.lists.contains_key(&p) {
+            return true;
+        }
+        n.kind != eui_core::layout_tree::NodeKind::Leaf && !n.children.is_empty() && self.cache.node(p).is_some_and(|parent| parent.children.len() >= 2)
+    }
+
+    /// The nearest unit holding node `index` (itself included; `None`:
+    /// none, it paints with the view).
+    pub(crate) fn row_of(&self, index: u32) -> Option<u32> {
+        self.units_of(index).next()
+    }
+
+    /// Every unit holding node `index`, innermost first: each one's cached
+    /// paint contains it.
+    pub(crate) fn units_of(&self, index: u32) -> impl Iterator<Item = u32> + '_ {
+        let mut at = Some(index);
+        std::iter::from_fn(move || loop {
+            let i = at?;
+            at = self.cache.node(i).and_then(|n| n.parent);
+            if self.is_unit(i) {
+                return Some(i);
+            }
+        })
     }
 
     /// Before the element tree is built: which rows repaint this frame.
@@ -166,14 +189,18 @@ impl SurfaceView {
         if std::mem::take(&mut rows.notified) {
             rows.all = true;
         }
-        let animating: HashSet<u32> = self.motion.animating(now).into_iter().filter_map(|i| self.row_of(i)).collect();
+        // An easing node's units, its own and every one holding it (an
+        // inner view repaints only inside a repainted outer one).
+        let animating: HashSet<u32> = self.motion.animating(now).into_iter().flat_map(|i| self.units_of(i).collect::<Vec<_>>()).collect();
         let mut repaint: HashSet<u32> = HashSet::new();
         if !rows.all {
             // Many changed nodes (a scroll, a resize): every row moved anyway.
             if rows.dirty.len() > 512 {
                 rows.all = true;
             } else {
-                repaint.extend(rows.dirty.iter().filter_map(|&i| self.row_of(i)));
+                for &i in &rows.dirty {
+                    repaint.extend(self.units_of(i));
+                }
             }
         }
         repaint.extend(animating.iter().copied());
