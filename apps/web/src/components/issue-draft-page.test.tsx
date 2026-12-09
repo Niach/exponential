@@ -258,16 +258,15 @@ describe(`IssueDraftPage scope`, () => {
 
   it(`Team › Board leads, the next identifier beside it, Create names the board`, () => {
     renderPage({ boards: [board, ios], scope: { teams, resolved: at, recents: [] } })
-    const pill = screen.getByTestId(`scope-pill`)
-    expect(pill.textContent).toBe(`Acme › Web`)
-    expect(pill.title).toBe(`Last used`)
+    // #EXP-2625: the pill IS the genUI Select: the board's name.
+    expect(screen.getByRole(`combobox`).textContent).toContain(`Web`)
     expect(screen.getByTestId(`issue-draft-next-identifier`).textContent).toBe(`WEB-8`)
     expect(screen.getByTestId(`issue-draft-create`).textContent).toBe(`Create WEB issue`)
   })
 
   it(`no default: Choose board, nothing written until a pick`, () => {
     renderPage({ boards: [board, ios], scope: { teams, resolved: nowhere, recents: [] } })
-    expect(screen.getByTestId(`scope-pill`).textContent).toBe(`Choose board`)
+    expect(screen.getByRole(`combobox`).textContent).toContain(`Choose board`)
     expect(editor.options).toMatchObject({ unplaced: true })
   })
 

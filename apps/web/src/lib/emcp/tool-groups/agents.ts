@@ -10,6 +10,8 @@ import { apps, events } from "@/db/schema"
 import { assertTeamMember } from "@/lib/team-membership"
 import { findConversation, loadAgentForUser } from "@/lib/agents/conversation"
 import { emitEventInTx } from "@/lib/events"
+import { TRIGGER_EVENT } from "@/lib/agents/triggers"
+import { noteReportedFailure } from "@/lib/agents/trigger-failures"
 import { err, ok } from "../helpers"
 import { assertTeamFullyGranted, assertTeamVisible } from "../scope"
 import { caller, page, pageInput, READ_ONLY, strictInput, uuidString } from "./shared"
@@ -99,12 +101,14 @@ export function registerAgentTools(scope: ToolScope) {
     cli: z.string().min(1).max(16).optional(),
     account: z.string().min(1).max(64).nullable().optional(),
     model: z.string().min(1).max(64).nullable().optional(),
+    // #FEED-365 (agent-settings.json `repository`).
+    repositoryId: uuidString.nullable().optional(),
   }
 
   server.registerTool(
     `exponential_agents_create`,
     {
-      description: `Create a team agent (owners only). deviceId = a device you may start on (exponential_devices list). instructions = its markdown prompt. skillIds / mcpServerIds = skills / team MCP servers every run starts with. triggers = [{kind: "schedule", cron: 5-field, tz?: IANA} | {kind: "event", name}] (+ prompt?: the wake's text), enabled: false switches one off; none = it only waits for messages. An app's agent also takes record/webhook kinds and run (apps catalog, section automations). cli, account, model = what it runs on (default: the device's). Returns the agent.`,
+      description: `Create a team agent (owners only). deviceId = a device you may start on (exponential_devices list). instructions = its markdown prompt. skillIds / mcpServerIds = skills / team MCP servers every run starts with. triggers = [{kind: "schedule", cron: 5-field, tz?: IANA} | {kind: "event", name}] (+ prompt?: the wake's text), enabled: false switches one off; none = it only waits for messages. An app's agent also takes record/webhook kinds and run (apps catalog, section automations). cli, account, model = what it runs on (default: the device's). repositoryId = a team repository its conversations start in (a worktree; null = a scratch dir). Returns the agent.`,
       inputSchema: strictInput({
         teamId: uuidString,
         name: agentFacetsSchema.shape.name,
@@ -131,7 +135,7 @@ export function registerAgentTools(scope: ToolScope) {
   server.registerTool(
     `exponential_agents_update`,
     {
-      description: `Update an agent by UUID (owners only; your own Assistant is yours: its prompt is built in, get lists what is editable). Pass only what changes. triggers REPLACES the whole list: keep each kept trigger's id from get, or its firing history resets (a kept one keeps prompt/run unless named); enabled: false switches one off. An app's automations are its agent's triggers (apps catalog, section automations). A new deviceId moves its conversations there. New instructions apply from its next conversation: exponential_sessions_send {agentId, text: "/new"} starts it. Returns the agent.`,
+      description: `Update an agent by UUID (owners only; your own Assistant is yours: its prompt is built in, get lists what is editable). Pass only what changes. triggers REPLACES the whole list: keep each kept trigger's id from get, or its firing history resets (a kept one keeps prompt/run unless named); enabled: false switches one off. An app's automations are its agent's triggers (apps catalog, section automations). A new deviceId moves its conversations there; a new repositoryId (null = none) ends them, the next starts in it. A trigger failing the same way 3 times in a row switches itself off. New instructions apply from its next conversation: exponential_sessions_send {agentId, text: "/new"} starts it. Returns the agent.`,
       inputSchema: strictInput({
         id: uuidString,
         name: agentFacetsSchema.shape.name.optional(),
@@ -197,6 +201,9 @@ export function registerAgentTools(scope: ToolScope) {
             emittedBy: own ? { sessionId: own.id } : { userId: user.id },
           })
         )
+        // #FEED-365 (agent-settings.json `triggerFailures`): the woken agent
+        // says its trigger's run failed.
+        if (own && parsedName === TRIGGER_EVENT.failed) await noteReportedFailure(own.id, parsedPayload)
         return ok({ id: event.id, name: event.name, createdAt: event.createdAt })
       } catch (e) {
         return err(e)

@@ -73,7 +73,8 @@
         "prefix": "EXP",
         "sortOrder": 1,
         "icon": "code",
-        "repositoryId": "r1"
+        "repositoryId": "r1",
+        "color": "#3b82f6"
       },
       {
         "id": "b3",
@@ -91,7 +92,8 @@
         "prefix": "SITE",
         "sortOrder": 2,
         "icon": "globe",
-        "repositoryId": "r2"
+        "repositoryId": "r2",
+        "color": "#22c55e"
       },
       {
         "id": "b5",
@@ -156,6 +158,14 @@
       "all": "scope-shortcut-all",
       "only": "scope-shortcut-only",
       "done": "scope-done"
+    }
+  },
+  "select": {
+    "copy": {
+      "onlyTeam": "Only {team}",
+      "onlyThis": "Only this team",
+      "count": "{count} teams",
+      "board": "Board"
     }
   }
 }

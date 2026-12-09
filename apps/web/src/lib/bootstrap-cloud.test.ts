@@ -21,6 +21,7 @@ vi.mock(`@/lib/apps/a2ui10-migrate`, () => ({ migrateA2ui10Once: (...args: unkno
 const migrateExpress7Once = vi.fn()
 vi.mock(`@/lib/apps/express-migrate`, () => ({ migrateExpress7Once: (...args: unknown[]) => migrateExpress7Once(...args) }))
 vi.mock(`@/lib/apps/automations-migrate`, () => ({ migrateAppAutomations: async () => 0 }))
+vi.mock(`@/lib/apps/app-agent`, () => ({ backfillAppAgents: async () => 0 }))
 
 // bootstrapCloud memoizes its promise in module state — re-import per test.
 async function importModule() {

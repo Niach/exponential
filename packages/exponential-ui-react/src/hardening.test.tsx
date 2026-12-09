@@ -16,6 +16,7 @@ import { useState } from "react"
 import { BIND_FUNCTIONS, CORE_CATALOG_ID, LIMIT_ISSUES, MAX_TEMPLATE_ITEMS, reduceNested } from "@exponential_app/eui"
 import type { NestedNode } from "@exponential_app/eui"
 import { ExponentialSurface, surfaceLayout } from "./surface"
+import { HostFormFactorContext } from "./context"
 import { CLIENT_FUNCTIONS, hostPath, LITERAL_ROWS_ROOT } from "@exponential_app/eui/web"
 import { BASE_CSS } from "@exponential_app/eui/web"
 import { defineReactExtension } from "./extensions"
@@ -91,6 +92,15 @@ describe(`VAPP-218: form-factor conditions`, () => {
     const root = tree({ id: `n`, component: `Box`, style: { "@media (form-factor: phone)": { gap: 4 } } })
     const { container } = render(<ExponentialSurface root={root} theme="neutral" width={1280} formFactor="phone" id="ff" />)
     expect((container.firstElementChild as HTMLElement).dataset.xq).toBe(`form-factor-phone`)
+  })
+  it(`#EXP-2427: the app's HostFormFactorContext reaches every surface; a narrow desktop pane stays wide; the prop still wins`, () => {
+    const root = tree({ id: `n`, component: `Box`, style: { "@media (form-factor: phone)": { gap: 4 }, "@media (form-factor: wide)": { gap: 8 } } })
+    const pane = render(<HostFormFactorContext.Provider value="wide"><ExponentialSurface root={root} theme="neutral" width={400} id="ffw" /></HostFormFactorContext.Provider>)
+    expect((pane.container.firstElementChild as HTMLElement).dataset.xq).toBe(`form-factor-wide`)
+    const phone = render(<HostFormFactorContext.Provider value="phone"><ExponentialSurface root={root} theme="neutral" width={1280} id="ffp" /></HostFormFactorContext.Provider>)
+    expect((phone.container.firstElementChild as HTMLElement).dataset.xq).toBe(`form-factor-phone`)
+    const frame = render(<HostFormFactorContext.Provider value="wide"><ExponentialSurface root={root} theme="neutral" width={400} formFactor="phone" id="ffo" /></HostFormFactorContext.Provider>)
+    expect((frame.container.firstElementChild as HTMLElement).dataset.xq).toBe(`form-factor-phone`)
   })
   it(`#EXP-2303: a phone surface marks data-xui-touch (the controls' hit areas); wide and unmeasured never`, () => {
     expect(surfaceLayout({ width: 390, height: undefined, measured: true }, inputs).touch).toBe(true)

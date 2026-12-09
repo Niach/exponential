@@ -598,3 +598,31 @@ fn an_overflowing_page_body_never_squeezes_its_app_bar() {
     assert_eq!(page.h, 300.0, "the page fills its box");
     assert_eq!(bar.h, 48.0, "the app bar keeps $control.appBar");
 }
+
+/// #EXP-2555: a host styles a hover trigger at once: `hover` +
+/// `hover-pending` waits out its open delay (no overlay yet), clearing
+/// `hover-pending` opens it, and `hover-hold` (no style) holds it through the
+/// leave grace.
+#[test]
+fn a_pending_trigger_hover_styles_without_opening_and_a_hold_keeps_it_open() {
+    let mut s = surface(json!({"id": "root", "component": "Box", "children": [
+        {"id": "hc", "component": "Popover", "props": {"openOn": "hover"}, "slots": {"trigger": {"id": "who", "component": "Button", "props": {"label": "Ada", "variant": "ghost"}}},
+         "children": [{"id": "card", "component": "Text", "props": {"text": "Ada Lovelace"}}]}
+    ]}));
+    s.set_viewport(400.0, 600.0, None);
+    let mut m = fixed();
+    s.layout(&mut m);
+    let idle = s.visual(s.index_of("who").unwrap()).and_then(|v| v.background_color.clone());
+    s.set_states("who", vec!["hover".into(), "hover-pending".into()]);
+    assert!(s.layout(&mut m).layers.is_empty(), "the open delay runs");
+    let pending = s.visual(s.index_of("who").unwrap()).and_then(|v| v.background_color.clone());
+    assert!(pending.is_some() && pending != idle, "styled as hovered at once: {idle:?} → {pending:?}");
+    s.set_states("who", vec!["hover".into()]);
+    assert!(s.layout(&mut m).layers.iter().any(|l| l.owner == "hc"), "the delay ran out: open");
+    assert_eq!(s.visual(s.index_of("who").unwrap()).and_then(|v| v.background_color.clone()), pending, "the same hover style");
+    s.set_states("who", vec!["hover-hold".into()]);
+    assert!(s.layout(&mut m).layers.iter().any(|l| l.owner == "hc"), "held through the grace");
+    assert_eq!(s.visual(s.index_of("who").unwrap()).and_then(|v| v.background_color.clone()), idle, "a hold is no hover style");
+    s.set_states("who", vec![]);
+    assert!(s.layout(&mut m).layers.is_empty(), "the grace ran out: closed");
+}

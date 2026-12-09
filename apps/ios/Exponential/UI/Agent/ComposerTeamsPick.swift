@@ -71,8 +71,6 @@ struct ComposerTeamsBinding {
 /// team. Only with more than one team.
 struct ComposerScopePill: View {
     let binding: ComposerTeamsBinding
-    /// The chat surface's recents (Home's Suggested).
-    var recents: [ScopePicker.Entry] = []
     /// The resolved default (Home), whose reason captions the sheet.
     var resolved: ScopePicker.Default?
     /// #EXP-2275: counts the live cues that moved the pick (Home).
@@ -98,9 +96,9 @@ struct ComposerScopePill: View {
     }
 
     /// The reason shows while the pick is still the default.
-    private var hint: String? {
-        guard single, let resolved, let reason = resolved.reason, resolved.teamId == value.teamId else { return nil }
-        return ScopePicker.reasonHints[reason] ?? nil
+    private var reason: String? {
+        guard single, let resolved, resolved.teamId == value.teamId else { return nil }
+        return resolved.reason
     }
 
     var body: some View {
@@ -110,9 +108,7 @@ struct ComposerScopePill: View {
                 mode: .team,
                 multi: !single,
                 value: value,
-                recents: single ? recents : [],
-                resolved: single ? resolved : nil,
-                hint: hint,
+                reason: reason,
                 teamIcons: Dictionary(
                     binding.teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
                     uniquingKeysWith: { first, _ in first }

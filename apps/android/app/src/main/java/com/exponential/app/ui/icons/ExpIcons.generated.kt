@@ -10164,6 +10164,7 @@ public object ExpIcons {
         "attachment-video" -> `file-play`
         "auth-passkey" -> `fingerprint`
         "automation-off" -> `ban`
+        "board-flow" -> `chart-line`
         "call-end" -> `phone-off`
         "call-incoming" -> `phone-incoming`
         "call-mute" -> `mic`
@@ -10544,6 +10545,8 @@ public object ExpIcons {
     public val authPasskey: ImageVector get() = `fingerprint`
     /** Concept `automation-off`. */
     public val automationOff: ImageVector get() = `ban`
+    /** Concept `board-flow`. */
+    public val boardFlow: ImageVector get() = `chart-line`
     /** Concept `call-end`. */
     public val callEnd: ImageVector get() = `phone-off`
     /** Concept `call-incoming`. */

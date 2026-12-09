@@ -76,7 +76,10 @@ export async function endPrivateConversationsInTx(
   tx: Tx,
   agentId?: string,
   /** #EXP-2335: collects the session ids this ended (their kills, after commit). */
-  endedOut?: string[]
+  endedOut?: string[],
+  /** #FEED-365: a repository change ends EVERY conversation of the agent,
+   *  its group chat included, each keeping its visibility. */
+  repositoryChange = false
 ): Promise<string[]> {
   const rows = await tx
     .select({ id: sessions.id })
@@ -87,7 +90,7 @@ export async function endPrivateConversationsInTx(
         isNull(sessions.parentId),
         isNull(sessions.appId),
         ne(agents.role, `assistant`),
-        or(isNull(agents.groupChatId), ne(agents.groupChatId, sessions.id)),
+        repositoryChange ? undefined : or(isNull(agents.groupChatId), ne(agents.groupChatId, sessions.id)),
         agentId ? eq(agents.id, agentId) : undefined
       )
     )
@@ -110,13 +113,17 @@ export async function endPrivateConversationsInTx(
     .where(and(inArray(sessions.rootId, rootIds), ne(sessions.status, `ended`)))
     .returning({ id: sessions.id })
   // #EXP-2335: each ended row says why.
-  await postEndLinesInTx(tx, ended.map((row) => row.id), END_LINES.groupChatMove)
+  await postEndLinesInTx(tx, ended.map((row) => row.id), repositoryChange ? END_LINES.agentRepository : END_LINES.groupChatMove)
   endedOut?.push(...ended.map((row) => row.id))
   // #FEED-299: an ended run's waiting cards (and their mirrors) close with it.
   await closeAskMirrorsOf(tx, ended.map((row) => row.id), now)
   // Detached: no cascade takes the tree with its agent, and it reads as an
   // ended chat (titled after the agent, as every conversation is).
   await tx.update(sessions).set({ agentId: null }).where(inArray(sessions.rootId, rootIds))
+  if (repositoryChange) {
+    await tx.update(agents).set({ groupChatId: null }).where(eq(agents.id, agentId!))
+    return rootIds
+  }
   // #EXP-2119: due for a rotation (its member may write on): a holder rotates
   // it, the old epoch stays readable to the member (OLDER EPOCHS).
   await restampTreesInTx(tx, rootIds, false)

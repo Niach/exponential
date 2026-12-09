@@ -1520,6 +1520,11 @@ fn commit_batch<T: ShapeRow>(entity: &Entity<Collection<T>>, batch: Batch<T>, ph
     // #LOGS-2: the foreground half of a shape batch (the writes + notify).
     let _span = tracing::debug_span!("sync.apply", shape = T::spec().name).entered();
     entity.update(cx, |collection, cx| {
+        // #EXP-2555: an idle shape's `up-to-date` heartbeat lands here with
+        // no rows; telling its observers then re-rendered (and drew) every
+        // visible view of the collection about once a minute per shape, so
+        // an idle online IDE never stopped drawing. Notify only on a change.
+        let changed = heartbeat_changes(collection, &batch, phase, up_to_date);
         for (key, row) in batch {
             match row {
                 Some(row) => collection.upsert(key, row),
@@ -1528,8 +1533,16 @@ fn commit_batch<T: ShapeRow>(entity: &Entity<Collection<T>>, batch: Batch<T>, ph
         }
         collection.set_phase(phase);
         collection.caught_up |= up_to_date;
-        cx.notify();
+        if changed {
+            cx.notify();
+        }
     });
+}
+
+/// #EXP-2555: whether a batch changes what the collection's observers read:
+/// any row write, a new sync phase, or the first `up-to-date`.
+fn heartbeat_changes<T>(collection: &Collection<T>, batch: &Batch<T>, phase: ShapeSyncPhase, up_to_date: bool) -> bool {
+    !batch.is_empty() || collection.phase != phase || (up_to_date && !collection.caught_up)
 }
 
 fn prepare_for<T: ShapeRow + Send + 'static>(
@@ -2237,6 +2250,26 @@ mod tests {
             Value::Object(map) => map,
             _ => panic!("expected object"),
         }
+    }
+
+    /// #EXP-2555: an idle shape's empty `up-to-date` heartbeat is no change
+    /// (its observers would re-render and draw for nothing); rows, a new
+    /// phase or the first `up-to-date` are.
+    #[test]
+    fn an_empty_heartbeat_on_a_live_shape_changes_nothing() {
+        let mut live = Collection::<()>::new();
+        live.set_phase(ShapeSyncPhase::Live);
+        live.caught_up = true;
+        assert!(!heartbeat_changes(&live, &vec![], ShapeSyncPhase::Live, true));
+        assert!(!heartbeat_changes(&live, &vec![], ShapeSyncPhase::Live, false));
+        let row = vec![(RowKey::Single("a".into()), Some(()))];
+        assert!(heartbeat_changes(&live, &row, ShapeSyncPhase::Live, true));
+        let gone = vec![(RowKey::Single("a".into()), None)];
+        assert!(heartbeat_changes(&live, &gone, ShapeSyncPhase::Live, true));
+        assert!(heartbeat_changes(&live, &vec![], ShapeSyncPhase::Refetching, false));
+        let mut cached = Collection::<()>::new();
+        cached.set_phase(ShapeSyncPhase::Live);
+        assert!(heartbeat_changes(&cached, &vec![], ShapeSyncPhase::Live, true), "the first up-to-date flips is_caught_up");
     }
 
     // EXP-501: an account whose failure streak long outlived the grace —

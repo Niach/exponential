@@ -97,6 +97,7 @@ struct WorkflowWorkCardRow: View {
         let card = workflow.workCard
         let folded = workflow.workCardFoldedPhases(card)
         let duplicates = workflow.agents.compactMap { runFor($0.agentId)?.duplicateDetail }
+        let held = WorkCardHolds.shared.hold(workflow.id, card)
         WorkCardView(
             card: card,
             foldedPhases: folded.isEmpty ? nil : folded,
@@ -104,11 +105,28 @@ struct WorkflowWorkCardRow: View {
                 if let agentId = workflow.workCardLaneAgentId(phase: phase, lane: lane) {
                     onOpenAgent(agentId)
                 }
-            }
+            },
+            held: held
         ) {
             DuplicateWarnings(details: duplicates)
         }
         .accessibilityIdentifier("agent-workflow-card")
+    }
+}
+
+/// #EXP-2630 HOLD: the rows height each running workflow's card has kept
+/// (`WorkCards.hold`), by workflow id. Outside the row so a lazy transcript
+/// recreating it keeps the hold; not observed (the card re-renders on its
+/// own data), an entry goes when its workflow settles.
+@MainActor
+final class WorkCardHolds {
+    static let shared = WorkCardHolds()
+    private var held: [String: Double] = [:]
+
+    func hold(_ id: String, _ card: WorkCard) -> Double {
+        let next = WorkCards.hold(held[id] ?? 0, card)
+        if next > 0 { held[id] = next } else { held[id] = nil }
+        return next
     }
 }
 

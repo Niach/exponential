@@ -57,13 +57,12 @@ export function BoardPicker({
           const board = boards.find((row) => row.id === option.board)
           if (board && board.id !== selectedBoardId) setPendingBoard(board)
         }}
-        title="Move to board"
         disabled={disabled}
         open={disabled ? false : open}
         onOpenChange={onOpenChange}
         hideTrigger={hideTrigger}
         trigger={
-          trigger ?? (
+          hideTrigger ? undefined : trigger ?? (
             <Pill mode="action" disabled={disabled}>
               <BoardGlyph
                 board={selectedBoard ?? { color: BOARD_FALLBACK_COLOR }}

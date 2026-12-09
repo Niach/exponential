@@ -1,5 +1,5 @@
 {
-  "$comment": "THE TREE (lib/sessions/send.ts startRoot/startChild/reviveRoot/continueSession, lifecycle.ts, trpc sessions.claim/report). ONE tree per root session: a root (depth 0, rootId = its id) and children (parentId, rootId inherited, depth + 1). Every new session is `queued` on a device with its first message PENDING: a caller session's message is agent-authored (`authorSessionId` = the caller), a person's is user-authored; a blank text posts nothing. A child posts a `session` card on its parent (informational). #EXP-2597 (server only: the hub knows no forge): a calling session's child on a parent whose branch is not on origin is refused (copy.parentBranchUnpublished: push it first), since the child's brief fetches that branch and bases its PR on it; a parent with no branch or repository, a person's start and a forge that cannot answer pass. A root started from inside a session is WATCHED by it (wakeOn) and posts `thread_started` on it; its device defaults to the caller root's when that tree has an acting agent, else none = refused (`invalid`). #EXP-2600: a start naming no parent that carries `wakeOn` is refused (`invalid`, copy.wakeOnNeedsTarget) and starts nothing: a wake names the session it wakes (the caller's own for a self-wake), it never starts a root. CAPS (rules.caps): a child deeper than treeMaxDepth = `invalid`, a tree already at treeMaxSessions LIVE sessions = `limit`; an ended branch frees its slot. CLAIM: only the named device (`conflict`), never an ended row; queued → running, startedAt stamped once, an `unclaimed` flag clears; the FIRST claim delivers the first input as the brief's Request (consumed, the `brief` effect names it, sealed or not: #FEED-178) and says `session_claimed` to the listeners (non-waking, no self fallback). A message to an ENDED root session REVIVES the same row (idle, nothing flagged, message pending) and, as at its start, it is WATCHED again (#FEED-206: its report had dropped every watch): by its starter (the live session carrying its `thread_started` card, whoever revives it) and by a calling session outside its tree; to an ENDED child it CONTINUES as a new sibling when a person sends it or the calling session asks to (`resume: true`); #EXP-2581 NOTE: a calling session's message to an ended child WITHOUT `resume` is a note there: posted on the ended row as the caller's line, never pending (nothing wakes, nothing starts, no card on the parent; a keyed tree still takes sealed text only), the result naming that row and warning copy.endedNote; otherwise it CONTINUES as a new sibling (`freshId`; same parent and depth; `continuedFromId` = the ended row, the lineage a logical session walks (#EXP-1402); the caps apply whoever sends it, a session outside the tree included; a `session` card on the parent and, sent by anyone but the parent, one server line there, not waking (copy.continuedBy: the ended and the new session, the sender: a session by its label, a person by name)); with no text it is refused. #EXP-2437 CONTINUATION: an ended child whose lineage (`continuedFromId`, followed down) has a LIVE session is never continued again: the send goes to the newest live one exactly as a send to a running session, the result warning copy.continuationRedirect (two quick sends = one continuation, so two live sessions never share the ended one's branch and worktree). A calling session whose input still holds the ended child's END REPORT unread (pending: a stop and a text racing the child's end, from its parent or a watcher) is refused (`conflict`, copy.endedReportUnread) and nothing changes: it has not seen the end; once that report is consumed, its message continues the child as above. A message to a child that is stopping but still live is pending input like any other. #EXP-2581 PARK: a session's OWN End (`endedBy` = itself; not an agent's conversation, not a subagent) while pull requests it opened are still open (the host names them: `openPullRequests` [{id, number}]) does NOT end it: nothing ends or is killed (its turn just finishes), it waits on each PR's CI and close (`pr_checks` + `pr_closed` watches, ids `park:<prId>:checks|closed`, labels copy.parkWatchChecks / copy.parkWatchClosed, held ones kept, never refused by the watch cap), its live parent hears ONE waking server line (copy.parked: the session's label, the PRs as `#N, #M`), and the result is `{sessionId, endedIds: [], parked: [prIds], warning: copy.parkedSelf}`. CI settling, a bounce (the host's line into it) and the merge or close wake it IN PLACE with its context; its next own End with no open PR ends it as below. A person's End, a parent's End over its subtree and an End by another session always end. END: a root's End ends its whole live tree, a child's its subtree, deepest first then oldest first, EXCEPT what is working (#EXP-2335): a descendant mid-turn (`busy`), every session between it and the named one (its report needs a live parent chain) and a spared session's subagents keep running (the named session itself always ends); each spared one (not a subagent) gets a WAKING system line (copy.endSpared, or copy.endSparedParent for one kept alive only by work below it) saying who ended which session and why, and to finish its turn, commit and push, then end itself with a summary. Each row that ends flips ended (busy/needsInput/blocked cleared), its open ask mirrors close; a row without its own summary (not a subagent; a summary a keyed tree dropped counts as given) first gets its END LINE, a pre-consumed system line its report then carries instead of its last reply: the named one copy.endByPerson (a person ended it) or copy.endNamedBare, a descendant copy.endCascade (the named session, the actor, its quoted summary or copy.endWhyNone / copy.endWhySealed); a row on a branch (the server's; the hub has none) adds copy.endWhere. `endedBy` = the actor: `{kind: person, name}` or `{kind: session, id}` (the server adds its title); none = copy.endActorUnknown. Sessions are named by their title quoted plus their first 8 id characters, else those alone. Then it says `session_ended` on itself and REPORTS into its parent and watchers (bus.json); then each is killed. #EXP-2587: a session ending ITSELF (an MCP end whose caller is among the rows it ends) is killed last, `SELF_END_KILL_GRACE_MS` (5 s) after the call answered: its kill used to reach the device before the answer, so 27-64% of end calls read 'connection closed… the tool may have run' and agents called tools after. The answer to the caller's own end carries `next` (stop now: no more tool calls, no text). An agent's conversation never ends (its children do). A device report `status: ended` (the process is gone) ends a child and a root that never finished a turn (a refused launch); a root that finished one and an agent's conversation go idle instead. #EXP-2335: a row it ends without an `endReason` (not a subagent) first gets copy.endProcessGone, a pre-consumed system line on itself that names the cause; its report stays its own (its last plain reply, else the fallback); with an `endReason` the report carries that reason (rules.report). #EXP-1720 + #EXP-2027 TEAMS OF A TREE (`treeTeams`): a root's own team, then its `scopeTeamIds` (its Teams pick; emcp access.json `treeScope`). WHO PICKS: the Assistant's conversation root (an `assistant` agent's: the teams picked for the turn) and every PLAIN CHAT root (no acting agent, or one the Assistant's tree started: the composer's + menu Teams); never a team agent's tree (its conversation, or a root its tree started: its own team only) and never a child (`invalid`, copy.scopeNotPickable). A message's `scopeTeamIds` into such a root replaces its scope (deduplicated, its own team dropped); a NEW plain chat takes one at its start (`send.start` without parentId: `teamId` = its primary team, the others its scope). A calling session picks only teams its own tree works in, else `forbidden` (copy.teamOutOfScope): a session never widens a chat past its own reach; the server adds that the pick is its root's STARTER's and ∩ their teams of the moment. NULL: the server resolves the Assistant root's null as every team its member belongs to; a plain chat's null (or `[]`) = ITS OWN TEAM ONLY (a chat picking every team stores them by id), a team agent's tree = its own team whatever is stored. The hub knows no memberships: its cases name scopes explicitly and read null as none picked. A new session of a tree (a child, or a root ANY calling session starts) takes `teamId` when given: one of its tree's teams, else refused (`forbidden`, copy.teamOutOfScope); none = the parent's / the caller's team, EXCEPT (#FEED-341, server-only: the hub knows no rows' teams) a new ROOT that names a repository, issues or a prompt of exactly one of the starter's teams takes that team before the tree check (several = refused naming the teams, `pass teamId`; never the issue rule's copy). So a team agent's tree stays in its team, the Assistant's children spawn in their target team and a chat's children start in any of its picked teams. The gate clamps every MCP request speaking for a session to its tree's teams (lib/sessions/tree-teams.ts, acting.ts).",
+  "$comment": "THE TREE (lib/sessions/send.ts startRoot/startChild/reviveRoot/continueSession, lifecycle.ts, trpc sessions.claim/report). ONE tree per root session: a root (depth 0, rootId = its id) and children (parentId, rootId inherited, depth + 1). Every new session is `queued` on a device with its first message PENDING: a caller session's message is agent-authored (`authorSessionId` = the caller), a person's is user-authored; a blank text posts nothing. A child posts a `session` card on its parent (informational). #EXP-2597 (server only: the hub knows no forge): a calling session's child on a parent whose branch is not on origin is refused (copy.parentBranchUnpublished: push it first), since the child's brief fetches that branch and bases its PR on it; a parent with no branch or repository, a person's start and a forge that cannot answer pass. A root started from inside a session is WATCHED by it (wakeOn) and posts `thread_started` on it; its device defaults to the caller root's when that tree has an acting agent, else none = refused (`invalid`). #EXP-2600: a start naming no parent that carries `wakeOn` is refused (`invalid`, copy.wakeOnNeedsTarget) and starts nothing: a wake names the session it wakes (the caller's own for a self-wake), it never starts a root. CAPS (rules.caps): a child deeper than treeMaxDepth = `invalid`, a tree already at treeMaxSessions LIVE sessions = `limit`; an ended branch frees its slot. CLAIM: only the named device (`conflict`), never an ended row; queued → running, startedAt stamped once, an `unclaimed` flag clears; the FIRST claim delivers the first input as the brief's Request (consumed, the `brief` effect names it, sealed or not: #FEED-178) and says `session_claimed` to the listeners (non-waking, no self fallback). A message to an ENDED root session REVIVES the same row (idle, nothing flagged, message pending) and, as at its start, it is WATCHED again (#FEED-206: its report had dropped every watch): by its starter (the live session carrying its `thread_started` card, whoever revives it) and by a calling session outside its tree; to an ENDED child it CONTINUES as a new sibling when a person sends it or the calling session asks to (`resume: true`); #EXP-2581 NOTE: a calling session's message to an ended child WITHOUT `resume` is a note there: posted on the ended row as the caller's line, never pending (nothing wakes, nothing starts, no card on the parent; a keyed tree still takes sealed text only), the result naming that row and warning copy.endedNote; otherwise it CONTINUES as a new sibling (`freshId`; same parent and depth; `continuedFromId` = the ended row, the lineage a logical session walks (#EXP-1402); the caps apply whoever sends it, a session outside the tree included; a `session` card on the parent and, sent by anyone but the parent, one server line there, not waking (copy.continuedBy: the ended and the new session, the sender: a session by its label, a person by name)); with no text it is refused. #EXP-2437 CONTINUATION: an ended child whose lineage (`continuedFromId`, followed down) has a LIVE session is never continued again: the send goes to the newest live one exactly as a send to a running session, the result warning copy.continuationRedirect (two quick sends = one continuation, so two live sessions never share the ended one's branch and worktree). A calling session whose input still holds the ended child's END REPORT unread (pending: a stop and a text racing the child's end, from its parent or a watcher) is refused (`conflict`, copy.endedReportUnread) and nothing changes: it has not seen the end; once that report is consumed, its message continues the child as above. A message to a child that is stopping but still live is pending input like any other. #EXP-2581 PARK: a session's OWN End (`endedBy` = itself; not an agent's conversation, not a subagent) while pull requests it opened are still open (the host names them: `openPullRequests` [{id, number}]) does NOT end it: nothing ends or is killed (its turn just finishes), it waits on each PR's CI and close (`pr_checks` + `pr_closed` watches, ids `park:<prId>:checks|closed`, labels copy.parkWatchChecks / copy.parkWatchClosed, held ones kept, never refused by the watch cap), its live parent hears ONE waking server line (copy.parked: the session's label, the PRs as `#N, #M`), and the result is `{sessionId, endedIds: [], parked: [prIds], warning: copy.parkedSelf}`. CI settling, a bounce (the host's line into it) and the merge or close wake it IN PLACE with its context; its next own End with no open PR ends it as below. A person's End, a parent's End over its subtree and an End by another session always end. END: a root's End ends its whole live tree, a child's its subtree, deepest first then oldest first, EXCEPT what is working (#EXP-2335): a descendant mid-turn (`busy`), every session between it and the named one (its report needs a live parent chain) and a spared session's subagents keep running (the named session itself always ends); each spared one (not a subagent) gets a WAKING system line (copy.endSpared, or copy.endSparedParent for one kept alive only by work below it) saying who ended which session and why, and to finish its turn, commit and push, then end itself with a summary. Each row that ends flips ended (busy/needsInput/blocked cleared), its open ask mirrors close; a row without its own summary (not a subagent; a summary a keyed tree dropped counts as given) first gets its END LINE, a pre-consumed system line its report then carries instead of its last reply: the named one copy.endByPerson (a person ended it) or copy.endNamedBare, a descendant copy.endCascade (the named session, the actor, its quoted summary or copy.endWhyNone / copy.endWhySealed); a row on a branch (the server's; the hub has none) adds copy.endWhere. `endedBy` = the actor: `{kind: person, name}` or `{kind: session, id}` (the server adds its title); none = copy.endActorUnknown. Sessions are named by their title quoted plus their first 8 id characters, else those alone. Then it says `session_ended` on itself and REPORTS into its parent and watchers (bus.json); then each is killed. #EXP-2587: a session ending ITSELF (an MCP end whose caller is among the rows it ends) is killed last, `SELF_END_KILL_GRACE_MS` (5 s) after the call answered: its kill used to reach the device before the answer, so 27-64% of end calls read 'connection closed… the tool may have run' and agents called tools after. The answer to the caller's own end carries `next` (stop now: no more tool calls, no text). An agent's conversation never ends (its children do). A device report `status: ended` (the process is gone) ends a child and a root that never finished a turn (a refused launch); a root that finished one and an agent's conversation go idle instead. #FEED-359: a CHILD's `ended` report without an `endReason` (its process went away) while it still holds work, a pull request it opened still open (the host names them: `openPullRequests` [{id, number}]) or a live child of its own (not a subagent), never ends it: it goes idle like a lost process (mid-turn = the `restarted` interruption with resume; no line, no report, no kill), resumable in place, and a message wakes it as any idle child's (never a note). A parked session is one such child. #EXP-2335: a row it ends without an `endReason` (not a subagent) first gets copy.endProcessGone, a pre-consumed system line on itself that names the cause; its report stays its own (its last plain reply, else the fallback); with an `endReason` the report carries that reason (rules.report). #EXP-1720 + #EXP-2027 TEAMS OF A TREE (`treeTeams`): a root's own team, then its `scopeTeamIds` (its Teams pick; emcp access.json `treeScope`). WHO PICKS: the Assistant's conversation root (an `assistant` agent's: the teams picked for the turn) and every PLAIN CHAT root (no acting agent, or one the Assistant's tree started: the composer's + menu Teams); never a team agent's tree (its conversation, or a root its tree started: its own team only) and never a child (`invalid`, copy.scopeNotPickable). A message's `scopeTeamIds` into such a root replaces its scope (deduplicated, its own team dropped); a NEW plain chat takes one at its start (`send.start` without parentId: `teamId` = its primary team, the others its scope). A calling session picks only teams its own tree works in, else `forbidden` (copy.teamOutOfScope): a session never widens a chat past its own reach; the server adds that the pick is its root's STARTER's and ∩ their teams of the moment. NULL: the server resolves the Assistant root's null as every team its member belongs to; a plain chat's null (or `[]`) = ITS OWN TEAM ONLY (a chat picking every team stores them by id), a team agent's tree = its own team whatever is stored. The hub knows no memberships: its cases name scopes explicitly and read null as none picked. A new session of a tree (a child, or a root ANY calling session starts) takes `teamId` when given: one of its tree's teams, else refused (`forbidden`, copy.teamOutOfScope); none = the parent's / the caller's team, EXCEPT (#FEED-341, server-only: the hub knows no rows' teams) a new ROOT that names a repository, issues or a prompt of exactly one of the starter's teams takes that team before the tree check (several = refused naming the teams, `pass teamId`; never the issue rule's copy). So a team agent's tree stays in its team, the Assistant's children spawn in their target team and a chat's children start in any of its picked teams. The gate clamps every MCP request speaking for a session to its tree's teams (lib/sessions/tree-teams.ts, acting.ts).",
   "cases": [
     {
       "name": "a person starts a root: queued, its first message pending",
@@ -2582,6 +2582,194 @@
       "expect": {
         "sessions": {
           "r1": {
+            "status": "ended"
+          }
+        }
+      }
+    },
+    {
+      "name": "#FEED-359: a child's process going away while it holds work (an open pull request it opened, a live child) never ends it: it idles (mid-turn = restarted with resume) and a message wakes it in place; with an endReason, or holding nothing, it still ends",
+      "given": {
+        "sessions": [
+          {
+            "id": "r1"
+          },
+          {
+            "id": "c1",
+            "parentId": "r1",
+            "status": "running",
+            "busy": true
+          },
+          {
+            "id": "c2",
+            "parentId": "r1",
+            "status": "idle",
+            "busy": false
+          },
+          {
+            "id": "g1",
+            "parentId": "c2",
+            "status": "running",
+            "busy": true
+          },
+          {
+            "id": "c3",
+            "parentId": "r1",
+            "status": "running",
+            "busy": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "kind": "device.report",
+            "at": 60000,
+            "data": {
+              "sessionId": "c1",
+              "deviceId": "d1",
+              "status": "ended",
+              "openPullRequests": [
+                {
+                  "id": "pr1",
+                  "number": 42
+                }
+              ]
+            }
+          },
+          "effects": [],
+          "result": {
+            "sessionId": "c1"
+          }
+        },
+        {
+          "event": {
+            "kind": "device.report",
+            "at": 60000,
+            "data": {
+              "sessionId": "c2",
+              "deviceId": "d1",
+              "status": "ended"
+            }
+          },
+          "effects": [],
+          "result": {
+            "sessionId": "c2"
+          }
+        },
+        {
+          "event": {
+            "kind": "send.message",
+            "at": 120000,
+            "data": {
+              "sessionId": "c1",
+              "userId": "u1",
+              "text": "CI is red on #42."
+            }
+          },
+          "effects": [
+            {
+              "kind": "post",
+              "messageId": "m1",
+              "to": "c1",
+              "authorKind": "user",
+              "authorSessionId": null,
+              "body": "CI is red on #42.",
+              "card": null,
+              "sealed": false,
+              "waking": true
+            }
+          ],
+          "result": {
+            "sessionId": "c1",
+            "messageId": "m1"
+          }
+        },
+        {
+          "event": {
+            "kind": "device.report",
+            "at": 180000,
+            "data": {
+              "sessionId": "c3",
+              "deviceId": "d1",
+              "status": "ended",
+              "endReason": "stalled",
+              "openPullRequests": [
+                {
+                  "id": "pr3",
+                  "number": 43
+                }
+              ]
+            }
+          },
+          "effects": [
+            {
+              "kind": "post",
+              "messageId": "m2",
+              "to": "c3",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "",
+              "card": {
+                "kind": "event",
+                "event": "session_ended",
+                "sessionId": "c3"
+              },
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "post",
+              "messageId": "m3",
+              "to": "r1",
+              "authorKind": "agent",
+              "authorSessionId": "c3",
+              "body": "Stopped responding mid-turn (no output, and an interrupt changed nothing), so its device ended the run. A message to it resumes the work.",
+              "card": {
+                "kind": "report",
+                "sessionId": "c3",
+                "summary": "Stopped responding mid-turn (no output, and an interrupt changed nothing), so its device ended the run. A message to it resumes the work.",
+                "final": true
+              },
+              "sealed": false,
+              "waking": true
+            },
+            {
+              "kind": "kill",
+              "sessionId": "c3"
+            }
+          ],
+          "result": {
+            "sessionId": "c3",
+            "endedIds": [
+              "c3"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "sessions": {
+          "c1": {
+            "status": "idle",
+            "busy": false,
+            "blocked": {
+              "kind": "restarted",
+              "since": 60000,
+              "window": null,
+              "resetsAt": null,
+              "resume": true,
+              "resumeSince": 60000
+            }
+          },
+          "c2": {
+            "status": "idle",
+            "busy": false,
+            "blocked": null
+          },
+          "g1": {
+            "status": "running"
+          },
+          "c3": {
             "status": "ended"
           }
         }

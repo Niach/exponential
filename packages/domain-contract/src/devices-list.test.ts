@@ -1,7 +1,7 @@
 import { describe, expect, it, test } from "bun:test"
 
 import fixture from "../fixtures/devices-list.json" with { type: "json" }
-import { openDeviceAccount, deviceCardAccountIcons, deviceCardColumns, deviceListRow, type DeviceListInput } from "./devices-list"
+import { openDeviceAccount, deviceCardAccountIcons, deviceCardColumns, deviceLaneRows, deviceListRow, deviceSaturatedBadge, type DeviceLaneEntry, type DeviceListInput } from "./devices-list"
 
 describe(`deviceListRow`, () => {
   for (const testCase of fixture.cases) {
@@ -29,4 +29,20 @@ describe(`deviceCardAccountIcons`, () => {
 test(`deviceCardColumns: a portrait phone gets 1, landscape 2+`, () => {
   expect(deviceCardColumns(358)).toBe(1)
   expect(deviceCardColumns(1100)).toBe(3)
+})
+
+describe(`#EXP-2582 deviceSaturatedBadge`, () => {
+  for (const testCase of fixture.saturated.cases) {
+    test(testCase.name, () => {
+      expect(deviceSaturatedBadge(testCase.input.online, testCase.input.doctorKeys)).toEqual(testCase.badge)
+    })
+  }
+})
+
+describe(`#EXP-2582 deviceLaneRows`, () => {
+  for (const testCase of fixture.lanes.cases) {
+    test(testCase.name, () => {
+      expect(deviceLaneRows(testCase.input.lanes as DeviceLaneEntry[] | null, Date.parse(testCase.input.now))).toEqual(testCase.expect)
+    })
+  }
 })

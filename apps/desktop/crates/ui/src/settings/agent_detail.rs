@@ -4,8 +4,8 @@
 //! #EXP-1846 (`fixtures/agent-settings.json` `page`): ONE page for the
 //! Assistant and every team agent, each section a band over one glass
 //! group: identity (icon picker, colour picker, name; the Assistant: its
-//! brand mark + name); Runs on (Device, Account, Model, Skills, MCP
-//! servers); Triggers (THE reusable list, [`super::agent_triggers`]: Check
+//! brand mark + name); Runs on (Device, Account, Model, Repository
+//! (#FEED-365, team agents only), Skills, MCP servers); Triggers (THE reusable list, [`super::agent_triggers`]: Check
 //! in, then the other triggers); Voice (#EXP-1847: EVERY agent's own
 //! voice, `agent-settings.json` `voice`: Language, the clip, Transcript,
 //! Wake phrase; #EXP-1859: a team agent's Wake word switch, the member's
@@ -47,7 +47,7 @@ use crate::queries;
 use crate::sidebar::RailShared;
 use crate::trigger_editor;
 
-use super::agent_doc::{account_rows, agent_mark_icon, device_row, divided, field_error, identity, instructions_caption, instructions_field, select_row, value_row, voice_rows, Chrome};
+use super::agent_doc::{account_rows, agent_mark_icon, device_row, divided, field_error, identity, instructions_caption, instructions_field, picked_repository, repository_projection, repository_row, select_row, value_row, voice_rows, Chrome, REPOSITORY};
 use super::agent_triggers::{self, AgentTriggers};
 use super::doc::{failed_state, path, Ink, SM};
 use super::SettingsSection;
@@ -515,6 +515,12 @@ pub struct AgentDetailPane {
     /// flushes the previous agent's pending edits, then re-seeds.
     loaded_agent: Option<String>,
     load: InstructionsLoad,
+    /// #FEED-365 (agent-settings.json `repository`): the team agent's
+    /// repository, server-only, read with the instructions (`agents.get`);
+    /// a pick shows at once and reverts when the write fails.
+    repository_id: Option<String>,
+    /// The newest repository pick (last write wins).
+    repository_write: u64,
     /// The form's own validation message (INVALID INPUT, FEED-79).
     error: Option<SharedString>,
     /// #EXP-1846: THE trigger list's state (a whole-array write in flight).
@@ -591,13 +597,15 @@ impl AgentDetailPane {
             cx.observe(&collections.devices, |_, _, cx| cx.notify()),
             // #EXP-1660: the Skills row names the team's skills.
             cx.observe(&collections.skills, |_, _, cx| cx.notify()),
+            // #FEED-365: the Repository row lists the team's repositories.
+            cx.observe(&collections.repositories, |_, _, cx| cx.notify()),
         ];
         let pane = cx.weak_entity();
         let handle = window.window_handle();
         let binding = cx.new(|_| {
             let mut binding = Binding::new(PATH, Value::Null, |state: &Value, _| state.clone());
             binding.set_toasts(Rc::new(super::doc::IdeToasts));
-            for name in ["icon", "color", "device", "account", "skills", "mcpServers", TEAM_SKILLS, TEAM_MCP_SERVERS, "model", "retry", "delete", "voiceLanguage", "voiceClip", "voiceClipRemove", "voiceWakeWord"].into_iter().chain(agent_triggers::ACTIONS) {
+            for name in ["icon", "color", "device", "account", "skills", "mcpServers", TEAM_SKILLS, TEAM_MCP_SERVERS, "model", REPOSITORY, "retry", "delete", "voiceLanguage", "voiceClip", "voiceClipRemove", "voiceWakeWord"].into_iter().chain(agent_triggers::ACTIONS) {
                 let pane = pane.clone();
                 binding.on_action(name, move |_, event, cx| {
                     let context = event.context.clone();
@@ -628,6 +636,8 @@ impl AgentDetailPane {
             instructions_draft: None,
             loaded_agent: None,
             load: InstructionsLoad::Loading,
+            repository_id: None,
+            repository_write: 0,
             error: None,
             triggers: AgentTriggers::default(),
             generation: 0,
@@ -774,6 +784,7 @@ impl AgentDetailPane {
         self.error = None;
         self.name_draft = None;
         self.instructions_draft = None;
+        self.repository_id = None;
         self.transcript_draft = None;
         self.wake_draft = None;
         self.wake_invalid = None;
@@ -802,7 +813,10 @@ impl AgentDetailPane {
                     return; // superseded by a newer read
                 }
                 this.load = match result {
-                    Ok(details) => InstructionsLoad::Ready(details.instructions),
+                    Ok(details) => {
+                        this.repository_id = details.repository_id.filter(|id| !id.is_empty());
+                        InstructionsLoad::Ready(details.instructions)
+                    }
                     Err(err) => {
                         log::warn!("[ui] agents.get failed: {err}");
                         InstructionsLoad::Failed
@@ -810,6 +824,42 @@ impl AgentDetailPane {
                 };
                 this.instructions_draft = None;
                 cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// #FEED-365: an owner's Repository pick: shown at once, written with
+    /// `agents.update {repositoryId}` (null clears), reverted with the
+    /// "Couldn't change" toast when it fails (a newer pick wins).
+    fn pick_repository(&mut self, agent_id: String, next: Option<String>, cx: &mut gpui::Context<Self>) {
+        if self.repository_id == next {
+            return;
+        }
+        let Some(trpc) = queries::trpc_client(cx) else {
+            return;
+        };
+        let previous = std::mem::replace(&mut self.repository_id, next.clone());
+        self.repository_write += 1;
+        let write = self.repository_write;
+        cx.notify();
+        let input = api::agents::UpdateInput { repository_id: Some(next), ..api::agents::UpdateInput::new(agent_id.clone()) };
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { api::agents::update(&trpc, &input) }).await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(agent) => {
+                    if this.repository_write == write && this.loaded_agent.as_deref() == Some(agent_id.as_str()) {
+                        this.repository_id = agent.repository_id.filter(|id| !id.is_empty());
+                        cx.notify();
+                    }
+                }
+                Err(err) => {
+                    if this.repository_write == write && this.loaded_agent.as_deref() == Some(agent_id.as_str()) {
+                        this.repository_id = previous;
+                        cx.notify();
+                    }
+                    crate::action_error::failed_action_err("change", "the agent's repository", &err, cx);
+                }
             });
         })
         .detach();
@@ -1525,6 +1575,11 @@ impl AgentDetailPane {
                 picked.truncate(domain::agent_settings::MCP_ROW_MAX);
                 update_agent(cx, "change", "the agent's MCP servers", api::agents::UpdateInput { mcp_server_ids: Some(picked), ..api::agents::UpdateInput::new(agent_id) });
             }
+            // #FEED-365: team agents only (never the Assistant, never an
+            // app's agent slot).
+            REPOSITORY if picked && !agent.is_assistant() && self.slot.is_none() => {
+                self.pick_repository(agent_id, picked_repository(&value), cx);
+            }
             "model" if !value.is_empty() && agent.model.as_deref() != Some(value.as_str()) => {
                 update_agent(cx, "change", "the agent's model", api::agents::UpdateInput { model: Some(Some(value)), ..api::agents::UpdateInput::new(agent_id) })
             }
@@ -1644,6 +1699,15 @@ impl AgentDetailPane {
         // for the login's CLI).
         let cli = agent.cli.clone().unwrap_or_else(|| "claude".to_string());
         let models: &[(&str, &str)] = if cli == "codex" { &crate::coding_selects::CODEX_MODEL_CHOICES } else { &crate::coding_selects::MODEL_CHOICES };
+        // #FEED-365 (agent-settings.json `repository`): `None` first, then
+        // the team's repositories by full name (case-insensitive); the value
+        // reads `agentRepositoryValue` (an unknown or unset id = `None` muted,
+        // the placeholder).
+        let repository = if !assistant && !slot {
+            repository_projection(team_id, self.repository_id.as_deref(), cx)
+        } else {
+            json!({"value": "", "options": []})
+        };
         let instructions_text = match &self.load {
             InstructionsLoad::Ready(text) => self.instructions_draft.clone().unwrap_or_else(|| text.clone()),
             _ => String::new(),
@@ -1687,6 +1751,8 @@ impl AgentDetailPane {
             "skills": picks["skills"],
             "mcpServers": picks["mcpServers"],
             "teamPicks": team_picks,
+            "repository": repository,
+            "repositoryShown": !assistant && !slot,
             "model": {"value": domain::agent_settings::assistant_model_value(agent.model.as_deref(), Some(&cli)), "options": models.iter().map(|(label, value)| json!({"label": label, "value": value})).collect::<Vec<_>>()},
             "triggerList": agent_triggers::project(&self.triggers, &agent.id, owner, cx),
             "instructionsLoading": matches!(self.load, InstructionsLoad::Loading),
@@ -1983,8 +2049,9 @@ fn banded(ink: &Ink, id: &str, label: &str, group: Value) -> Value {
     json!({"id": id, "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%"}, "children": [ink.band(&format!("{id}_band"), label, None), group]})
 }
 
-/// The Runs on rows: device, account, model, skills, MCP servers (members
-/// read; account and model only while `/pane/hasDevice`).
+/// The Runs on rows: device, account, model, repository (team agents),
+/// skills, MCP servers (members read; account and model only while
+/// `/pane/hasDevice`).
 fn runs_on_rows(ink: &Ink) -> Vec<Value> {
     let read_only = |mut row: Value| {
         row["props"]["disabled"] = path("/pane/member");
@@ -1997,6 +2064,10 @@ fn runs_on_rows(ink: &Ink) -> Vec<Value> {
     let [account_pick, account_none] = account_rows(ink);
     let mut model = read_only(select_row("model", crate::chat_screen::MENU_MODEL, "model", "model", json!({})));
     model["visible"] = path("/pane/hasDevice");
+    // #FEED-365 (agent-settings.json `repository`): right after Model, team
+    // agents only; THE board form's repository row (`row` Select).
+    let mut repository = read_only(repository_row());
+    repository["visible"] = path("/pane/repositoryShown");
     // #EXP-2161: the Assistant's Device row reads `copy.noDevice` while it
     // has none (its space ended), then `copy.waiting` muted under it while
     // its member space waits for approval.
@@ -2011,6 +2082,7 @@ fn runs_on_rows(ink: &Ink) -> Vec<Value> {
     runs_on.extend(divided(ink, read_only(account_pick)));
     runs_on.extend(divided(ink, account_none));
     runs_on.extend(divided(ink, model));
+    runs_on.extend(divided(ink, repository));
     runs_on.extend(divided(ink, skills_pick));
     runs_on.extend(divided(ink, skills_read));
     runs_on.extend(divided(ink, mcp_pick));
@@ -2134,6 +2206,22 @@ mod tests {
         let wake_word = voice["children"][1]["children"].as_array().unwrap().iter().find(|node| node["id"] == "voice_wake_word").expect("the wake word row");
         assert!(wake_word["visible"].to_string().contains("/pane/agentPage"), "{}", wake_word["visible"]);
         assert!(wake.contains(&format!("\"{}\"", domain::agent_settings::AGENT_VOICE.wake.copy.wake_word)));
+    }
+
+    /// #FEED-365 (`page.sections` runs-on): the Repository row sits right
+    /// after Model, labelled and placeholdered from the fixture, shown only
+    /// on a team agent's page.
+    #[test]
+    fn the_repository_row_follows_model() {
+        let tree = document(&super::super::readiness::tests::test_ink(), &Chrome::test(), "Hey Sloppy", &[]);
+        let mut found = Vec::new();
+        ids(&tree, &mut found);
+        let at = |id: &str| found.iter().position(|found| found == id).unwrap_or_else(|| panic!("{id}"));
+        assert!(at("model") < at("repository_divider") && at("repository_divider") < at("repository") && at("repository") < at("skills"));
+        let text = tree.to_string();
+        assert!(text.contains(r#""label":"Repository""#), "{text}");
+        assert!(text.contains(r#""placeholder":"None""#), "{text}");
+        assert!(text.contains("/pane/repositoryShown"));
     }
 
     /// #EXP-1849: the App settings' Agent group raises none either, and

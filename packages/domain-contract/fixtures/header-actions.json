@@ -33,6 +33,7 @@
     "home": {"phone": [], "wide": null},
     "repo": {"phone": [], "wide": []},
     "ci-run": {"phone": [], "wide": []},
+    "board-flow": {"phone": [], "wide": []},
     "agent": {"phone": ["call", "more"], "wide": ["call", "more"]},
     "call-view": {"phone": [], "wide": null},
     "plan": {"phone": [], "wide": []},

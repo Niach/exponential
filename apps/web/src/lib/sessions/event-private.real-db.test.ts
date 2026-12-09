@@ -58,6 +58,9 @@ const { endSession } = await import(`@/lib/sessions/lifecycle`)
 const { privateText, askHiddenText } = await import(`@/lib/sessions/bus`)
 const { hidePrivateLinesInTx } = await import(`@/lib/sessions/private-lines`)
 const { TRIGGER_COPY } = await import(`@/lib/agents/triggers`)
+const { triggerCardHint } = await import(`@exp/domain-contract/agent-settings`)
+/** #FEED-365: every firing ends with its trigger's failure hint. */
+const hinted = (line: string, card: unknown) => `${line}\n\n${triggerCardHint((card as { triggerId: string }).triggerId)}`
 const { recordPullRequestOpened } = await import(`@/lib/integrations/pr-sync`)
 const { getSessionTree } = await import(`@/lib/sessions/tree`)
 const { sessionsRouter } = await import(`@/lib/trpc/sessions`)
@@ -168,7 +171,7 @@ describe.skipIf(!ready.ok)(`#EXP-1409: a private session's session.ended event`,
     // Another member's agent and a shared conversation: the ids-only row.
     for (const agent of [mateAgent, sharedAgent]) {
       const [fired] = await firings(agent.id)
-      expect(fired!.body).toBe(TRIGGER_COPY.event(event!))
+      expect(fired!.body).toBe(hinted(TRIGGER_COPY.event(event!), fired!.card))
       expect(fired!.body).toContain(chat)
       expect(fired!.body).not.toContain(`xyz-123`)
     }
@@ -194,7 +197,7 @@ describe.skipIf(!ready.ok)(`#EXP-1409: a private session's session.ended event`,
     const [event] = await endedEvents(chat)
     expect(event!.payload).toEqual({ sessionId: chat, rootId: chat, title: SECRET, branch: BRANCH })
     const [fired] = await firings(mateAgent.id)
-    expect(fired!.body).toBe(TRIGGER_COPY.event(event!))
+    expect(fired!.body).toBe(hinted(TRIGGER_COPY.event(event!), fired!.card))
     expect(fired!.body).toContain(BRANCH)
   })
 
@@ -344,7 +347,7 @@ describe.skipIf(!ready.ok)(`#EXP-1409: moving an agent from a private device to 
     expect(prLine.card).not.toHaveProperty(`pullRequestId`)
     const [event] = await endedEvents(chat)
     expect(after.find((m) => (m.card as { event?: string } | null)?.event === `trigger_fired`)!.body).toBe(
-      TRIGGER_COPY.event(event!)
+      hinted(TRIGGER_COPY.event(event!), after.find((m) => (m.card as { event?: string } | null)?.event === `trigger_fired`)!.card)
     )
     expect(after.find((m) => m.body === `watch it`)).toBeTruthy()
     // A teammate reading the now-shared conversation over MCP.
@@ -367,7 +370,7 @@ describe.skipIf(!ready.ok)(`#EXP-1409: moving an agent from a private device to 
     await agentsRouter.createCaller(ctx(w.owner)).update({ id: agent.id, deviceId: w.teamDev })
 
     const [after] = await firings(agent.id)
-    expect(after!.body).toBe(TRIGGER_COPY.event(event!))
+    expect(after!.body).toBe(hinted(TRIGGER_COPY.event(event!), after!.card))
     expect(after!.body).not.toContain(`xyz-123`)
     expect(after!.card).toEqual(fired!.card)
     await inRollback(async (tx) => expect(await hidePrivateLinesInTx(tx, [after!.sessionId])).toBe(0))

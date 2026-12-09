@@ -42,6 +42,12 @@ pub const CANCEL_QUEUED_META_KEY: &str = "exponentialCancelQueued";
 /// between turns only (the prompt carries the whole plan either way).
 pub const FRESH_CONTEXT_META_KEY: &str = "exponentialFreshContext";
 
+/// #EXP-2631 (eagent bus.json, A SILENT TURN END IS QUIET): the `_meta` key
+/// on a `session/prompt` that is NOT a person's own message (a child's
+/// report, a CI wake, another session, a host line): the turn may end with
+/// no text, so claude's "no visible output" nudge gets no chat message.
+pub const MAY_END_SILENT_META_KEY: &str = "exponentialMayEndSilent";
+
 /// What an aside may not touch: every writing tool, the shell, and
 /// subagents (which would carry those tools back in).
 pub const ASIDE_DISALLOWED_TOOLS: &[&str] =

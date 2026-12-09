@@ -150,7 +150,7 @@ impl SurfaceView {
                 }
                 OutEvent::Announce { text, live } => {
                     host.announce(&text, &live, cx);
-                    if std::env::var_os("EXP_UI_TRACE").is_some() {
+                    if crate::trace_on() {
                         eprintln!("[exponential-ui gpui] announce ({live}): {text}");
                     }
                     self.announcement = Some((text.into(), live));
@@ -347,6 +347,11 @@ impl SurfaceView {
             self.frozen_hover.push((id.to_string(), hovered));
             return;
         }
+        // #EXP-2555: a trigger that opens on hover styles at once, opens late.
+        if let Some(target) = self.cache.index_of(id).and_then(|i| self.cache.node(i)).and_then(|n| n.trigger_for.clone()).filter(|t| self.opens_on_hover(t)) {
+            self.trigger_hover(id, &target, hovered, cx);
+            return;
+        }
         // #EXP-1629: a Select option's `hover` is the cursor: the pointer
         // moves it (one highlight), leaving keeps it.
         if self.is_select_item(id) {
@@ -443,39 +448,65 @@ impl SurfaceView {
         self.cache.index_of(target).and_then(|i| self.cache.node(i)).is_some_and(|t| t.component == "Tooltip" || (t.component == "Popover" && t.props.get("openOn").and_then(Value::as_str) == Some("hover")))
     }
 
-    /// Hover on a trigger that opens on hover: its `hover` state (which the
-    /// core opens the overlay on) follows after [`TOOLTIP_DELAY`]; leaving
-    /// clears it after [`HOVER_GRACE`] unless the pointer reached the card.
-    pub(crate) fn hover_trigger(&mut self, id: &str, target: &str, hovered: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// #EXP-2555: hover on a trigger that opens on hover (Tooltip, a hover
+    /// Popover): its `hover` (the style) follows the pointer at once, like
+    /// any node's; the overlay waits [`TOOLTIP_DELAY`] (`hover-pending`,
+    /// which the core opens on clearing). Leaving an open one holds it
+    /// [`HOVER_GRACE`] (`hover-hold`) unless the pointer reached the card.
+    /// Before, the trigger's `hover` itself waited the delay: no hover style
+    /// for 300 ms, and the next trigger's wait cancelled the last one's.
+    pub(crate) fn trigger_hover(&mut self, id: &str, target: &str, hovered: bool, cx: &mut Context<Self>) {
+        self.hover_timers.remove(id);
         let open = self.layers.iter().any(|l| l.owner == target);
-        let delay = if hovered { if open { Duration::ZERO } else { TOOLTIP_DELAY } } else { HOVER_GRACE };
+        let (pending, hold) = (hovered && !open, !hovered && open);
+        if self.set_interaction(id, |s| {
+            s.hover = hovered;
+            s.hover_pending = pending;
+            s.hover_hold = hold;
+        }) {
+            self.host.on_hover(id, hovered, cx);
+            cx.notify();
+        }
+        if !pending && !hold {
+            return;
+        }
+        let delay = if hovered { TOOLTIP_DELAY } else { HOVER_GRACE };
         let (tid, tgt) = (id.to_string(), target.to_string());
-        let task = cx.spawn_in(window, async move |this, cx| {
-            if !delay.is_zero() {
-                cx.background_executor().timer(delay).await;
-            }
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
             let _ = this.update(cx, |this, cx| {
+                this.hover_timers.remove(&tid);
+                // The pointer reached the card: it holds the overlay.
                 let keep = !hovered && this.interaction.get(&format!("{tgt}.layer")).is_some_and(|s| s.hover);
-                if !keep && this.set_interaction(&tid, |s| s.hover = hovered) {
+                if !keep && this.set_interaction(&tid, |s| {
+                    s.hover_pending = false;
+                    s.hover_hold = false;
+                }) {
                     cx.notify();
                 }
             });
         });
-        self.hover_timer = Some((id.to_string(), task));
+        self.hover_timers.insert(id.to_string(), task);
     }
 
-    /// The pointer over a hover-opened card keeps its trigger hovered.
-    pub(crate) fn hover_card(&mut self, owner: &str, hovered: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// The pointer over a hover-opened card holds its trigger's overlay
+    /// (`hover-hold`: the trigger's own hover stays the pointer's).
+    pub(crate) fn hover_card(&mut self, owner: &str, hovered: bool, _window: &mut Window, cx: &mut Context<Self>) {
         self.set_interaction(&format!("{owner}.layer"), |s| s.hover = hovered);
         self.states_dirty.remove(&format!("{owner}.layer"));
         if let Some(trigger) = self.cache.trigger_of(owner).and_then(|i| self.cache.node(i)).map(|n| n.id.clone()) {
             if hovered {
-                self.hover_timer = None;
-                if self.set_interaction(&trigger, |s| s.hover = true) {
+                self.hover_timers.remove(&trigger);
+                if self.set_interaction(&trigger, |s| s.hover_hold = true) {
+                    cx.notify();
+                }
+            } else if self.interaction.get(&trigger).is_some_and(|s| s.hover) {
+                // Back on the trigger (its enter may come first).
+                if self.set_interaction(&trigger, |s| s.hover_hold = false) {
                     cx.notify();
                 }
             } else {
-                self.hover_trigger(&trigger, owner, false, window, cx);
+                self.trigger_hover(&trigger, owner, false, cx);
             }
         }
     }

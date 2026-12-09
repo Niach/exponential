@@ -615,6 +615,7 @@ impl IssueListView {
         // frame.
         let menu_issue = issue.clone();
         let menu_statuses = self.team_statuses.clone();
+        let list = cx.entity_id();
         let origin = None;
         let menu_origin = origin.clone();
         let is_selected = self.selected.contains(&issue.id);
@@ -801,6 +802,7 @@ impl IssueListView {
                     &menu_issue,
                     &menu_statuses,
                     menu_origin.clone(),
+                    list,
                     window,
                     cx,
                 )
@@ -1508,6 +1510,8 @@ impl Render for IssueListView {
                 .absolute()
                 .size_full(),
             )
+            // #EXP-2628: the row menu's "Move to board" popup, at the pointer.
+            .children(crate::issue_move::pending_select(cx.entity_id(), window, cx))
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
@@ -2191,6 +2195,7 @@ pub(crate) fn build_row_context_menu(
     issue: &Issue,
     statuses: &Rc<Vec<ResolvedStatus>>,
     origin: Option<crate::navigation::TabOrigin>,
+    list: gpui::EntityId,
     window: &mut Window,
     cx: &mut gpui::Context<PopupMenu>,
 ) -> PopupMenu {
@@ -2461,15 +2466,16 @@ pub(crate) fn build_row_context_menu(
         });
     }
 
-    // Move to board (EXP-57, #EXP-2268): THE ScopePicker in a dialog (a menu
-    // has no field to search in); hidden without another board. The server
+    // Move to board (EXP-57, #EXP-2268): THE ScopePicker (#EXP-2628 the genUI
+    // Select) at the pointer (a menu has no field to search in); hidden
+    // without another board. The server
     // renumbers the issue in the target board; the row re-homes on the echo.
     if crate::issue_move::can_move(&issue.board_id, cx) {
         let issue = issue.clone();
         menu = menu.item(
             crate::controls::pointer_label_item(crate::issue_move::PICKER_TITLE, false)
                 .icon(Icon::from(ExpIcon::SquareKanban))
-                .on_click(move |_, window, cx| crate::issue_move::open_picker(&issue, window, cx)),
+                .on_click(move |_, window, cx| crate::issue_move::open_picker(&issue, list, window, cx)),
         );
     }
 

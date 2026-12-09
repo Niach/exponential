@@ -68,6 +68,34 @@ const BUBBLE_CHROME_X: f32 = 14. * 2. + 2.;
 /// The card kinds that make a waiting card (web `WAITING_CARD_KINDS`).
 const WAITING_CARD_KINDS: [&str; 3] = ["plan", "question", "ask"];
 
+/// `EXP_DEV_ASSISTANT_OPEN`: the widget opens by itself (captures,
+/// benches). #EXP-2637: a test asks per thread ([`dev_open_for_test`]),
+/// never with `set_var`: the process env is shared by every parallel test,
+/// and the lag bench's set opened the live tests' widgets under them.
+/// A bench thread can keep it closed ([`crate::lag_bench::widget_closed`]).
+fn dev_open_requested() -> bool {
+    #[cfg(test)]
+    if crate::lag_bench::widget_closed() {
+        return false;
+    }
+    #[cfg(test)]
+    if DEV_OPEN.with(Cell::get) {
+        return true;
+    }
+    std::env::var("EXP_DEV_ASSISTANT_OPEN").is_ok()
+}
+
+#[cfg(test)]
+thread_local! {
+    static DEV_OPEN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// [`dev_open_requested`] for this test thread only.
+#[cfg(test)]
+pub(crate) fn dev_open_for_test(on: bool) {
+    DEV_OPEN.with(|open| open.set(on));
+}
+
 fn fab_px() -> f32 {
     ASSISTANT_FAB.size
 }
@@ -315,14 +343,23 @@ struct SpeechBubble {
 
 impl AssistantFab {
     pub(crate) fn new(nav: Entity<Navigation>, cx: &mut gpui::Context<Self>) -> Self {
-        let mut subscriptions = vec![cx.observe(&nav, |this, _, cx| this.queue_refresh(cx))];
+        let mut subscriptions = vec![cx.observe(&nav, |this, _, cx| {
+            this.queue_refresh(cx);
+            cx.notify();
+        })];
         if let Some(store) = Store::try_global(cx) {
             let collections = store.collections().clone();
-            subscriptions.push(cx.observe(&collections.agents, |this, _, cx| this.queue_refresh(cx)));
+            subscriptions.push(cx.observe(&collections.agents, |this, _, cx| {
+                this.queue_refresh(cx);
+                cx.notify();
+            }));
             subscriptions.push(cx.observe(&collections.sessions, |this, _, cx| this.queue_refresh(cx)));
             subscriptions.push(cx.observe(&collections.messages, |this, _, cx| this.queue_refresh(cx)));
             subscriptions.push(cx.observe(&collections.session_reads, |this, _, cx| this.queue_refresh(cx)));
-            subscriptions.push(cx.observe(&collections.teams, |this, _, cx| this.queue_refresh(cx)));
+            subscriptions.push(cx.observe(&collections.teams, |this, _, cx| {
+                this.queue_refresh(cx);
+                cx.notify();
+            }));
         }
         let mut this = Self {
             nav,
@@ -330,7 +367,7 @@ impl AssistantFab {
             open: false,
             chat: None,
             opened_on: None,
-            dev_open: std::env::var("EXP_DEV_ASSISTANT_OPEN").is_ok(),
+            dev_open: dev_open_requested(),
             refresh_queued: false,
             memory: None,
             entrance: Entrance::Unknown,
@@ -368,6 +405,17 @@ impl AssistantFab {
     }
 
     fn refresh(&mut self, cx: &mut gpui::Context<Self>) {
+        // #EXP-2555: a re-render only when what the FAB draws moved (every
+        // session write ran one, a frame of its own).
+        let before = (self.derived.clone(), self.open, self.bubble.clone(), self.stay_gen, self.entrance == Entrance::Pending);
+        let opened_on = self.opened_on.clone();
+        self.refresh_state(cx);
+        if before != (self.derived.clone(), self.open, self.bubble.clone(), self.stay_gen, self.entrance == Entrance::Pending) || opened_on != self.opened_on {
+            cx.notify();
+        }
+    }
+
+    fn refresh_state(&mut self, cx: &mut gpui::Context<Self>) {
         // #EXP-1987: the sidebar's Assistant row's own read, whatever team
         // the screen names.
         let derived = crate::session_data::my_assistant_anywhere(None, cx)
@@ -392,7 +440,6 @@ impl AssistantFab {
         }
         self.load_memory(cx);
         self.decide_bubble(cx);
-        cx.notify();
     }
 
     /// #EXP-1876: load what this device remembers for the signed-in member

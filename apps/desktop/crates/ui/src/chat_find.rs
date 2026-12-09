@@ -224,18 +224,6 @@ impl SteerSessionView {
 
     /// Takes a `…` press meant for this view.
     pub(crate) fn take_find_request(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        // DEV ONLY (`EXP_DEV_FIND=<query>`, the pictures): open the bar on
-        // the query once the rows are in.
-        if self.find.is_none() && (!self.rows.is_empty() || !self.synced_tail.is_empty() || !self.own_tail.is_empty() || self.feed.is_empty()) {
-            if let Some(query) = crate::screens::take_dev_find() {
-                self.open_find(window, cx);
-                if let Some(open) = &self.find {
-                    let input = open.input.clone();
-                    input.update(cx, |state, cx| state.set_value(query.clone(), window, cx));
-                }
-                self.set_find_query(find::query(&query), cx);
-            }
-        }
         let seed = cx.try_global::<FindSeed>().and_then(|seed| seed.0.clone()).filter(|(id, ..)| *id == self.session_id);
         if let Some((_, query, target)) = seed {
             cx.set_global(FindSeed(None));

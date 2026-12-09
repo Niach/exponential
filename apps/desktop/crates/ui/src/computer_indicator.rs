@@ -300,10 +300,6 @@ fn banner_options(kind: WindowKind, label: Option<&str>, cx: &App) -> WindowOpti
 pub(crate) fn init(cx: &mut App) {
     let (tx, rx) = std::sync::mpsc::channel::<Option<String>>();
     let _ = PRESENCE.set(Mutex::new(rx));
-    // DEV-ONLY (the EXP_DEV_* family): `EXP_DEV_COMPUTER_BANNER=<label>`
-    // shows the banner from the start, as if a session held the input
-    // (sent after the observer's own first word, the release).
-    let dev_banner = std::env::var("EXP_DEV_COMPUTER_BANNER").ok().map(|label| (tx.clone(), label));
     let tx = Mutex::new(tx);
     coding::computer::set_presence_observer(move |label| {
         // #EXP-1938: told on the hold's own thread before its first
@@ -313,9 +309,6 @@ pub(crate) fn init(cx: &mut App) {
             let _ = tx.send(label);
         }
     });
-    if let Some((tx, label)) = dev_banner {
-        let _ = tx.send(Some(label));
-    }
     cx.spawn(async move |cx| {
         let mut switch_on = false;
         let mut banner: Option<gpui::WindowHandle<Banner>> = None;
