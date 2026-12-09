@@ -343,9 +343,11 @@ function queueRunTitle(run: CiPageRun, input: Pick<CiPageInput, `pullRequests` |
 }
 
 /** One row of the list (both form factors' strings). */
-export function ciRunRow(run: CiPageRun, input: CiPageInput): CiRunListRow {
+export function ciRunRow(run: CiPageRun, input: CiPageInput, known: CiRunStatus | null = null): CiRunListRow {
   const at = msOf(input.now) ?? 0
-  const status = statusOf(run, input.jobs)
+  // #EXP-2665: a caller that already knows the status (from its own jobs
+  // index) skips the scan over every job.
+  const status = known ?? statusOf(run, input.jobs)
   const source = ciSource(run.provider)
   const started = msOf(run.startedAt)
   const repository = repoName(input.repos, run.repositoryId)
@@ -1194,4 +1196,132 @@ export function ciRunContext(
     caption: train.baseSha ? copy.base.replace(`{base}`, train.base).replace(`{sha}`, train.baseSha.slice(0, 7)) : train.base,
     outcome,
   }
+}
+
+// ── #EXP-2665 THE RUNS LIST (GitHub Actions style) ────────────────────────
+// Danny 2026-12-09: "i just wanna see what runs currently is queded has run
+// and detail view. just like in github". ONE list: running, then queued,
+// then finished newest first; filters for status, repository, branch and
+// event; nothing asks the viewer to act. The badge counts running jobs.
+
+export type CiRunsStatus = `all` | `running` | `queued` | `passed` | `failed` | `cancelled`
+export const CI_RUNS_STATUSES: readonly CiRunsStatus[] = [`all`, `running`, `queued`, `passed`, `failed`, `cancelled`]
+
+export interface CiRunsFilter {
+  status: CiRunsStatus
+  repositoryId: string | null
+  /** A run's ref. */
+  branch: string | null
+  /** `ciRunKind` (the old Merge queue tab is `train`). */
+  event: CiKindFilter
+}
+
+export const CI_RUNS_ALL: CiRunsFilter = { status: `all`, repositoryId: null, branch: null, event: `all` }
+
+export interface CiRunsRow extends CiRunListRow {
+  /** Wide subtitle: `repo · ref · trigger · workflow`. */
+  detail: string
+  /** Phones: `repo · ref` (the age follows, drawn relative). */
+  phoneDetail: string
+  /** The duration, else copy.runs.queued. */
+  meta: string
+}
+
+/** The jobs of each run, read once (a status per run never rescans every
+ *  job). */
+function jobsByRun(jobs: readonly CiPageJob[]): Map<string, CiPageJob[]> {
+  const out = new Map<string, CiPageJob[]>()
+  for (const job of jobs) {
+    const list = out.get(job.runId)
+    if (list) list.push(job)
+    else out.set(job.runId, [job])
+  }
+  return out
+}
+
+const RUNS_LIVE_RANK: Record<CiRunStatus, number> = { running: 0, queued: 1, passed: 2, failed: 2, cancelled: 2 }
+
+/** The runs of the window (live always; finished within `recentDays`), each
+ *  with its status, in list order: running, queued, then finished, newest
+ *  first within each, ties by id. */
+function runsInWindow(input: Pick<CiPageInput, `runs` | `jobs` | `now`>): Array<{ run: CiPageRun; status: CiRunStatus }> {
+  const now = msOf(input.now) ?? 0
+  const since = now - CI_PAGE_LIMITS.recentDays * 86_400_000
+  const byRun = jobsByRun(input.jobs)
+  const out: Array<{ run: CiPageRun; status: CiRunStatus; at: number }> = []
+  for (const run of input.runs) {
+    const status = ciRunStatus(run.state, byRun.get(run.id) ?? []).status
+    const at = runAt(run)
+    if (RUNS_LIVE_RANK[status] === 2 && at < since) continue
+    out.push({ run, status, at })
+  }
+  out.sort((a, b) => RUNS_LIVE_RANK[a.status] - RUNS_LIVE_RANK[b.status] || b.at - a.at || (a.run.id < b.run.id ? -1 : a.run.id > b.run.id ? 1 : 0))
+  return out
+}
+
+/** THE runs list (ci-page.json `runsCases`). */
+export function ciRuns(input: CiPageInput, filter: CiRunsFilter): CiRunsRow[] {
+  const rows: CiRunsRow[] = []
+  for (const { run, status } of runsInWindow(input)) {
+    if (filter.status !== `all` && status !== filter.status) continue
+    if (filter.repositoryId && run.repositoryId !== filter.repositoryId) continue
+    if (filter.branch && run.ref !== filter.branch) continue
+    if (filter.event !== `all` && ciRunKind(run, input.repos) !== filter.event) continue
+    const row = ciRunRow(run, input, status)
+    const meta = row.duration ?? CI_PAGE_COPY.runs.queued
+    rows.push({
+      ...row,
+      detail: [row.repo, row.ref, row.trigger, row.workflow].join(` · `),
+      phoneDetail: [row.repo, row.ref].join(` · `),
+      meta,
+    })
+    if (rows.length >= CI_PAGE_LIMITS.runsList) break
+  }
+  return rows
+}
+
+/** The repository picker: All repositories, then every repository with a
+ *  run in the window, by name. */
+export function ciRunsRepoOptions(input: Pick<CiPageInput, `runs` | `jobs` | `repos` | `now`>): Array<{ label: string; value: string }> {
+  const ids = [...new Set(runsInWindow(input).map(({ run }) => run.repositoryId))]
+  const named = ids.map((id) => ({ label: repoName(input.repos, id), value: id }))
+  named.sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : a.value < b.value ? -1 : 1))
+  return [{ label: CI_PAGE_COPY.runs.repositories.all, value: `all` }, ...named]
+}
+
+/** The branch picker (ci-page.json `branchCases`): All branches, then the
+ *  distinct refs of the window's runs (of `repositoryId` when given) by
+ *  their newest run; merge queue refs and tag runs left out. */
+export function ciRunsBranchOptions(
+  input: Pick<CiPageInput, `runs` | `jobs` | `now`>,
+  repositoryId: string | null
+): Array<{ label: string; value: string }> {
+  const newest = new Map<string, number>()
+  for (const run of input.runs) {
+    if (repositoryId && run.repositoryId !== repositoryId) continue
+    if (!run.ref || run.trigger === `tag` || run.ref.startsWith(`exp-train/`)) continue
+    const at = runAt(run)
+    if (at > (newest.get(run.ref) ?? -Infinity)) newest.set(run.ref, at)
+  }
+  const inWindow = new Set(runsInWindow(input).map(({ run }) => run.ref))
+  const refs = [...newest.entries()]
+    .filter(([ref]) => inWindow.has(ref))
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .slice(0, CI_PAGE_LIMITS.branchOptions)
+    .map(([ref]) => ({ label: ref, value: ref }))
+  return [{ label: CI_PAGE_COPY.runs.branches.all, value: `all` }, ...refs]
+}
+
+/** THE CI badge (#EXP-2665, nav-badges.json destination `ci`,
+ *  `runningJobsCases`): the jobs in progress of the runs still pending,
+ *  `muted`; 0 = no badge. */
+export function ciRunningJobs(input: {
+  runs: readonly Pick<CiPageRun, `id` | `state`>[]
+  jobs: readonly Pick<CiPageJob, `runId` | `status`>[]
+}): { count: number; tone: `muted` } {
+  const pending = new Set<string>()
+  for (const run of input.runs) if (run.state === `pending`) pending.add(run.id)
+  let count = 0
+  for (const job of input.jobs) if (job.status === `in_progress` && pending.has(job.runId)) count++
+  return { count, tone: `muted` }
 }

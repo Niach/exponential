@@ -3,15 +3,15 @@ import { useNavigate } from "@tanstack/react-router"
 import { eq, inArray, useLiveQuery } from "@tanstack/react-db"
 import type { SurfaceActionEvent, SurfaceState } from "@exponential_app/eui-react"
 import { REPO_CI_TEST_IDS, pipelineRows, requiredSuggestions } from "@exp/domain-contract/repo-ci"
-import type { CiPageInput } from "@exp/domain-contract/ci-page"
+import { CI_RUNS_ALL, type CiPageInput, type CiRunsFilter } from "@exp/domain-contract/ci-page"
 import { SkeletonRows, useIsMobile } from "@exp/ui"
 import { CiSurface } from "@/components/ci/ci-surface"
-import { useCiPageRows, useCiFlakes, useCiRepos } from "@/hooks/use-ci-page"
+import { useCiPageRows, useCiRepos } from "@/hooks/use-ci-page"
+import { CiPageView } from "@/components/ci/ci-page"
 import { useSession } from "@/hooks/use-session"
-import { CI_PAGE_EVENTS, ciRepoRunsTree, type CiRepoTab } from "@/lib/ci-page-view"
 import { useNow } from "@/hooks/use-now"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
-import { ciJobCollection, ciRunCollection, pullRequestCollection } from "@/lib/collections"
+import { ciJobCollection, ciRunCollection } from "@/lib/collections"
 import {
   REPO_CI_EVENTS,
   REPO_CI_PATHS,
@@ -51,68 +51,31 @@ function useRepoRuns(repositoryId: string) {
   )
 }
 
-/** #EXP-2169 ("one look", ci-page-view.json `repositoryId` cases): THE CI
- *  page's runs of this repository, its day Sections and rows. */
+/** #EXP-2665: THE CI page's runs list over this one repository (its
+ *  pickers without the repository one). */
 export function RepoRunsTab({ repository, teamSlug }: { repository: { id: string; fullName: string }; teamSlug: string }) {
   const repositoryId = repository.id
   const navigate = useNavigate()
-  const phone = useIsMobile()
   const { data: session } = useSession()
   const rows = useCiPageRows(session?.user?.id ?? ``)
-  const flakes = useCiFlakes(repositoryId)
   const repos = useCiRepos()
-  const [tab, setTab] = useState<CiRepoTab>(`overview`)
+  const [filter, setFilter] = useState<CiRunsFilter>(CI_RUNS_ALL)
   const running = rows.runs.some((run) => run.repositoryId === repositoryId && run.state === `pending`)
   const now = useNow(running ? 1_000 : 60_000)
   const input = useMemo<CiPageInput>(
-    () => ({ ...rows, repos, flakes, now: now.toISOString(), utcOffsetMinutes: -now.getTimezoneOffset() }),
-    [rows, repos, flakes, now]
+    () => ({ ...rows, repos, now: now.toISOString(), utcOffsetMinutes: -now.getTimezoneOffset() }),
+    [rows, repos, now]
   )
-  const tree = useMemo(() => ciRepoRunsTree(input, repositoryId, tab, phone), [input, repositoryId, tab, phone])
   if (!rows.ready) return <SkeletonRows rowHeight={52} />
-  const onAction = (event: SurfaceActionEvent) => {
-    const context = (key: string) => (typeof event.context[key] === `string` ? (event.context[key] as string) : null)
-    const value = typeof event.payload?.value === `string` ? event.payload.value : null
-    const runId = context(`run`)
-    switch (event.name) {
-      case CI_PAGE_EVENTS.tab:
-        if (value === `overview` || value === `train`) setTab(value)
-        return
-      case CI_PAGE_EVENTS.openRun:
-        if (runId) void navigate({ to: `/t/$teamSlug/ci/$runId`, params: { teamSlug, runId } })
-        return
-      case CI_PAGE_EVENTS.openJob: {
-        const job = context(`job`)
-        if (runId && job) void navigate({ to: `/t/$teamSlug/ci/$runId`, params: { teamSlug, runId }, search: { job } })
-        return
-      }
-      case CI_PAGE_EVENTS.openUrl: {
-        const url = context(`url`)
-        if (url) window.open(url, `_blank`, `noopener`)
-        return
-      }
-      case CI_PAGE_EVENTS.openPr: {
-        const pr = context(`pr`)
-        const row = pr ? pullRequestCollection.get(pr) : undefined
-        if (row) window.open(row.url, `_blank`, `noopener`)
-        return
-      }
-      case CI_PAGE_EVENTS.queueMenu: {
-        const pr = context(`pr`)
-        if (!pr) return
-        if (value === `merge-now`) void trpc.pullRequests.mergeNow.mutate({ pullRequestId: pr }).catch((error) => failedAction(`merge`, `the pull request now`, error))
-        if (value === `hold`) void trpc.pullRequests.hold.mutate({ pullRequestId: pr, hold: true }).catch((error) => failedAction(`hold`, `the pull request`, error))
-        return
-      }
-      case CI_PAGE_EVENTS.resume: {
-        const pr = context(`pr`)
-        if (pr) void trpc.pullRequests.hold.mutate({ pullRequestId: pr, hold: false }).catch((error) => failedAction(`resume`, `the pull request`, error))
-      }
-    }
-  }
   return (
     <div data-testid={REPO_CI_TEST_IDS.runs} className="w-full min-w-0">
-      <CiSurface key={tab} surfaceId={`repo-runs-${repositoryId}-${tab}`} tree={tree} onAction={onAction} />
+      <CiPageView
+        input={input}
+        filter={filter}
+        repositoryId={repositoryId}
+        onFilter={setFilter}
+        onOpenRun={(runId) => void navigate({ to: `/t/$teamSlug/ci/$runId`, params: { teamSlug, runId } })}
+      />
     </div>
   )
 }

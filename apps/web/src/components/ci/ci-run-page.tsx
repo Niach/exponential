@@ -57,6 +57,10 @@ export function CiRunView({
     if (event.name === CI_RUN_EVENTS.filter) {
       const value = event.payload?.value
       setFilter(typeof value === `string` ? value : ``)
+    } else if (event.name === CI_RUN_EVENTS.graph) {
+      // #EXP-2665: a JobGraph node picks its job.
+      const job = event.payload?.id
+      if (typeof job === `string` && (phone || job !== selected)) onSelectJob(job)
     } else if (event.name === CI_RUN_EVENTS.select) {
       const job = event.context.job
       if (typeof job === `string` && (phone || job !== selected)) onSelectJob(job)

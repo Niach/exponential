@@ -1,5 +1,5 @@
 {
- "$comment": "#EXP-2172 (the approved redesign, session 64abb994) THE CI PAGE AS ONE genUI TREE, the same on every platform (ci-page.json says what; this pins HOW, node for node). A case: `world` (`scenario` = ci-page.json's scenario; `empty` = it without runs, jobs, pull requests and runners), `tab` (runs | train | runners), `filter` {status, repositoryId, source} (null = All), `phone` → `tree` (A2UI nested nodes: id, component, props, children, slots, on). the platform adds its own page chrome (title, back) and maps the events: ci-tab / ci-filter-status / ci-filter-repo / ci-filter-source carry the control's value (`all` = no filter), ci-open-run {run} (the Table's rowPress context binds `id` relative to the pressed row), ci-open-pr {pr}, ci-open-runner {device}, ci-open-runners (the runner Chip: opens the Runners tab). The runner row's offline meta is a `fill` + `formatRelativeTime` call the renderer evaluates. The reference is apps/web/src/lib/ci-page-view.ts (its test replays this file); desktop, iOS and Android build the same trees. Regenerate after a deliberate change with `bun apps/web/scripts/bless-ci-page-view.ts` and review the diff. #EXP-2169 (\"one look\", Danny 2026-11-27: the CI and repo pages looked unlike the rest of the app): the tree is the CURRENT tab's panel only: the tab switcher is THE platform's own segmented control above it (the board's and the repo page's switcher; each count from `ciTabCounts` after its label, muted; Runs has none), the filter bar ONE `Toolbar` of three `Select{triggerVariant: button}` pickers (status `copy.filterLabels.status` over copy.filters, repository, source; the old Segmented + pill Selects are gone) with the runner `Chip` as its trailing slot on wide only; a case with a `repositoryId` (no tab, no filter) is THE REPO PAGE'S RUNS TAB (`ciRepoRunsTree`): that repository's runs in the Runs tab's day Sections and rows, no filter bar, its EmptyState `copy.empty.runs`; every platform's repo page builds it from its CI page data. #EXP-2214: the tabs are train | prs | releases | runners (`ci-page.json` four tabs); the events add ci-open-job {run, job} (Open log of our job), ci-open-url {url} (a forge's job), ci-queue-menu {pr} (value merge-now | hold), ci-resume {pr}; the source picker is gone. A `repositoryId` case carries a `tab` (train | prs | releases): THE REPO PAGE'S RUNS TAB, a Segmented switch over that panel for the one repository. #EXP-2216 (genUI: a foldable Row keeps its leading and trailing slots): a Pull requests subject Row is foldable again: `open: false` and its runs (`runs`) as compact child Rows (title = `name #n`, meta = duration | queued, leading glyph, press = ci-open-run). #EXP-2247 (supersedes the tabs above): a case has `tab` overview | train | runners and `kind` (the Kind picker, `all` = none); worlds scenario | empty | `quiet` (the scenario with only finished trains, no open PR in the queue, landed events only). OVERVIEW: Stack{lg} of the Needs you Section (`tint: danger`, rows: leading glyph, title, subtitle, trailing the action Button: Open log `sm`, phones `icon-xs`; Resume) and the Running now Section (wide trailing: the batch's Ring (progress/100) + the ETA, a run's duration; phones the Ring only), each only when it has rows, then the filter Toolbar (kind, status, wide + repository and the runner Chip), then the day Sections (count = their rows; wide trailing ONE muted Text `duration · age`, no source mark, no avatar) or the EmptyState. MERGE QUEUE: per busy repository a Stack{md}: a Section (title = the repository, caption; no rows = the header band alone) over the testing batch (ONE foldable Row, no Card: Ring, ETA, ghost Open run; its PRs as compact child Rows) and Up next, then Not ready yet (folded past 5), Sent back, Landed (folded); the quiet ones in ONE `Quiet` Section, a foldable Row each over its Landed rows. The REPO PAGE (`repositoryId` cases, tab overview | train): a Segmented Overview · Merge queue over that repository's Needs you, Running now and day Sections (no filter bar), or its queue (Section title copy.queue.upNext). Event added: ci-filter-kind {value}. Regenerate with `bun apps/web/scripts/bless-ci-page-view.ts`. #EXP-2580 `flakeCases` (ci-page.json FLAKY CHECKS): the same inputs plus `flakes` (the registry) → the Merge queue panel with ONE `Section` (`ci-queue-flakes`, title copy.flakes.title, count) under the queue (both in a `Stack` `ci-queue.flaky`, gap xl; an empty queue keeps its EmptyState above it); a compact `Row` per ciFlakeRows row (`ci-flake-row.<id>`: title = the check, subtitle = the repository except on the repo page, meta = formatRelativeTime(lastSeenAt), trailing `Badge` outline = the count); no registry = no Section, the tree as in `cases`. Replayed by the web reference now; each platform's PR adds its replay.",
+ "$comment": "#EXP-2172 (the approved redesign, session 64abb994) THE CI PAGE AS ONE genUI TREE, the same on every platform (ci-page.json says what; this pins HOW, node for node). A case: `world` (`scenario` = ci-page.json's scenario; `empty` = it without runs, jobs, pull requests and runners), `tab` (runs | train | runners), `filter` {status, repositoryId, source} (null = All), `phone` → `tree` (A2UI nested nodes: id, component, props, children, slots, on). the platform adds its own page chrome (title, back) and maps the events: ci-tab / ci-filter-status / ci-filter-repo / ci-filter-source carry the control's value (`all` = no filter), ci-open-run {run} (the Table's rowPress context binds `id` relative to the pressed row), ci-open-pr {pr}, ci-open-runner {device}, ci-open-runners (the runner Chip: opens the Runners tab). The runner row's offline meta is a `fill` + `formatRelativeTime` call the renderer evaluates. The reference is apps/web/src/lib/ci-page-view.ts (its test replays this file); desktop, iOS and Android build the same trees. Regenerate after a deliberate change with `bun apps/web/scripts/bless-ci-page-view.ts` and review the diff. #EXP-2169 (\"one look\", Danny 2026-11-27: the CI and repo pages looked unlike the rest of the app): the tree is the CURRENT tab's panel only: the tab switcher is THE platform's own segmented control above it (the board's and the repo page's switcher; each count from `ciTabCounts` after its label, muted; Runs has none), the filter bar ONE `Toolbar` of three `Select{triggerVariant: button}` pickers (status `copy.filterLabels.status` over copy.filters, repository, source; the old Segmented + pill Selects are gone) with the runner `Chip` as its trailing slot on wide only; a case with a `repositoryId` (no tab, no filter) is THE REPO PAGE'S RUNS TAB (`ciRepoRunsTree`): that repository's runs in the Runs tab's day Sections and rows, no filter bar, its EmptyState `copy.empty.runs`; every platform's repo page builds it from its CI page data. #EXP-2214: the tabs are train | prs | releases | runners (`ci-page.json` four tabs); the events add ci-open-job {run, job} (Open log of our job), ci-open-url {url} (a forge's job), ci-queue-menu {pr} (value merge-now | hold), ci-resume {pr}; the source picker is gone. A `repositoryId` case carries a `tab` (train | prs | releases): THE REPO PAGE'S RUNS TAB, a Segmented switch over that panel for the one repository. #EXP-2216 (genUI: a foldable Row keeps its leading and trailing slots): a Pull requests subject Row is foldable again: `open: false` and its runs (`runs`) as compact child Rows (title = `name #n`, meta = duration | queued, leading glyph, press = ci-open-run). #EXP-2247 (supersedes the tabs above): a case has `tab` overview | train | runners and `kind` (the Kind picker, `all` = none); worlds scenario | empty | `quiet` (the scenario with only finished trains, no open PR in the queue, landed events only). OVERVIEW: Stack{lg} of the Needs you Section (`tint: danger`, rows: leading glyph, title, subtitle, trailing the action Button: Open log `sm`, phones `icon-xs`; Resume) and the Running now Section (wide trailing: the batch's Ring (progress/100) + the ETA, a run's duration; phones the Ring only), each only when it has rows, then the filter Toolbar (kind, status, wide + repository and the runner Chip), then the day Sections (count = their rows; wide trailing ONE muted Text `duration · age`, no source mark, no avatar) or the EmptyState. MERGE QUEUE: per busy repository a Stack{md}: a Section (title = the repository, caption; no rows = the header band alone) over the testing batch (ONE foldable Row, no Card: Ring, ETA, ghost Open run; its PRs as compact child Rows) and Up next, then Not ready yet (folded past 5), Sent back, Landed (folded); the quiet ones in ONE `Quiet` Section, a foldable Row each over its Landed rows. The REPO PAGE (`repositoryId` cases, tab overview | train): a Segmented Overview · Merge queue over that repository's Needs you, Running now and day Sections (no filter bar), or its queue (Section title copy.queue.upNext). Event added: ci-filter-kind {value}. Regenerate with `bun apps/web/scripts/bless-ci-page-view.ts`. #EXP-2580 `flakeCases` (ci-page.json FLAKY CHECKS): the same inputs plus `flakes` (the registry) → the Merge queue panel with ONE `Section` (`ci-queue-flakes`, title copy.flakes.title, count) under the queue (both in a `Stack` `ci-queue.flaky`, gap xl; an empty queue keeps its EmptyState above it); a compact `Row` per ciFlakeRows row (`ci-flake-row.<id>`: title = the check, subtitle = the repository except on the repo page, meta = formatRelativeTime(lastSeenAt), trailing `Badge` outline = the count); no registry = no Section, the tree as in `cases`. Replayed by the web reference now; each platform's PR adds its replay. #EXP-2665 `runsCases` (SUPERSEDES the tabbed `cases` once every platform replays these; ci-page.json `ciRuns`): `world`, `filter` {status, repositoryId, branch, event}, `phone`, optional `repositoryId` (the repo page's CI tab: no repository picker) → `tree`: a Stack{md} `ci-page` of the `Toolbar` `ci-runs-filters` (Select{button} pickers: Status, Repository unless fixed, Branch, Event; events ci-filter-status / ci-filter-repo / ci-filter-branch / ci-filter-event, value `all` = none) over ONE `List{divided}` `ci-runs-list` of `Row`s `ci-runs-row.<id>` (leading the status Icon; wide: subtitle = detail, trailing a muted Text fill `{meta} · {age}`; phones: subtitle fill `{detail} · {age}` over phoneDetail, meta = meta; press = ci-open-run {run}), or an EmptyState (copy.runs.empty, filtered: copy.runs.filtered). The List windows past the catalogue threshold on every platform.",
  "cases": [
   {
    "name": "Overview, wide",
@@ -10024,6 +10024,3874 @@
           }
          }
         ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "runsCases": [
+  {
+   "name": "wide: every run",
+   "world": "scenario",
+   "filter": {
+    "status": "all",
+    "repositoryId": null,
+    "branch": null,
+    "event": "all"
+   },
+   "phone": false,
+   "tree": {
+    "id": "ci-page",
+    "component": "Stack",
+    "props": {
+     "direction": "vertical",
+     "gap": "md",
+     "align": "stretch"
+    },
+    "children": [
+     {
+      "id": "ci-runs-filters",
+      "component": "Toolbar",
+      "children": [
+       {
+        "id": "ci-filter-status",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-status",
+         "label": "Status",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All statuses",
+           "value": "all"
+          },
+          {
+           "label": "Running",
+           "value": "running"
+          },
+          {
+           "label": "Queued",
+           "value": "queued"
+          },
+          {
+           "label": "Passed",
+           "value": "passed"
+          },
+          {
+           "label": "Failed",
+           "value": "failed"
+          },
+          {
+           "label": "Cancelled",
+           "value": "cancelled"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-status"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-repo",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-repo",
+         "label": "Repository",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All repositories",
+           "value": "all"
+          },
+          {
+           "label": "Repository",
+           "value": "repo-gone"
+          },
+          {
+           "label": "acme/engine",
+           "value": "repo-engine"
+          },
+          {
+           "label": "acme/mobile",
+           "value": "repo-mobile"
+          },
+          {
+           "label": "acme/site",
+           "value": "repo-site"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-repo"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-branch",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-branch",
+         "label": "Branch",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All branches",
+           "value": "all"
+          },
+          {
+           "label": "main",
+           "value": "main"
+          },
+          {
+           "label": "exp/APP-32",
+           "value": "exp/APP-32"
+          },
+          {
+           "label": "exp/APP-33",
+           "value": "exp/APP-33"
+          },
+          {
+           "label": "exp/spike",
+           "value": "exp/spike"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-branch"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-event",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-event",
+         "label": "Event",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All events",
+           "value": "all"
+          },
+          {
+           "label": "Pull requests",
+           "value": "pull_request"
+          },
+          {
+           "label": "Merge queue",
+           "value": "train"
+          },
+          {
+           "label": "Releases",
+           "value": "release"
+          },
+          {
+           "label": "Branch pushes",
+           "value": "branch"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-event"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "ci-runs-list",
+      "component": "List",
+      "props": {
+       "divided": true
+      },
+      "children": [
+       {
+        "id": "ci-runs-row.r91",
+        "component": "Row",
+        "props": {
+         "title": "Testing #211, #212, #213 together",
+         "subtitle": "engine · main · Merge queue · gate #91",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r91.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-running",
+           "tone": "info",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r91.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "1m 40s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T10:28:20.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r91"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r483",
+        "component": "Row",
+        "props": {
+         "title": "Repack once per push, not per ref",
+         "subtitle": "engine · exp/APP-32 · Pull request #214 · gate #483",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r483.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-running",
+           "tone": "info",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r483.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "3m 12s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T10:26:48.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r483"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.g1207",
+        "component": "Row",
+        "props": {
+         "title": "release/2.4",
+         "subtitle": "mobile · release/2.4 · Tag · build-ios #1207",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g1207.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-queued",
+           "tone": "neutral",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.g1207.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "Queued",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T10:29:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g1207"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r482",
+        "component": "Row",
+        "props": {
+         "title": "Mirror prunes deleted branches",
+         "subtitle": "engine · exp/APP-33 · Pull request #213 · gate #482",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r482.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r482.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "12m 40s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T09:59:20.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r482"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r90",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #208, #209",
+         "subtitle": "engine · exp-train/train-90 · Merge queue · gate #90",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r90.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r90.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "8m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T09:30:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r90"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.g1206",
+        "component": "Row",
+        "props": {
+         "title": "Offline queue survives a cold start",
+         "subtitle": "mobile · main · Push · test #1206",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g1206.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.g1206.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "7m 6s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T09:22:54.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g1206"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r87",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #210",
+         "subtitle": "engine · exp-train/train-87 · Merge queue · gate #87",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r87.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r87.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "8m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T08:50:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r87"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.g58",
+        "component": "Row",
+        "props": {
+         "title": "Pricing page copy, take two",
+         "subtitle": "site · main · Push · deploy #58",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g58.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.g58.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "2m 3s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T08:27:57.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g58"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r481",
+        "component": "Row",
+        "props": {
+         "title": "Repack once per push, not per ref",
+         "subtitle": "engine · exp/APP-32 · Pull request #214 · gate #481",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r481.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-skipped",
+           "tone": "neutral",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r481.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "24s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T07:30:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r481"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r479",
+        "component": "Row",
+        "props": {
+         "title": "Try a faster planner",
+         "subtitle": "engine · exp/spike · Push · gate #479",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r479.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r479.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "4m 30s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T06:10:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r479"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.g1205",
+        "component": "Row",
+        "props": {
+         "title": "android-v2.4.0",
+         "subtitle": "mobile · android-v2.4.0 · Tag · build-android #1205",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g1205.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.g1205.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "14m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T05:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g1205"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r480",
+        "component": "Row",
+        "props": {
+         "title": "nightly",
+         "subtitle": "Repository · — · Schedule · nightly #480",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r480.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r480.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "14m 12s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T01:30:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r480"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r89",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #41",
+         "subtitle": "engine · exp-train/train-89 · Merge queue · gate #89",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r89.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r89.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "7m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-26T16:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r89"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r88",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #41",
+         "subtitle": "engine · exp-train/train-88 · Merge queue · gate #88",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r88.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r88.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "6m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-26T15:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r88"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.g57",
+        "component": "Row",
+        "props": {
+         "title": "Pricing page copy",
+         "subtitle": "site · main · Push · deploy #57",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g57.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.g57.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "2m 3s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-26T08:27:57.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g57"
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "phone: every run",
+   "world": "scenario",
+   "filter": {
+    "status": "all",
+    "repositoryId": null,
+    "branch": null,
+    "event": "all"
+   },
+   "phone": true,
+   "tree": {
+    "id": "ci-page",
+    "component": "Stack",
+    "props": {
+     "direction": "vertical",
+     "gap": "md",
+     "align": "stretch"
+    },
+    "children": [
+     {
+      "id": "ci-runs-filters",
+      "component": "Toolbar",
+      "children": [
+       {
+        "id": "ci-filter-status",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-status",
+         "label": "Status",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All statuses",
+           "value": "all"
+          },
+          {
+           "label": "Running",
+           "value": "running"
+          },
+          {
+           "label": "Queued",
+           "value": "queued"
+          },
+          {
+           "label": "Passed",
+           "value": "passed"
+          },
+          {
+           "label": "Failed",
+           "value": "failed"
+          },
+          {
+           "label": "Cancelled",
+           "value": "cancelled"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-status"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-repo",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-repo",
+         "label": "Repository",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All repositories",
+           "value": "all"
+          },
+          {
+           "label": "Repository",
+           "value": "repo-gone"
+          },
+          {
+           "label": "acme/engine",
+           "value": "repo-engine"
+          },
+          {
+           "label": "acme/mobile",
+           "value": "repo-mobile"
+          },
+          {
+           "label": "acme/site",
+           "value": "repo-site"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-repo"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-branch",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-branch",
+         "label": "Branch",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All branches",
+           "value": "all"
+          },
+          {
+           "label": "main",
+           "value": "main"
+          },
+          {
+           "label": "exp/APP-32",
+           "value": "exp/APP-32"
+          },
+          {
+           "label": "exp/APP-33",
+           "value": "exp/APP-33"
+          },
+          {
+           "label": "exp/spike",
+           "value": "exp/spike"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-branch"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-event",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-event",
+         "label": "Event",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All events",
+           "value": "all"
+          },
+          {
+           "label": "Pull requests",
+           "value": "pull_request"
+          },
+          {
+           "label": "Merge queue",
+           "value": "train"
+          },
+          {
+           "label": "Releases",
+           "value": "release"
+          },
+          {
+           "label": "Branch pushes",
+           "value": "branch"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-event"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "ci-runs-list",
+      "component": "List",
+      "props": {
+       "divided": true
+      },
+      "children": [
+       {
+        "id": "ci-runs-row.r91",
+        "component": "Row",
+        "props": {
+         "title": "Testing #211, #212, #213 together",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "engine · main",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T10:28:20.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "1m 40s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r91.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-running",
+           "tone": "info",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r91"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r483",
+        "component": "Row",
+        "props": {
+         "title": "Repack once per push, not per ref",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "engine · exp/APP-32",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T10:26:48.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "3m 12s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r483.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-running",
+           "tone": "info",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r483"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.g1207",
+        "component": "Row",
+        "props": {
+         "title": "release/2.4",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "mobile · release/2.4",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T10:29:00.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "Queued",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g1207.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-queued",
+           "tone": "neutral",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g1207"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r482",
+        "component": "Row",
+        "props": {
+         "title": "Mirror prunes deleted branches",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "engine · exp/APP-33",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T09:59:20.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "12m 40s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r482.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r482"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r90",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #208, #209",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "engine · exp-train/train-90",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T09:30:00.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "8m 0s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r90.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r90"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.g1206",
+        "component": "Row",
+        "props": {
+         "title": "Offline queue survives a cold start",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "mobile · main",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T09:22:54.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "7m 6s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g1206.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g1206"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r87",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #210",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "engine · exp-train/train-87",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T08:50:00.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "8m 0s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r87.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r87"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.g58",
+        "component": "Row",
+        "props": {
+         "title": "Pricing page copy, take two",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "site · main",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T08:27:57.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "2m 3s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g58.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g58"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r481",
+        "component": "Row",
+        "props": {
+         "title": "Repack once per push, not per ref",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "engine · exp/APP-32",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T07:30:00.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "24s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r481.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-skipped",
+           "tone": "neutral",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r481"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r479",
+        "component": "Row",
+        "props": {
+         "title": "Try a faster planner",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "engine · exp/spike",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T06:10:00.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "4m 30s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r479.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r479"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.g1205",
+        "component": "Row",
+        "props": {
+         "title": "android-v2.4.0",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "mobile · android-v2.4.0",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T05:00:00.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "14m 0s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g1205.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g1205"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r480",
+        "component": "Row",
+        "props": {
+         "title": "nightly",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "Repository · —",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T01:30:00.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "14m 12s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r480.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r480"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r89",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #41",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "engine · exp-train/train-89",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-26T16:00:00.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "7m 0s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r89.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r89"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r88",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #41",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "engine · exp-train/train-88",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-26T15:00:00.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "6m 0s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r88.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r88"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.g57",
+        "component": "Row",
+        "props": {
+         "title": "Pricing page copy",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "site · main",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-26T08:27:57.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "2m 3s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g57.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g57"
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "wide: failed in acme/engine",
+   "world": "scenario",
+   "filter": {
+    "status": "failed",
+    "repositoryId": "repo-engine",
+    "branch": null,
+    "event": "all"
+   },
+   "phone": false,
+   "tree": {
+    "id": "ci-page",
+    "component": "Stack",
+    "props": {
+     "direction": "vertical",
+     "gap": "md",
+     "align": "stretch"
+    },
+    "children": [
+     {
+      "id": "ci-runs-filters",
+      "component": "Toolbar",
+      "children": [
+       {
+        "id": "ci-filter-status",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-status",
+         "label": "Status",
+         "triggerVariant": "button",
+         "value": "failed",
+         "options": [
+          {
+           "label": "All statuses",
+           "value": "all"
+          },
+          {
+           "label": "Running",
+           "value": "running"
+          },
+          {
+           "label": "Queued",
+           "value": "queued"
+          },
+          {
+           "label": "Passed",
+           "value": "passed"
+          },
+          {
+           "label": "Failed",
+           "value": "failed"
+          },
+          {
+           "label": "Cancelled",
+           "value": "cancelled"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-status"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-repo",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-repo",
+         "label": "Repository",
+         "triggerVariant": "button",
+         "value": "repo-engine",
+         "options": [
+          {
+           "label": "All repositories",
+           "value": "all"
+          },
+          {
+           "label": "Repository",
+           "value": "repo-gone"
+          },
+          {
+           "label": "acme/engine",
+           "value": "repo-engine"
+          },
+          {
+           "label": "acme/mobile",
+           "value": "repo-mobile"
+          },
+          {
+           "label": "acme/site",
+           "value": "repo-site"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-repo"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-branch",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-branch",
+         "label": "Branch",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All branches",
+           "value": "all"
+          },
+          {
+           "label": "main",
+           "value": "main"
+          },
+          {
+           "label": "exp/APP-32",
+           "value": "exp/APP-32"
+          },
+          {
+           "label": "exp/APP-33",
+           "value": "exp/APP-33"
+          },
+          {
+           "label": "exp/spike",
+           "value": "exp/spike"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-branch"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-event",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-event",
+         "label": "Event",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All events",
+           "value": "all"
+          },
+          {
+           "label": "Pull requests",
+           "value": "pull_request"
+          },
+          {
+           "label": "Merge queue",
+           "value": "train"
+          },
+          {
+           "label": "Releases",
+           "value": "release"
+          },
+          {
+           "label": "Branch pushes",
+           "value": "branch"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-event"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "ci-runs-list",
+      "component": "List",
+      "props": {
+       "divided": true
+      },
+      "children": [
+       {
+        "id": "ci-runs-row.r482",
+        "component": "Row",
+        "props": {
+         "title": "Mirror prunes deleted branches",
+         "subtitle": "engine · exp/APP-33 · Pull request #213 · gate #482",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r482.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r482.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "12m 40s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T09:59:20.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r482"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r87",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #210",
+         "subtitle": "engine · exp-train/train-87 · Merge queue · gate #87",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r87.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r87.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "8m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T08:50:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r87"
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "wide: the merge queue event (the old Merge queue tab)",
+   "world": "scenario",
+   "filter": {
+    "status": "all",
+    "repositoryId": null,
+    "branch": null,
+    "event": "train"
+   },
+   "phone": false,
+   "tree": {
+    "id": "ci-page",
+    "component": "Stack",
+    "props": {
+     "direction": "vertical",
+     "gap": "md",
+     "align": "stretch"
+    },
+    "children": [
+     {
+      "id": "ci-runs-filters",
+      "component": "Toolbar",
+      "children": [
+       {
+        "id": "ci-filter-status",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-status",
+         "label": "Status",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All statuses",
+           "value": "all"
+          },
+          {
+           "label": "Running",
+           "value": "running"
+          },
+          {
+           "label": "Queued",
+           "value": "queued"
+          },
+          {
+           "label": "Passed",
+           "value": "passed"
+          },
+          {
+           "label": "Failed",
+           "value": "failed"
+          },
+          {
+           "label": "Cancelled",
+           "value": "cancelled"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-status"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-repo",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-repo",
+         "label": "Repository",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All repositories",
+           "value": "all"
+          },
+          {
+           "label": "Repository",
+           "value": "repo-gone"
+          },
+          {
+           "label": "acme/engine",
+           "value": "repo-engine"
+          },
+          {
+           "label": "acme/mobile",
+           "value": "repo-mobile"
+          },
+          {
+           "label": "acme/site",
+           "value": "repo-site"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-repo"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-branch",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-branch",
+         "label": "Branch",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All branches",
+           "value": "all"
+          },
+          {
+           "label": "main",
+           "value": "main"
+          },
+          {
+           "label": "exp/APP-32",
+           "value": "exp/APP-32"
+          },
+          {
+           "label": "exp/APP-33",
+           "value": "exp/APP-33"
+          },
+          {
+           "label": "exp/spike",
+           "value": "exp/spike"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-branch"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-event",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-event",
+         "label": "Event",
+         "triggerVariant": "button",
+         "value": "train",
+         "options": [
+          {
+           "label": "All events",
+           "value": "all"
+          },
+          {
+           "label": "Pull requests",
+           "value": "pull_request"
+          },
+          {
+           "label": "Merge queue",
+           "value": "train"
+          },
+          {
+           "label": "Releases",
+           "value": "release"
+          },
+          {
+           "label": "Branch pushes",
+           "value": "branch"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-event"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "ci-runs-list",
+      "component": "List",
+      "props": {
+       "divided": true
+      },
+      "children": [
+       {
+        "id": "ci-runs-row.r91",
+        "component": "Row",
+        "props": {
+         "title": "Testing #211, #212, #213 together",
+         "subtitle": "engine · main · Merge queue · gate #91",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r91.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-running",
+           "tone": "info",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r91.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "1m 40s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T10:28:20.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r91"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r90",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #208, #209",
+         "subtitle": "engine · exp-train/train-90 · Merge queue · gate #90",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r90.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r90.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "8m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T09:30:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r90"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r87",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #210",
+         "subtitle": "engine · exp-train/train-87 · Merge queue · gate #87",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r87.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r87.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "8m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T08:50:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r87"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r89",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #41",
+         "subtitle": "engine · exp-train/train-89 · Merge queue · gate #89",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r89.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r89.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "7m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-26T16:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r89"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r88",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #41",
+         "subtitle": "engine · exp-train/train-88 · Merge queue · gate #88",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r88.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r88.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "6m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-26T15:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r88"
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "wide: no match",
+   "world": "scenario",
+   "filter": {
+    "status": "queued",
+    "repositoryId": "repo-site",
+    "branch": null,
+    "event": "all"
+   },
+   "phone": false,
+   "tree": {
+    "id": "ci-page",
+    "component": "Stack",
+    "props": {
+     "direction": "vertical",
+     "gap": "md",
+     "align": "stretch"
+    },
+    "children": [
+     {
+      "id": "ci-runs-filters",
+      "component": "Toolbar",
+      "children": [
+       {
+        "id": "ci-filter-status",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-status",
+         "label": "Status",
+         "triggerVariant": "button",
+         "value": "queued",
+         "options": [
+          {
+           "label": "All statuses",
+           "value": "all"
+          },
+          {
+           "label": "Running",
+           "value": "running"
+          },
+          {
+           "label": "Queued",
+           "value": "queued"
+          },
+          {
+           "label": "Passed",
+           "value": "passed"
+          },
+          {
+           "label": "Failed",
+           "value": "failed"
+          },
+          {
+           "label": "Cancelled",
+           "value": "cancelled"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-status"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-repo",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-repo",
+         "label": "Repository",
+         "triggerVariant": "button",
+         "value": "repo-site",
+         "options": [
+          {
+           "label": "All repositories",
+           "value": "all"
+          },
+          {
+           "label": "Repository",
+           "value": "repo-gone"
+          },
+          {
+           "label": "acme/engine",
+           "value": "repo-engine"
+          },
+          {
+           "label": "acme/mobile",
+           "value": "repo-mobile"
+          },
+          {
+           "label": "acme/site",
+           "value": "repo-site"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-repo"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-branch",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-branch",
+         "label": "Branch",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All branches",
+           "value": "all"
+          },
+          {
+           "label": "main",
+           "value": "main"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-branch"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-event",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-event",
+         "label": "Event",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All events",
+           "value": "all"
+          },
+          {
+           "label": "Pull requests",
+           "value": "pull_request"
+          },
+          {
+           "label": "Merge queue",
+           "value": "train"
+          },
+          {
+           "label": "Releases",
+           "value": "release"
+          },
+          {
+           "label": "Branch pushes",
+           "value": "branch"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-event"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "ci-runs-list",
+      "component": "EmptyState",
+      "props": {
+       "icon": "nav-ci",
+       "title": "No runs match",
+       "size": "list"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "wide: no runs yet",
+   "world": "empty",
+   "filter": {
+    "status": "all",
+    "repositoryId": null,
+    "branch": null,
+    "event": "all"
+   },
+   "phone": false,
+   "tree": {
+    "id": "ci-page",
+    "component": "Stack",
+    "props": {
+     "direction": "vertical",
+     "gap": "md",
+     "align": "stretch"
+    },
+    "children": [
+     {
+      "id": "ci-runs-filters",
+      "component": "Toolbar",
+      "children": [
+       {
+        "id": "ci-filter-status",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-status",
+         "label": "Status",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All statuses",
+           "value": "all"
+          },
+          {
+           "label": "Running",
+           "value": "running"
+          },
+          {
+           "label": "Queued",
+           "value": "queued"
+          },
+          {
+           "label": "Passed",
+           "value": "passed"
+          },
+          {
+           "label": "Failed",
+           "value": "failed"
+          },
+          {
+           "label": "Cancelled",
+           "value": "cancelled"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-status"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-repo",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-repo",
+         "label": "Repository",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All repositories",
+           "value": "all"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-repo"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-branch",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-branch",
+         "label": "Branch",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All branches",
+           "value": "all"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-branch"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-event",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-event",
+         "label": "Event",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All events",
+           "value": "all"
+          },
+          {
+           "label": "Pull requests",
+           "value": "pull_request"
+          },
+          {
+           "label": "Merge queue",
+           "value": "train"
+          },
+          {
+           "label": "Releases",
+           "value": "release"
+          },
+          {
+           "label": "Branch pushes",
+           "value": "branch"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-event"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "ci-runs-list",
+      "component": "EmptyState",
+      "props": {
+       "icon": "nav-ci",
+       "title": "No runs yet",
+       "size": "list"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "repo page (wide): acme/engine, no repository picker",
+   "world": "scenario",
+   "filter": {
+    "status": "all",
+    "repositoryId": null,
+    "branch": null,
+    "event": "all"
+   },
+   "phone": false,
+   "repositoryId": "repo-engine",
+   "tree": {
+    "id": "ci-page",
+    "component": "Stack",
+    "props": {
+     "direction": "vertical",
+     "gap": "md",
+     "align": "stretch"
+    },
+    "children": [
+     {
+      "id": "ci-runs-filters",
+      "component": "Toolbar",
+      "children": [
+       {
+        "id": "ci-filter-status",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-status",
+         "label": "Status",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All statuses",
+           "value": "all"
+          },
+          {
+           "label": "Running",
+           "value": "running"
+          },
+          {
+           "label": "Queued",
+           "value": "queued"
+          },
+          {
+           "label": "Passed",
+           "value": "passed"
+          },
+          {
+           "label": "Failed",
+           "value": "failed"
+          },
+          {
+           "label": "Cancelled",
+           "value": "cancelled"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-status"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-branch",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-branch",
+         "label": "Branch",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All branches",
+           "value": "all"
+          },
+          {
+           "label": "main",
+           "value": "main"
+          },
+          {
+           "label": "exp/APP-32",
+           "value": "exp/APP-32"
+          },
+          {
+           "label": "exp/APP-33",
+           "value": "exp/APP-33"
+          },
+          {
+           "label": "exp/spike",
+           "value": "exp/spike"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-branch"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-event",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-event",
+         "label": "Event",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All events",
+           "value": "all"
+          },
+          {
+           "label": "Pull requests",
+           "value": "pull_request"
+          },
+          {
+           "label": "Merge queue",
+           "value": "train"
+          },
+          {
+           "label": "Releases",
+           "value": "release"
+          },
+          {
+           "label": "Branch pushes",
+           "value": "branch"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-event"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "ci-runs-list",
+      "component": "List",
+      "props": {
+       "divided": true
+      },
+      "children": [
+       {
+        "id": "ci-runs-row.r91",
+        "component": "Row",
+        "props": {
+         "title": "Testing #211, #212, #213 together",
+         "subtitle": "engine · main · Merge queue · gate #91",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r91.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-running",
+           "tone": "info",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r91.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "1m 40s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T10:28:20.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r91"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r483",
+        "component": "Row",
+        "props": {
+         "title": "Repack once per push, not per ref",
+         "subtitle": "engine · exp/APP-32 · Pull request #214 · gate #483",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r483.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-running",
+           "tone": "info",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r483.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "3m 12s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T10:26:48.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r483"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r482",
+        "component": "Row",
+        "props": {
+         "title": "Mirror prunes deleted branches",
+         "subtitle": "engine · exp/APP-33 · Pull request #213 · gate #482",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r482.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r482.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "12m 40s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T09:59:20.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r482"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r90",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #208, #209",
+         "subtitle": "engine · exp-train/train-90 · Merge queue · gate #90",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r90.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r90.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "8m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T09:30:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r90"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r87",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #210",
+         "subtitle": "engine · exp-train/train-87 · Merge queue · gate #87",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r87.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r87.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "8m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T08:50:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r87"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r481",
+        "component": "Row",
+        "props": {
+         "title": "Repack once per push, not per ref",
+         "subtitle": "engine · exp/APP-32 · Pull request #214 · gate #481",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r481.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-skipped",
+           "tone": "neutral",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r481.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "24s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T07:30:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r481"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r479",
+        "component": "Row",
+        "props": {
+         "title": "Try a faster planner",
+         "subtitle": "engine · exp/spike · Push · gate #479",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r479.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r479.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "4m 30s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-27T06:10:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r479"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r89",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #41",
+         "subtitle": "engine · exp-train/train-89 · Merge queue · gate #89",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r89.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r89.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "7m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-26T16:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r89"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.r88",
+        "component": "Row",
+        "props": {
+         "title": "Merge queue: #41",
+         "subtitle": "engine · exp-train/train-88 · Merge queue · gate #88",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.r88.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         },
+         "trailing": {
+          "id": "ci-runs-row.r88.meta",
+          "component": "Text",
+          "props": {
+           "text": {
+            "@call": "fill",
+            "args": {
+             "template": "{meta} · {age}",
+             "params": {
+              "meta": "6m 0s",
+              "age": {
+               "@call": "formatRelativeTime",
+               "args": {
+                "value": "2026-11-26T15:00:00.000Z"
+               }
+              }
+             }
+            }
+           },
+           "variant": "muted"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "r88"
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "repo page (phone): acme/mobile",
+   "world": "scenario",
+   "filter": {
+    "status": "all",
+    "repositoryId": null,
+    "branch": null,
+    "event": "all"
+   },
+   "phone": true,
+   "repositoryId": "repo-mobile",
+   "tree": {
+    "id": "ci-page",
+    "component": "Stack",
+    "props": {
+     "direction": "vertical",
+     "gap": "md",
+     "align": "stretch"
+    },
+    "children": [
+     {
+      "id": "ci-runs-filters",
+      "component": "Toolbar",
+      "children": [
+       {
+        "id": "ci-filter-status",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-status",
+         "label": "Status",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All statuses",
+           "value": "all"
+          },
+          {
+           "label": "Running",
+           "value": "running"
+          },
+          {
+           "label": "Queued",
+           "value": "queued"
+          },
+          {
+           "label": "Passed",
+           "value": "passed"
+          },
+          {
+           "label": "Failed",
+           "value": "failed"
+          },
+          {
+           "label": "Cancelled",
+           "value": "cancelled"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-status"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-branch",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-branch",
+         "label": "Branch",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All branches",
+           "value": "all"
+          },
+          {
+           "label": "main",
+           "value": "main"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-branch"
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-filter-event",
+        "component": "Select",
+        "props": {
+         "name": "ci-filter-event",
+         "label": "Event",
+         "triggerVariant": "button",
+         "value": "all",
+         "options": [
+          {
+           "label": "All events",
+           "value": "all"
+          },
+          {
+           "label": "Pull requests",
+           "value": "pull_request"
+          },
+          {
+           "label": "Merge queue",
+           "value": "train"
+          },
+          {
+           "label": "Releases",
+           "value": "release"
+          },
+          {
+           "label": "Branch pushes",
+           "value": "branch"
+          }
+         ]
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "ci-filter-event"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "ci-runs-list",
+      "component": "List",
+      "props": {
+       "divided": true
+      },
+      "children": [
+       {
+        "id": "ci-runs-row.g1207",
+        "component": "Row",
+        "props": {
+         "title": "release/2.4",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "mobile · release/2.4",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T10:29:00.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "Queued",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g1207.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-queued",
+           "tone": "neutral",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g1207"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.g1206",
+        "component": "Row",
+        "props": {
+         "title": "Offline queue survives a cold start",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "mobile · main",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T09:22:54.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "7m 6s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g1206.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-passed",
+           "tone": "success",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g1206"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "ci-runs-row.g1205",
+        "component": "Row",
+        "props": {
+         "title": "android-v2.4.0",
+         "subtitle": {
+          "@call": "fill",
+          "args": {
+           "template": "{detail} · {age}",
+           "params": {
+            "detail": "mobile · android-v2.4.0",
+            "age": {
+             "@call": "formatRelativeTime",
+             "args": {
+              "value": "2026-11-27T05:00:00.000Z"
+             }
+            }
+           }
+          }
+         },
+         "meta": "14m 0s",
+         "pressable": true
+        },
+        "slots": {
+         "leading": {
+          "id": "ci-runs-row.g1205.glyph",
+          "component": "Icon",
+          "props": {
+           "name": "ci-failed",
+           "tone": "danger",
+           "size": "sm"
+          }
+         }
+        },
+        "on": {
+         "press": {
+          "event": {
+           "name": "ci-open-run",
+           "context": {
+            "run": "g1205"
+           }
+          }
+         }
+        }
        }
       ]
      }
