@@ -266,3 +266,22 @@ fn a_clamp_after_content_shrinks_never_follows_again(cx: &mut TestAppContext) {
     assert!(at_end(&view, cx), "{:?}", extent(&view, cx));
     assert_eq!(view.read_with(cx, |v, _| v.list_follows("feed")), Some(true), "a jump to the end follows again");
 }
+
+/// #EXP-2555: the value already there is no write: a host re-sending an
+/// unchanged document notifies nothing (no frame, no layout pass); a real
+/// change still does.
+#[gpui::test]
+fn an_unchanged_write_notifies_nothing(cx: &mut TestAppContext) {
+    let (view, cx) = mount(cx, rows(0..4));
+    settle(cx);
+    let notified = Rc::new(std::cell::Cell::new(0));
+    let count = notified.clone();
+    cx.update(|_, cx| cx.observe(&view, move |_, _| count.set(count.get() + 1)).detach());
+    view.update(cx, |v, cx| v.set_data("/rows", Some(rows(0..4)), cx)).unwrap();
+    view.update(cx, |v, _| v.set_data_in_render("/rows", Some(rows(0..4)))).unwrap();
+    cx.run_until_parked();
+    assert_eq!(notified.get(), 0, "an unchanged write notified");
+    view.update(cx, |v, cx| v.set_data("/rows", Some(rows(0..5)), cx)).unwrap();
+    cx.run_until_parked();
+    assert_eq!(notified.get(), 1, "a changed write notifies");
+}

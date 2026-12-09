@@ -921,9 +921,14 @@ impl SurfaceView {
     /// Write `value` at `path` of the data model (`None` removes); a
     /// refused write (VAPP-103: pointer limits, an index past the end of an
     /// array) changes nothing and returns the reason.
+    /// #EXP-2555: the value already there is no write: no notify, and the
+    /// measure memo keeps its answer (a host re-sending an unchanged
+    /// document cost a frame and a whole layout pass).
     pub fn set_data(&mut self, path: &str, value: Option<serde_json::Value>, cx: &mut Context<Self>) -> Result<(), String> {
+        if !self.note_data(path, value.as_ref()) {
+            return Ok(());
+        }
         self.changed = true;
-        self.note_data(path, value.as_ref());
         self.surface.set_data(path, value)?;
         cx.notify();
         Ok(())
@@ -935,8 +940,10 @@ impl SurfaceView {
     /// draws is kept for the NEXT frame, which re-rendered and re-prepainted
     /// the parent's whole subtree a second time for nothing.
     pub fn set_data_in_render(&mut self, path: &str, value: Option<serde_json::Value>) -> Result<(), String> {
+        if !self.note_data(path, value.as_ref()) {
+            return Ok(());
+        }
         self.changed = true;
-        self.note_data(path, value.as_ref());
         self.surface.set_data(path, value)
     }
 
@@ -1127,11 +1134,13 @@ impl SurfaceView {
     }
 
     /// A host write at `path`: a changed value moves the data generation
-    /// (a filtered view re-derives its tree).
-    fn note_data(&mut self, path: &str, value: Option<&serde_json::Value>) {
-        if self.surface.data().pointer(path) != value {
+    /// (a filtered view re-derives its tree). Whether it changed anything.
+    fn note_data(&mut self, path: &str, value: Option<&serde_json::Value>) -> bool {
+        let changed = self.surface.data().pointer(path) != value;
+        if changed {
             self.data_gen += 1;
         }
+        changed
     }
 
     /// #EXP-2549: inside a [`TreeFilter`] scope show the filter's view of
@@ -1429,7 +1438,7 @@ impl SurfaceView {
         self.stats.wall_ns = wall_ns;
         self.stats.passes += 1;
         self.stats.width = self.width;
-        if std::env::var_os("EXP_UI_TRACE").is_some() {
+        if crate::trace_on() {
             eprintln!(
                 "[exponential-ui gpui] {} pass {} width {:.0}: {} nodes · {} measure calls · {} upcalls · {} restyled · {} built · core {} µs · wall {} µs · layers {}",
                 self.surface.id,
@@ -2153,7 +2162,7 @@ impl Element for SurfaceElement {
         style.size.width = gpui::relative(1.0).into();
         let view = self.view.clone();
         let id = window.request_measured_layout(style, move |known, available, window, cx| {
-            if std::env::var_os("EXP_UI_TRACE").is_some() {
+            if crate::trace_on() {
                 eprintln!("[exponential-ui gpui] measure known {known:?} available {available:?}");
             }
             let width = known.width.map(f32::from).or(match available.width {

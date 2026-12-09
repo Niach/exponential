@@ -179,8 +179,8 @@ pub fn demo() -> HolderFeeds {
             ]},
             "account": {"name": "Ada", "login": "ada", "email": "ada@example.com"},
             "onLocal": false,
-            // #EDE-239: the session area only with EDE_SHELL_DEMO_SESSIONS (the goldens' taskbar stays as it was).
-            "sessions": if std::env::var_os("EDE_SHELL_DEMO_SESSIONS").is_some_and(|v| !v.is_empty() && v != "0") { crate::sessions_area::demo() } else { json!([]) },
+            // #EDE-239: no session area in the demo (the goldens' taskbar).
+            "sessions": json!([]),
         }),
     }
 }
