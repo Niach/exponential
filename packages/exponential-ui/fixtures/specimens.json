@@ -15957,16 +15957,118 @@
                 "id": "specimen_select_case_3_label",
                 "component": "Text",
                 "props": {
+                  "text": "triggerVariant · subtle + readOnly",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c3_context_row",
+                "component": "Stack",
+                "props": {
+                  "direction": "horizontal",
+                  "gap": "xs",
+                  "align": "center",
+                  "justify": "between"
+                },
+                "children": [
+                  {
+                    "id": "c3_ctx_team",
+                    "component": "Select",
+                    "props": {
+                      "label": "Team",
+                      "name": "team",
+                      "triggerVariant": "subtle",
+                      "value": "t1",
+                      "options": [
+                        {
+                          "label": "Exponential",
+                          "value": "t1"
+                        },
+                        {
+                          "label": "Acme",
+                          "value": "t2"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "c3_ctx_right",
+                    "component": "Stack",
+                    "props": {
+                      "direction": "horizontal",
+                      "gap": "xs",
+                      "align": "center"
+                    },
+                    "children": [
+                      {
+                        "id": "c3_ctx_device",
+                        "component": "Select",
+                        "props": {
+                          "label": "Device",
+                          "name": "device",
+                          "triggerVariant": "subtle",
+                          "align": "end",
+                          "value": "d1",
+                          "options": [
+                            {
+                              "label": "Alex's MacBook Pro",
+                              "value": "d1",
+                              "icon": "laptop"
+                            },
+                            {
+                              "label": "Acme build server",
+                              "value": "d2",
+                              "icon": "server"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "c3_ctx_account",
+                        "component": "Select",
+                        "props": {
+                          "label": "Account",
+                          "name": "account",
+                          "triggerVariant": "subtle",
+                          "readOnly": true,
+                          "value": "a1",
+                          "options": [
+                            {
+                              "label": "demo@acme.dev",
+                              "value": "a1"
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "specimen_select_case_4",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_select_case_4_label",
+                "component": "Text",
+                "props": {
                   "text": "triggerVariant · row (in a Group)",
                   "variant": "caption"
                 }
               },
               {
-                "id": "c3_prefs",
+                "id": "c4_prefs",
                 "component": "Group",
                 "children": [
                   {
-                    "id": "c3_timezone",
+                    "id": "c4_timezone",
                     "component": "Select",
                     "props": {
                       "label": "Timezone",
@@ -15995,7 +16097,7 @@
                     }
                   },
                   {
-                    "id": "c3_week",
+                    "id": "c4_week",
                     "component": "Select",
                     "props": {
                       "label": "Week starts on",
@@ -16015,7 +16117,7 @@
                     }
                   },
                   {
-                    "id": "c3_apps",
+                    "id": "c4_apps",
                     "component": "Select",
                     "props": {
                       "label": "Apps",
@@ -16041,7 +16143,7 @@
             ]
           },
           {
-            "id": "specimen_select_case_4",
+            "id": "specimen_select_case_5",
             "component": "Stack",
             "props": {
               "direction": "vertical",
@@ -16050,7 +16152,7 @@
             },
             "children": [
               {
-                "id": "specimen_select_case_4_label",
+                "id": "specimen_select_case_5_label",
                 "component": "Text",
                 "props": {
                   "text": "triggerVariant · row + description",
@@ -16058,11 +16160,11 @@
                 }
               },
               {
-                "id": "c4_voice_prefs",
+                "id": "c5_voice_prefs",
                 "component": "Group",
                 "children": [
                   {
-                    "id": "c4_language",
+                    "id": "c5_language",
                     "component": "Select",
                     "props": {
                       "label": "Language",
@@ -16087,7 +16189,7 @@
             ]
           },
           {
-            "id": "specimen_select_case_5",
+            "id": "specimen_select_case_6",
             "component": "Stack",
             "props": {
               "direction": "vertical",
@@ -16096,7 +16198,7 @@
             },
             "children": [
               {
-                "id": "specimen_select_case_5_label",
+                "id": "specimen_select_case_6_label",
                 "component": "Text",
                 "props": {
                   "text": "triggerVariant · row + option trailing",
@@ -16104,11 +16206,11 @@
                 }
               },
               {
-                "id": "c5_board_prefs",
+                "id": "c6_board_prefs",
                 "component": "Group",
                 "children": [
                   {
-                    "id": "c5_branch",
+                    "id": "c6_branch",
                     "component": "Select",
                     "props": {
                       "label": "Branch",
@@ -16140,7 +16242,7 @@
             ]
           },
           {
-            "id": "specimen_select_case_6",
+            "id": "specimen_select_case_7",
             "component": "Stack",
             "props": {
               "direction": "vertical",
@@ -16149,7 +16251,7 @@
             },
             "children": [
               {
-                "id": "specimen_select_case_6_label",
+                "id": "specimen_select_case_7_label",
                 "component": "Text",
                 "props": {
                   "text": "triggerVariant · row + triggerIcon",
@@ -16157,11 +16259,11 @@
                 }
               },
               {
-                "id": "c6_agent_prefs",
+                "id": "c7_agent_prefs",
                 "component": "Group",
                 "children": [
                   {
-                    "id": "c6_account",
+                    "id": "c7_account",
                     "component": "Select",
                     "props": {
                       "label": "Account",
@@ -16188,7 +16290,7 @@
             ]
           },
           {
-            "id": "specimen_select_case_7",
+            "id": "specimen_select_case_8",
             "component": "Stack",
             "props": {
               "direction": "vertical",
@@ -16197,7 +16299,7 @@
             },
             "children": [
               {
-                "id": "specimen_select_case_7_label",
+                "id": "specimen_select_case_8_label",
                 "component": "Text",
                 "props": {
                   "text": "triggerVariant · pill + mono options + loading",
@@ -16205,7 +16307,7 @@
                 }
               },
               {
-                "id": "c7_repo_branches",
+                "id": "c8_repo_branches",
                 "component": "Stack",
                 "props": {
                   "direction": "horizontal",
@@ -16214,7 +16316,7 @@
                 },
                 "children": [
                   {
-                    "id": "c7_repo_branch",
+                    "id": "c8_repo_branch",
                     "component": "Select",
                     "props": {
                       "label": "Default branch",
@@ -16246,7 +16348,7 @@
                     }
                   },
                   {
-                    "id": "c7_repo_branch_loading",
+                    "id": "c8_repo_branch_loading",
                     "component": "Select",
                     "props": {
                       "label": "Default branch (loading)",
@@ -16266,7 +16368,7 @@
                     }
                   },
                   {
-                    "id": "c7_repo_branch_busy",
+                    "id": "c8_repo_branch_busy",
                     "component": "Select",
                     "props": {
                       "label": "Default branch (busy)",
@@ -16288,7 +16390,7 @@
             ]
           },
           {
-            "id": "specimen_select_case_8",
+            "id": "specimen_select_case_9",
             "component": "Stack",
             "props": {
               "direction": "vertical",
@@ -16297,7 +16399,7 @@
             },
             "children": [
               {
-                "id": "specimen_select_case_8_label",
+                "id": "specimen_select_case_9_label",
                 "component": "Text",
                 "props": {
                   "text": "triggerVariant · row + option icon, description",
@@ -16305,11 +16407,11 @@
                 }
               },
               {
-                "id": "c8_agent_prefs",
+                "id": "c9_agent_prefs",
                 "component": "Group",
                 "children": [
                   {
-                    "id": "c8_device",
+                    "id": "c9_device",
                     "component": "Select",
                     "props": {
                       "label": "Device",
@@ -16342,7 +16444,7 @@
             ]
           },
           {
-            "id": "specimen_select_case_9",
+            "id": "specimen_select_case_10",
             "component": "Stack",
             "props": {
               "direction": "vertical",
@@ -16351,7 +16453,7 @@
             },
             "children": [
               {
-                "id": "specimen_select_case_9_label",
+                "id": "specimen_select_case_10_label",
                 "component": "Text",
                 "props": {
                   "text": "triggerVariant · button + the picked option's icon",
@@ -16359,7 +16461,7 @@
                 }
               },
               {
-                "id": "c9_pr_targets",
+                "id": "c10_pr_targets",
                 "component": "Stack",
                 "props": {
                   "direction": "horizontal",
@@ -16368,7 +16470,7 @@
                 },
                 "children": [
                   {
-                    "id": "c9_pr_opened_button",
+                    "id": "c10_pr_opened_button",
                     "component": "Select",
                     "props": {
                       "label": "When a PR opens",
@@ -16399,7 +16501,7 @@
                     }
                   },
                   {
-                    "id": "c9_pr_merged_button",
+                    "id": "c10_pr_merged_button",
                     "component": "Select",
                     "props": {
                       "label": "When a PR merges",
@@ -16428,7 +16530,7 @@
             ]
           },
           {
-            "id": "specimen_select_case_10",
+            "id": "specimen_select_case_11",
             "component": "Stack",
             "props": {
               "direction": "vertical",
@@ -16437,7 +16539,7 @@
             },
             "children": [
               {
-                "id": "specimen_select_case_10_label",
+                "id": "specimen_select_case_11_label",
                 "component": "Text",
                 "props": {
                   "text": "triggerVariant · button + option hint",
@@ -16445,7 +16547,7 @@
                 }
               },
               {
-                "id": "c10_estimate_scale",
+                "id": "c11_estimate_scale",
                 "component": "Select",
                 "props": {
                   "label": "Estimate scale",
@@ -16476,7 +16578,7 @@
             ]
           },
           {
-            "id": "specimen_select_case_11",
+            "id": "specimen_select_case_12",
             "component": "Stack",
             "props": {
               "direction": "vertical",
@@ -16485,7 +16587,7 @@
             },
             "children": [
               {
-                "id": "specimen_select_case_11_label",
+                "id": "specimen_select_case_12_label",
                 "component": "Text",
                 "props": {
                   "text": "triggerVariant · button",
@@ -16493,7 +16595,7 @@
                 }
               },
               {
-                "id": "c11_accounts",
+                "id": "c12_accounts",
                 "component": "Stack",
                 "props": {
                   "direction": "horizontal",
@@ -16502,7 +16604,7 @@
                 },
                 "children": [
                   {
-                    "id": "c11_upstream",
+                    "id": "c12_upstream",
                     "component": "Select",
                     "props": {
                       "label": "github",
@@ -16529,7 +16631,7 @@
                     }
                   },
                   {
-                    "id": "c11_upstream_busy",
+                    "id": "c12_upstream_busy",
                     "component": "Select",
                     "props": {
                       "label": "linear",
@@ -16553,7 +16655,7 @@
             ]
           },
           {
-            "id": "specimen_select_case_12",
+            "id": "specimen_select_case_13",
             "component": "Stack",
             "props": {
               "direction": "vertical",
@@ -16562,7 +16664,7 @@
             },
             "children": [
               {
-                "id": "specimen_select_case_12_label",
+                "id": "specimen_select_case_13_label",
                 "component": "Text",
                 "props": {
                   "text": "triggerVariant · inline",
@@ -16570,7 +16672,7 @@
                 }
               },
               {
-                "id": "c12_access_level",
+                "id": "c13_access_level",
                 "component": "Stack",
                 "props": {
                   "direction": "horizontal",
@@ -16580,14 +16682,14 @@
                 },
                 "children": [
                   {
-                    "id": "c12_access_member",
+                    "id": "c13_access_member",
                     "component": "Text",
                     "props": {
                       "text": "ada@example.com"
                     }
                   },
                   {
-                    "id": "c12_access",
+                    "id": "c13_access",
                     "component": "Select",
                     "props": {
                       "label": "Access",
@@ -16610,108 +16712,6 @@
                         }
                       ]
                     }
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "id": "specimen_select_case_13",
-            "component": "Stack",
-            "props": {
-              "direction": "vertical",
-              "gap": "xs",
-              "align": "stretch"
-            },
-            "children": [
-              {
-                "id": "specimen_select_case_13_label",
-                "component": "Text",
-                "props": {
-                  "text": "triggerVariant · subtle + readOnly",
-                  "variant": "caption"
-                }
-              },
-              {
-                "id": "c13_context_row",
-                "component": "Stack",
-                "props": {
-                  "direction": "horizontal",
-                  "gap": "xs",
-                  "align": "center",
-                  "justify": "between"
-                },
-                "children": [
-                  {
-                    "id": "c13_ctx_team",
-                    "component": "Select",
-                    "props": {
-                      "label": "Team",
-                      "name": "team",
-                      "triggerVariant": "subtle",
-                      "value": "t1",
-                      "options": [
-                        {
-                          "label": "Exponential",
-                          "value": "t1"
-                        },
-                        {
-                          "label": "Acme",
-                          "value": "t2"
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "id": "c13_ctx_right",
-                    "component": "Stack",
-                    "props": {
-                      "direction": "horizontal",
-                      "gap": "xs",
-                      "align": "center"
-                    },
-                    "children": [
-                      {
-                        "id": "c13_ctx_device",
-                        "component": "Select",
-                        "props": {
-                          "label": "Device",
-                          "name": "device",
-                          "triggerVariant": "subtle",
-                          "align": "end",
-                          "value": "d1",
-                          "options": [
-                            {
-                              "label": "Alex's MacBook Pro",
-                              "value": "d1",
-                              "icon": "laptop"
-                            },
-                            {
-                              "label": "Acme build server",
-                              "value": "d2",
-                              "icon": "server"
-                            }
-                          ]
-                        }
-                      },
-                      {
-                        "id": "c13_ctx_account",
-                        "component": "Select",
-                        "props": {
-                          "label": "Account",
-                          "name": "account",
-                          "triggerVariant": "subtle",
-                          "readOnly": true,
-                          "value": "a1",
-                          "options": [
-                            {
-                              "label": "demo@acme.dev",
-                              "value": "a1"
-                            }
-                          ]
-                        }
-                      }
-                    ]
                   }
                 ]
               }
