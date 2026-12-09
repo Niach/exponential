@@ -67,6 +67,13 @@ export interface ScopePickerProps {
   onClose?: () => void
 }
 
+/** #EXP-2663: a surface is an inline-size container with no intrinsic
+ *  width, so in a content-sized row (the composer's tools) the pill's box
+ *  collapsed to 0 and its trigger painted empty over the field. Lifted here
+ *  so the pill hugs its trigger, capped by the host's max width (`!`: the
+ *  surface's own unlayered sheet outranks the utilities layer). */
+export const SCOPE_PILL_HUG = `inline-flex min-w-0 shrink [&_.xui-surface]:max-w-full [&_.xui-container]:w-max! [&_.xui-container]:max-w-full! [&_.xui-container]:[container-type:normal]!`
+
 /** The pill's hint (a tooltip on a pointer, the sheet's caption on phones). */
 export function scopeReasonHint(reason: ScopeReason | null | undefined): string | null {
   return reason ? SCOPE_REASON_HINTS[reason] : null
@@ -175,7 +182,7 @@ export function ScopePicker({
     <TooltipProvider>
       <Tooltip open={flashing && hint !== null && !isMobile}>
         <TooltipTrigger asChild>
-          <span ref={pillRef} className={cn(`inline-flex min-w-0 shrink`, className)} data-testid={SCOPE_PICKER_TEST_IDS.pill} data-flash={flashing || undefined}>
+          <span ref={pillRef} className={cn(SCOPE_PILL_HUG, className)} data-testid={SCOPE_PICKER_TEST_IDS.pill} data-flash={flashing || undefined}>
             {select}
           </span>
         </TooltipTrigger>
