@@ -106,6 +106,9 @@ struct SettingsWriterInner {
     /// The newest save on disk (or failed: it stays the hub's copy).
     written: std::sync::atomic::AtomicU64,
     tx: std::sync::Mutex<std::sync::mpsc::Sender<(u64, PathBuf, Settings)>>,
+    /// A failed write's message, for the foreground's failure toast
+    /// ([`SettingsWriter::toast_failures`]).
+    failures: (flume::Sender<String>, flume::Receiver<String>),
 }
 
 impl SettingsWriter {
@@ -115,6 +118,7 @@ impl SettingsWriter {
             queued: std::sync::atomic::AtomicU64::new(0),
             written: std::sync::atomic::AtomicU64::new(0),
             tx: std::sync::Mutex::new(tx),
+            failures: flume::unbounded(),
         });
         let weak = Arc::downgrade(&inner);
         let _ = std::thread::Builder::new().name("settings-writer".into()).spawn(move || {
@@ -125,10 +129,12 @@ impl SettingsWriter {
                 }
                 let (generation, path, mut settings) = next;
                 keep_last_used_agent(&mut settings, &path);
-                if let Err(err) = settings.save(&path) {
-                    log::warn!("[ui] saving the settings failed: {err}");
-                }
+                let saved = settings.save(&path);
                 let Some(inner) = weak.upgrade() else { return };
+                if let Err(err) = saved {
+                    log::warn!("[ui] saving the settings failed: {err}");
+                    let _ = inner.failures.0.send(err.to_string());
+                }
                 inner.written.fetch_max(generation, Ordering::SeqCst);
             }
         });
@@ -151,11 +157,34 @@ impl SettingsWriter {
         self.inner.written.load(Ordering::SeqCst) >= self.inner.queued.load(Ordering::SeqCst)
     }
 
+    /// A failed write's message, as the writer thread reports it.
+    pub(crate) fn failures(&self) -> flume::Receiver<String> {
+        self.inner.failures.1.clone()
+    }
+
+    /// feedback-states.json: a failed action is a toast. A write that failed
+    /// on the writer thread is toasted on the active window, on the main
+    /// thread. Once per process (the hub's creation).
+    pub(crate) fn toast_failures(&self, cx: &mut App) {
+        let failures = self.failures();
+        cx.spawn(async move |cx| {
+            while let Ok(err) = failures.recv_async().await {
+                let _ = cx.update(|cx| crate::toast::show_in_active_window(settings_save_failed(&err), cx));
+            }
+        })
+        .detach();
+    }
+
     /// The process's writer.
     pub(crate) fn global() -> Self {
         static WRITER: std::sync::OnceLock<SettingsWriter> = std::sync::OnceLock::new();
         WRITER.get_or_init(SettingsWriter::new).clone()
     }
+}
+
+/// The failed-save toast (the app's failed-action toast).
+pub(crate) fn settings_save_failed(err: &str) -> crate::toast::Toast {
+    crate::action_error::failed_toast("save", "the settings", Some(err.to_string()))
 }
 
 /// #EXP-2659: whether settings.json moved under the hub (another writer:
@@ -203,6 +232,7 @@ impl CodingHub {
             agent_status: None,
         });
         cx.set_global(CodingHubGlobal(hub.clone()));
+        SettingsWriter::global().toast_failures(cx);
         Self::refresh_doctor(&hub, cx);
         hub
     }
@@ -1918,6 +1948,56 @@ mod tests {
         drop(held);
         wait_current(&writer);
         assert_eq!(Settings::load(&path).repos_root, "~/c");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// feedback-states.json: a write that fails on the writer thread comes
+    /// back for the failure toast (`Couldn't save the settings`).
+    #[test]
+    fn a_failed_write_comes_back_for_the_toast() {
+        let dir = std::env::temp_dir().join(format!("exp-settings-fail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // The settings' directory is a file: the save cannot create it.
+        let blocker = dir.join("not-a-dir");
+        std::fs::write(&blocker, "x").unwrap();
+        let writer = SettingsWriter::new();
+        writer.save(&blocker.join("settings.json"), Settings::default());
+        let err = writer.failures().recv_timeout(std::time::Duration::from_secs(5)).expect("the failure is reported");
+        wait_current(&writer);
+        assert!(writer.failures().try_recv().is_err(), "once");
+        let toast = settings_save_failed(&err);
+        assert_eq!(toast.title.as_ref(), "Couldn't save the settings");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #EXP-2659: a save (here an emoji pick's `save_ui_prefs`) never
+    /// waits on `settings.json.lock` on the main thread, however long
+    /// another holder (the CLI daemon, the beat) keeps it.
+    #[gpui::test]
+    fn a_save_never_waits_on_the_settings_lock(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("exp-settings-main-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings_path = dir.join("settings.json");
+        Settings::default().save(&settings_path).unwrap();
+        let (held, holding) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn({
+            let dir = dir.clone();
+            move || {
+                let _lock = api::settings_lock::locked(&dir);
+                held.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+            }
+        });
+        holding.recv().unwrap();
+        let waited = cx.update(|cx| {
+            let hub = cx.new(|_| CodingHub { settings: Settings::default(), settings_path: settings_path.clone(), doctor: DoctorState::default(), agent_status: None });
+            let settings = Settings { repos_root: "~/picked".into(), ..Settings::default() };
+            let started = std::time::Instant::now();
+            CodingHub::save_ui_prefs(&hub, settings, cx);
+            started.elapsed()
+        });
+        holder.join().unwrap();
+        assert!(waited < std::time::Duration::from_millis(500), "the save waited {waited:?} on the lock");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
