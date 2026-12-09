@@ -146,6 +146,8 @@ pub struct SourceRef {
 pub(crate) struct ItemInstances {
     build: u64,
     by_container: HashMap<String, ContainerItems>,
+    /// #EXP-2681: items instanced anew (no kept instance fitted).
+    pub(crate) instanced: u64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -153,6 +155,22 @@ struct ContainerItems {
     build: u64,
     current: HashMap<String, std::sync::Arc<ItemInstance>>,
     previous: HashMap<String, std::sync::Arc<ItemInstance>>,
+    /// #EXP-2681: an item's other shape (another `visible` set: a row's
+    /// hover gear shown or not), so a row that flips back reuses it.
+    other: HashMap<String, std::sync::Arc<ItemInstance>>,
+}
+
+impl ContainerItems {
+    /// A new build: the last build's items become the previous ones (what
+    /// neither build took is dropped, its other shape with it).
+    fn rotate(&mut self, build: u64) {
+        if self.build != build {
+            self.previous = std::mem::take(&mut self.current);
+            self.build = build;
+            let (current, previous) = (&self.current, &self.previous);
+            self.other.retain(|k, _| current.contains_key(k) || previous.contains_key(k));
+        }
+    }
 }
 
 /// One instanced item: the template it came from (by address, valid until
@@ -185,29 +203,61 @@ impl ItemInstances {
         }
     }
 
-    fn take(&mut self, container: &str, suffix: &str, template: usize) -> Option<std::sync::Arc<ItemInstance>> {
+    /// The kept instance of item `suffix` of `template` that shows `shown`
+    /// (its last shape or, #EXP-2681, the one before: a hover's row flips
+    /// between two).
+    fn take(&mut self, container: &str, suffix: &str, template: usize, shown: &[bool]) -> Option<std::sync::Arc<ItemInstance>> {
         let build = self.build;
         let items = self.by_container.get_mut(container)?;
-        if items.build != build {
-            items.previous = std::mem::take(&mut items.current);
-            items.build = build;
+        items.rotate(build);
+        let fits = |item: &std::sync::Arc<ItemInstance>| item.template == template && item.shown.as_deref() == Some(shown);
+        let last = items.current.get(suffix).cloned().or_else(|| items.previous.remove(suffix));
+        if let Some(item) = last.as_ref().filter(|item| fits(item)) {
+            items.current.insert(suffix.to_string(), item.clone());
+            return Some(item.clone());
         }
-        let item = items.current.get(suffix).cloned().or_else(|| items.previous.remove(suffix))?;
-        if item.template != template {
+        let Some(other) = items.other.get(suffix).filter(|item| fits(item)).cloned() else {
+            // Neither fits: the caller instances it anew; the last shape
+            // waits as the other.
+            if let Some(last) = last.filter(|last| last.template == template) {
+                items.other.insert(suffix.to_string(), last);
+            }
             return None;
-        }
-        items.current.insert(suffix.to_string(), item.clone());
-        Some(item)
+        };
+        // The other shape comes back; the last one waits as the other.
+        match last {
+            Some(last) => items.other.insert(suffix.to_string(), last),
+            None => items.other.remove(suffix),
+        };
+        items.current.insert(suffix.to_string(), other.clone());
+        Some(other)
     }
 
     fn keep(&mut self, container: &str, suffix: &str, item: std::sync::Arc<ItemInstance>) {
         let build = self.build;
         let items = self.by_container.entry(container.to_string()).or_default();
-        if items.build != build {
-            items.previous = std::mem::take(&mut items.current);
-            items.build = build;
+        items.rotate(build);
+        let last = items.current.insert(suffix.to_string(), item.clone()).or_else(|| items.previous.remove(suffix));
+        if let Some(last) = last.filter(|last| last.template == item.template && last.shown != item.shown) {
+            items.other.insert(suffix.to_string(), last);
         }
-        items.current.insert(suffix.to_string(), item);
+        // An `other` of this very shape is the one just replaced.
+        if items.other.get(suffix).is_some_and(|o| o.shown == item.shown) {
+            items.other.remove(suffix);
+        }
+    }
+
+    /// #EXP-2681: item `suffix` stays in the tree untouched (a kept row):
+    /// its instances stay kept too.
+    fn touch(&mut self, container: &str, suffix: &str) {
+        let build = self.build;
+        let Some(items) = self.by_container.get_mut(container) else { return };
+        items.rotate(build);
+        if !items.current.contains_key(suffix) {
+            if let Some(item) = items.previous.remove(suffix) {
+                items.current.insert(suffix.to_string(), item);
+            }
+        }
     }
 }
 
@@ -866,9 +916,10 @@ impl<'a, 'b> Builder<'a, 'b> {
                 let ctx = ResolveContext { reads: None, ..self.resolve_ctx(scope) };
                 shown_walk(tpl, &mut |n: &UiNode| crate::data::is_visible(n.visible.as_ref(), &ctx), &mut now);
             }
-            let item = match self.ctx.local.items.take(container, suffix, template).filter(|item| item.shown.as_ref() == Some(&now)) {
+            let item = match self.ctx.local.items.take(container, suffix, template, &now) {
                 Some(item) => item,
                 None => {
+                    self.ctx.local.items.instanced += 1;
                     let mut sources = HashMap::new();
                     let node = {
                         let ctx = ResolveContext { reads: None, ..self.resolve_ctx(scope) };
@@ -1553,17 +1604,20 @@ impl<'a, 'b> Builder<'a, 'b> {
             let idx = i.checked_sub(node.children.len())?;
             let tpl = (self.ctx.template)(&t.component)?;
             let suffix = self.item_suffixes(t, &base).get(idx).cloned()?;
-            (format!("{}{}{suffix}", tpl.id, self.enclosing_suffix(node)), Some((t.component.clone(), tpl)))
+            let suffix = format!("{}{suffix}", self.enclosing_suffix(node));
+            (format!("{}{suffix}", tpl.id), Some((t.component.clone(), tpl, suffix)))
         };
         let row = kept.get(&id)?;
         if row.list != self.nodes[parent as usize].id || row.pos_in_set != Some(i as u64 + 1) || row.set_size != Some(set_size as u64) {
             return None;
         }
-        if let Some((component, tpl)) = tpl {
+        if let Some((component, tpl, suffix)) = tpl {
             // The item still counts against `maxTemplateItems`.
             if !self.take_template_item(&component, tpl) {
                 return None;
             }
+            // #EXP-2681: its instances stay kept for when it rebuilds.
+            self.ctx.local.items.touch(&node.id, &suffix);
         }
         let layer = self.nodes[parent as usize].layer;
         let mut n = self.blank(&id, "Box", Some(parent), layer, NodeKind::Container, scope);

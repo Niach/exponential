@@ -1919,6 +1919,13 @@ impl Surface {
         self.structure_version
     }
 
+    /// #EXP-2681: template items instanced anew since the surface was made
+    /// (an item whose kept instance fit, its last shape or the one before,
+    /// counts nothing). A diagnostic: tests and benches read it.
+    pub fn instanced_items(&self) -> u64 {
+        self.local.items.instanced
+    }
+
     fn placed(&self, i: usize) -> PlacedNode {
         let n = &self.nodes[i];
         let removed = !self.live[i];

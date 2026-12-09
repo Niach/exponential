@@ -292,3 +292,39 @@ fn a_row_moved_to_the_top_rewrites_the_shifted_rows_in_one_pass() {
         assert_same(&mut live, &mut fresh, &format!("{height:?}: after the row moved"));
     }
 }
+
+/// #EXP-2681: the pointer going back and forth between two rows rebuilds
+/// them from their kept instances: each row's two shapes (hovered or not)
+/// are instanced once, then reused; the rows the hover never touched keep
+/// theirs too. The result stays a fresh surface's.
+#[test]
+fn a_hover_going_back_and_forth_reuses_each_rows_two_shapes() {
+    for height in [None, Some(400.0)] {
+        let mut data = doc(if height.is_some() { 400 } else { 30 });
+        let mut live = surface(height, &data);
+        let mut m = fixed();
+        live.layout(&mut m);
+        let mut hover = |live: &mut Surface, data: &mut Value, row: Option<usize>| {
+            for (i, r) in data["tree"].as_array_mut().unwrap().iter_mut().enumerate() {
+                r["hover"] = json!(Some(i) == row);
+            }
+            live.set_data("/doc", Some(data.clone())).unwrap();
+            live.layout(&mut fixed());
+        };
+        // Each shape of rows 3 and 4 once: 3 on, 4 on (3 off from its kept
+        // first shape), none.
+        hover(&mut live, &mut data, Some(3));
+        hover(&mut live, &mut data, Some(4));
+        hover(&mut live, &mut data, None);
+        let warm = live.instanced_items();
+        for _ in 0..3 {
+            hover(&mut live, &mut data, Some(3));
+            hover(&mut live, &mut data, Some(4));
+            hover(&mut live, &mut data, None);
+        }
+        assert_eq!(live.instanced_items(), warm, "{height:?}: a hover back and forth instances nothing anew");
+        hover(&mut live, &mut data, Some(4));
+        let mut fresh = surface(height, &data);
+        assert_same(&mut live, &mut fresh, &format!("{height:?}: after the hover went back and forth"));
+    }
+}
