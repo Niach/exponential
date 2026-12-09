@@ -27,16 +27,16 @@ use crate::transcript_bench::percentile;
 
 const ME: &str = "u1";
 const TEAMS: usize = 4;
-const ROOTS: usize = 820;
-const RUNS: usize = 1_600;
-const JOBS_PER_RUN: usize = 26;
+pub(crate) const ROOTS: usize = 820;
+pub(crate) const RUNS: usize = 1_600;
+pub(crate) const JOBS_PER_RUN: usize = 26;
 
-fn at(n: usize) -> String {
+pub(crate) fn at(n: usize) -> String {
     let secs = n as i64 * 37;
     format!("2026-11-{:02}T{:02}:{:02}:{:02}.000Z", 1 + (secs / 86_400) % 28, (secs / 3600) % 24, (secs / 60) % 60, secs % 60)
 }
 
-fn seed_rows<T: sync::ShapeRow + serde::de::DeserializeOwned>(collection: &Entity<sync::Collection<T>>, rows: Vec<Value>, cx: &mut gpui::App) {
+pub(crate) fn seed_rows<T: sync::ShapeRow + serde::de::DeserializeOwned>(collection: &Entity<sync::Collection<T>>, rows: Vec<Value>, cx: &mut gpui::App) {
     collection.update(cx, |c, cx| {
         for row in rows {
             let row: T = serde_json::from_value(row).expect("a store row");
@@ -69,7 +69,7 @@ fn seed_shapes() -> Vec<(&'static str, Vec<Value>)> {
 
 /// The account with `roots` roots and `runs` CI runs (the gate's frame
 /// count runs on a small one: [`one_frame_per_input`]).
-fn seed_shapes_of(roots_total: usize, runs_total: usize) -> Vec<(&'static str, Vec<Value>)> {
+pub(crate) fn seed_shapes_of(roots_total: usize, runs_total: usize) -> Vec<(&'static str, Vec<Value>)> {
     let teams: Vec<Value> = (0..TEAMS).map(|t| json!({"id": format!("t{t}"), "name": format!("Team {t}"), "slug": format!("team-{t}")})).collect();
     let users = vec![json!({"id": ME, "name": "Me", "email": "me@example.test"})];
     let members: Vec<Value> = (0..TEAMS).map(|t| json!({"id": format!("tm{t}"), "team_id": format!("t{t}"), "user_id": ME, "role": "owner"})).collect();
@@ -249,7 +249,7 @@ fn lag_seed_db() {
 
 /// A frame the bench forces (the window may be clean: a test app draws a
 /// dirty window by itself at the end of every update, [`frames`]).
-fn frame(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
+pub(crate) fn frame(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
     FORCED.with(|n| n.set(n.get() + 1));
     cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx)).expect("a frame draws");
 }
@@ -276,7 +276,7 @@ fn display_tick(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
 
 /// The whole `Shell` (1600×1000, the Assistant widget open) over the
 /// account `shapes`, settled; the data dir lives as long as the guard.
-fn open_shell(shapes: Vec<(&'static str, Vec<Value>)>) -> (HeadlessAppContext, AnyWindowHandle, tempfile::TempDir) {
+pub(crate) fn open_shell(shapes: Vec<(&'static str, Vec<Value>)>) -> (HeadlessAppContext, AnyWindowHandle, tempfile::TempDir) {
     // The widget opens by itself, its composer takes the focus (unless this
     // thread asked for it closed, [`widget_closed`]).
     // #EXP-2637: per test thread, never `set_var` (it leaked into every
@@ -332,7 +332,7 @@ fn input(window: AnyWindowHandle, cx: &mut HeadlessAppContext, event: impl FnOnc
 
 /// What can run now, the clock left where it is (`run_until_parked` jumps
 /// it to the next timer).
-fn drain(cx: &mut HeadlessAppContext) {
+pub(crate) fn drain(cx: &mut HeadlessAppContext) {
     while cx.background_executor().tick() {}
 }
 
@@ -356,7 +356,7 @@ fn wheel(window: AnyWindowHandle, cx: &mut HeadlessAppContext, at: gpui::Point<g
     (tick, started.elapsed().as_secs_f64() * 1e3)
 }
 
-fn stats(ms: &[f64]) -> String {
+pub(crate) fn stats(ms: &[f64]) -> String {
     let mut ms = ms.to_vec();
     ms.sort_by(f64::total_cmp);
     format!("n {} · p50 {:6.2} ms · p95 {:6.2} ms · p99 {:6.2} ms · max {:6.2} ms", ms.len(), percentile(&ms, 0.5), percentile(&ms, 0.95), percentile(&ms, 0.99), percentile(&ms, 1.0))

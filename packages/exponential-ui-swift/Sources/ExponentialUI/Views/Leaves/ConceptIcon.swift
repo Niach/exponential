@@ -24,7 +24,7 @@ enum BuiltinIcons {
         "FileUpload.icon": "upload", "FileUpload.file": "ui-file", "FileUpload.remove": "ui-close",
         "Image.fallback": "ui-icon-placeholder", "NumberField.decrement": "ui-minus", "NumberField.increment": "ui-add",
         "Select.trigger": "ui-selector", "Select.search": "search", "Select.check": "ui-check", "Select.chevron": "ui-chevron-right",
-        "Select.dropdown": "ui-chevron-down", "Select.clear": "ui-clear",
+        "Select.dropdown": "ui-chevron-down", "Select.clear": "ui-clear", "Select.create": "ui-add",
         "Input.search": "search", "SearchList.search": "search", "SearchList.check": "ui-check", "Tabs.close": "ui-close", "Tabs.new": "ui-add",
         "Table.sortIcon.asc": "ui-chevron-up", "Table.sortIcon.desc": "ui-chevron-down", "TimePicker.trigger": "ui-clock",
         "Toast.close": "ui-close", "Toast.icon.info": "ui-info", "Toast.icon.success": "ui-success",

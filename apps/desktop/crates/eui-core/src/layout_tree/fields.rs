@@ -519,10 +519,18 @@ impl Builder<'_, '_> {
             let h = self.part_in(root, &owner, "handle", "Box", NodeKind::Container, json!({"width": 40, "height": 4, "borderRadius": "$radius.full", "alignSelf": "center", "flexShrink": 0}), json!({}), "");
             self.nodes[h as usize].part_query = Some(RecipeQuery::new("Drawer", "handle", crate::types::Props::new(), Vec::new()));
             self.nodes[h as usize].macro_query = None;
+            // #EXP-2628: `title` = the sheet's title row (the Drawer's `title`).
+            if let Some(title) = str_prop(&owner.props, "title").filter(|t| !t.is_empty()).map(str::to_string) {
+                let t = self.part_in(root, &owner, "title", "Text", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"text": title, "variant": "title", "lines": 1}), "");
+                self.nodes[t as usize].part_query = Some(RecipeQuery::new("Drawer", "title", crate::types::Props::new(), Vec::new()));
+                self.nodes[t as usize].macro_query = None;
+            }
         }
         let query = self.ctx.local.query.get(&owner.id).cloned().unwrap_or_default();
-        // #EXP-2625: the field shows past `SELECT_SEARCH_AFTER` options too.
-        if crate::select_picker::shows_search(bool_prop(&owner.props, "searchable"), options.len()) {
+        // #EXP-2625: the field shows past `SELECT_SEARCH_AFTER` options too;
+        // #EXP-2628: a `createLabel` shows it (the create row reads its query).
+        let create_label = str_prop(&owner.props, "createLabel").filter(|t| !t.is_empty()).map(str::to_string);
+        if crate::select_picker::shows_search(bool_prop(&owner.props, "searchable") || create_label.is_some(), options.len()) {
             // #EXP-1765: `searchPlaceholder` (else the built-in "Search…").
             let hint = str_prop(&owner.props, "searchPlaceholder").filter(|h| !h.is_empty()).map(str::to_string).unwrap_or_else(|| self.string("search"));
             let search = self.part_in(root, &owner, "search", "Select", NodeKind::Leaf, json!({"alignSelf": "stretch", "flexShrink": 0}), json!({"placeholder": hint, "value": query, "icon": super::builtin_icon("Select.search")}), "");
@@ -542,10 +550,12 @@ impl Builder<'_, '_> {
             self.finish_select_popup(&owner, layer, root, sheet, multiple, value_node.unwrap_or(trigger), align, width.is_none() && min_width.is_none(), list, pill, button, value_node.is_some());
             return;
         }
-        let needle = query.to_lowercase();
-        // The SHOWN options (the search keeps those whose label holds it),
-        // #EXP-2161: in section order (the unsectioned first).
-        let shown: Vec<(usize, &Value)> = section_order(&options).into_iter().filter(|(_, o)| needle.is_empty() || o.get("label").map(js).unwrap_or_default().to_lowercase().contains(&needle)).collect();
+        let needle = query.trim().to_lowercase();
+        // The SHOWN options (#EXP-2628 `option_matches`: the label, the
+        // identifier or the hint holds the query), #EXP-2161: in section
+        // order (the unsectioned first).
+        let field = |o: &Value, k: &str| o.get(k).map(js).unwrap_or_default();
+        let shown: Vec<(usize, &Value)> = section_order(&options).into_iter().filter(|(_, o)| crate::select_picker::option_matches(&field(o, "label"), &field(o, "identifier"), &field(o, "hint"), &query)).collect();
         let picked: Vec<bool> = shown.iter().map(|(_, o)| chosen.contains(&o.get("value").map(js).unwrap_or_default())).collect();
         // #EXP-2161: the heading over each shown run of a section (web's
         // picker group heading): text only, never pressable.
@@ -646,7 +656,9 @@ impl Builder<'_, '_> {
             let description = option.get("description").map(js).filter(|d| !d.is_empty());
             let hint = option.get("hint").map(js).filter(|h| !h.is_empty());
             let avatar = avatars.get(i).cloned().flatten();
-            let item = if icon.is_some() || description.is_some() || hint.is_some() || avatar.is_some() {
+            // #EXP-2628: an issue row's mono `identifier` leads its label.
+            let identifier = option.get("identifier").map(js).filter(|s| !s.is_empty());
+            let item = if icon.is_some() || description.is_some() || hint.is_some() || avatar.is_some() || identifier.is_some() {
                 // #EXP-1629: an option with a glyph or a `description` is a
                 // row of parts (the IDE picker's row): the `itemIcon`, the
                 // `itemText` column (`itemLabel` over the muted
@@ -667,6 +679,13 @@ impl Builder<'_, '_> {
                 } else if let Some(icon) = icon {
                     let glyph = self.part_in(item, &owner, "itemIcon", "Icon", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"name": icon}), &suffix);
                     self.tint(glyph, option.get("iconColor"));
+                }
+                // #EXP-2628: the Menu's `identifier` (its recipe: muted mono).
+                if let Some(identifier) = identifier {
+                    let n = self.part_in(item, &owner, "itemIdentifier", "Text", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"text": identifier, "lines": 1}), &suffix);
+                    self.nodes[n as usize].part_query = Some(RecipeQuery::new("Menu", "identifier", crate::types::Props::new(), Vec::new()));
+                    self.nodes[n as usize].macro_query = None;
+                    self.nodes[n as usize].lines = Some(1);
                 }
                 let column = self.part_in(item, &owner, "itemText", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "column", "flexGrow": 1, "flexShrink": 1, "minWidth": 0}), json!({}), &suffix);
                 self.part_in(column, &owner, "itemLabel", "Text", NodeKind::Leaf, json!({}), json!({"text": text, "lines": 1}), &suffix);
@@ -720,7 +739,15 @@ impl Builder<'_, '_> {
                 self.add_state(item, "disabled");
             }
         }
-        if !shown_any {
+        // #EXP-2628: the create row follows the options (a row the cursor
+        // reaches; a press fires `create {query}`).
+        let create = crate::select_picker::create_row(create_label.as_deref(), &query, &picker_options);
+        if let Some(text) = &create {
+            let props = json!({"text": text, "value": "", "create": true, "query": query.trim(), "lines": 1, "selected": false, "disabled": false, "icon": super::builtin_icon("Select.create")});
+            let item = self.part_in(list, &owner, "item", "Text", NodeKind::Leaf, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 0}), props, ".create");
+            self.nodes[item as usize].pressable = true;
+        }
+        if !shown_any && create.is_none() {
             let empty = owner.props.get("emptyText").map(js).unwrap_or_else(|| self.string("noResults"));
             self.text_part(list, &owner, "empty", &empty, "muted", "");
         }

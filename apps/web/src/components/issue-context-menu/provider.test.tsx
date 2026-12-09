@@ -392,7 +392,9 @@ describe(`IssueContextMenuProvider`, () => {
     expect(mockState.updateMutate).toHaveBeenCalledWith({ id: `issue-1`, dueDate: `2026-03-08` })
     expect(mockState.removeLabelMutate).toHaveBeenCalledWith({ issueId: `issue-1`, labelId: `label-1` })
     expect(mockState.addLabelMutate).toHaveBeenCalledWith({ issueId: `issue-1`, labelId: `label-2` })
-  })
+    // Eight menu opens in one test: ~1.5 s idle, past vitest's 5 s default
+    // on a loaded CI shard (it timed out twice on 2026-12-09).
+  }, 20_000)
 
   // EXP-1074: story points on the team's scale (EXP-630).
   it(`offers the estimate on the team's scale and hides it for a team without one`, async () => {

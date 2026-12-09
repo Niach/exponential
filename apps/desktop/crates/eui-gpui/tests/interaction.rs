@@ -202,6 +202,39 @@ fn a_select_opens_on_its_first_option_and_chooses_with_enter(cx: &mut TestAppCon
     assert!(view.read_with(cx, |v, _| v.layers().is_empty()));
 }
 
+/// #EXP-2628: an issue row's `itemIdentifier` paints before its label; the
+/// search matches an identifier; the `create` row follows the options and a
+/// press fires `create {query}`, closing a single Select.
+#[gpui::test]
+fn a_select_paints_identifiers_and_creates_from_its_search(cx: &mut TestAppContext) {
+    let tree = json!({"id": "root", "component": "Box", "children": [
+        {"id": "sel", "component": "Select", "props": {"label": "Issue", "name": "issue", "createLabel": "Create issue \"{query}\"", "options": [
+            {"label": "Fix login", "value": "i1", "identifier": "EXP-12"}, {"label": "Ship the picker", "value": "i2", "identifier": "EXP-13", "hint": "Todo"}]},
+         "on": {"create": {"event": {"name": "create"}}}}
+    ]});
+    let (view, log, cx) = surface(cx, tree, false);
+    view.update(cx, |v, _| v.record_bounds(true));
+    assert_eq!(tab(&view, cx).as_deref(), Some("sel.trigger"));
+    assert!(key(&view, cx, "enter"));
+    draw(cx);
+    let at = |view: &Entity<SurfaceView>, cx: &mut VisualTestContext, id: &str| view.read_with(cx, |v, _| v.painted_bounds(id)).map(|b| f32::from(b.origin.x));
+    let (id_x, label_x) = (at(&view, cx, "sel.itemIdentifier.0").expect("the identifier painted"), at(&view, cx, "sel.itemLabel.0").expect("the label painted"));
+    assert!(id_x < label_x, "the identifier leads the label: {id_x} < {label_x}");
+    cx.update(|window, cx| view.update(cx, |v, cx| assert!(v.type_into("sel.search", "exp-13", window, cx))));
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| v.index_of("sel.item.0").is_none() && v.index_of("sel.item.1").is_some()), "the identifier matched");
+    let create = view.read_with(cx, |v, _| v.index_of("sel.item.create")).expect("the create row");
+    let text = view.read_with(cx, |v, _| v.surface().layout_node(create).unwrap().props.get("text").cloned());
+    assert_eq!(text, Some(json!("Create issue \"exp-13\"")));
+    cx.update(|window, cx| view.update(cx, |v, cx| v.press(create, window, cx)));
+    draw(cx);
+    let fired: Vec<Value> = log.0.borrow().actions.iter().filter(|a| a.name == "create").map(|a| a.payload.clone().unwrap_or(Value::Null)).collect();
+    assert_eq!(fired, [json!({"query": "exp-13"})]);
+    assert!(view.read_with(cx, |v, _| v.layers().is_empty()), "a single Select closed");
+}
+
 /// #VAPP-252: a surface narrower than the window with one modal open; where
 /// its body painted, and the window's width.
 fn modal_in_a_narrow_surface(cx: &mut TestAppContext, modal: Value, lift_layers: bool) -> (f32, f32, f32) {

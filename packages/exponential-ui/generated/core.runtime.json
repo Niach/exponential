@@ -488,6 +488,9 @@
         "hint": {
           "type": "string"
         },
+        "identifier": {
+          "type": "string"
+        },
         "section": {
           "type": "string"
         },
@@ -1539,6 +1542,7 @@
     "Select.chevron": "ui-chevron-right",
     "Select.dropdown": "ui-chevron-down",
     "Select.clear": "ui-clear",
+    "Select.create": "ui-add",
     "SearchList.search": "search",
     "Input.search": "search",
     "SearchList.check": "ui-check",
@@ -4662,6 +4666,12 @@
           "type": "string",
           "default": "$string.search"
         },
+        "title": {
+          "type": "string"
+        },
+        "createLabel": {
+          "type": "string"
+        },
         "triggerVariant": {
           "type": "enum",
           "enum": "selectTrigger",
@@ -4706,7 +4716,8 @@
       "events": [
         "change",
         "search",
-        "open"
+        "open",
+        "create"
       ]
     },
     "SearchList": {
