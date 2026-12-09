@@ -227,7 +227,7 @@ export async function guardAndCleanupTeamsForUserDeletion(
       .where(inArray(conversations.sessionId, ids))
     const ended = await tx
       .update(sessions)
-      .set({ status: `ended`, endedAt: now, busy: false, needsInput: false })
+      .set({ status: `ended`, endedAt: now, endReason: `stopped`, busy: false, needsInput: false })
       .where(and(inArray(sessions.id, ids), ne(sessions.status, `ended`), isNull(sessions.agentId)))
       .returning({ id: sessions.id })
     endedSessionIds.push(...ended.map((row) => row.id))
@@ -243,7 +243,7 @@ export async function guardAndCleanupTeamsForUserDeletion(
   // machine (anyone can register a box's id).
   const hosted = await tx
     .update(sessions)
-    .set({ status: `ended`, endedAt: now, busy: false, needsInput: false, updatedAt: now })
+    .set({ status: `ended`, endedAt: now, endReason: `stopped`, busy: false, needsInput: false, updatedAt: now })
     .where(
       and(
         ne(sessions.userId, userId),

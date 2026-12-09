@@ -237,3 +237,61 @@ pub fn acting_session(input: &ActingSessionInput) -> ActingSessionVerdict {
     }
     ActingSessionVerdict::SpeaksFor(input.header_session_id.clone().filter(|_| input.resolves))
 }
+
+/// #EXP-2107 + #EXP-2586: what a session of another tree does to its
+/// member's own Assistant conversation (the personal team).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OwnAssistantOp {
+    Message,
+    Answer,
+    Stop,
+    Read,
+    Watch,
+    Start,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnAssistantInput {
+    /// What the CALLER's tree is.
+    pub root: TreeRootKind,
+    /// The request is the caller tree's own member's.
+    pub same_member: bool,
+    pub op: OwnAssistantOp,
+    /// A team agent's tree: its agent is owned by that member.
+    pub agent_owned_by_member: bool,
+    /// A team agent's tree: its team is in the Assistant's scope.
+    pub agent_team_in_scope: bool,
+}
+
+/// `AnswerInOwn` = refused with copy agentToAssistant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OwnAssistantVerdict {
+    Allow,
+    Refuse,
+    AnswerInOwn,
+}
+
+/// #EXP-2107 / #EXP-2586 (access.json `ownAssistant`): a plain chat
+/// addresses its member's Assistant (never starts there); a team agent's
+/// tree only MESSAGES it, when the agent is that member's and its team is in
+/// the Assistant's scope; anything else from an agent tree hears where to
+/// answer instead.
+pub fn own_assistant(input: &OwnAssistantInput) -> OwnAssistantVerdict {
+    if !input.same_member || input.op == OwnAssistantOp::Start {
+        return OwnAssistantVerdict::Refuse;
+    }
+    match input.root {
+        TreeRootKind::Chat => OwnAssistantVerdict::Allow,
+        TreeRootKind::Assistant => OwnAssistantVerdict::Refuse,
+        TreeRootKind::Agent => {
+            if input.op == OwnAssistantOp::Message && input.agent_owned_by_member && input.agent_team_in_scope {
+                OwnAssistantVerdict::Allow
+            } else {
+                OwnAssistantVerdict::AnswerInOwn
+            }
+        }
+    }
+}

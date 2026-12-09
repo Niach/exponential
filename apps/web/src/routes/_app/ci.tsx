@@ -6,7 +6,7 @@ import { CiPageView } from "@/components/ci/ci-page"
 import { useMemberTeams } from "@/components/home/use-member-teams"
 import { PushedTitle } from "@/components/team/mobile-page-header"
 import { PageHeading, pageFrameClass } from "@/components/page-frame"
-import { useCiPageRows, useCiRepos } from "@/hooks/use-ci-page"
+import { useCiPageRows, useCiFlakes, useCiRepos } from "@/hooks/use-ci-page"
 import { useNow } from "@/hooks/use-now"
 import { ciRunCollection, deviceCollection, pullRequestCollection, sessionCollection } from "@/lib/collections"
 import { pageTitle } from "@/lib/page-title"
@@ -43,11 +43,12 @@ function CiRoute() {
   const { byId } = useMemberTeams(user.id)
   const repos = useCiRepos()
   const rows = useCiPageRows(user.id)
+  const flakes = useCiFlakes()
   const running = rows.runs.some((run) => run.state === `pending`)
   const now = useNow(running ? 1_000 : 60_000)
   const input = useMemo<CiPageInput>(
-    () => ({ ...rows, repos, now: now.toISOString(), utcOffsetMinutes: -now.getTimezoneOffset() }),
-    [rows, repos, now]
+    () => ({ ...rows, repos, flakes, now: now.toISOString(), utcOffsetMinutes: -now.getTimezoneOffset() }),
+    [rows, repos, flakes, now]
   )
   const tab = search.tab ?? `overview`
   const filter: CiRunFilter = { status: search.status ?? `all`, repositoryId: search.repo ?? null, source: null }

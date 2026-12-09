@@ -641,6 +641,59 @@ export function leadOptions<T extends { userId: string; name: string }>(members:
   return [LEAD_NONE, ...sorted]
 }
 
+/** #EXP-2593 (`rotationAccounts`): the team's rotation accounts row. */
+export const ROTATION_ACCOUNTS = fixture.rotationAccounts
+export const ROTATION_ACCOUNTS_COPY = fixture.rotationAccounts.copy
+
+const loginKey = (name: string) => name.trim().toLowerCase()
+
+/** The row's value (`valueCases`): `Any login` when empty, else the picker
+ *  summary (`a` / `a, b` / `a, b +N`). */
+export function rotationAccountsValue(names: readonly string[]): string {
+  if (names.length === 0) return fixture.rotationAccounts.copy.any
+  if (names.length <= 2) return names.join(`, `)
+  return `${names.slice(0, 2).join(`, `)} +${names.length - 2}`
+}
+
+/** The row's options (`optionCases`): the reported login names deduped
+ *  case-insensitively (first spelling wins) and sorted, then every picked
+ *  name no device reports any more. */
+export function rotationAccountOptions(reported: readonly string[], picked: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const take = (names: readonly string[]) =>
+    names
+      .map((name) => name.trim())
+      .filter((name) => {
+        const key = loginKey(name)
+        if (!key || seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+  const own = take(reported).sort((a, b) => loginKey(a).localeCompare(loginKey(b)) || a.localeCompare(b))
+  return [...own, ...take(picked)]
+}
+
+/** A pick as `teams.update` stores it: trimmed, no empties, no
+ *  case-duplicates, at most `max` names of at most `maxLength` chars. */
+export function normalizeRotationAccounts(names: readonly string[]): string[] {
+  return rotationAccountOptions([], names)
+    .filter((name) => name.length <= fixture.rotationAccounts.maxLength)
+    .slice(0, fixture.rotationAccounts.max)
+}
+
+/** The device rule (`candidateCases`): the profiles a rotation may land on,
+ *  every one when `allowed` is empty, else the allowed names plus the run's
+ *  own login. */
+export function rotationCandidates<T extends { profileId: string; name: string }>(
+  profiles: readonly T[],
+  allowed: readonly string[],
+  own: string | null
+): T[] {
+  const keys = new Set(allowed.map(loginKey).filter(Boolean))
+  if (keys.size === 0) return [...profiles]
+  return profiles.filter((profile) => profile.profileId === own || keys.has(loginKey(profile.name)))
+}
+
 /** #EXP-1793: the agent page's MCP servers row (`mcpRow`). */
 export const AGENT_MCP_ROW = fixture.mcpRow
 
@@ -986,4 +1039,61 @@ export function wakePhraseClash(phrase: string, agentId: string, agents: readonl
     (agent) => agent.id !== agentId && isTeamAgent(agent) && wakeClash(wakePhraseOf(agent, member), phrase)
   )
   return clash?.name ?? null
+}
+
+/** #FEED-365 (`repository`): a team agent's repository row. */
+export const AGENT_REPOSITORY = fixture.repository
+export const AGENT_REPOSITORY_COPY = fixture.repository.copy
+
+/** The row's value (`valueCases`): the picked repository's `owner/name`,
+ *  else `None` muted (unset, or a repository the team no longer has). */
+export function agentRepositoryValue(
+  repositoryId: string | null | undefined,
+  repositories: readonly { id: string; fullName: string }[]
+): { label: string; muted: boolean } {
+  const picked = repositoryId ? repositories.find((repository) => repository.id === repositoryId) : undefined
+  return picked ? { label: picked.fullName, muted: false } : { label: fixture.repository.copy.none, muted: true }
+}
+
+/** #FEED-365 (`triggerFailures`): a trigger that keeps failing pauses itself. */
+export const TRIGGER_FAILURES = fixture.triggerFailures
+
+export interface TriggerFailureEntry {
+  firedAt?: string | null
+  failReason?: string | null
+  failCount?: number | null
+  failedAt?: string | null
+}
+
+/** One more failure (`cases`): the same reason (case-insensitive, trimmed)
+ *  counts on, another starts at 1; `pause` once `pauseAfter` is reached. */
+export function nextTriggerFailure(
+  entry: TriggerFailureEntry,
+  reason: string
+): { failReason: string; failCount: number; pause: boolean } {
+  const failReason = reason.trim().slice(0, fixture.triggerFailures.reasonMax) || fixture.triggerFailures.copy.unknown
+  const same = !!entry.failReason && entry.failReason.trim().toLowerCase() === failReason.toLowerCase()
+  const failCount = same ? Math.max(0, entry.failCount ?? 0) + 1 : 1
+  return { failReason, failCount, pause: failCount >= fixture.triggerFailures.pauseAfter }
+}
+
+/** Whether the last wake went fine (`resetCases`): counted failures, and the
+ *  last firing came after the last failure. */
+export function failureReset(entry: TriggerFailureEntry): boolean {
+  if (!entry.failCount || !entry.failedAt || !entry.firedAt) return false
+  return new Date(entry.firedAt).getTime() > new Date(entry.failedAt).getTime()
+}
+
+/** The owner's notification when a trigger paused itself. */
+export function triggerPausedNotice(agent: string, trigger: string, n: number, reason: string): { title: string; body: string } {
+  const copy = fixture.triggerFailures.copy
+  return {
+    title: copy.title.replace(`{agent}`, agent).replace(`{trigger}`, trigger),
+    body: copy.body.replace(`{n}`, String(n)).replace(`{reason}`, reason),
+  }
+}
+
+/** The line every firing card ends with (the woken agent's way to say it failed). */
+export function triggerCardHint(triggerId: string): string {
+  return fixture.triggerFailures.copy.cardHint.replace(`{id}`, triggerId)
 }

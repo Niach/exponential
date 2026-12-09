@@ -86,6 +86,7 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_apps_delete: [],
   // #FEED-242
   exponential_apps_access: [],
+  exponential_apps_ensure_agent: [],
   // eApps V1 (#VAPP-210)
   exponential_apps_publish: [],
   // VAPP-122
@@ -117,6 +118,8 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_boards_archive: [],
   exponential_boards_unarchive: [],
   exponential_boards_get: [`board`],
+  // #EXP-2583
+  exponential_boards_flow: [],
   exponential_boards_list: [`list`, `board`],
   exponential_boards_set_repository: [`board`],
   exponential_boards_update: [`board`],

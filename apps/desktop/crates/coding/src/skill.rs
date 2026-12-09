@@ -17,10 +17,12 @@
 //! the layers after it come from `sessions.brief`: the team prompt, then a
 //! team agent's own instructions ([`system_append_layers`]).
 //!
-//! #EXP-2069 (`chat-express.json`, THE AGENT LEARNS THE FORMAT): every
-//! append ends with ONE `express` layer ([`express_layer`]): how to write
-//! the Express views the chat draws inline. Same text every session, start
-//! and resume, so the provider's prompt cache carries it.
+//! #EXP-2069 (`chat-express.json`, THE AGENT LEARNS THE FORMAT): the
+//! append of a session a PERSON reads ends with ONE `express` layer
+//! ([`express_layer`]): how to write the Express views the chat draws
+//! inline. Same text every such session, start and resume, so the
+//! provider's prompt cache carries it. #EXP-2631: an unattended session
+//! ([`Extras::unattended`]) gets none: its text only reaches a parent.
 //!
 //! The document is markdown without front matter and names tools by their
 //! exact `exponential_*` names so a deferred tool is one search away. The web
@@ -136,11 +138,16 @@ pub struct Extras {
     /// #EXP-2524: the launch wired the device's `genui` server
     /// ([`crate::genui_tool`]): one line, [`genui_line`].
     pub genui: bool,
+    /// #EXP-2631 (`chat-express.json`): nobody reads this session in person
+    /// (a child, or a root another live session watches: `sessions.brief`
+    /// `unattended`), so its append carries no [`express_layer`].
+    pub unattended: bool,
 }
 
 impl Extras {
     /// The bare playbook (an agent shell, a test).
-    pub const NONE: Extras = Extras { computer_use: None, code_mode: false, dispatch: false, voice_call: false, genui: false };
+    pub const NONE: Extras =
+        Extras { computer_use: None, code_mode: false, dispatch: false, voice_call: false, genui: false, unattended: false };
 }
 
 /// #EXP-1514: the launch's computer use as its prompt tells it. The models
@@ -362,7 +369,8 @@ pub fn system_append_with(team_prompt: Option<&str>, extras: &Extras) -> String 
 /// session of a team without a prompt still gets the playbook verbatim.
 /// Both server layers count as `team` in the context layout
 /// ([`crate::context_layout::team_bytes`]). #EXP-2069: the [`express_layer`]
-/// comes last, always.
+/// comes last, on a session a person reads (#EXP-2631: none when
+/// [`Extras::unattended`]).
 pub fn system_append_layers(
     team_prompt: Option<&str>,
     agent_instructions: Option<&str>,
@@ -379,6 +387,9 @@ pub fn system_append_layers(
         if let Some(body) = body {
             text = format!("{}\n\n{heading}\n\n{lead}\n\n{body}\n", text.trim_end());
         }
+    }
+    if extras.unattended {
+        return text;
     }
     with_express_layer(text)
 }
@@ -452,6 +463,23 @@ mod tests {
         }
         // The agent shell composes through the same function.
         assert!(super::system_append_with(None, &Extras::NONE).ends_with(&format!("{}\n", layer.trim_end())));
+    }
+
+    /// #EXP-2631 (`chat-express.json`): an unattended session's append is
+    /// the attended one without the express layer, byte for byte.
+    #[test]
+    fn an_unattended_session_gets_no_express_layer() {
+        let preamble = &domain::chat_express::CHAT_EXPRESS.prompt.preamble;
+        for extras in [Extras::NONE, Extras { code_mode: true, dispatch: true, voice_call: true, ..Extras::NONE }] {
+            let unattended = Extras { unattended: true, ..extras.clone() };
+            for (team, agent) in [(None, None), (Some("Rules"), None), (Some("Rules"), Some("Watch the inbox."))] {
+                let attended = super::system_append_layers(team, agent, &extras);
+                let alone = super::system_append_layers(team, agent, &unattended);
+                assert!(!alone.contains(preamble.as_str()), "{team:?} {agent:?}");
+                assert_eq!(super::split_express_layer(&alone).1, None);
+                assert_eq!(super::split_express_layer(&attended).0, alone);
+            }
+        }
     }
 
     #[test]
@@ -636,9 +664,12 @@ run `bun test`.\n"
             "exponential_session_self",
             "exponential_issues",
             "exponential_people",
-            "exponential_attachments",
+            "exponential_attachments_write",
             "exponential_pr",
-            "exponential_events",
+            "exponential_pr_write",
+            "exponential_sessions_write",
+            "exponential_issues_write",
+            "exponential_events_write",
             "exponential_show",
         ] {
             assert!(tools.contains(&name), "playbook never names {name}");
@@ -663,7 +694,9 @@ run `bun test`.\n"
     fn the_playbook_carries_no_front_matter_or_dashes() {
         assert!(RUN_SKILL.starts_with("# "), "plain markdown, no YAML front matter");
         assert!(!RUN_SKILL.contains('\u{2014}'), "no em dashes");
-        assert!(RUN_SKILL.contains("Never use `gh`"));
+        assert!(RUN_SKILL.contains("Never `gh` or rebase: on a conflict, merge `origin/<base>`"));
+        assert!(RUN_SKILL.contains("`exponential_pr {op: \"get\"}` = checks + failing-job logs"));
+        assert!(!RUN_SKILL.contains("pr open") && !RUN_SKILL.contains("pr_merge"));
         assert!(!RUN_SKILL.contains("expu_"));
     }
 

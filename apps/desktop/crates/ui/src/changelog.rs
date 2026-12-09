@@ -50,16 +50,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-07-settings-dialog",
-    date: "2026-12-07",
-    title: "Settings in one dialog, with search",
-    summary: "Settings open as one dialog over whatever you were looking at, on every platform: your pages, your devices and your teams in one list, and a search that finds any setting and lets you change it right in the results.",
-    body: r##"- **One dialog**: Settings open over the page you were on, with every page in one list on the left: you, this device, your other devices and your teams.
-- **Team switcher**: the Team group's caption switches which team's settings you see.
-- **Devices inside**: a device's settings, including its CI runner, models and Remove device, open inside the dialog.
-- **Search**: type to find any setting across every page and change it right in the results; Open jumps to its page.
-- **Phones**: the same list as a full-screen sheet, each page with its title in the top bar.
-- **Links keep working**: every old settings link opens the dialog on its page."##,
+    id: "2026-12-09-desktop-0-14-200",
+    date: "2026-12-09",
+    title: "Shared agent memory, steadier sessions and a calmer desktop",
+    summary: "Desktop and CLI 0.14.200: agents share their memories across the team's devices, sign-in codes and missing rows no longer stall or end sessions, and one session write draws one frame.",
+    body: r##"- **Shared agent memory**: each run's memories go to the team, and every device imports its existing store once.
+- **Steadier sessions**: an answered sign-in code no longer holds a pending update, a child holding work is never ended by a stale process report, and a run is no longer killed while its row refetches.
+- **Agents**: every app has its agent, an agent can have a repository, and a trigger pauses after 3 identical failures.
+- **Faster desktop**: one session write draws one frame, and a running workflow lays out only its own rows.
+- **Clearer errors**: a refused sign-out or login removal shows the machine's own reason."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

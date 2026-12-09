@@ -92,6 +92,7 @@
           "device",
           "account",
           "model",
+          "repository",
           "skills",
           "mcp-servers"
         ]
@@ -494,6 +495,38 @@
       "android": "0.14.156",
       "ios": "0.14.144",
       "cli": "0.14.177"
+    }
+  },
+  "rotationAccounts": {
+    "copy": {
+      "label": "Rotation accounts",
+      "any": "Any login",
+      "refusedOwner": "Only the team's owners set its rotation accounts"
+    },
+    "testIds": {
+      "row": "settings-agents-rotation-accounts"
+    },
+    "max": 20,
+    "maxLength": 200
+  },
+  "repository": {
+    "testId": "agent-repository",
+    "copy": {
+      "label": "Repository",
+      "none": "None",
+      "notInTeam": "Pick a repository of this team",
+      "assistantRefused": "The Assistant has no repository",
+      "appRefused": "An app's agent has no repository"
+    }
+  },
+  "triggerFailures": {
+    "pauseAfter": 3,
+    "reasonMax": 500,
+    "copy": {
+      "title": "{agent}: {trigger} is paused",
+      "body": "It failed {n} times in a row: {reason}",
+      "unknown": "unknown",
+      "cardHint": "If this run cannot do its job, call exponential_events_write {op: \"emit\", name: \"trigger.failed\", payload: {triggerId: \"{id}\", reason}}."
     }
   }
 }

@@ -189,6 +189,7 @@ import { Route as Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRouteI
 import { Route as ApiAppsHooksAppIdNameRouteImport } from './routes/api/apps/hooks/$appId/$name'
 import { Route as TTeamSlugAppsAppSlugScreenRouteImport } from './routes/t/$teamSlug/apps/$appSlug/$screen'
 import { Route as TTeamSlugBoardsBoardSlugIndexRouteImport } from './routes/t/$teamSlug/boards/$boardSlug/index'
+import { Route as TTeamSlugBoardsBoardSlugFlowRouteImport } from './routes/t/$teamSlug/boards/$boardSlug/flow'
 import { Route as TTeamSlugSettingsAgentsIndexRouteImport } from './routes/t/$teamSlug/settings/agents/index'
 import { Route as TTeamSlugSettingsAgentsAgentIdRouteImport } from './routes/t/$teamSlug/settings/agents/$agentId'
 import { Route as TTeamSlugSettingsAgentsNewRouteImport } from './routes/t/$teamSlug/settings/agents/new'
@@ -1157,6 +1158,12 @@ const TTeamSlugBoardsBoardSlugIndexRoute =
     path: '/boards/$boardSlug/',
     getParentRoute: () => TTeamSlugRouteRoute,
   } as any)
+const TTeamSlugBoardsBoardSlugFlowRoute =
+  TTeamSlugBoardsBoardSlugFlowRouteImport.update({
+    id: '/boards/$boardSlug/flow',
+    path: '/boards/$boardSlug/flow',
+    getParentRoute: () => TTeamSlugRouteRoute,
+  } as any)
 const TTeamSlugSettingsAgentsIndexRoute =
   TTeamSlugSettingsAgentsIndexRouteImport.update({
     id: '/agents/',
@@ -1474,6 +1481,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/oauth-protected-resource/api/mcp/apps': typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute
   '/api/apps/hooks/$appId/$name': typeof ApiAppsHooksAppIdNameRoute
   '/t/$teamSlug/apps/$appSlug/$screen': typeof TTeamSlugAppsAppSlugScreenRoute
+  '/t/$teamSlug/boards/$boardSlug/flow': typeof TTeamSlugBoardsBoardSlugFlowRoute
   '/t/$teamSlug/settings/agents/$agentId': typeof TTeamSlugSettingsAgentsAgentIdRoute
   '/t/$teamSlug/settings/agents/new': typeof TTeamSlugSettingsAgentsNewRoute
   '/t/$teamSlug/settings/boards/$boardId': typeof TTeamSlugSettingsBoardsBoardIdRoute
@@ -1673,6 +1681,7 @@ export interface FileRoutesByTo {
   '/.well-known/oauth-protected-resource/api/mcp/apps': typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute
   '/api/apps/hooks/$appId/$name': typeof ApiAppsHooksAppIdNameRoute
   '/t/$teamSlug/apps/$appSlug/$screen': typeof TTeamSlugAppsAppSlugScreenRoute
+  '/t/$teamSlug/boards/$boardSlug/flow': typeof TTeamSlugBoardsBoardSlugFlowRoute
   '/t/$teamSlug/settings/agents/$agentId': typeof TTeamSlugSettingsAgentsAgentIdRoute
   '/t/$teamSlug/settings/agents/new': typeof TTeamSlugSettingsAgentsNewRoute
   '/t/$teamSlug/settings/boards/$boardId': typeof TTeamSlugSettingsBoardsBoardIdRoute
@@ -1879,6 +1888,7 @@ export interface FileRoutesById {
   '/.well-known/oauth-protected-resource_/api/mcp/apps': typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute
   '/api/apps/hooks/$appId/$name': typeof ApiAppsHooksAppIdNameRoute
   '/t/$teamSlug/apps/$appSlug/$screen': typeof TTeamSlugAppsAppSlugScreenRoute
+  '/t/$teamSlug/boards/$boardSlug/flow': typeof TTeamSlugBoardsBoardSlugFlowRoute
   '/t/$teamSlug/settings/agents/$agentId': typeof TTeamSlugSettingsAgentsAgentIdRoute
   '/t/$teamSlug/settings/agents/new': typeof TTeamSlugSettingsAgentsNewRoute
   '/t/$teamSlug/settings/boards/$boardId': typeof TTeamSlugSettingsBoardsBoardIdRoute
@@ -2084,6 +2094,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource/api/mcp/apps'
     | '/api/apps/hooks/$appId/$name'
     | '/t/$teamSlug/apps/$appSlug/$screen'
+    | '/t/$teamSlug/boards/$boardSlug/flow'
     | '/t/$teamSlug/settings/agents/$agentId'
     | '/t/$teamSlug/settings/agents/new'
     | '/t/$teamSlug/settings/boards/$boardId'
@@ -2283,6 +2294,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource/api/mcp/apps'
     | '/api/apps/hooks/$appId/$name'
     | '/t/$teamSlug/apps/$appSlug/$screen'
+    | '/t/$teamSlug/boards/$boardSlug/flow'
     | '/t/$teamSlug/settings/agents/$agentId'
     | '/t/$teamSlug/settings/agents/new'
     | '/t/$teamSlug/settings/boards/$boardId'
@@ -2488,6 +2500,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource_/api/mcp/apps'
     | '/api/apps/hooks/$appId/$name'
     | '/t/$teamSlug/apps/$appSlug/$screen'
+    | '/t/$teamSlug/boards/$boardSlug/flow'
     | '/t/$teamSlug/settings/agents/$agentId'
     | '/t/$teamSlug/settings/agents/new'
     | '/t/$teamSlug/settings/boards/$boardId'
@@ -3887,6 +3900,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TTeamSlugBoardsBoardSlugIndexRouteImport
       parentRoute: typeof TTeamSlugRouteRoute
     }
+    '/t/$teamSlug/boards/$boardSlug/flow': {
+      id: '/t/$teamSlug/boards/$boardSlug/flow'
+      path: '/boards/$boardSlug/flow'
+      fullPath: '/t/$teamSlug/boards/$boardSlug/flow'
+      preLoaderRoute: typeof TTeamSlugBoardsBoardSlugFlowRouteImport
+      parentRoute: typeof TTeamSlugRouteRoute
+    }
     '/t/$teamSlug/settings/agents/': {
       id: '/t/$teamSlug/settings/agents/'
       path: '/agents'
@@ -4265,6 +4285,7 @@ interface TTeamSlugRouteRouteChildren {
   TTeamSlugChatsIndexRoute: typeof TTeamSlugChatsIndexRoute
   TTeamSlugDraftsIndexRoute: typeof TTeamSlugDraftsIndexRoute
   TTeamSlugInboxIndexRoute: typeof TTeamSlugInboxIndexRoute
+  TTeamSlugBoardsBoardSlugFlowRoute: typeof TTeamSlugBoardsBoardSlugFlowRoute
   TTeamSlugBoardsBoardSlugIndexRoute: typeof TTeamSlugBoardsBoardSlugIndexRoute
   TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute: typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
   TTeamSlugReposNameBlameSplatRoute: typeof TTeamSlugReposNameBlameSplatRoute
@@ -4301,6 +4322,7 @@ const TTeamSlugRouteRouteChildren: TTeamSlugRouteRouteChildren = {
   TTeamSlugChatsIndexRoute: TTeamSlugChatsIndexRoute,
   TTeamSlugDraftsIndexRoute: TTeamSlugDraftsIndexRoute,
   TTeamSlugInboxIndexRoute: TTeamSlugInboxIndexRoute,
+  TTeamSlugBoardsBoardSlugFlowRoute: TTeamSlugBoardsBoardSlugFlowRoute,
   TTeamSlugBoardsBoardSlugIndexRoute: TTeamSlugBoardsBoardSlugIndexRoute,
   TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute:
     TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute,

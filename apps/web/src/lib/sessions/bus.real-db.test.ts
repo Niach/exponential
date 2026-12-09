@@ -277,9 +277,9 @@ describe.skipIf(!ready.ok)(`the bus: a child's transitions reach its parent`, ()
     })
 
     // FEED-134: the device reporting a ROOT's process gone leaves it idle
-    // (the chat survives an app quit or a crash); a CHILD's process gone
-    // ends that one row (endDeadSessionInTx), and its own live child
-    // reports later into an ended reader.
+    // (the chat survives an app quit or a crash); #FEED-359: so does a
+    // CHILD's while it holds work (here a live child of its own); its End
+    // spares that working child, which reports later into an ended reader.
     const live = await w.child(rootId, `still working`)
     await w.host.claim({ sessionId: rootId, deviceId: w.deviceId })
     // Release train 2026-10-23: only a root that finished a turn survives;
@@ -291,9 +291,13 @@ describe.skipIf(!ready.ok)(`the bus: a child's transitions reach its parent`, ()
     const grand = await w.child(mid, `its helper`)
     await w.host.claim({ sessionId: mid, deviceId: w.deviceId })
     await w.host.report({ sessionId: mid, status: `ended` })
-    expect(await row(mid)).toMatchObject({ status: `ended` })
+    expect(await row(mid)).toMatchObject({ status: `idle`, endedAt: null })
     expect(await row(grand)).toMatchObject({ status: `queued` })
     await w.host.claim({ sessionId: grand, deviceId: w.deviceId })
+    await w.host.report({ sessionId: grand, busy: true })
+    await endSession({ userId: w.owner, sessionId: mid })
+    expect(await row(mid)).toMatchObject({ status: `ended` })
+    expect(await row(grand)).toMatchObject({ status: `running` })
     await w.host.report({ sessionId: grand, status: `ended` })
     const [orphan] = (await fromChild(mid, grand)).filter((m) => cardKind(m) === `report`)
     expect(orphan!.consumedAt).not.toBeNull()

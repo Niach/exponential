@@ -662,6 +662,13 @@ fun DeviceSettingsSheet(
                     },
                 )
                 Spacer(Modifier.height(8.dp))
+                // ── Lanes (#EXP-2582, devices-list.json `lanes`) ─────────
+                // After readiness + the genUI model block: the device's job
+                // queue off `doctor.lanes`; none reported = no section.
+                device.doctor?.lanes?.let { lanes ->
+                    DeviceLanesSection(lanes, Modifier.padding(horizontal = 16.dp))
+                    Spacer(Modifier.height(8.dp))
+                }
 
                 // ── Agent defaults (server-authoritative, EXP-481) ───────
                 if (!device.online) {
@@ -1038,4 +1045,23 @@ fun DeviceSettingsPage(
     if (device != null) {
         DeviceSettingsSheet(device = device, onDismiss = onBack, agentsViewModel = agentsViewModel, asPage = true)
     }
+}
+
+/** #EXP-2582 THE Lanes section (devices-list.json `lanes`): one genUI
+ *  Section of Rows off `doctor.lanes`, times against this clock. */
+@Composable
+internal fun DeviceLanesSection(
+    lanes: List<com.exponential.app.domain.DeviceLaneEntry>,
+    modifier: Modifier = Modifier,
+    /** Null = this device's clock, read when [lanes] change (each heartbeat). */
+    nowMs: Long? = null,
+) {
+    val tree = remember(lanes, nowMs) {
+        DevicesList.lanesTree(DevicesList.laneRows(lanes, nowMs ?: System.currentTimeMillis()))
+    }
+    com.exponential.app.ui.ci.CiSurface(
+        surfaceId = DevicesList.LANES_SECTION_ID,
+        tree = tree,
+        modifier = modifier.fillMaxWidth().testTag(DevicesList.LANES_SECTION_ID),
+    )
 }

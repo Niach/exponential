@@ -3,7 +3,7 @@
 // `@exponential_app/eui-react`, the same export list with Solid names
 // (`createSurface` for `useSurface`, `defineSolidExtension`,
 // `createHostSurface`, `createHostOwnedValue`, `parts`…).
-export { ExponentialSurface, resolveThemeInput, surfaceTheme } from "./surface"
+export { ExponentialSurface, HostFormFactorContext, resolveThemeInput, surfaceTheme } from "./surface"
 export type { ExponentialSurfaceProps, ThemeInput, SurfaceHandle } from "./surface"
 export { createSurface } from "./create-surface"
 export type { A2uiMessage, SurfaceState, CreateSurfaceOptions, UseSurfaceOptions } from "./create-surface"

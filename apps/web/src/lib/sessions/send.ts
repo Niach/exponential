@@ -57,7 +57,8 @@ import { assertTeamMember, getMemberTeamIds, getPersonalTeamId, getTeamMember, g
 import { continuationRedirectText, continuedByText, rules as eagentRules, type EndActor } from "@exp/eagent/copy"
 import { maySpaceRun } from "@exp/domain-contract/member-space"
 import { isSpaceDeviceId } from "@/lib/spaces/grant"
-import { ownAssistantTeam, treeReach, treeRootKind, treeTeams } from "@/lib/sessions/tree-teams"
+import { ownAssistantSendOp } from "@exp/emcp/access"
+import { ownAssistantVerdict, treeReach, treeRootKind, treeTeams } from "@/lib/sessions/tree-teams"
 import { conversationInTx, loadAgentForUser } from "@/lib/agents/conversation"
 import {
   appRootDevice,
@@ -175,6 +176,11 @@ async function loadCallerSession(userId: string, callerSessionId?: string | null
 }
 
 export const AGENT_TEAM_ONLY_MESSAGE = `A team agent works only in its own team`
+/** #EXP-2586: a team agent's tree doing more than messaging its member's
+ *  own Assistant conversation (the personal team), or an agent that is not
+ *  the member's or works outside the Assistant's scope. Says where the
+ *  answer goes instead. */
+export const AGENT_TO_ASSISTANT_MESSAGE = `That session is your member's Assistant conversation, in their personal team: a team agent's tree may only message it (text), and only when the agent is that member's and its team is in the Assistant's scope. Otherwise answer in your own conversation; the Assistant reads it there and wakes on it when it watches your session (wakeOn).`
 /** #EXP-1720 (eagent rules.json copy.teamOutOfScope): a tree's new session
  *  or send outside its teams. */
 export const TEAM_OUT_OF_SCOPE_MESSAGE = eagentRules.copy.teamOutOfScope
@@ -242,9 +248,18 @@ async function assertCallerTreeTeam(input: SessionsSendInput, caller: Session | 
   const allowed = reach?.teams ?? []
   const target = await sendTargetTeam(input, caller)
   const outside = (id: string | null | undefined) => !!id && !allowed.includes(id)
-  // #EXP-2107: a message to its member's own Assistant conversation.
-  const ownAssistant =
-    !!input.sessionId && !!target && outside(target) && (await ownAssistantTeam(caller, userId)) === target
+  // #EXP-2107: a send to its member's own Assistant conversation; #EXP-2586:
+  // from a team agent's tree only a message, its agent the member's and its
+  // team in the Assistant's scope (emcp access.json `ownAssistant`).
+  let ownAssistant = false
+  if (input.sessionId && target && outside(target)) {
+    const [row] = await db.select({ rootId: sessions.rootId }).from(sessions).where(eq(sessions.id, input.sessionId)).limit(1)
+    const verdict = row
+      ? await ownAssistantVerdict(caller, userId, { teamId: target, rootId: row.rootId }, ownAssistantSendOp(input))
+      : null
+    if (verdict === `answerInOwn`) throw new TRPCError({ code: `FORBIDDEN`, message: AGENT_TO_ASSISTANT_MESSAGE })
+    ownAssistant = verdict === `allow`
+  }
   if (outside(input.teamId) || (outside(target) && !ownAssistant) || input.scopeTeamIds?.some(outside)) {
     throw new TRPCError({
       code: `FORBIDDEN`,
@@ -1657,7 +1672,7 @@ async function messageSession(
       await postMovedMessage(tx, target, movedText(fromName, move.target.name))
       const ended = await tx
         .update(sessions)
-        .set({ status: `ended`, endedAt: new Date(), busy: false, background: false, needsInput: false, blocked: null, updatedAt: new Date() })
+        .set({ status: `ended`, endedAt: new Date(), endReason: `stopped`, busy: false, background: false, needsInput: false, blocked: null, updatedAt: new Date() })
         .where(eq(sessions.id, target.id))
         .returning({ id: sessions.id })
       await closeAskMirrorsOf(tx, [target.id])
@@ -2522,11 +2537,12 @@ async function startRoot(
     // message; the prompt names the session unless a name was passed.
     let prompt: { name: string; body: string } | null = null
     if (input.promptId) {
+      // #EXP-2583: a run counts on the prompt (lastRunAt, runCount).
       const [row] = await tx
-        .select({ name: prompts.name, body: prompts.body })
-        .from(prompts)
+        .update(prompts)
+        .set({ lastRunAt: new Date(), runCount: sql`${prompts.runCount} + 1` })
         .where(and(eq(prompts.id, input.promptId), eq(prompts.teamId, teamId)))
-        .limit(1)
+        .returning({ name: prompts.name, body: prompts.body })
       if (!row) throw new TRPCError({ code: `NOT_FOUND`, message: `Prompt not found` })
       prompt = row
     }
@@ -2569,6 +2585,8 @@ async function startRoot(
       status: `queued`,
       shared: device.shared,
       sandboxed,
+      // #EXP-2583: the prompt it runs (server-only).
+      ...(prompt ? { promptId: input.promptId } : {}),
       ...(title ? { title: title.slice(0, 255) } : {}),
       ...(input.sealedName ? { sealedTitle: input.sealedName } : {}),
       ...(designSystemId ? { designSystemId } : {}),

@@ -188,6 +188,12 @@ zbus = { version = "5", default-features = false, features = ["async-io", "block
 # window it lands in (the vendored crate's `hand_activation_token`, PATCHES.md).
 gpui_linux = { package = "gpui-pre-linux", version = "=0.3.11", default-features = false }
 
+# #EXP-2629 lag_bench::animation_frames_redraw_only_the_animation: the
+# renderer's partial-redraw switch and its last frame's redrawn share (the
+# Linux renderer, already in the tree through gpui_platform).
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+gpui_wgpu = { workspace = true }
+
 # The headless test text system on macOS without the Mac platform: gpui-pre
 # builds `MacPlatform` only on the process main thread, and libtest runs
 # tests on worker threads (`crate::test_text_system`).

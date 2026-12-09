@@ -22,6 +22,7 @@ import {
 import { expToolRunEnd, isExpToolCall } from "@exp/domain-contract/exp-tool-group"
 import {
   workCard,
+  workCardShownAgents,
   workDurationLong,
   workDurationShort,
   workModelLabel,
@@ -2497,7 +2498,14 @@ export function workflowLaneAgent(
   workflow: Pick<WorkflowState, `phases` | `agents`>,
   target: { phase: number; lane: number }
 ): WorkflowAgent | null {
-  return workflowPhaseGroups(workflow)[target.phase]?.agents[target.lane] ?? null
+  const group = workflowPhaseGroups(workflow)[target.phase]
+  if (!group) return null
+  // #EXP-2630: a running or failed phase lists its capped lanes; a done
+  // phase's lanes open in place under the folded row, every one.
+  const settled = group.agents.length > 0 && group.agents.every((agent) => agent.state === `done` || agent.state === `error`)
+  const done = settled && !group.agents.some((agent) => agent.state === `error`)
+  const lanes = done ? group.agents : workCardShownAgents(group.agents)
+  return lanes[target.lane] ?? null
 }
 
 /** The agent's own task list as a Work card. */

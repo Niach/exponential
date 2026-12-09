@@ -1,5 +1,5 @@
 {
-  "$comment": "EXP-1240 (EXP-1259 D12): THE Work card, ONE card x4 for a claude workflow, a task list (the run's `task_list` state) and a subagent (the items carrying one `subagentId`), replacing WorkflowCard, TaskListBlock and SubagentGroupRow on web (components/agent-session), desktop (crates/ui workflow_card.rs + the task list + subagent group rows), iOS and Android. Model = pure `workCard(input)` (TS reference packages/domain-contract/src/work-card.ts; mirrors desktop steer::work_card, iOS ExpCore WorkCard.swift, Android domain/WorkCard.kt), every mirror replays `cases` and compares the WHOLE expected object. Paint: a card at radius lg with the card hairline (no shadow). HEADER row `header` px: the kind icon (concept `icons`), the name (medium, truncates), the muted kind word, then trailing the progress and the elapsed time joined by ' · ' (muted, tabular figures), a 12px spinner in front of them while `running`. SEGMENT BAR under the header (workflow phases, tasks; never a subagent): `segments` equal-width capsules `segmentHeight` px high, `segmentGap` apart, the track = the muted fill, `fill` of each painted in the foreground (failed = rose, running segments fill the same foreground). ROWS `row` px each, divided by the hairline: `folded` = a check glyph, the joined phase titles, the muted lane count, trailing duration + a chevron (opens the folded phases' lanes in place); `phase` = a state glyph (running = the 12px spinner, done = check, failed = rose x, pending = the dashed circle), the title, the muted detail, trailing duration, then for running/failed phases its `lanes`, each a `lane` px line indented `laneIndent` px: a 6px dot (done = muted, running = green with the spinner trailing instead of a duration, error = rose, queued = hollow), the label, the muted model, trailing the duration; `task` = the state glyph + the label; `status` = one muted line. No report text, no token counts, no JSON anywhere on the card. A lane row (and a subagent card) opens that lane's transcript in the client's existing nested transcript view; a task row does nothing. The session-list caption is a different surface; its cases live under `caption` here (workflow-caption.json is gone). Mirrors compare `fill` within 1e-9.",
+  "$comment": "EXP-1240 (EXP-1259 D12): THE Work card, ONE card x4 for a claude workflow, a task list (the run's `task_list` state) and a subagent (the items carrying one `subagentId`), replacing WorkflowCard, TaskListBlock and SubagentGroupRow on web (components/agent-session), desktop (crates/ui workflow_card.rs + the task list + subagent group rows), iOS and Android. Model = pure `workCard(input)` (TS reference packages/domain-contract/src/work-card.ts; mirrors desktop steer::work_card, iOS ExpCore WorkCard.swift, Android domain/WorkCard.kt), every mirror replays `cases` and compares the WHOLE expected object. Paint: a card at radius lg with the card hairline (no shadow). HEADER row `header` px: the kind icon (concept `icons`), the name (medium, truncates), the muted kind word, then trailing the progress and the elapsed time joined by ' · ' (muted, tabular figures), a 12px spinner in front of them while `running`. SEGMENT BAR under the header (workflow phases, tasks; never a subagent): `segments` equal-width capsules `segmentHeight` px high, `segmentGap` apart, the track = the muted fill, `fill` of each painted in the foreground (failed = rose, running segments fill the same foreground). ROWS `row` px each, divided by the hairline: `folded` = a check glyph, the joined phase titles, the muted lane count, trailing duration + a chevron (opens the folded phases' lanes in place); `phase` = a state glyph (running = the 12px spinner, done = check, failed = rose x, pending = the dashed circle), the title, the muted detail, trailing duration, then for running/failed phases its `lanes`, each a `lane` px line indented `laneIndent` px: a 6px dot (done = muted, running = green with the spinner trailing instead of a duration, error = rose, queued = hollow), the label, the muted model, trailing the duration; #EXP-2630 LANE CAP: a phase lists at most `geometry.lanesShown` lanes (more than that: the running ones first, then failed, queued, done, by index within each, drawn in index order) and its `more` ('+N more') as one more `lane` px line under them (`testIds.more`, muted, no dot, the label where a lane's label starts); `task` = the state glyph + the label; `status` = one muted line. #EXP-2630 RESERVE (a running workflow's card never shrinks, so the transcript under a following reader never jumps): `reserve` px of blank space under the rows, inside the card, while the workflow runs = the tallest its rows get this run (every phase a row, plus the lane lines of the phase with the most lanes) minus what they take now; a phase folding keeps its space, new lanes still grow the card, and the space goes once (0) when the workflow settles; HOLD: phases can run side by side, so a client also keeps, per workflow id while it runs, the tallest `workCardHold` it drew (rows height + `reserve`, the rows height = rows × `row` + every phase row's lane lines incl. its `more` × `lane`) and draws the blank = that hold − the rows height now; lanes a person opens in place (the folded row's chevron) take from the blank first; 0 once the workflow settles. Every other kind: 0. No report text, no token counts, no JSON anywhere on the card. A lane row (and a subagent card) opens that lane's transcript in the client's existing nested transcript view; a task row does nothing. The session-list caption is a different surface; its cases live under `caption` here (workflow-caption.json is gone). Mirrors compare `fill` within 1e-9.",
   "copy": {
     "workflow": "Workflow",
     "tasks": "Tasks",
@@ -13,7 +13,8 @@
     "calls": "calls",
     "running": "running",
     "done": "done",
-    "failed": "failed"
+    "failed": "failed",
+    "more": "more"
   },
   "icons": {
     "workflow": "session-tree",
@@ -23,7 +24,8 @@
   "testIds": {
     "card": "work-card",
     "lane": "work-card-lane",
-    "folded": "work-card-folded"
+    "folded": "work-card-folded",
+    "more": "work-card-more"
   },
   "geometry": {
     "header": 40,
@@ -31,7 +33,8 @@
     "lane": 28,
     "laneIndent": 28,
     "segmentHeight": 3,
-    "segmentGap": 4
+    "segmentGap": 4,
+    "lanesShown": 6
   },
   "cases": [
     {
@@ -205,7 +208,8 @@
                 "state": "running",
                 "duration": null
               }
-            ]
+            ],
+            "more": null
           },
           {
             "type": "phase",
@@ -213,9 +217,11 @@
             "state": "pending",
             "detail": null,
             "duration": null,
-            "lanes": []
+            "lanes": [],
+            "more": null
           }
-        ]
+        ],
+        "reserve": 64
       }
     },
     {
@@ -262,7 +268,8 @@
             "state": "pending",
             "detail": null,
             "duration": null,
-            "lanes": []
+            "lanes": [],
+            "more": null
           },
           {
             "type": "phase",
@@ -270,9 +277,11 @@
             "state": "pending",
             "detail": null,
             "duration": null,
-            "lanes": []
+            "lanes": [],
+            "more": null
           }
-        ]
+        ],
+        "reserve": 0
       }
     },
     {
@@ -334,7 +343,8 @@
             "lanes": "2 lanes",
             "duration": "1h 59m"
           }
-        ]
+        ],
+        "reserve": 0
       }
     },
     {
@@ -437,7 +447,8 @@
                 "state": "done",
                 "duration": "30s"
               }
-            ]
+            ],
+            "more": null
           },
           {
             "type": "phase",
@@ -458,7 +469,8 @@
                 "state": "queued",
                 "duration": null
               }
-            ]
+            ],
+            "more": null
           },
           {
             "type": "phase",
@@ -466,9 +478,11 @@
             "state": "done",
             "detail": "1 lane",
             "duration": "12s",
-            "lanes": []
+            "lanes": [],
+            "more": null
           }
-        ]
+        ],
+        "reserve": 0
       }
     },
     {
@@ -527,9 +541,550 @@
                 "state": "running",
                 "duration": null
               }
-            ]
+            ],
+            "more": null
+          }
+        ],
+        "reserve": 0
+      }
+    },
+    {
+      "name": "#EXP-2630 a running phase past lanesShown lists its running lanes first and counts the rest",
+      "input": {
+        "kind": "workflow",
+        "name": "dependency-review",
+        "status": "running",
+        "elapsedMs": 1260000,
+        "phases": [
+          {
+            "index": 1,
+            "title": "Explore"
+          },
+          {
+            "index": 2,
+            "title": "Verify"
+          },
+          {
+            "index": 3,
+            "title": "Synthesize"
+          }
+        ],
+        "agents": [
+          {
+            "index": 1,
+            "label": "explore:deps",
+            "phaseIndex": 1,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 240000
+          },
+          {
+            "index": 2,
+            "label": "explore:lockfile",
+            "phaseIndex": 1,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 300000
+          },
+          {
+            "index": 3,
+            "label": "verify:1",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 420000
+          },
+          {
+            "index": 4,
+            "label": "verify:2",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 421000
+          },
+          {
+            "index": 5,
+            "label": "verify:3",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 422000
+          },
+          {
+            "index": 6,
+            "label": "verify:4",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "running"
+          },
+          {
+            "index": 7,
+            "label": "verify:5",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "running"
+          },
+          {
+            "index": 8,
+            "label": "verify:6",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "error",
+            "durationMs": 425000
+          },
+          {
+            "index": 9,
+            "label": "verify:7",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "queued"
+          },
+          {
+            "index": 10,
+            "label": "verify:8",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "queued"
+          },
+          {
+            "index": 11,
+            "label": "verify:9",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "queued"
+          },
+          {
+            "index": 12,
+            "label": "verify:10",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "queued"
           }
         ]
+      },
+      "expected": {
+        "kind": "workflow",
+        "icon": "session-tree",
+        "name": "dependency-review",
+        "kindWord": "Workflow",
+        "progress": "6 / 12",
+        "elapsed": "21m",
+        "running": true,
+        "segments": [
+          {
+            "state": "done",
+            "fill": 1
+          },
+          {
+            "state": "running",
+            "fill": 0.4
+          },
+          {
+            "state": "pending",
+            "fill": 0
+          }
+        ],
+        "rows": [
+          {
+            "type": "folded",
+            "label": "Explore",
+            "lanes": "2 lanes",
+            "duration": "5m"
+          },
+          {
+            "type": "phase",
+            "title": "Verify",
+            "state": "running",
+            "detail": "3 done · 1 failed · 2 running · 4 queued",
+            "duration": null,
+            "lanes": [
+              {
+                "label": "verify:4",
+                "model": "sonnet",
+                "state": "running",
+                "duration": null
+              },
+              {
+                "label": "verify:5",
+                "model": "sonnet",
+                "state": "running",
+                "duration": null
+              },
+              {
+                "label": "verify:6",
+                "model": "sonnet",
+                "state": "error",
+                "duration": "7m 5s"
+              },
+              {
+                "label": "verify:7",
+                "model": "sonnet",
+                "state": "queued",
+                "duration": null
+              },
+              {
+                "label": "verify:8",
+                "model": "sonnet",
+                "state": "queued",
+                "duration": null
+              },
+              {
+                "label": "verify:9",
+                "model": "sonnet",
+                "state": "queued",
+                "duration": null
+              }
+            ],
+            "more": "+4 more"
+          },
+          {
+            "type": "phase",
+            "title": "Synthesize",
+            "state": "pending",
+            "detail": null,
+            "duration": null,
+            "lanes": [],
+            "more": null
+          }
+        ],
+        "reserve": 0
+      }
+    },
+    {
+      "name": "#EXP-2630 a running workflow keeps the space of the phase it folded",
+      "input": {
+        "kind": "workflow",
+        "name": "dependency-review",
+        "status": "running",
+        "elapsedMs": 1260000,
+        "phases": [
+          {
+            "index": 1,
+            "title": "Explore"
+          },
+          {
+            "index": 2,
+            "title": "Verify"
+          },
+          {
+            "index": 3,
+            "title": "Synthesize"
+          }
+        ],
+        "agents": [
+          {
+            "index": 1,
+            "label": "explore:deps",
+            "phaseIndex": 1,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 240000
+          },
+          {
+            "index": 2,
+            "label": "explore:lockfile",
+            "phaseIndex": 1,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 300000
+          },
+          {
+            "index": 3,
+            "label": "verify:1",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 420000
+          },
+          {
+            "index": 4,
+            "label": "verify:2",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 421000
+          },
+          {
+            "index": 5,
+            "label": "verify:3",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 422000
+          },
+          {
+            "index": 6,
+            "label": "verify:4",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 423000
+          },
+          {
+            "index": 7,
+            "label": "verify:5",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 424000
+          },
+          {
+            "index": 8,
+            "label": "verify:6",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 425000
+          },
+          {
+            "index": 9,
+            "label": "verify:7",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 426000
+          },
+          {
+            "index": 10,
+            "label": "verify:8",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 427000
+          },
+          {
+            "index": 11,
+            "label": "verify:9",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 428000
+          },
+          {
+            "index": 12,
+            "label": "verify:10",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 429000
+          },
+          {
+            "index": 13,
+            "label": "synthesize",
+            "phaseIndex": 3,
+            "model": "opus",
+            "state": "running"
+          }
+        ]
+      },
+      "expected": {
+        "kind": "workflow",
+        "icon": "session-tree",
+        "name": "dependency-review",
+        "kindWord": "Workflow",
+        "progress": "12 / 13",
+        "elapsed": "21m",
+        "running": true,
+        "segments": [
+          {
+            "state": "done",
+            "fill": 1
+          },
+          {
+            "state": "done",
+            "fill": 1
+          },
+          {
+            "state": "running",
+            "fill": 0
+          }
+        ],
+        "rows": [
+          {
+            "type": "folded",
+            "label": "Explore · Verify",
+            "lanes": "12 lanes",
+            "duration": "12m"
+          },
+          {
+            "type": "phase",
+            "title": "Synthesize",
+            "state": "running",
+            "detail": "1 running",
+            "duration": null,
+            "lanes": [
+              {
+                "label": "synthesize",
+                "model": "opus",
+                "state": "running",
+                "duration": null
+              }
+            ],
+            "more": null
+          }
+        ],
+        "reserve": 200
+      }
+    },
+    {
+      "name": "#EXP-2630 the space goes once the workflow settles",
+      "input": {
+        "kind": "workflow",
+        "name": "dependency-review",
+        "status": "completed",
+        "elapsedMs": 1380000,
+        "phases": [
+          {
+            "index": 1,
+            "title": "Explore"
+          },
+          {
+            "index": 2,
+            "title": "Verify"
+          },
+          {
+            "index": 3,
+            "title": "Synthesize"
+          }
+        ],
+        "agents": [
+          {
+            "index": 1,
+            "label": "explore:deps",
+            "phaseIndex": 1,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 240000
+          },
+          {
+            "index": 2,
+            "label": "explore:lockfile",
+            "phaseIndex": 1,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 300000
+          },
+          {
+            "index": 3,
+            "label": "verify:1",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 420000
+          },
+          {
+            "index": 4,
+            "label": "verify:2",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 421000
+          },
+          {
+            "index": 5,
+            "label": "verify:3",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 422000
+          },
+          {
+            "index": 6,
+            "label": "verify:4",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 423000
+          },
+          {
+            "index": 7,
+            "label": "verify:5",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 424000
+          },
+          {
+            "index": 8,
+            "label": "verify:6",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 425000
+          },
+          {
+            "index": 9,
+            "label": "verify:7",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 426000
+          },
+          {
+            "index": 10,
+            "label": "verify:8",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 427000
+          },
+          {
+            "index": 11,
+            "label": "verify:9",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 428000
+          },
+          {
+            "index": 12,
+            "label": "verify:10",
+            "phaseIndex": 2,
+            "model": "sonnet",
+            "state": "done",
+            "durationMs": 429000
+          },
+          {
+            "index": 13,
+            "label": "synthesize",
+            "phaseIndex": 3,
+            "model": "opus",
+            "state": "done",
+            "durationMs": 120000
+          }
+        ]
+      },
+      "expected": {
+        "kind": "workflow",
+        "icon": "session-tree",
+        "name": "dependency-review",
+        "kindWord": "Workflow",
+        "progress": "13 / 13",
+        "elapsed": "23m",
+        "running": false,
+        "segments": [
+          {
+            "state": "done",
+            "fill": 1
+          },
+          {
+            "state": "done",
+            "fill": 1
+          },
+          {
+            "state": "done",
+            "fill": 1
+          }
+        ],
+        "rows": [
+          {
+            "type": "folded",
+            "label": "Explore · Verify · Synthesize",
+            "lanes": "13 lanes",
+            "duration": "14m"
+          }
+        ],
+        "reserve": 0
       }
     },
     {
@@ -611,7 +1166,8 @@
             "label": "Wire the Review face",
             "state": "running"
           }
-        ]
+        ],
+        "reserve": 0
       }
     },
     {
@@ -661,7 +1217,8 @@
             "label": "Two",
             "state": "pending"
           }
-        ]
+        ],
+        "reserve": 0
       }
     },
     {
@@ -689,7 +1246,8 @@
             "fill": 1
           }
         ],
-        "rows": []
+        "rows": [],
+        "reserve": 0
       }
     },
     {
@@ -707,7 +1265,8 @@
         "elapsed": null,
         "running": false,
         "segments": [],
-        "rows": []
+        "rows": [],
+        "reserve": 0
       }
     },
     {
@@ -733,7 +1292,8 @@
             "type": "status",
             "label": "Subagent · done"
           }
-        ]
+        ],
+        "reserve": 0
       }
     },
     {
@@ -759,7 +1319,8 @@
             "type": "status",
             "label": "Subagent · running"
           }
-        ]
+        ],
+        "reserve": 0
       }
     },
     {
@@ -784,7 +1345,8 @@
             "type": "status",
             "label": "Subagent · failed"
           }
-        ]
+        ],
+        "reserve": 0
       }
     }
   ],

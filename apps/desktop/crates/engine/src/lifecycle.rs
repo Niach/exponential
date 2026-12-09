@@ -189,6 +189,8 @@ impl RunLifecycle {
         *open = running;
         if !running {
             self.computer.turn_ended(session_id);
+            // Part of #EXP-2584: the turn's memory changes go up.
+            coding::memory_sync::turn_ended(&self.trpc, session_id);
         } else if self.space_run {
             self.computer.turn_started(session_id);
         }
@@ -253,6 +255,8 @@ impl RunBackend for RunLifecycle {
         if let Some(attached) = attached {
             attached.end(ctx, self, outcome, child, error);
         }
+        // Part of #EXP-2584: a last memory sync, and the run stops syncing.
+        coding::memory_sync::run_ended(&self.trpc, &ctx.session_id);
     }
 
     fn record_session_ids(&self, ctx: &SessionCtx) {

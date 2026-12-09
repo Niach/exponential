@@ -85,20 +85,39 @@ fn apply_start_pick(
     options: &mut LaunchOptions,
     deps: &CodingDeps,
     check: &ToolCheck,
+    team_id: Option<&str>,
 ) -> Option<crate::account_rotation::StartPick> {
     // Settle the profile first, so the rotation below judges a login that
     // exists (an unlisted launch account is never moved).
     resolve_launch_account(options, deps, check);
     let agent = options.agent;
     let model = Some(options.model.as_str()).filter(|model| !model.is_empty()).map(str::to_string);
+    let allowed = || if crate::account_rotation::rotates(agent) { team_rotation_accounts(deps, team_id) } else { Vec::new() };
     pick_verified_account(
         &mut options.account,
         &deps.data_dir,
         deps.settings.auto_rotate_accounts,
         agent,
         model.as_deref(),
+        &allowed,
         |profile| profile_signed_out(deps, agent, Some(check), profile),
     )
+}
+
+/// #EXP-2593: the team's rotation accounts (`teams.getRotationAccounts`).
+/// BEST-EFFORT: no team or a failed fetch = no list (any login, as before),
+/// logged, never a refused start.
+pub(crate) fn team_rotation_accounts(deps: &CodingDeps, team_id: Option<&str>) -> Vec<String> {
+    let Some(team_id) = team_id.map(str::trim).filter(|id| !id.is_empty()) else {
+        return Vec::new();
+    };
+    match api::teams::teams_get_rotation_accounts(&deps.trpc, team_id) {
+        Ok(names) => names,
+        Err(err) => {
+            log::warn!("coding: rotation accounts for {team_id} unavailable, any login may be picked: {err}");
+            Vec::new()
+        }
+    }
 }
 
 /// EXP-1532 (#FEED-181) — the start pick, VERIFIED. The pick judges logins
@@ -115,9 +134,14 @@ pub(crate) fn pick_verified_account(
     auto_rotate: bool,
     agent: CodingAgent,
     model: Option<&str>,
+    // #EXP-2593: the run's team's rotation accounts (empty = any), read
+    // only when there is a choice (more than one login).
+    allowed: &dyn Fn() -> Vec<String>,
     signed_out: impl Fn(&str) -> bool,
 ) -> Option<crate::account_rotation::StartPick> {
     let requested = account.clone();
+    let own = crate::agent_profiles::profile_id(requested.as_deref());
+    let mut team_allowed: Option<Vec<String>> = None;
     let mut tries = 0usize;
     loop {
         let now_ms = chrono::Utc::now().timestamp_millis();
@@ -128,6 +152,12 @@ pub(crate) fn pick_verified_account(
             &crate::run_registry::live_runs_per_account(data_dir, agent),
             now_ms,
         );
+        let profiles = if profiles.len() > 1 {
+            let allowed = team_allowed.get_or_insert_with(allowed);
+            crate::account_rotation::rotation_candidates(profiles, allowed, Some(own.as_str()).filter(|own| !own.is_empty()))
+        } else {
+            profiles
+        };
         *account = requested.clone();
         // EXP-1107 (owner decision): the last used login is a pin too, so
         // every resolved account rides as named.
@@ -304,6 +334,13 @@ fn named_text(text: &Option<String>) -> Option<String> {
 /// EXP-1292 — whether the row is a sub-session (it has a parent).
 pub fn is_child_session(row: &SessionRow) -> bool {
     row.parent_id.as_deref().is_some_and(|parent| !parent.trim().is_empty())
+}
+
+/// #EXP-2631 (`chat-express.json`): nobody reads the session in person: the
+/// server says so (`sessions.brief` `unattended`: a child, or a root another
+/// live session watches), or the row is a child (an older server).
+fn unattended(row: &SessionRow, brief: &SessionBrief) -> bool {
+    brief.unattended || is_child_session(row)
 }
 
 /// EXP-1292 — the session's OWN branch, `exp/session-<id8>`
@@ -1913,6 +1950,7 @@ fn run_extras(
     dispatch: bool,
     voice_call: bool,
     genui: bool,
+    unattended: bool,
 ) -> crate::skill::Extras {
     use crate::computer_place::Placed;
     use crate::skill::ComputerUse;
@@ -1928,6 +1966,7 @@ fn run_extras(
         dispatch,
         voice_call,
         genui,
+        unattended,
     }
 }
 
@@ -2278,7 +2317,7 @@ fn prepare_session(
     // a signed-in profile; the gate below judges the result.
     let report = run_doctor(&deps.settings, &deps.data_dir);
     let agent = options.agent;
-    let account_pick = apply_start_pick(&mut options, deps, report.check_for(agent));
+    let account_pick = apply_start_pick(&mut options, deps, report.check_for(agent), row.team_id.as_deref());
     note_start_pick(account_pick.as_ref());
     let options = &options;
     let parent_branch = req
@@ -2691,7 +2730,7 @@ fn prepare_session(
     let system_append = crate::skill::system_append_layers(
         req.brief.team_prompt.as_deref(),
         req.brief.agent_instructions.as_deref(),
-        &run_extras(deps, &computer_use, code_mode, dispatches(row), req.brief.call, genui),
+        &run_extras(deps, &computer_use, code_mode, dispatches(row), req.brief.call, genui, unattended(row, &req.brief)),
     );
     // EXP-1051: a fresh session carries no base from anywhere — every layer
     // is one this launch just built.
@@ -2706,6 +2745,15 @@ fn prepare_session(
     // FEED-73: the team-MCP delegation note rides AFTER the measured
     // layers (the team layer stays the server layers' bytes).
     let system_append = with_delegation_note(system_append, &team_mcp);
+    // #EXP-2584: a claude run over its memory index's limit is told to compact it
+    // (a synced dir's index is the launcher's own, never over it).
+    let repo_root = workspace.as_ref().map(|workspace| workspace.clone.as_path()).unwrap_or(&cwd);
+    let memory = launch_memories(deps, agent, profile_dir.as_deref(), repo_root, &session_id, req.brief.memories.as_deref());
+    let system_append = crate::memory_index::with_memory_note(
+        system_append,
+        claude_memory_index(deps, agent, profile_dir.as_deref(), repo_root).filter(|_| !memory.synced).as_deref(),
+    );
+    let system_append = with_memory_layer(system_append, memory.layer);
     // EXP-637: a session with no issue of its own owns its worktree (its
     // `exp/session-<id8>` branch is nobody else's), so it also owns cleaning
     // it up when it ends clean and empty. An issue's worktree is the prune's
@@ -3541,7 +3589,15 @@ fn prepare_resume(
     let system_append = crate::skill::system_append_layers(
         req.brief.team_prompt.as_deref(),
         req.brief.agent_instructions.as_deref(),
-        &run_extras(deps, &computer_use, code_mode, record.kind.is_persistent() || dispatches(row), req.brief.call, genui),
+        &run_extras(
+            deps,
+            &computer_use,
+            code_mode,
+            record.kind.is_persistent() || dispatches(row),
+            req.brief.call,
+            genui,
+            unattended(row, &req.brief),
+        ),
     );
     // EXP-1051: a NATIVE resume re-enters a transcript whose base context
     // this launch never built, so the recorded measured number is the only
@@ -3557,6 +3613,14 @@ fn prepare_resume(
     );
     // FEED-73: the team-MCP delegation note rides AFTER the measured layers.
     let system_append = with_delegation_note(system_append, &team_mcp);
+    // #EXP-2584: as on a fresh launch.
+    let repo_root = record.clone.as_deref().unwrap_or(&cwd);
+    let memory = launch_memories(deps, agent, profile_dir.as_deref(), repo_root, &session_id, req.brief.memories.as_deref());
+    let system_append = crate::memory_index::with_memory_note(
+        system_append,
+        claude_memory_index(deps, agent, profile_dir.as_deref(), repo_root).filter(|_| !memory.synced).as_deref(),
+    );
+    let system_append = with_memory_layer(system_append, memory.layer);
     Ok(Prepared::Ready(PreparedLaunch {
         session_id: session_id.clone(),
         account_pick: None,
@@ -3721,6 +3785,88 @@ pub fn claude_transcript_exists_in(
 /// FEED-73 — `append` plus, when the run acts through team MCP servers with
 /// a member roster, the [`crate::mcp_servers::delegation_note`], blank-line
 /// separated. Unchanged otherwise.
+/// #EXP-2584: the auto-memory index a claude run on `profile_dir` loads for
+/// `repo_root` ([`crate::memory_index`]); `None` for codex.
+fn claude_memory_index(deps: &CodingDeps, agent: CodingAgent, profile_dir: Option<&Path>, repo_root: &Path) -> Option<PathBuf> {
+    if agent != CodingAgent::Claude {
+        return None;
+    }
+    claude_projects_root_in(deps, profile_dir).map(|root| crate::memory_index::index_path(&root, repo_root))
+}
+
+/// Team-shared agent memory (part of #EXP-2584) at a launch.
+struct LaunchMemory {
+    /// The dir is written and syncs at every turn end from now on.
+    synced: bool,
+    /// Codex only: the append layer naming its memory dir and index.
+    layer: Option<String>,
+}
+
+/// A brief that brought memories (a server that has them) writes them into
+/// the run's memory dir ([`crate::memory_sync::write_launch`]) and registers
+/// the run to sync it. Claude: its own per-project memory dir for
+/// `repo_root`; codex: a dir under the device's data dir, handed to it with
+/// the same index as one append layer. Best effort: a failure launches
+/// without (logged).
+fn launch_memories(
+    deps: &CodingDeps,
+    agent: CodingAgent,
+    profile_dir: Option<&Path>,
+    repo_root: &Path,
+    session_id: &str,
+    memories: Option<&[api::session_device::LaunchMemory]>,
+) -> LaunchMemory {
+    let none = LaunchMemory { synced: false, layer: None };
+    let Some(memories) = memories else { return none };
+    let dir = match agent {
+        CodingAgent::Claude => match claude_memory_index(deps, agent, profile_dir, repo_root) {
+            Some(index) => index.parent().map(Path::to_path_buf),
+            None => None,
+        },
+        _ => Some(
+            deps.data_dir
+                .join("agent-memory")
+                .join(crate::memory_index::project_dir_name(repo_root))
+                .join("memory"),
+        ),
+    };
+    let Some(dir) = dir else { return none };
+    let files: Vec<crate::memory_sync::MemoryFile> = memories
+        .iter()
+        .map(|m| crate::memory_sync::MemoryFile {
+            name: m.name.clone(),
+            description: m.description.clone(),
+            kind: m.kind.clone(),
+            body: m.body.clone(),
+        })
+        .collect();
+    let index = match crate::memory_sync::write_launch(&dir, &files) {
+        Ok(index) => index,
+        Err(err) => {
+            log::warn!("memory: writing {} for {session_id} failed, launching without team memory: {err}", dir.display());
+            return none;
+        }
+    };
+    crate::memory_sync::register(session_id, dir.clone());
+    let layer = (agent != CodingAgent::Claude && !index.is_empty()).then(|| {
+        format!(
+            "# Team memory\n\nYour team's memories are files in `{}`, one line each below; read one when it is relevant. \
+To remember something for later runs, write or edit `<name>.md` there (a `---` frontmatter with `name`, a one-line \
+`description` and `metadata:` / `  type: user|feedback|project|reference`, then the body); delete a file to forget it. \
+Never edit MEMORY.md.\n\n{index}",
+            dir.display()
+        )
+    });
+    LaunchMemory { synced: true, layer }
+}
+
+fn with_memory_layer(append: String, layer: Option<String>) -> String {
+    match layer {
+        Some(layer) => format!("{}\n\n{}", append.trim_end(), layer.trim_end()),
+        None => append,
+    }
+}
+
 fn with_delegation_note(append: String, team_mcp: &ResolvedMcp) -> String {
     match crate::mcp_servers::delegation_note(&team_mcp.members, team_mcp.team_servers()) {
         Some(note) => format!("{}\n\n{note}", append.trim_end()),

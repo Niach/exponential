@@ -98,12 +98,13 @@ public struct WorkCardLane: Equatable, Sendable {
     }
 }
 
-/// One row under the header.
+/// One row under the header. #EXP-2630: a phase's `more` = `+N more` under
+/// its lanes past `Geometry.lanesShown` (nil when every lane is listed).
 public enum WorkCardRow: Equatable, Sendable {
     case folded(label: String, lanes: String, duration: String?)
     case phase(
         title: String, state: WorkState, detail: String?, duration: String?,
-        lanes: [WorkCardLane]
+        lanes: [WorkCardLane], more: String?
     )
     case task(label: String, state: WorkState)
     case status(label: String)
@@ -127,11 +128,15 @@ public struct WorkCard: Equatable, Sendable {
     public let running: Bool
     public let segments: [WorkCardSegment]
     public let rows: [WorkCardRow]
+    /// #EXP-2630: points of blank space under the rows while a workflow
+    /// runs, so the card never shrinks mid-run (a phase folding keeps its
+    /// space); 0 once it settles, and for every other kind.
+    public let reserve: Double
 
     public init(
         kind: WorkCardKind, icon: String, name: String, kindWord: String?,
         progress: String?, elapsed: String?, running: Bool,
-        segments: [WorkCardSegment], rows: [WorkCardRow]
+        segments: [WorkCardSegment], rows: [WorkCardRow], reserve: Double = 0
     ) {
         self.kind = kind
         self.icon = icon
@@ -142,6 +147,7 @@ public struct WorkCard: Equatable, Sendable {
         self.running = running
         self.segments = segments
         self.rows = rows
+        self.reserve = reserve
     }
 
     /// The phase POSITION each row stands for: a leading folded row covers the
@@ -196,6 +202,7 @@ public enum WorkCards {
         public static let running = "running"
         public static let done = "done"
         public static let failed = "failed"
+        public static let more = "more"
     }
 
     /// Fixture `icons` (concept names).
@@ -213,6 +220,8 @@ public enum WorkCards {
         public static let laneIndent: Double = 28
         public static let segmentHeight: Double = 3
         public static let segmentGap: Double = 4
+        /// #EXP-2630: the most lanes a phase lists; the rest are `more`.
+        public static let lanesShown = 6
     }
 
     /// Fixture `testIds`.
@@ -220,6 +229,7 @@ public enum WorkCards {
         public static let card = "work-card"
         public static let lane = "work-card-lane"
         public static let folded = "work-card-folded"
+        public static let more = "work-card-more"
     }
 
     /// Coarse: `42s`, `48m`, `1h 12m`, `2h`. Header + folded rows.
@@ -331,14 +341,54 @@ public enum WorkCards {
     }
 
     /// The agent behind a lane the card named: `phase` = the phase POSITION,
-    /// `lane` = the lane's position inside it.
+    /// `lane` = the lane's position inside it. #EXP-2630: a running or failed
+    /// phase row lists only its SHOWN lanes (`shownAgents`); a done phase's
+    /// lanes appear only in the folded row's expansion, which lists them all.
     public static func laneAgent(
         phases: [WorkflowCaptionPhase], agents: [WorkCardWorkflowAgent], phase: Int, lane: Int
     ) -> WorkCardWorkflowAgent? {
         let groups = phaseGroups(phases: phases, agents: agents)
-        guard groups.indices.contains(phase), groups[phase].agents.indices.contains(lane)
-        else { return nil }
-        return groups[phase].agents[lane]
+        guard groups.indices.contains(phase) else { return nil }
+        let group = groups[phase].agents
+        let listed = phaseState(group) == .done ? group : shownAgents(group)
+        guard listed.indices.contains(lane) else { return nil }
+        return listed[lane]
+    }
+
+    /// #EXP-2630 LANE CAP: the lanes a phase with more than
+    /// `Geometry.lanesShown` lists — the running ones first, then failed,
+    /// queued, done, by index within each — drawn in index order.
+    public static func shownAgents(_ agents: [WorkCardWorkflowAgent]) -> [WorkCardWorkflowAgent] {
+        let cap = Geometry.lanesShown
+        guard agents.count > cap else { return agents }
+        func rank(_ state: String) -> Int {
+            switch state {
+            case "running": 0
+            case "error": 1
+            case "done": 3
+            default: 2
+            }
+        }
+        let picked = agents.enumerated()
+            .sorted { a, b in
+                let ra = rank(a.element.state), rb = rank(b.element.state)
+                if ra != rb { return ra < rb }
+                if a.element.index != b.element.index { return a.element.index < b.element.index }
+                return a.offset < b.offset
+            }
+            .prefix(cap)
+            .map(\.offset)
+        let keep = Set(picked)
+        return agents.enumerated().filter { keep.contains($0.offset) }.map(\.element)
+    }
+
+    /// The lane lines a phase with `count` lanes draws while it runs.
+    private static func laneLines(_ count: Int) -> Int {
+        count > Geometry.lanesShown ? Geometry.lanesShown + 1 : count
+    }
+
+    private static func moreLabel(_ count: Int) -> String? {
+        count > Geometry.lanesShown ? "+\(count - Geometry.lanesShown) \(Copy.more)" : nil
     }
 
     private static func plural(_ count: Int, _ one: String, _ many: String) -> String {
@@ -411,14 +461,17 @@ public enum WorkCards {
             let span = phaseSpanMs(group.agents)
             switch state {
             case .pending:
-                rows.append(.phase(title: group.title, state: state, detail: nil, duration: nil, lanes: []))
+                rows.append(.phase(
+                    title: group.title, state: state, detail: nil, duration: nil, lanes: [], more: nil
+                ))
             case .done:
                 rows.append(.phase(
                     title: group.title,
                     state: state,
                     detail: plural(group.agents.count, Copy.lane, Copy.lanes),
                     duration: span.map { durationShort(ms: $0) },
-                    lanes: []
+                    lanes: [],
+                    more: nil
                 ))
             case .running, .failed:
                 rows.append(.phase(
@@ -426,10 +479,18 @@ public enum WorkCards {
                     state: state,
                     detail: phaseDetail(group.agents),
                     duration: state == .failed ? span.map { durationShort(ms: $0) } : nil,
-                    lanes: group.agents.map(lane)
+                    lanes: shownAgents(group.agents).map(lane),
+                    more: moreLabel(group.agents.count)
                 ))
             }
         }
+
+        // #EXP-2630 RESERVE: the tallest the card gets in this run (every
+        // phase a row, the phase with the most lanes listing them), held
+        // while it runs.
+        let peakLanes = groups.map { laneLines($0.agents.count) }.max() ?? 0
+        let peak = Double(groups.count) * Geometry.row + Double(max(0, peakLanes)) * Geometry.lane
+        let now = rowsHeight(rows)
 
         let settledCount = agents.filter { settled($0.state) }.count
         return WorkCard(
@@ -441,8 +502,33 @@ public enum WorkCards {
             elapsed: elapsedMs.map { durationShort(ms: $0) },
             running: status == "running",
             segments: segments,
-            rows: rows
+            rows: rows,
+            reserve: status == "running" ? max(0, peak - now) : 0
         )
+    }
+
+    /// #EXP-2630: the points a card's rows take: every row `row`, plus each
+    /// phase row's lane lines (its lanes and its `more`) at `lane` (TS
+    /// `workCardRowsHeight`).
+    public static func rowsHeight(_ card: WorkCard) -> Double { rowsHeight(card.rows) }
+
+    private static func rowsHeight(_ rows: [WorkCardRow]) -> Double {
+        rows.reduce(0.0) { sum, row in
+            if case let .phase(_, _, _, _, lanes, more) = row {
+                return sum + Geometry.row + Double(lanes.count + (more == nil ? 0 : 1)) * Geometry.lane
+            }
+            return sum + Geometry.row
+        }
+    }
+
+    /// #EXP-2630 HOLD: the rows height a client keeps for a workflow (by its
+    /// id) while it runs: the tallest `rows + reserve` it drew this run
+    /// (lanes of two phases running side by side); 0 once it settles. The
+    /// blank under the rows = hold − rows height (− lanes opened in place),
+    /// never below 0 (TS `workCardHold`).
+    public static func hold(_ held: Double, _ card: WorkCard) -> Double {
+        guard card.kind == .workflow, card.running else { return 0 }
+        return max(held, rowsHeight(card) + card.reserve)
     }
 
     private static func tasksCard(_ tasks: [WorkCardTask]) -> WorkCard {

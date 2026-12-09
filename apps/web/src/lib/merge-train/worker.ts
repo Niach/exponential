@@ -17,7 +17,7 @@
 // the only merge, for every team and every repository (#EXP-1711).
 import { redactUrlQueries } from "@/lib/ecode/redact-urls"
 import { repoInstallationId } from "@/lib/ecode/provider-config"
-import { and, asc, desc, eq, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gte, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm"
 import { gatedChecks, isFailingCheck, trainChecksState } from "@exp/domain-contract/pr-checks"
 import type { RepositoryCiConfig } from "@exp/db-schema"
 import { withRepoRequired } from "@/lib/ci/required"
@@ -26,6 +26,8 @@ import {
   composeBatch,
   MERGE_TRAIN_LIMITS,
   conflictText,
+  driftCulprits,
+  driftText,
   failingText,
   heldText,
   mergeStep,
@@ -41,6 +43,7 @@ import {
   trainVerdict,
   bridgeRequired,
   passedOnRetry,
+  trainDriftRed,
   trainRetry,
   TRAIN_PIPELINE_CHECK,
   landRefusal,
@@ -53,6 +56,8 @@ import {
   type TeamMergeMode,
   type TrainCheck,
   type TrainChecksMode,
+  type TrainDriftCheck,
+  type TrainDriftPolicy,
   type TrainVerdict,
   type TrainPipelineUnit,
   type TrainUnit,
@@ -69,6 +74,7 @@ import {
   postAssistantStuck,
   postPrMerge,
 } from "@/lib/merge-train/messages"
+import { missingPrPictures, postedMissingPictures, postPicturesWait } from "@/lib/merge-train/pictures"
 import { buildUnits, decideRun, queuePositions, subtreeIdle, subtreeWorking, type PlanRun } from "@/lib/merge-train/plan"
 import { isRepoDefaultBranch, LIVE_PR_STATES, loadRepoDefaultBranches } from "@/lib/pr-merge-guard"
 import type { Tx } from "@/lib/sessions/tx"
@@ -125,6 +131,9 @@ export interface StepContext {
   now: Date
   files?: string[]
   failing?: Array<{ name: string; detailsUrl?: string | null }>
+  /** #EXP-2580 (merge-train.json `pipeline.drift`): red on drift alone: the
+   *  bounce names what drifted, the landed PRs that change it, the command. */
+  drift?: { labels: string[]; command: string; culprits: number[] }
   /** #EXP-2214: the commit a landing put on the base (the Landed history). */
   landedSha?: string | null
   /** Extra columns written with the step (merge_wait, the run id, …). */
@@ -184,7 +193,9 @@ export async function stepPullRequestInTx(
         : post === `conflict`
           ? conflictText(pr.number, ctx.base, ctx.files ?? [], after.attempts)
           : post === `failing`
-            ? failingText(pr.number, ctx.failing ?? [], after.attempts)
+            ? ctx.drift
+              ? driftText(pr.number, ctx.base, ctx.drift.labels, ctx.drift.command, ctx.drift.culprits, after.attempts)
+              : failingText(pr.number, ctx.failing ?? [], after.attempts)
             : heldText(pr.number, after.holdReason ?? `person`)
     const routed = await postPrMerge(tx, pr, post, text, after.holdReason)
     assistant = routed.assistant
@@ -410,7 +421,11 @@ async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
   return { tree, modes, checks, reported, stacked, required, informational, ciSeen: seen !== undefined }
 }
 
-function waitOf(pr: PrRow, { tree, modes, checks, stacked, required, informational }: ReadinessInputs): MergeWait | null {
+function waitOf(
+  pr: PrRow,
+  { tree, modes, checks, stacked, required, informational }: ReadinessInputs,
+  missingPictures: readonly string[] = []
+): MergeWait | null {
   const rows = checks.get(pr.id) ?? []
   const names = required.get(pr.base) ?? []
   return mergeWait({
@@ -426,6 +441,7 @@ function waitOf(pr: PrRow, { tree, modes, checks, stacked, required, information
     approved: pr.mergeApprovedAt !== null,
     stacked: stacked.has(pr.id),
     withStack: pr.mergeWithStack,
+    missingPictures,
   })
 }
 
@@ -505,7 +521,14 @@ async function readiness(repo: RepoRow, prs: PrRow[], forge: Forge, now: Date): 
         await stepPullRequest(pr.id, { type: `forge_hold`, reason: hold }, { base, now })
         continue
       }
-      const wait = hold === `wait` ? `checks` : waitOf(pr, inputs)
+      let wait = hold === `wait` ? `checks` : waitOf(pr, inputs)
+      // #EXP-2631: the picture rule reads the diff only once nothing earlier
+      // holds the PR (a Merge now skips it like every wait but a draft).
+      const missing =
+        !pr.mergeNow && (wait === null || wait === `approval` || wait === `stack`)
+          ? await missingPrPictures(forge, forgeRepo(repo), pr)
+          : []
+      if (missing.length > 0) wait = waitOf(pr, inputs, missing)
       // A queued PR stays queued through its opener's work: no `session` pill.
       // #FEED-293: a Merge now waits for no check (only a draft stops it).
       const ready = (pr.mergeState === `queued` && wait === `session`) || (pr.mergeNow && wait !== `draft`) ? null : wait
@@ -513,6 +536,7 @@ async function readiness(repo: RepoRow, prs: PrRow[], forge: Forge, now: Date): 
       // run composes it again (`train_start` clears it).
       const shown = ready === null && pr.mergeState === `queued` && pr.mergeWait === `forge` ? `forge` : ready
       await stepPullRequest(pr.id, { type: `readiness`, wait, at }, { base, now, extra: { mergeWait: shown } })
+      if (wait === `pictures`) await db.transaction((tx) => postPicturesWait(tx, pr, missing))
     }
     await stepPullRequest(pr.id, { type: `tick`, now: at }, { base, now })
   }
@@ -598,6 +622,53 @@ function failingNames(checks: TrainCheck[], required: string[]): string[] {
   return [...latest.values()]
     .filter((c) => c.name !== TRAIN_PIPELINE_CHECK && c.status === `completed` && !PASSING.has(c.conclusion ?? ``))
     .map((c) => c.name)
+}
+
+/** #EXP-2580 (`pipeline.drift`): every check red at the head (newest per
+ *  name, completed, not passing), the aggregates and our result included. */
+function redNames(checks: TrainCheck[]): string[] {
+  const latest = new Map(checks.map((c) => [c.name, c]))
+  return [...latest.values()].filter((c) => c.status === `completed` && !PASSING.has(c.conclusion ?? ``)).map((c) => c.name)
+}
+
+/** #EXP-2580: the base's `.exponential/merge-train.json` `drift`, by repo + base sha. */
+const driftPolicies = new Map<string, TrainDriftPolicy | null>()
+
+async function driftPolicy(forge: Forge, fr: ForgeRepo, baseSha: string): Promise<TrainDriftPolicy | null> {
+  const key = `${fr.id}:${baseSha}`
+  if (driftPolicies.has(key)) return driftPolicies.get(key)!
+  let policy: TrainDriftPolicy | null = null
+  try {
+    const text = await forge.readFile(fr, `.exponential/merge-train.json`, baseSha)
+    policy = text ? ((JSON.parse(text) as { drift?: TrainDriftPolicy }).drift ?? null) : null
+  } catch {
+    // Unreadable = no drift policy: every red is a real red, as before.
+    policy = null
+  }
+  if (driftPolicies.size > 200) driftPolicies.clear()
+  driftPolicies.set(key, policy)
+  return policy
+}
+
+/** #EXP-2580 (`pipeline.drift.culprits`): the PRs that landed on `base` in
+ *  the train's window and changed what the drift checks compare. */
+async function landedDriftCulprits(repo: RepoRow, forge: Forge, base: string, drift: TrainDriftCheck[], exclude: Set<string>, now: Date): Promise<number[]> {
+  const since = new Date(now.getTime() - MERGE_TRAIN_LIMITS.hours * 3_600_000)
+  const landed = await db
+    .select({ id: pullRequests.id, number: pullRequests.number })
+    .from(pullRequests)
+    .where(and(eq(pullRequests.repositoryId, repo.id), eq(pullRequests.base, base), isNotNull(pullRequests.mergedAt), gte(pullRequests.mergedAt, since)))
+    .orderBy(asc(pullRequests.mergedAt))
+    .limit(20)
+  const withFiles: Array<{ number: number; files: string[] }> = []
+  for (const pr of landed) {
+    if (exclude.has(pr.id)) continue
+    const files = await Promise.resolve()
+      .then(() => forge.files(forgeRepo(repo), pr.number))
+      .catch(() => [])
+    withFiles.push({ number: pr.number, files: files.map((f) => f.path) })
+  }
+  return driftCulprits(drift, withFiles)
 }
 
 /** Train heads whose own-CI run is settled (started, or the pipeline does
@@ -702,9 +773,14 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
     if (now.getTime() - run.createdAt.getTime() <= RUN_TIMEOUT_MS) return true
     verdict.state = `error`
   }
+  // #EXP-2580 (merge-train.json `pipeline.drift`): red only on checks of a
+  // committed output the compose cannot regenerate (the eDE goldens) = drift
+  // between the units: no same-head retry, one unit per run, a bounce that
+  // names the PR it drifts with.
+  const drift = verdict.state === `red` && dispatched ? trainDriftRed(redNames(checks), await driftPolicy(forge, fr, outcome.base_sha)) : null
   // #EXP-2580 (merge-train.json `pipeline.retry`): a red run re-runs its
   // failed jobs once on the same head; what passes then is a flake.
-  const retry = trainRetry({ verdict: verdict.state, checks: outcome.checks, retriedAt: run.retriedAt?.getTime() ?? null, now: now.getTime() })
+  const retry = trainRetry({ verdict: verdict.state, checks: outcome.checks, retriedAt: run.retriedAt?.getTime() ?? null, now: now.getTime(), drift: drift !== null })
   if (retry === `wait`) return true
   if (retry === `retry`) {
     const failing = failingNames(checks, required)
@@ -725,7 +801,7 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   }
   // A run that retried spent the batch's re-run: red again bisects or bounces.
   const plan: PlanRun<string> = { units, attempt: run.retriedAt ? Math.max(run.attempt, 1) : run.attempt, bisect: run.bisectOf !== null, pending: run.pending }
-  const decision = decideRun(plan, verdict, unitOf)
+  const decision = decideRun(plan, verdict, unitOf, drift !== null)
   if (!decision) return true
   const conflicts: Record<string, string[]> = {}
   for (const c of decision.conflicts) {
@@ -739,7 +815,14 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   }
   const failing = decision.failing.length > 0 ? failingAt(checks, required) : []
   for (const unit of decision.failing) {
-    for (const id of unit) await stepPullRequest(id, { type: `train_failing` }, { base: run.base, now, failing })
+    const drifted = drift
+      ? {
+          labels: drift.map((c) => c.label),
+          command: [...new Set(drift.map((c) => c.command))].join(` && `),
+          culprits: await landedDriftCulprits(repo, forge, run.base, drift, new Set(unit), now),
+        }
+      : undefined
+    for (const id of unit) await stepPullRequest(id, { type: `train_failing` }, { base: run.base, now, failing, ...(drifted ? { drift: drifted } : {}) })
   }
   await requeue(decision.requeue.flat(), run.base, now)
   if (decision.land.length > 0) {
@@ -1664,6 +1747,9 @@ export interface QueueReport {
   /** #FEED-314: why its last run did not land it (the forge's refusal, a
    *  pipeline error), while it waits again; null = none. */
   error: string | null
+  /** #EXP-2631: while it waits `pictures`, the UI platforms its diff
+   *  touches without a result picture; else empty. */
+  missingPictures: string[]
   /** #FEED-348: while it waits `session`, the sessions of its opener's
    *  subtree it waits on (queued or busy, feeding its head: `holders`),
    *  opener first; else empty. */
@@ -1722,6 +1808,7 @@ export async function queueReport(pullRequestId: string): Promise<QueueReport | 
     state: pr.mergeState as PrMergeState,
     wait: pr.mergeWait,
     waitingOn,
+    missingPictures: pr.mergeWait === `pictures` ? await postedMissingPictures(db, pr) : [],
     error: last?.state === `error` ? (last.error ?? null) : null,
     position: pr.mergePosition,
     testingWith,

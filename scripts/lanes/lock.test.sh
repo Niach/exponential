@@ -27,6 +27,8 @@ export LANE_SWEEP_CLI="$root/no-sweep"
 export LANE_MIN_FREE_GB=0
 # #EXP-2354: nor its own free memory (the memory checks below set their own).
 export LANE_MEMORY_WAIT=0 LANE_MEMORY_MAX=0 LANE_LIGHT_MEMORY_MAX=0
+# #EXP-2582: these are the lock rules alone; queue.test.sh checks the queue.
+export LANE_QUEUE=0
 fails=0
 ok() { echo "ok - $1"; }
 no() { echo "not ok - $1"; fails=$((fails + 1)); }

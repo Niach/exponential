@@ -100,6 +100,7 @@ fn list_card(view: &CloudDeviceView, cx: &App) -> gpui::AnyElement {
         shared_team_ids: Vec::new(),
         shared: false,
         sandbox: None,
+        saturated: None,
         is_default: false,
         version: Some(VERSION.into()),
         update_requested: false,

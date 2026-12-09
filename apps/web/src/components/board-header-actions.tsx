@@ -28,6 +28,8 @@ export function BoardHeaderActions({
   const entries = headerMenuEntries(
     sidebarMenuEntries(`board`, { owner }, {
       ...openHandlers(`${base}/boards/${encodeURIComponent(board.slug)}`, () => undefined, null),
+      // #EXP-2583: the board's Flow page.
+      flow: () => void navigate({ href: `${base}/boards/${encodeURIComponent(board.slug)}/flow` }),
       settings: () => void navigate({ href: `${base}/settings/boards/${board.id}` }),
       archive: () => archive.ask(board),
     })

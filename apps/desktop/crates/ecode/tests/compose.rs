@@ -151,6 +151,7 @@ fn policy() -> TrainRepoConfig {
             rule("shots", &["shots/**/*.webp"], ResolveStrategy::TakeLater, None, None),
         ],
         lockfiles: None,
+        drift: None,
     }
 }
 
@@ -376,6 +377,23 @@ fn a_changelog_both_prepended_keeps_both_entries_the_later_units_first() {
     let out = r.compose(&r.base, TrainMode::Test, vec![one(1, &a), one(2, &b)]).outcome;
     assert_eq!(as_json(&out.units[1]), json!({ "prs": [2], "outcome": "composed", "files": [], "resolved": ["changelog"] }));
     assert_eq!(r.read("changelog.ts"), "export const CHANGELOG = [\n  { v: 3 },\n  { v: 2 },\n  { v: 1 },\n]\n");
+}
+
+#[test]
+fn two_raised_budgets_sum() {
+    if skip() { return }
+    // #EXP-2580 (json-sum): each unit raised the same budget by its own
+    // growth and appended to `$comment`; the composed budget carries both.
+    let mut config = policy();
+    config.generated.push(rule("budget", &["budget.json"], ResolveStrategy::JsonSum, None, None));
+    let budget = |comment: &str, bytes: u64| format!("{{\n  \"$comment\": \"{comment}\",\n  \"a\": {{\n    \"bytes\": {bytes}\n  }}\n}}\n");
+    let r = Repo::new(&[("budget.json", &budget("Budgets.", 1000))], Some(&config));
+    let a = r.branch(&[("budget.json", Some(&budget("Budgets. A +200.", 1200)))]);
+    let b = r.branch(&[("budget.json", Some(&budget("Budgets. B +100.", 1100)))]);
+    let out = r.compose(&r.base, TrainMode::Test, vec![one(1, &a), one(2, &b)]).outcome;
+    assert_eq!(out.units[1].outcome, UnitOutcome::Composed);
+    assert_eq!(out.units[1].resolved, vec!["budget".to_string()]);
+    assert_eq!(r.read("budget.json"), budget("Budgets. A +200. B +100.", 1300));
 }
 
 #[test]

@@ -7,7 +7,7 @@ import Foundation
 /// order (`CiPageTests` replays the fixture). #EXP-2247: three tabs:
 /// OVERVIEW (Needs you, Running now, one filter bar, the finished runs by
 /// day), MERGE QUEUE (a Section per busy repository, the quiet ones folded),
-/// RUNNERS. Every rule comes from `CiPage`; this only lays the page out. The
+/// RUNNERS. #EXP-2580: the Merge queue's Flaky checks Section. Every rule comes from `CiPage`; this only lays the page out. The
 /// platform adds its own chrome and the tab switcher.
 public enum CiPageView {
     /// Events the page's tree fires. Context keys: `run`, `job`, `pr`,
@@ -390,17 +390,40 @@ public enum CiPageView {
         })
     }
 
-    private static func queuePanel(_ snap: CiPage.Snapshot, phone: Bool, repositoryId: String?) -> CardJSON {
+    /// #EXP-2580 (ci-page.json FLAKY CHECKS): the flake registry under the
+    /// queue, compact rows (check, repository, last seen, the count's
+    /// Badge); none = no Section.
+    private static func flakesSection(_ input: CiPage.Input, repositoryId: String?) -> CardJSON? {
         let ids = CiPage.TestIds.self
+        let rows = CiPage.flakeRows(input, repositoryId: repositoryId)
+        guard !rows.isEmpty else { return nil }
+        return node(ids.queueFlakes, "Section", props: [
+            "title": .string(CiPage.Copy.Flakes.title), "count": .number(Double(rows.count)),
+        ], children: rows.map { row in
+            let id = "\(ids.flakeRow).\(row.id)"
+            var props: [String: CardJSON] = ["title": .string(row.title), "meta": relative(row.lastSeenAt), "density": .string("compact")]
+            if let repo = row.repo, !repo.isEmpty { props["subtitle"] = .string(repo) }
+            return node(id, "Row", props: props, slots: [
+                "trailing": node("\(id).count", "Badge", props: ["text": .string(row.badge), "variant": .string("outline")]),
+            ])
+        })
+    }
+
+    private static func queuePanel(_ input: CiPage.Input, _ snap: CiPage.Snapshot, phone: Bool, repositoryId: String?) -> CardJSON {
+        let ids = CiPage.TestIds.self
+        let flakes = flakesSection(input, repositoryId: repositoryId)
+        let withFlakes = { (panel: CardJSON) -> CardJSON in flakes.map { vstack("\(ids.queue).flaky", [panel, $0], gap: "xl") } ?? panel }
         let repos = snap.queue.filter { repositoryId == nil || $0.repositoryId == repositoryId }
         if repos.isEmpty {
-            return node(ids.queue, "EmptyState", props: [
+            return withFlakes(node(ids.queue, "EmptyState", props: [
                 "icon": .string("pr-batch"), "title": .string(CiPage.Copy.Empty.train), "size": .string("list"),
-            ])
+            ]))
         }
-        if repositoryId != nil { return vstack(ids.queue, repos.map { queueRepo($0, phone: phone, header: false) }, gap: "xl") }
+        if repositoryId != nil { return withFlakes(vstack(ids.queue, repos.map { queueRepo($0, phone: phone, header: false) }, gap: "xl")) }
         let quiet = quietSection(repos.filter(\.quiet), phone: phone)
-        return vstack(ids.queue, repos.filter { !$0.quiet }.map { queueRepo($0, phone: phone, header: true) } + [quiet].compactMap { $0 }, gap: "xl")
+        return withFlakes(vstack(
+            ids.queue, repos.filter { !$0.quiet }.map { queueRepo($0, phone: phone, header: true) } + [quiet].compactMap { $0 }, gap: "xl"
+        ))
     }
 
     // MARK: - Runners
@@ -446,7 +469,7 @@ public enum CiPageView {
     public static func ciPageTree(_ input: CiPage.Input, state: State, snapshot snap: CiPage.Snapshot) -> CardJSON {
         switch state.tab {
         case .overview: overviewPanel(input, snap, state)
-        case .train: queuePanel(snap, phone: state.phone, repositoryId: nil)
+        case .train: queuePanel(input, snap, phone: state.phone, repositoryId: nil)
         case .runners: runnersPanel(snap)
         }
     }
@@ -474,7 +497,7 @@ public enum CiPageView {
         let snap = index?.snapshot(input, tab: tab, filter: filter, kinds: kinds, repositoryId: repositoryId)
             ?? CiPage.snapshot(input, tab: tab, filter: filter, kinds: kinds, repositoryId: repositoryId)
         let panel: CardJSON = tab == .train
-            ? queuePanel(snap, phone: phone, repositoryId: repositoryId)
+            ? queuePanel(input, snap, phone: phone, repositoryId: repositoryId)
             : vstack(ids.overview, nowSections(input, snap, repositoryId: repositoryId, phone: phone) + [
                 runSections("\(ids.runs).history", snap, phone: phone, empty: copy.Empty.runs),
             ], gap: "lg")

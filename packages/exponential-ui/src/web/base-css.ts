@@ -292,7 +292,7 @@ ${TOUCH_CSS}
 .xui-Dialog-overlay,.xui-Drawer-overlay{position:fixed;inset:0;z-index:50}
 .xui-Dialog-content{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:51;display:flex;flex-direction:column;width:calc(100% - 32px);max-width:512px;max-height:calc(100% - 32px);overflow:auto;outline:none}
 .xui-Dialog-content[data-xui-hold]{top:calc(50% + var(--xui-dialog-h0) / 2);transform:translate(-50%,-100%);max-height:calc(50% + var(--xui-dialog-h0) / 2 - 16px)}
-.xui-Dialog-content[data-r-size="panel"]{width:min(860px,calc(100% - 32px));max-width:none;height:min(600px,calc(100% - 32px));max-height:none;overflow:hidden}
+.xui-Dialog-content[data-r-size="panel"]{width:min(max(860px,80%),1200px,calc(100% - 32px));max-width:none;height:min(max(600px,85%),860px,calc(100% - 32px));max-height:none;overflow:hidden}
 .xui-Dialog-content[data-r-size="panel"]>.xui-overlay-body{flex:1 1 auto;min-height:0;gap:0}
 .xui-Dialog-content[data-r-size="panel"]>.xui-overlay-body>*{flex:1 1 0;min-height:0}
 .xui-Dialog-content[data-r-size="panel"][data-xui-sheet]{left:0;top:0;transform:none;width:100%;height:100%}
@@ -325,6 +325,9 @@ ${TOUCH_CSS}
 [data-radix-popper-content-wrapper]:has(>[data-xui-sheet]){position:fixed!important;inset:auto 0 0 0!important;transform:none!important;min-width:0!important}
 .xui-Drawer-content[data-xui-sheet]{max-height:85dvh!important}
 .xui-Drawer-content[data-xui-sheet]>.xui-Menu-item{white-space:normal;flex-shrink:0}
+.xui-Drawer-content[data-xui-sheet]>.xui-Select-body{flex:1 1 auto}
+.xui-Drawer-content[data-xui-sheet] .xui-Select-listbox{max-height:none;flex:1 1 auto;min-height:0}
+.xui-Select-listbox>.xui-Menu-separator{margin:var(--xui-spacing-xs) 0}
 @media (hover:none){[data-xui-part="Row/root"]:has([data-xui-c="Menu"][data-r-open-on="press"]){-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}}
 .xui-trigger{display:flex;flex-direction:row;align-items:stretch;flex:1 1 auto;min-width:0}
 .xui-Tooltip-anchor{display:flex;flex-direction:row;flex:1 1 auto;min-width:0}

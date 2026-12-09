@@ -85,6 +85,8 @@ export type WorkCardRow =
       detail: string | null
       duration: string | null
       lanes: WorkCardLane[]
+      /** #EXP-2630: `+N more` under the lanes past `geometry.lanesShown`. */
+      more: string | null
     }
   | { type: `task`; label: string; state: WorkState }
   | { type: `status`; label: string }
@@ -100,6 +102,12 @@ export interface WorkCard {
   running: boolean
   segments: WorkCardSegment[]
   rows: WorkCardRow[]
+  /**
+   * #EXP-2630: px of blank space under the rows while a workflow runs, so
+   * the card never shrinks mid-run (a phase folding keeps its space); 0
+   * once it settles, and for every other kind.
+   */
+  reserve: number
 }
 
 /** Coarse: `42s`, `48m`, `1h 12m`, `2h`. Header + folded rows. */
@@ -186,6 +194,32 @@ function lane(agent: WorkCardWorkflowAgent): WorkCardLane {
   }
 }
 
+/** #EXP-2630: which lanes a phase with more than `lanesShown` lists. */
+const LANE_RANK: Record<string, number> = { running: 0, error: 1, queued: 2, done: 3 }
+
+/** The lanes a running or failed phase lists, of its agents (index order). */
+export function workCardShownAgents<T extends { index: number; state: string }>(agents: readonly T[]): T[] {
+  const cap = fixture.geometry.lanesShown
+  if (agents.length <= cap) return [...agents]
+  const picked = new Set(
+    [...agents]
+      .sort((a, b) => (LANE_RANK[a.state] ?? 2) - (LANE_RANK[b.state] ?? 2) || a.index - b.index)
+      .slice(0, cap)
+  )
+  return agents.filter((agent) => picked.has(agent))
+}
+
+/** The lane lines a phase with `count` lanes draws while it runs. */
+function laneLines(count: number): number {
+  const cap = fixture.geometry.lanesShown
+  return count > cap ? cap + 1 : count
+}
+
+function moreLabel(count: number): string | null {
+  const cap = fixture.geometry.lanesShown
+  return count > cap ? `+${count - cap} ${fixture.copy.more}` : null
+}
+
 function workflowCard(input: Extract<WorkCardInput, { kind: `workflow` }>): WorkCard {
   const agents = [...(input.agents ?? [])].sort((a, b) => a.index - b.index)
   const declared = [...(input.phases ?? [])].sort((a, b) => a.index - b.index)
@@ -230,7 +264,7 @@ function workflowCard(input: Extract<WorkCardInput, { kind: `workflow` }>): Work
     const state = states[i]
     const span = phaseSpanMs(phase)
     if (state === `pending`) {
-      rows.push({ type: `phase`, title: phase.title, state, detail: null, duration: null, lanes: [] })
+      rows.push({ type: `phase`, title: phase.title, state, detail: null, duration: null, lanes: [], more: null })
     } else if (state === `done`) {
       rows.push({
         type: `phase`,
@@ -239,6 +273,7 @@ function workflowCard(input: Extract<WorkCardInput, { kind: `workflow` }>): Work
         detail: plural(phase.agents.length, fixture.copy.lane, fixture.copy.lanes),
         duration: span === null ? null : workDurationShort(span),
         lanes: [],
+        more: null,
       })
     } else {
       rows.push({
@@ -247,13 +282,19 @@ function workflowCard(input: Extract<WorkCardInput, { kind: `workflow` }>): Work
         state,
         detail: phaseDetail(phase),
         duration: state === `failed` && span !== null ? workDurationShort(span) : null,
-        lanes: phase.agents.map(lane),
+        lanes: workCardShownAgents(phase.agents).map(lane),
+        more: moreLabel(phase.agents.length),
       })
     }
   }
 
+  // #EXP-2630: the tallest the rows get this run (every phase a row, the
+  // phase with the most lanes listing them), held while it runs.
+  const { row: ROW, lane: LANE } = fixture.geometry
+  const peak = phases.length * ROW + Math.max(0, ...phases.map((phase) => laneLines(phase.agents.length))) * LANE
+
   const settled = agents.filter((agent) => SETTLED.has(agent.state)).length
-  return {
+  const card: WorkCard = {
     kind: `workflow`,
     icon: fixture.icons.workflow,
     name: input.name.trim(),
@@ -263,7 +304,10 @@ function workflowCard(input: Extract<WorkCardInput, { kind: `workflow` }>): Work
     running: input.status === `running`,
     segments,
     rows,
+    reserve: 0,
   }
+  card.reserve = input.status === `running` ? Math.max(0, peak - workCardRowsHeight(card)) : 0
+  return card
 }
 
 function tasksCard(input: Extract<WorkCardInput, { kind: `tasks` }>): WorkCard {
@@ -286,6 +330,7 @@ function tasksCard(input: Extract<WorkCardInput, { kind: `tasks` }>): WorkCard {
       return { state, fill: state === `done` ? 1 : state === `running` ? 0.5 : 0 }
     }),
     rows: shown.map((task) => ({ type: `task` as const, label: task.content.trim(), state: stateOf(task) })),
+    reserve: 0,
   }
 }
 
@@ -307,7 +352,28 @@ function subagentCard(input: Extract<WorkCardInput, { kind: `subagent` }>): Work
     running: input.state === `running`,
     segments: [],
     rows: [{ type: `status`, label: `${fixture.copy.subagent}${WORK_CARD_SEPARATOR}${word}` }],
+    reserve: 0,
   }
+}
+
+/** #EXP-2630: px the card's rows (and their lane lines) take. */
+export function workCardRowsHeight(card: WorkCard): number {
+  const { row: ROW, lane: LANE } = fixture.geometry
+  return card.rows.reduce(
+    (sum, row) => sum + ROW + (row.type === `phase` ? (row.lanes.length + (row.more === null ? 0 : 1)) * LANE : 0),
+    0
+  )
+}
+
+/**
+ * #EXP-2630 HOLD: the rows height a client keeps for a workflow (by its id)
+ * while it runs: the tallest `rows + reserve` it drew this run (lanes of two
+ * phases running side by side); 0 once it settles. The blank under the
+ * rows = hold − rows height (− lanes opened in place), never below 0.
+ */
+export function workCardHold(held: number, card: WorkCard): number {
+  if (card.kind !== `workflow` || !card.running) return 0
+  return Math.max(held, workCardRowsHeight(card) + card.reserve)
 }
 
 export function workCard(input: WorkCardInput): WorkCard {

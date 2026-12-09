@@ -45,7 +45,9 @@
     "repositoryId",
     "branch",
     "lastActivityAt",
-    "endedAt"
+    "endedAt",
+    "promptId",
+    "endReason"
   ],
   "childKeys": [
     "parentId",

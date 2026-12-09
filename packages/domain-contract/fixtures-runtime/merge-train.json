@@ -247,6 +247,75 @@
         "withStack": false
       },
       "expected": "failing"
+    },
+    {
+      "name": "#EXP-2631: green and idle, a touched UI platform without its picture: waits for pictures",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false,
+        "missingPictures": [
+          "web",
+          "ios"
+        ]
+      },
+      "expected": "pictures"
+    },
+    {
+      "name": "#EXP-2631: the opener still works: session comes first (it may still take the pictures)",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": false,
+        "mode": "auto",
+        "approved": false,
+        "missingPictures": [
+          "web"
+        ]
+      },
+      "expected": "session"
+    },
+    {
+      "name": "#EXP-2631: red checks come first",
+      "input": {
+        "draft": false,
+        "checksState": "failure",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false,
+        "missingPictures": [
+          "android"
+        ]
+      },
+      "expected": "failing"
+    },
+    {
+      "name": "#EXP-2631: pictures come before a person's approval",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "approval",
+        "approved": false,
+        "missingPictures": [
+          "desktop"
+        ]
+      },
+      "expected": "pictures"
+    },
+    {
+      "name": "#EXP-2631: every platform pictured: ready",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false,
+        "missingPictures": []
+      },
+      "expected": null
     }
   ],
   "holders": {},
@@ -2475,6 +2544,81 @@
           7
         ]
       }
+    },
+    {
+      "name": "#EXP-2580: drift between 1 and 2 runs one unit per run at once, 2 bounces on the base 1 moved",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "culprits": [],
+        "drift": [
+          1,
+          2
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "landed": [
+          1,
+          3
+        ],
+        "failing": [
+          2
+        ]
+      }
+    },
+    {
+      "name": "#EXP-2580: drift in a lone unit is failing at once (no batch re-run)",
+      "input": {
+        "batch": [
+          [
+            2
+          ]
+        ],
+        "culprits": [],
+        "drift": [
+          1,
+          2
+        ],
+        "landedBefore": [
+          1
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            2
+          ]
+        ],
+        "landed": [],
+        "failing": [
+          2
+        ]
+      }
     }
   ],
   "repoPolicy": {
@@ -2568,6 +2712,13 @@
         "command": "bun run --filter @exponential_app/eui generate && bun run --filter @exponential_app/eui generate:skills"
       },
       {
+        "name": "eUI size budget file",
+        "paths": [
+          "packages/exponential-ui/release/size-budget.json"
+        ],
+        "strategy": "json-sum"
+      },
+      {
         "name": "lockfiles",
         "paths": [
           "bun.lock",
@@ -2576,6 +2727,18 @@
         ],
         "strategy": "regenerate",
         "command": "bun install --lockfile-only --ignore-scripts && cargo update --workspace --manifest-path apps/desktop/Cargo.toml && cargo update --workspace --manifest-path apps/ede/Cargo.toml"
+      },
+      {
+        "name": "eUI size budget",
+        "paths": [],
+        "strategy": "regenerate",
+        "command": "bun packages/exponential-ui/release/size.ts npm --absorb",
+        "inputs": [
+          "packages/exponential-ui/**",
+          "packages/exponential-ui-react/**",
+          "packages/exponential-ui-solid/**",
+          "packages/exponential-ui-element/**"
+        ]
       },
       {
         "name": "shots index",
@@ -2674,6 +2837,37 @@
             "**/build.gradle.kts"
           ],
           "lock": "libs.versions.toml"
+        }
+      ]
+    },
+    "drift": {
+      "aggregates": [
+        "gate"
+      ],
+      "checks": [
+        {
+          "check": "ede-goldens-lite",
+          "label": "the eDE goldens",
+          "paths": [
+            "apps/ede/**",
+            "packages/ede/**",
+            "packages/uicore/**",
+            "packages/design-tokens/**",
+            "packages/icons/**",
+            "packages/exponential-ui/**",
+            "packages/shots/**",
+            "apps/desktop/crates/ede-shell/**",
+            "apps/desktop/crates/ede-protocol/**",
+            "apps/desktop/crates/uicore-*/**",
+            "apps/desktop/crates/eui-*/**",
+            "apps/desktop/crates/ecore/**",
+            "apps/desktop/vendor/gpui-pre-wgpu/**",
+            "apps/desktop/vendor/gpui-pre-linux/**",
+            "apps/desktop/vendor/gpui-component/**",
+            "apps/desktop/Cargo.lock",
+            "shots/ede-*/**"
+          ],
+          "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
         }
       ]
     }
@@ -2873,6 +3067,25 @@
           }
         ]
       }
+    },
+    {
+      "name": "#EXP-2580: two raised size budgets sum (json-sum)",
+      "paths": [
+        "packages/exponential-ui/release/size-budget.json"
+      ],
+      "expected": {
+        "ok": true,
+        "steps": [
+          {
+            "name": "eUI size budget file",
+            "strategy": "json-sum",
+            "paths": [
+              "packages/exponential-ui/release/size-budget.json"
+            ],
+            "command": null
+          }
+        ]
+      }
     }
   ],
   "staleRules": [
@@ -2952,8 +3165,32 @@
       "expected": [
         "licence notices"
       ]
+    },
+    {
+      "name": "#EXP-2580: two eUI changes re-measure the composed SDK against its size budget (a rule with no path, inputs only)",
+      "ours": [
+        "packages/exponential-ui-react/src/natives/row.tsx"
+      ],
+      "theirs": [
+        "packages/exponential-ui/src/web/primitives/dialog.ts",
+        "packages/exponential-ui/release/size-budget.json"
+      ],
+      "expected": [
+        "eUI size budget"
+      ]
+    },
+    {
+      "name": "#EXP-2580: one side's eUI change alone measures nothing",
+      "ours": [
+        "packages/exponential-ui-react/src/natives/row.tsx"
+      ],
+      "theirs": [
+        "apps/web/src/lib/sessions/send.ts"
+      ],
+      "expected": []
     }
   ],
+  "jsonSum": {},
   "pipeline": {
     "ref": "exp-train/<train_id>",
     "check": "exp-train",
@@ -4132,6 +4369,81 @@
         }
       ]
     },
+    "drift": {
+      "policy": {
+        "aggregates": [
+          "gate"
+        ],
+        "checks": [
+          {
+            "check": "ede-goldens-lite",
+            "label": "the eDE goldens",
+            "paths": [
+              "apps/ede/**",
+              "packages/ede/**",
+              "packages/uicore/**",
+              "packages/design-tokens/**",
+              "packages/icons/**",
+              "packages/exponential-ui/**",
+              "packages/shots/**",
+              "apps/desktop/crates/ede-shell/**",
+              "apps/desktop/crates/ede-protocol/**",
+              "apps/desktop/crates/uicore-*/**",
+              "apps/desktop/crates/eui-*/**",
+              "apps/desktop/crates/ecore/**",
+              "apps/desktop/vendor/gpui-pre-wgpu/**",
+              "apps/desktop/vendor/gpui-pre-linux/**",
+              "apps/desktop/vendor/gpui-component/**",
+              "apps/desktop/Cargo.lock",
+              "shots/ede-*/**"
+            ],
+            "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
+          }
+        ]
+      },
+      "culprits": [
+        {
+          "name": "the landed PRs that re-recorded the goldens or changed what eDE paints, in landing order",
+          "landed": [
+            {
+              "number": 10,
+              "files": [
+                "shots/ede-settings/ede.webp",
+                "shots/index.json"
+              ]
+            },
+            {
+              "number": 11,
+              "files": [
+                "apps/web/src/lib/sessions/send.ts"
+              ]
+            },
+            {
+              "number": 13,
+              "files": [
+                "apps/desktop/crates/eui-core/src/layout.rs"
+              ]
+            }
+          ],
+          "expected": [
+            10,
+            13
+          ]
+        },
+        {
+          "name": "no landed PR touched them",
+          "landed": [
+            {
+              "number": 11,
+              "files": [
+                "apps/web/src/lib/sessions/send.ts"
+              ]
+            }
+          ],
+          "expected": []
+        }
+      ]
+    },
     "landGuard": {},
     "mirrorBridge": {
       "required": [
@@ -4290,6 +4602,17 @@
       "expected": "A person put #12 on hold. It does not merge until they resume it."
     },
     {
+      "kind": "pictures",
+      "input": {
+        "number": 12,
+        "missing": [
+          "web",
+          "ios"
+        ]
+      },
+      "expected": "Auto-merge of #12 waits for pictures: it changes UI on web, ios and no result shows them. Capture each screen, then exponential_show {surface, pictures: [{label: 'web-<screen>'}, {label: 'ios-<screen>'}]} and run the returned curl: it queues by itself once every platform has one."
+    },
+    {
       "kind": "stuck",
       "input": {
         "number": 12,
@@ -4360,6 +4683,36 @@
         "behind": []
       },
       "expected": "Merge now: #12 lands next, untested."
+    },
+    {
+      "kind": "drift",
+      "input": {
+        "number": 12,
+        "base": "master",
+        "drift": [
+          "the eDE goldens"
+        ],
+        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed",
+        "culprits": [
+          10
+        ],
+        "attempts": 1
+      },
+      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with #10, which landed first and changes them. Merge master, re-record them with `bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 1 of 3)."
+    },
+    {
+      "kind": "drift",
+      "input": {
+        "number": 12,
+        "base": "master",
+        "drift": [
+          "the eDE goldens"
+        ],
+        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed",
+        "culprits": [],
+        "attempts": 2
+      },
+      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with what landed on master since this branch. Merge master, re-record them with `bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 2 of 3)."
     }
   ],
   "mergeNowRules": {

@@ -198,12 +198,12 @@ class PickerContractTest {
         assertTrue(pickerSource("Picker.kt").contains("if (footer != null) item { footer() }"))
     }
 
-    /** #EXP-2249: THE ScopePicker is the Picker, never a sheet of its own. */
+    /** #EXP-2249 / #EXP-2625: THE ScopePicker is the genUI Select (scope-picker.json `select`), never a sheet of its own. */
     @Test
     fun theScopePickerRendersThePrimitive() {
         val scope = moduleFile("src/main/java/com/exponential/app/ui/scope/ScopePicker.kt").readText()
-        assertTrue("it renders the primitive", scope.contains("    Picker("))
-        assertTrue("over the pure model's options", scope.contains("ScopePicker.options("))
+        assertTrue("it mounts the genUI Select over the pure model", scope.contains("ScopePicker.selectProps("))
+        assertFalse("no hand-built picker", scope.contains("    Picker("))
         assertFalse("never a sheet of its own", scope.contains("GlassSheet("))
         // The form row that opens option sheets everywhere else went the same
         // way, so no surface reaching it draws a trailing check either.

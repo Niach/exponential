@@ -87,6 +87,30 @@ final class AgentSettingsTests: XCTestCase {
         }
     }
 
+    /// #FEED-365 `repository`: the copy and `valueCases`.
+    func testRepositoryValueReplaysEveryCase() throws {
+        let repository = try XCTUnwrap(try fixture()["repository"] as? [String: Any])
+        XCTAssertEqual(repository["testId"] as? String, AgentSettings.RepositoryRow.testId)
+        let copy = try XCTUnwrap(repository["copy"] as? [String: String])
+        XCTAssertEqual(copy["label"], AgentSettings.RepositoryRow.label)
+        XCTAssertEqual(copy["none"], AgentSettings.RepositoryRow.none)
+        XCTAssertEqual(copy["notInTeam"], AgentSettings.RepositoryRow.notInTeam)
+        XCTAssertEqual(copy["assistantRefused"], AgentSettings.RepositoryRow.assistantRefused)
+        XCTAssertEqual(copy["appRefused"], AgentSettings.RepositoryRow.appRefused)
+        let cases = try XCTUnwrap(repository["valueCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let repositories = try XCTUnwrap(testCase["repositories"] as? [[String: String]]).map {
+                (id: $0["id"] ?? "", fullName: $0["fullName"] ?? "")
+            }
+            let expected = try XCTUnwrap(testCase["expected"] as? [String: Any], name)
+            let value = AgentSettings.agentRepositoryValue(testCase["repositoryId"] as? String, repositories: repositories)
+            XCTAssertEqual(value.label, expected["label"] as? String, name)
+            XCTAssertEqual(value.muted, expected["muted"] as? Bool, name)
+        }
+    }
+
     func testTriggerSummaryReplaysEveryCase() throws {
         let cases = try XCTUnwrap(try fixture()["summaryCases"] as? [[String: Any]])
         XCTAssertFalse(cases.isEmpty)
@@ -811,6 +835,46 @@ final class AgentSettingsTests: XCTestCase {
                 )
             }
             XCTAssertEqual(AgentSettings.leadOptions(members), testCase["expected"] as? [String], name)
+        }
+    }
+
+    /// #EXP-2593: the `rotationAccounts` block (copy, test id, value + option cases).
+    private func rotationAccountsBlock() throws -> [String: Any] {
+        try XCTUnwrap(try fixture()["rotationAccounts"] as? [String: Any])
+    }
+
+    func testRotationAccountsCopyAndTestId() throws {
+        let block = try rotationAccountsBlock()
+        let copy = try XCTUnwrap(block["copy"] as? [String: String])
+        XCTAssertEqual(AgentSettings.RotationAccountsCopy.label, copy["label"])
+        XCTAssertEqual(AgentSettings.RotationAccountsCopy.any, copy["any"])
+        XCTAssertEqual(AgentSettings.RotationAccountsCopy.refusedOwner, copy["refusedOwner"])
+        XCTAssertEqual(AgentSettings.rotationAccountsRowTestId, (block["testIds"] as? [String: String])?["row"])
+        XCTAssertEqual(AgentSettings.rotationAccountsMax, (block["max"] as? NSNumber)?.intValue)
+    }
+
+    func testRotationAccountsValueReplaysEveryCase() throws {
+        let cases = try XCTUnwrap(try rotationAccountsBlock()["valueCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let names = try XCTUnwrap(testCase["names"] as? [String])
+            XCTAssertEqual(AgentSettings.rotationAccountsValue(names), testCase["expected"] as? String, name)
+        }
+    }
+
+    func testRotationAccountOptionsReplaysEveryCase() throws {
+        let cases = try XCTUnwrap(try rotationAccountsBlock()["optionCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let reported = try XCTUnwrap(testCase["reported"] as? [String])
+            let picked = try XCTUnwrap(testCase["picked"] as? [String])
+            XCTAssertEqual(
+                AgentSettings.rotationAccountOptions(reported: reported, picked: picked),
+                testCase["expected"] as? [String],
+                name
+            )
         }
     }
 

@@ -28,7 +28,7 @@ mod tabs;
 mod list_drag;
 pub use list_drag::{ListDragInput, ListDragPaint};
 
-pub use pass::{LayoutStep, LeafData};
+pub use pass::{panel_frame, LayoutStep, LeafData};
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -1158,7 +1158,7 @@ impl Surface {
     pub(crate) fn menu_sheet(&self) -> bool {
         let md = self.breakpoints().get("md").copied().unwrap_or(crate::conditions::DEFAULT_FORM_FACTOR_BREAKPOINT);
         let width = if self.viewport.0 > 0.0 { self.viewport.0 } else { 2000.0 };
-        crate::overlay::menu_presents_as_sheet(width, md, self.settings.form_factor, self.settings.hover, self.settings.hosted_popups, false)
+        crate::overlay::menu_presents_as_sheet(width, md, self.settings.form_factor.or_else(crate::conditions::default_form_factor), self.settings.hover, self.settings.hosted_popups, false)
     }
 
     fn breakpoints(&self) -> IndexMap<String, f32> {
@@ -1173,6 +1173,9 @@ impl Surface {
     /// keyboard focus on a Tooltip's or a hover Popover's TRIGGER opens it
     /// at once (the host owns the open delay); it STAYS open while the
     /// pointer (or focus) is on the trigger or on ANY node of its layer.
+    /// #EXP-2555: a host that styles the trigger's hover at once sends
+    /// `hover` + `hover-pending` while its open delay runs (no open yet)
+    /// and `hover-hold` (no style) for its leave grace.
     /// When both are left it closes at once, or — with
     /// `settings.hover_close_ms > 0` — raises [`OutEvent::HoverTimer`] and
     /// closes on [`Self::hover_timeout`] unless the pointer came back
@@ -1333,11 +1336,18 @@ impl Surface {
         // #VAPP-277: a host's keyboard focus holds the tooltips it hosts.
         let hosted = self.states.iter().any(|(id, st)| st.iter().any(|s| s == "focus-visible") && self.slot_of.get(id).is_some_and(|&slot| self.live[slot as usize] && self.hosted_tooltips(slot).iter().any(|t| t == target)));
         hosted || self.states.iter().any(|(id, st)| {
-            st.iter().any(|s| s == "hover" || s == "focus-visible" || s == "focus")
+            let has = |name: &str| st.iter().any(|s| s == name);
+            // #EXP-2555: on the trigger of `target` itself, `hover-pending`
+            // (the host's open delay still runs) keeps a `hover` from
+            // opening it, and `hover-hold` (the pointer left; the host's
+            // grace) keeps it open. Neither is a style.
+            let own = || self.slot_of.get(id).is_some_and(|&slot| self.nodes[slot as usize].trigger_for.as_deref() == Some(target));
+            let pointer = (has("hover") && !(has("hover-pending") && own())) || has("hover-hold");
+            (pointer || has("focus-visible") || has("focus"))
                 && self.slot_of.get(id).is_some_and(|&slot| self.live[slot as usize] && self.hover_targets(slot).iter().any(|t| t == target))
                 // A plain `focus` keeps it open only inside its layer (focus
                 // moved into the card); on the trigger it takes focus-visible.
-                && (st.iter().any(|s| s == "hover" || s == "focus-visible") || self.in_layer_of(self.slot_of[id], target))
+                && (pointer || has("focus-visible") || self.in_layer_of(self.slot_of[id], target))
         })
     }
 

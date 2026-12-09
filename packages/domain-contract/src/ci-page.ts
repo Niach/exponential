@@ -163,6 +163,16 @@ export interface CiPageInput {
   now: string
   /** The viewer's clock offset from UTC in minutes (Today / Yesterday). */
   utcOffsetMinutes: number
+  /** #EXP-2580: the flake registry (`ci_flakes`, read on open; absent = none). */
+  flakes?: CiPageFlake[]
+}
+
+/** #EXP-2580: one registry row: a train check that passed on its retry. */
+export interface CiPageFlake {
+  repositoryId: string
+  name: string
+  flakes: number
+  lastSeenAt: string
 }
 
 export interface CiPageUser {
@@ -1066,6 +1076,37 @@ export function ciRunnerRows(input: Pick<CiPageInput, `runners` | `jobs` | `now`
     }
   })
   return rows.sort((a, b) => Number(b.online) - Number(a.online) || (a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : 1))
+}
+
+/** #EXP-2580 (ci-page.json FLAKY CHECKS): a registry row of the merge queue tab. */
+export interface CiFlakeRow {
+  id: string
+  title: string
+  /** The repository's last segment; null on the repo page (one repository). */
+  repo: string | null
+  /** copy.flakes.one | copy.flakes.other with {count}. */
+  badge: string
+  lastSeenAt: string
+}
+
+/** #EXP-2580: the flaky checks, most flakes first (then the newest, then by
+ *  name), at most `limits.flakes`; one repository's on the repo page. */
+export function ciFlakeRows(input: Pick<CiPageInput, `flakes` | `repos`>, repositoryId: string | null = null): CiFlakeRow[] {
+  const copy = CI_PAGE_COPY.flakes
+  return (input.flakes ?? [])
+    .filter((flake) => repositoryId === null || flake.repositoryId === repositoryId)
+    .sort((a, b) => b.flakes - a.flakes || (a.lastSeenAt < b.lastSeenAt ? 1 : a.lastSeenAt > b.lastSeenAt ? -1 : 0) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .slice(0, CI_PAGE_LIMITS.flakes)
+    .map((flake) => {
+      const full = repoName(input.repos, flake.repositoryId)
+      return {
+        id: `${flake.repositoryId}:${flake.name}`,
+        title: flake.name,
+        repo: repositoryId === null ? (full.split(`/`).pop() ?? full) : null,
+        badge: flake.flakes === 1 ? copy.one : copy.other.replace(`{count}`, String(flake.flakes)),
+        lastSeenAt: flake.lastSeenAt,
+      }
+    })
 }
 
 /** #EXP-2247 tab counts (after each label, muted; 0 = none): the Needs you

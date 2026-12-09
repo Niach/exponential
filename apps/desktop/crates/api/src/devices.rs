@@ -674,6 +674,32 @@ pub struct WorktreeReportEntry<'a> {
     pub busy: bool,
 }
 
+/// #EXP-2582 one lane grant the machine's job queue made to a waiting
+/// session (`lane` = ios | android | heavy | light).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaneGrant {
+    pub session_id: String,
+    pub lane: String,
+}
+
+/// #EXP-2582 `devices.laneGrants` — the server fires each granted session's
+/// `lane:<class>` watch (eagent lanes.json WAKE ON GRANT); answers the woken
+/// session ids.
+pub fn lane_grants(trpc: &TrpcClient, grants: &[LaneGrant]) -> Result<Vec<String>, ApiError> {
+    #[derive(Serialize)]
+    struct Input<'a> {
+        grants: &'a [LaneGrant],
+    }
+    #[derive(Deserialize)]
+    struct Output {
+        #[serde(default)]
+        woken: Vec<String>,
+    }
+    let out: Output = trpc.mutation("devices.laneGrants", &Input { grants })?;
+    Ok(out.woken)
+}
+
 /// `devices.reportWorktrees` — replace this device's persisted inventory.
 pub fn report_worktrees(
     trpc: &TrpcClient,

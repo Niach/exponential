@@ -118,6 +118,8 @@ describe.skipIf(!ready.ok)(`agent schedules (NEW-2)`, () => {
     expect(fired[0]!.card).toMatchObject({ kind: `event`, event: `trigger_fired`, agentId: bot.id, triggerId: trigger.id })
     const state = (await db.select().from(agents).where(eq(agents.id, bot.id)))[0]!.triggerState[trigger.id]!
     expect(state.firedAt).toBe(`2020-01-01T09:30:00.000Z`)
+    // #EXP-2583: the firing is the agent's run.
+    expect((await db.select().from(agents).where(eq(agents.id, bot.id)))[0]).toMatchObject({ runCount: 1 })
 
     // The next day, the server slept over 09:30: the 13:00 tick catches it
     // up once; the unread firing of yesterday is still there, so it SKIPS.
@@ -131,6 +133,8 @@ describe.skipIf(!ready.ok)(`agent schedules (NEW-2)`, () => {
     expect(fired).toHaveLength(1)
     expect(fired[0]!.body).toContain(`caught up`)
     expect(fired[0]!.consumedAt).toBeNull()
+    // The skipped tick was no run; the re-armed card is the second.
+    expect((await db.select().from(agents).where(eq(agents.id, bot.id)))[0]).toMatchObject({ runCount: 2 })
     // A paused trigger never fires (its bookkeeping waits for a resume); a
     // removed one loses its entry on the next tick.
     await db.update(agents).set({ triggers: [{ ...trigger, enabled: false }] as never }).where(eq(agents.id, bot.id))
@@ -211,6 +215,49 @@ describe.skipIf(!ready.ok)(`S-3: one tick card per agent conversation`, () => {
     fired = await firings(convo.id)
     expect(fired[0]!.body).toContain(`0 * * * *`)
     expect(fired[0]!.consumedAt).toBeNull()
+  })
+
+  it(`#EXP-2585: a prompted schedule fires although its old trees went still`, async () => {
+    const w = await world()
+    const t = { id: crypto.randomUUID(), enabled: true, kind: `schedule`, cron: `0 * * * *`, tz: `UTC`, prompt: `Triage now.` }
+    const bot = await w.agent([t])
+    await fireScheduledTriggers(new Date(`2020-03-01T09:30:00Z`))
+    await fireScheduledTriggers(new Date(`2020-03-01T10:01:00Z`))
+    const convo = (await conversation(bot.id, w.owner))!
+    const chatId = crypto.randomUUID()
+    await db.insert(sessions).values({
+      id: chatId,
+      rootId: chatId,
+      teamId: w.teamId,
+      userId: w.owner,
+      kind: `thread`,
+      deviceId: w.deviceId,
+      startedByAgentId: bot.id,
+      lastActivityAt: new Date(`2020-03-01T09:00:00Z`),
+    } as never)
+    await db.update(messages).set({ body: `old`, consumedAt: new Date() }).where(inSession(convo.id))
+    await fireScheduledTriggers(new Date(`2020-03-01T11:01:00Z`))
+    const fired = await firings(convo.id)
+    expect(fired[0]!.body).toContain(`Triage now.`)
+    expect(fired[0]!.consumedAt).toBeNull()
+  })
+})
+
+describe.skipIf(!ready.ok)(`trigger.fired on the team stream (#EXP-2583)`, () => {
+  it(`a schedule firing says so once; a listener on trigger.fired wakes without a second trigger.fired`, async () => {
+    const w = await world()
+    const t = { id: crypto.randomUUID(), enabled: true, kind: `schedule`, cron: `0 * * * *`, tz: `UTC` }
+    const bot = await w.agent([t])
+    const watcher = await w.agent([{ id: crypto.randomUUID(), enabled: true, kind: `event`, name: `trigger.fired` }], `Watcher`)
+    await fireScheduledTriggers(new Date(`2020-04-01T09:30:00Z`))
+    await fireScheduledTriggers(new Date(`2020-04-01T10:01:00Z`))
+    const stream = await db.select().from(events).where(and(eq(events.teamId, w.teamId), eq(events.name, `trigger.fired`)))
+    expect(stream).toHaveLength(1)
+    const convo = (await conversation(bot.id, w.owner))!
+    expect(stream[0]!.payload).toMatchObject({ agentId: bot.id, triggerId: t.id, kind: `schedule`, sessionId: convo.id })
+    // The watcher heard it once; its own firing put nothing more on the stream.
+    const heard = (await conversation(watcher.id, w.owner))!
+    expect(await firings(heard.id)).toHaveLength(1)
   })
 })
 

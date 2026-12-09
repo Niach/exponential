@@ -23,8 +23,6 @@ pub struct IndexRow {
     pub description: Option<&'static str>,
 }
 
-pub const FRAME_WIDTH: f32 = 860.0;
-pub const FRAME_HEIGHT: f32 = 600.0;
 pub const SIDEBAR_WIDTH: f32 = 256.0;
 
 pub const PAGES: &[Page] = &[

@@ -28,6 +28,18 @@ fn resolver_cases_replay() {
 }
 
 #[test]
+fn json_sum_replay() {
+    // #EXP-2580: strategies.ts `jsonSum`, the same cases.
+    let f = fixture();
+    let cases = f["jsonSum"]["cases"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let got = json_sum(case["base"].as_str(), case["ours"].as_str().unwrap(), case["theirs"].as_str().unwrap()).unwrap();
+        assert_eq!(got, case["expected"].as_str().unwrap(), "json-sum: {}", case["name"]);
+    }
+}
+
+#[test]
 fn stale_rules_replay() {
     // #EXP-2580: `staleRules`, the same cases.
     let f = fixture();

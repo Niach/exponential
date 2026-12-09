@@ -23,6 +23,8 @@ public struct AgentCreateInput: Encodable, Sendable, Equatable {
     /// The login profile on the device; nil = its last used one.
     public var account: String?
     public var model: String?
+    /// #FEED-365: the team repository its conversations start in; nil = none.
+    public var repositoryId: String?
 
     public init(
         teamId: String,
@@ -34,7 +36,8 @@ public struct AgentCreateInput: Encodable, Sendable, Equatable {
         deviceId: String,
         cli: String? = nil,
         account: String? = nil,
-        model: String? = nil
+        model: String? = nil,
+        repositoryId: String? = nil
     ) {
         self.teamId = teamId
         self.name = name
@@ -46,10 +49,11 @@ public struct AgentCreateInput: Encodable, Sendable, Equatable {
         self.cli = cli
         self.account = account
         self.model = model
+        self.repositoryId = repositoryId
     }
 
     enum CodingKeys: String, CodingKey {
-        case teamId, name, icon, color, instructions, triggers, deviceId, cli, account, model
+        case teamId, name, icon, color, instructions, triggers, deviceId, cli, account, model, repositoryId
     }
 
     // Every nil is OMITTED (`.optional()` on the router).
@@ -65,6 +69,7 @@ public struct AgentCreateInput: Encodable, Sendable, Equatable {
         try c.encodeIfPresent(cli, forKey: .cli)
         try c.encodeIfPresent(account, forKey: .account)
         try c.encodeIfPresent(model, forKey: .model)
+        try c.encodeIfPresent(repositoryId, forKey: .repositoryId)
     }
 }
 
@@ -82,6 +87,8 @@ public struct AgentPatch: Sendable, Equatable {
     public var cli: String?
     public var account: String??
     public var model: String??
+    /// #FEED-365: the agent's repository (`.some(nil)` clears it).
+    public var repositoryId: String??
     public var sortOrder: Double?
     /// #EXP-1661: the WHOLE skill list (an empty one = none) or nothing.
     public var skillIds: [String]?
@@ -105,6 +112,7 @@ public struct AgentPatch: Sendable, Equatable {
         cli: String? = nil,
         account: String?? = nil,
         model: String?? = nil,
+        repositoryId: String?? = nil,
         sortOrder: Double? = nil,
         skillIds: [String]? = nil,
         mcpServerIds: [String]? = nil,
@@ -122,6 +130,7 @@ public struct AgentPatch: Sendable, Equatable {
         self.cli = cli
         self.account = account
         self.model = model
+        self.repositoryId = repositoryId
         self.sortOrder = sortOrder
         self.skillIds = skillIds
         self.mcpServerIds = mcpServerIds
@@ -130,7 +139,7 @@ public struct AgentPatch: Sendable, Equatable {
     /// Nothing changed — no id-only mutation.
     public var isEmpty: Bool {
         name == nil && icon == nil && color == nil && instructions == nil && triggers == nil
-            && deviceId == nil && cli == nil && account == nil && model == nil && sortOrder == nil
+            && deviceId == nil && cli == nil && account == nil && model == nil && repositoryId == nil && sortOrder == nil
             && skillIds == nil && mcpServerIds == nil && (voice?.isEmpty ?? true)
     }
 }
@@ -141,7 +150,7 @@ struct UpdateAgentInput: Encodable {
     let patch: AgentPatch
 
     enum CodingKeys: String, CodingKey {
-        case id, name, icon, color, instructions, triggers, triggerKinds, deviceId, cli, account, model, sortOrder, skillIds, mcpServerIds, pickTeamId, voice
+        case id, name, icon, color, instructions, triggers, triggerKinds, deviceId, cli, account, model, repositoryId, sortOrder, skillIds, mcpServerIds, pickTeamId, voice
     }
 
     func encode(to encoder: Encoder) throws {
@@ -168,6 +177,9 @@ struct UpdateAgentInput: Encodable {
         if let model = patch.model {
             try c.encode(model, forKey: .model)
         }
+        if let repositoryId = patch.repositoryId {
+            try c.encode(repositoryId, forKey: .repositoryId)
+        }
         try c.encodeIfPresent(patch.sortOrder, forKey: .sortOrder)
         try c.encodeIfPresent(patch.skillIds, forKey: .skillIds)
         try c.encodeIfPresent(patch.mcpServerIds, forKey: .mcpServerIds)
@@ -187,17 +199,22 @@ public struct AgentDetails: Decodable, Sendable, Equatable {
     public let instructions: String
     /// S-3: contract `agentRole`; absent (an older server) = `agent`.
     public let role: String
+    /// #FEED-365: server-only like `instructions`; nil = none.
+    public let repositoryId: String?
 
-    public init(id: String, instructions: String, role: String = DomainContract.agentRoleAgent) {
+    public init(
+        id: String, instructions: String, role: String = DomainContract.agentRoleAgent, repositoryId: String? = nil
+    ) {
         self.id = id
         self.instructions = instructions
         self.role = role
+        self.repositoryId = repositoryId
     }
 
     public var isAssistant: Bool { role == DomainContract.agentRoleAssistant }
 
     enum CodingKeys: String, CodingKey {
-        case id, instructions, role
+        case id, instructions, role, repositoryId
     }
 
     public init(from decoder: Decoder) throws {
@@ -206,6 +223,7 @@ public struct AgentDetails: Decodable, Sendable, Equatable {
         instructions = try c.decodeIfPresent(String.self, forKey: .instructions) ?? ""
         let role = try c.decodeIfPresent(String.self, forKey: .role) ?? ""
         self.role = role.isEmpty ? DomainContract.agentRoleAgent : role
+        repositoryId = try c.decodeIfPresent(String.self, forKey: .repositoryId)
     }
 }
 
@@ -275,6 +293,18 @@ struct SetLeadAssistantInput: Encodable {
         try c.encode(teamId, forKey: .teamId)
         try c.encode(userId, forKey: .userId)
     }
+}
+
+/// #EXP-2593 `teams.getRotationAccounts`: the team's rotation accounts
+/// (agent login names; empty = any login).
+struct RotationAccountsResult: Decodable {
+    let rotationAccounts: [String]
+}
+
+/// #EXP-2593 `teams.update {teamId, rotationAccounts}`: owner-only.
+struct SetRotationAccountsInput: Encodable {
+    let teamId: String
+    let rotationAccounts: [String]
 }
 
 public final class AgentsApi: Sendable {
@@ -347,6 +377,23 @@ public final class AgentsApi: Sendable {
         try await trpc.mutationVoid(
             accountId: accountId, path: "agents.setLeadAssistant",
             input: SetLeadAssistantInput(teamId: teamId, userId: userId)
+        )
+    }
+
+    /// #EXP-2593 (agent-settings.json `rotationAccounts`): the logins the
+    /// team's runs may rotate onto (server-only, read by members).
+    public func rotationAccounts(accountId: String, teamId: String) async throws -> [String] {
+        let result: RotationAccountsResult = try await trpc.query(
+            accountId: accountId, path: "teams.getRotationAccounts", input: TeamIdInput(teamId: teamId)
+        )
+        return result.rotationAccounts
+    }
+
+    /// #EXP-2593: replace the team's rotation accounts (owners only).
+    public func setRotationAccounts(accountId: String, teamId: String, names: [String]) async throws {
+        try await trpc.mutationVoid(
+            accountId: accountId, path: "teams.update",
+            input: SetRotationAccountsInput(teamId: teamId, rotationAccounts: names)
         )
     }
 

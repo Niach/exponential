@@ -48,6 +48,7 @@ export interface DomainContract {
   /** EXP-741: who posted a comment — a person, or an agent over MCP. */
   commentSource: { values: readonly string[] }
   commentAudience: { values: readonly string[] }
+  agentMemoryType: { values: readonly string[] }
   notificationType: { values: readonly string[] }
   prState: { values: readonly string[] }
   prChecksState: { values: readonly string[] }
@@ -269,6 +270,8 @@ export interface DomainContract {
   /** NEW-2: the team event stream: the server builtins, who may emit, caps, retention. */
   events: {
     builtinNames: readonly string[]
+    /** #EXP-2583: server-emitted for reading (trigger.fired / trigger.failed), never in the trigger picker. */
+    observabilityNames: readonly string[]
     emitterValues: readonly string[]
     nameMax: number
     payloadMaxBytes: number

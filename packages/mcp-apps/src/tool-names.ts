@@ -43,7 +43,7 @@ export const NOUN_READ_OPS: Readonly<Record<string, readonly string[]>> = {
   issues: [`list`, `get`, `show`, `trash`, `activity`],
   comments: [`list`],
   pr: [`files`, `get`],
-  boards: [`list`, `get`],
+  boards: [`list`, `get`, `flow`],
   labels: [`list`, `get`],
   statuses: [`list`],
   attachments: [`list`, `get`],

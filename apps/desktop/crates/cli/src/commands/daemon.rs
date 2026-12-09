@@ -1238,6 +1238,8 @@ fn run_daemon(args: &[String]) -> CommandResult {
                     let repos = coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir)).repos_root_path();
                     if !space {
                         coding::disk_alert::beat(&ctx.trpc, &ctx.data_dir, &repos, &device_id);
+                        // #EXP-2582: the machine queue's grants wake their sessions.
+                        coding::lane_queue::report_wakes(&ctx.trpc);
                     }
                     // EXP-641: a beat the server ACCEPTS means the gate is
                     // gone (a rolled-back floor, or we already updated past
@@ -2130,6 +2132,8 @@ fn walled_run(
             .and_then(coding::agent_accounts::unix_millis_from_iso),
         idle,
         unrecorded: record.is_none(),
+        team_id: record.map(|record| record.team_id.clone()).unwrap_or_default(),
+        allowed: Vec::new(),
     })
 }
 
@@ -2304,7 +2308,13 @@ impl RotationHost {
             let now_ms = chrono::Utc::now().timestamp_millis();
             let decisions = {
                 let mut tracker = lock_or_recover(&tracker);
-                let decisions = tracker.decide_batch(&batch.runs, &profiles, now_ms);
+                // #EXP-2593: each run's team rotation accounts, once per team.
+                let runs = coding::account_rotation::with_team_allowlists(&batch.runs, |team| {
+                    api::teams::teams_get_rotation_accounts(&ctx.trpc, team)
+                        .map_err(|err| log::warn!("account rotation: rotation accounts for {team} unavailable: {err}"))
+                        .ok()
+                });
+                let decisions = tracker.decide_batch(&runs, &profiles, now_ms);
                 // The decisions counted: written before they act, so a
                 // re-exec in the middle of a switch still remembers them.
                 tracker.save(&ctx.data_dir, now_ms);
@@ -2397,12 +2407,12 @@ fn lock_or_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 fn live_run_accounts(
     data_dir: &Path,
     session_ids: &[String],
-) -> Vec<(coding::CodingAgent, String)> {
+) -> Vec<(coding::CodingAgent, String, String)> {
     let records = coding::run_registry::all(data_dir);
     session_ids
         .iter()
         .filter_map(|id| records.iter().find(|record| record.session_id == *id))
-        .filter_map(|record| Some((record.agent, record.account()?)))
+        .filter_map(|record| Some((record.agent, record.account()?, record.session_id.clone())))
         .collect()
 }
 
@@ -3852,7 +3862,7 @@ impl DaemonHost {
                 &read_shape_rows::<domain::rows::AgentDefRow>(&store, "agents"),
                 &users,
             );
-            self.pickup_pass(&rows, &messages, &moves, &member_inputs);
+            self.pickup_pass(&rows, &messages, &moves, &member_inputs, sessions_complete(&store));
         }
     }
 
@@ -3866,6 +3876,7 @@ impl DaemonHost {
         messages: &[MessageRow],
         moves: &[coding::pickup::MoveRecord],
         member_inputs: &coding::pickup::MemberInputs,
+        sessions_complete: bool,
     ) {
         let live = &self.pickup.live;
         for session_id in live.prune() {
@@ -3891,6 +3902,8 @@ impl DaemonHost {
             wall_due: &wall_due,
             moves,
             member_inputs,
+            // #FEED-359: a row missing mid-refetch is not gone.
+            sessions_complete,
         });
         // EXP-1292: rows this host claimed whose launch failed transiently
         // (or whose claim answer was lost) read `running` — plan only
@@ -4316,6 +4329,12 @@ pub(crate) fn read_shape_rows_where<T: serde::de::DeserializeOwned>(
 
 /// #EXP-1821: the server's move records (`coding::pickup::move_records`)
 /// from the only two event names they read, not the whole team stream.
+/// #FEED-359: the `sessions` shape is caught up (live, no refetch in
+/// flight): only then is a row missing from it gone (`PickupInput::sessions_complete`).
+pub(crate) fn sessions_complete(store: &sync::store::ShapeStore) -> bool {
+    matches!(store.shape_state("sessions"), Ok(Some(state)) if state.is_live && !state.needs_refetch)
+}
+
 pub(crate) fn read_move_records(store: &sync::store::ShapeStore) -> Vec<coding::pickup::MoveRecord> {
     coding::pickup::move_records(&read_shape_rows_where::<domain::rows::EventRow>(
         store,
@@ -5116,11 +5135,11 @@ mod tests {
         coding::run_registry::record(&dir, with_account("sess-a", Some("shadow")));
 
         let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
-        let pair = |account: &str| (coding::CodingAgent::Claude, account.to_string());
+        let pair = |account: &str, session: &str| (coding::CodingAgent::Claude, account.to_string(), session.to_string());
         // A legacy ambient run holds no profile: skipped.
         assert_eq!(
             live_run_accounts(&dir, &ids(&["sess-c", "sess-b", "sess-a", "sess-missing"])),
-            vec![pair("personal"), pair("shadow")]
+            vec![pair("personal", "sess-c"), pair("shadow", "sess-a")]
         );
         assert!(live_run_accounts(&dir, &[]).is_empty());
         assert!(live_run_accounts(&dir, &ids(&["sess-b"])).is_empty());

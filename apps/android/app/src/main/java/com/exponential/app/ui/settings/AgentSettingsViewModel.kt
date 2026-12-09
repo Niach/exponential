@@ -34,6 +34,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -66,6 +67,7 @@ class AgentSettingsViewModel @Inject constructor(
     private val auth: AuthRepository,
     holder: DatabaseHolder,
     private val agentsApi: AgentsApi,
+    private val teamsApi: com.exponential.app.data.api.TeamsApi,
     private val mcpServersApi: com.exponential.app.data.api.McpServersApi,
     private val uploads: com.exponential.app.data.api.IssueImagesApi,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
@@ -185,6 +187,61 @@ class AgentSettingsViewModel @Inject constructor(
         write("save", "the lead Assistant") { accountId ->
             agentsApi.setLeadAssistant(accountId, team, userId)
             leadReload.value += 1
+        }
+    }
+
+    /** #EXP-2593: the Rotation accounts row: the picked names (null = not
+     *  read yet, the row stays disabled) and the options. */
+    data class RotationState(val picked: List<String>?, val options: List<String>)
+
+    /** The team's picked names, as `teams.getRotationAccounts` answered
+     *  (null = unread; a failed read stays unread, never a false "Any"). */
+    private val rotationPicked = MutableStateFlow<Pair<String, List<String>>?>(null)
+
+    init {
+        viewModelScope.launch {
+            teamId.collectLatest { team ->
+                rotationPicked.value = null
+                val accountId = auth.activeAccountId.value
+                if (team == null || accountId == null) return@collectLatest
+                try {
+                    rotationPicked.value = team to teamsApi.getRotationAccounts(accountId, team)
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                }
+            }
+        }
+    }
+
+    val rotation: StateFlow<RotationState> = combine(teamId, rotationPicked, teamDevicesForRotation()) { team, read, devices ->
+        val picked = read?.takeIf { it.first == team }?.second
+        val reported = devices.orEmpty().flatMap { device ->
+            device.agentAccounts.orEmpty().values.flatMap { account ->
+                account.profiles.orEmpty().mapNotNull { it.email } + listOfNotNull(account.email)
+            }
+        }
+        RotationState(picked, AgentSettings.RotationAccounts.options(reported, picked.orEmpty()))
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RotationState(null, emptyList()))
+
+    private fun teamDevicesForRotation() = steerDeviceFlow(dbFlow, teamId, auth.userId)
+
+    /** #EXP-2593: owner-only `teams.update {rotationAccounts}`; the pick
+     *  shows at once and a refusal puts the old set back (and toasts). */
+    fun setRotationAccounts(next: List<String>) {
+        val team = teamId.value ?: return
+        val previous = rotationPicked.value?.takeIf { it.first == team } ?: return
+        if (previous.second == next) return
+        rotationPicked.value = team to next
+        _failure.value = null
+        viewModelScope.launch {
+            val accountId = auth.activeAccountId.value ?: return@launch
+            try {
+                teamsApi.updateRotationAccounts(accountId, team, next)
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (rotationPicked.value?.first == team) rotationPicked.value = previous
+                _failure.value = FailedAction("save", "the rotation accounts", trpcErrorMessage(t, ""))
+            }
         }
     }
 
@@ -376,6 +433,56 @@ class AgentSettingsViewModel @Inject constructor(
     /** The server-only instructions (`agents.get`); null = not loaded. */
     val instructions: StateFlow<String?> = _instructions
 
+    /** #FEED-365 (agent-settings.json `repository`): the agent's repository
+     *  id, server-only, read with the instructions (`agents.get`); null =
+     *  none (a scratch dir). [repositoryKnown] = false until it answered. */
+    private val _repositoryId = MutableStateFlow<String?>(null)
+    val repositoryId: StateFlow<String?> = _repositoryId
+    private val _repositoryKnown = MutableStateFlow(agentId == null)
+    val repositoryKnown: StateFlow<Boolean> = _repositoryKnown
+
+    /** #FEED-365: the Repository row's options, the agent's team's synced
+     *  repositories sorted case-insensitively by `owner/name`. */
+    val repositories: StateFlow<List<com.exponential.app.data.api.TeamRepo>> =
+        combine(dbFlow, combine(agent, teamId) { row, selected -> row?.teamId?.takeIf { it.isNotEmpty() } ?: selected }) { db, team -> db to team }
+            .flatMapLatest { (db, team) ->
+                if (db == null || team == null) {
+                    flowOf(emptyList())
+                } else {
+                    db.repositoryDao().observeByTeam(team).map { rows ->
+                        rows.sortedBy { it.fullName.lowercase() }.map {
+                            com.exponential.app.data.api.TeamRepo(id = it.id, fullName = it.fullName, isPrivate = it.private)
+                        }
+                    }
+                }
+            }
+            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** #FEED-365: an owner's pick (null = None) writes `agents.update
+     *  {repositoryId}` at once; a refusal puts the previous pick back and toasts. */
+    fun setRepository(next: String?) {
+        val id = agentId ?: return
+        if (!_repositoryKnown.value) return
+        val previous = _repositoryId.value
+        if (previous == next) return
+        _repositoryId.value = next
+        _failure.value = null
+        viewModelScope.launch {
+            val accountId = auth.activeAccountId.value ?: return@launch
+            try {
+                agentsApi.update(
+                    accountId,
+                    id,
+                    if (next == null) UpdateAgentPatch(clearRepository = true) else UpdateAgentPatch(repositoryId = next),
+                )
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (_repositoryId.value == next) _repositoryId.value = previous
+                _failure.value = FailedAction("save", "the repository", trpcErrorMessage(t, ""))
+            }
+        }
+    }
+
     // The last trigger write (its array + when), the base of the next one
     // until the synced row's `updated_at` passes it.
     private val lastWritten = MutableStateFlow<Pair<Long, List<AgentTrigger>>?>(null)
@@ -403,7 +510,11 @@ class AgentSettingsViewModel @Inject constructor(
             viewModelScope.launch {
                 val accountId = auth.activeAccountId.value ?: return@launch
                 runCatching { agentsApi.get(accountId, id) }
-                    .onSuccess { _instructions.value = it.instructions }
+                    .onSuccess {
+                        _instructions.value = it.instructions
+                        _repositoryId.value = it.repositoryId
+                        _repositoryKnown.value = true
+                    }
                     .onFailure { if (it is CancellationException) throw it }
             }
         } else {
@@ -429,6 +540,8 @@ class AgentSettingsViewModel @Inject constructor(
         cli: String? = null,
         /** #EXP-1846: the Model row's pick (null = the CLI's default). */
         model: String? = null,
+        /** #FEED-365: the Repository row's pick (null = none). */
+        repositoryId: String? = null,
     ) {
         val team = teamId.value ?: return
         write("create", "the agent") { accountId ->
@@ -445,6 +558,7 @@ class AgentSettingsViewModel @Inject constructor(
                     cli = cli,
                     account = account,
                     model = model,
+                    repositoryId = repositoryId,
                 ),
             )
             onCreated(created.id)

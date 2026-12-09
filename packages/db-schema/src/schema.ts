@@ -26,6 +26,7 @@ import { createSchemaFactory } from "drizzle-zod"
 import { z } from "zod"
 import {
   type CodingSessionBlocked,
+  type SessionEndReason,
   type SessionVoiceCall,
   type AgentTrigger,
   type AgentVoice,
@@ -38,6 +39,7 @@ import {
   messageAuthorKindValues,
   conversationKindValues,
   agentRoleValues,
+  agentMemoryTypeValues,
   type AgentRole,
   conversationKindSchema,
   type ConversationKind,
@@ -158,6 +160,7 @@ export const messageAuthorKindEnum = pgEnum(
 // NEW-3: conversations.kind.
 export const conversationKindEnum = pgEnum(`conversation_kind`, conversationKindValues)
 export const agentRoleEnum = pgEnum(`agent_role`, agentRoleValues)
+export const agentMemoryTypeEnum = pgEnum(`agent_memory_type`, agentMemoryTypeValues)
 
 // EXP-741: who posted a comment (a person, or an agent over MCP).
 export const commentSourceEnum = pgEnum(`comment_source`, commentSourceValues)
@@ -283,6 +286,12 @@ export const teams = pgTable(`teams`, {
   leadAssistantId: uuid(`lead_assistant_id`).references((): AnyPgColumn => agents.id, {
     onDelete: `set null`,
   }),
+  // #EXP-2593 (agent-settings.json `rotationAccounts`): the agent logins (by
+  // name) a run of this team may be moved onto by its device's account
+  // rotation; empty = any. SERVER-ONLY like `agent_prompt`: behind the teams
+  // shape allowlist, read through `teams.getRotationAccounts` (members),
+  // written through `teams.update` (owners).
+  rotationAccounts: text(`rotation_accounts`).array().notNull().default(sql`'{}'::text[]`),
   ...timestamps,
 }, (table) => [
   uniqueIndex(`uniq_teams_personal_owner`).on(table.ownerId).where(sql`kind = 'personal'`),
@@ -2591,6 +2600,14 @@ export const sessions = pgTable(
     // stopped turn's half-done work never merges.
     stoppedAt: timestamp(`stopped_at`, { withTimezone: true }),
     endedAt: timestamp(`ended_at`, { withTimezone: true }),
+    // #EXP-2583: the saved prompt a root was started with (sessions_send
+    // {promptId}). Server-only, shape-excluded (MCP sessions list/get).
+    promptId: uuid(`prompt_id`).references((): AnyPgColumn => prompts.id, { onDelete: `set null` }),
+    // #EXP-2583 (eagent fixtures/end-reasons.json): why it ended, stamped as
+    // the row flips (done | usage | login | offline | watchdog | stopped |
+    // gone); NULL = live, or ended before it existed. Server-only,
+    // shape-excluded (MCP sessions list/get read it): no client floor.
+    endReason: varchar(`end_reason`, { length: 16 }).$type<SessionEndReason>(),
     // ── visibility ── (stamped at creation, never changes)
     shared: boolean().notNull().default(false),
     // #EXP-2231 (device-sandbox.json): runs in its device's sandbox, decided
@@ -2745,7 +2762,9 @@ export const sessionWatches = pgTable(
   ]
 )
 
-export type SessionWatchKind = `session` | `pr_checks` | `pr_closed` | `issue_status` | `at`
+// #EXP-2582 `lane`: the watcher's own job was granted a device lane (eagent
+// lanes.json): subject = the watcher itself, `status` = the lane class.
+export type SessionWatchKind = `session` | `pr_checks` | `pr_closed` | `issue_status` | `at` | `lane`
 /** #NEW-147: who waits (packages/eagent fixtures/rules.json `watcher`). */
 export type SessionWatcherKind = `session` | `mcp_task`
 export type McpTaskStatus = `working` | `input_required` | `completed` | `cancelled` | `failed`
@@ -2838,7 +2857,8 @@ export const mcpElicitations = pgTable(
 /** #NEW-49: one entry of the synced `sessions.watching`. */
 export interface SessionWatchingJson {
   id: string
-  kind: SessionWatchKind
+  /** #EXP-2582: a `lane` wait is never projected (the device queue shows it). */
+  kind: Exclude<SessionWatchKind, `lane`>
   /** The watched session, PR or issue (null for `at`). */
   subjectId: string | null
   label: string
@@ -2929,6 +2949,11 @@ export const agents = pgTable(
       .$type<AgentTriggerState>()
       .notNull()
       .default(sql`'{}'::jsonb`),
+    // #EXP-2583: its runs = the wakes the server posts into it (a trigger
+    // firing, an assignment): the last one and how many. SERVER-ONLY (MCP
+    // agents list/get read them): no client floor.
+    lastRunAt: timestamp(`last_run_at`, { withTimezone: true }),
+    runCount: integer(`run_count`).notNull().default(0),
     deviceId: varchar(`device_id`, { length: 128 }).notNull(),
     cli: varchar({ length: 16 }),
     account: varchar({ length: 64 }),
@@ -2980,6 +3005,13 @@ export const agents = pgTable(
       onDelete: `set null`,
     }),
     sortOrder: doublePrecision(`sort_order`).notNull().default(0),
+    // #FEED-365 (agent-settings.json `repository`): the team repository every
+    // conversation of this team agent starts in (a root with
+    // `repository_id`: its own worktree); NULL = the scratch dir.
+    // SERVER-ONLY (tRPC `agents.get`, MCP agents get): no client floor.
+    repositoryId: uuid(`repository_id`).references((): AnyPgColumn => repositories.id, {
+      onDelete: `set null`,
+    }),
     ...timestamps,
   },
   (table) => [
@@ -3040,6 +3072,10 @@ export const prompts = pgTable(
     icon: varchar({ length: 64 }),
     body: text().notNull(),
     sortOrder: doublePrecision(`sort_order`).notNull().default(0),
+    // #EXP-2583: the sessions started with it (`sessions.prompt_id`): the
+    // last one and how many. SERVER-ONLY (MCP prompts list/get): no floor.
+    lastRunAt: timestamp(`last_run_at`, { withTimezone: true }),
+    runCount: integer(`run_count`).notNull().default(0),
     ...timestamps,
   },
   (table) => [
@@ -3079,6 +3115,45 @@ export const skills = pgTable(
   (table) => [
     unique().on(table.teamId, table.name),
     index(`idx_skills_team`).on(table.teamId),
+  ]
+)
+
+// Team-shared AGENT MEMORY (part of #EXP-2584; spec: domain-contract
+// fixtures/agent-memory.json). Claude's own memory files, synced by the
+// launcher: `sessions.brief {withMemories}` hands a run its rows (team-wide
+// + its repository's + the member's private ones), the launcher writes them
+// into the profile's memory/ dir and renders MEMORY.md from them (the index
+// is never stored), and `memories.upsert` brings new, changed and deleted
+// files back. SERVER-ONLY: no shape, no MCP tool. `repository_id` null =
+// team-wide; `user_id` set = the member's PRIVATE `user`-type memory (only
+// ever handed to that member's own launcher). `updated_at` is the write's
+// time (last writer wins per name), set explicitly: no updated_at trigger.
+export const agentMemories = pgTable(
+  `agent_memories`,
+  {
+    id: uuidPk(),
+    teamId: uuid(`team_id`)
+      .notNull()
+      .references(() => teams.id, { onDelete: `cascade` }),
+    repositoryId: uuid(`repository_id`).references(() => repositories.id, { onDelete: `cascade` }),
+    userId: text(`user_id`).references(() => users.id, { onDelete: `cascade` }),
+    // ^[a-z0-9][a-z0-9-]*$, ≤ 64 (the memory file's stem; the router enforces it).
+    name: varchar({ length: 64 }).notNull(),
+    description: varchar({ length: 1024 }).notNull(),
+    type: agentMemoryTypeEnum(`type`).notNull(),
+    body: text().notNull(),
+    createdBySessionId: uuid(`created_by_session_id`).references((): AnyPgColumn => sessions.id, {
+      onDelete: `set null`,
+    }),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp(`updated_at`, { withTimezone: true }).notNull().defaultNow(),
+    archivedAt: timestamp(`archived_at`, { withTimezone: true }),
+  },
+  (table) => [
+    unique(`uniq_agent_memories_scope_name`)
+      .on(table.teamId, table.repositoryId, table.userId, table.name)
+      .nullsNotDistinct(),
+    index(`idx_agent_memories_team`).on(table.teamId),
   ]
 )
 
@@ -5803,14 +5878,15 @@ export type McpOauthClient = InferSelectModel<typeof mcpOauthClients>
 export type McpOauthFlow = InferSelectModel<typeof mcpOauthFlows>
 export type DeviceAgentProfile = z.infer<typeof deviceAgentProfileSchema>
 export type Agent = InferSelectModel<typeof agents>
-export type SyncedAgent = Omit<Agent, `instructions` | `triggerState`>
+export type SyncedAgent = Omit<Agent, `instructions` | `triggerState` | `lastRunAt` | `runCount`>
 export type Event = InferSelectModel<typeof events>
 export type Prompt = InferSelectModel<typeof prompts>
 export type Skill = InferSelectModel<typeof skills>
+export type AgentMemory = InferSelectModel<typeof agentMemories>
 export type DesignSystem = InferSelectModel<typeof designSystems>
 export type DesignSystemVersion = InferSelectModel<typeof designSystemVersions>
 export type DesignSystemDefault = InferSelectModel<typeof designSystemDefaults>
-export type SyncedPrompt = Omit<Prompt, `body`>
+export type SyncedPrompt = Omit<Prompt, `body` | `lastRunAt` | `runCount`>
 export type SyncedSkill = Omit<Skill, `body`>
 // VAPP-110
 export type App = InferSelectModel<typeof apps>

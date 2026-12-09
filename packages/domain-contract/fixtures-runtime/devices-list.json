@@ -94,5 +94,33 @@
     "band": "Danger zone",
     "text": "Remove this device until Exponential starts on it again.",
     "button": "Remove device"
+  },
+  "saturated": {
+    "doctorKey": "saturated",
+    "copy": {
+      "label": "Saturated"
+    },
+    "badge": {
+      "variant": "destructive",
+      "icon": "triangle-alert"
+    }
+  },
+  "lanes": {
+    "copy": {
+      "title": "Lanes",
+      "running": "Running",
+      "waiting": "waiting {duration}",
+      "free": "Free"
+    },
+    "icons": {
+      "running": "cpu",
+      "waiting": "hourglass",
+      "free": {
+        "ios": "smartphone",
+        "android": "smartphone",
+        "heavy": "cpu",
+        "light": "cpu"
+      }
+    }
   }
 }

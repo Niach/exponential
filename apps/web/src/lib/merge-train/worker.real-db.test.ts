@@ -5,7 +5,7 @@ import type { TrainCheck, TrainPipelineInputs, TrainPipelineOutcome, TrainPipeli
 import { db } from "@/db/connection"
 import { agents, boards, ciFlakes, ciJobs, ciRuns, commitChecks, devices, mergeTrainEvents, mergeTrains, messages, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb, retryingConflict } from "@/test/real-db"
-import { inSession } from "@/lib/sessions/messages"
+import { inSession, insertMessage } from "@/lib/sessions/messages"
 import { partialForgeForTests, type Forge } from "@/lib/ecode/forge"
 
 // EXP-1709 against the REAL migrated Postgres with an in-memory forge: the
@@ -114,7 +114,11 @@ class FakeForge {
   private beforeFastForward = new Map<string, string>()
   /** Decides each run: which PR numbers conflict, whether CI is red, and
    *  whether it composed nothing (`empty`: its head is the base itself). */
-  judge: (prs: number[]) => { conflicts?: number[]; siblings?: number[]; red?: boolean; error?: string; empty?: boolean } = () => ({})
+  judge: (prs: number[]) => { conflicts?: number[]; siblings?: number[]; red?: boolean; error?: string; empty?: boolean; drift?: boolean } = () => ({})
+  /** #EXP-2580: the base's `.exponential/merge-train.json` (null = none). */
+  trainConfig: string | null = null
+  /** #EXP-2580: a PR's changed paths (`pr.files`). */
+  prFiles = new Map<number, string[]>()
   /** Runs as the worker reads a run's verdict (a person acting meanwhile). */
   onReadPipeline: (() => Promise<void>) | null = null
   private outcomes = new Map<string, TrainPipelineOutcome>()
@@ -182,9 +186,14 @@ class FakeForge {
           }),
           error: null,
         })
-        this.checks.set(head, [{ name: `gate`, status: `completed`, conclusion: verdict.red ? `failure` : `success` }])
+        this.checks.set(head, [
+          { name: `gate`, status: `completed`, conclusion: verdict.red || verdict.drift ? `failure` : `success` },
+          ...(verdict.drift ? [{ name: `ede-goldens-lite`, status: `completed` as const, conclusion: `failure` }] : []),
+        ])
         return { ok: true, runRef: null }
       },
+      readFile: async (_repo, path) => (path === `.exponential/merge-train.json` ? this.trainConfig : null),
+      files: async (_repo, number) => (this.prFiles.get(number) ?? []).map((path) => ({ path }) as never),
       readPipeline: async (_repo, trainId) => {
         await this.onReadPipeline?.()
         const outcome = this.hold ? null : (this.outcomes.get(trainId) ?? null)
@@ -307,6 +316,47 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await db.update(pullRequests).set({ mergeState: `conflict`, mergeHeadSha: null }).where(eq(pullRequests.id, a))
     await pass(w.repoId)
     expect(fake.dispatches.map((d) => d.units.map((u) => u.prs.map((p) => p.number)))).toEqual([[[241]]])
+    expect((await prRow(a)).mergeState).toBe(`testing`)
+  })
+
+  // #EXP-2631 (merge-train.json READINESS `pictures`): a UI diff waits for a
+  // result picture per touched platform; one waking line per missing set;
+  // the pictures release it.
+  it(`#EXP-2631: a UI diff waits for its pictures, says so once, and the pictures release it`, async () => {
+    const w = await world()
+    fake.prFiles.set(2631, [`apps/web/src/components/nav.tsx`, `apps/ios/Exponential/UI/Nav.swift`, `apps/web/src/lib/nav.ts`])
+    const a = await w.pr(2631)
+    await w.idle()
+    await pass(w.repoId)
+    expect(fake.dispatches).toEqual([])
+    expect(await prRow(a)).toMatchObject({ mergeState: `checks`, mergeWait: `pictures` })
+    const child = w.children[2631]!
+    const told = await lines(child)
+    expect(told.map(outcomeOf)).toEqual([`pictures`])
+    expect(told[0]!.card).toMatchObject({ missingPictures: [`web`, `ios`] })
+    expect(told[0]!.body).toMatch(/changes UI on web, ios/)
+    expect(told[0]!.consumedAt).toBeNull()
+    expect((await worker.queueReport(a))?.missingPictures).toEqual([`web`, `ios`])
+    // Its own turn end re-reads readiness: the same set is never said twice.
+    await pass(w.repoId)
+    expect((await lines(child)).map(outcomeOf)).toEqual([`pictures`])
+    const [row] = await db.select({ id: sessions.id, rootId: sessions.rootId, teamId: sessions.teamId, shared: sessions.shared, userId: sessions.userId }).from(sessions).where(eq(sessions.id, child))
+    const picture = (label: string) =>
+      db.transaction((tx) =>
+        insertMessage(tx, row!, {
+          authorKind: `agent`,
+          authorSessionId: child,
+          body: ``,
+          card: { kind: `surface`, surface: { version: `1.0`, root: { id: `s`, component: `Stack` } }, pictures: [{ label, attachmentId: crypto.randomUUID() }] } as never,
+        })
+      )
+    await picture(`web-nav`)
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `checks`, mergeWait: `pictures` })
+    expect((await lines(child)).at(-1)!.card).toMatchObject({ mergeOutcome: `pictures`, missingPictures: [`ios`] })
+    await picture(`ios-nav`)
+    await pass(w.repoId)
+    expect(fake.dispatches.map((d) => d.units.flatMap((u) => u.prs.map((p) => p.number)))).toEqual([[2631]])
     expect((await prRow(a)).mergeState).toBe(`testing`)
   })
 
@@ -608,6 +658,42 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
       expect(fake.branch.get(`main`)).toBe(`base0`)
       expect((await prRow(a)).mergeState).toBe(`failing`)
       expect(await db.select().from(ciFlakes).where(eq(ciFlakes.repositoryId, w.repoId))).toEqual([])
+    } finally {
+      retried.then = null
+    }
+  })
+
+  // #EXP-2580 (merge-train.json `pipeline.drift`): red only on the eDE
+  // goldens = drift between the units: no same-head retry, no batch re-run,
+  // one unit per run; the drifted one bounces naming the PR that landed first.
+  it(`#EXP-2580: a goldens-only red runs one unit per run and bounces naming the landed PR`, async () => {
+    const w = await world()
+    const repoConfig = (await import(`../../../../../.exponential/merge-train.json`, { with: { type: `json` } })).default
+    fake.trainConfig = JSON.stringify(repoConfig)
+    fake.prFiles.set(2601, [`shots/ede-settings/ede.webp`, `packages/exponential-ui/src/web/primitives/dialog.ts`])
+    fake.prFiles.set(2603, [`apps/web/src/lib/sessions/send.ts`])
+    retried.calls = []
+    retried.then = () => {}
+    try {
+      const a = await w.pr(2601)
+      const b = await w.pr(2602)
+      const c = await w.pr(2603)
+      await w.idle()
+      const landed = new Set<number>()
+      fake.judge = (prs) => {
+        const drift = prs.includes(2602) && (prs.includes(2601) || landed.has(2601))
+        for (const n of drift ? [] : prs) landed.add(n)
+        return { drift }
+      }
+      await pass(w.repoId, 6)
+      expect(retried.calls).toEqual([])
+      expect(fake.dispatches.map((d) => d.units.flatMap((u) => u.prs.map((p) => p.number)))).toEqual([[2601, 2602, 2603], [2601], [2602], [2603]])
+      expect((await prRow(a)).state).toBe(`merged`)
+      expect((await prRow(c)).state).toBe(`merged`)
+      expect((await prRow(b)).mergeState).toBe(`failing`)
+      expect((await lines(w.children[2602]!)).map((l) => l.body)).toEqual([
+        `Auto-merge of #2602 failed in the merge train on the eDE goldens only: drift with #2601, which landed first and changes them. Merge main, re-record them with \`bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed\` and push: it re-queues by itself (bounce 1 of 3).`,
+      ])
     } finally {
       retried.then = null
     }

@@ -123,7 +123,7 @@ public enum AgentSettings {
 
     public static let pageSections: [PageSection] = [
         PageSection(id: "identity"),
-        PageSection(id: "runs-on", label: "runsOn", rows: ["device", "account", "model", "skills", "mcp-servers"]),
+        PageSection(id: "runs-on", label: "runsOn", rows: ["device", "account", "model", "repository", "skills", "mcp-servers"]),
         // #EXP-1988: the Assistant's skills + MCP servers, one section per
         // team (header = the team's name); its `runs-on` draws neither.
         PageSection(id: "team-picks", rows: ["skills", "mcp-servers"], assistantOnly: true, perTeam: true),
@@ -151,6 +151,28 @@ public enum AgentSettings {
         if names.isEmpty { return McpRow.none }
         if names.count <= 2 { return names.joined(separator: ", ") }
         return names.prefix(2).joined(separator: ", ") + " +\(names.count - 2)"
+    }
+
+    /// #FEED-365 (fixture `repository`): a team agent's Repository row in
+    /// `runs-on`, right after Model (never the Assistant's nor an app's agent).
+    public enum RepositoryRow {
+        public static let testId = "agent-repository"
+        public static let label = "Repository"
+        public static let none = "None"
+        public static let notInTeam = "Pick a repository of this team"
+        public static let assistantRefused = "The Assistant has no repository"
+        public static let appRefused = "An app's agent has no repository"
+    }
+
+    /// The Repository row's value (`repository.valueCases`): the picked
+    /// repository's `owner/name`, else `None` muted (unset or gone).
+    public static func agentRepositoryValue(
+        _ repositoryId: String?, repositories: [(id: String, fullName: String)]
+    ) -> (label: String, muted: Bool) {
+        guard let repositoryId, let picked = repositories.first(where: { $0.id == repositoryId }) else {
+            return (RepositoryRow.none, true)
+        }
+        return (picked.fullName, false)
     }
 
     /// Fixture `testIds`.
@@ -874,6 +896,46 @@ public enum AgentSettings {
         let refs = members.map { DcMemberRef(id: $0.userId, name: $0.name, email: nil) }
         let order = dc(Array(members.indices).map(UInt32.init)) { try agentLeadOrder(members: refs) }
         return [leadNone] + order.map { members[Int($0)].userId }
+    }
+
+    // MARK: - Rotation accounts (#EXP-2593, `rotationAccounts`)
+
+    /// The team's rotation accounts: the agent logins (by name) a run may
+    /// be moved onto by its device's account rotation; empty = any login.
+    public enum RotationAccountsCopy {
+        public static let label = "Rotation accounts"
+        public static let any = "Any login"
+        public static let refusedOwner = "Only the team's owners set its rotation accounts"
+    }
+
+    /// The Team settings › Agents Rotation accounts row.
+    public static let rotationAccountsRowTestId = "settings-agents-rotation-accounts"
+    /// The most names one team keeps (`max`).
+    public static let rotationAccountsMax = 20
+
+    /// The row's value (`valueCases`): `Any login` when empty, else the
+    /// picker summary (`a` / `a, b` / `a, b +N`).
+    public static func rotationAccountsValue(_ names: [String]) -> String {
+        if names.isEmpty { return RotationAccountsCopy.any }
+        if names.count <= 2 { return names.joined(separator: ", ") }
+        return names.prefix(2).joined(separator: ", ") + " +\(names.count - 2)"
+    }
+
+    /// The row's options (`optionCases`): the reported login names deduped
+    /// case-insensitively (first spelling wins) and sorted, then every
+    /// picked name no device reports any more.
+    public static func rotationAccountOptions(reported: [String], picked: [String]) -> [String] {
+        var seen = Set<String>()
+        func take(_ names: [String]) -> [String] {
+            names
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+        }
+        let own = take(reported).sorted { a, b in
+            let (ka, kb) = (a.lowercased(), b.lowercased())
+            return ka != kb ? ka < kb : a < b
+        }
+        return own + take(picked)
     }
 }
 

@@ -21,6 +21,8 @@ export const agentsColumns = {
   instructionsUpdatedAt: z.date().nullable(),
   triggers: json as unknown as z.ZodType<Row<typeof S.agents>["triggers"]>,
   triggerState: json as unknown as z.ZodType<Row<typeof S.agents>["triggerState"]>,
+  lastRunAt: z.date().nullable(),
+  runCount: z.number().min(-2147483648).max(2147483647).int(),
   deviceId: z.string().max(128),
   cli: z.string().max(16).nullable(),
   account: z.string().max(64).nullable(),
@@ -33,6 +35,7 @@ export const agentsColumns = {
   role: z.enum(["assistant","agent","coordinator"]),
   groupChatId: z.string().uuid().nullable(),
   sortOrder: z.number().min(-140737488355328).max(140737488355327),
+  repositoryId: z.string().uuid().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
 }
@@ -642,6 +645,8 @@ export const promptsColumns = {
   icon: z.string().max(64).nullable(),
   body: z.string(),
   sortOrder: z.number().min(-140737488355328).max(140737488355327),
+  lastRunAt: z.date().nullable(),
+  runCount: z.number().min(-2147483648).max(2147483647).int(),
   createdAt: z.date(),
   updatedAt: z.date(),
 }
@@ -812,6 +817,8 @@ export const sessionsColumns = {
   lastActivityAt: z.date().nullable(),
   stoppedAt: z.date().nullable(),
   endedAt: z.date().nullable(),
+  promptId: z.string().uuid().nullable(),
+  endReason: z.string().max(16).nullable(),
   shared: z.boolean(),
   sandboxed: z.boolean(),
   title: z.string().max(255).nullable(),
@@ -911,6 +918,7 @@ export const teamsColumns = {
   kind: z.string().max(16),
   ownerId: z.string().nullable(),
   leadAssistantId: z.string().uuid().nullable(),
+  rotationAccounts: z.array(z.coerce.string()),
   createdAt: z.date(),
   updatedAt: z.date(),
 }

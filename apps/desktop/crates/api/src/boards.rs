@@ -526,3 +526,22 @@ mod tests {
         assert!(request.contains("%22teamId%22"));
     }
 }
+
+/// #EXP-2583: `boards.flow{boardId, weeks}`'s answer.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardFlow {
+    pub weeks: u32,
+    pub flow: Vec<serde_json::Value>,
+}
+
+/// #EXP-2583: `boards.flow{boardId, weeks}`: the board's weekly flow (member read).
+pub fn boards_flow(trpc: &TrpcClient, board_id: &str, weeks: u32) -> Result<BoardFlow, ApiError> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        board_id: &'a str,
+        weeks: u32,
+    }
+    trpc.query_with_input("boards.flow", &Input { board_id, weeks })
+}

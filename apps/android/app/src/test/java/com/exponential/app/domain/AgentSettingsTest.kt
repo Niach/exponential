@@ -113,6 +113,28 @@ class AgentSettingsTest {
         }
     }
 
+    // #FEED-365: a team agent's Repository row (`repository.copy`, `valueCases`).
+    @Test
+    fun `every repository value case matches the fixture`() {
+        val repository = fixture.getValue("repository").jsonObject
+        val copy = repository.getValue("copy").jsonObject
+        assertEquals(copy.str("label"), AgentRepository.LABEL)
+        assertEquals(copy.str("none"), AgentRepository.NONE)
+        assertEquals(repository.str("testId"), AgentRepository.TEST_ID)
+        val cases = repository.getValue("valueCases").jsonArray.map { it.jsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val repositories = case.getValue("repositories").jsonArray.map { it.jsonObject }
+                .map { it.str("id")!! to it.str("fullName")!! }
+            val expected = case.getValue("expected").jsonObject
+            assertEquals(
+                case.str("name"),
+                AgentRepositoryValue(expected.str("label")!!, expected.getValue("muted").jsonPrimitive.content.toBoolean()),
+                agentRepositoryValue(case.str("repositoryId"), repositories),
+            )
+        }
+    }
+
     @Test
     fun `the mcp row equals the fixture`() {
         val row = fixture.getValue("mcpRow").jsonObject
@@ -844,6 +866,27 @@ class AgentSettingsTest {
                 AgentSettings.ChatSessionLike(it.str("id")!!, it.str("parentId"), it.str("agentId"), it.str("userId"))
             }
             assertEquals(name, c.str("expected"), got?.str("id"))
+        }
+    }
+
+    // #EXP-2593: the team's rotation accounts (`rotationAccounts.*`).
+    private val rotation: JsonObject get() = fixture.getValue("rotationAccounts").jsonObject
+
+    private fun JsonObject.strings(key: String): List<String> = getValue(key).jsonArray.map { it.jsonPrimitive.content }
+
+    @Test
+    fun `rotation accounts copy, value and option cases match the fixture`() {
+        val copy = rotation.getValue("copy").jsonObject
+        assertEquals(copy.str("label"), AgentSettings.RotationAccounts.LABEL)
+        assertEquals(copy.str("any"), AgentSettings.RotationAccounts.ANY)
+        assertEquals(copy.str("refusedOwner"), AgentSettings.RotationAccounts.REFUSED_OWNER)
+        assertEquals(rotation.getValue("testIds").jsonObject.str("row"), AgentSettings.RotationAccounts.TEST_ID_ROW)
+        assertEquals(rotation.str("max")?.toInt(), AgentSettings.RotationAccounts.MAX)
+        for (case in rotation.getValue("valueCases").jsonArray.map { it.jsonObject }) {
+            assertEquals(case.str("name"), case.str("expected"), AgentSettings.RotationAccounts.value(case.strings("names")))
+        }
+        for (case in rotation.getValue("optionCases").jsonArray.map { it.jsonObject }) {
+            assertEquals(case.str("name"), case.strings("expected"), AgentSettings.RotationAccounts.options(case.strings("reported"), case.strings("picked")))
         }
     }
 }

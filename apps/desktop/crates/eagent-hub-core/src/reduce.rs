@@ -1417,6 +1417,27 @@ struct ReportData {
     mid_turn: Option<bool>,
     /// #FEED-253: why the device ended the run itself (`rules.report.reasons`).
     end_reason: Option<String>,
+    /// #FEED-359: the pull requests the session opened that are still open (the host names them).
+    #[serde(default)]
+    open_pull_requests: Vec<OpenPullRequest>,
+}
+
+/// #FEED-359: a child whose process went away (a device `ended` report with no `endReason`) while it still holds
+/// work, a pull request it opened still open or a live child of its own (not a subagent), is never ended by it:
+/// its run is gone, its work is not.
+fn holds_work(state: &HubState, row: &HubSession, data: &ReportData) -> bool {
+    if data.status != Some(Status::Ended)
+        || data.end_reason.as_deref().is_some_and(|reason| !reason.is_empty())
+        || row.parent_id.is_none()
+        || row.agent_id.is_some()
+        || is_subagent(row)
+    {
+        return false;
+    }
+    if data.open_pull_requests.iter().any(|pr| !pr.id.is_empty()) {
+        return true;
+    }
+    state.sessions.values().any(|kid| kid.parent_id.as_deref() == Some(row.id.as_str()) && is_live(kid) && !is_subagent(kid))
 }
 
 fn report(ctx: &mut Ctx, data: ReportData) -> Step<StepResult> {
@@ -1434,9 +1455,10 @@ fn report(ctx: &mut Ctx, data: ReportData) -> Step<StepResult> {
     }
     let now = ctx.now;
     let mid_turn = data.mid_turn.unwrap_or(row.busy || row.status == Status::Running);
-    if data.lost.as_deref().is_some_and(|lost| !lost.is_empty()) {
+    if data.lost.as_deref().is_some_and(|lost| !lost.is_empty()) || holds_work(&ctx.state, &row, &data) {
         // The process went away without the agent finishing: never "done", never ended. Mid-turn = the silent
         // `restarted` interruption (its device continues it; the watchdog's resume rule catches one it does not).
+        // #FEED-359: so does a child's `ended` report while it holds work (`holds_work`): idle, resumable in place.
         let kind = blocked_kind(&row);
         let flaggable = kind.is_none_or(|k| k == BlockedKind::Stuck || k.is_interruption());
         if kind == Some(BlockedKind::Stuck) {
@@ -2110,7 +2132,9 @@ fn schedule(ctx: &mut Ctx, data: ScheduleData) -> Step<StepResult> {
     let schedules: Vec<&Trigger> = agent.triggers.iter().filter(|t| t.kind == TriggerKind::Schedule && t.enabled != Some(false)).collect();
     let due: Vec<Due> = data.due.unwrap_or_default().into_iter().filter(|d| schedules.iter().any(|t| t.id == d.trigger_id)).collect();
     let last_fired = schedules.iter().filter_map(|t| agent.fired_at.get(&t.id)).max().copied();
-    if due.is_empty() || last_fired.is_some_and(|since| !trees_moved(ctx, &agent, since)) {
+    // #EXP-2585: a due schedule carrying a prompt is its own work: never skipped as quiet.
+    let prompted = due.iter().any(|d| schedules.iter().any(|t| t.id == d.trigger_id && t.prompt.as_deref().is_some_and(|p| !p.is_empty())));
+    if due.is_empty() || (!prompted && last_fired.is_some_and(|since| !trees_moved(ctx, &agent, since))) {
         return Ok(StepResult::default());
     }
     let caught_up = rules().trigger.caught_up_after_minutes * MIN;
@@ -2226,7 +2250,7 @@ fn data_str<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
     data.get(key).and_then(Value::as_str)
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct OpenPullRequest {
     #[serde(default)]
     id: String,

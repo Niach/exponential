@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import { rustChangelog, webChangelog } from "./changelog-shapes"
 import fixture from "../../packages/domain-contract/fixtures/merge-train.json" with { type: "json" }
-import { fileNumber, jsonUnion, lockfileDuplicates, mergeJson, prependUnion, sameContents } from "./strategies"
+import { fileNumber, jsonSum, jsonUnion, lockfileDuplicates, mergeJson, prependUnion, sameContents } from "./strategies"
 
 describe(`json-union`, () => {
   it(`unions keys, the later unit wins a key both changed`, () => {
@@ -20,6 +20,12 @@ describe(`json-union`, () => {
   })
   it(`an add/add without a base`, () => {
     expect(jsonUnion(null, `{"a":[1]}`, `{"a":[2]}`)).toBe(`{\n  "a": [\n    1,\n    2\n  ]\n}`)
+  })
+})
+
+describe(`json-sum (#EXP-2580, fixture jsonSum)`, () => {
+  it.each(fixture.jsonSum.cases)(`$name`, ({ base, ours, theirs, expected }) => {
+    expect(jsonSum(base, ours, theirs)).toBe(expected)
   })
 })
 

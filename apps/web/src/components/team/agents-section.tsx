@@ -29,6 +29,7 @@ import {
   PickerTrigger,
   Pill,
   Prompt,
+  RepositoryPicker,
   SETTINGS_LIST_CLASS,
   SkeletonRows,
   Textarea,
@@ -39,6 +40,7 @@ import {
   agentCollection,
   deviceCollection,
   eventCollection,
+  repositoryCollection,
   userCollection,
 } from "@/lib/collections"
 import { useApps } from "@/hooks/use-apps"
@@ -94,7 +96,12 @@ import {
   LEAD_COPY,
   LEAD_NONE,
   leadOptions,
+  ROTATION_ACCOUNTS,
+  ROTATION_ACCOUNTS_COPY,
+  rotationAccountOptions,
   assistantModelValue,
+  AGENT_REPOSITORY,
+  AGENT_REPOSITORY_COPY,
 } from "@exp/domain-contract/agent-settings"
 import { modelChoices } from "@/components/launch-dialog/launch-options-pane"
 import {
@@ -126,7 +133,7 @@ import { AssistantTeamPicks } from "@/components/team/assistant-team-picks"
 // hidden from members, who read the same page.
 
 /** An `agents` row as the shape syncs it (instructions stay server-side). */
-export type SyncedAgent = Omit<Agent, `instructions` | `triggerState`>
+export type SyncedAgent = Omit<Agent, `instructions` | `triggerState` | `lastRunAt` | `runCount`>
 
 // The grouped form's borderless field row (EXP-694).
 const GROUPED_FIELD_ROW = `rounded-none border-0 bg-transparent text-sm shadow-none focus-visible:border-0 focus-visible:ring-0 md:text-sm px-4 py-3`
@@ -270,6 +277,18 @@ export function AgentSettingsPage({
   const [triggers, setTriggers] = useState<AgentTrigger[]>([])
   const [instructions, setInstructions] = useState(``)
   const [savedInstructions, setSavedInstructions] = useState(``)
+  // #FEED-365 (agent-settings.json `repository`): server-only, read with the
+  // instructions (`agents.get`); null = a scratch dir.
+  const [repositoryId, setRepositoryId] = useState<string | null>(null)
+  const { data: repositoryRows } = useLiveQuery((query) => query.from({ r: repositoryCollection }))
+  const teamRepositories = useMemo(
+    () =>
+      (repositoryRows ?? [])
+        .filter((row) => row.teamId === team.id)
+        .map((row) => ({ id: row.id, fullName: row.fullName }))
+        .sort((a, b) => a.fullName.toLowerCase().localeCompare(b.fullName.toLowerCase())),
+    [repositoryRows, team.id]
+  )
   const [instructionsLoading, setInstructionsLoading] = useState(false)
   const [instructionsFailed, setInstructionsFailed] = useState(false)
   const [errors, setErrors] = useState<AgentFormError[]>([])
@@ -512,6 +531,7 @@ export function AgentSettingsPage({
           if (seq !== loadSeq.current) return
           setInstructions(res.agent.instructions)
           setSavedInstructions(res.agent.instructions)
+          setRepositoryId(res.agent.repositoryId ?? null)
           setInstructionsFailed(false)
           setInstructionsLoading(false)
         })
@@ -532,6 +552,7 @@ export function AgentSettingsPage({
   useEffect(() => {
     setInstructions(``)
     setSavedInstructions(``)
+    setRepositoryId(null)
     setInstructionsFailed(false)
     loadInstructions()
     return () => {
@@ -575,6 +596,7 @@ export function AgentSettingsPage({
           deviceId,
           ...(skillIds.length > 0 ? { skillIds } : {}),
           ...(mcpServerIds.length > 0 ? { mcpServerIds } : {}),
+          ...(repositoryId ? { repositoryId } : {}),
           ...(pin.agent ? { cli: pin.agent } : {}),
           ...(pin.account ? { account: pin.account } : {}),
           // A pinned model the login's CLI still offers.
@@ -743,6 +765,27 @@ export function AgentSettingsPage({
       </div>
     )
 
+  // #FEED-365: the repository its conversations start in (team agents only).
+  const pickRepository = (next: string | null) => {
+    const previous = repositoryId
+    if (next === previous) return
+    setRepositoryId(next)
+    if (!creating) quietly(update({ repositoryId: next }, () => setRepositoryId(previous)))
+  }
+  const repositoryRow = assistant ? null : (
+    <RepositoryPicker
+      triggerVariant="row"
+      mobileTitle={AGENT_REPOSITORY_COPY.label}
+      repositories={teamRepositories}
+      value={teamRepositories.some((row) => row.id === repositoryId) ? repositoryId : null}
+      onChange={pickRepository}
+      noneLabel={AGENT_REPOSITORY_COPY.none}
+      onNone={() => pickRepository(null)}
+      disabled={readOnly}
+      data-testid={AGENT_REPOSITORY.testId}
+    />
+  )
+
   if (appSlot) {
     const slotRows: DevicePickerDevice[] = [
       { id: EACH_MEMBER, name: APPS_AGENT_SLOT.copy.eachMember },
@@ -821,6 +864,7 @@ export function AgentSettingsPage({
             disabled={readOnly}
             data-testid="agent-model"
           />
+          {repositoryRow}
           {/* #EXP-1988: the Assistant's skills / MCP servers live in one section per team. */}
           {assistant ? null : skillsRow}
           {assistant ? null : mcpRow}
@@ -1498,6 +1542,60 @@ export function LeadAssistantRow({ team, isOwner }: { team: Team; isOwner: boole
         disabled={!isOwner || busy || !known}
         data-testid={LEAD.testIds.row}
       />
+      <RotationAccountsRow team={team} isOwner={isOwner} />
     </GlassGroup>
+  )
+}
+
+/** #EXP-2593 (agent-settings.json `rotationAccounts`): the logins a run of
+ *  this team may be moved onto by its device's account rotation, right
+ *  under the Lead row: THE settings Picker row, multi-select; empty = any
+ *  login. Owners pick, members read. Server-only, so it is read here. */
+function RotationAccountsRow({ team, isOwner }: { team: Team; isOwner: boolean }) {
+  const devices = useAgentDevices(team.id)
+  const [picked, setPicked] = useState<string[] | undefined>(undefined)
+  useEffect(() => {
+    setPicked(undefined)
+    let live = true
+    // A failed read keeps the row unknown (disabled), never a false "Any".
+    trpc.teams.getRotationAccounts
+      .query({ teamId: team.id })
+      .then((result) => live && setPicked(result.rotationAccounts))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [team.id])
+  const reported = (devices ?? []).flatMap((device) =>
+    Object.values(device.agentAccounts ?? {}).flatMap((account) => [
+      ...(account.profiles ?? []).map((profile) => profile.email ?? ``),
+      account.email ?? ``,
+    ])
+  )
+  const items = rotationAccountOptions(reported, picked ?? []).map((name) => ({ value: name, label: name }))
+  const save = async (next: string[]) => {
+    const previous = picked
+    setPicked(next)
+    try {
+      await trpc.teams.update.mutate({ teamId: team.id, rotationAccounts: next }, SKIP_ERROR_TOAST)
+    } catch (error) {
+      setPicked(previous)
+      failedAction(`save`, `the rotation accounts`, error, { retry: () => void save(next) })
+    }
+  }
+  return (
+    <Picker
+      mode="multi"
+      triggerVariant="row"
+      triggerLabel={ROTATION_ACCOUNTS_COPY.any}
+      mobileTitle={ROTATION_ACCOUNTS_COPY.label}
+      value={picked ?? []}
+      onChange={(next) => void save(next)}
+      max={ROTATION_ACCOUNTS.max}
+      items={items}
+      width="md"
+      disabled={!isOwner || picked === undefined}
+      data-testid={ROTATION_ACCOUNTS.testIds.row}
+    />
   )
 }

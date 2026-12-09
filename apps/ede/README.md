@@ -1765,7 +1765,7 @@ libdrm-dev`.
 `crates/ede-bench` (`ede-latency-bench`) + `scripts/latency-bench.sh`: input → client → present latency and frame pacing on a PRIVATE headless compositor (its own runtime dir, `wayland-N` with N ≥ 1, never a person's session), idle vs CPU stress. Input goes through ede-protocol's person path (`Request::Input { bindings: true }`, what a keyboard or mouse reaches inside the compositor).
 
 - `pace | motion | scroll | key`: the bench is a wl_shm client (800x600). Per sample: a random 0..1 refresh pause, one injected event, wait for it on wl_pointer / wl_keyboard (`to_client_ms`), a full redraw + commit, wait for the frame callback after the compositor's next frame (`to_present_ms`; eDE has no wp_presentation, the callback goes out right after the frame that showed the commit). `pace` redraws on every callback for `--seconds`: callback intervals, missed = over 1.5 refreshes.
-- `probe-motion | probe-key | probe-scroll`: someone else draws (the shell, Chromium). Inject, then poll `Capture { since }` until a new frame was presented. `to_paint_ms` includes the detecting capture (a full output render + transfer), an upper bound. `net_paint_ms` subtracts a second capture timed right after it, a lower bound. Compare probe numbers only with probe numbers.
+- `probe-motion | probe-key | probe-scroll`: someone else draws (the shell, Chromium). Inject, then poll `Capture { since }` until a new frame was presented. `to_paint_ms` includes the detecting capture (a full output render + transfer), an upper bound. `net_paint_ms` subtracts a second capture timed right after it, a lower bound. Compare probe numbers only with probe numbers. `--region X,Y,W,H` counts only a frame whose pixels in that rectangle changed, so a spinner elsewhere never ends a sample. `probe-click` clicks `--at` points in turn. Both serve the IDE's GPU rig, `apps/desktop/scripts/perf/lag-gpu.sh`.
 - `scripts/latency-xprobe.py`: the reference without eDE: Chromium on a private Xvfb, XTest input, a one-pixel XGetImage poll (`scripts/latency-page.html` flips the page's colour on every mousemove, keydown and wheel).
 
 ```bash
@@ -1851,3 +1851,14 @@ Measured 2026-12-08 on mint with `latency-bench.sh` (#EXP-2560), GLES, 16 same-w
 | shell: taskbar hover | 42.5 / 354.1 / 367.7 / 375.9, 29/150 never repainted | **29.4** / 334.6 / 346.2 / 350.8, 17/150 never |
 
 The taskbar's ~330 ms tail and its unrepainted samples stay in both arms, and they show at idle too (#EXP-2560: 321 ms p95, 15/150 never). They are not a CPU problem.
+
+### Hover triggers style at once (#EXP-2621)
+
+The cause was eUI's gpui renderer. A hover-opened overlay's trigger (the taskbar's window buttons) got its whole `hover` state only after the tooltip delay (300 ms). One timer slot was shared by every trigger, so going straight from one button to the next could cancel the next one's hover. Now the hover style follows the pointer at once, and only the overlay waits (`hover-pending`, `hover-hold`, a timer per trigger).
+
+Same rig (`latency-bench.sh --shell --modes probe-motion`), GLES, installed 0.2.44 compositor. The shell is built from master (old) and from the fix (new), run back to back for 3 rounds of 150 samples. Medians of the per-run p50 / p95 / p99, max over runs, ms, capture included. Samples are counted as never repainted within 1 s. Run on 2026-12-08 as plain processes of an agent session (expbg.slice, idle CPU weight), so the stressed rows read higher than the app.slice tables above.
+
+| probe | idle old → new | stress same old → new |
+|---|---|---|
+| taskbar button hover | 24.2 / 325.9 / 332.2 / 335.3, 56/450 never → **22.3 / 33.9 / 41.4 / 62.0, 0 never** | 192.3 / 400.0 / 413.4 / 476.1, 60/450 never → **44.7 / 89.9 / 114.1 / 179.9, 0 never** |
+| launcher row hover (no trigger: control) | 16.1 / 21.3 / 32.1 / 51.9 → 15.2 / 20.6 / 26.6 / 34.8 | 58.4 / 113.6 / 130.2 / 146.2 → 64.2 / 121.3 / 155.1 / 164.2 |

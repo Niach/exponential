@@ -54,6 +54,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -156,6 +157,8 @@ class CiPageViewModel @Inject constructor(
 
     /** Null until the first read. */
     val input: StateFlow<CiPage.Input?> = source.input
+        // #EXP-2580: the Merge queue's Flaky checks (read on open, every 5 min).
+        .combine(source.flakes(null)) { input, flakes -> input.copy(flakes = flakes) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _tab = MutableStateFlow(CiPage.TAB_ORDER.first())

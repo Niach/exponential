@@ -304,38 +304,36 @@ describe(`openPullRequest`, () => {
     vi.mocked(loadPrPictures).mockResolvedValueOnce(pictures)
   }
 
-  it(`refuses a UI diff without a labelled picture, before any GitHub write`, async () => {
+  // #EXP-2631: pr open no longer refuses; it names the platforms (the
+  // tool's warning) and the merge train holds the PR until they have one.
+  it(`opens a UI diff without a labelled picture and names the missing platforms`, async () => {
     chatOf([picture(`web-mobile nav`)])
     vi.mocked(compareChangedPaths).mockResolvedValueOnce([
       `apps/web/src/components/nav.tsx`,
       `apps/ios/Sources/Nav.swift`,
       `README.md`,
     ])
-    await expect(
-      openPullRequest({ userId: `u-1`, callerSessionId: `sess-1`, title: `Nav` })
-    ).rejects.toMatchObject({
-      code: `BAD_REQUEST`,
-      message: expect.stringMatching(/changes UI on ios .*notRun/),
-    })
+    const opened = await openPullRequest({ userId: `u-1`, callerSessionId: `sess-1`, title: `Nav` })
+    expect(opened.missingPictures).toEqual([`ios`])
     expect(compareChangedPaths).toHaveBeenCalledWith(
       expect.objectContaining({ repo: `o/r`, base: `master`, head: `exp/chat-abcd1234`, token: `tok` })
     )
-    expect(gh.createPullRequest).not.toHaveBeenCalled()
-    expect(takePrOpenClaim(`o/r`, `exp/chat-abcd1234`)).toBeNull()
+    expect(gh.createPullRequest).toHaveBeenCalled()
   })
 
-  it(`notRun is kept on the PR row, covers its platform and closes the body`, async () => {
+  it(`notRun is kept on the PR row and closes the body, but never covers its platform`, async () => {
     chatOf([picture(`web nav`)])
     vi.mocked(compareChangedPaths).mockResolvedValueOnce([
       `apps/web/src/components/nav.tsx`,
       `apps/android/app/src/main/Nav.kt`,
     ])
-    await openPullRequest({
+    const opened = await openPullRequest({
       userId: `u-1`,
       callerSessionId: `sess-1`,
       title: `Nav`,
       notRun: ` android:  the nav drawer `,
     })
+    expect(opened.missingPictures).toEqual([`android`])
     expect(gh.createPullRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         body: `Nav\n\n**web** · [web nav](https://exp.example/api/attachments/att-web nav)\n\n**Not run:** android: the nav drawer${FOOTER}`,
@@ -414,17 +412,14 @@ describe(`openPullRequest`, () => {
     )
   })
 
-  it(`a sealed result:false card or a picture still to upload never passes the UI gate`, async () => {
+  it(`a sealed result:false card or a picture still to upload never counts as a picture`, async () => {
     await sealedChat([
       sealedSurface({ result: false, pictures: [{ label: `web nav`, attachmentId: `att-chat` }] }),
       sealedSurface({ result: true, pictures: [{ label: `web nav` }] }),
     ])
     vi.mocked(compareChangedPaths).mockResolvedValueOnce([`apps/web/src/components/nav.tsx`])
-    await expect(openPullRequest({ userId: `u-1`, callerSessionId: `sess-1`, title: `Nav` })).rejects.toMatchObject({
-      code: `BAD_REQUEST`,
-      message: expect.stringMatching(/changes UI on web/),
-    })
-    expect(gh.createPullRequest).not.toHaveBeenCalled()
+    const opened = await openPullRequest({ userId: `u-1`, callerSessionId: `sess-1`, title: `Nav` })
+    expect(opened.missingPictures).toEqual([`web`])
   })
 
   it(`needs a head without a session`, async () => {

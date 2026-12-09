@@ -462,6 +462,7 @@ describe(`#EXP-2124 a team's menus`, () => {
       `Open in new tab`,
       `—`,
       `New issue`,
+      `Flow`,
       `—`,
       `Copy link`,
       `Move to folder`,
@@ -475,6 +476,10 @@ describe(`#EXP-2124 a team's menus`, () => {
     openMenu(screen.getByTestId(`sidebar-board-row`).querySelector(`a`)!)
     pick(`New issue`)
     expect(h.newDraft).toHaveBeenCalledWith({ boardId: `b-1` })
+    // #EXP-2583: Flow opens the board's Flow page.
+    openMenu(screen.getByTestId(`sidebar-board-row`).querySelector(`a`)!)
+    pick(`Flow`)
+    expect(h.navigate).toHaveBeenCalledWith({ href: `/t/acme/boards/mobile/flow` })
     openMenu(screen.getByTestId(`sidebar-board-row`).querySelector(`a`)!)
     pick(`Archive`)
     const confirm = screen.getByTestId(`sidebar-board-archive-confirm`)
