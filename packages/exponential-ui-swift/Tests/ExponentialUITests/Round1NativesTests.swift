@@ -599,9 +599,21 @@ final class Round1NativesTests: XCTestCase {
     /// The pill popup: `selectRowPopupWidth` wide, its border box
     /// `selectPillPopupOffset` under the pill and `selectPillPopupInset`
     /// before its start edge (align start; `end` = past its right edge).
+    /// #EXP-2625 (select-picker.json `sheetCases`): a 390 pt surface without
+    /// hover (the iOS simulator) opens the phone's bottom sheet, so the popup
+    /// cases pin the `wide` host form factor; `phone` keeps the sheet.
     func testSelectPillPopupGeometry() throws {
-        let m = try surface(.object(["id": .string("root"), "component": .string("Box"), "style": .object(["display": .string("flex"), "flexDirection": .string("column"), "padding": .number(16)]), "children": .array([pillSelect(["searchable": .bool(true)])])]))
+        let tree: JSONValue = .object(["id": .string("root"), "component": .string("Box"), "style": .object(["display": .string("flex"), "flexDirection": .string("column"), "padding": .number(16)]), "children": .array([pillSelect(["searchable": .bool(true)])])])
+        let phone = try surface(tree)
+        phone.setSettings(SurfaceSettings(formFactor: .phone))
+        phone.setOpen("sel", true)
+        XCTAssertEqual(phone.layers.first { $0.owner == "sel" }?.kind, "Drawer", "a phone opens the bottom sheet")
+        XCTAssertEqual(phone.frame(try XCTUnwrap(phone.index(of: "sel.content"))).width, 390, accuracy: 0.01)
+
+        let m = try surface(tree)
+        m.setSettings(SurfaceSettings(formFactor: .wide))
         m.setOpen("sel", true)
+        XCTAssertNotEqual(m.layers.first { $0.owner == "sel" }?.kind, "Drawer", "a wide host keeps the popup")
         let t = m.frame(try XCTUnwrap(m.index(of: "sel.trigger")))
         let c = m.frame(try XCTUnwrap(m.index(of: "sel.content")))
         XCTAssertEqual(c.width, 262, accuracy: 0.01)
@@ -609,6 +621,7 @@ final class Round1NativesTests: XCTestCase {
         XCTAssertEqual(c.minY, t.maxY + 3, accuracy: 0.01)
 
         let e = try surface(.object(["id": .string("root"), "component": .string("Box"), "style": .object(["display": .string("flex"), "flexDirection": .string("column"), "alignItems": .string("flex-end"), "padding": .number(16)]), "children": .array([pillSelect(["align": .string("end"), "popupWidth": .number(200)])])]))
+        e.setSettings(SurfaceSettings(formFactor: .wide))
         e.setOpen("sel", true)
         let et = e.frame(try XCTUnwrap(e.index(of: "sel.trigger")))
         let ec = e.frame(try XCTUnwrap(e.index(of: "sel.content")))
