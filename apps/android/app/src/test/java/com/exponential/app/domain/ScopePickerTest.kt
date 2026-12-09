@@ -43,7 +43,7 @@ class ScopePickerTest {
             val b = it.jsonObject
             ScopePicker.Board(
                 b.str("id")!!, b.str("teamId")!!, b.str("name")!!, b.str("prefix")!!,
-                b.getValue("sortOrder").jsonPrimitive.double, b.str("icon"), b.str("repositoryId"),
+                b.getValue("sortOrder").jsonPrimitive.double, b.str("icon"), b.str("repositoryId"), b.str("color"),
             )
         },
         repositories = input["repositories"]?.jsonArray.orEmpty().map {

@@ -72,7 +72,9 @@ export const ISSUE_MENU_LAYOUT: readonly IssueMenuLayoutRow[] = [
   { kind: `submenu`, key: `labels`, label: `Labels`, icon: conceptIcon(`settings-labels`), sample: `None` },
   { kind: `submenu`, key: `estimate`, label: `Estimate`, icon: conceptIcon(`ui-estimate`), sample: `None`, when: `estimation` },
   { kind: `submenu`, key: `due-date`, label: `Set due date`, icon: conceptIcon(`ui-due-date`), sample: `None` },
-  { kind: `submenu`, key: `move-board`, label: `Move to board`, icon: conceptIcon(`nav-boards`), sample: `App`, when: `boards` },
+  // #EXP-2628: an item opening THE ScopePicker (the genUI Select) at the menu's
+  // anchor, like the IDE's row menu; a submenu has no room for its search.
+  { kind: `item`, key: `move-board`, label: `Move to board`, icon: conceptIcon(`nav-boards`), when: `boards` },
   { kind: `submenu`, key: `add-relation`, label: `Add relation`, icon: conceptIcon(`relation-section`) },
   // No separator above the destructive row (EXP-687): the red is the divider.
   { kind: `item`, key: `delete`, label: `Delete issue`, icon: conceptIcon(`ui-delete`), destructive: true },

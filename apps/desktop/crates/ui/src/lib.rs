@@ -423,7 +423,6 @@ pub fn init(cx: &mut App) {
     window_hooks::init(cx);
     navigation::init(cx);
     navigation::start_dev_tour(cx);
-    navigation::start_dev_call(cx);
     // #EXP-2555: the lag rig's own-background load (dev only, env-gated).
     lag_load::start(cx);
     // #FEED-237: the outbox's unacked entries go out again on start.
