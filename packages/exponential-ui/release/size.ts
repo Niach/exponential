@@ -20,7 +20,7 @@
 //                top crates by .text) + the host cdylib of exponential-ui-ffi
 //                in release when it is built.
 //
-//   bun packages/exponential-ui/release/size.ts [npm|xcframework|android|crate…] [--check] [--write]
+//   bun packages/exponential-ui/release/size.ts [npm|xcframework|android|crate…] [--check] [--write] [--absorb]
 //
 // `--check` compares against `size-budget.json` (bytes, and gzip where the
 // entry has one): anything over its budget fails (exit 1); an entry without
@@ -28,6 +28,11 @@
 // (the committed record; one section at a time, the others stay). Shrinking
 // something = lower its budget in the same commit so the gate ratchets.
 // No section = all four (the native ones skip what is not built).
+// `--absorb` (#EXP-2580, the merge train's "eUI size budget" rule) is what a
+// person does after merging master: on the composed tree, every entry over
+// its budget by at most ABSORB_LIMIT is raised to its measure rounded up to
+// ABSORB_ROUND bytes, noted in `$comment`; never lowered, never past the
+// limit (a real blow-up stays red), and it always exits 0.
 
 import { execSync } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
@@ -307,6 +312,54 @@ export function overBudget(entries: Record<string, Measure>, budget: Record<stri
   return problems
 }
 
+/** #EXP-2580: the largest overage `--absorb` raises, as a fraction of the budget. */
+export const ABSORB_LIMIT = 0.02
+/** #EXP-2580: a raised budget = the measure rounded up to this many bytes. */
+export const ABSORB_ROUND = 100
+
+/** #EXP-2580 (`--absorb`): the budget file with every entry over its budget
+ *  by at most ABSORB_LIMIT raised to its measure rounded up (in
+ *  `$machines.<machine>` when that machine overrides the entry, else the
+ *  base) and one `$comment` sentence naming the raises; `raised` = those
+ *  sentences' parts, `left` = what stays over. Pure: no raise = `file` as is. */
+export function absorbBudget(
+  file: Record<string, unknown>,
+  entries: Record<string, Measure>,
+  machine?: string
+): { file: Record<string, unknown>; raised: string[]; left: string[] } {
+  const out = structuredClone(file)
+  const budget = budgetFor(file, machine)
+  const overrides = machine ? ((out.$machines as Record<string, Record<string, Budget>>)[machine] ?? {}) : {}
+  const raised: string[] = []
+  const left: string[] = []
+  const up = (n: number) => Math.ceil(n / ABSORB_ROUND) * ABSORB_ROUND
+  for (const [key, m] of Object.entries(entries)) {
+    const b = budget[key]
+    if (!b) continue
+    const target = (overrides[key] ?? out[key]) as Budget
+    const next: Budget = { ...target }
+    for (const field of [`bytes`, `gzip`] as const) {
+      const have = b[field]
+      const got = m[field]
+      if (have === undefined || got === undefined || got <= have) continue
+      const what = `${key}${field === `gzip` ? ` gzip` : ``}`
+      if (got - have > have * ABSORB_LIMIT) {
+        left.push(`${what}: ${got}, budget ${have} (+${got - have}, past ${ABSORB_LIMIT * 100}%)`)
+        continue
+      }
+      next[field] = up(got)
+      raised.push(`${what} ${have} → ${next[field]} (+${got - have} over)`)
+    }
+    if (JSON.stringify(next) !== JSON.stringify(target)) {
+      if (overrides[key]) overrides[key] = next
+      else out[key] = next
+    }
+  }
+  if (raised.length === 0) return { file, raised, left }
+  out.$comment = `${String(out.$comment ?? ``)} #EXP-2580 merge train: the composed tree measured over the summed budgets, raised: ${raised.join(`, `)}.`
+  return { file: out, raised, left }
+}
+
 function report(section: Section, entries: Record<string, Measure>, budget: Record<string, Budget>, previous?: Record<string, Measure>): void {
   console.log(`== ${section}`)
   if (!Object.keys(entries).length) {
@@ -324,13 +377,20 @@ function report(section: Section, entries: Record<string, Measure>, budget: Reco
   }
 }
 
-export async function run(sections: Section[], check: boolean, write: boolean): Promise<boolean> {
+export async function run(sections: Section[], check: boolean, write: boolean, absorb = false): Promise<boolean> {
   const sizes = readSizes()
-  const budget = readBudget()
+  let budget = readBudget()
   let ok = true
   for (const section of sections) {
     const npm = section === `npm` ? await measureNpm() : undefined
     const entries = npm ? npm.entries : section === `xcframework` ? measureXcframework() : section === `android` ? measureAndroid() : measureCrate()
+    if (absorb) {
+      const absorbed = absorbBudget(JSON.parse(readFileSync(BUDGET, `utf8`)), entries, process.env.EXPONENTIAL_UI_SIZE_MACHINE)
+      for (const r of absorbed.raised) console.log(`  ABSORBED  ${r}`)
+      for (const l of absorbed.left) console.log(`  NOT ABSORBED  ${l}`)
+      if (absorbed.raised.length) writeFileSync(BUDGET, `${JSON.stringify(absorbed.file, null, 2)}\n`)
+      budget = readBudget()
+    }
     report(section, entries, budget, sizes.measured[section]?.entries)
     for (const v of npm?.violations ?? []) console.log(`  SPLIT  ${v}`)
     if (npm?.violations.length) ok = false
@@ -355,12 +415,18 @@ if (import.meta.main) {
   const args = process.argv.slice(2)
   const check = args.includes(`--check`)
   const write = args.includes(`--write`)
+  const absorb = args.includes(`--absorb`)
   const picked = args.filter((a) => !a.startsWith(`--`)) as Section[]
   for (const s of picked)
     if (!SECTIONS.includes(s)) {
       console.error(`unknown section ${s}; one of ${SECTIONS.join(`|`)}`)
       process.exit(2)
     }
-  const ok = await run(picked.length ? picked : [...SECTIONS], check, write)
-  process.exit(ok ? 0 : 1)
+  // --absorb never fails the train's compose: what it cannot absorb stays red on the gate.
+  const ok = await run(picked.length ? picked : [...SECTIONS], check, write, absorb).catch((e) => {
+    if (!absorb) throw e
+    console.warn(`--absorb measured nothing: ${(e as Error).message}`)
+    return true
+  })
+  process.exit(ok || absorb ? 0 : 1)
 }

@@ -49,4 +49,13 @@ pub mod text;
 pub mod transport;
 pub mod view;
 
+/// `EXP_UI_TRACE` (the crate README): the painter prints one line per
+/// layout pass and per measure. #EXP-2555: read once; it was looked up in
+/// the process environment (under its lock) on every measure of every
+/// surface, every frame.
+pub(crate) fn trace_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("EXP_UI_TRACE").is_some())
+}
+
 pub use eui_core;

@@ -1,13 +1,13 @@
 import { githubFetch } from "@/lib/integrations/github-client"
 import { githubApiHeaders } from "@/lib/integrations/github-app"
-import { isNotRunTopic } from "@/lib/pr-body"
 
-// EXP-1315: `exponential_pr_open` refuses a UI diff without pictures. The
-// changed paths (GitHub compare base...head) name the UI platforms they
-// touch; each touched platform needs ONE picture whose label starts
-// with that platform word (`web-mobile` counts for web), else `notRun` must
-// name it ("<platform>: <screen you could not run>"). Pure helpers + the one
-// compare read; a compare failure never blocks a PR (the caller skips).
+// EXP-1315 → #EXP-2631: the UI picture rule. The changed paths name the
+// UI platforms they touch; each touched platform needs ONE result picture
+// whose label starts with that platform word (`web-mobile` counts for web).
+// `pr open` only warns (`missingPicturesMessage`); the merge train holds the
+// PR at `pictures` until each one has its picture (merge-train.json
+// READINESS). `notRun` never counts: it only notes a screen in the body.
+// Pure helpers + the one compare read; a compare failure never blocks.
 
 export const UI_PLATFORMS = [`web`, `ios`, `android`, `desktop`] as const
 export type UiPlatform = (typeof UI_PLATFORMS)[number]
@@ -22,11 +22,19 @@ const PLATFORM_ROOTS: readonly [string, UiPlatform][] = [
   [`apps/desktop/crates/eui-gpui/`, `desktop`],
 ]
 
+// #EXP-2631: now that the train enforces it, a path that draws nothing
+// never asks for a picture: tests, the web app's non-component code (only
+// its .tsx and .css draw) and iOS's ExpCore (the domain layer).
+const DRAWS_NOTHING = [/(^|\/)(tests?|Tests|androidTest)\//, /\.test\.[a-z]+$/, /Tests\.swift$/, /^apps\/ios\/ExpCore\//]
+const WEB_APP_DRAWS = /\.(tsx|css)$/
+
 /** The UI platforms a diff touches, in `UI_PLATFORMS` order. */
 export function uiPlatformsOfPaths(paths: readonly string[]): UiPlatform[] {
   const hit = new Set<UiPlatform>()
   for (const raw of paths) {
     const path = raw.replace(/^\.?\//, ``)
+    if (DRAWS_NOTHING.some((pattern) => pattern.test(path))) continue
+    if (path.startsWith(`apps/web/src/`) && !WEB_APP_DRAWS.test(path)) continue
     for (const [root, platform] of PLATFORM_ROOTS) {
       if (path.startsWith(root)) hit.add(platform)
     }
@@ -37,46 +45,22 @@ export function uiPlatformsOfPaths(paths: readonly string[]): UiPlatform[] {
 const startsWithWord = (text: string, word: string) =>
   new RegExp(`^${word}(?![a-z0-9])`, `i`).test(text.trim())
 
-const namesWord = (text: string, word: string) =>
-  new RegExp(`(^|[^a-z0-9])${word}(?![a-z0-9])`, `i`).test(text)
-
-/** The touched platforms with neither a labelled Guide picture nor a
- *  `notRun` mention: the call's string or the Guide's `Not run` topic (a
- *  later pr_open without the argument still passes). */
+/** The touched platforms without a labelled result picture. */
 export function missingPlatformPictures(
   platforms: readonly UiPlatform[],
-  guide:
-    | readonly {
-        topic?: string | null
-        label?: string | null
-        attachmentId?: string | null
-        text?: string | null
-      }[]
-    | null,
-  notRun: string | null | undefined
+  pictures: readonly { label?: string | null; attachmentId?: string | null }[] | null
 ): UiPlatform[] {
-  const entries = guide ?? []
-  const labels = entries
+  const labels = (pictures ?? [])
     .filter((entry) => entry.attachmentId && entry.label)
     .map((entry) => entry.label as string)
-  const notRuns = [
-    ...(notRun ? [notRun] : []),
-    ...entries
-      .filter((entry) => !entry.attachmentId && entry.topic && isNotRunTopic(entry.topic))
-      .map((entry) => entry.text ?? ``),
-  ]
-  return platforms.filter(
-    (platform) =>
-      !labels.some((label) => startsWithWord(label, platform)) &&
-      !notRuns.some((text) => namesWord(text, platform))
-  )
+  return platforms.filter((platform) => !labels.some((label) => startsWithWord(label, platform)))
 }
 
-/** The refusal, naming the exact next step. */
+/** `pr open`'s warning, naming the platforms and the call that fixes it. */
 export function missingPicturesMessage(missing: readonly UiPlatform[]): string {
   return `This diff changes UI on ${missing.join(`, `)} but your session has no picture labelled ${missing
     .map((platform) => `'${platform}-…'`)
-    .join(` / `)}. Capture the screen, then exponential_show {surface, pictures: [{label: '<platform>-<screen>'}]} (letters, digits, '.', '_', '-'; no spaces) and run the returned curl line; or pass notRun: '<platform>: <screen you could not run>'.`
+    .join(` / `)}: the merge train holds the PR until it has one per platform. Capture the screen, then exponential_show {surface, pictures: [{label: '<platform>-<screen>'}]} (letters, digits, '.', '_', '-'; no spaces) and run the returned curl line.`
 }
 
 /** The changed paths of base...head (GitHub caps a compare at 300 files). */

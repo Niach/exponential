@@ -116,15 +116,16 @@ impl Harness<'_> {
 #[gpui::test]
 fn a_plain_roots_composer_carries_its_teams_pick(cx: &mut gpui::TestAppContext) {
     let mut h = harness(json!({}), cx);
-    // Untouched: the pill names its own team, and no key on a send.
+    // Untouched: the pill names its own team (#EXP-2625: the checked
+    // `Only <team>` preset), and no key on a send.
     assert_eq!(h.chips(), Vec::<String>::new());
-    assert_eq!(h.label().as_deref(), Some("One"));
+    assert_eq!(h.label().as_deref(), Some("Only One"));
     assert_eq!(h.row(), Some(vec!["t1".to_string()]));
     assert_eq!(h.send("untouched"), None);
 
     // A toggle: the pill names both (no chips), and the next send names the OTHER team.
     h.toggle("t2");
-    assert_eq!(h.label().as_deref(), Some("One +1"));
+    assert_eq!(h.label().as_deref(), Some("2 teams"));
     assert_eq!(h.chips(), Vec::<String>::new(), "#EXP-2321: no team chips");
     assert_eq!(h.send("toggled"), Some(json!(["t2"])));
 

@@ -83,7 +83,13 @@ async function world() {
     db.select().from(messages).where(eq(messages.sessionId, id)).orderBy(messages.createdAt, messages.id)
   const selfEnd = (summary: string) =>
     endSession({ userId: owner, sessionId: child.sessionId, summary, endedBy: { kind: `session`, id: child.sessionId, title: null } })
-  return { owner, teamId, root, child, pr, row, lines, selfEnd }
+  const { sessionsRouter } = await import(`@/lib/trpc/sessions`)
+  const host = sessionsRouter.createCaller({
+    session: { user: { id: owner } },
+    db,
+    request: new Request(`http://x.test`),
+  } as never)
+  return { owner, teamId, deviceId, root, child, pr, row, lines, selfEnd, host }
 }
 
 describe.skipIf(!ready.ok)(`#EXP-2581 parked sessions`, () => {
@@ -154,5 +160,42 @@ describe.skipIf(!ready.ok)(`#EXP-2581 parked sessions`, () => {
     })
     expect(resumed.sessionId).not.toBe(w.child.sessionId)
     expect((await w.row(resumed.sessionId)).continuedFromId).toBe(w.child.sessionId)
+  })
+
+  // #FEED-359 (tree.json): an older device (<= 0.14.197) tears a parked run
+  // down, or drops a row it briefly could not see, and reports `ended`: a
+  // child holding work idles instead, resumable in place.
+  it(`a parked child's \`ended\` report leaves it idle; a message wakes it in place, never a note`, async () => {
+    const w = await world()
+    await w.pr(44)
+    const parked = await w.selfEnd(`PR #44 is open.`)
+    expect(parked.endedIds).toEqual([])
+    await db.update(sessions).set({ deviceId: w.deviceId }).where(eq(sessions.id, w.child.sessionId))
+    expect(await w.host.report({ sessionId: w.child.sessionId, status: `ended` })).toMatchObject({ status: `idle` })
+    const row = await w.row(w.child.sessionId)
+    expect(row).toMatchObject({ status: `idle`, busy: false, endedAt: null })
+    expect(row.blocked?.kind).toBe(`restarted`)
+    expect((await w.lines(w.child.sessionId)).some((m) => m.body?.startsWith(`Ended:`))).toBe(false)
+    expect((await w.lines(w.root.sessionId)).some((m) => m.card?.kind === `report`)).toBe(false)
+    const sent = await sendSession({
+      userId: w.owner,
+      callerSessionId: w.root.sessionId,
+      viaMcp: true,
+      input: { sessionId: w.child.sessionId, text: `CI is red on #44.` },
+    })
+    expect(sent.sessionId).toBe(w.child.sessionId)
+    expect(sent.warning ?? ``).not.toContain(ENDED_NOTE(w.child.sessionId))
+    const pending = (await w.lines(w.child.sessionId)).find((m) => m.id === sent.messageId)
+    expect(pending?.consumedAt).toBeNull()
+  })
+
+  it(`a child with a live child of its own idles on an \`ended\` report; one holding nothing still ends`, async () => {
+    const w = await world()
+    await db.update(sessions).set({ deviceId: w.deviceId }).where(eq(sessions.id, w.child.sessionId))
+    const grandchild = await sendSession({ userId: w.owner, input: { parentId: w.child.sessionId, text: `Part 1a.` } })
+    expect(await w.host.report({ sessionId: w.child.sessionId, status: `ended` })).toMatchObject({ status: `idle` })
+    expect((await w.row(w.child.sessionId)).status).toBe(`idle`)
+    await endSession({ userId: w.owner, sessionId: grandchild.sessionId })
+    expect(await w.host.report({ sessionId: w.child.sessionId, status: `ended` })).toMatchObject({ status: `ended` })
   })
 })

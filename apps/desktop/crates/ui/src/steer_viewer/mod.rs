@@ -460,16 +460,8 @@ const HISTORY_PAGE_LIMIT: u32 = domain::contract::STEER_FEED_HISTORY_PAGE_MAX;
 /// at the front by a finite amount.
 const WINDOW_FROM_START: FeedItemId = 0;
 
-/// FEED-26 — how long a LIVE run's feed may sit unchanged before the header
-/// stops claiming a healthy "Live". The rule is shared byte-for-byte with the
-/// web, iOS and Android session headers: only a live, unpaused run that is
-/// neither awaiting an answer nor compacting can go stale.
-pub(crate) const STALE_ACTIVITY_AFTER: Duration = Duration::from_secs(10 * 60);
-
-/// How often the header re-reads that clock. The feed is clock-free, so a
-/// caption counting MINUTES needs a beat of its own or it would sit on
-/// whatever number the last event painted.
-const STALE_TICK: Duration = Duration::from_secs(30);
+/// EXP-831: how often a showing rate-limit wall repaints its countdown.
+const WALL_TICK: Duration = Duration::from_secs(30);
 
 /// The pending strip's thumbnail edge (web/iOS parity).
 /// EXP-724: the `/` command menu over the composer — the catalog entries
@@ -685,14 +677,6 @@ pub(crate) struct SteerSessionView {
     /// Bumped whenever a compaction opens; a [`COMPACTION_TIMEOUT`] backstop
     /// that finds its generation superseded exits without clearing.
     compaction_generation: u64,
-    /// FEED-26: when the feed last MOVED — the clock behind the header's
-    /// "No activity for N min". Stamped on any appended/replaced row and on
-    /// the edge into [`ViewerPhase::Live`], deliberately NOT read off event
-    /// `at` timestamps (optional on the wire, and a host's clock is not
-    /// ours). A reopened tab replays its backlog, which stamps: a view built
-    /// over an already-stalled run waits out the window once more before it
-    /// says so.
-    last_activity: std::time::Instant,
     /// Composer.
     input: Entity<TextareaState>,
     /// EXP-790: the `@`-member / `#`-issue / `:`-emoji completion layered on
@@ -745,9 +729,6 @@ pub(crate) struct SteerSessionView {
     /// EXP-789: the subagent tab in focus (`None` = Main). Only honoured
     /// while that subagent's tab is visible ([`Self::active_subagent`]).
     focused_subagent: Option<String>,
-    /// #EXP-2074 (DEV-ONLY, `EXP_DEV_SUBAGENT=<subagentId>`): that
-    /// subagent's tab still waits to be focused once the feed holds it.
-    dev_subagent_pending: bool,
     /// EXP-788: the option the keyboard has highlighted on the pending card
     /// (↑/↓), and which card it was highlighted on — a new card starts with
     /// nothing highlighted.
@@ -823,6 +804,10 @@ pub(crate) struct SteerSessionView {
     /// EXP-1240: the workflow Work cards whose folded row is open (keyed by
     /// workflow id). VIEW state, never persisted.
     open_work_folds: HashSet<String>,
+    /// #EXP-2630 HOLD (work-card.json): each running workflow's tallest
+    /// rows (+ reserve) drawn this run, by its id: its card never shrinks
+    /// mid-run (phases side by side folding).
+    work_holds: std::cell::RefCell<HashMap<String, f32>>,
     /// EXP-884: the §4 duplicate edges, asked per workflow row.
     duplicates: Vec<crate::session_rows::DuplicateWarning>,
     /// EXP-916: the edited-files cards whose `{n} more` half is unfolded,

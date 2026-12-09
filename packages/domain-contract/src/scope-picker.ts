@@ -32,6 +32,8 @@ export interface ScopeBoard {
   sortOrder: number
   icon?: string | null
   repositoryId?: string | null
+  /** #EXP-2628: the board's colour (hex), its glyph's tint in the Select. */
+  color?: string | null
 }
 
 export interface ScopeRepository {
@@ -476,4 +478,75 @@ export function scopeMultiKey(input: { key: string; query: string }): ScopeMulti
 /** The checked teams' names, sidebar order (the pill's tooltip). */
 export function scopeMultiNames(input: { teams: readonly ScopeTeam[]; teamIds: readonly string[] | null }): string[] {
   return checkedTeams(input.teams, input.teamIds).map((team) => team.name)
+}
+
+// ── The popup as THE genUI Select (#EXP-2625, `select`) ─────────────────────
+
+export const SCOPE_SELECT_COPY = fixture.select.copy
+
+export interface ScopeSelectInput extends ScopeWorld {
+  mode: ScopeMode
+  multi?: boolean
+  value: ScopeValue
+  /** Multi: the team Only targets (null = none: the preset is disabled). */
+  current?: string | null
+  /** Team pictures by team id (null / missing = initials). */
+  images?: Record<string, string | null | undefined>
+  /** The resolved default's reason: its hint is the picked option's description. */
+  reason?: ScopeReason | null
+}
+
+type SelectOption = { label: string; selectedLabel?: string; value: string; description?: string; image?: string; icon?: string; iconColor?: string; hint?: string; section: string }
+type SelectPreset = { label: string; values?: string[]; disabled?: boolean }
+export interface ScopeSelectProps {
+  triggerVariant: `button`
+  name: `scope`
+  label: string
+  placeholder: string
+  value: string
+  options: SelectOption[]
+  multiple?: true
+  presets?: SelectPreset[]
+  countLabel?: string
+}
+
+/** The picked option carries the default's reason hint as its description. */
+function described(options: SelectOption[], picked: string | null, reason: ScopeReason | null | undefined): SelectOption[] {
+  const hint = reason ? SCOPE_REASON_HINTS[reason] : null
+  if (!hint || !picked) return options
+  return options.map((option) => (option.value === picked ? { ...option, description: hint } : option))
+}
+
+/** The genUI Select node's props every surface mounts for the scope pick. */
+export function scopeSelectProps(input: ScopeSelectInput): ScopeSelectProps {
+  const ix = index(input)
+  const copy = SCOPE_PICKER_COPY
+  if (input.mode === `teamBoard`) {
+    const options: SelectOption[] = []
+    for (const team of ix.teams)
+      for (const board of ix.boardsByTeam.get(team.id) ?? [])
+        options.push({ label: board.name, selectedLabel: copy.pair.replace(`{team}`, team.name).replace(`{board}`, board.name), value: board.id, icon: board.icon || (board.repositoryId ? `code` : `square-kanban`), ...(board.color ? { iconColor: board.color } : {}), hint: board.prefix, section: team.name })
+    return { triggerVariant: `button`, name: `scope`, label: SCOPE_SELECT_COPY.board, placeholder: copy.chooseBoard, value: input.value.boardId ?? ``, options: described(options, input.value.boardId, input.reason) }
+  }
+  const options: SelectOption[] = ix.teams.map((team) => ({ label: team.name, value: team.id, image: input.images?.[team.id] ?? ``, section: copy.teams }))
+  const base = { triggerVariant: `button` as const, name: `scope` as const, label: copy.teams, placeholder: copy.chooseTeam }
+  if (!input.multi) return { ...base, value: input.value.teamId ?? ``, options: described(options, input.value.teamId, input.reason) }
+  const checked = checkedTeams(ix.teams, input.value.teamIds).map((team) => team.id)
+  const current = ix.teams.find((team) => team.id === input.current)
+  const only: SelectPreset = current ? { label: SCOPE_SELECT_COPY.onlyTeam.replace(`{team}`, current.name), values: [current.id] } : { label: SCOPE_SELECT_COPY.onlyThis, values: [], disabled: true }
+  return { ...base, multiple: true, value: checked.join(`,`), presets: [{ label: copy.all }, only], countLabel: SCOPE_SELECT_COPY.count, options }
+}
+
+/** The Select's `change {value}` as the scope value. */
+export function scopeSelectChange(input: ScopeWorld & { mode: ScopeMode; multi?: boolean; value: string; locked?: string | null }): ScopeValue {
+  const ix = index(input)
+  if (input.mode === `teamBoard`) {
+    const board = ix.boardById.get(input.value)
+    return { teamId: board?.teamId ?? null, boardId: board ? board.id : null, teamIds: null }
+  }
+  if (!input.multi) return { teamId: input.value || null, boardId: null, teamIds: null }
+  const picked = new Set(input.value.split(`,`).filter(Boolean))
+  if (input.locked) picked.add(input.locked)
+  const ids = ix.teams.filter((team) => picked.has(team.id)).map((team) => team.id)
+  return { teamId: null, boardId: null, teamIds: ids.length === 0 || ids.length === ix.teams.length ? null : ids }
 }

@@ -200,9 +200,14 @@ impl ExpGit {
         Ok(key.to_string())
     }
 
-    /// The cursor file of `git_dir` for this server (the newest pack seq it holds).
+    /// The cursor file of `git_dir` for this server and repository (the
+    /// newest pack seq it holds). #EXP-2626: keyed on the token's
+    /// REPOSITORY, never the token itself: every job (and every credentials
+    /// call) mints a new token, so a token-keyed cursor started at 0 each
+    /// time and re-downloaded and re-indexed every pack of the repo.
     fn cursor_path(&self, git_dir: &Path) -> PathBuf {
-        let tag = crate::content_id(format!("{}|{}", self.base, self.token.split('.').next().unwrap_or_default()).as_bytes());
+        let repo = token_repository(&self.token).unwrap_or_default();
+        let tag = crate::content_id(format!("{}|{repo}", self.base).as_bytes());
         git_dir.join("ecode").join(format!("exp-{}.cursor", &tag[..16]))
     }
 
@@ -246,11 +251,11 @@ impl ExpGit {
     /// copy re-reads from the first pack).
     pub fn fetch_wanted(&self, git_dir: &Path, wanted: &[&str]) -> Result<()> {
         self.fetch(git_dir, false)?;
-        if wanted.iter().all(|sha| has_object(git_dir, sha)) {
+        if missing_objects(git_dir, wanted)?.is_empty() {
             return Ok(());
         }
         self.fetch(git_dir, true)?;
-        match wanted.iter().find(|sha| !has_object(git_dir, sha)) {
+        match missing_objects(git_dir, wanted)?.first() {
             Some(sha) => Err(Error::git("fetch", format!("the remote does not hold {sha}"))),
             None => Ok(()),
         }
@@ -264,7 +269,9 @@ impl ExpGit {
         }
         let input = Scratch(scratch("revs"));
         let mut lines: Vec<String> = tips.to_vec();
-        lines.extend(remote.refs.values().filter(|sha| has_object(git_dir, sha)).map(|sha| format!("^{sha}")));
+        let shas: Vec<&str> = remote.refs.values().map(String::as_str).collect();
+        let missing = missing_objects(git_dir, &shas)?;
+        lines.extend(shas.iter().filter(|sha| !missing.iter().any(|m| m == *sha)).map(|sha| format!("^{sha}")));
         std::fs::write(&input.0, lines.join("\n") + "\n").map_err(|e| Error::git("pack-objects", e))?;
         let pack = Scratch(scratch("push.pack"));
         git_at(git_dir).args(["pack-objects", "--stdout", "--revs", "--quiet"]).run_files(Some(&input.0), Some(&pack.0))?;
@@ -377,19 +384,77 @@ pub(crate) fn has_object(git_dir: &Path, sha: &str) -> bool {
     git_at(git_dir).args(["cat-file", "-e", &format!("{sha}^{{object}}")]).run().is_ok()
 }
 
+/// #EXP-2626: the shas of `wanted` the repository lacks, in ONE
+/// `cat-file --batch-check` (a process per sha took seconds on a repo of
+/// 1600 refs, before every job).
+pub(crate) fn missing_objects(git_dir: &Path, wanted: &[&str]) -> Result<Vec<String>> {
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let input = Scratch(scratch("batch-check.in"));
+    let output = Scratch(scratch("batch-check.out"));
+    std::fs::write(&input.0, wanted.join("\n") + "\n").map_err(|e| Error::git("cat-file", e))?;
+    git_at(git_dir).args(["cat-file", "--batch-check=%(objectname)"]).run_files(Some(&input.0), Some(&output.0))?;
+    let out = std::fs::read_to_string(&output.0).map_err(|e| Error::git("cat-file", e))?;
+    Ok(out.lines().filter_map(|line| line.strip_suffix(" missing")).map(str::to_string).collect())
+}
+
+/// The repository a repo token names (`expg_<base64url JSON {r, …}>.<mac>`).
+fn token_repository(token: &str) -> Option<String> {
+    let body = token.strip_prefix("expg_")?.split('.').next()?;
+    let payload: Value = serde_json::from_slice(&base64url_decode(body)?).ok()?;
+    payload["r"].as_str().map(str::to_string)
+}
+
+fn base64url_decode(text: &str) -> Option<Vec<u8>> {
+    let value = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in text.bytes().filter(|c| *c != b'=') {
+        acc = (acc << 6) | value(c)?;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
 fn is_ancestor(git_dir: &Path, ancestor: &str, of: &str) -> bool {
     git_at(git_dir).args(["merge-base", "--is-ancestor", ancestor, of]).run().is_ok()
 }
 
-/// Makes the repository's refs equal `refs` (a job's cache mirrors the remote).
+/// Refs a job keeps in its cache that the remote never holds (an import's
+/// copy of the other remote, `exp_jobs::IMPORTED`).
+const LOCAL_ONLY: &[&str] = &["refs/import/"];
+
+/// Makes the repository's refs equal `refs` (a job's cache mirrors the
+/// remote). #EXP-2626: only the refs that differ are written (a steady cache
+/// writes nothing), and `LOCAL_ONLY` refs stay (a quick job's sync runs
+/// beside an import).
 pub(crate) fn mirror_refs(git_dir: &Path, refs: &BTreeMap<String, String>) -> Result<()> {
-    let existing = git_at(git_dir).args(["for-each-ref", "--format=%(refname)"]).run()?;
+    let existing = git_at(git_dir).args(["for-each-ref", "--format=%(refname) %(objectname)"]).run()?;
+    let existing: BTreeMap<&str, &str> = existing.lines().filter_map(|line| line.split_once(' ')).collect();
     let mut script = String::new();
-    for name in existing.lines().filter(|n| !n.is_empty() && !refs.contains_key(*n)) {
+    for name in existing.keys().filter(|n| !refs.contains_key(**n) && !LOCAL_ONLY.iter().any(|p| n.starts_with(p))) {
         script.push_str(&format!("delete {name}\n"));
     }
-    for (name, sha) in refs {
+    for (name, sha) in refs.iter().filter(|(name, sha)| existing.get(name.as_str()) != Some(&sha.as_str())) {
         script.push_str(&format!("update {name} {sha}\n"));
+    }
+    if script.is_empty() {
+        return Ok(());
     }
     let input = Scratch(scratch("update-ref"));
     std::fs::write(&input.0, script).map_err(|e| Error::git("update-ref", e))?;
@@ -421,5 +486,61 @@ mod transfer_retry_tests {
             Err(Error::Http { status: 403, detail: "expired".into() })
         });
         assert!(matches!(refused, Err(Error::Http { status: 403, .. })) && calls == 1);
+    }
+}
+
+#[cfg(test)]
+mod cache_sync_tests {
+    use super::*;
+
+    fn token(payload: &str) -> String {
+        const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let bytes = payload.as_bytes();
+        let mut body = String::new();
+        for chunk in bytes.chunks(3) {
+            let n = chunk.iter().enumerate().fold(0u32, |acc, (i, b)| acc | (*b as u32) << (16 - 8 * i));
+            for i in 0..=chunk.len() {
+                body.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+            }
+        }
+        format!("expg_{body}.mac")
+    }
+
+    /// #EXP-2626: every job carries a fresh token (its expiry differs); the
+    /// cursor must not, or each job re-reads every pack of the repo.
+    #[test]
+    fn the_pack_cursor_outlives_the_token() {
+        let dir = std::env::temp_dir();
+        let a = ExpGit::new("https://x.test", token(r#"{"r":"repo-1","u":"u","s":"job","exp":1}"#)).unwrap();
+        let b = ExpGit::new("https://x.test", token(r#"{"r":"repo-1","u":"u","s":"job","exp":22}"#)).unwrap();
+        let other = ExpGit::new("https://x.test", token(r#"{"r":"repo-2","u":"u","s":"job","exp":1}"#)).unwrap();
+        assert_eq!(token_repository(&a.token).as_deref(), Some("repo-1"));
+        assert_eq!(a.cursor_path(&dir), b.cursor_path(&dir));
+        assert_ne!(a.cursor_path(&dir), other.cursor_path(&dir));
+    }
+
+    #[test]
+    fn missing_objects_and_ref_sync_take_one_pass() {
+        let dir = scratch("sync-test.git");
+        let git = |args: &[&str]| git_at(&dir).args(args.iter().copied()).run().unwrap().trim().to_string();
+        crate::LocalRepo::init_bare(&dir).unwrap();
+        let tree = git(&["mktree"]);
+        let commit = git_at(&dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", &tree, "-m", "one"])
+            .run()
+            .unwrap()
+            .trim()
+            .to_string();
+        let absent = "1111111111111111111111111111111111111111";
+        assert_eq!(missing_objects(&dir, &[&commit, absent]).unwrap(), vec![absent.to_string()]);
+        git(&["update-ref", "refs/import/heads/x", &commit]);
+        git(&["update-ref", "refs/heads/gone", &commit]);
+        let refs: BTreeMap<String, String> = [("refs/heads/main".to_string(), commit.clone())].into();
+        mirror_refs(&dir, &refs).unwrap();
+        // A second sync of equal refs writes nothing (and does not fail).
+        mirror_refs(&dir, &refs).unwrap();
+        let listed = git(&["for-each-ref", "--format=%(refname)"]);
+        assert_eq!(listed.lines().collect::<Vec<_>>(), ["refs/heads/main", "refs/import/heads/x"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

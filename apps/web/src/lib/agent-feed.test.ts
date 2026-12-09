@@ -2693,6 +2693,22 @@ describe(`runningWorkflow and the phase strip`, () => {
     expect(workflowLaneAgent(wf, { phase: 2, lane: 0 })).toBeNull()
   })
 
+  it(`#EXP-2630: a capped phase's lane opens the agent it shows`, () => {
+    const states = [`done`, `done`, `running`, `queued`, `queued`, `error`, `queued`, `running`] as const
+    const wf = {
+      id: `w`,
+      name: `cap`,
+      status: `running` as const,
+      phases: [{ index: 1, title: `Verify` }],
+      agents: states.map((state, i) => ({ index: i + 1, phaseIndex: 1, state, agentId: `ag-${i + 1}` })),
+    }
+    const card = workflowWorkCard(wf)
+    const row = card.rows[0]
+    expect(row.type === `phase` && row.more).toBe(`+2 more`)
+    // Shown (index order): 3, 4, 5, 6, 7, 8 (the two done ones counted).
+    expect([0, 1, 5].map((lane) => workflowLaneAgent(wf, { phase: 0, lane })?.agentId)).toEqual([`ag-3`, `ag-4`, `ag-8`])
+  })
+
   it(`EXP-1240: nothing folds, nothing is spelled out`, () => {
     const wf = {
       id: `w`,

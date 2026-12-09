@@ -19,6 +19,7 @@ import { useDuplicateInterception } from "@/hooks/use-duplicate-interception"
 import { statusUpdatePayload } from "@/lib/team-statuses"
 import { useIssueRefs } from "@/components/issue-ref-provider"
 import { MoveBoardConfirmDialog } from "@/components/issue-properties/move-board-confirm"
+import { ScopePicker } from "@/components/scope-picker"
 import {
   RELATION_SIDES,
   pickLabel,
@@ -132,6 +133,10 @@ export function IssueMenuSession({
   // server renumbers the issue in the target board (EXP-428 — same flow as
   // the detail sidebar's BoardPicker).
   const [pendingBoard, setPendingBoard] = useState<Board | null>(null)
+  // #EXP-2628: "Move to board" opens THE ScopePicker at the menu's anchor.
+  const [moveOpen, setMoveOpen] = useState(false)
+  // The closing menu leaves the focus to the picker (a restore dismisses it).
+  const [moveHandoff, setMoveHandoff] = useState(false)
   // EXP-1215: Delete confirms in the shared `delete-issue` prompt, the card
   // the header's `…` menu and the phone menu raise too.
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -244,14 +249,13 @@ export function IssueMenuSession({
               onApplyDueDate: (date) =>
                 void updateIssue({ dueDate: formatDateForMutation(date) }),
             }),
+            // Deferred past the menu close + focus restore so the popup's
+            // focus does not fight Radix.
             "move-board": boardSlot({
-              issue,
-              teams,
-              boards,
-              // Deferred past the menu close + focus restore so the dialog's
-              // focus trap doesn't fight Radix.
-              onSelect: (board) => setTimeout(() => setPendingBoard(board), 0),
-              close: () => onOpenChange(false),
+              onOpen: () => {
+                setMoveHandoff(true)
+                setTimeout(() => setMoveOpen(true), 0)
+              },
             }),
             // EXP-760: the same six sides the issue header's `…` offers.
             "add-relation": {
@@ -284,11 +288,29 @@ export function IssueMenuSession({
         aria-label="Issue actions"
         title={issue?.identifier}
         contentClassName="w-(--menu-max-width)"
-        returnFocus={target.origin}
+        returnFocus={moveHandoff ? null : target.origin}
         data-testid="issue-context-menu"
       />
 
       {duplicatePicker}
+
+      {issue && (
+        <ScopePicker
+          mode="teamBoard"
+          teams={teams}
+          boards={boards}
+          value={{ teamId: issue.teamId, boardId: issue.boardId, teamIds: null }}
+          onPick={(option) => {
+            const board = boards.find((row) => row.id === option.board)
+            // The pick lands in the confirmation first (the server renumbers).
+            if (board && board.id !== issue.boardId) setPendingBoard(board)
+          }}
+          hideTrigger
+          anchor={target.anchor}
+          open={moveOpen}
+          onOpenChange={setMoveOpen}
+        />
+      )}
       {addRelation.dialog}
 
       <MoveBoardConfirmDialog

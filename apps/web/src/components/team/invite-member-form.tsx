@@ -149,7 +149,6 @@ export function InviteMemberForm({
   const buttons = (
     <>
       <Button
-        className={layout === `stack` ? undefined : `shrink-0`}
         onClick={() => void handleSend()}
         disabled={!email.trim() || adding}
         pending={sending}
@@ -161,7 +160,6 @@ export function InviteMemberForm({
       {allowAddWithoutInvite && (
         <Button
           variant="outline"
-          className={layout === `stack` ? undefined : `shrink-0`}
           onClick={() => void handleAdd()}
           disabled={!email.trim() || sending}
           pending={adding}
@@ -174,47 +172,58 @@ export function InviteMemberForm({
     </>
   )
 
+  const fields = (
+    <>
+      <Input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Name"
+        autoComplete="off"
+        aria-label="Invite name"
+        autoFocus={autoFocus === `name`}
+        className={layout === `stack` ? undefined : `sm:min-w-0 sm:flex-[2_1_0%]`}
+      />
+      <Input
+        type="email"
+        value={email}
+        onChange={(e) => {
+          setEmail(e.target.value)
+          setEmailError(null)
+        }}
+        placeholder="teammate@example.com"
+        aria-label="Invite email address"
+        aria-invalid={emailError ? true : undefined}
+        autoFocus={autoFocus === `email`}
+        onKeyDown={(e) => {
+          if (e.key === `Enter` && !busy) void handleSend()
+        }}
+        className={layout === `stack` ? undefined : `sm:min-w-0 sm:flex-[3_1_0%]`}
+      />
+    </>
+  )
+
   return (
     <div className="space-y-2">
-      <div
-        className={
-          layout === `stack`
-            ? `flex flex-col gap-2`
-            : `flex flex-col gap-2 sm:flex-row sm:items-center`
-        }
-      >
-        <Input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Name"
-          autoComplete="off"
-          aria-label="Invite name"
-          autoFocus={autoFocus === `name`}
-          className={layout === `stack` ? undefined : `sm:w-44`}
-        />
-        <Input
-          type="email"
-          value={email}
-          onChange={(e) => {
-            setEmail(e.target.value)
-            setEmailError(null)
-          }}
-          placeholder="teammate@example.com"
-          aria-label="Invite email address"
-          aria-invalid={emailError ? true : undefined}
-          autoFocus={autoFocus === `email`}
-          onKeyDown={(e) => {
-            if (e.key === `Enter` && !busy) void handleSend()
-          }}
-        />
-        {/* Stack: the buttons trail on their own line (a dialog column is
-            too narrow for the fields and two buttons abreast). */}
-        {layout === `stack` ? (
+      {/* Stack: one field per line, the buttons trailing on their own line
+          (a dialog column). Row (#EXP-2624): the fields TAKE the row (at
+          least 22rem together, Name 2 : email 3) and the buttons sit at its
+          end, wrapping below the fields when the row is too narrow for
+          both; phones stack like the natives. */}
+      {layout === `stack` ? (
+        <div className="flex flex-col gap-2">
+          {fields}
           <div className="flex justify-end gap-2">{buttons}</div>
-        ) : (
-          buttons
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex flex-col gap-2 sm:min-w-0 sm:flex-[1_1_22rem] sm:flex-row">
+            {fields}
+          </div>
+          <div className="flex flex-col gap-2 sm:ml-auto sm:shrink-0 sm:flex-row">
+            {buttons}
+          </div>
+        </div>
+      )}
       <FieldError>{emailError}</FieldError>
       {inviteUrl && <InviteLinkRow url={inviteUrl} />}
     </div>

@@ -1,7 +1,7 @@
 // VAPP-87 + round 1: what every painted node reads from its surface.
 
 import { createContext, useContext } from "react"
-import type { ExtensionDef, Formatter, ModeName, ResolvedTheme, ScrollAlign, TemplateBudget, UiNode } from "@exponential_app/eui"
+import type { ExtensionDef, FormFactor, Formatter, ModeName, ResolvedTheme, ScrollAlign, TemplateBudget, UiNode } from "@exponential_app/eui"
 import type { CompiledTheme } from "@exponential_app/eui/web"
 import type { HostPlugin } from "./host"
 import type { ReactExtension } from "./extensions"
@@ -93,6 +93,13 @@ export interface SurfaceContextValue {
 }
 
 export const SurfaceContext = createContext<SurfaceContextValue | null>(null)
+
+/** #EXP-2427: the APP's form factor for every surface under it (an app
+ *  provides `phone` on a phone-sized viewport, `wide` on a desktop one), so
+ *  a narrow pane on a desktop never matches `@media (form-factor: phone)`.
+ *  A surface's own `formFactor` prop wins; neither = derived from the
+ *  surface width. */
+export const HostFormFactorContext = createContext<FormFactor | undefined>(undefined)
 
 export function useSurfaceContext(): SurfaceContextValue {
   const ctx = useContext(SurfaceContext)

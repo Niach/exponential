@@ -2065,3 +2065,340 @@ fn a_synced_tail_row_leaving_never_moves_a_reader_up_in_the_tail(cx: &mut gpui::
     assert!(now.is_some_and(|now| (now - y).abs() <= 0.5), "settled: {text:?} {y} -> {now:?}");
     assert!(!chat_at_bottom(&view, cx), "not pulled to the bottom");
 }
+
+// ---------------------------------------------------------------------------
+// #EXP-2630: a running Workflow's live card, tick by tick
+// ---------------------------------------------------------------------------
+
+/// The live workflow at progress step `k`: four phases, the lanes of each
+/// starting and finishing a few per step, the last phase one lane;
+/// `announced` = a started phase lists every lane at once (queued ones
+/// too), as a workflow that declares its agents up front.
+fn workflow_of(k: usize, announced: bool) -> steer::WorkflowState {
+    use steer::{WorkflowAgent, WorkflowAgentState, WorkflowPhase, WorkflowStatus};
+    let phases = [("Explore", 6usize), ("Audit", 8), ("Verify", 10), ("Synthesize", 1)];
+    let mut agents = Vec::new();
+    let mut index = 0u32;
+    for (p, (_, lanes)) in phases.iter().enumerate() {
+        let first = index as usize + 1;
+        let phase_started = k >= (first * 2) / 3;
+        for lane in 0..*lanes {
+            index += 1;
+            // Agent `index` starts at step 2·index/3 and runs 3 steps.
+            let start = (index as usize * 2) / 3;
+            let state = if k < start {
+                WorkflowAgentState::Queued
+            } else if k < start + 3 {
+                WorkflowAgentState::Running
+            } else {
+                WorkflowAgentState::Done
+            };
+            if state == WorkflowAgentState::Queued && lane > 0 && !(announced && phase_started) {
+                continue;
+            }
+            agents.push(WorkflowAgent {
+                index,
+                label: format!("{}-{lane}", phases[p].0.to_lowercase()),
+                phase_index: Some(p as u32 + 1),
+                agent_id: Some(format!("a{index}")),
+                model: Some("sonnet".into()),
+                state,
+                duration_ms: (state == WorkflowAgentState::Done).then_some(61_000 + index as u64 * 7_000),
+                ..WorkflowAgent::default()
+            });
+        }
+    }
+    steer::WorkflowState {
+        id: "wf1".into(),
+        name: "dependency-review".into(),
+        status: WorkflowStatus::Running,
+        phases: phases.iter().enumerate().map(|(p, (title, _))| WorkflowPhase { index: p as u32 + 1, title: title.to_string() }).collect(),
+        agents,
+        ..steer::WorkflowState::default()
+    }
+}
+
+/// Every painted host row and bubble text of the document: id → top (px).
+fn painted_tops(document: &Entity<eui_gpui::view::SurfaceView>, cx: &mut gpui::VisualTestContext) -> std::collections::HashMap<String, (f32, f32)> {
+    cx.update(|_, cx| {
+        let document = document.read(cx);
+        document
+            .placed_nodes()
+            .iter()
+            .filter(|node| !node.hidden && !node.removed && (node.id.starts_with("chat_row_host.") || node.component == "Markdown"))
+            .filter_map(|node| {
+                let bounds = document.painted_bounds(&node.id)?;
+                Some((node.id.clone(), (f32::from(bounds.origin.y), f32::from(bounds.size.height))))
+            })
+            .collect()
+    })
+}
+
+/// One tick's count: frames drawn until nothing asked for another, the
+/// rows above the card that moved on screen (per frame, summed), the
+/// largest move, the card's height change, and the frames whose list
+/// offset jumped.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+struct TickCount {
+    frames: usize,
+    shifts: usize,
+    max_shift: f32,
+    card_dh: f32,
+    misfits: usize,
+    /// Bubble bodies the tick prepared (a whole push of the document).
+    bodies: usize,
+}
+
+struct WorkflowRig<'a> {
+    view: Entity<SessionChatScreenView>,
+    cx: &'a mut gpui::VisualTestContext,
+    seq: u64,
+    announced: bool,
+    notified: std::rc::Rc<std::cell::Cell<usize>>,
+    _watch: Vec<gpui::Subscription>,
+}
+
+impl WorkflowRig<'_> {
+    fn card_id(&mut self) -> String {
+        let inner = chat_inner(&self.view, self.cx);
+        let id = self.cx.update(|_, cx| {
+            inner.read(cx).feed_for_test().items().iter().find(|item| matches!(&item.kind, steer::FeedKind::Tool { call_id: Some(id), .. } if id == "wf1")).map(|item| item.id)
+        });
+        crate::chat_tab_transcript::host_id(&crate::chat_tab_transcript::row_key(id.expect("the Workflow row")))
+    }
+
+    /// One progress tick: the clock a second on, the workflow at step `k`
+    /// (`None` = the timer alone), then frames until none asks for one.
+    fn tick(&mut self, k: Option<usize>) -> TickCount {
+        let document = chat_document(&self.view, self.cx);
+        let card = self.card_id();
+        let mut before = painted_tops(&document, self.cx);
+        let inner = chat_inner(&self.view, self.cx);
+        let misfits_before = self.cx.update(|_, cx| inner.read(cx).chat_transcript().misfits().len());
+        crate::chat_tab_transcript::counters::reset();
+        if let Some(k) = k {
+            self.seq += 1;
+            apply_events(&self.view, vec![steer::ViewerEvent::Activity(self.seq, steer::ActivityEvent::workflow(workflow_of(k, self.announced)))], self.cx);
+        }
+        self.cx.executor().advance_clock(std::time::Duration::from_millis(1000));
+        let mut count = TickCount::default();
+        let card_h0 = before.get(&card).map(|(_, h)| *h);
+        for _ in 0..8 {
+            let asked = self.notified.get();
+            one_frame(self.cx);
+            count.frames += 1;
+            let now = painted_tops(&document, self.cx);
+            let card_y = now.get(&card).map(|(y, _)| *y).unwrap_or(f32::MAX);
+            for (id, (y, _)) in &now {
+                if *id == card || *y >= card_y {
+                    continue;
+                }
+                if let Some((was, _)) = before.get(id) {
+                    let dy = (y - was).abs();
+                    if dy > 0.5 {
+                        count.shifts += 1;
+                        count.max_shift = count.max_shift.max(dy);
+                    }
+                }
+            }
+            before = now;
+            self.cx.run_until_parked();
+            if self.notified.get() == asked {
+                break;
+            }
+        }
+        count.card_dh = before.get(&card).map(|(_, h)| *h).zip(card_h0).map_or(0., |(h, h0)| h - h0);
+        count.misfits = self.cx.update(|_, cx| inner.read(cx).chat_transcript().misfits().len()) - misfits_before;
+        count.bodies = crate::chat_tab_transcript::counters::take().2;
+        count
+    }
+}
+
+/// A chat whose agent runs a Workflow under 40 rows of history, settled.
+fn workflow_rig(announced: bool, cx: &mut gpui::TestAppContext) -> WorkflowRig<'_> {
+    seed_agent_chat("Hey", cx);
+    let (view, cx) = cx.add_window_view(|window, cx| SessionChatScreenView::new("r1".to_string(), window, cx));
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
+    let line = "A line of the agent's narration that wraps once or twice in the reading column of the chat, so rows differ.";
+    let mut events = vec![steer::ViewerEvent::Phase(steer::ViewerPhase::Live)];
+    let mut seq = 0u64;
+    let mut push = |event, events: &mut Vec<steer::ViewerEvent>| {
+        seq += 1;
+        events.push(steer::ViewerEvent::Activity(seq, event));
+    };
+    for n in 0..20u64 {
+        push(steer::ActivityEvent::tool("Bash", Some(format!("step {n}"))), &mut events);
+        push(steer::ActivityEvent::narration(&line.repeat(1 + (n % 3) as usize)), &mut events);
+    }
+    let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 - 21 * 60_000;
+    push(steer::ActivityEvent::turn_at(steer::TurnState::Started, Some(started), Some(12_000)), &mut events);
+    push(steer::ActivityEvent::Tool { name: "Workflow".into(), detail: Some("dependency-review".into()), id: Some("wf1".into()), tool_kind: None, subagent_id: None, at: Some(started) }, &mut events);
+    push(steer::ActivityEvent::workflow(workflow_of(0, announced)), &mut events);
+    apply_events(&view, events, cx);
+    let document = chat_document(&view, cx);
+    cx.update(|_, cx| document.update(cx, |document, _| document.record_bounds(true)));
+    settle_frames(cx);
+    let notified = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let inner = chat_inner(&view, cx);
+    let watch = cx.update(|_, cx| {
+        let (a, b) = (notified.clone(), notified.clone());
+        vec![cx.observe(&inner, move |_, _| a.set(a.get() + 1)), cx.observe(&document, move |_, _| b.set(b.get() + 1))]
+    });
+    WorkflowRig { view, cx, seq, announced, notified, _watch: watch }
+}
+
+/// #EXP-2630 probe: per tick, at the bottom and scrolled up.
+#[gpui::test]
+#[ignore = "a probe: --ignored --nocapture"]
+fn workflow_tick_probe(cx: &mut gpui::TestAppContext) {
+    let mut rig = workflow_rig(std::env::var("EXP_2630_ANNOUNCED").is_ok(), cx);
+    for (label, scrolled) in [("bottom", false), ("reading", true)] {
+        if scrolled {
+            wheel_chat(&rig.view, 300., rig.cx);
+            settle_frames(rig.cx);
+        }
+        let mut all = Vec::new();
+        for k in 1..=20 {
+            let count = rig.tick((k % 3 != 0).then_some(k));
+            println!("[2630] {label} tick {k:2}: {count:?}");
+            all.push(count);
+        }
+        let n = all.len() as f32;
+        println!(
+            "[2630] {label}: frames/tick {:.2} · shifts/tick {:.2} · max shift {:.1} px · card height changes {} · misfits {}",
+            all.iter().map(|c| c.frames).sum::<usize>() as f32 / n,
+            all.iter().map(|c| c.shifts).sum::<usize>() as f32 / n,
+            all.iter().map(|c| c.max_shift).fold(0., f32::max),
+            all.iter().filter(|c| c.card_dh.abs() > 0.5).count(),
+            all.iter().map(|c| c.misfits).sum::<usize>(),
+        );
+    }
+}
+
+/// #EXP-2630 (work-card.json RESERVE, LANE CAP): while a workflow runs,
+/// one progress tick (or the timer alone) draws ONE frame, paints every
+/// row at its measured height, never shrinks the card, and moves the rows
+/// above it only when the card grew (a lane arrived): a following reader
+/// at the bottom sees no jump when lanes finish or a phase folds (before:
+/// the whole chat slid by up to 372 px on every fold).
+#[gpui::test]
+fn a_running_workflow_card_moves_no_row_above_it_per_tick(cx: &mut gpui::TestAppContext) {
+    let mut rig = workflow_rig(false, cx);
+    let mut grew = 0;
+    for k in 1..=20 {
+        let count = rig.tick((k % 3 != 0).then_some(k));
+        assert!(count.frames <= 1, "tick {k}: {count:?}");
+        assert_eq!(count.misfits, 0, "tick {k}: {count:?}");
+        assert!(count.card_dh >= -0.5, "tick {k}: the card shrank mid-run: {count:?}");
+        // #EXP-2630: the card's (and the working row's) progress lays out
+        // those rows alone: no whole push (every bubble's prose prepared).
+        assert_eq!(count.bodies, 0, "tick {k}: a progress event pushed the whole document: {count:?}");
+        if count.card_dh > 0.5 {
+            grew += 1;
+        } else {
+            assert_eq!(count.shifts, 0, "tick {k}: rows above the card moved: {count:?}");
+        }
+    }
+    assert!(grew > 0, "lanes arrived during the run");
+    // Scrolled up reading: nothing above the card moves, ever.
+    wheel_chat(&rig.view, 300., rig.cx);
+    settle_frames(rig.cx);
+    for k in 21..=30 {
+        let count = rig.tick(Some(k));
+        assert_eq!(count.shifts, 0, "tick {k} while reading: {count:?}");
+    }
+}
+
+/// #EXP-2630: the card mid-run under the platform's real text system:
+/// main-thread ms per progress tick (the event and its frame), the spans
+/// it ran, and (`EXP_CHAT_SHOTS`) the pictures.
+#[test]
+#[ignore = "a probe: --ignored --nocapture"]
+fn workflow_tick_headless() {
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+    use sync::ShapeRow as _;
+    let (spans, _guard) = crate::span_clock::SpanClock::install();
+    // `EXP_LAG_STRESS`: busy threads beside the bench (lag-stress.sh).
+    println!("[2630] stress: {} busy threads", crate::lag_bench::stress());
+    let history: u64 = std::env::var("EXP_2630_HISTORY").ok().and_then(|n| n.parse().ok()).unwrap_or(20);
+    let mut cx = gpui::HeadlessAppContext::with_platform(crate::test_text_system(), Arc::new(gpui_component_assets::Assets), gpui_platform::current_headless_renderer);
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        theme::init(cx);
+        let store = Store::open(cx, None, None);
+        cx.set_global(store);
+        crate::queries::set_own_device_id_for_test("d1", cx);
+        let collections = Store::global(cx).collections().clone();
+        let root: SessionRow = serde_json::from_value(serde_json::json!({
+            "id": "r1", "team_id": "t1", "root_id": "r1", "agent_id": "ag1", "status": "running", "busy": true, "shared": true, "title": "Dependency review",
+            "created_at": "2026-11-04T09:00:00.000Z", "updated_at": "2026-11-04T09:00:00.000Z",
+        }))
+        .unwrap();
+        collections.sessions.update(cx, |c, cx| {
+            c.seed(root.key(), root);
+            cx.notify();
+        });
+    });
+    let announced = std::env::var("EXP_2630_ANNOUNCED").is_ok();
+    let window = cx
+        .open_window(gpui::size(gpui::px(1100.), gpui::px(900.)), |window, cx| cx.new(|cx| SessionChatScreenView::new("r1".to_string(), window, cx)))
+        .expect("a headless window");
+    let view = window.root(&mut cx).expect("the view");
+    let handle: gpui::AnyWindowHandle = window.into();
+    let frame = |cx: &mut gpui::HeadlessAppContext| {
+        cx.update_window(handle, |_, window, cx| window.draw(cx).clear(cx)).unwrap();
+        cx.run_until_parked();
+    };
+    let apply = |events: Vec<steer::ViewerEvent>, cx: &mut gpui::HeadlessAppContext| {
+        cx.update_window(handle, |_, _, cx| {
+            let inner = view.read(cx).root_view.read(cx).inner().clone();
+            inner.update(cx, |inner, cx| inner.apply_events_for_test(events, cx));
+        })
+        .unwrap();
+    };
+    let line = "A line of the agent's narration that wraps once or twice in the reading column of the chat, so rows differ.";
+    let mut events = vec![steer::ViewerEvent::Phase(steer::ViewerPhase::Live)];
+    let mut seq = 0u64;
+    let mut push = |event, events: &mut Vec<steer::ViewerEvent>| {
+        seq += 1;
+        events.push(steer::ViewerEvent::Activity(seq, event));
+    };
+    push(steer::ActivityEvent::user_message("Review the npm dependencies for security issues."), &mut events);
+    for n in 0..history {
+        push(steer::ActivityEvent::tool("Bash", Some(format!("npm ls --depth {n}"))), &mut events);
+        push(steer::ActivityEvent::narration(&line.repeat(1 + (n % 3) as usize)), &mut events);
+    }
+    let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 - 21 * 60_000;
+    push(steer::ActivityEvent::turn_at(steer::TurnState::Started, Some(started), Some(12_000)), &mut events);
+    push(steer::ActivityEvent::Tool { name: "Workflow".into(), detail: Some("dependency-review".into()), id: Some("wf1".into()), tool_kind: None, subagent_id: None, at: Some(started) }, &mut events);
+    push(steer::ActivityEvent::workflow(workflow_of(0, announced)), &mut events);
+    apply(events, &mut cx);
+    for _ in 0..8 {
+        frame(&mut cx);
+        cx.advance_clock(Duration::from_millis(50));
+    }
+    spans.reset();
+    let shots = std::env::var("EXP_CHAT_SHOTS").ok();
+    let mut ms = Vec::new();
+    let ticks: usize = std::env::var("EXP_2630_TICKS").ok().and_then(|n| n.parse().ok()).unwrap_or(24);
+    for k in 1..=ticks {
+        let t = Instant::now();
+        if k % 3 != 0 {
+            seq += 1;
+            apply(vec![steer::ViewerEvent::Activity(seq, steer::ActivityEvent::workflow(workflow_of(k, announced)))], &mut cx);
+        }
+        cx.advance_clock(Duration::from_millis(1000));
+        frame(&mut cx);
+        ms.push(t.elapsed().as_secs_f64() * 1e3);
+        if let (Some(dir), true) = (&shots, k == 8 || k == 20) {
+            cx.capture_screenshot(handle).expect("the frame").save(std::path::Path::new(dir).join(format!("workflow-card-{k}.png"))).expect("the PNG");
+        }
+    }
+    let mut sorted = ms.clone();
+    sorted.sort_by(f64::total_cmp);
+    println!("[2630] headless tick (event + frame): p50 {:.2} ms · p95 {:.2} ms · max {:.2} ms", sorted[sorted.len() / 2], sorted[(sorted.len() * 95) / 100], sorted[sorted.len() - 1]);
+    crate::lag_bench::summary("workflow tick (event + frame)", &ms);
+    println!("[2630] spans per {ticks} ticks: {}", spans.watched(&["steer.", "chat.", "render(", "eui."]));
+    std::mem::forget(cx);
+}

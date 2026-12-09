@@ -24,6 +24,10 @@ public struct WorkCardView<Footer: View>: View {
     /// Rows the host appends under the card's own (an amber duplicate
     /// warning); never report text.
     let footer: Footer
+    /// #EXP-2630 HOLD: the rows height the host keeps for this workflow
+    /// while it runs (`WorkCards.hold`); nil = this card's own
+    /// `rows + reserve`.
+    let held: Double?
 
     @State private var foldedOpen = false
     @Environment(\.motion) private var motion
@@ -35,8 +39,10 @@ public struct WorkCardView<Footer: View>: View {
         foldedPhases: [WorkCardFoldedPhase]? = nil,
         onOpenLane: ((_ phase: Int, _ lane: Int) -> Void)? = nil,
         onOpenSubagent: (() -> Void)? = nil,
+        held: Double? = nil,
         @ViewBuilder footer: () -> Footer
     ) {
+        self.held = held
         self.card = card
         self.foldedPhases = foldedPhases
         self.onOpenLane = onOpenLane
@@ -66,6 +72,14 @@ public struct WorkCardView<Footer: View>: View {
                 }
             }
             footer
+            // #EXP-2630 RESERVE + HOLD: blank space at the card's bottom
+            // while a workflow runs, so it never shrinks mid-run; lanes
+            // opened in place by the folded row's chevron take from it first.
+            if reserveBlank > 0 {
+                Color.clear
+                    .frame(height: reserveBlank)
+                    .accessibilityHidden(true)
+            }
         }
         .font(.expCaption)
         .foregroundStyle(.white)
@@ -77,6 +91,18 @@ public struct WorkCardView<Footer: View>: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(WorkCards.TestIds.card)
+    }
+
+    /// The lane lines the folded row's in-place expansion draws (a title
+    /// line per folded phase plus its lanes), 0 while closed.
+    private var openedLines: Int {
+        guard foldedOpen, let foldedPhases else { return 0 }
+        return foldedPhases.reduce(0) { $0 + 1 + $1.lanes.count }
+    }
+
+    private var reserveBlank: Double {
+        let hold = held ?? WorkCards.hold(0, card)
+        return max(0, hold - WorkCards.rowsHeight(card) - Double(openedLines) * G.lane)
     }
 
     // MARK: - Header + bar
@@ -132,10 +158,11 @@ public struct WorkCardView<Footer: View>: View {
                 switch row {
                 case let .folded(label, lanes, duration):
                     foldedRow(label: label, lanes: lanes, duration: duration)
-                case let .phase(title, state, detail, duration, phaseLanes):
+                case let .phase(title, state, detail, duration, phaseLanes, more):
                     phaseRow(
                         title: title, state: state, detail: detail, duration: duration,
-                        lanes: phaseLanes, phase: positions.indices.contains(index) ? positions[index] : index
+                        lanes: phaseLanes, more: more,
+                        phase: positions.indices.contains(index) ? positions[index] : index
                     )
                 case let .task(label, state):
                     HStack(spacing: 8) {
@@ -215,7 +242,7 @@ public struct WorkCardView<Footer: View>: View {
 
     private func phaseRow(
         title: String, state: WorkState, detail: String?, duration: String?,
-        lanes: [WorkCardLane], phase: Int
+        lanes: [WorkCardLane], more: String?, phase: Int
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
@@ -234,10 +261,28 @@ public struct WorkCardView<Footer: View>: View {
             }
             .padding(.horizontal, 12)
             .frame(height: G.row)
+            // `lanes` are the SHOWN ones (capped, index order); their
+            // positions are what `WorkCards.laneAgent` maps back.
             ForEach(Array(lanes.enumerated()), id: \.offset) { laneIndex, lane in
                 laneRow(lane, phase: phase, lane: laneIndex)
             }
+            if let more { moreRow(more) }
         }
+    }
+
+    /// #EXP-2630: `+N more` under a capped phase's lanes: one muted lane
+    /// line, no dot, the text where a lane's label starts.
+    private func moreRow(_ more: String) -> some View {
+        HStack(spacing: 8) {
+            Color.clear.frame(width: 6, height: 6)
+            Text(more).foregroundStyle(muted).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, G.laneIndent)
+        .padding(.trailing, 12)
+        .frame(height: G.lane)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(WorkCards.TestIds.more)
     }
 
     @ViewBuilder
@@ -301,11 +346,12 @@ extension WorkCardView where Footer == EmptyView {
         card: WorkCard,
         foldedPhases: [WorkCardFoldedPhase]? = nil,
         onOpenLane: ((_ phase: Int, _ lane: Int) -> Void)? = nil,
-        onOpenSubagent: (() -> Void)? = nil
+        onOpenSubagent: (() -> Void)? = nil,
+        held: Double? = nil
     ) {
         self.init(
             card: card, foldedPhases: foldedPhases, onOpenLane: onOpenLane,
-            onOpenSubagent: onOpenSubagent
+            onOpenSubagent: onOpenSubagent, held: held
         ) { EmptyView() }
     }
 }

@@ -266,7 +266,12 @@ internal fun ChartLeaf(cx: LeafContext) {
                             if (rtl) label(text, width - pl + 6f, yOf(t) - 7f, pl - 6f, TextAlign.Left) else label(text, 0f, yOf(t) - 7f, pl - 6f, TextAlign.Right)
                         }
                         val slot = innerW / n
-                        chart.categories.forEachIndexed { i, c -> label(c, xOf(i) - slot / 2f, pt + innerH + 4f, slot, TextAlign.Center) }
+                        // Centred on its slot and never truncated: a label wider than its slot
+                        // overflows both sides like web's (#EXP-2583, phones label every third week).
+                        chart.categories.forEachIndexed { i, c ->
+                            val w = max(slot, shaper.maxContent(c, axisTs) + 2f)
+                            label(c, xOf(i) - w / 2f, pt + innerH + 4f, w, TextAlign.Center)
+                        }
                         if (chart.xLabel.isNotEmpty()) label(chart.xLabel, if (rtl) width - pl - innerW else pl, pt + innerH + 20f, innerW, TextAlign.Center)
                         if (chart.yLabel.isNotEmpty()) label(chart.yLabel, 0f, 0f, width, if (rtl) TextAlign.Right else TextAlign.Left)
                     }

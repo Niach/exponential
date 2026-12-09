@@ -226,9 +226,11 @@ mod pr_merge;
 mod pr_checks;
 // #EXP-1804: the CI run page and a device's CI runner section (genUI documents).
 mod ci_page;
+mod board_flow;
 mod ci_run;
 // #EXP-2248: a device's Models block (device-models.json; the pure view is
 // `domain::device_models`).
+pub mod device_lanes;
 pub mod device_models;
 // EXP-1248: THE pull-request row + the stack rail (web pr-row.tsx).
 mod pr_rows;
@@ -421,7 +423,6 @@ pub fn init(cx: &mut App) {
     window_hooks::init(cx);
     navigation::init(cx);
     navigation::start_dev_tour(cx);
-    navigation::start_dev_call(cx);
     // #EXP-2555: the lag rig's own-background load (dev only, env-gated).
     lag_load::start(cx);
     // #FEED-237: the outbox's unacked entries go out again on start.
@@ -497,4 +498,12 @@ fn macos_reduce_motion() -> bool {
         let reduced: BOOL = msg_send![workspace, accessibilityDisplayShouldReduceMotion];
         reduced != NO
     }
+}
+
+/// #EXP-2427: every genUI surface of the desktop app is on the WIDE form
+/// factor (Danny: desktop keeps 32/14), so a narrow pane or card never
+/// matches `@media (form-factor: phone)`; an editor's phone frame still sets
+/// its own. Call once at startup.
+pub fn genui_wide_form_factor() {
+    eui_core::conditions::set_default_form_factor(Some(eui_core::conditions::FormFactor::Wide));
 }

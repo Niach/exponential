@@ -2917,6 +2917,37 @@ describe(`devices.createCommand — agent_usage_refresh (EXP-747 C4)`, () => {
     })
   })
 
+  // #FEED-363: an online machine's refusal is the click's error, in the
+  // machine's own words, instead of "will remove this login" and nothing.
+  it(`turns an online machine's refusal into the error`, async () => {
+    for (const kind of [`agent_profile_remove`, `agent_profile_sign_out`] as const) {
+      h.state.selectQueue = [
+        [{ id: `row-1`, agentAccounts: reportedAccounts(), lastSeenAt: new Date() }],
+        [],
+        [{ status: `failed`, result: `A live session on this machine still uses that account. End it first.` }],
+      ]
+      h.state.insertReturning = [[{ id: `cmd-15` }]]
+      await expect(
+        caller.createCommand({ deviceId: `dev-1`, kind, agent: `claude`, profileId: `work` })
+      ).rejects.toMatchObject({
+        code: `PRECONDITION_FAILED`,
+        message: `A live session on this machine still uses that account. End it first.`,
+      })
+    }
+  })
+
+  it(`an online machine that removed the login answers ok`, async () => {
+    h.state.selectQueue = [
+      [{ id: `row-1`, agentAccounts: reportedAccounts(), lastSeenAt: new Date() }],
+      [],
+      [{ status: `done`, result: `The claude account was removed from this machine.` }],
+    ]
+    h.state.insertReturning = [[{ id: `cmd-16` }]]
+    await expect(
+      caller.createCommand({ deviceId: `dev-1`, kind: `agent_profile_remove`, agent: `claude`, profileId: `work` })
+    ).resolves.toEqual({ id: `cmd-16` })
+  })
+
   // The CLI's ambient login is never a row, so `system` is a miss like any
   // id the machine never reported, whatever caps it has.
   it(`refuses the retired system id as unreported`, async () => {

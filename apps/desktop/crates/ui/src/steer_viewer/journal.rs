@@ -100,16 +100,6 @@ pub(crate) fn narration_is_final(items: &[FeedItem], id: FeedItemId, streaming_t
     items[at + 1..].iter().any(|item| item.subagent_id() == lane)
 }
 
-/// #EXP-2074 (DEV-ONLY, `EXP_DEV_SUBAGENT=<subagentId>`): the subagent whose
-/// tab a session view opens on once its feed holds it (the subagent lane's
-/// capture over the `steering` drive). Read once.
-pub(super) fn dev_subagent() -> Option<&'static str> {
-    static TARGET: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    TARGET
-        .get_or_init(|| std::env::var("EXP_DEV_SUBAGENT").ok().map(|id| id.trim().to_string()).filter(|id| !id.is_empty()))
-        .as_deref()
-}
-
 /// The own tail without the rows the synced tail draws: one bubble per
 /// message id.
 pub(super) fn without_synced(own: &mut Vec<crate::session_outbox::OwnBubble>, synced: &[SyncedTailRow]) {

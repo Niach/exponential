@@ -25,6 +25,12 @@ EXPONENTIAL_UI_CONFORMANCE_VERBOSE=1 swift test --filter RealFont               
 EXPONENTIAL_UI_WRITE_FIXTURES=1 swift test --filter RealFont  # rewrite the budget after a fix
 ```
 
+The budget is ONE file for both slices: the macOS `swift` job and the iOS
+Simulator `swift-ios` job (release suite) run the same ratchet, and iOS lays
+the kitchen sink and `responsive` out 2 px taller at 900/1280 (the
+`responsive.body` origin). A rewrite on macOS alone drops those counts and
+turns `swift-ios` red: keep each case at the MAX of both slices.
+
 The test prints, per case, the ORIGINS (`FIX`: a node whose own size diverges
 with nothing below explaining it, or that moved while its parent did not),
 the count of the cascade they cause, tolerated rewraps and the coverage

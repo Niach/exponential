@@ -622,6 +622,9 @@ export const UPDATE_CHECK_CAP = `update-check`
 /** How long the click waits for that answer (a nudge + one release list). */
 export const UPDATE_CHECK_WAIT_MS = 15_000
 const UPDATE_CHECK_STEP_MS = 500
+/** #FEED-363: how long a login removal or sign-out waits for the machine's
+ *  answer (a nudge, then a local delete or the CLI's own sign-out). */
+const ACCOUNT_COMMAND_WAIT_MS = 15_000
 /** A device seen this recently is online enough to wait for. */
 const UPDATE_CHECK_ONLINE_MS = 2 * 60_000
 
@@ -1819,6 +1822,9 @@ export const devicesRouter = router({
           // its target must be a login the machine actually reported.
           agentAccounts: devices.agentAccounts,
           kind: devices.kind,
+          // #FEED-363: an online machine's answer to a login removal or
+          // sign-out is waited for (`awaitDeviceCommand`).
+          lastSeenAt: devices.lastSeenAt,
         })
         .from(devices)
         .where(
@@ -1971,7 +1977,7 @@ export const devicesRouter = router({
         payload = { agent: input.agent }
       }
 
-      return queueDeviceCommand(ctx.db, {
+      const command = await queueDeviceCommand(ctx.db, {
         deviceRowId: row.id,
         userId: ctx.session.user.id,
         deviceId: input.deviceId,
@@ -1986,6 +1992,32 @@ export const devicesRouter = router({
           ? `reuse`
           : `conflict`,
       })
+
+      // #FEED-363: a login removal or sign-out the machine REFUSES (a live
+      // session still on that login, a directory it could not delete) used
+      // to read as "will remove this login" and then nothing. An online
+      // machine answers within seconds (the queue nudges it): its refusal
+      // comes back as the clients' error toast, in the machine's own words.
+      // An offline machine, or no answer in time = queued, as before.
+      if (
+        (input.kind === `agent_profile_remove` ||
+          input.kind === `agent_profile_sign_out`) &&
+        row.lastSeenAt != null &&
+        Date.now() - row.lastSeenAt.getTime() < UPDATE_CHECK_ONLINE_MS
+      ) {
+        const outcome = await awaitDeviceCommand(
+          ctx.db,
+          command.id,
+          ACCOUNT_COMMAND_WAIT_MS
+        )
+        if (outcome?.status === `failed`) {
+          throw new TRPCError({
+            code: `PRECONDITION_FAILED`,
+            message: outcome.result || `The device refused the change`,
+          })
+        }
+      }
+      return command
     }),
 
   // #FEED-295: a file or directory copied between two of the caller's own

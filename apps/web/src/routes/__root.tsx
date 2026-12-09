@@ -6,7 +6,8 @@ import {
   useRouter,
 } from "@tanstack/react-router"
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools"
-import { DecisionAttachProvider, ImageMenuHost, Toaster, TooltipProvider } from "@exp/ui"
+import { DecisionAttachProvider, ImageMenuHost, Toaster, TooltipProvider, useIsMobile } from "@exp/ui"
+import { HostFormFactorContext } from "@exponential_app/eui-react"
 import { classifyPendingFile } from "@/lib/pending-images"
 import { LinkToast } from "@/lib/link-toast"
 import { SessionProvider, useSession } from "@/hooks/use-session"
@@ -146,9 +147,14 @@ function RootComponent() {
     }
   }, [])
 
+  // #EXP-2427: genUI's phone density follows the VIEWPORT (web-mobile),
+  // never a surface's own width: a narrow card or pane on desktop stays wide.
+  const isMobile = useIsMobile()
+
   return (
     <SessionProvider>
       <ObservabilityBridge />
+      <HostFormFactorContext.Provider value={isMobile ? `phone` : `wide`}>
       <TooltipProvider>
         {/* The Toaster comes BEFORE the Outlet: effects run in tree order,
             and sonner's Toaster only subscribes in an effect and never
@@ -166,6 +172,7 @@ function RootComponent() {
         </DecisionAttachProvider>
         {showRouterDevtools && <TanStackRouterDevtools />}
       </TooltipProvider>
+      </HostFormFactorContext.Provider>
     </SessionProvider>
   )
 }

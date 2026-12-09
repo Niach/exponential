@@ -400,7 +400,7 @@ class InteractionTest {
         val m = SurfaceModel("select-cursor", SurfaceOptions(overlays = OverlayPresentation.Painted), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
         m.fixedMeasure = true
         m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"Pick","name":"s","options":[$options],"value":"o20"}}]}""")
-        m.setViewport(390f, 800f)
+        m.setViewport(800f, 800f) // #EXP-2625: a wide window (390 without hover = the phone sheet)
         val hovered = { m.nodes.filter { it.ownerComponent == "Select" && it.part == "item" && !it.hidden && "hover" in m.statesOf(it.id) }.map { it.id } }
         m.press("s.trigger")
         assertEquals(listOf("s.item.0"), hovered())
@@ -433,7 +433,7 @@ class InteractionTest {
             val m = SurfaceModel("select-trailing", SurfaceOptions(overlays = overlays), host, CoroutineScope(Dispatchers.Unconfined), noShaper)
             m.fixedMeasure = true
             m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"Branch","name":"s","triggerVariant":"row","options":[{"label":"main","value":"main","trailing":"· default"},{"label":"develop","value":"develop"}],"value":"main"},"on":{"open":{"event":{"name":"loadBranches"}}}}]}""")
-            m.setViewport(390f, 800f)
+            m.setViewport(800f, 800f) // #EXP-2625: off a phone (390 without hover = the core's sheet, never the M3 menu)
             assertEquals(0, host.actions.count { it.name == "loadBranches" })
             m.press("s.trigger")
             assertEquals("native=$native", 1, host.actions.count { it.name == "loadBranches" })
@@ -554,7 +554,7 @@ class InteractionTest {
             val m = SurfaceModel("select-cursor", SurfaceOptions(overlays = OverlayPresentation.Painted), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
             m.fixedMeasure = true
             m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"L","name":"s","triggerVariant":"$variant","value":"b","options":[{"label":"A","value":"a"},{"label":"B","value":"b"}]}}]}""")
-            m.setViewport(390f, 800f)
+            m.setViewport(800f, 800f) // #EXP-2625: a wide window (390 without hover = the phone sheet)
             m.focus("s.trigger", true, fromKeyboard = false)
             m.press("s.trigger")
             val hovered = m.nodes.filter { it.ownerComponent == "Select" && it.part == "item" && !it.hidden && "hover" in m.statesOf(it.id) }.map { it.id }
@@ -606,7 +606,7 @@ class InteractionTest {
             val m = SurfaceModel("select-pill", SurfaceOptions(overlays = OverlayPresentation.Painted), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
             m.fixedMeasure = true
             m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"Branch","name":"s","triggerVariant":"pill","options":$options,"value":"main"$extra}}]}""")
-            m.setViewport(390f, 800f)
+            m.setViewport(800f, 800f) // #EXP-2625: a wide window (390 without hover = the phone sheet)
             return m
         }
         val hovered = { m: SurfaceModel -> m.nodes.filter { it.ownerComponent == "Select" && it.part == "item" && !it.hidden && "hover" in m.statesOf(it.id) }.map { it.id } }
@@ -690,7 +690,7 @@ class InteractionTest {
             val m = SurfaceModel("select-loading", SurfaceOptions(overlays = overlays), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
             m.fixedMeasure = true
             m.setNested("""{"id":"root","component":"Box","children":[{"id":"s","component":"Select","props":{"label":"Branch","name":"s","triggerVariant":"pill","loading":true,"options":[{"label":"main","value":"main"}]}}]}""")
-            m.setViewport(390f, 800f)
+            m.setViewport(800f, 800f) // #EXP-2625: off a phone (390 without hover = the core's sheet, never the M3 menu)
             assertFalse(m.isDisabled(m.idx("s.trigger")))
             m.press("s.trigger")
             if (native) assertEquals("s.trigger", m.popup)

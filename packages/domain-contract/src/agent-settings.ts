@@ -1040,3 +1040,60 @@ export function wakePhraseClash(phrase: string, agentId: string, agents: readonl
   )
   return clash?.name ?? null
 }
+
+/** #FEED-365 (`repository`): a team agent's repository row. */
+export const AGENT_REPOSITORY = fixture.repository
+export const AGENT_REPOSITORY_COPY = fixture.repository.copy
+
+/** The row's value (`valueCases`): the picked repository's `owner/name`,
+ *  else `None` muted (unset, or a repository the team no longer has). */
+export function agentRepositoryValue(
+  repositoryId: string | null | undefined,
+  repositories: readonly { id: string; fullName: string }[]
+): { label: string; muted: boolean } {
+  const picked = repositoryId ? repositories.find((repository) => repository.id === repositoryId) : undefined
+  return picked ? { label: picked.fullName, muted: false } : { label: fixture.repository.copy.none, muted: true }
+}
+
+/** #FEED-365 (`triggerFailures`): a trigger that keeps failing pauses itself. */
+export const TRIGGER_FAILURES = fixture.triggerFailures
+
+export interface TriggerFailureEntry {
+  firedAt?: string | null
+  failReason?: string | null
+  failCount?: number | null
+  failedAt?: string | null
+}
+
+/** One more failure (`cases`): the same reason (case-insensitive, trimmed)
+ *  counts on, another starts at 1; `pause` once `pauseAfter` is reached. */
+export function nextTriggerFailure(
+  entry: TriggerFailureEntry,
+  reason: string
+): { failReason: string; failCount: number; pause: boolean } {
+  const failReason = reason.trim().slice(0, fixture.triggerFailures.reasonMax) || fixture.triggerFailures.copy.unknown
+  const same = !!entry.failReason && entry.failReason.trim().toLowerCase() === failReason.toLowerCase()
+  const failCount = same ? Math.max(0, entry.failCount ?? 0) + 1 : 1
+  return { failReason, failCount, pause: failCount >= fixture.triggerFailures.pauseAfter }
+}
+
+/** Whether the last wake went fine (`resetCases`): counted failures, and the
+ *  last firing came after the last failure. */
+export function failureReset(entry: TriggerFailureEntry): boolean {
+  if (!entry.failCount || !entry.failedAt || !entry.firedAt) return false
+  return new Date(entry.firedAt).getTime() > new Date(entry.failedAt).getTime()
+}
+
+/** The owner's notification when a trigger paused itself. */
+export function triggerPausedNotice(agent: string, trigger: string, n: number, reason: string): { title: string; body: string } {
+  const copy = fixture.triggerFailures.copy
+  return {
+    title: copy.title.replace(`{agent}`, agent).replace(`{trigger}`, trigger),
+    body: copy.body.replace(`{n}`, String(n)).replace(`{reason}`, reason),
+  }
+}
+
+/** The line every firing card ends with (the woken agent's way to say it failed). */
+export function triggerCardHint(triggerId: string): string {
+  return fixture.triggerFailures.copy.cardHint.replace(`{id}`, triggerId)
+}

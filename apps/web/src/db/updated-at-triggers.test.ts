@@ -48,6 +48,9 @@ const APP_STAMPED: Record<string, string> = {
   // #FEED-295: lib/device-transfers.ts is the only writer and stamps it on
   // every update (reports, cancel).
   device_transfers: `lib/device-transfers.ts stamps it on every write`,
+  // Part of #EXP-2584: updated_at IS the memory write's time (last writer
+  // wins per name); lib/agent-memory.ts is the only writer and sets it.
+  agent_memories: `lib/agent-memory.ts sets it to the write's time (last writer wins)`,
 }
 
 function tablesWithUpdatedAt(): string[] {

@@ -803,7 +803,7 @@ function expensesRecordTableProps(): Record<string, unknown> {
 /** #EDE-253: boolean props without component cases: a Menu's `open` (a host
  *  opening it) is replayed by interactions-round1.json `menuOpen`; its open
  *  painting is the `openOn` cases' (every renderer's snapshot locks). */
-const CASELESS_PROPS: Record<string, string[]> = { Menu: [`open`] }
+const CASELESS_PROPS: Record<string, string[]> = { Menu: [`open`], Select: [`open`] }
 
 /** Every visible component: its example, then every enum value of every enum
  *  prop and both values of every boolean prop, over the example, then its
@@ -2214,7 +2214,7 @@ function generatedCases(name: string, all: ComponentCase[]): { label: string; no
   // #VAPP-284: a Row's `open` folds its children; it is no overlay.
   // #EDE-253: a Menu's `open` (a host opening it) keeps its example and
   // `openOn` cases (its pictures predate the prop).
-  if (def.props.open && name !== `Row` && name !== `Menu`) {
+  if (def.props.open && name !== `Row` && !CASELESS_PROPS[name]?.includes(`open`)) {
     const open = own.find((c) => suffix(c) === `open=true`)!
     // EXP-1653: a timed overlay (Toast) stays up for the shot on every
     // platform instead of dismissing itself before the capture settles.

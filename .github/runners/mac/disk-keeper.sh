@@ -15,6 +15,10 @@
 #      worktrees' `apps/ios/build`
 #   3. Gradle: build-cache entries older than a day, idle worktrees' Android `build/` dirs
 #   4. simulators whose runtime is gone (`simctl delete unavailable`)
+#   4b. the Mac runners' reused-xcframework stores (`~/.cache/exp-ios-xcframeworks`,
+#      `~/.cache/exp-expcore-xcframework`, one dir per crates hash, 33-60 MB, touched
+#      on a hit): keys untouched for a day, never the 3 newest of a store (the
+#      workflows keep 7 days: 130+ keys, 7 GB on 2026-12-09)
 #   5. finished capture stacks: docker containers exited over a day ago, then the
 #      volumes no container (running or not) uses (anonymous ones included,
 #      #EXP-2570); never the `exponential` stack, never starts docker
@@ -39,13 +43,15 @@
 #
 # Log: ~/Library/Logs/exponential/disk-keeper.log (every removal). Warnings go
 # to that log AND, at most once an hour, one Notification Center banner.
-# Env: DISK_KEEPER_TARGET_GB (40: clean until this much is free), DISK_KEEPER_MIN_GB
+# Env: DISK_KEEPER_TARGET_GB (45: clean until this much is free; one cold
+# build writes 10-15 GB, so a 40 GB target left lanes refused under 30 GB
+# several times a day, 2026-12-09), DISK_KEEPER_MIN_GB
 # (30: warn below it after cleaning), DISK_KEEPER_REPOS (~/Exponential/repos:
 # where the repos and their worktrees live), CARGO_TARGET_DIR, DISK_KEEPER_SESSION_DAYS
 # (7), EXP_SESSION_MANIFEST_DIR (the session manifests).
 set -uo pipefail
 
-TARGET_GB="${DISK_KEEPER_TARGET_GB:-40}"
+TARGET_GB="${DISK_KEEPER_TARGET_GB:-45}"
 MIN_GB="${DISK_KEEPER_MIN_GB:-30}"
 REPOS="${DISK_KEEPER_REPOS:-$HOME/Exponential/repos}"
 LOG_DIR="$HOME/Library/Logs/exponential"
@@ -212,6 +218,16 @@ if low && command -v xcrun >/dev/null; then
     if [ "$MODE" = "dry-run" ]; then log "would delete ${n} unavailable simulators"
     else xcrun simctl delete unavailable && log "deleted ${n} unavailable simulators"; fi
   fi
+fi
+
+# 4b. Reused-xcframework stores: stale keys, the 3 newest of each store stay.
+if low; then
+  for store in "$HOME/.cache/exp-ios-xcframeworks" "$HOME/.cache/exp-expcore-xcframework"; do
+    [ -d "$store" ] || continue
+    while IFS= read -r key; do
+      [ -n "$(find "$store/$key" -maxdepth 0 -mtime +0 2>/dev/null)" ] && remove "$store/$key"
+    done < <(ls -t "$store" 2>/dev/null | grep -v '^\.' | tail -n +4)
+  done
 fi
 
 # 5. Finished capture stacks, only when docker (OrbStack) already runs.

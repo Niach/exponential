@@ -52,6 +52,8 @@ class TeamMenuActions(
     /** New chat in this repository: Home's composer with it picked. */
     val onNewRepoChat: (teamId: String, repositoryId: String) -> Unit = { _, _ -> },
     val onCopyCloneUrl: (TeamTreeRow) -> Unit = {},
+    /** #EXP-2583: a board's Flow page. */
+    val onOpenFlow: (boardId: String) -> Unit = {},
 )
 
 /** One verb's row. */
@@ -101,6 +103,7 @@ internal fun teamRowMenu(
             "rename" -> entry { viewModel.edit(id) }
             "ungroup" -> entry { viewModel.ungroup(teamId, id) }
             "new-issue" -> entry { actions.onNewIssue(id) }
+            "flow" -> entry { actions.onOpenFlow(id) }
             "compact" -> entry { SessionScreen.MenuEntry.Compact.send?.let { actions.onSendToAgent(id, it) } }
             "new-conversation" -> entry { SessionScreen.MenuEntry.NewConversation.send?.let { actions.onSendToAgent(id, it) } }
             "edit" -> entry { actions.onEditApp(id, false) }
@@ -260,6 +263,8 @@ fun BoardHeaderActions(
     onOpenTeamSettings: (teamId: String, section: String) -> Unit,
     /** The board is archived: its page leaves. */
     onArchived: () -> Unit,
+    /** #EXP-2583: the `…`'s Flow. */
+    onOpenFlow: (boardId: String) -> Unit = {},
     viewModel: TeamsViewModel = hiltViewModel(key = "board-header"),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -286,6 +291,7 @@ fun BoardHeaderActions(
             onTeamSettings = { teamId, section -> onOpenTeamSettings(teamId, section ?: SettingsNav.BOARDS) },
             onCopyLink = copyLink,
             onArchive = { archiving = it },
+            onOpenFlow = onOpenFlow,
         )
         MenuAnchor(groups = { teamRowMenu(row, state, viewModel, actions, header = true) }) { open ->
             PageHeaderCircle(ExpIcons.uiMore, "Board actions", onClick = open, modifier = Modifier.testTag("board-more"))

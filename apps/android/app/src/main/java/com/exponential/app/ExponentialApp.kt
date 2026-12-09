@@ -62,6 +62,9 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         // #EXP-1629: a genUI theme's `JetBrains Mono` = the bundled face.
         at.exponential.ui.ExponentialUi.registerFont(com.exponential.app.ui.theme.EXP_MONO_FAMILY, com.exponential.app.ui.theme.ExpMono)
+        // #EXP-2427: genUI on a phone always draws the phone density (rows 44, body 16),
+        // whatever a surface's own width; a tablet: derived from the width.
+        if (resources.configuration.smallestScreenWidthDp < 600) at.exponential.ui.model.SurfaceSettings.defaultFormFactor = "phone"
         createIssueNotificationChannel()
         cleanupLegacyAccountDatabases()
         // Self-heal a device that already carries a duplicate server row, before

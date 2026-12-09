@@ -244,9 +244,19 @@ public enum DecisionCard {
         return text
     }
 
-    /// A step's label: the page's title, else its question's prompt, else `Page n`.
+    /// #EXP-2627: a title opening with its own step number (`1 · Idee` on step 1) reads without it.
+    private static func withoutOwnOrdinal(_ title: String, index: Int) -> String {
+        guard let regex = try? NSRegularExpression(pattern: #"^(\d+)\s*[·.):-]\s+(\S.*)$"#, options: [.dotMatchesLineSeparators]),
+              let match = regex.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)),
+              let number = Range(match.range(at: 1), in: title).flatMap({ Int(title[$0]) }), number == index + 1,
+              let rest = Range(match.range(at: 2), in: title)
+        else { return title }
+        return String(title[rest])
+    }
+
+    /// A step's label: the page's title (without its own ordinal), else its question's prompt, else `Page n`.
     public static func pageLabel(_ page: Page, index: Int) -> String {
-        trimmed(page.title) ?? trimmed(page.question?.prompt) ?? fill(Copy.pageN, ["n": "\(index + 1)"])
+        trimmed(page.title).map { withoutOwnOrdinal($0, index: index) } ?? trimmed(page.question?.prompt) ?? fill(Copy.pageN, ["n": "\(index + 1)"])
     }
 
     public static func steps(kind: Kind, pages: [Page]) -> [Step] {

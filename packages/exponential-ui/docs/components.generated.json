@@ -3181,7 +3181,7 @@
           "bindable": false,
           "responsive": false,
           "default": "default",
-          "description": "panel = an ~860×600 frame its children fill (no padding or header), full screen on phones."
+          "description": "panel = a frame its children fill, growing with the view (860×600 up to 1200×860; no padding or header), full screen on phones."
         }
       ],
       "accessibility": {
@@ -6834,7 +6834,7 @@
       "group": "input",
       "lite": true,
       "specimenId": "exponential-ui-select",
-      "description": "Picks one or many options.",
+      "description": "Picks one or many options; phones: a bottom sheet.",
       "children": "none",
       "slots": [],
       "events": [
@@ -6912,13 +6912,38 @@
           "description": "Allows several values."
         },
         {
+          "name": "presets",
+          "type": "[selectPreset]",
+          "required": false,
+          "bindable": true,
+          "responsive": false,
+          "description": "`multiple`: radio rows above the options; each sets its `values` (none = every option)."
+        },
+        {
+          "name": "countLabel",
+          "type": "string",
+          "required": false,
+          "bindable": false,
+          "responsive": false,
+          "description": "`multiple`: the trigger past one pick (`{count} teams`), unless a preset reads checked."
+        },
+        {
+          "name": "open",
+          "type": "boolean",
+          "required": false,
+          "bindable": true,
+          "responsive": false,
+          "default": false,
+          "description": "Whether the popup shows; bind it to open it from the host."
+        },
+        {
           "name": "searchable",
           "type": "boolean",
           "required": false,
           "bindable": false,
           "responsive": false,
           "default": false,
-          "description": "Filter field; typing fires `search`."
+          "description": "Filter field; typing fires `search`. Shown anyway past 8 options."
         },
         {
           "name": "emptyText",

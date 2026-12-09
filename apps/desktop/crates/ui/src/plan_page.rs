@@ -380,7 +380,9 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                     .aria_label(item.label.clone())
                     .w_full()
                     .min_w_0()
-                    .h(px(layout.outline_row_height))
+                    // #EXP-2627: a title wraps to two lines, never cut at one.
+                    .min_h(px(layout.outline_row_height))
+                    .py_1p5()
                     .items_center()
                     .gap_2()
                     .pr_2()
@@ -388,7 +390,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                     .cursor_pointer()
                     .hover(|row| row.bg(theme::tokens::glass::FILL_ACTIVE.to_hsla()))
                     .when(active, |row| row.bg(muted_fill))
-                    .child(div().flex_shrink_0().w(px(layout.outline_active_bar)).h(px(16.)).rounded_full().when(active, |bar| bar.bg(foreground)))
+                    .child(div().flex_shrink_0().w(px(layout.outline_active_bar)).self_stretch().rounded_full().when(active, |bar| bar.bg(foreground)))
                     // The step's number (web's outline; Review has none).
                     .child(div().flex_shrink_0().w(px(16.)).text_xs().text_color(muted).child(SharedString::from(match item.kind {
                         DecisionStepKind::Review => String::new(),
@@ -398,8 +400,10 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
+                            .line_clamp(2)
+                            .text_ellipsis()
                             .text_sm()
+                            .line_height(relative(1.35))
                             .text_color(if active { foreground } else { muted })
                             .when(active, |label| label.font_weight(FontWeight::MEDIUM))
                             .child(SharedString::from(item.label.clone())),
@@ -554,13 +558,13 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                 .child(Scrollbar::new(scroll).axis(ScrollbarAxis::Vertical)),
         );
     // The footer pinned under the scroll, a hairline over it (as web, iOS,
-    // Android): Back · dots · Next / Request changes · Approve.
+    // Android): Back · dots · Next / Request changes · Approve; a full-width
+    // bar of the pane, never the column's width (#EXP-2627).
     // #EXP-2324 ATTACH: THE strip over the pinned footer.
     let strip = interactive.then(|| crate::answer_attachments::strip(message_id, cx)).flatten();
     let foot = v_flex()
         .flex_shrink_0()
         .w_full()
-        .max_w(px(layout.column_max_width + 2. * pad))
         .border_t_1()
         .border_color(border)
         .px(px(pad))

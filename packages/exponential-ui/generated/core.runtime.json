@@ -462,6 +462,9 @@
           "required": true,
           "bindable": true
         },
+        "selectedLabel": {
+          "type": "string"
+        },
         "value": {
           "type": "string",
           "required": true
@@ -497,6 +500,26 @@
         "count": {
           "type": "number",
           "bindable": true
+        }
+      }
+    },
+    "selectPreset": {
+      "properties": {
+        "label": {
+          "type": "string",
+          "required": true
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "icon": {
+          "type": "icon"
+        },
+        "disabled": {
+          "type": "boolean"
         }
       }
     },
@@ -4610,6 +4633,22 @@
         "multiple": {
           "type": "boolean",
           "default": false
+        },
+        "presets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "shape": "selectPreset"
+          },
+          "bindable": true
+        },
+        "countLabel": {
+          "type": "string"
+        },
+        "open": {
+          "type": "boolean",
+          "default": false,
+          "bindable": true
         },
         "searchable": {
           "type": "boolean",
