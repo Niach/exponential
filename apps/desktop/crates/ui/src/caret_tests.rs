@@ -37,26 +37,33 @@ fn a_focused_caret_stops_blinking_after_ten_seconds(cx: &mut TestAppContext) {
         let input = field.read(cx).input.clone();
         input.update(cx, |state, cx| state.focus(window, cx));
     });
-    let tick = |vcx: &mut gpui::VisualTestContext, d: Duration| {
-        vcx.executor().advance_clock(d);
+    vcx.run_until_parked();
+    // What the caret repaints: the field's notifies (a blink phase is one),
+    // with the clock moving and nothing else happening.
+    let notifies = Rc::new(Cell::new(0u32));
+    let count = notifies.clone();
+    let input = vcx.update(|_, cx| field.read(cx).input.clone());
+    let _observe = vcx.update(|_, cx| cx.observe(&input, move |_, _| count.set(count.get() + 1)));
+    let tick = |vcx: &mut gpui::VisualTestContext| {
+        vcx.executor().advance_clock(Duration::from_millis(250));
         vcx.run_until_parked();
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
     };
-    // Blinking: the caret repaints while it is fresh.
-    let before = renders.get();
+    // Blinking: a fresh caret repaints twice a second.
     for _ in 0..8 {
-        tick(vcx, Duration::from_millis(250));
+        tick(vcx);
     }
-    assert!(renders.get() > before, "a fresh caret blinks");
+    let fresh = notifies.get();
+    assert!(fresh >= 3, "a fresh caret blinks ({fresh} repaints in 2 s)");
     // Past the idle timeout: solid, nothing repaints.
     for _ in 0..40 {
-        tick(vcx, Duration::from_millis(250));
+        tick(vcx);
     }
-    let idle = renders.get();
+    let idle = notifies.get();
     for _ in 0..40 {
-        tick(vcx, Duration::from_millis(250));
+        tick(vcx);
     }
-    println!("[caret] frames/s from a focused caret after 10 s idle: {:.1}", (renders.get() - idle) as f32 / 10.0);
-    assert_eq!(renders.get(), idle, "an idle caret repainted");
+    println!("[caret] repaints/s from a focused caret: fresh {:.1}, after 10 s idle {:.1}", fresh as f32 / 2.0, (notifies.get() - idle) as f32 / 10.0);
+    assert_eq!(notifies.get(), idle, "an idle caret repainted");
     assert_eq!(vcx.update(|_, cx| gpui_component::Theme::global(cx).cursor_blink.idle_timeout()), Some(theme::CARET_IDLE));
+    let _ = renders.get();
 }
