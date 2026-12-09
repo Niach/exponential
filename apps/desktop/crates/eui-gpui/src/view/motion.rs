@@ -165,6 +165,18 @@ impl Motion {
         progress(*start, *d, ENTER_EASING, now)
     }
 
+    /// #EXP-2681: the nodes whose style or frame eases at `now`.
+    pub fn animating(&self, now: Instant) -> Vec<u32> {
+        let styles = self.styles.iter().filter(|(_, a)| progress(a.start, a.duration_ms, a.easing, now).is_some()).map(|(i, _)| *i);
+        let frames = self.frames.iter().filter(|(_, a)| progress(a.start, a.duration_ms, a.easing, now).is_some()).map(|(i, _)| *i);
+        styles.chain(frames).collect()
+    }
+
+    /// An open layer still eases in at `now`.
+    pub fn layers_active(&self, now: Instant) -> bool {
+        self.layers.values().any(|(s, d)| progress(*s, *d, ENTER_EASING, now).is_some())
+    }
+
     /// Drop finished animations; whether any still runs.
     pub fn active(&mut self, now: Instant) -> bool {
         self.styles.retain(|_, a| progress(a.start, a.duration_ms, a.easing, now).is_some());

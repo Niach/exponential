@@ -25,6 +25,7 @@ mod canvas_leaf;
 mod ci_leaf;
 mod paint;
 mod pinned;
+mod rows;
 mod scrollbar;
 mod swipe;
 pub(crate) mod state;
@@ -172,6 +173,9 @@ pub struct PassStats {
     /// Nodes the core restyled / built this pass.
     pub restyled: u32,
     pub built_nodes: u32,
+    /// #EXP-2681: the List rows (List children) this pass laid out anew:
+    /// a node of theirs was restyled, rebuilt, moved or re-inked.
+    pub laid_out_rows: Vec<u32>,
     /// The width the pass laid out at.
     pub width: f32,
 }
@@ -574,6 +578,9 @@ pub struct SurfaceView {
     /// The node indices `paint_node` visited in the last render, in paint
     /// order (only while [`SurfaceView::trace_paint`] is on).
     paint_trace: RefCell<Option<Vec<u32>>>,
+    /// #EXP-2681: the List rows as cached views ([`Self::set_row_cache`]).
+    rows: Option<rows::Rows>,
+    rows_observer: Option<Subscription>,
     /// A bind since the last minute tick formatted a relative time.
     clock_read: Arc<AtomicBool>,
     _subscriptions: Vec<Subscription>,
@@ -804,6 +811,8 @@ impl SurfaceView {
             this: cx.entity().downgrade(),
             measure_override: options.fixed_measure.map(|m| Box::new(m) as Box<dyn Measure>),
             paint_trace: RefCell::new(None),
+            rows: None,
+            rows_observer: None,
             _subscriptions: Vec::new(),
             clock_read,
             _ticker: ticker,
@@ -910,7 +919,9 @@ impl SurfaceView {
         self.changed = true;
         self.note_data(path, value.as_ref());
         self.surface.set_data(path, value)?;
-        cx.notify();
+        // #EXP-2681: the pass names the nodes a write changed (their rows
+        // repaint, not every row).
+        self.notify_tracked(cx);
         Ok(())
     }
 
@@ -1473,6 +1484,7 @@ impl SurfaceView {
     /// wins: it holds what was painted); else they are dropped.
     fn retire_caches(&mut self, fresh: NodeCache, keep: bool, pre: &mut Option<PrePass>) {
         let cache = std::mem::replace(&mut self.cache, fresh);
+        self.invalidate_rows();
         let styles = std::mem::take(&mut self.styles);
         if keep && pre.is_none() {
             *pre = Some(PrePass { cache, styles, texts: std::mem::take(&mut self.texts), fonts: std::mem::take(&mut self.node_fonts), inks: std::mem::take(&mut self.inks) });
@@ -1567,7 +1579,24 @@ impl SurfaceView {
             }
         }
         let base = default_ink(theme, mode);
+        let old_inks = std::mem::take(&mut self.inks);
         self.compute_inks(base);
+        // #EXP-2681: what this pass changed, by node: their rows repaint.
+        let mut touched: HashSet<u32> = changed.iter().copied().filter(|i| (*i as usize) < n).collect();
+        if all {
+            self.invalidate_rows();
+        }
+        for (i, f) in self.frames.iter().enumerate() {
+            if previous.get(i) != Some(f) || old_inks.get(i) != self.inks.get(i) {
+                touched.insert(i as u32);
+            }
+        }
+        let mut laid: Vec<u32> = touched.iter().filter_map(|&i| self.row_of(i)).collect::<HashSet<u32>>().into_iter().collect();
+        laid.sort_unstable();
+        self.stats.laid_out_rows = laid;
+        if let Some(rows) = self.rows.as_mut() {
+            rows.dirty.extend(touched);
+        }
         self.lists = out.lists.iter().map(|l| (l.node, l.clone())).collect();
         self.scrolls = out.scrolls.iter().map(|s| (s.index, *s)).collect();
         self.sticky = out.sticky.iter().map(|s| (s.index, (s.dx, s.dy))).collect();
@@ -1865,6 +1894,9 @@ impl SurfaceView {
         let changed = before != *entry;
         if changed {
             self.states_dirty.insert(id.to_string());
+            if let Some(i) = self.cache.index_of(id) {
+                self.row_dirty(i);
+            }
         }
         changed
     }
@@ -1969,10 +2001,16 @@ impl SurfaceView {
         let now = self.clock();
         self.motion.now = Some(now);
         self.exiting.retain(|g| now.saturating_duration_since(g.start).as_secs_f32() * 1000.0 < g.duration_ms);
-        if self.motion.active(now) || !self.exiting.is_empty() {
+        let moving = self.motion.active(now);
+        self.plan_rows(now);
+        let el = self.paint_root(window, cx);
+        // #EXP-2681: a row easing in its cached view asks for its next
+        // frame itself (only it repaints then).
+        if (moving && !self.rows_cover_motion(now)) || !self.exiting.is_empty() {
             window.request_animation_frame();
         }
-        self.paint_root(window, cx)
+        self.finish_rows();
+        el
     }
 
     /// The element tree: the main tree, the layers (deferred), the a11y
@@ -2100,6 +2138,9 @@ impl SurfaceView {
                 _ => self.layer_priority + k + 1,
             };
             root = root.child(deferred(el).with_priority(priority));
+        }
+        if let Some(pulse) = self.pulse_element(cx) {
+            root = root.child(pulse);
         }
         if let Some((text, _)) = self.announcement.clone() {
             root = root.child(div().id("exponential-ui-announcement").absolute().size(px(1.0)).overflow_hidden().opacity(0.0).role(gpui::Role::Status).aria_label(text));

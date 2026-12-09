@@ -696,6 +696,10 @@ impl SurfaceView {
         let window_band = self.code_block_window(index, n);
         let cull = self.list_cull_band(index);
         let keep = if cull.is_some() { self.cull_keepers(index) } else { Vec::new() };
+        // #EXP-2681: a List's rows paint through their cached views
+        // (`view/rows.rs`), each in a wrapper as big as the List's box.
+        let cached = !pins && self.lists.contains_key(&index) && self.caches_rows(window);
+        let list_box = self.frames.get(index as usize).map_or((0.0, 0.0), |f| (f.w, f.h));
         for &c in &n.children {
             let Some(child) = self.cache.node(c) else { continue };
             if child.hidden || child.layer != layer {
@@ -718,6 +722,12 @@ impl SurfaceView {
                 if f.y + f.h < top || f.y > bottom {
                     continue;
                 }
+            }
+            if cached {
+                if self.cache.node(c).is_some_and(|n| !n.hidden) {
+                    out.extend(self.cached_row(c, place, list_box, cx));
+                }
+                continue;
             }
             let Some(el) = self.paint_node(c, place, window, cx) else { continue };
             if pins {

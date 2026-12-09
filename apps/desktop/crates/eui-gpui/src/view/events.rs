@@ -277,7 +277,7 @@ impl SurfaceView {
     /// Pointer down on a pressable: the `pressed` state (pointer focus is
     /// not `:focus-visible`).
     pub(crate) fn press_down(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.keyboard = false;
+        let keyboard = std::mem::replace(&mut self.keyboard, false);
         // VAPP-208: a field's edit lands before this press is judged: gpui
         // blurs the field after this down, where the web blurs before its click.
         self.flush_edits(window, cx);
@@ -295,7 +295,13 @@ impl SurfaceView {
             s.pressed = true;
             s.focus_visible = false;
         }) {
-            cx.notify();
+            // #EXP-2681: the press restyles its node alone (its row
+            // repaints); leaving keyboard mode repaints everything.
+            if keyboard {
+                cx.notify();
+            } else {
+                self.notify_tracked(cx);
+            }
         }
     }
 
@@ -306,7 +312,7 @@ impl SurfaceView {
         if self.is_motion(id) {
             self.motion_pointer(id, false, false, cx);
         }
-        cx.notify();
+        self.notify_tracked(cx);
         if was.as_deref() == Some(id) {
             if let Some(index) = self.cache.index_of(id) {
                 self.press(index, window, cx);
@@ -371,7 +377,8 @@ impl SurfaceView {
                 }
             }
             self.host.on_hover(id, hovered, cx);
-            cx.notify();
+            // #EXP-2681: a hover restyles its node alone (its row repaints).
+            self.notify_tracked(cx);
         }
     }
 
