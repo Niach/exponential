@@ -766,9 +766,6 @@ pub(crate) fn session_context_ring(props: ContextRingProps, cx: &App) -> Option<
         gpui_component::popover::Popover::new(SharedString::from(format!("{id}-usage")))
             .p_2()
             .trigger(ring)
-            // #EXP-2370 (DEV-ONLY, `EXP_DEV_USAGE_SHEET=open`): the sheet
-            // starts open (the weekly section's capture).
-            .default_open(crate::screens::dev_usage_sheet_open())
             // EXP-909: opening the sheet asks for ONE fresh read of the run's
             // own login (a glance, not a Refresh; no polling while open).
             .on_open_change(move |open, _window, cx| {

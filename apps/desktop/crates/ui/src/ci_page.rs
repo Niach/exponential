@@ -1099,14 +1099,9 @@ impl CiPageView {
         Self::build(Source::Live, window, cx)
     }
 
-    /// ci-page.json `scenario`, no server; on the Overview, DEV-ONLY
-    /// `EXP_DEV_CI_TAB=train|runners` on that tab (their pictures).
+    /// ci-page.json `scenario`, no server, on the Overview.
     pub(crate) fn specimen(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut this = Self::build(Source::Specimen, window, cx);
-        if let Some(tab) = std::env::var("EXP_DEV_CI_TAB").ok().as_deref().and_then(CiTab::parse) {
-            this.state.tab = tab;
-        }
-        this
+        Self::build(Source::Specimen, window, cx)
     }
 
     fn build(source: Source, window: &mut Window, cx: &mut Context<Self>) -> Self {

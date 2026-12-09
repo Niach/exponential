@@ -185,8 +185,8 @@ impl Workspaces {
         self.outboxes.lock().unwrap_or_else(|p| p.into_inner()).remove(account_id);
     }
 
-    /// #EDE-223: where the shell starts ([`StartOn`]). The demo: the index's
-    /// current (its `EDE_SHELL_DEMO_TEAM`).
+    /// #EDE-223: where the shell starts ([`StartOn`]). The demo: its first
+    /// entry.
     pub fn start_on(&self) -> Option<StartOn> {
         let local = self.current_local();
         if self.demo {
@@ -319,10 +319,8 @@ impl Workspaces {
     /// The entry the desktops index says is current (a Local desktop).
     pub fn current_local(&self) -> Option<SwitcherEntry> {
         if self.demo {
-            // The goldens: `EDE_SHELL_DEMO_TEAM=<id>` starts on that demo team.
-            let team = std::env::var("EDE_SHELL_DEMO_TEAM").ok().filter(|t| !t.is_empty());
-            let entries = demo_entries();
-            return team.and_then(|t| entries.iter().find(|e| e.id == t).cloned()).or_else(|| entries.into_iter().next());
+            // The goldens start on the first demo entry.
+            return demo_entries().into_iter().next();
         }
         let id = self.desktops.current()?;
         let entry = self.desktops.get(id)?;
