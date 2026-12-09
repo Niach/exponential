@@ -1095,30 +1095,11 @@ pub(crate) fn take_dev_skills_picker() -> bool {
 /// composer once (the first page composer with a team and synced shapes):
 /// `Explain #APP` opens the `#` search list at the caret, prefilled with
 /// `APP` (web's `typeIssueRef`, the `search-list` capture).
-/// #EDE-129 (DEV-ONLY) — `EXP_DEV_FIND=<query>` opens a session view's
-/// find bar on that query once (the find-in-chat pictures).
-pub(crate) fn take_dev_find() -> Option<String> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static TAKEN: AtomicBool = AtomicBool::new(false);
-    let text = std::env::var("EXP_DEV_FIND").ok().filter(|text| !text.is_empty())?;
-    (!TAKEN.swap(true, Ordering::SeqCst)).then_some(text)
-}
-
 pub(crate) fn take_dev_composer_text() -> Option<String> {
     use std::sync::atomic::{AtomicBool, Ordering};
     static TAKEN: AtomicBool = AtomicBool::new(false);
     let text = std::env::var("EXP_DEV_COMPOSER_TEXT").ok().filter(|text| !text.is_empty())?;
     (!TAKEN.swap(true, Ordering::SeqCst)).then_some(text)
-}
-
-/// #EXP-1841 — `EXP_DEV_COMPOSER_IMAGE=<path>` stages that file in a
-/// session chat's composer once, after `EXP_DEV_COMPOSER_TEXT` (a pick's
-/// path: the thumbnail and its `[Image #1]` at the caret).
-pub(crate) fn take_dev_composer_image() -> Option<std::path::PathBuf> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static TAKEN: AtomicBool = AtomicBool::new(false);
-    let path = std::env::var("EXP_DEV_COMPOSER_IMAGE").ok().filter(|path| !path.is_empty())?;
-    (!TAKEN.swap(true, Ordering::SeqCst)).then(|| std::path::PathBuf::from(path))
 }
 
 /// EXP-1649 — `EXP_DEV_COMPOSER_ISSUES=<issue-uuid>[,…]` seeds Home's
@@ -1157,14 +1138,6 @@ pub(crate) fn take_dev_session_account_menu() -> bool {
     static TAKEN: AtomicBool = AtomicBool::new(false);
     std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref() == Some("session-account")
         && !TAKEN.swap(true, Ordering::SeqCst)
-}
-
-/// #EXP-2370 — DEV-ONLY: `EXP_DEV_USAGE_SHEET=open` starts a session
-/// composer's usage sheet (the context ring's popover) open, so the weekly
-/// limit section is in frame. Read once.
-pub(crate) fn dev_usage_sheet_open() -> bool {
-    static OPEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *OPEN.get_or_init(|| std::env::var("EXP_DEV_USAGE_SHEET").ok().as_deref() == Some("open"))
 }
 
 /// EXP-1259 — `EXP_DEV_SCROLL_TO=script-card` parks a session's transcript

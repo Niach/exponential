@@ -33,9 +33,7 @@ pub struct Recovery {
 
 impl Default for Recovery {
     fn default() -> Self {
-        // `EDE_RECOVERY_GRACE_MS` shortens both graces (the dev harness, a picture).
-        let grace = std::env::var("EDE_RECOVERY_GRACE_MS").ok().and_then(|v| v.parse::<u64>().ok()).map(Duration::from_millis);
-        Self { shell_seen: false, shell_lost_at: None, start_grace: grace.unwrap_or(START_GRACE), return_grace: grace.unwrap_or(RETURN_GRACE), cache: TextureCache::default() }
+        Self { shell_seen: false, shell_lost_at: None, start_grace: START_GRACE, return_grace: RETURN_GRACE, cache: TextureCache::default() }
     }
 }
 

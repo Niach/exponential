@@ -277,9 +277,12 @@ fn display_tick(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
 /// The whole `Shell` (1600×1000, the Assistant widget open) over the
 /// account `shapes`, settled; the data dir lives as long as the guard.
 fn open_shell(shapes: Vec<(&'static str, Vec<Value>)>) -> (HeadlessAppContext, AnyWindowHandle, tempfile::TempDir) {
-    // The widget opens by itself, its composer takes the focus.
-    std::env::set_var("EXP_DEV_ASSISTANT_OPEN", "1");
-    std::env::set_var("EXP_SKIP_ONBOARDING", "1");
+    // The widget opens by itself, its composer takes the focus (unless this
+    // thread asked for it closed, [`widget_closed`]).
+    // #EXP-2637: per test thread, never `set_var` (it leaked into every
+    // parallel test of the process: the FAB live tests' widgets opened).
+    crate::assistant_fab::dev_open_for_test(true);
+    crate::onboarding::skip_for_test(true);
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("accounts.json"),
@@ -905,3 +908,218 @@ fn one_frame_per_session_write() {
     std::mem::forget(cx);
     std::mem::forget(_dir);
 }
+
+/// #EXP-2636 (the PR gate, machine-independent): a keystroke in the HOME
+/// composer (the widget closed, what `lag-gpu.sh`'s `probe-key` types)
+/// draws ONE frame and nothing over the 250 ms after it (the draft's
+/// 150 ms debounced save draws none; the caret's blink-off at 300 ms is a
+/// real animation), and renders only the Home path: the cached rail and tab
+/// band are reused.
+#[test]
+fn home_typing_draws_one_frame() {
+    if !gpu_or_skip("home_typing_draws_one_frame") {
+        return;
+    }
+    WIDGET_CLOSED.with(|c| c.set(true));
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let mut shapes = seed_shapes_of(120, 20);
+    for (shape, rows) in &mut shapes {
+        if *shape == "sessions" {
+            for row in rows.iter_mut() {
+                row["status"] = json!(if row["status"] == "ended" { "ended" } else { "idle" });
+                row["busy"] = json!(false);
+                row["needs_input"] = json!(false);
+                if let Some(digest) = row["digest"].as_object_mut() {
+                    digest.remove("waiting");
+                    digest.remove("waits");
+                }
+            }
+        }
+    }
+    let (mut cx, window, _dir) = open_shell(shapes);
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let field = point(px(935.), px(571.));
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: field, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1 }), cx);
+    })
+    .unwrap();
+    for _ in 0..30 {
+        display_tick(window, &mut cx);
+    }
+    let typed = |cx: &mut HeadlessAppContext, key: &'static str| -> (i64, i64) {
+        let at = frames(&spans);
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        })
+        .unwrap();
+        drain(cx);
+        let drawn = frames(&spans) - at;
+        for _ in 0..15 {
+            display_tick(window, cx);
+        }
+        (drawn, frames(&spans) - at - drawn)
+    };
+    // The first key after the pointer ends gpui's pointer modality (a
+    // whole refresh): typed before the count.
+    typed(&mut cx, "x");
+    spans.reset();
+    let per_key: Vec<(i64, i64)> = ["a", "backspace", "b", "c", "backspace", "d"].into_iter().map(|key| typed(&mut cx, key)).collect();
+    assert_eq!(per_key, vec![(1, 0); 6], "(frames at the key, frames in the 250 ms after) per Home keystroke");
+    assert_eq!(spans.entries("render(ChatScreenView)"), 6, "the Home screen renders once per key");
+    for reused in ["render(RailView)", "render(TabBarRegion)", "render(SidebarRegion)"] {
+        assert_eq!(spans.entries(reused), 0, "{reused}: a cached region re-rendered by a Home keystroke");
+    }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+thread_local! {
+    static WIDGET_CLOSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The Assistant widget stays closed on this thread's shell (the Home
+/// composer typed into, as on the Wayland rig, `lag-gpu.sh`).
+pub(crate) fn widget_closed() -> bool {
+    WIDGET_CLOSED.with(std::cell::Cell::get)
+}
+
+/// #EXP-2555 typing probe: keystrokes into the HOME composer (the widget
+/// closed, `lag-gpu.sh`'s `probe-key`), per key: the frames its dispatch
+/// drew, the frames over the 500 ms after it (the draft's debounced save,
+/// the caret), the views it rendered and where the time went.
+#[test]
+#[ignore = "a release probe: run with --ignored --nocapture"]
+fn home_typing_probe() {
+    WIDGET_CLOSED.with(|c| c.set(true));
+    println!("[lag] stress: {} busy threads", stress());
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes());
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let follow = |cx: &mut HeadlessAppContext, ticks: usize, event: &dyn Fn(&mut Window, &mut gpui::App)| -> (i64, i64, f64) {
+        let at = frames(&spans);
+        let started = Instant::now();
+        cx.update_window(window, |_, window, cx| event(window, cx)).unwrap();
+        drain(cx);
+        let ms = started.elapsed().as_secs_f64() * 1e3;
+        let dispatched = frames(&spans) - at;
+        for _ in 0..ticks {
+            display_tick(window, cx);
+        }
+        (dispatched, frames(&spans) - at - dispatched, ms)
+    };
+    let field = point(px(935.), px(571.));
+    follow(&mut cx, 20, &move |window: &mut Window, cx: &mut gpui::App| {
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: field, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1 }), cx);
+    });
+    follow(&mut cx, 30, &|window: &mut Window, cx: &mut gpui::App| {
+        window.dispatch_keystroke(Keystroke::parse("x").unwrap(), cx);
+    });
+    // Which display tick after a key draws its later frame.
+    let mut at_tick = std::collections::BTreeMap::<usize, usize>::new();
+    for k in 0..10 {
+        let key = ["a", "backspace"][k % 2];
+        let before = frames(&spans);
+        cx.update_window(window, |_, window, cx| { window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx); }).unwrap();
+        drain(&mut cx);
+        let mut last = frames(&spans);
+        assert_eq!(last - before, 1);
+        for t in 1..=40 {
+            display_tick(window, &mut cx);
+            let now = frames(&spans);
+            if now > last {
+                *at_tick.entry(t).or_default() += (now - last) as usize;
+                if k == 0 {
+                    println!("[lag] tick {t} frame: {}", spans.watched(&["render("]));
+                }
+            }
+            last = now;
+        }
+        if k == 0 { spans.reset(); }
+    }
+    println!("[lag] home typing: later frames by display tick after the key: {at_tick:?}");
+    let mut ms = Vec::new();
+    let mut counts = Vec::new();
+    spans.reset();
+    for k in 0..30 {
+        let key = ["a", "backspace"][k % 2];
+        let (drawn, after, t) = follow(&mut cx, 30, &move |window: &mut Window, cx: &mut gpui::App| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        });
+        ms.push(t);
+        counts.push((drawn, after));
+    }
+    println!("[lag] home typing (frames at the key, frames in the 500 ms after): {counts:?}");
+    println!("[lag] home typing renders per 30 keys (+ their later frames): {}", spans.watched(&["render(", "composer.", "eui.", "frame."]));
+    println!("[lag] home typing self time: {}", spans.top(30));
+    summary("home typing (dispatch + its frame)", &ms);
+    if let Some(dir) = std::env::var_os("EXP_LAG_SHOTS") {
+        cx.capture_screenshot(window).expect("the frame").save(std::path::Path::new(&dir).join("home-typing.png")).expect("the PNG");
+    }
+    // Keys only, no ticks between them: the dispatch + its frame alone.
+    spans.reset();
+    let mut ms = Vec::new();
+    for k in 0..30 {
+        let key = ["a", "backspace"][k % 2];
+        ms.push(input(window, &mut cx, move |window, cx| { window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx); }));
+        display_tick(window, &mut cx);
+    }
+    println!("[lag] home key-only renders: {}", spans.watched(&["render(", "composer.", "eui.", "frame."]));
+    println!("[lag] home key-only self time: {}", spans.top(30));
+    summary("home typing (input + forced frame)", &ms);
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// #EXP-2636 probe: the widget OPEN; keys typed into its composer, then
+/// into the Home composer behind it: which views each key renders.
+#[test]
+#[ignore = "a release probe: run with --ignored --nocapture"]
+fn widget_typing_probe() {
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes());
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let click = |cx: &mut HeadlessAppContext, at: gpui::Point<gpui::Pixels>| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        })
+        .unwrap();
+        for _ in 0..20 {
+            display_tick(window, cx);
+        }
+    };
+    let key = |cx: &mut HeadlessAppContext, key: &'static str| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        })
+        .unwrap();
+        drain(cx);
+        for _ in 0..2 {
+            display_tick(window, cx);
+        }
+    };
+    for (name, at) in [("widget", point(px(1300.), px(866.))), ("home", point(px(935.), px(571.)))] {
+        click(&mut cx, at);
+        key(&mut cx, "x");
+        spans.reset();
+        let at_frames = frames(&spans);
+        for k in 0..10 {
+            key(&mut cx, ["a", "backspace"][k % 2]);
+        }
+        println!("[lag] {name} typing: {} frames per 10 keys; renders: {}", frames(&spans) - at_frames, spans.watched(&["render("]));
+    }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+

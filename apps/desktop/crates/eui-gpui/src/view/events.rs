@@ -150,7 +150,7 @@ impl SurfaceView {
                 }
                 OutEvent::Announce { text, live } => {
                     host.announce(&text, &live, cx);
-                    if std::env::var_os("EXP_UI_TRACE").is_some() {
+                    if crate::trace_on() {
                         eprintln!("[exponential-ui gpui] announce ({live}): {text}");
                     }
                     self.announcement = Some((text.into(), live));

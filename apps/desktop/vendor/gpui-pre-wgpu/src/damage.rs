@@ -793,7 +793,9 @@ thread_local! {
 /// Whether window frames redraw whole now because the CPUs are busy
 /// ([`LoadSwitch`]; `EXP_REDRAW_LOAD_SWITCH=0` keeps partial redraw on
 /// regardless). With `EXP_FRAME_STATS=1` the mode joins the frame stats.
-pub(crate) fn under_load() -> bool {
+/// The Wayland window also holds an input's early frame back under load
+/// (gpui-pre-linux, #EXP-2619).
+pub fn under_load() -> bool {
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *OFF.get_or_init(|| std::env::var("EXP_REDRAW_LOAD_SWITCH").is_ok_and(|v| v == "0")) {
         return false;
