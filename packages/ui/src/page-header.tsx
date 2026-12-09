@@ -27,6 +27,7 @@ const PAGE_HEADER_PINNED_CLASS = `sticky top-0 z-20 -mx-4 px-4 pt-[max(1rem,env(
 export function PageHeader({
   title,
   leading,
+  page,
   trailing,
   inboxCount = 0,
   onSearch,
@@ -36,6 +37,9 @@ export function PageHeader({
   title: ReactNode
   /** Before the title (Devices' back control). */
   leading?: ReactNode
+  /** The page's own icon, before search (header-actions.json `page`: the
+   *  Chats page's Mark all read). */
+  page?: ReactNode
   /** The page's own circles, after search and inbox (header-actions.json:
    *  Teams' +). */
   trailing?: ReactNode
@@ -55,6 +59,7 @@ export function PageHeader({
       <h1 className="min-w-0 flex-1 truncate text-[34px] font-bold leading-tight tracking-tight">
         {title}
       </h1>
+      {page}
       <HeaderAction aria-label="Search" data-testid={CHATS_TEST_IDS.searchButton} onClick={onSearch}>
         <SearchIcon />
       </HeaderAction>

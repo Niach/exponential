@@ -14,6 +14,7 @@ import {
   chatSelectionFailedTitle,
   chatList,
   chatSelectionActions,
+  chatsMarkAllRead,
   chatSelectionRange,
   chatsUnread,
   chatPreview,
@@ -55,6 +56,7 @@ describe(`chats.json`, () => {
   for (const c of fixture.digestCases)
     test(`digest: ${c.name}`, () => expect(digestMessages(c.sessionId, c.digest as never)).toEqual(c.messages as never))
   for (const c of fixture.selectionCases) test(`selection: ${c.name}`, () => expect(chatSelectionActions(c.input as never)).toEqual(c.expected as never))
+  for (const c of fixture.markAllCases) test(`mark all read: ${c.name}`, () => expect(chatsMarkAllRead(c.input as never)).toEqual(c.expected))
   for (const c of fixture.rangeCases) test(`range: ${c.name}`, () => expect(chatSelectionRange(c.order, c.anchor, c.target)).toEqual(c.expected))
   for (const c of fixture.boardMineCases)
     test(`board mine: ${c.name}`, () => expect(boardMineIssues(c.issues, c.boardId, c.me).map((i) => i.id)).toEqual(c.expected))

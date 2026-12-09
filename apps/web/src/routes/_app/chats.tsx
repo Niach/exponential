@@ -1,12 +1,13 @@
-import { useMemo, type PointerEvent as ReactPointerEvent } from "react"
+import { useMemo, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { startListDrag } from "@exponential_app/eui/web"
 import { SIDEBAR_TREE_MAX_DEPTH } from "@exp/domain-contract/sidebar-tree"
-import { chatSections, CHATS_COPY, type ChatListView, type ChatSelectionRow } from "@exp/domain-contract/chats"
-import { ChatList, ChatsHeader, conceptIcon, FAB_FOOT_CLASS, HeaderBack, NeedsYouEntryRow, useIsMobile } from "@exp/ui"
-import { ChatSelectionBar } from "@/components/chat/chat-selection-bar"
+import { chatSections, chatsMarkAllRead, CHATS_COPY, type ChatListView, type ChatSelectionRow } from "@exp/domain-contract/chats"
+import { CHAT_SELECTION_ICONS, ChatList, ChatsHeader, conceptIcon, FAB_FOOT_CLASS, HeaderAction, HeaderBack, NeedsYouEntryRow, useIsMobile } from "@exp/ui"
+import { ChatSelectionBar, markAllChatsRead } from "@/components/chat/chat-selection-bar"
 import { useCrossTeamChatList } from "@/components/chat/cross-team-chat-list"
 import { useChatListSelection } from "@/components/chat/use-chat-list-selection"
+import { PageHeading } from "@/components/page-frame"
 import { PAGE_END_CLEARANCE } from "@/components/team/mobile-tab-bar"
 import { useMemberTeams } from "@/components/home/use-member-teams"
 import { useEnsureAssistant } from "@/hooks/use-ensure-assistant"
@@ -30,6 +31,7 @@ import { CHATS_LIST_COPY } from "@/lib/session-tree"
 
 const COPY = CHATS_COPY
 const UiBackIcon = conceptIcon(`ui-back`)
+const MarkReadIcon = CHAT_SELECTION_ICONS.markRead
 
 /** The wide layout (md+), where the sidebar's team lists are a drop target. */
 const WIDE_QUERY = `(min-width: 768px)`
@@ -150,6 +152,26 @@ function ChatsRoute() {
   const openAgent = (agentId: string) =>
     void navigate({ to: `/t/$teamSlug/agents/$agentId`, params: { teamSlug: slugOf(agentId), agentId } })
 
+  // #EXP-2666 (chats.json MARK ALL READ): the header's `page` action, shown
+  // while a listed conversation holds an unread reply.
+  const unreadIds = chatsMarkAllRead({ rows: [...list.rows, ...agentRows, ...appRows], view })
+  const [markingAll, setMarkingAll] = useState(false)
+  const markAllRead =
+    unreadIds.length > 0 ? (
+      <HeaderAction
+        aria-label={COPY.selection.markAllRead}
+        title={COPY.selection.markAllRead}
+        data-testid="chats-mark-all-read"
+        disabled={markingAll}
+        onClick={() => {
+          setMarkingAll(true)
+          void markAllChatsRead(unreadIds).finally(() => setMarkingAll(false))
+        }}
+      >
+        <MarkReadIcon />
+      </HeaderAction>
+    ) : undefined
+
   return (
     <div className="relative h-full max-md:h-dvh">
       <div className="h-full overflow-y-auto">
@@ -164,6 +186,7 @@ function ChatsRoute() {
                   <HeaderBack label={COPY.title} onClick={() => void navigate({ to: `/chats`, search: {} })} />
                 ) : undefined
               }
+              page={archivedView ? undefined : markAllRead}
               inboxCount={unread}
               onSearch={issueSearch.open}
               onInbox={() => void navigate({ to: `/inbox` })}
@@ -178,7 +201,9 @@ function ChatsRoute() {
               <UiBackIcon className="size-4 shrink-0" />
               <span className="truncate">{COPY.title}</span>
             </Link>
-          ) : null}
+          ) : (
+            <PageHeading title={COPY.title} trailing={markAllRead} />
+          )}
           <div ref={listRef}>
             <ChatList
               rows={list.rows}

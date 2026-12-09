@@ -53,10 +53,13 @@
   "pages": {
     "chats": {
       "phone": [
+        "page",
         "search",
         "inbox"
       ],
-      "wide": null
+      "wide": [
+        "page"
+      ]
     },
     "archived-chats": {
       "phone": [],
