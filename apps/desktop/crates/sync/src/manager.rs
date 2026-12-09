@@ -158,17 +158,16 @@ impl SyncManager {
     /// and spawn the 16 shape threads (§5.3), each named after its shape.
     /// Returns `Ok(false)` when the account is already running (no-op); a
     /// dead entry (self-torn-down after a 401) is swept and restarted.
+    ///
+    /// #EXP-2653: the `pipelines` lock is never held across the store's
+    /// open (file IO, DDL and migrations that each wait up to sqlite's busy
+    /// timeout behind a detached old thread's commit) or a dead pipeline's
+    /// join: the main thread takes it on every delta ([`Self::store`]).
+    /// A stopped pipeline (401-dead, or a restart's) keeps its entry, so its
+    /// store stays readable, until the new one replaces it.
     pub fn start_account(&self, config: AccountSyncConfig) -> Result<bool, StoreError> {
-        let mut pipelines = self.pipelines.lock().expect("pipelines poisoned");
-        if let Some(existing) = pipelines.get(&config.account_id) {
-            if existing.is_live() {
-                return Ok(false);
-            }
-            // 401-dead pipeline: sweep it, then start fresh (re-login path).
-            let dead = pipelines
-                .remove(&config.account_id)
-                .expect("checked present");
-            stop_pipeline(dead);
+        if self.pipelines.lock().expect("pipelines poisoned").get(&config.account_id).is_some_and(AccountPipeline::is_live) {
+            return Ok(false);
         }
 
         let store = Arc::new(ShapeStore::open(&config.db_path)?);
@@ -214,19 +213,29 @@ impl SyncManager {
             threads.push(handle);
         }
 
-        pipelines.insert(
-            config.account_id.clone(),
-            AccountPipeline {
-                stop,
-                threads,
-                store,
-                base_url: config.base_url,
-                db_path: config.db_path,
-                token: config.token,
-                shapes: config.shapes,
-            },
-        );
-        Ok(true)
+        let pipeline = AccountPipeline {
+            stop,
+            threads,
+            store,
+            base_url: config.base_url,
+            db_path: config.db_path,
+            token: config.token,
+            shapes: config.shapes,
+        };
+        let (started, retired) = {
+            let mut pipelines = self.pipelines.lock().expect("pipelines poisoned");
+            match pipelines.get(&config.account_id) {
+                // Another start won while this one opened: it stands.
+                Some(existing) if existing.is_live() => (false, Some(pipeline)),
+                _ => (true, pipelines.insert(config.account_id.clone(), pipeline)),
+            }
+        };
+        // The dead pipeline it replaced, or the loser of a race: joined
+        // with the lock released.
+        if let Some(retired) = retired {
+            stop_pipeline(retired);
+        }
+        Ok(started)
     }
 
     /// Restart one LIVE account's pipeline in place (EXP-470). After a
@@ -238,6 +247,9 @@ impl SyncManager {
     /// team's data within a couple of seconds. Detached stragglers discard
     /// their in-flight results by design (`stop` is re-checked before
     /// apply). No-op (`false`) when no live pipeline exists.
+    ///
+    /// #EXP-2653: the old pipeline is stopped in place (its store stays
+    /// readable) and replaced once the new one runs ([`Self::start_account`]).
     pub fn restart_account(&self, account_id: &str) -> bool {
         let config = {
             let pipelines = self.pipelines.lock().expect("pipelines poisoned");
@@ -247,6 +259,7 @@ impl SyncManager {
             if !pipeline.is_live() {
                 return false;
             }
+            pipeline.stop.store(true, Ordering::Relaxed);
             AccountSyncConfig {
                 account_id: account_id.to_string(),
                 base_url: pipeline.base_url.clone(),
@@ -255,7 +268,6 @@ impl SyncManager {
                 shapes: pipeline.shapes,
             }
         };
-        self.stop_account(account_id);
         match self.start_account(config) {
             Ok(_) => {
                 // EXP-533: stamped for every restart path so a second kicker

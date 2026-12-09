@@ -1881,8 +1881,20 @@ impl Store {
     pub fn resync_active(&self, cx: &App) {
         let session = self.session(cx);
         if let Some(account_id) = session.account_id() {
-            main_wait::waited("sync.restart", || self.manager.restart_account(account_id));
+            self.restart_off_main(account_id.to_string(), cx);
         }
+    }
+
+    /// #EXP-2653: a restart joins the old shape threads (up to
+    /// `STOP_GRACE`) and opens the store (DDL that waits out a straggler's
+    /// commit): never on the main thread.
+    fn restart_off_main(&self, account_id: String, cx: &App) {
+        let manager = Arc::clone(&self.manager);
+        cx.background_executor()
+            .spawn(async move {
+                manager.restart_account(&account_id);
+            })
+            .detach();
     }
 
     /// #FEED-328 (team-leave.json): Leave team SUCCEEDED for the active
@@ -1901,7 +1913,7 @@ impl Store {
                 self.collections.drop_rows(spec.name, &keys, cx);
             }
         }
-        main_wait::waited("sync.restart", || self.manager.restart_account(&account_id));
+        self.restart_off_main(account_id, cx);
         Ok(())
     }
 
@@ -1998,7 +2010,7 @@ impl Store {
             }
             *last = Some(Instant::now());
         }
-        main_wait::waited("sync.restart", || self.manager.restart_account(&account_id));
+        self.restart_off_main(account_id, cx);
     }
 
     // -- the single foreground drain (§5.8 / §3.5) ---------------------------
