@@ -262,7 +262,9 @@ public final class ChatsIndex: @unchecked Sendable {
         let b = try sessionIndexBadges(handle: made(), nowMs: nowMs)
         var rows: [String: NavBadges.Value] = Dictionary(minimumCapacity: b.rows.count)
         for row in b.rows { rows[row.sessionId] = Self.badge(row) }
-        return Badges(chats: Self.badge(b.chats), rows: rows)
+        // #EXP-2666 (`chatsCases`): the Chats badge is always muted; a chat
+        // that needs the viewer counts, Needs you is the yellow one.
+        return Badges(chats: NavBadges.Value(count: Self.badge(b.chats).count, tone: .muted), rows: rows)
     }
 
     private static func badge(_ b: DcRowBadge) -> NavBadges.Value {
