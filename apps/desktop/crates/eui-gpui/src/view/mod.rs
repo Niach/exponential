@@ -1615,21 +1615,33 @@ impl SurfaceView {
         let base = default_ink(theme, mode);
         let old_inks = std::mem::take(&mut self.inks);
         self.compute_inks(base);
-        // #EXP-2681: what this pass changed, by node: their rows repaint.
-        let mut touched: HashSet<u32> = changed.iter().copied().filter(|i| (*i as usize) < n).collect();
-        if all {
-            self.invalidate_rows();
-        }
-        for (i, f) in self.frames.iter().enumerate() {
-            if previous.get(i) != Some(f) || old_inks.get(i) != self.inks.get(i) {
-                touched.insert(i as u32);
+        // #EXP-2681: what this pass changed, by node: their rows repaint
+        // (only a view with the row cache keeps count).
+        if self.rows.is_some() {
+            let mut touched: HashSet<u32> = changed.iter().copied().filter(|i| (*i as usize) < n).collect();
+            if all {
+                self.invalidate_rows();
             }
-        }
-        let mut laid: Vec<u32> = touched.iter().filter_map(|&i| self.row_of(i)).collect::<HashSet<u32>>().into_iter().collect();
-        laid.sort_unstable();
-        self.stats.laid_out_rows = laid;
-        if let Some(rows) = self.rows.as_mut() {
-            rows.dirty.extend(touched);
+            for (i, f) in self.frames.iter().enumerate() {
+                if previous.get(i) != Some(f) || old_inks.get(i) != self.inks.get(i) {
+                    touched.insert(i as u32);
+                }
+            }
+            // A pass that moved most of the surface repaints every row.
+            let laid: Vec<u32> = if touched.len() > 512 {
+                self.invalidate_rows();
+                Vec::new()
+            } else {
+                let mut laid: Vec<u32> = touched.iter().filter_map(|&i| self.row_of(i)).collect::<HashSet<u32>>().into_iter().collect();
+                laid.sort_unstable();
+                laid
+            };
+            self.stats.laid_out_rows = laid;
+            if let Some(rows) = self.rows.as_mut() {
+                if !rows.all {
+                    rows.dirty.extend(touched);
+                }
+            }
         }
         self.lists = out.lists.iter().map(|l| (l.node, l.clone())).collect();
         self.scrolls = out.scrolls.iter().map(|s| (s.index, *s)).collect();
