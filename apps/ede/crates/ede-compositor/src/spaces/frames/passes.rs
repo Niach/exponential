@@ -241,16 +241,6 @@ impl Ede {
         }
     }
 
-    /// What spaces render on: `Ok(GL_RENDERER)` or why they are in software.
-    pub fn space_rendering(&self) -> Result<String, String> {
-        match &self.spaces.frames.gpu {
-            Gpu::Ready(gpu) => Ok(gpu.name.clone()),
-            Gpu::Off => Err("not opened".into()),
-            Gpu::Opening => Err("opening".into()),
-            Gpu::Software(why) => Err(why.clone()),
-        }
-    }
-
     /// Space `desk` is captured on the GPU: decided at its first capture
     /// and kept for its life.
     pub fn space_on_gpu(&mut self, desk: DeskId) -> bool {

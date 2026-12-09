@@ -199,23 +199,6 @@ where
     damage_tracker.render_output(renderer, framebuffer, age, &elements, state.clear_color())
 }
 
-/// Draws what a capture of `output` may see ([`capture_elements`]).
-pub fn render_capture<'a, 'd, R>(
-    state: &mut Ede,
-    output: &Output,
-    renderer: &mut R,
-    framebuffer: &mut R::Framebuffer<'a>,
-    age: usize,
-    damage_tracker: &'d mut OutputDamageTracker,
-) -> Result<RenderOutputResult<'d>, DamageError<R::Error>>
-where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + 'static,
-{
-    let elements = capture_elements(state, output, renderer);
-    damage_tracker.render_output(renderer, framebuffer, age, &elements, state.clear_color())
-}
-
 /// Draws `output` in software (pixman) into memory: `shared` = what a
 /// capture may see ([`capture_elements`]).
 pub fn draw_output(renderer: &mut smithay::backend::renderer::pixman::PixmanRenderer, state: &mut Ede, output: &Output, shared: bool) -> Result<headless::Frame, String> {
