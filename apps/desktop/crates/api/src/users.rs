@@ -553,6 +553,13 @@ pub fn hostname() -> String {
             }
         }
     }
+    // #EXP-2653: the kernel's name, no `hostname` child: this runs on the
+    // main thread (the device advertisement, the pickup's device label),
+    // and a GUI app's environment rarely carries HOSTNAME.
+    #[cfg(unix)]
+    if let Some(name) = unix_hostname() {
+        return name;
+    }
     // EXP-419: CREATE_NO_WINDOW so a console-subsystem child never flashes a
     // conhost on Windows (inlined — `api` doesn't depend on the terminal
     // crate's shared `background_command`).
@@ -563,15 +570,26 @@ pub fn hostname() -> String {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000);
     }
-    // #EXP-2653: a child process, on the main thread for the device label.
-    let output = main_wait::waited("hostname", || command.output());
-    if let Ok(output) = output {
+    if let Ok(output) = command.output() {
         let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
         if !name.is_empty() {
             return name;
         }
     }
     "unknown-host".to_string()
+}
+
+#[cfg(unix)]
+fn unix_hostname() -> Option<String> {
+    let mut buf = [0u8; 256];
+    // SAFETY: a live buffer and its length; gethostname NUL-terminates
+    // within it, or truncates (still within it).
+    if unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } != 0 {
+        return None;
+    }
+    let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+    let name = String::from_utf8_lossy(&buf[..end]).trim().to_string();
+    (!name.is_empty()).then_some(name)
 }
 
 /// Hidden-key auto-mint (§7.2): return the device's personal `expu_` key, minting
@@ -722,6 +740,16 @@ pub fn regenerate_personal_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2653: the kernel's name is the one the `hostname` binary prints
+    /// (the device label stays what it was), without the child.
+    #[test]
+    #[cfg(unix)]
+    fn the_unix_hostname_is_the_binarys() {
+        let binary = std::process::Command::new("hostname").output().unwrap();
+        let binary = String::from_utf8_lossy(&binary.stdout).trim().to_string();
+        assert_eq!(unix_hostname().as_deref(), Some(binary.as_str()));
+    }
     use crate::trpc::tests::one_shot_server;
     use crate::StaticToken;
     use std::fs;
