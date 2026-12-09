@@ -640,7 +640,7 @@ pub(crate) fn session_composer_card(props: SessionComposerBox, cx: &App) -> AnyE
 #[derive(Default)]
 pub(crate) struct SessionComposerControls {
     /// EXP-1252: the Device pin BEFORE the model
-    /// ([`crate::device_move::session_device_pin`]): the session's device,
+    /// (S-3: no surface sets it since the composer lost its Device pin): the session's device,
     /// a pick moves it there.
     pub(crate) device_pin: Option<AnyElement>,
     pub(crate) model_pin: Option<AnyElement>,
