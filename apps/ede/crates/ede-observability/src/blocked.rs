@@ -168,6 +168,8 @@ const SYSCALLS: &[(i64, &str, Arg)] = &[
     (269, "faccessat", Arg::Path(1)),
     (271, "ppoll", Arg::None),
     (281, "epoll_pwait", Arg::None),
+    // #EXP-2555: what a loop idles in (the watchdog tells idle by `epoll`).
+    (441, "epoll_pwait2", Arg::None),
     (332, "statx", Arg::Path(1)),
     (439, "faccessat2", Arg::Path(1)),
 ];
@@ -175,6 +177,7 @@ const SYSCALLS: &[(i64, &str, Arg)] = &[
 #[cfg(target_arch = "aarch64")]
 const SYSCALLS: &[(i64, &str, Arg)] = &[
     (22, "epoll_pwait", Arg::None),
+    (441, "epoll_pwait2", Arg::None),
     (29, "ioctl", Arg::Fd),
     (32, "flock", Arg::Fd),
     (48, "faccessat", Arg::Path(1)),
