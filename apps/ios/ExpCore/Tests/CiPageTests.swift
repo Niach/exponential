@@ -6,8 +6,9 @@ import XCTest
 // #EXP-2172: the CI page. #EXP-2453: its rules are the shared domain core's
 // (`domain::ci_page`, replayed against fixtures/ci-page.json in Rust);
 // `testTreesAreWebs` replays the genUI trees of fixtures/ci-page-view.json
-// node for node THROUGH the core's wrappers, and `testSpecimenIsTheScenario`
-// pins the binding's mapping of the whole input.
+// `runsCases` (#EXP-2665: THE runs list) node for node THROUGH the core's
+// wrappers, and `testSpecimenIsTheScenario` pins the binding's mapping of
+// the whole input.
 
 private func str(_ value: Any?) -> String? { value as? String }
 
@@ -84,19 +85,13 @@ func ciPageRepo(_ raw: [String: Any]) throws -> CiPage.Repo {
     CiPage.Repo(id: try XCTUnwrap(str(raw["id"])), fullName: try XCTUnwrap(str(raw["fullName"])), defaultBranch: str(raw["defaultBranch"]))
 }
 
-func ciPageFlake(_ raw: [String: Any]) throws -> CiPage.Flake {
-    CiPage.Flake(
-        repositoryId: try XCTUnwrap(str(raw["repositoryId"])), name: try XCTUnwrap(str(raw["name"])),
-        flakes: try XCTUnwrap(raw["flakes"] as? Int), lastSeenAt: try XCTUnwrap(str(raw["lastSeenAt"]))
-    )
-}
-
-func ciPageFilter(_ raw: Any?) throws -> CiPage.RunFilter {
+func ciRunsFilter(_ raw: Any?) throws -> CiPage.RunsFilter {
     let f = try XCTUnwrap(raw as? [String: Any])
-    return CiPage.RunFilter(
-        status: try XCTUnwrap(CiPage.Filter(rawValue: try XCTUnwrap(str(f["status"])))),
+    return CiPage.RunsFilter(
+        status: try XCTUnwrap(CiPage.RunsStatus(rawValue: try XCTUnwrap(str(f["status"])))),
         repositoryId: str(f["repositoryId"]),
-        source: str(f["source"]).flatMap(CiPage.Source.init(rawValue:))
+        branch: str(f["branch"]),
+        event: try XCTUnwrap(CiPage.KindFilter(rawValue: str(f["event"]) ?? "all"))
     )
 }
 
@@ -106,9 +101,6 @@ final class CiPageTests: XCTestCase {
 
     func testSpecimenIsTheScenario() throws {
         XCTAssertEqual(CiPage.specimen, try scenario())
-        // #EXP-2580: the specimens' flake registry.
-        let flakes = try XCTUnwrap(try fixture()["specimenFlakes"] as? [[String: Any]]).map(ciPageFlake)
-        XCTAssertEqual(CiPage.specimenFlakes, flakes)
     }
 
     func testTreesAreWebs() throws {
@@ -118,66 +110,36 @@ final class CiPageTests: XCTestCase {
         empty.jobs = []
         empty.pullRequests = []
         empty.runners = []
-        empty.trains = []
-        empty.trainEvents = []
-        // #EXP-2247: `quiet` = nothing live in the merge queue.
-        var quiet = scenario
-        quiet.trains = scenario.trains.filter { $0.finishedAt != nil }
-        quiet.pullRequests = scenario.pullRequests.map { pr in
-            pr.state != "open" ? pr : CiPage.Pr(
-                id: pr.id, number: pr.number, title: pr.title, repositoryId: pr.repositoryId, rootSessionId: pr.rootSessionId,
-                base: pr.base, state: pr.state, mergeState: nil, mergeWait: nil, mergeHold: nil, mergeNow: pr.mergeNow,
-                mergeAttempts: pr.mergeAttempts, mergePosition: pr.mergePosition, mergeTrainId: pr.mergeTrainId
-            )
-        }
-        quiet.trainEvents = scenario.trainEvents.filter { $0.kind == "landed" }
-        let view = try ciFixture("ci-page-view.json")
-        let list = try XCTUnwrap(view["cases"] as? [[String: Any]])
-        // #EXP-2580: `flakeCases` = the same inputs plus the flake registry.
-        let flakeList = try XCTUnwrap(view["flakeCases"] as? [[String: Any]])
+        let list = try XCTUnwrap(try ciFixture("ci-page-view.json")["runsCases"] as? [[String: Any]])
         XCTAssertFalse(list.isEmpty)
-        XCTAssertFalse(flakeList.isEmpty)
-        for c in list + flakeList {
-            var input = switch str(c["world"]) {
-            case "empty": empty
-            case "quiet": quiet
-            default: scenario
-            }
-            if let flakes = c["flakes"] as? [[String: Any]] { input.flakes = try flakes.map(ciPageFlake) }
-            // A `repositoryId` case is the repo page's Runs tab (#EXP-2214: with its `tab`).
-            let tree: CardJSON
-            if let repositoryId = str(c["repositoryId"]) {
-                tree = CiPageView.ciRepoRunsTree(
-                    input, repositoryId: repositoryId, tab: str(c["tab"]).flatMap(CiPage.Tab.init(rawValue:)) ?? .overview,
-                    phone: c["phone"] as? Bool == true
-                )
-            } else { tree = CiPageView.ciPageTree(input, state: CiPageView.State(
-                tab: try XCTUnwrap(CiPage.Tab(rawValue: try XCTUnwrap(str(c["tab"])))),
-                filter: try ciPageFilter(c["filter"]),
-                kind: str(c["kind"]).flatMap(CiPage.KindFilter.init(rawValue:)) ?? .all,
-                phone: c["phone"] as? Bool == true
-            )) }
+        for c in list {
+            let input = str(c["world"]) == "empty" ? empty : scenario
+            // A `repositoryId` case is the repo page's Runs tab (no Repository picker).
+            let state = CiPageView.State(
+                filter: try ciRunsFilter(c["filter"]), phone: c["phone"] as? Bool == true, repositoryId: str(c["repositoryId"])
+            )
             let expected = try XCTUnwrap(CardJSON(any: c["tree"]))
+            let tree = CiPageView.ciRunsTree(input, state: state)
             XCTAssertEqual(expected, tree, c["name"] as? String ?? "")
             if expected != tree { XCTFail("\(c["name"] ?? ""): \(tree.compactString)") }
+            // #EXP-2453: the screen's index draws the same tree.
+            XCTAssertEqual(CiPageView.ciRunsTree(input, state: state, index: CiPage.Index()), tree, c["name"] as? String ?? "")
         }
     }
 
-    /// #EXP-2580 (ci-page.json `flakeCases`): the Flaky checks rows.
-    func testFlakeRows() throws {
+    /// ci-page.json `runsCases` through the wrapper (the rules replay in
+    /// Rust): the rows' order per filter, one index across every case (each
+    /// call patches what changed).
+    func testRunsCasesThroughTheIndex() throws {
         let scenario = try scenario()
-        let list = try XCTUnwrap(try fixture()["flakeCases"] as? [[String: Any]])
-        XCTAssertFalse(list.isEmpty)
-        for c in list {
-            var input = scenario
-            input.flakes = try XCTUnwrap(c["flakes"] as? [[String: Any]]).map(ciPageFlake)
-            let expected = try XCTUnwrap(c["expected"] as? [[String: Any]]).map { r in
-                CiPage.FlakeRow(
-                    id: try XCTUnwrap(str(r["id"])), title: try XCTUnwrap(str(r["title"])), repo: str(r["repo"]),
-                    badge: try XCTUnwrap(str(r["badge"])), lastSeenAt: try XCTUnwrap(str(r["lastSeenAt"]))
-                )
-            }
-            XCTAssertEqual(CiPage.flakeRows(input, repositoryId: str(c["repositoryId"])), expected, c["name"] as? String ?? "")
+        let index = CiPage.Index()
+        for c in try XCTUnwrap(try fixture()["runsCases"] as? [[String: Any]]) {
+            let input = try (c["input"] as? [String: Any]).map(ciPageInput) ?? scenario
+            let filter = try ciRunsFilter(c["filter"])
+            let expected = try XCTUnwrap(c["expected"] as? [[String: Any]]).compactMap { str($0["id"]) }
+            let name = c["name"] as? String ?? ""
+            XCTAssertEqual(CiPage.runsSnapshot(input, filter: filter).rows.map(\.row.id), expected, name)
+            XCTAssertEqual(index.runs(input, filter: filter).rows.map(\.row.id), expected, name)
         }
     }
 
@@ -191,17 +153,17 @@ final class CiPageTests: XCTestCase {
 
     func testStateEvents() {
         let state = CiPageView.State(phone: true)
-        XCTAssertEqual(state.tab, .overview, "the overview opens first")
-        XCTAssertEqual(CiPageView.stateAfter(state, event: CiPageView.Events.tab, payload: ["value": .string("train")])?.tab, .train)
-        XCTAssertNil(CiPageView.stateAfter(state, event: CiPageView.Events.tab, payload: ["value": .string("releases")]))
-        XCTAssertEqual(CiPageView.stateAfter(state, event: CiPageView.Events.kind, payload: ["value": .string("pull_request")])?.kind, .pullRequest)
-        XCTAssertEqual(CiPageView.stateAfter(state, event: CiPageView.Events.status, payload: ["value": .string("mine")])?.filter.status, .mine)
-        let repo = CiPageView.stateAfter(state, event: CiPageView.Events.repository, payload: ["value": .string("repo-site")])
+        XCTAssertEqual(state.filter, .all)
+        XCTAssertEqual(CiPageView.stateAfter(state, event: CiPageView.Events.status, payload: ["value": .string("failed")])?.filter.status, .failed)
+        XCTAssertNil(CiPageView.stateAfter(state, event: CiPageView.Events.status, payload: ["value": .string("mine")]))
+        XCTAssertEqual(CiPageView.stateAfter(state, event: CiPageView.Events.event, payload: ["value": .string("train")])?.filter.event, .train)
+        let branch = CiPageView.stateAfter(state, event: CiPageView.Events.branch, payload: ["value": .string("main")])
+        XCTAssertEqual(branch?.filter.branch, "main")
+        let repo = CiPageView.stateAfter(branch!, event: CiPageView.Events.repository, payload: ["value": .string("repo-site")])
         XCTAssertEqual(repo?.filter.repositoryId, "repo-site")
+        XCTAssertNil(repo?.filter.branch, "a new repository drops the branch")
         XCTAssertNil(CiPageView.stateAfter(repo!, event: CiPageView.Events.repository, payload: ["value": .string("all")])?.filter.repositoryId)
         XCTAssertNil(CiPageView.stateAfter(state, event: CiPageView.Events.openRun, payload: nil))
-        XCTAssertNil(CiPageView.stateAfter(state, event: CiPageView.Events.queueMenu, payload: ["value": .string("hold")]))
-        XCTAssertEqual(CiPageView.stateAfter(state, event: CiPageView.Events.runners, payload: nil)?.tab, .runners)
     }
 }
 
@@ -235,6 +197,7 @@ final class CiPageRowsTests: XCTestCase {
         XCTAssertEqual(input.jobs.first?.runsOn, ["linux"])
         XCTAssertEqual(input.runners.map(\.label), ["mint-id"])
         XCTAssertEqual(input.runners.first?.slots, 2)
-        XCTAssertEqual(CiPage.ciBadge(input), NavBadges.Value(count: 1, tone: .attention))
+        // #EXP-2665: a finished run runs no job: no CI badge.
+        XCTAssertEqual(CiPage.runningJobs(runs: input.runs, jobs: input.jobs), NavBadges.Value(count: 0, tone: .muted))
     }
 }

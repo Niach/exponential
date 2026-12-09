@@ -5,7 +5,7 @@ import SwiftUI
 
 // #EXP-1617 E4 part 4 (fixtures/repo-ci.json, views `repo-runs` / `repo-ci`):
 // the CI section of the repo page's Settings tab (#EXP-2169: the Runs tab
-// is `CiPageView.ciRepoRunsTree`, `RepoRunsView`), phone layout, as the
+// is `CiPageView.ciRunsTree` of the repository, `RepoRunsView`), phone layout, as the
 // genUI tree web builds (`RepoCiView`, web `lib/repo-ci-view.ts`, Android `RepoCiSection.kt`), painted by `CiSurface`
 // like the run page and the runner section. The two overlays stay E3's:
 // Delete's AlertDialog = `GlassAlert`, Add secret's phone Drawer = THE sheet

@@ -6,7 +6,7 @@ import { appLinkPath, cardLinkOpens, classifyAppLink, isRoutedAppPath, issueText
 
 /** #EXP-1674 (plan-card.json): a chat card's links go through THE classifier;
  *  `~/x` = the team on screen (`linkBase`); the `#IDENT` refs of a Row subtitle
- *  or a Markdown's text that resolve in the team become links. */
+ *  or a Markdown's text that resolve become links, each in its issue's team. */
 export function CardLinksHost({ teamSlug, children }: { teamSlug: string; children: ReactNode }) {
   const navigate = useNavigate()
   const resolve = useIssueRefs()?.resolve
@@ -21,7 +21,12 @@ export function CardLinksHost({ teamSlug, children }: { teamSlug: string; childr
         if (path && (link.kind !== `app` || isRoutedAppPath(link.path))) void navigate({ href: path })
         else window.open(link.kind === `external` ? link.url : url, `_blank`, `noopener,noreferrer`)
       },
-      textLinks: (text) => issueTextLinks(text, teamSlug, (identifier) => Boolean(resolve?.(identifier))),
+      // #EXP-2664: a ref links through its issue's own team.
+      textLinks: (text) =>
+        issueTextLinks(text, (identifier) => {
+          const ref = resolve?.(identifier)
+          return ref ? (ref.teamSlug ?? teamSlug) : null
+        }),
     }),
     [navigate, resolve, teamSlug]
   )

@@ -8,7 +8,7 @@ import { ReadIssueRefHoverLayer } from "@/components/issue-editor/issue-ref-hove
 import { useIssueRefs, type IssueRefContextValue } from "@/components/issue-ref-provider"
 import { useMentions, type MentionContextValue } from "@/components/mention-provider"
 import { useAppLinkClick } from "@/hooks/use-app-link-click"
-import { teamSlugOfPath } from "@/lib/app-link"
+import { expandTeamLink, teamSlugOfPath } from "@/lib/app-link"
 import { chipBareAppLinks } from "@/lib/prose-links"
 import { agentCollection, attachmentCollection, boardCollection, sessionCollection, teamCollection } from "@/lib/collections"
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
@@ -175,7 +175,10 @@ export function proseSegments(
         // Today's issue chip: the status glyph, the mono identifier, the title.
         const title = resolved.title.trim()
         const chip = title ? { kind: `issue` as const, ident: resolved.identifier, label: title } : { kind: `issue` as const, label: resolved.identifier }
-        hits.push({ start: at, end: at + s.text.length, segment: { text: s.text, href: `~/issues/${resolved.identifier}`, chip: { ...chip, icon: `${STATUS_ICON}${resolved.statusIcon}|${resolved.statusColor}` } } })
+        // #EXP-2664: through the ISSUE's team; `~/` = the surface's (an
+        // Assistant chat's first chat team), which may not hold it.
+        const href = (resolved.teamSlug ? expandTeamLink(`~/issues/${resolved.identifier}`, resolved.teamSlug) : null) ?? `~/issues/${resolved.identifier}`
+        hits.push({ start: at, end: at + s.text.length, segment: { text: s.text, href, chip: { ...chip, icon: `${STATUS_ICON}${resolved.statusIcon}|${resolved.statusColor}` } } })
       }
       at += s.text.length
     }

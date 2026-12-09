@@ -3,6 +3,7 @@ package com.exponential.app.domain
 import at.exponential.domain.ffi.DcCheckGlyph
 import at.exponential.domain.ffi.DcCheckTone
 import at.exponential.domain.ffi.DcCiJob
+import at.exponential.domain.ffi.DcCiGraphJobInput
 import at.exponential.domain.ffi.DcCiJobListRow
 import at.exponential.domain.ffi.DcCiPrimary
 import at.exponential.domain.ffi.DcCiPullRequest
@@ -21,12 +22,15 @@ import at.exponential.domain.ffi.DcFast.ciRunCopy
 import at.exponential.domain.ffi.DcFast.ciRunDefaultJob
 import at.exponential.domain.ffi.DcFast.ciRunFailureSummary
 import at.exponential.domain.ffi.DcFast.ciRunFixPrompt
+import at.exponential.domain.ffi.DcFast.ciRunJobGraph
 import at.exponential.domain.ffi.DcFast.ciRunJobRows
 import at.exponential.domain.ffi.DcFast.ciRunJobStatus
 import at.exponential.domain.ffi.DcFast.ciRunJobSummary
 import at.exponential.domain.ffi.DcFast.ciRunJobsCaption
 import at.exponential.domain.ffi.DcFast.ciRunLimits
 import at.exponential.domain.ffi.DcFast.ciRunLink
+import at.exponential.domain.ffi.DcFast.ciRunLogLines
+import at.exponential.domain.ffi.DcFast.ciRunLogSections
 import at.exponential.domain.ffi.DcFast.ciRunLogView
 import at.exponential.domain.ffi.DcFast.ciRunStatus
 import at.exponential.domain.ffi.DcFast.ciRunStatusTone
@@ -163,6 +167,10 @@ object CiRun {
         val startedAt: String? = null,
         val completedAt: String? = null,
         val steps: List<Step> = emptyList(),
+        /** #EXP-2665: the job's key in the pipeline file and the keys it
+         *  needs (the JobGraph's columns). */
+        val key: String? = null,
+        val needs: List<String> = emptyList(),
     )
 
     /** One `ci_runs` row, projected. */
@@ -200,6 +208,12 @@ object CiRun {
     data class TraceItem(val title: String, val status: StepStatus, val description: String?)
 
     data class LogView(val code: String, val highlight: List<Int>)
+
+    /** #EXP-2665 one JobGraph job; [status] = the catalogue's ciStatus. */
+    data class GraphJob(val id: String, val name: String, val status: String, val duration: String?, val needs: List<String>)
+
+    /** #EXP-2665 one LogView section (a `##[group]` of the log). */
+    data class LogSection(val status: String, val duration: String?)
 
     /** THE one default button ([primary], null = not ours to change), Fix
      *  with an agent, and the ⋯ menu (`rerunAll`, `openExternal`). */
@@ -340,6 +354,20 @@ object CiRun {
     fun steps(steps: List<Step>, nowMs: Long): List<TraceItem> =
         ciRunSteps(steps.map { it.toDc() }, nowMs).map { TraceItem(it.title, it.status.toStepStatus(), it.description) }
 
+    /** #EXP-2665 `ciJobGraph` (ci-run.json `jobGraphCases`): the run's jobs
+     *  as the JobGraph's, planner order, `needs` = job ids. */
+    fun jobGraph(jobs: List<Job>, nowMs: Long): List<GraphJob> =
+        ciRunJobGraph(jobs.map { DcCiGraphJobInput(it.toDc(), it.key, it.needs) }, nowMs)
+            .map { GraphJob(it.id, it.name, it.status, it.duration, it.needs) }
+
+    /** #EXP-2665 `ciLogLines`: the log's lines as LogView takes them. */
+    fun logLines(text: String): List<String> = ciRunLogLines(text)
+
+    /** #EXP-2665 `ciLogSections` (ci-run.json `logSectionsCases`): one
+     *  section per `##[group]`, its step's status and duration. */
+    fun logSections(text: String, steps: List<Step>, jobRunning: Boolean, nowMs: Long): List<LogSection> =
+        ciRunLogSections(text, steps.map { it.toDc() }, jobRunning, nowMs).map { LogSection(it.status, it.duration) }
+
     /** The log as shown: the runner's markers become plain lines; error lines
      *  are highlighted (1-based, displayed lines). */
     fun logView(text: String): LogView = ciRunLogView(text).let { LogView(it.code, it.highlight.map(Long::toInt)) }
@@ -394,6 +422,15 @@ object CiRun {
         }
     }
 
+    /** #EXP-2665: a `ci_jobs.needs` JSON array of keys (anything else = none). */
+    fun parseNeeds(json: String?): List<String> {
+        if (json.isNullOrBlank()) return emptyList()
+        return runCatching {
+            (kotlinx.serialization.json.Json.parseToJsonElement(json) as? kotlinx.serialization.json.JsonArray)
+                ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        }.getOrNull().orEmpty()
+    }
+
     /** ci-run.json `specimen` (the styleguide's `ci-run`; the test proves it
      *  equal to the fixture's). */
     const val SPECIMEN_NOW = "2026-11-13T10:14:00.000Z"
@@ -415,7 +452,7 @@ object CiRun {
     val SPECIMEN_PULL_REQUEST = PullRequest(213, "main")
     const val SPECIMEN_AUTHOR = "Mara Lind"
     val SPECIMEN_JOBS: List<Job> = listOf(
-        Job("j1", "build", 0, "completed", "success", null, "mint", "2026-11-13T10:00:00.000Z", "2026-11-13T10:04:10.000Z"),
+        Job("j1", "build", 0, "completed", "success", null, "mint", "2026-11-13T10:00:00.000Z", "2026-11-13T10:04:10.000Z", key = "build"),
         Job(
             "j2", "test (linux)", 1, "completed", "failure", null, "mint", "2026-11-13T10:04:15.000Z", "2026-11-13T10:12:40.000Z",
             steps = listOf(
@@ -424,8 +461,10 @@ object CiRun {
                 Step("Unit tests", "completed", "failure", 1794564301000, 1794564760000),
                 Step("Upload report", "completed", "skipped", null, null),
             ),
+            key = "test",
+            needs = listOf("build"),
         ),
-        Job("j3", "deploy", 2, "completed", "skipped", "needs", null, null, "2026-11-13T10:12:40.000Z"),
+        Job("j3", "deploy", 2, "completed", "skipped", "needs", null, null, "2026-11-13T10:12:40.000Z", key = "deploy", needs = listOf("test")),
     )
     const val SPECIMEN_SELECTED = "j2"
     const val SPECIMEN_LOG = "##[group]Checkout 8f3c2a9d1e7b\n##[endgroup]\n##[group]Install\nbun install v1.3.14\n" +

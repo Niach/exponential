@@ -653,10 +653,12 @@ struct MainNavigator: View {
     @State private var newMenuOpen = false
     /// #EXP-2171: the bar's More menu is up.
     @State private var moreMenuOpen = false
+    /// #EXP-2665: the More menu's CI row = the jobs running now (muted).
+    @State private var ciBadge = NavBadges.Value.none
 
-    /// #EXP-2171 (`shell.moreMenu`): the More rows this app has a page for.
-    /// The CI page (#EXP-2172) is one line here once it exists.
-    static let morePages: Set<Chats.Shell.MoreMenu.Item> = [.devices, .settings]
+    /// #EXP-2171 (`shell.moreMenu`): the More rows this app has a page for
+    /// (#EXP-2665: CI pushes its page over the current tab).
+    static let morePages: Set<Chats.Shell.MoreMenu.Item> = [.devices, .ci, .settings]
     /// A page of the Assistant's chat a link named before its tab mounted.
     @State private var assistantPage: ChatPage?
     /// #EXP-1674: every read-only markdown render's link tap = THE opener. One
@@ -745,6 +747,12 @@ struct MainNavigator: View {
                 try? await Task.sleep(for: .seconds(60))
                 badgeNow = Date()
             }
+        }
+        // #EXP-2665: the More menu's CI badge (nav-badges.json `ci`).
+        .task(id: deps.auth.activeAccountId) {
+            ciBadge = .none
+            guard let accountId = deps.auth.activeAccountId, let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+            do { for try await next in CiPage.badgeObservation().values(in: pool) { ciBadge = next } } catch {}
         }
         .onChange(of: appIconBadgeCount, initial: true) { _, count in
             UNUserNotificationCenter.current().setBadgeCount(count)
@@ -926,6 +934,7 @@ struct MainNavigator: View {
                     newOpen: $newMenuOpen,
                     moreOpen: $moreMenuOpen,
                     moreItems: Chats.Shell.MoreMenu.items(available: Self.morePages),
+                    moreBadges: [.ci: ciBadge],
                     // EXP-1210: every entry SWITCHES the root (a re-tap pops
                     // back to it); EXP-1212: through the draft hold like
                     // every other path change.
@@ -936,7 +945,13 @@ struct MainNavigator: View {
                         case .chat: openNewChat()
                         }
                     },
-                    onMore: { item in MainTab(item).map(selectTab) }
+                    onMore: { item in
+                        if let tab = MainTab(item) {
+                            selectTab(tab)
+                        } else if item == .ci {
+                            openRoute(.ci(accountId: deps.auth.activeAccountId ?? ""))
+                        }
+                    }
                 )
                 .ignoresSafeArea(.keyboard)
                 // Slides out of the way when a screen claims its slot, so the

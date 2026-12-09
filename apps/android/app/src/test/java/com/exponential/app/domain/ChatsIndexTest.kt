@@ -184,4 +184,41 @@ class ChatsIndexTest {
             assertEquals(listOf("a"), index.chats(Chats.ChatListView.List, ms(t), 0).rows.map { it.sessionId })
         }
     }
+
+    @Test
+    fun aBigFirstSyncCrossesInSmallFramesAndListsEveryChat() {
+        // #ERR-45 (ANDROID-2N/2S, 0.14.171): Chats' first sync sent every
+        // session and digest in ONE DcFast frame (32 MiB on a large
+        // account), and the thread kept that frame for good.
+        val body = "y".repeat(3_000)
+        val sessions = (0 until 1_500).map { i ->
+            SessionTree.Session(
+                id = "s$i", teamId = "t1", parentId = null, rootId = "s$i", userId = "u1", status = "idle",
+                busy = false, needsInput = false, blocked = null, shared = true, title = "Chat $i", guide = null,
+                startedAt = null, endedAt = null, createdAt = "2026-12-01T10:00:00Z", updatedAt = "2026-12-01T10:00:00Z",
+                deviceId = null, agentId = null, appId = null, watching = emptyList(),
+            )
+        }
+        val digests = sessions.map { s ->
+            val waits = buildJsonArray {
+                add(
+                    buildJsonObject {
+                        put("id", "m-${s.id}")
+                        put("authorKind", "agent")
+                        put("body", body)
+                        put("createdAt", "2026-12-01T10:00:00Z")
+                    },
+                )
+            }
+            ChatsIndex.Digest(s.id, buildJsonObject { put("waits", waits) }.toString(), null)
+        }
+        val now = ms("2026-12-02T00:00:00Z")
+        ChatsIndex().use { index ->
+            index.sync(ChatsIndex.Rows(sessions, emptyList(), emptyList(), emptyList(), emptyList(), digests, emptyMap(), emptyMap(), "u1"))
+            val listed = index.chats(Chats.ChatListView.List, now, 0).rows.size + index.chats(Chats.ChatListView.Archived, now, 0).rows.size
+            assertEquals(1_500, listed)
+        }
+        val kept = at.exponential.domain.ffi.DcFastCall.current().out.capacity()
+        assertTrue("the frame kept $kept bytes", kept <= 256 * 1024)
+    }
 }

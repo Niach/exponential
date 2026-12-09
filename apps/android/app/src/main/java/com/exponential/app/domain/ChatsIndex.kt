@@ -143,12 +143,73 @@ class ChatsIndex : AutoCloseable {
         val whole = !synced
         synced = false // a failure leaves the core unknown: the next call sends every table whole
         val version = try {
-            sessionIndexApply(handle(), patch(rows, whole))
+            apply(patch(rows, whole))
         } catch (_: DcException.Stale) {
-            sessionIndexApply(handle(), patch(rows, true))
+            apply(patch(rows, true))
         }
         synced = true
         return version
+    }
+
+    /**
+     * #ERR-45: one patch in crossings of at most [CROSSING_CHARS] of text per
+     * table. The whole index (every session, digest and linked issue) was
+     * ONE 32 MiB DcFast frame on a large account (ANDROID-2N/2S: Chats'
+     * first sync) and ran the app out of heap at start. The first crossing
+     * carries the viewer, each table's reset and removals; the rest only
+     * upsert rows (the core's `apply` upserts by key).
+     */
+    private fun apply(patch: DcSessionIndexPatch): Long {
+        val sessions = patch.sessions?.let { p ->
+            slices(p.rows) { r -> 160 + (r.title?.length ?: 0) + r.watching.sumOf { 64 + it.label.length + (it.subjectId?.length ?: 0) } }
+        }
+        val links = patch.links?.let { p -> slices(p.rows) { 96 } }
+        val issues = patch.issues?.let { p -> slices(p.rows) { r -> 64 + r.identifier.length + r.title.length } }
+        val reads = patch.reads?.let { p -> slices(p.rows) { 96 } }
+        val prs = patch.pullRequests?.let { p -> slices(p.rows) { 160 } }
+        val digests = patch.digests?.let { p -> slices(p.rows) { r -> 48 + (r.digest?.length ?: 0) } }
+        val members = patch.members?.let { p -> slices(p.rows) { r -> 48 + r.name.length } }
+        val devices = patch.devices?.let { p -> slices(p.rows) { r -> 48 + r.name.length } }
+        val crossings = listOfNotNull(sessions, links, issues, reads, prs, digests, members, devices).maxOfOrNull { it.size } ?: 1
+        var version = 0L
+        for (k in 0 until crossings) {
+            val first = k == 0
+            fun removed(list: List<String>) = if (first) list else emptyList()
+            version = sessionIndexApply(
+                handle(),
+                DcSessionIndexPatch(
+                    viewer = if (first) patch.viewer else null,
+                    sessions = patch.sessions?.let { p -> sessions!!.getOrNull(k)?.let { DcChatSessionsPatch(p.reset && first, it, removed(p.removed)) } },
+                    links = patch.links?.let { p -> links!!.getOrNull(k)?.let { DcSessionLinksPatch(p.reset && first, it, removed(p.removed)) } },
+                    issues = patch.issues?.let { p -> issues!!.getOrNull(k)?.let { DcLinkIssuesPatch(p.reset && first, it, removed(p.removed)) } },
+                    reads = patch.reads?.let { p -> reads!!.getOrNull(k)?.let { DcSessionReadsPatch(p.reset && first, it, removed(p.removed)) } },
+                    pullRequests = patch.pullRequests?.let { p -> prs!!.getOrNull(k)?.let { DcChatPrsPatch(p.reset && first, it, removed(p.removed)) } },
+                    digests = patch.digests?.let { p -> digests!!.getOrNull(k)?.let { DcChatDigestsPatch(p.reset && first, it, removed(p.removed)) } },
+                    members = patch.members?.let { p -> members!!.getOrNull(k)?.let { DcNamedPatch(p.reset && first, it, removed(p.removed)) } },
+                    devices = patch.devices?.let { p -> devices!!.getOrNull(k)?.let { DcNamedPatch(p.reset && first, it, removed(p.removed)) } },
+                ),
+            )
+        }
+        return version
+    }
+
+    private fun <R> slices(rows: List<R>, size: (R) -> Int): List<List<R>> {
+        if (rows.isEmpty()) return listOf(emptyList())
+        val out = ArrayList<List<R>>()
+        var slice = ArrayList<R>()
+        var chars = 0L
+        for (row in rows) {
+            val n = size(row)
+            if (slice.isNotEmpty() && chars + n > CROSSING_CHARS) {
+                out += slice
+                slice = ArrayList()
+                chars = 0L
+            }
+            slice += row
+            chars += n
+        }
+        out += slice
+        return out
     }
 
     private fun patch(rows: Rows, whole: Boolean): DcSessionIndexPatch {
@@ -280,5 +341,10 @@ class ChatsIndex : AutoCloseable {
         DcChatPreviewKind.COMPACT -> Chats.DIVIDER_KIND_COMPACT
         DcChatPreviewKind.EMPTY -> "empty"
         DcChatPreviewKind.LOCKED -> Chats.PREVIEW_KIND_LOCKED
+    }
+
+    private companion object {
+        /** The most text one table carries per [sync] crossing (#ERR-45). */
+        const val CROSSING_CHARS = 64 * 1024L
     }
 }

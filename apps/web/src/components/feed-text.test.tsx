@@ -7,8 +7,9 @@ import { attachmentImageSize, entityTokens, linkBareUrls, proseSegments } from "
 // resolved `@<email>` is a mention chip (chat e4a04d22), a resolved
 // `#IDENT` (and, in agent prose, a bare one) an issue chip, a bare URL a link.
 
-const issues: Record<string, { identifier: string; title: string; statusIcon: string; statusColor: string }> = {
+const issues: Record<string, { identifier: string; title: string; statusIcon: string; statusColor: string; teamSlug?: string }> = {
   "EXP-7": { identifier: `EXP-7`, title: `Fix login`, statusIcon: `status-todo`, statusColor: `#888` },
+  "EXP-2653": { identifier: `EXP-2653`, title: `Main thread blocked`, statusIcon: `status-todo`, statusColor: `#888`, teamSlug: `exponential` },
 }
 const refs = { resolve: (id: string) => (issues[id.toUpperCase()] as never) ?? null }
 vi.mock(`@/components/issue-ref-provider`, () => ({ useIssueRefs: () => refs }))
@@ -35,6 +36,13 @@ describe(`FeedText`, () => {
     expect(container.querySelector(`br`)).toBeTruthy()
     expect(container.querySelector(`[data-r-density="chat"]`)).toBeTruthy()
     expect(container.querySelector(`a[data-chip="issue"]`)!.getAttribute(`href`)).toBe(`${window.location.origin}/t/acme/issues/EXP-7`)
+  })
+  // #EXP-2664: the Assistant's chat reads several teams; a chip opens its
+  // issue's OWN team, never the surface's (the first chat team).
+  it(`links another team's issue chip through that team`, () => {
+    window.history.pushState({}, ``, `/t/erechnung/sessions/s1`)
+    const { container } = render(<FeedText text="see #EXP-2653" ariaLabel="message" />)
+    expect(container.querySelector(`a[data-chip="issue"]`)!.getAttribute(`href`)).toBe(`${window.location.origin}/t/exponential/issues/EXP-2653`)
   })
 })
 

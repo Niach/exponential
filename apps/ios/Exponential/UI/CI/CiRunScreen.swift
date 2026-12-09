@@ -7,8 +7,9 @@ import SwiftUI
 // #EXP-2172: THE run page of our CI as the genUI tree web builds
 // (`CiRunView.ciRunTree`) painted by the core catalog; the phone layout on a
 // compact width (`name #n` / repository in the page header, the job rows
-// DRILL into the job's Card, THE round back returns), the wide one on the
-// iPad. The run, its jobs, its PR and its author are synced rows; the
+// DRILL into the job's log, THE round back returns), the wide one on the
+// iPad (#EXP-2665: the JobGraph over the jobs and the selected job's
+// LogView). The run, its jobs, its PR and its author are synced rows; the
 // selected job's LOG is read on demand (`ci.log`): once from 0, then from
 // `nextOffset` every `liveTailMs` while it is not complete.
 
@@ -131,7 +132,6 @@ struct CiRunScreen: View {
             onRerun: { rerun(failedOnly: true) },
             onRerunAll: { rerun(failedOnly: false) },
             onCancel: cancel,
-            onFix: fix,
             onOpenExternal: {
                 if let url = rows.run?.externalUrl.flatMap(URL.init(string:)) { openURL(url) }
             },
@@ -238,18 +238,6 @@ struct CiRunScreen: View {
         }
     }
 
-    /// #EXP-2172: THE new-chat composer on the run's repository, its text
-    /// the failing job and the end of its log (ci-run.json `fixPrompt`).
-    private func fix() {
-        guard let run = rows.run else { return }
-        let job = jobs.first { $0.id == selected }
-        let text = CiRun.fixPrompt(
-            run: run.run, repository: repository ?? "", job: job?.check,
-            log: shownLog
-        )
-        pushRoute(.agent(accountId: accountId, seed: AgentComposerSeed(text: text, teamId: run.teamId, repositoryId: run.repositoryId)))
-    }
-
     private func cancel() {
         guard busy == nil else { return }
         busy = .cancel
@@ -308,7 +296,6 @@ struct CiRunPage: View {
     var onRerun: () -> Void = {}
     var onRerunAll: () -> Void = {}
     var onCancel: () -> Void = {}
-    var onFix: () -> Void = {}
     var onOpenExternal: () -> Void = {}
     /// #EXP-2214: a What happened row opens its pull request.
     var onOpenPr: (String) -> Void = { _ in }
@@ -328,6 +315,10 @@ struct CiRunPage: View {
                     guard case let .string(job)? = context?["job"] else { return }
                     // Phones drill in on every press; wide, a new pick only.
                     if phone || job != selected { onSelect(job) }
+                case CiRunView.Events.graph:
+                    // #EXP-2665: a JobGraph node picks its job (wide only).
+                    guard case let .string(job)? = payload?["id"] ?? payload?["value"] else { return }
+                    if job != selected { onSelect(job) }
                 case CiRunView.Events.menu:
                     guard case let .string(value)? = payload?["value"] else { return }
                     switch CiRun.Actions.MenuItem(rawValue: value) {
@@ -338,7 +329,6 @@ struct CiRunPage: View {
                 case CiRunView.Events.rerun: onRerun()
                 case CiRunView.Events.rerunAll: onRerunAll()
                 case CiRunView.Events.cancel: onCancel()
-                case CiRunView.Events.fix: onFix()
                 case CiRunView.Events.openExternal: onOpenExternal()
                 case CiRunView.Events.openPr:
                     if case let .string(pr)? = context?["pr"] { onOpenPr(pr) }

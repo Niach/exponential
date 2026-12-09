@@ -24,7 +24,6 @@ import com.exponential.app.data.ci.toPageRepo
 import com.exponential.app.data.ci.toPageRun
 import com.exponential.app.data.ci.toPageTrain
 import com.exponential.app.data.ci.toPageTrainEvent
-import com.exponential.app.domain.AgentComposerSeed
 import com.exponential.app.domain.CiPage
 import com.exponential.app.domain.CiRun
 import com.exponential.app.domain.CiRunView
@@ -71,6 +70,9 @@ internal fun CiJobEntity.toJob(labels: Map<String, String>): CiRun.Job = CiRun.J
     startedAt = startedAt,
     completedAt = completedAt,
     steps = CiRun.parseSteps(steps),
+    // #EXP-2665: the JobGraph's columns.
+    key = key.ifEmpty { null },
+    needs = CiRun.parseNeeds(needs),
 )
 
 internal fun CiRunEntity.toRun(): CiRun.Run = CiRun.Run(
@@ -294,22 +296,6 @@ class CiRunViewModel @Inject constructor(
                 }
             _busy.value = null
         }
-    }
-
-    /** #EXP-2172: Fix with an agent = the new-chat composer on the run's
-     *  repository (its team), its text = [CiRun.fixPrompt] over the selected
-     *  failing job and the log read so far. Null while the run is not synced. */
-    fun fixSeed(): AgentComposerSeed? {
-        val row = run.value ?: return null
-        val jobId = selectedJobId.value
-        val job = jobs.value.firstOrNull { it.id == jobId }?.takeIf(CiRun::isFailing)
-        val log = _log.value.takeIf { it.jobId == job?.id && it.loaded }?.text
-        val text = CiRun.fixPrompt(row.toRun(), _repository.value ?: CiPage.Copy.UNKNOWN_REPOSITORY, job?.check, log)
-        return AgentComposerSeed(
-            text = text,
-            teamId = row.teamId.takeIf { it.isNotEmpty() },
-            repositoryId = row.repositoryId.takeIf { it.isNotEmpty() },
-        )
     }
 
     fun cancel() {

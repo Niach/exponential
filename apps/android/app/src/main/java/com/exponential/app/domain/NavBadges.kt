@@ -75,8 +75,8 @@ object NavBadges {
         if (count <= 0) NONE else Badge(count, if (attention) Tone.Attention else Tone.Muted)
 
     /** #EXP-2172 destination `ci` (the sidebar's root row after Devices, the
-     *  phones' More menu entry) = ci-page.json `ciBadge` ([CiPage.badge];
-     *  #EXP-2247: the Needs you rows, `attention`, over the full input:
-     *  pull requests, sessions, repos and the merge queue's events). */
-    fun ciBadge(input: CiPage.Input): Badge = CiPage.badge(input)
+     *  phones' More menu entry). #EXP-2665: ci-page.json `ciRunningJobs`
+     *  ([CiPage.runningJobs]): the in-progress jobs of the pending runs,
+     *  `muted` (never the attention tone); 0 = no badge. */
+    fun ciBadge(input: CiPage.Input): Badge = CiPage.runningJobs(input)
 }

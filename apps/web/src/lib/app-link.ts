@@ -160,17 +160,19 @@ export function crossAppLink(
   return { kind: `appScreen`, teamSlug: link.teamSlug, appSlug: link.appSlug, screen: decided.screen, params: decided.params }
 }
 
-/** #EXP-1674: a Row subtitle's `#IDENT` refs that `known` resolves, as a host's
- *  `textLinks` segments on the team's short issue route; null = no link. */
+/** #EXP-1674: a Row subtitle's `#IDENT` refs that resolve, as a host's
+ *  `textLinks` segments on the short issue route; null = no link.
+ *  #EXP-2664: `teamOf` = the slug of the team a ref's issue lives in (null =
+ *  unresolved): a ref links through the ISSUE's team, never the surface's (an
+ *  Assistant chat reads several teams). */
 export function issueTextLinks(
   text: string,
-  team: string | null | undefined,
-  known: (identifier: string) => boolean
+  teamOf: (identifier: string) => string | null | undefined
 ): { text: string; href?: string }[] | null {
-  if (!team || !text.includes(`#`)) return null
+  if (!text.includes(`#`)) return null
   let linked = false
   const segments = splitIssueRefs(text).map((segment) => {
-    const href = segment.identifier && known(segment.identifier) ? expandTeamLink(`~/issues/${segment.identifier}`, team) : null
+    const href = segment.identifier ? expandTeamLink(`~/issues/${segment.identifier}`, teamOf(segment.identifier)) : null
     if (!href) return { text: segment.text }
     linked = true
     return { text: segment.text, href }
