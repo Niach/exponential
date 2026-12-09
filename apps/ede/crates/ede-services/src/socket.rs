@@ -54,18 +54,22 @@ impl Subscribers {
     }
 }
 
-/// How often a domain's poll thread checks for listeners and nudges.
-const POLL_TICK: Duration = Duration::from_millis(200);
+/// With nobody subscribed, how long a poll thread sleeps before it looks
+/// again anyway (a subscriber wakes it at once).
+const IDLE_WAIT: Duration = Duration::from_secs(60);
 
 /// One domain's poll (#EDE-135): its own thread, so a slow or hung domain
 /// holds up no other; it looks only while someone subscribes, every
-/// [`crate::Service::interval`] or at once after an action.
+/// [`crate::Service::interval`] or at once after an action. #EXP-2555: in
+/// between it sleeps until the next look is due or something wakes it
+/// ([`Registry::wake_polls`]), not on a 200 ms tick.
 fn poll(name: &'static str, registry: &Registry, subscribers: &Subscribers) {
     let interval = registry.interval(name).unwrap_or(Duration::from_secs(2));
     let mut last: Option<Instant> = None;
+    let mut seen = registry.poll_generation();
     loop {
         if subscribers.is_empty() {
-            thread::sleep(POLL_TICK);
+            seen = registry.wait_poll(seen, IDLE_WAIT);
             continue;
         }
         let due = last.is_none_or(|t| t.elapsed() >= interval) | registry.take_nudge(name);
@@ -75,7 +79,8 @@ fn poll(name: &'static str, registry: &Registry, subscribers: &Subscribers) {
                 subscribers.broadcast(&json!({"event": "services.changed", "domain": name, "snapshot": snapshot}));
             }
         }
-        thread::sleep(POLL_TICK);
+        let next = last.map_or(Duration::ZERO, |t| interval.saturating_sub(t.elapsed()));
+        seen = registry.wait_poll(seen, next);
     }
 }
 
@@ -149,6 +154,8 @@ fn serve_client(mut stream: UnixStream, registry: &Registry, subscribers: &Subsc
                 if let Ok(clone) = stream.try_clone() {
                     subscribers.0.lock().unwrap_or_else(|p| p.into_inner()).push(clone);
                 }
+                // The poll threads sleep while nobody listens (#EXP-2555).
+                registry.wake_polls();
                 json!({"id": id, "result": null})
             }
             Err(e) => json!({"id": id, "error": e}),

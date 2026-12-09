@@ -77,6 +77,10 @@ pub struct Registry {
     snapshots: Mutex<BTreeMap<String, Value>>,
     /// Domains an action ran on since their last look.
     nudged: Mutex<BTreeSet<String>>,
+    /// #EXP-2555: the poll threads sleep on this until their next look is
+    /// due, an action nudges them or a subscriber arrives (they woke every
+    /// 200 ms each, ~55 wakeups a second, to check).
+    wake: (Mutex<u64>, std::sync::Condvar),
 }
 
 impl Default for Registry {
@@ -87,7 +91,7 @@ impl Default for Registry {
 
 impl Registry {
     pub fn new(services: Vec<Box<dyn Service>>) -> Self {
-        Self { services, snapshots: Mutex::new(BTreeMap::new()), nudged: Mutex::new(BTreeSet::new()) }
+        Self { services, snapshots: Mutex::new(BTreeMap::new()), nudged: Mutex::new(BTreeSet::new()), wake: (Mutex::new(0), std::sync::Condvar::new()) }
     }
 
     pub fn names(&self) -> Vec<&'static str> {
@@ -123,6 +127,26 @@ impl Registry {
         Some(self.service(name)?.interval())
     }
 
+    /// #EXP-2555: wakes every poll thread (an action nudged one, a
+    /// subscriber arrived).
+    pub fn wake_polls(&self) {
+        *self.wake.0.lock().unwrap_or_else(|p| p.into_inner()) += 1;
+        self.wake.1.notify_all();
+    }
+
+    /// The wake count a poll thread last saw ([`Registry::wait_poll`]).
+    pub fn poll_generation(&self) -> u64 {
+        *self.wake.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Sleeps until [`Registry::wake_polls`] ran after `seen`, or `timeout`;
+    /// the wake count now.
+    pub fn wait_poll(&self, seen: u64, timeout: Duration) -> u64 {
+        let guard = self.wake.0.lock().unwrap_or_else(|p| p.into_inner());
+        let (guard, _) = self.wake.1.wait_timeout_while(guard, timeout, |n| *n == seen).unwrap_or_else(|p| p.into_inner());
+        *guard
+    }
+
     /// Whether an action ran on `name` since this was last asked.
     pub fn take_nudge(&self, name: &str) -> bool {
         self.nudged.lock().unwrap_or_else(|p| p.into_inner()).remove(name)
@@ -147,6 +171,7 @@ impl Registry {
         let result = s.call(action, args).map_err(CallError::Failed);
         // Whatever it did shows at the domain's next look, not its interval's end.
         self.nudged.lock().unwrap_or_else(|p| p.into_inner()).insert(domain.to_string());
+        self.wake_polls();
         result
     }
 }
@@ -218,5 +243,27 @@ mod tests {
         assert!(r.refresh().is_empty(), "nothing moved");
         assert_eq!(r.last("echo").unwrap()["n"], 1);
         assert!(r.take_nudge("echo") && !r.take_nudge("echo"), "the calls nudged the poll once");
+    }
+
+    /// #EXP-2555: a poll thread sleeps until its look is due, and an action
+    /// wakes it at once (it woke every 200 ms to check).
+    #[test]
+    fn an_action_wakes_a_sleeping_poll() {
+        let r = std::sync::Arc::new(Registry::new(vec![Box::new(Echo)]));
+        let seen = r.poll_generation();
+        let started = std::time::Instant::now();
+        assert_eq!(r.wait_poll(seen, Duration::from_millis(50)), seen, "nothing woke it: the timeout ends the wait");
+        assert!(started.elapsed() >= Duration::from_millis(50));
+        let waiter = {
+            let r = r.clone();
+            std::thread::spawn(move || {
+                let t = std::time::Instant::now();
+                (r.wait_poll(seen, Duration::from_secs(30)), t.elapsed())
+            })
+        };
+        std::thread::sleep(Duration::from_millis(20));
+        r.call("echo", "ping", &json!({}), &[]).unwrap();
+        let (now, waited) = waiter.join().unwrap();
+        assert!(now > seen && waited < Duration::from_secs(5), "the action woke the poll ({waited:?})");
     }
 }
