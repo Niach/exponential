@@ -304,4 +304,54 @@ final class ScopePickerTests: XCTestCase {
             XCTAssertEqual(got, try XCTUnwrap(testCase["expected"] as? [String]), testCase["name"] as? String ?? "")
         }
     }
+
+    // #EXP-2625: the popup as THE genUI Select (`select`); a case's input is merged over `world`.
+
+    private func scopeValue(_ value: Any?) -> ScopePicker.Value {
+        let dict = value as? [String: Any]
+        return ScopePicker.Value(teamId: str(dict, "teamId"), boardId: str(dict, "boardId"), teamIds: teamIds(dict?["teamIds"]))
+    }
+
+    func testSelectCopyMatchesTheFixture() throws {
+        let select = try XCTUnwrap(try fixture()["select"] as? [String: Any])
+        XCTAssertEqual(
+            try XCTUnwrap(select["copy"] as? [String: String]),
+            [
+                "onlyTeam": ScopePicker.SelectCopy.onlyTeam, "onlyThis": ScopePicker.SelectCopy.onlyThis,
+                "count": ScopePicker.SelectCopy.count, "board": ScopePicker.SelectCopy.board,
+            ]
+        )
+    }
+
+    func testReplaysEverySelectNodeCase() throws {
+        let json = try fixture()
+        let select = try XCTUnwrap(json["select"] as? [String: Any])
+        for testCase in try cases(select, "nodeCases") {
+            let name = testCase["name"] as? String ?? ""
+            let input = try merged(json, testCase)
+            let got = ScopePicker.selectProps(
+                world: try world(input), mode: mode(input), multi: multi(input), value: scopeValue(input["value"]),
+                current: str(input, "current"), images: (input["images"] as? [String: String]) ?? [:],
+                reason: str(input, "reason")
+            )
+            if let expected = testCase["expected"] {
+                XCTAssertEqual(got, CardJSON(any: expected), name)
+            } else {
+                XCTAssertEqual(got.objectValue?["value"], .string(try XCTUnwrap(testCase["expected_value"] as? String)), name)
+            }
+        }
+    }
+
+    func testReplaysEverySelectChangeCase() throws {
+        let json = try fixture()
+        let select = try XCTUnwrap(json["select"] as? [String: Any])
+        for testCase in try cases(select, "changeCases") {
+            let input = try merged(json, testCase)
+            let got = ScopePicker.selectChange(
+                world: try world(input), mode: mode(input), multi: multi(input),
+                value: try XCTUnwrap(str(input, "value")), locked: str(input, "locked")
+            )
+            XCTAssertEqual(got, scopeValue(testCase["expected"]), testCase["name"] as? String ?? "")
+        }
+    }
 }
