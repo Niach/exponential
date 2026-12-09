@@ -13,7 +13,7 @@ import {
   type ScopeValue,
 } from "@exp/domain-contract/scope-picker"
 import { cn, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, useIsMobile, type MenuAnchor } from "@exp/ui"
-import { GenuiSelect } from "@/components/genui-select"
+import { GenuiSelect, SELECT_PILL_HUG } from "@/components/genui-select"
 import { registerScopeShortcut } from "@/lib/scope-shortcut"
 import { scopeWorld, type ScopeBoardRow, type ScopeTeamRow } from "@/lib/scope-world"
 
@@ -152,7 +152,7 @@ export function ScopePicker({
     <TooltipProvider>
       <Tooltip open={flashing && hint !== null && !isMobile}>
         <TooltipTrigger asChild>
-          <span ref={pillRef} className={cn(`inline-flex min-w-0 shrink`, className)} data-testid={SCOPE_PICKER_TEST_IDS.pill} data-flash={flashing || undefined}>
+          <span ref={pillRef} className={cn(SELECT_PILL_HUG, className)} data-testid={SCOPE_PICKER_TEST_IDS.pill} data-flash={flashing || undefined}>
             {select}
           </span>
         </TooltipTrigger>
