@@ -162,7 +162,7 @@ fun RepoPageScreen(
     val ciRuns by viewModel.ciRuns.collectAsStateWithLifecycle()
     val ciJobs by viewModel.ciJobs.collectAsStateWithLifecycle()
     val ciPageInput by viewModel.ciPageInput.collectAsStateWithLifecycle()
-    val runsTab by viewModel.runsTab.collectAsStateWithLifecycle()
+    val runsFilter by viewModel.runsFilter.collectAsStateWithLifecycle()
     val codeState by viewModel.code.state.collectAsStateWithLifecycle()
     FailedActionToast(failure, onShown = viewModel::clearFailure)
     var tab by rememberSaveable { mutableStateOf(viewModel.initialTab) }
@@ -276,18 +276,15 @@ fun RepoPageScreen(
                 tab == RepoPage.TAB_PULLS -> PullsTab(prs)
                 tab == RepoPage.TAB_RUNS -> {
                     val input = ciPageInput
-                    // A pending run's duration (and a live queue run's progress) ticks.
-                    val now = rememberTickingNow(
-                        input?.runs?.any { it.repositoryId == repo.id && it.state == "pending" } == true ||
-                            input?.trains?.any { it.repositoryId == repo.id && it.finishedAt == null } == true,
-                    )
+                    // A pending run's duration ticks.
+                    val now = rememberTickingNow(input?.runs?.any { it.repositoryId == repo.id && it.state == "pending" } == true)
                     if (input == null) {
                         SkeletonRows(rowHeight = 52.dp)
                     } else {
                         val clocked = remember(input, now) {
                             input.copy(now = Instant.ofEpochMilli(now).toString(), utcOffsetMinutes = utcOffsetMinutes(now))
                         }
-                        RepoRunsTab(clocked, repo.id, runsTab) { name, context, payload ->
+                        RepoRunsTab(clocked, repo.id, runsFilter) { name, context, payload ->
                             viewModel.onRunsEvent(name, context, payload)?.let(onOpen)
                         }
                     }

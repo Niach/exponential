@@ -14,6 +14,8 @@ struct CiRunSpecimens: View {
     var github = false
     /// #EXP-2214: a red merge queue run (its batch, What happened, Open log).
     var queue = false
+    /// #EXP-2665: a phone drilled into the selected job (its LogView).
+    var jobOpen = false
 
     private var model: CiRunView.Model {
         if queue { return CiRunView.queueSpecimenModel }
@@ -36,7 +38,8 @@ struct CiRunSpecimens: View {
                     model: model,
                     selected: queue ? CiRunView.queueSpecimenSelected : CiRun.specimenSelected,
                     log: queue ? CiRunView.queueSpecimenLog : CiRun.specimenLog,
-                    now: WireTimestamps.parse(queue ? CiRunView.queueSpecimenNow : CiRun.specimenNow) ?? Date()
+                    now: WireTimestamps.parse(queue ? CiRunView.queueSpecimenNow : CiRun.specimenNow) ?? Date(),
+                    jobOpen: jobOpen
                 )
             }
             .modifier(CiRunHeader(model: model))
@@ -45,21 +48,17 @@ struct CiRunSpecimens: View {
     }
 }
 
-/// #EXP-2172 (`sg_ci`): ci-page.json `scenario`, #EXP-2247 the Overview tab
-/// (or `tab`: `ci-queue` = the Merge queue, #EXP-2580 with `specimenFlakes`), as a phone draws it under the route's own pushed header
-/// (#EXP-2169: Devices' header); the tabs and filters work.
+/// #EXP-2172 (`sg_ci`): ci-page.json `scenario`, #EXP-2665 the runs list,
+/// as a phone draws it under the route's own pushed header (#EXP-2169:
+/// Devices' header); the pickers work.
 struct CiPageSpecimens: View {
-    @State private var state: CiPageView.State
-
-    init(tab: CiPage.Tab = .overview) {
-        _state = State(initialValue: CiPageView.State(tab: tab, phone: true))
-    }
+    @State private var state = CiPageView.State(phone: true)
 
     var body: some View {
         PushedSpecimen {
             ZStack {
                 AppBackground()
-                CiPagePage(input: CiPage.specimenWithFlakes, state: state, onState: { state = $0 })
+                CiPagePage(input: CiPage.specimen, state: state, onState: { state = $0 })
             }
             .pageHeader(CiPage.Copy.title, pushed: true)
         }
@@ -102,10 +101,9 @@ struct RunnerSettingsSpecimens: View {
 }
 
 /// #EXP-2169 (`sg_repo-runs`): acme/engine's page on its Runs tab over
-/// ci-page.json `scenario`: #EXP-2247 the Overview · Merge queue switch,
-/// Overview first.
+/// ci-page.json `scenario`: #EXP-2665 the runs list of that repository.
 struct RepoRunsSpecimens: View {
-    @State private var tab: CiPage.Tab = .overview
+    @State private var filter = CiPage.RunsFilter.all
 
     var body: some View {
         PushedSpecimen {
@@ -114,7 +112,7 @@ struct RepoRunsSpecimens: View {
                 VStack(spacing: 0) {
                     RepoTabStrip(tab: .runs)
                     ScrollView {
-                        RepoRunsView(input: CiPage.specimenWithFlakes, repositoryId: "repo-engine", tab: tab, onTab: { tab = $0 })
+                        RepoRunsView(input: CiPage.specimen, repositoryId: "repo-engine", filter: filter, onFilter: { filter = $0 })
                             .padding(16)
                     }
                 }

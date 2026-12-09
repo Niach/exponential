@@ -97,4 +97,20 @@ class IssueIndexTest {
             assertEquals(IssueSearch.rank(newer, "caf").map { it.id }, index.rank(newer, "caf").map { it.id })
         }
     }
+
+    @Test
+    fun `a big sync leaves no big frame on its thread`() {
+        // #ERR-45 (ANDROID-2N/2S, 0.14.171): a whole pool's first sync grows
+        // the calling thread's DcFast frame to the pool's size (32 MiB on a
+        // large account). Each Dispatchers.IO thread kept its grown frame
+        // for good, until the 256 MB heap ran out at app start.
+        val description = "x".repeat(4_000)
+        val rows = (0 until 1_000).map { Row("i$it", "EXP-$it", "Cart page $it", description = description) }
+        IssueIndex<Row>().use { index ->
+            index.sync(rows)
+            assertEquals(1_000, index.rank("", limit = Int.MAX_VALUE).size)
+        }
+        val kept = at.exponential.domain.ffi.DcFastCall.current().out.capacity()
+        assertTrue("the frame kept $kept bytes", kept <= 256 * 1024)
+    }
 }

@@ -39,8 +39,8 @@ const EDITOR_PILLS: PillSource = {
 }
 
 /** The identifier an issue chip link of read-only Markdown opens: the host
- *  writes `~/issues/<IDENT>` (read-markdown.tsx `proseSegments`), the
- *  renderer resolves it against the link base. Exported for the test. */
+ *  writes `/t/<its team>/issues/<IDENT>` (read-markdown.tsx `proseSegments`;
+ *  `~/issues/<IDENT>` when the team is unknown, against the link base). Exported for the test. */
 export function identifierOfIssueHref(href: string | null): string | null {
   const match = href ? /\/issues\/([^/?#]+)/.exec(href) : null
   if (!match) return null

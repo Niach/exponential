@@ -294,7 +294,7 @@ struct TabletSidebar: View {
         }
         .task(id: accountId) {
             guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
-            let values = CiPage.badgeObservation(viewerId: deps.auth.userId ?? "").values(in: pool)
+            let values = CiPage.badgeObservation().values(in: pool)
             do { for try await next in values { ciBadge = next } } catch {}
         }
         .background {

@@ -24,8 +24,8 @@ import org.junit.Test
  * #EXP-2172: `packages/domain-contract/fixtures/ci-page.json` replayed against
  * [CiPage]. #EXP-2452: [CiPage] wraps the Rust domain core (which replays the
  * whole fixture in `domain` and `domain-ffi`); this keeps ONE replay through the
- * wrapper (the run groups: statuses, glyphs, kinds, authors cross back) plus the
- * specimen and badge checks.
+ * wrapper (the run groups: statuses, glyphs, kinds, authors cross back), the
+ * specimen, and (#EXP-2665) THE runs list, its pickers and the running-jobs badge.
  */
 class CiPageTest {
 
@@ -101,13 +101,6 @@ class CiPageTest {
             viewerId = o.str("viewerId") ?: "",
             now = o.str("now") ?: "",
             utcOffsetMinutes = (o["utcOffsetMinutes"] as? JsonPrimitive)?.intOrNull ?: 0,
-            flakes = o.list("flakes").map(::flake),
-        )
-
-        /** #EXP-2580: a flake registry row. */
-        fun flake(o: JsonObject) = CiPage.Flake(
-            repositoryId = o.str("repositoryId")!!, name = o.str("name")!!,
-            flakes = o.getValue("flakes").jsonPrimitive.int, lastSeenAt = o.str("lastSeenAt")!!,
         )
     }
 
@@ -159,30 +152,52 @@ class CiPageTest {
     @Test
     fun `the shot's specimen is the fixture's scenario`() {
         assertEquals(scenario, CiPageSpecimen.INPUT)
-        assertEquals(fixture.list("specimenFlakes").map(::flake), CiPageSpecimen.FLAKES)
     }
 
-    /** #EXP-2580 (ci-page.json FLAKY CHECKS): `flakeCases` over the scenario. */
+    private fun runsFilter(o: JsonObject): CiPage.RunsFilter {
+        val f = o.getValue("filter").jsonObject
+        return CiPage.RunsFilter(f.str("status") ?: "all", f.str("repositoryId"), f.str("branch"), f.str("event") ?: "all")
+    }
+
+    private fun json(r: CiPage.RunsRow) = buildJsonObject {
+        json(r.row).forEach { (k, v) -> put(k, v) }
+        put("detail", r.detail); put("phoneDetail", r.phoneDetail); put("meta", r.meta)
+    }
+
+    private fun json(o: CiPage.Option) = buildJsonObject { put("label", o.label); put("value", o.value) }
+
+    /** #EXP-2665 `runsCases`: THE runs list through the wrapper. */
     @Test
-    fun `every flaky checks case matches the fixture`() {
-        val cases = fixture.list("flakeCases")
+    fun `every runs case matches the fixture`() {
+        val cases = fixture.list("runsCases")
         assertTrue(cases.isNotEmpty())
         for (case in cases) {
-            val rows = CiPage.flakeRows(scenario.copy(flakes = case.list("flakes").map(::flake)), case.str("repositoryId"))
-            val got = JsonArray(rows.map { r ->
-                buildJsonObject { put("id", r.id); put("title", r.title); put("repo", s(r.repo)); put("badge", r.badge); put("lastSeenAt", r.lastSeenAt) }
-            })
-            assertEquals(case.str("name"), case.getValue("expected"), got)
+            val world = (case["input"] as? JsonObject)?.let(::input) ?: scenario
+            assertEquals(case.str("name"), case.getValue("expected"), JsonArray(CiPage.runs(world, runsFilter(case)).map(::json)))
         }
     }
 
+    /** #EXP-2665 `branchCases`: the Branch and Repository pickers' options. */
     @Test
-    fun `every badge case matches the fixture`() {
-        for (case in fixture.list("badgeCases")) {
+    fun `every branch case matches the fixture`() {
+        for (case in fixture.list("branchCases")) {
+            val world = (case["input"] as? JsonObject)?.let(::input) ?: scenario
+            val snap = CiPage.runsSnapshot(world, CiPage.RunsFilter(repositoryId = case.str("repositoryId")))
+            assertEquals(case.str("name"), case.getValue("expected"), JsonArray(snap.branchOptions.map(::json)))
+            assertEquals(case.str("name"), case.getValue("repoOptions"), JsonArray(snap.repoOptions.map(::json)))
+        }
+    }
+
+    /** #EXP-2665 `runningJobsCases` (nav-badges.json destination `ci`). */
+    @Test
+    fun `every running jobs case matches the fixture`() {
+        val cases = fixture.list("runningJobsCases")
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
             val badge = NavBadges.ciBadge(input(case.getValue("input").jsonObject))
             val expected = case.getValue("expected").jsonObject
             assertEquals(case.str("name"), expected.getValue("count").jsonPrimitive.int, badge.count)
-            assertEquals(case.str("name"), expected.str("tone"), badge.tone.name.lowercase())
+            assertEquals(case.str("name"), NavBadges.Tone.Muted, badge.tone)
         }
     }
 
@@ -193,7 +208,6 @@ class CiPageTest {
     @Test
     fun theIndexAnswersWhatTheOneShotCallAnswers() {
         val base = CiPageSpecimen.INPUT
-        val filter = CiPage.RunFilter()
         val steps = listOf(
             base,
             base.copy(now = "2026-11-27T10:30:05.000Z"),
@@ -208,11 +222,13 @@ class CiPageTest {
             base.copy(runs = (1..20).map { base.runs[0].copy(id = "r-burst-$it", number = 2000 + it) } + base.runs),
             base,
         )
+        val filters = listOf(CiPage.RunsFilter(), CiPage.RunsFilter(status = "failed", event = "pull_request"))
         CiPage.Index().use { index ->
             for ((i, input) in steps.withIndex()) {
-                for (tab in CiPage.TAB_ORDER) {
-                    assertEquals("step $i $tab", CiPage.snapshot(input, tab, filter), index.snapshot(input, tab, filter))
+                for (filter in filters) {
+                    assertEquals("step $i $filter", CiPage.runsSnapshot(input, filter), index.runs(input, filter))
                 }
+                assertEquals("step $i repo", CiPage.runsSnapshot(input, CiPage.RunsFilter(), "repo-engine"), index.runs(input, CiPage.RunsFilter(), "repo-engine"))
             }
         }
     }
