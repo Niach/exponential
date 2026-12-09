@@ -5,6 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// #EXP-2555: a caret blinks for this long after the last edit, move or
+/// focus, then stays solid (the IDE's fields: `theme::CARET_IDLE`).
+pub const CURSOR_BLINK_IDLE: Duration = Duration::from_secs(10);
+
 use gpui::*;
 use unicode_segmentation::*;
 
@@ -2380,6 +2384,12 @@ impl Block {
                             this.cursor_blink_visible = visible;
                             cx.notify();
                         }
+                        // #EXP-2555: idle, the caret stays solid and the
+                        // loop ends; the next edit or move renders, which
+                        // starts it again (`render`'s `cursor_blink_task`).
+                        if this.cursor_blink_epoch.elapsed() >= CURSOR_BLINK_IDLE {
+                            this.cursor_blink_task = None;
+                        }
                     })
                     .is_err()
                 {
@@ -2395,7 +2405,7 @@ impl Block {
     /// while visibility is unchanged.
     pub fn cursor_visible(&self) -> bool {
         let elapsed = self.cursor_blink_epoch.elapsed().as_secs_f32();
-        elapsed < 0.5 || ((elapsed - 0.5) % 1.0) < 0.5
+        elapsed < 0.5 || elapsed >= CURSOR_BLINK_IDLE.as_secs_f32() || ((elapsed - 0.5) % 1.0) < 0.5
     }
 
     pub fn cursor_offset(&self) -> usize {
