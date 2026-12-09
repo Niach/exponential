@@ -40,6 +40,14 @@ impl Blocked {
         Some(Self { state, call, on, wchan })
     }
 
+    /// #EXP-2555: whether thread `tid` sits in its loop's `epoll_wait` now
+    /// (one read of its `syscall`; `None` when it is gone). The watchdog's
+    /// every-50 ms look: the whole [`Blocked::of`] only when it is not.
+    pub fn polling(tid: u32) -> Option<bool> {
+        let line = std::fs::read_to_string(format!("/proc/self/task/{tid}/syscall")).ok()?;
+        Some(call(&line).0.starts_with("epoll"))
+    }
+
     /// One line: `recvfrom on socket:[42] to Xwayland (pid 812), state S, in unix_stream_read_generic`.
     pub fn describe(&self) -> String {
         let mut line = self.call.clone();

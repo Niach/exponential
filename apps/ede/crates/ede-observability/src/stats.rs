@@ -380,7 +380,12 @@ impl LoopWatch {
                 let mut dog = Watchdog::default();
                 loop {
                     std::thread::sleep(WATCH_EVERY);
-                    let seen = seen(Blocked::of(tid));
+                    // One file while idle; the whole read when it is not.
+                    let seen = match Blocked::polling(tid) {
+                        Some(true) => Seen::Idle,
+                        Some(false) => seen(Blocked::of(tid)),
+                        None => Seen::Gone,
+                    };
                     let gone = seen == Seen::Gone;
                     if let Some(report) = dog.step(Instant::now(), seen) {
                         on(report);
