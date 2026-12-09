@@ -1652,6 +1652,14 @@ impl WaylandWindowStatePtr {
     }
 
     pub fn handle_input(&self, input: PlatformInput) {
+        // Exponential patch (#EXP-2555): what the next frame answers
+        // (gpui-pre-wgpu `FrameInput`: under load, a pointer move, a click
+        // or a key keeps a partial redraw).
+        gpui_wgpu::note_input(match &input {
+            PlatformInput::Scroll(_) | PlatformInput::Touch(_) | PlatformInput::TouchDrag(_) | PlatformInput::Pinch(_) => gpui_wgpu::FrameInput::Scroll,
+            PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) | PlatformInput::MouseUp(_) | PlatformInput::KeyDown(_) | PlatformInput::KeyUp(_) | PlatformInput::ModifiersChanged(_) => gpui_wgpu::FrameInput::Discrete,
+            _ => gpui_wgpu::FrameInput::None,
+        });
         if self.is_blocked() {
             return;
         }

@@ -171,3 +171,17 @@ mod load_switch {
         assert_eq!(gpui_wgpu::parse_cpu_list(""), Vec::<usize>::new());
     }
 }
+
+/// #EXP-2555: under CPU load a window redraws whole frames (an integrated
+/// GPU stays clocked), except the frame answering a pointer move, a click or
+/// a key; a wheel or scroll frame stays whole (partial slowed it, 6 → 12 ms).
+#[test]
+fn under_load_only_discrete_input_frames_stay_partial() {
+    use gpui_wgpu::{whole_frame, FrameInput};
+    for input in [FrameInput::None, FrameInput::Discrete, FrameInput::Scroll] {
+        assert!(!whole_frame(false, input), "{input:?} idle: partial");
+    }
+    assert!(whole_frame(true, FrameInput::None), "an animation frame under load: whole");
+    assert!(whole_frame(true, FrameInput::Scroll), "a wheel frame under load: whole");
+    assert!(!whole_frame(true, FrameInput::Discrete), "a hover/click/key frame under load: partial");
+}
