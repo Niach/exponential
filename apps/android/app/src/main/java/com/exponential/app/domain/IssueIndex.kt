@@ -53,9 +53,9 @@ class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
         val whole = !synced
         synced = false // a failure leaves the core unknown: the next call resends every row
         try {
-            patch(rows, whole)?.let { issueIndexApply(handle(), it) }
+            patch(rows, whole)?.let(::apply)
         } catch (_: DcException.Stale) {
-            patch(rows, true)?.let { issueIndexApply(handle(), it) }
+            patch(rows, true)?.let(::apply)
         }
         synced = true
         syncedRows = rows
@@ -89,6 +89,32 @@ class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
         }
         if (!whole && changed.isEmpty() && removed.isEmpty()) return null
         return DcSearchIssuesPatch(whole, changed, removed)
+    }
+
+    /**
+     * #ERR-45: one patch in crossings of at most [CROSSING_CHARS] of text: a
+     * whole pool with its descriptions was one 32 MiB frame on a large
+     * account (twice, as heap and direct buffer) and ran the app out of
+     * heap at start. The first crossing carries the reset and the removals,
+     * the rest only add rows.
+     */
+    private fun apply(patch: DcSearchIssuesPatch) {
+        var chunk = ArrayList<DcSearchIssue>()
+        var chars = 0L
+        var first = true
+        fun cross() {
+            issueIndexApply(handle(), DcSearchIssuesPatch(patch.reset && first, chunk, if (first) patch.removed else emptyList()))
+            first = false
+            chunk = ArrayList()
+            chars = 0L
+        }
+        for (row in patch.rows) {
+            val size = rowChars(row)
+            if (chunk.isNotEmpty() && chars + size > CROSSING_CHARS) cross()
+            chunk += row
+            chars += size
+        }
+        if (first || chunk.isNotEmpty()) cross()
     }
 
     /**
@@ -138,6 +164,14 @@ class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
                 a.creatorName == b.creatorName && a.creatorEmail == b.creatorEmail &&
                 a.creatorAgentName == b.creatorAgentName && a.description == b.description
             )
+
+        /** The most text one [sync] crossing carries (#ERR-45). */
+        const val CROSSING_CHARS = 64 * 1024L
+
+        fun rowChars(row: DcSearchIssue): Long = 64L + row.id.length + row.identifier.length + row.title.length +
+            (row.description?.length ?: 0) + (row.createdAt?.length ?: 0) + (row.updatedAt?.length ?: 0) +
+            (row.status?.length ?: 0) + (row.statusName?.length ?: 0) + (row.creatorName?.length ?: 0) +
+            (row.creatorEmail?.length ?: 0) + (row.creatorAgentName?.length ?: 0)
 
         fun IssueSearch.Row.toDc(tag: Int) = DcSearchIssue(
             tag = tag,
