@@ -1535,13 +1535,22 @@ impl SurfaceView {
             }
         }
         // Visual caches: only what the core reports changed (or new slots).
-        let all = self.styles.len() != n || self.node_fonts.len() != n;
+        // A rebuilt cache (`retire_caches` took the slot caches) resolves
+        // every slot; #EXP-2681: a patch that added or dropped slots only
+        // the new ones (and the changed), so a write that shows a node
+        // restyles that node, not the whole surface.
+        let all = self.styles.is_empty() || self.texts.len() != self.styles.len() || self.node_fonts.len() != self.styles.len();
+        let grown = self.styles.len().min(n);
         if all {
             self.styles = vec![PaintStyle::default(); n];
             self.texts = vec![TextStyle::default(); n];
             self.node_fonts = vec![make_font(self.fonts.default.clone(), 400); n];
+        } else if self.styles.len() != n {
+            self.styles.resize(n, PaintStyle::default());
+            self.texts.resize(n, TextStyle::default());
+            self.node_fonts.resize(n, make_font(self.fonts.default.clone(), 400));
         }
-        let indices: Vec<u32> = if all { (0..n as u32).collect() } else { changed.iter().copied().filter(|i| (*i as usize) < n).collect() };
+        let indices: Vec<u32> = if all { (0..n as u32).collect() } else { changed.iter().copied().filter(|i| (*i as usize) < grown).chain(grown as u32..n as u32).collect() };
         let reduced = self.surface.settings().reduced_motion;
         let now = self.clock();
         for i in entered {
@@ -1554,7 +1563,7 @@ impl SurfaceView {
                 // #EXP-2569: a node that just entered (a windowed List's
                 // row scrolled in) reuses a freed slot: the style there was
                 // another node's, nothing to ease from.
-                if !all && !reduced && !entered.contains(&(i as u32)) {
+                if !all && !reduced && i < grown && !entered.contains(&(i as u32)) {
                     self.motion.style_changed(i as u32, &self.styles[i], &next, now);
                 }
                 self.styles[i] = next;

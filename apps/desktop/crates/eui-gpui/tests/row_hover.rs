@@ -143,16 +143,32 @@ fn frames(view: &Entity<SurfaceView>, cx: &mut VisualTestContext) -> Vec<FrameCo
     out
 }
 
+/// The frame a step drew by itself (the test context draws a dirty window
+/// when an update ends): its numbers, `None` when it drew none.
+fn drawn(view: &Entity<SurfaceView>, cx: &mut VisualTestContext, passes: u64, us: u128) -> Option<FrameCount> {
+    let (trace, laid, now, pass_us) = view.read_with(cx, |v, _| (v.paint_trace(), v.stats().laid_out_rows.clone(), v.stats().passes, v.stats().wall_ns / 1000));
+    (now > passes).then(|| FrameCount { painted: rows_of(view, cx, &trace), laid_out: rows_of(view, cx, &laid), passes: now - passes, us, pass_us })
+}
+
 /// The pointer onto row `k`, then the host's write (the rail's whole-rows
-/// push with that row's `hover`).
+/// push with that row's `hover`), then the frames they ask for.
 fn hover(view: &Entity<SurfaceView>, heard: &Heard, cx: &mut VisualTestContext, n: usize, k: usize) -> Vec<FrameCount> {
     let id = format!("row.k{k}");
     let at = view.read_with(cx, |v, _| v.painted_bounds(&id)).unwrap_or_else(|| panic!("{id} painted")).center();
+    let mut out = Vec::new();
+    let passes = view.read_with(cx, |v, _| v.stats().passes);
+    let started = Instant::now();
     cx.simulate_mouse_move(at, None, Modifiers::default());
+    out.extend(drawn(view, cx, passes, started.elapsed().as_micros()));
     let shown = heard.0.borrow().clone();
     assert_eq!(shown.as_deref(), Some(format!("k{k}").as_str()), "the host heard the hover");
+    let passes = view.read_with(cx, |v, _| v.stats().passes);
+    let started = Instant::now();
     view.update(cx, |v, cx| v.set_data("/rows", Some(rows(n, shown.as_deref(), "k0")), cx)).unwrap();
-    frames(view, cx)
+    cx.run_until_parked();
+    out.extend(drawn(view, cx, passes, started.elapsed().as_micros()));
+    out.extend(frames(view, cx));
+    out
 }
 
 /// THE GATE: a hover moving from one row to the next lays out and paints
@@ -168,7 +184,7 @@ fn a_row_hover_lays_out_and_paints_only_the_rows_it_changed(cx: &mut TestAppCont
     for k in [4, 5, 6] {
         let frames = hover(&view, &heard, cx, n, k);
         assert!(frames.len() >= 2, "the hover's tint transition draws frames: {frames:?}");
-        assert!(frames[0].passes >= 1, "the hover's frame lays out: {frames:?}");
+        assert!(frames.iter().any(|f| f.laid_out >= 1), "the hover lays out its rows: {frames:?}");
         for (i, f) in frames.iter().enumerate() {
             assert!(f.painted <= 2, "hover {k}, frame {i}: {} rows painted (≤ 2: the row left and the row entered): {frames:?}", f.painted);
             assert!(f.laid_out <= 2, "hover {k}, frame {i}: {} rows laid out (≤ 2): {frames:?}", f.laid_out);
