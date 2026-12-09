@@ -160,6 +160,9 @@ pub struct ScopeBoard {
     pub icon: Option<String>,
     #[serde(default)]
     pub repository_id: Option<String>,
+    /// #EXP-2628: the board's colour (hex), its glyph's tint in the Select.
+    #[serde(default)]
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -809,8 +812,11 @@ pub fn scope_select_props(input: &ScopeSelectInput) -> serde_json::Value {
         for team in ix.teams {
             for board in ix.boards_of(&team.id) {
                 let mut o = json!({"label": board.name, "selectedLabel": copy.pair.replace("{team}", &team.name).replace("{board}", &board.name), "value": board.id});
-                if let Some(icon) = board.icon.as_deref().filter(|i| !i.is_empty()) {
-                    o["icon"] = json!(icon);
+                // #EXP-2628: THE board fallback glyph, tinted in its colour.
+                let fallback = if board.repository_id.is_some() { "code" } else { "square-kanban" };
+                o["icon"] = json!(board.icon.as_deref().filter(|i| !i.is_empty()).unwrap_or(fallback));
+                if let Some(color) = board.color.as_deref().filter(|c| !c.is_empty()) {
+                    o["iconColor"] = json!(color);
                 }
                 o["hint"] = json!(board.prefix);
                 o["section"] = json!(team.name);
