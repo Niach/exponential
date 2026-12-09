@@ -19,6 +19,7 @@
 //! cached view whose bounds moved. Nothing paints in the wrapper itself.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::collections::{HashMap, HashSet};
 
 use gpui::{div, prelude::*, px, AnyElement, AnyView, Context, Entity, IntoElement, Render, SharedString, StyleRefinement, WeakEntity, Window};
@@ -48,6 +49,19 @@ impl Render for RowView {
 /// docs): it paints nothing.
 pub(crate) struct Pulse;
 
+/// An empty cached view prepainted before the rows: it renders only when
+/// gpui re-renders every view (`Window::refresh`: a focus change, a resize,
+/// a theme), or the surface moved; then every row builds in place (the
+/// cached ones would all re-render, each at a view's cost).
+pub(crate) struct Probe(Rc<Cell<bool>>);
+
+impl Render for Probe {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.0.set(true);
+        gpui::Empty
+    }
+}
+
 impl Render for Pulse {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         gpui::Empty
@@ -55,7 +69,8 @@ impl Render for Pulse {
 }
 
 struct Slot {
-    view: Entity<RowView>,
+    /// Made the first time the row paints cached.
+    view: Option<Entity<RowView>>,
     index: u32,
     place: Place,
     /// The wrapper's extra pixel (flipped to repaint).
@@ -64,6 +79,10 @@ struct Slot {
     /// The view holds the row's place (false after a frame built it in place).
     synced: bool,
 }
+
+/// Rows built in place that take their cached view per frame (the rest
+/// stay in place until a later frame).
+const VIEWS_PER_FRAME: usize = 8;
 
 #[derive(Default)]
 pub(crate) struct Rows {
@@ -86,6 +105,12 @@ pub(crate) struct Rows {
     animated: HashSet<u32>,
     /// Rows built (repainted) in the last frame.
     built: RefCell<Vec<u32>>,
+    probe: RefCell<Option<Entity<Probe>>>,
+    /// Rows this frame may still give a view (a row built in place takes
+    /// its view a few at a time, at a view's cost each).
+    views_left: Cell<usize>,
+    /// The probe rendered this frame (a refresh).
+    probed: Rc<Cell<bool>>,
 }
 
 impl Rows {
@@ -140,6 +165,16 @@ impl SurfaceView {
         }
     }
 
+    /// The next frame for an animation the view paints itself: through the
+    /// pulse when the rows are cached (a notify of the view would repaint
+    /// every row in it), else gpui's.
+    pub(crate) fn request_frame(&self, window: &mut Window) {
+        match self.rows.as_ref().filter(|r| r.pulse_drawn.get()).and_then(|r| r.pulse.borrow().clone()) {
+            Some(pulse) => window.on_next_frame(move |_, cx| pulse.update(cx, |_, cx| cx.notify())),
+            None => window.request_animation_frame(),
+        }
+    }
+
     /// Node `index` (its row) repaints.
     pub(crate) fn row_dirty(&mut self, index: u32) {
         if let Some(rows) = self.rows.as_mut() {
@@ -163,7 +198,7 @@ impl SurfaceView {
     /// Before the element tree is built: which rows repaint this frame.
     pub(crate) fn plan_rows(&mut self, now: std::time::Instant) {
         let Some(mut rows) = self.rows.take() else { return };
-        if std::mem::take(&mut rows.notified) {
+        if std::mem::take(&mut rows.notified) || rows.probed.replace(false) {
             rows.all = true;
         }
         let animating: HashSet<u32> = self.motion.animating(now).into_iter().filter_map(|i| self.row_of(i)).collect();
@@ -183,6 +218,7 @@ impl SurfaceView {
         rows.animating = animating;
         rows.repaint = repaint;
         rows.built.borrow_mut().clear();
+        rows.views_left.set(VIEWS_PER_FRAME);
         for slot in rows.slots.get_mut().values_mut() {
             slot.used = false;
         }
@@ -206,6 +242,12 @@ impl SurfaceView {
         }
     }
 
+    /// Every row of this frame builds in place (the view was notified, a
+    /// gpui refresh re-renders every view anyway, most rows moved).
+    pub(crate) fn rows_in_place(&self) -> bool {
+        self.rows.as_ref().is_some_and(|r| r.all)
+    }
+
     /// Does this List's row `index` paint through its cached view? Not
     /// while a screen reader reads the window (gpui builds the
     /// accessibility tree only from what paints anew), nor for ghosts.
@@ -213,9 +255,8 @@ impl SurfaceView {
         self.rows.is_some() && !self.ghosting.get() && !window.is_a11y_active()
     }
 
-    /// Row `index` of the List whose element box is `list` (w, h), at
-    /// `place`: its cached view, repainted when it changed.
-    /// Does row `index` paint anew at `place` this frame?
+    /// Does row `index` paint anew at `place` this frame (it changed, it
+    /// moved, it is new)? A row only waiting for its view does not count.
     pub(crate) fn row_stale(&self, index: u32, place: &Place) -> bool {
         let Some(rows) = self.rows.as_ref() else { return true };
         let Some(id) = self.cache.ids.get(index as usize) else { return true };
@@ -224,52 +265,75 @@ impl SurfaceView {
 
     /// Row `index` of the List whose element box is `list` (w, h), at
     /// `place`: its cached view, repainted when it changed. `inline` (most
-    /// of the List's rows paint anew anyway: a scroll, a notify) builds it
-    /// in place under its view's element id (its hover and press carry on),
-    /// without a view's cost per row; an easing row then asks the view for
-    /// its frames (every row repaints in them, as without the cache).
+    /// of the List's rows paint anew anyway: a scroll, a notify, a gpui
+    /// refresh) builds it in place, exactly as without the cache (no view,
+    /// no wrapper); an easing row then asks the view for its frames (every
+    /// row repaints in them, as without the cache).
     pub(crate) fn cached_row(&self, index: u32, place: Place, list: (f32, f32), inline: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let id = self.cache.ids.get(index as usize)?.clone();
-        let surface = self.this.clone();
         let rows = self.rows.as_ref()?;
+        let id = self.cache.ids.get(index as usize)?.clone();
+        // A row without its view yet that nothing changed: it takes its view
+        // while this frame's share lasts, else it stays in place.
+        let waiting = rows.slots.borrow().get(&id).is_some_and(|s| s.view.is_none() || !s.synced);
+        let changed = self.row_stale(index, &place);
+        let inline = inline
+            || (waiting && !changed && {
+                let left = rows.views_left.get();
+                rows.views_left.set(left.saturating_sub(1));
+                left == 0
+            });
+        if inline {
+            // Where it was built; its view (made the first time it paints
+            // cached) takes this place then.
+            {
+                let mut slots = rows.slots.borrow_mut();
+                let slot = slots.entry(id).or_insert_with(|| Slot { view: None, index, place, wide: false, used: false, synced: false });
+                slot.used = true;
+                slot.synced = false;
+                slot.index = index;
+                slot.place = place;
+            }
+            rows.built.borrow_mut().push(index);
+            let el = self.paint_node(index, place, window, cx);
+            if rows.animating.contains(&index) {
+                self.request_frame(window);
+            }
+            return el;
+        }
+        let surface = self.this.clone();
         let mut slots = rows.slots.borrow_mut();
         let fresh = !slots.contains_key(&id);
-        let slot = slots.entry(id).or_insert_with(|| Slot { view: cx.new(|_| RowView { surface, index, place, list }), index, place, wide: false, used: false, synced: true });
+        let slot = slots.entry(id).or_insert_with(|| Slot { view: None, index, place, wide: false, used: false, synced: false });
         let moved = slot.index != index || !same_place(&slot.place, &place);
-        let stale = fresh || rows.all || moved || rows.repaint.contains(&index) || !slot.synced;
+        let stale = fresh || rows.all || moved || rows.repaint.contains(&index) || !slot.synced || slot.view.is_none();
         slot.used = true;
-        if stale || inline {
+        if stale {
             rows.built.borrow_mut().push(index);
             slot.index = index;
             slot.place = place;
-        }
-        if inline {
-            // Built in place under the view's element id; the view takes
-            // the row's place the next time it paints cached.
-            slot.synced = false;
-            let id = gpui::ElementId::View(slot.view.entity_id());
-            drop(slots);
-            let el = self.paint_node(index, place, window, cx);
-            if rows.animating.contains(&index) {
-                window.request_animation_frame();
-            }
-            return Some(div().id(id).absolute().top_0().left_0().w(px(list.0)).h(px(list.1)).children(el).into_any_element());
-        }
-        if stale {
-            if !fresh {
-                slot.wide = !slot.wide;
-            }
+            slot.wide = !slot.wide;
             slot.synced = true;
-            slot.view.update(cx, |row, _| {
-                row.index = index;
-                row.place = place;
-                row.list = list;
-            });
         }
-        let view = AnyView::from(slot.view.clone());
+        let view = match &slot.view {
+            Some(view) => {
+                if stale {
+                    view.update(cx, |row, _| {
+                        row.index = index;
+                        row.place = place;
+                        row.list = list;
+                    });
+                }
+                view.clone()
+            }
+            None => {
+                let view = cx.new(|_| RowView { surface, index, place, list });
+                slot.view = Some(view.clone());
+                view
+            }
+        };
         let w = list.0 + if slot.wide { 1.0 } else { 0.0 };
         let style = StyleRefinement::default().absolute().top_0().left_0().w(px(w)).h(px(list.1));
-        Some(view.cached(style).into_any_element())
+        Some(AnyView::from(view).cached(style).into_any_element())
     }
 
     /// A cached row's element (its view's render).
@@ -281,6 +345,15 @@ impl SurfaceView {
             window.request_animation_frame();
         }
         el
+    }
+
+    /// The refresh probe's element, prepainted before the view's tree
+    /// (`SurfaceElement::prepaint`).
+    pub(crate) fn probe_element(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let rows = self.rows.as_ref()?;
+        let probed = rows.probed.clone();
+        let probe = rows.probe.borrow_mut().get_or_insert_with(|| cx.new(|_| Probe(probed))).clone();
+        Some(AnyView::from(probe).cached(StyleRefinement::default().absolute().size_0()).into_any_element())
     }
 
     /// The pulse (an empty cached child) for the element tree.

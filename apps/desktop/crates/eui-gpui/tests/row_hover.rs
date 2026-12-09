@@ -231,10 +231,11 @@ fn row_hover_bench(cx: &mut TestAppContext) {
     println!("[row-hover] {n} rows, {nodes} nodes: hover frame p50 {f50:.2} / p95 {f95:.2} ms; transition frames p50 {r50:.2} / p95 {r95:.2} ms; {frames_per:.1} frames per hover");
 }
 
-/// A scroll moves every row: they build in place (no view per row) under
-/// their views' element ids, so the hover the pointer holds carries on and
-/// the next hover repaints only its rows again (the row the hover left at
-/// rest, the row whose data still said `hover`, the row entered).
+/// A scroll moves every row: they build in place (no view per row, as
+/// without the cache), then take their views a few per frame; the hover
+/// the pointer holds carries on, and the next hover repaints only its rows
+/// again (the row the hover left at rest, the row whose data still said
+/// `hover`, the row entered).
 #[gpui::test]
 fn after_a_scroll_the_hover_moves_on_and_repaints_only_its_rows(cx: &mut TestAppContext) {
     let n = 200;
@@ -250,6 +251,10 @@ fn after_a_scroll_the_hover_moves_on_and_repaints_only_its_rows(cx: &mut TestApp
     cx.executor().advance_clock(eui_gpui::view::WHEEL_HOVER_REST);
     cx.run_until_parked();
     draw(cx);
+    // The rows the scroll built in place take their views a few per frame.
+    for _ in 0..6 {
+        draw(cx);
+    }
     // A scrolled surface keeps asking for frames a while (with the cache
     // off too); the hover's own frames are the first two.
     let frames = hover(&view, &heard, cx, n, 9);

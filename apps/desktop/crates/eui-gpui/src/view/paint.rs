@@ -745,8 +745,7 @@ impl SurfaceView {
         if !rows.is_empty() {
             // Most rows paint anew anyway (a scroll moved them all): built
             // in place, without a cached view's cost per row.
-            let stale = rows.iter().filter(|&&c| self.row_stale(c, &place)).count();
-            let inline = stale * 2 > rows.len();
+            let inline = self.rows_in_place() || rows.iter().filter(|&&c| self.row_stale(c, &place)).count() * 2 > rows.len();
             for c in rows {
                 out.extend(self.cached_row(c, place, list_box, inline, window, cx));
             }
