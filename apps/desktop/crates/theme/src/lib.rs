@@ -638,7 +638,7 @@ pub fn background_gradient_stops() -> (Hsla, Hsla) {
 pub fn init(cx: &mut App) {
     Theme::change(ThemeMode::Dark, None, cx);
     apply_exponential_dark(cx);
-    Theme::global_mut(cx).cursor_blink = CARET;
+    Theme::update(cx, |theme| theme.cursor_blink = CARET);
 }
 
 /// #EXP-2555 (Danny, 2026-12-09): a focused field's caret blinks at 500 ms

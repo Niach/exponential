@@ -4462,7 +4462,7 @@ fn main() {
         gpui_component::init(cx);
         // #EXP-2555: the IDE's caret (`theme::CARET`): blinks, then stays
         // solid after 10 s without an edit or a move.
-        gpui_component::Theme::global_mut(cx).cursor_blink = gpui_component::input::CursorBlink::blinking(Duration::from_millis(500)).with_idle_timeout(Duration::from_secs(10));
+        gpui_component::Theme::update(cx, |theme| theme.cursor_blink = gpui_component::input::CursorBlink::blinking(Duration::from_millis(500)).with_idle_timeout(Duration::from_secs(10)));
         let _ = cx.text_system().add_fonts(assets::fonts());
         // #EDE-65: the IDE's colours: the sidebar on the ground, no Sidebar fill.
         // #EDE-235: the theme the ui directory holds (its last good
