@@ -199,7 +199,8 @@ impl ChatsView {
     pub fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
         let nav = nav_for_window(window, cx);
         let mut subscriptions = vec![cx.observe(&nav, |_, _, cx| cx.notify())];
-        subscriptions.extend(session_data::observe_session_collections(cx));
+        // #EXP-2555: the rows and their digests, not the transcripts.
+        subscriptions.extend(session_data::observe_session_rows(cx));
         Self {
             nav,
             scroll: ScrollHandle::new(),

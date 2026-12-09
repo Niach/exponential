@@ -2143,7 +2143,9 @@ impl TabBarRegion {
                 observers.push(cx.observe(&collections.teams, |_, _, cx| cx.notify()));
                 observers.push(cx.observe(&collections.agents, |_, _, cx| cx.notify()));
             }
-            observers.extend(crate::session_data::observe_session_collections(cx));
+            // #EXP-2555: the rows, not the transcripts (a streaming delta
+            // re-rendered the strip; no tab reads a message).
+            observers.extend(crate::session_data::observe_session_rows(cx));
             Self { view, bounds: Rc::default(), doc, tabs, hover, keys: Vec::new(), shown: None, new_menu: json!([]), marks, dev_new_menu_done: false, more: None, observes_panel: false, _observers: observers }
         })
     }
