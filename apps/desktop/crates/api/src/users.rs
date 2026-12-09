@@ -563,7 +563,9 @@ pub fn hostname() -> String {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000);
     }
-    if let Ok(output) = command.output() {
+    // #EXP-2653: a child process, on the main thread for the device label.
+    let output = main_wait::waited("hostname", || command.output());
+    if let Ok(output) = output {
         let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
         if !name.is_empty() {
             return name;

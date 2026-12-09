@@ -108,6 +108,8 @@ impl SyncedRecordStore {
     }
 
     fn locked(&self) -> MutexGuard<'_, Queue> {
+        // #EXP-2653: the flusher holds it across its sqlite acks.
+        let _wait = main_wait::wait("outbox.queue");
         self.queue.lock().unwrap_or_else(|e| e.into_inner())
     }
 

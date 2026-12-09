@@ -1813,7 +1813,8 @@ impl Store {
     /// flip the session phase.
     pub fn connect(&self, config: AccountSyncConfig, cx: &mut App) -> Result<(), StoreError> {
         let account_id = config.account_id.clone();
-        self.manager.start_account(config)?;
+        // #EXP-2653: the store's open (file IO, DDL) on the main thread.
+        main_wait::waited("sync.open", || self.manager.start_account(config))?;
         if let Some(sqlite) = self.manager.store(&account_id) {
             self.collections.hydrate_all(&sqlite, cx);
         }
@@ -1880,7 +1881,7 @@ impl Store {
     pub fn resync_active(&self, cx: &App) {
         let session = self.session(cx);
         if let Some(account_id) = session.account_id() {
-            self.manager.restart_account(account_id);
+            main_wait::waited("sync.restart", || self.manager.restart_account(account_id));
         }
     }
 
@@ -1900,7 +1901,7 @@ impl Store {
                 self.collections.drop_rows(spec.name, &keys, cx);
             }
         }
-        self.manager.restart_account(&account_id);
+        main_wait::waited("sync.restart", || self.manager.restart_account(&account_id));
         Ok(())
     }
 
@@ -1997,7 +1998,7 @@ impl Store {
             }
             *last = Some(Instant::now());
         }
-        self.manager.restart_account(&account_id);
+        main_wait::waited("sync.restart", || self.manager.restart_account(&account_id));
     }
 
     // -- the single foreground drain (§5.8 / §3.5) ---------------------------

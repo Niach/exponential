@@ -341,6 +341,7 @@ dependencies = [
  "flume 0.11.1",
  "libc",
  "log",
+ "main-wait",
  "open",
  "reqwest",
  "ring",
@@ -1866,6 +1867,7 @@ dependencies = [
  "history-index",
  "libc",
  "log",
+ "main-wait",
  "member-space",
  "reqwest",
  "serde",
@@ -3140,6 +3142,7 @@ dependencies = [
  "eengine-core",
  "emcp",
  "eui-core",
+ "main-wait",
  "ring",
  "rusqlite",
  "serde",
@@ -3719,6 +3722,7 @@ dependencies = [
  "gpui-component",
  "gpui-pre",
  "log",
+ "main-wait",
  "objc",
  "raw-window-handle",
  "resvg 0.45.1",
@@ -7832,6 +7836,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "main-wait"
+version = "0.14.199"
+dependencies = [
+ "tracing",
+]
+
+[[package]]
 name = "malloc_buf"
 version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9500,6 +9511,7 @@ dependencies = [
  "exp-http",
  "libc",
  "log",
+ "main-wait",
  "reqwest",
  "sentry",
  "serde",
@@ -12818,6 +12830,7 @@ dependencies = [
  "flume 0.11.1",
  "gpui-pre",
  "log",
+ "main-wait",
  "reqwest",
  "rusqlite",
  "serde",
@@ -14279,6 +14292,7 @@ dependencies = [
  "imagesize 0.13.0",
  "libc",
  "log",
+ "main-wait",
  "objc",
  "observability",
  "png 0.18.1",

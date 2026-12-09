@@ -18,6 +18,8 @@ publish = false
 # is heavy, so a photobook build carries no Voice, P2P or llama.cpp. Modules
 # never depend on the Engine.
 [dependencies]
+# #EXP-2653: the main thread's waits name themselves in a hang.
+main-wait = { path = "../main-wait" }
 # genUI's host: the Apps format and its pure logic (validation, screens,
 # the records query, policy). Themes are the painter's choice.
 eui-core = { git = "https://github.com/Niach/exponential", tag = "eui-v0.19.0", default-features = false }

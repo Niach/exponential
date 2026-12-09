@@ -367,6 +367,9 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
                 // active one (a switch mid-beat never hands A's settings to B).
                 let _ = cx.update(|cx| {
                     if crate::queries::active_account(cx).is_some_and(|active| active.id == account_id) {
+                        // #EXP-2653: a claims file fsync and the speech
+                        // worker's lock (a voice-data delete).
+                        let _wait = main_wait::wait("voice.settings");
                         crate::talk_host::set_voice_settings(voice, cx);
                     }
                 });
@@ -644,7 +647,8 @@ fn snapshot_for(account_id: &str, cx: &mut App) -> Result<BeatSnapshot, Snapshot
         let mut ids: std::collections::BTreeSet<String> = live_session_ids.iter().cloned().collect();
         ids.extend(crate::session_pickup::hosted_ids(cx));
         ids.extend(crate::session_registry::left_behind());
-        ids.extend(crate::session_registry::live_ids(&data_dir));
+        // #EXP-2653: a file, and per entry a liveness probe.
+        ids.extend(main_wait::waited("session_registry.live", || crate::session_registry::live_ids(&data_dir)));
         (ids.len() <= api::devices::LIVE_SESSION_IDS_CAP).then(|| ids.into_iter().collect::<Vec<_>>())
     };
     let session_activity: Vec<api::devices::SessionActivity> = sessions

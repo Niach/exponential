@@ -199,8 +199,7 @@ impl CodingHub {
     ) -> Result<(), String> {
         let (result, settings_path) = hub.update(cx, |this, cx| {
             keep_last_used_agent(&mut settings, &this.settings_path);
-            let result = settings
-                .save(&this.settings_path)
+            let result = main_wait::waited("settings.save", || settings.save(&this.settings_path))
                 .map_err(|err| format!("Could not save settings: {err}"));
             coding::computer::set_work_display(settings.computer_use_display_id.clone());
             this.settings = settings.clone();
@@ -241,7 +240,7 @@ impl CodingHub {
     pub fn save_ui_prefs(hub: &Entity<CodingHub>, mut settings: Settings, cx: &mut App) {
         let result = hub.update(cx, |this, cx| {
             keep_last_used_agent(&mut settings, &this.settings_path);
-            let result = settings.save(&this.settings_path);
+            let result = main_wait::waited("settings.save", || settings.save(&this.settings_path));
             this.settings = settings;
             cx.notify();
             result
@@ -1097,7 +1096,10 @@ pub(crate) fn host_prepared(
         exits: exit_tx,
         worktree: worktree.clone(),
     });
-    let session = match engine::start(start, host) {
+    // #EXP-2653: the run registry (a machine-wide flock), the worktree's
+    // git calls and a codex spawn, all on the main thread.
+    let started = main_wait::waited("engine.start", || engine::start(start, host));
+    let session = match started {
         Ok(session) => session,
         Err(err) => {
             crate::steer_wiring::unwatch_kill(&session_id, cx);

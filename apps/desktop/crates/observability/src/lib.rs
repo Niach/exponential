@@ -266,7 +266,9 @@ fn install_subscriber(frame_stats: bool) {
     use tracing_subscriber::layer::SubscriberExt as _;
     use tracing_subscriber::{reload, Layer as _};
 
-    let lag_level = if frame_stats { LevelFilter::TRACE } else { LevelFilter::OFF };
+    // #EXP-2653: debug builds always read the main thread's spans, so a
+    // slow wait logs its name in development too.
+    let lag_level = if frame_stats || cfg!(debug_assertions) { LevelFilter::TRACE } else { LevelFilter::OFF };
     let (lag_filter, lag_handle) = reload::Layer::new(our_targets(lag_level));
     let (sentry_filter, sentry_handle) = reload::Layer::new(our_targets(LevelFilter::OFF));
     use sentry::integrations::tracing::{BreadcrumbLayer, ErrorLayer, SpanLayer};
@@ -293,7 +295,7 @@ static LEVELS: OnceLock<SetLevels> = OnceLock::new();
 fn set_levels(sentry_on: bool) {
     use tracing_subscriber::filter::LevelFilter;
     if let Some(set) = LEVELS.get() {
-        let lag = if sentry_on || frame_stats_requested() { LevelFilter::TRACE } else { LevelFilter::OFF };
+        let lag = if sentry_on || frame_stats_requested() || cfg!(debug_assertions) { LevelFilter::TRACE } else { LevelFilter::OFF };
         set(lag, if sentry_on { LevelFilter::INFO } else { LevelFilter::OFF });
     }
 }
@@ -403,7 +405,12 @@ fn apply(remote: RemoteConfig) {
     if let Some(client) = hub.client() {
         SENTRY_ON.store(false, Ordering::Relaxed);
         set_panic_dir(None);
-        client.close(Some(Duration::from_secs(2)));
+        {
+            // #EXP-2653: the old client's flush, up to 2 s, under the state
+            // lock (a `main_wait` span, by its target).
+            let _wait = tracing::trace_span!(target: "observability::wait", "wait", what = "sentry.close").entered();
+            client.close(Some(Duration::from_secs(2)));
+        }
         hub.bind_client(None);
         set_levels(false);
     }

@@ -394,6 +394,7 @@ impl SyncManager {
     }
 
     pub fn store(&self, account_id: &str) -> Option<Arc<ShapeStore>> {
+        let _wait = main_wait::wait("sync.pipelines");
         self.pipelines
             .lock()
             .expect("pipelines poisoned")

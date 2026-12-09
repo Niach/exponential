@@ -85,6 +85,11 @@ struct RegistryEntry {
 /// not wedge session bookkeeping forever.
 static LOCK: Mutex<()> = Mutex::new(());
 
+fn lock_registry() -> std::sync::MutexGuard<'static, ()> {
+    let _wait = main_wait::wait("session_registry");
+    LOCK.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
 fn registry_path(data_dir: &Path) -> PathBuf {
     data_dir.join("coding-session-registry.json")
 }
@@ -127,7 +132,7 @@ fn save(data_dir: &Path, entries: &[RegistryEntry]) {
 /// Record a freshly launched session (dedupes on id — re-recording is a
 /// no-op). Called from [`LocalSessions::insert`].
 pub(crate) fn record(data_dir: &Path, session_id: &str, account_id: &str) {
-    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let _guard = lock_registry();
     let mut entries = load(data_dir);
     if entries.iter().any(|entry| entry.id == session_id) {
         return;
@@ -143,7 +148,7 @@ pub(crate) fn record(data_dir: &Path, session_id: &str, account_id: &str) {
 /// Drop a session (normal end paths + resolved reconcile/sign-out ends).
 /// Unknown ids are a no-op.
 pub(crate) fn remove(data_dir: &Path, session_id: &str) {
-    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let _guard = lock_registry();
     let mut entries = load(data_dir);
     let before = entries.len();
     entries.retain(|entry| entry.id != session_id);
@@ -192,7 +197,7 @@ pub fn install_end_observer(data_dir: PathBuf) {
 
 /// The recorded entries belonging to `account_id`.
 fn entries_for_account(data_dir: &Path, account_id: &str) -> Vec<RegistryEntry> {
-    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let _guard = lock_registry();
     load(data_dir)
         .into_iter()
         .filter(|entry| entry.account_id == account_id)
@@ -268,12 +273,12 @@ fn stale_ids(
 /// it and still owned (an ended run's entry has no pid, or is gone): runs
 /// that are not over. The scratch sweep keeps them.
 pub(crate) fn recorded_ids(data_dir: &Path) -> Vec<String> {
-    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let _guard = lock_registry();
     load(data_dir).into_iter().filter(|entry| entry.pid.is_some()).map(|entry| entry.id).collect()
 }
 
 pub(crate) fn live_ids(data_dir: &Path) -> Vec<String> {
-    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let _guard = lock_registry();
     live_ids_from(load(data_dir), std::process::id(), process_is_alive)
 }
 
@@ -328,6 +333,9 @@ pub(crate) fn reconcile_stale_sessions(account: &api::Account, cx: &mut App) {
     let live_ids: Vec<String> = LocalSessions::global_ref(cx)
         .map(|sessions| sessions.read(cx).session_ids())
         .unwrap_or_default();
+    // #EXP-2653: a file, and per entry a liveness probe (`tasklist` on
+    // Windows).
+    let _wait = main_wait::wait("session_registry.reconcile");
     let stale = stale_ids(
         entries_for_account(&data_dir, &account.id),
         &live_ids,
