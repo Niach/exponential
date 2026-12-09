@@ -18,6 +18,13 @@ extension View {
         modifier(PageHeaderModifier(title: title, pushed: pushed, glyph: glyph) { EmptyView() } more: { EmptyView() })
     }
 
+    /// #EXP-2666: a root page with its own `page` circle BEFORE the search
+    /// and inbox ones (header-actions.json `order`: the Chats page's Mark
+    /// all read); nil = none.
+    func pageHeader(_ title: String, pushed: Bool, page: AnyView?) -> some View {
+        modifier(PageHeaderModifier(title: title, pushed: pushed, glyph: nil, page: page) { EmptyView() } more: { EmptyView() })
+    }
+
     /// A root page with its own circle after the search and inbox ones
     /// (header-actions.json).
     func pageHeader<Action: View>(_ title: String, @ViewBuilder action: () -> Action) -> some View {
@@ -63,16 +70,18 @@ private struct PageHeaderModifier<Action: View, More: View>: ViewModifier {
     @Environment(\.inboxUnreadCount) private var inboxUnreadCount
     @Environment(\.pageHeaderAsRoot) private var asRoot
 
+    let page: AnyView?
     let action: Action
     let more: More
 
     init(
-        title: String, pushed: Bool, glyph: PageHeaderGlyphKind?, @ViewBuilder action: () -> Action,
-        @ViewBuilder more: () -> More
+        title: String, pushed: Bool, glyph: PageHeaderGlyphKind?, page: AnyView? = nil,
+        @ViewBuilder action: () -> Action, @ViewBuilder more: () -> More
     ) {
         self.title = title
         requestedPushed = pushed
         self.glyph = glyph
+        self.page = page
         self.action = action()
         self.more = more()
     }
@@ -88,6 +97,10 @@ private struct PageHeaderModifier<Action: View, More: View>: ViewModifier {
         if #available(iOS 26.0, *) {
             // Circles, not one shared capsule: a fixed spacer between them.
             titled.toolbar {
+                if let page {
+                    HeaderToolbarItem { page }
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                }
                 if !pushed {
                     HeaderToolbarItem { PageHeaderSearchButton() }
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -106,6 +119,7 @@ private struct PageHeaderModifier<Action: View, More: View>: ViewModifier {
             titled.toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     HStack(spacing: CGFloat(HeaderActions.gap)) {
+                        page
                         if !pushed {
                             PageHeaderSearchButton()
                             PageHeaderInboxButton(count: inboxUnreadCount)
