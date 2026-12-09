@@ -85,9 +85,6 @@ impl SteerSessionView {
             }
         }
         self.feed.note_answer_sent(&key, keys, labels);
-        // FEED-26: answering is the freshest activity there is — the quiet
-        // that led up to the card was the reader's, not the agent's.
-        self.last_activity = std::time::Instant::now();
         self.picked.remove(&key);
         // EXP-788: the highlight belongs to the card that was just answered;
         // the next card (an `<ask>` stepper's next step) starts clean.
@@ -315,7 +312,6 @@ impl SteerSessionView {
             return;
         };
         self.feed.note_answer_sent(key, keys, labels);
-        self.last_activity = std::time::Instant::now();
         self.picked.remove(key);
         self.answer_cursor = None;
         self.answer_cursor_for = None;
