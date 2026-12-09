@@ -1247,8 +1247,10 @@ impl ScreensPanel {
         ));
         subscriptions.push(cx.observe(&collections.boards, |_, _, cx| cx.notify()));
         // EXP-1294: the chat / session / agent chips read their state mark
-        // and title off the session collections.
-        subscriptions.extend(crate::session_data::observe_session_collections(cx));
+        // and title off the session rows. #EXP-2555: not the transcripts:
+        // the panel reads no message, and a streaming delta re-rendered the
+        // whole cached dock (the open screens own their message observers).
+        subscriptions.extend(crate::session_data::observe_session_rows(cx));
         // EXP-698 round 5: the "No boards yet" center renders the
         // Getting-started cards — same reason the issue list observes it
         // (tRPC one-shot signals no collection echo covers).

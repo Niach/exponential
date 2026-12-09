@@ -165,7 +165,13 @@ Whole frames turn on above 75 % for 0.75 s and off below 50 % for 8 s, and
 each mode holds at least 5 s, so hogs going on and off every 2 or 6 s switch
 it once. Other platforms keep partial redraw. With `EXP_FRAME_STATS=1` the
 mode joins the frame stats block, and each switch logs at info level.
-`EXP_REDRAW_LOAD_SWITCH=0` keeps partial redraw on regardless.
+`EXP_REDRAW_LOAD_SWITCH=0` keeps partial redraw on regardless. Under load,
+a frame that answers a pointer move, a click or a key still redraws only
+what changed (`FrameInput`, `note_input` from the platform window,
+`whole_frame`); the animation frames' whole redraws keep the GPU clocked.
+A wheel or scroll frame stays whole: partial slowed a stressed wheel tick.
+On the GPU rig, stressed hover went 64.1 → 48.7 ms and key 55.2 → 48.9 ms
+(to_paint), with click and wheel equal.
 `apps/desktop/crates/eui-gpui/tests/partial_redraw.rs` feeds it load series.
 
 The damage's rectangles never overlap: every batch draws once per rectangle,

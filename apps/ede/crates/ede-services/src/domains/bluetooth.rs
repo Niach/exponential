@@ -12,6 +12,10 @@ const BLUEZ: &str = "org.bluez";
 pub struct Bluetooth;
 
 impl Service for Bluetooth {
+    /// #EXP-2555: its daemon's signals nudge the poll (no 2 s look).
+    fn watches(&self) -> Vec<crate::Watch> {
+        crate::Watch::system_daemon("org.bluez")
+    }
     fn name(&self) -> &'static str {
         "bluetooth"
     }

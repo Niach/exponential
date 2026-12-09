@@ -97,8 +97,16 @@ fn a_hung_domain_stops_no_other_domains_events() {
     let mut client = Client::connect(&path).unwrap();
     client.subscribe().unwrap();
     lamp.on.store(1, Ordering::SeqCst);
-    let event = event_of(&mut client, "lamp", Duration::from_secs(6)).expect("the lamp's state reached the subscriber");
-    assert_eq!(event["snapshot"]["on"], 1);
+    // #EXP-2555: the subscribe wakes the poll at once, so its first look may
+    // still see the lamp off; the change follows at the next look.
+    let deadline = Instant::now() + Duration::from_secs(6);
+    loop {
+        let left = deadline.checked_duration_since(Instant::now()).expect("the lamp's state reached the subscriber");
+        let event = event_of(&mut client, "lamp", left).expect("the lamp's state reached the subscriber");
+        if event["snapshot"]["on"] == 1 {
+            break;
+        }
+    }
 }
 
 #[test]

@@ -127,9 +127,47 @@ impl CatchUp {
     }
 }
 
+/// #EXP-2555 (`fixtures/sync-indicator.json`, Danny 2026-12-09): nothing
+/// about sync spins online; offline, a retry or catch-up spins for at most
+/// `windowMs` (the rail spinner, the offline banner's Retry). `since_ms` =
+/// ms since it started (`None` = none started).
+pub fn sync_indicator(offline: bool, in_flight: bool, since_ms: Option<i64>) -> (bool, &'static str) {
+    let spinning = offline && in_flight && since_ms.is_some_and(|ms| ms.max(0) < SYNC_INDICATOR_WINDOW_MS);
+    (spinning, if spinning { SYNC_RETRYING } else { SYNC_RETRY })
+}
+
+/// `fixtures/sync-indicator.json` `windowMs` and `copy`.
+pub const SYNC_INDICATOR_WINDOW_MS: i64 = 15_000;
+pub const SYNC_RETRY: &str = "Retry";
+pub const SYNC_RETRYING: &str = "Retrying\u{2026}";
+
+impl CatchUp {
+    /// #EXP-2555: the sync indicator of this catch-up (a restart in flight
+    /// until every core shape reported) for an account `offline` or not.
+    pub fn indicator(&self, offline: bool, now: SystemTime) -> (bool, &'static str) {
+        let since = self.started_at.map(|t| now.duration_since(t).map_or(0, |d| d.as_millis() as i64));
+        sync_indicator(offline, self.started_at.is_some() && !self.pending.is_empty(), since)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2555: `fixtures/sync-indicator.json`, every case.
+    #[test]
+    fn the_sync_indicator_replays_its_fixture() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/sync-indicator.json")).unwrap();
+        assert_eq!(fixture["windowMs"], SYNC_INDICATOR_WINDOW_MS);
+        assert_eq!(fixture["copy"]["retry"], SYNC_RETRY);
+        assert_eq!(fixture["copy"]["retrying"], SYNC_RETRYING);
+        for case in fixture["cases"].as_array().unwrap() {
+            let input = &case["input"];
+            let (spinning, label) = sync_indicator(input["health"] == "offline", input["inFlight"].as_bool().unwrap(), input["sinceMs"].as_i64());
+            assert_eq!(spinning, case["expected"]["spinning"].as_bool().unwrap(), "{}", case["name"]);
+            assert_eq!(label, case["expected"]["retryLabel"].as_str().unwrap(), "{}", case["name"]);
+        }
+    }
 
     fn at(secs: u64) -> SystemTime {
         SystemTime::UNIX_EPOCH + Duration::from_secs(secs)

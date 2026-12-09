@@ -1342,8 +1342,11 @@ impl WgpuRenderer {
                 }));
             }
             let kept_texture = self.kept_texture.as_ref().expect("just made");
-            // Under CPU load, whole frames (`damage::LoadSwitch`).
-            let kept = fits && !crate::damage::under_load();
+            // Under CPU load, whole frames (`damage::LoadSwitch`), but a
+            // frame answering a pointer move, a click or a key stays partial
+            // (`damage::whole_frame`).
+            let input = crate::damage::take_frame_input();
+            let kept = fits && !crate::damage::whole_frame(crate::damage::under_load(), input);
             let (damage, signature) = self.kept.plan(scene, size, self.atlas.epoch(), kept);
             if let Some(damage) = damage {
                 let kept_view = kept_texture.create_view(&wgpu::TextureViewDescriptor::default());

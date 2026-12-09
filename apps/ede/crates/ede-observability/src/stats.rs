@@ -4,18 +4,18 @@
 //! - Every drawn frame goes through [`record_frame`]. One at or over
 //!   [`LONG_FRAME`] is a `ui.frame.long` transaction; once a minute a
 //!   `ui.frames` transaction carries the minute's p50/p95/p99/max.
-//! - [`LoopWatch`] ticks on the main loop every [`TICK`]; a tick late by
-//!   [`HANG`] or more is a `ui.hang` transaction for the time the loop was
-//!   blocked, and a loop stuck for [`STUCK`] (a deadlock never ticks again)
-//!   is a warning event from the watchdog thread.
+//! - [`LoopWatch`]'s thread reads the main loop's thread from `/proc`
+//!   (#EXP-2555: no timer on the loop); out of its `epoll_wait` for [`HANG`]
+//!   or more is a `ui.hang` transaction for the time the loop was blocked,
+//!   and a loop stuck for [`STUCK`] (a deadlock) is a warning event.
 //! - `EXP_FRAME_STATS=1` prints a summary to stderr every 5 s, Sentry or not,
 //!   through the log's thread (#EDE-185: a frame never waits on stderr).
 //!
 //! The transactions are sampled like every other (`tracesSampleRate`), and
 //! at most one long-frame or hang span goes out a second.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 use sentry::protocol::Value;
@@ -26,8 +26,6 @@ use crate::blocked::Blocked;
 pub const LONG_FRAME: Duration = Duration::from_millis(33);
 /// A main loop blocked this long is a hang.
 pub const HANG: Duration = Duration::from_millis(100);
-/// The main loop's heartbeat.
-pub const TICK: Duration = Duration::from_millis(50);
 /// No heartbeat for this long: the watchdog reports the loop stuck.
 pub const STUCK: Duration = Duration::from_secs(2);
 
@@ -238,44 +236,173 @@ fn transaction(name: &str, op: &str, took: Duration, data: &[(&str, Value)]) {
     tx.finish_with_timestamp(end);
 }
 
-/// The main loop's heartbeat: [`LoopWatch::tick`] from a timer source every
-/// [`TICK`]. A late tick is a hang; with Sentry on, a watchdog thread
-/// reports a loop that stops ticking altogether.
-pub struct LoopWatch {
-    last: Instant,
-    origin: Instant,
-    /// Milliseconds since `origin` of the last tick (the watchdog reads it).
-    beat: Arc<AtomicU64>,
-    /// #PERF-24: what the loop's thread waited in while a beat was late
-    /// (the watchdog reads it then), by the beat it followed.
-    seen: Arc<Mutex<Option<(u64, Blocked)>>>,
-}
+/// #EXP-2555: the main loop's watchdog, a thread of its own that reads
+/// the loop's thread from `/proc` every [`WATCH_EVERY`] (no timer on the
+/// loop: it woke the compositor 20 times a second, and with idle outputs
+/// parked each of those turns was a render attempt). A loop sitting in
+/// `epoll_wait` is idle however long; out of it for [`HANG`] or more is a
+/// hang, for [`STUCK`] or more stuck. Events, spans and the stuck message
+/// are the #LOGS-2 / #PERF-24 ones.
+pub struct LoopWatch;
 
-/// #PERF-24: a heartbeat this late has the watchdog read what the loop's
-/// thread waits in (a hang's span then says it).
+/// #PERF-24: a loop out of `epoll_wait` this long has the watchdog keep
+/// what it waits in (a hang's span then says it).
 pub const SAMPLE_AFTER: Duration = Duration::from_millis(150);
-/// How often the watchdog looks at the heartbeat.
+/// How often the watchdog reads the loop's thread.
 const WATCH_EVERY: Duration = Duration::from_millis(50);
 
-/// The watchdog's look at the heartbeat (`age` since beat `beat`): reads
-/// the loop's thread once a beat is [`SAMPLE_AFTER`] late, again when it
-/// is [`STUCK`] (`fresh` then), and says whether to report it stuck now.
-/// `reported` = this beat's stuck report went out.
-fn look(age: Duration, beat: u64, seen: &Mutex<Option<(u64, Blocked)>>, reported: &mut bool, read: impl Fn() -> Option<Blocked>) -> Option<Option<Blocked>> {
-    if age < SAMPLE_AFTER {
-        *reported = false;
-        return None;
+/// What the watchdog saw the loop's thread doing, one read.
+#[derive(Debug, Clone, PartialEq)]
+enum Seen {
+    /// In `epoll_wait` (the loop waits for its next event).
+    Idle,
+    /// Anything else: running, or waiting outside the loop's poll.
+    Busy(Blocked),
+    /// The thread is gone.
+    Gone,
+}
+
+fn seen(blocked: Option<Blocked>) -> Seen {
+    match blocked {
+        None => Seen::Gone,
+        Some(b) if b.call.starts_with("epoll") => Seen::Idle,
+        Some(b) => Seen::Busy(b),
     }
-    let mut seen = seen.lock().unwrap_or_else(|p| p.into_inner());
-    if seen.as_ref().is_none_or(|(at, _)| *at != beat) {
-        *seen = read().map(|b| (beat, b));
+}
+
+/// What a read makes the watchdog report.
+#[derive(Debug, Clone, PartialEq)]
+enum Report {
+    /// The loop came back after `took` out of its poll ([`HANG`] or more),
+    /// with what it waited in once it was [`SAMPLE_AFTER`] late.
+    Hang { took: Duration, blocked: Option<Blocked> },
+    /// Out of its poll for [`STUCK`]: what it waits in now.
+    Stuck(Blocked),
+}
+
+/// The watchdog's state between reads (a pure step, so the reports are
+/// testable without a thread or a clock).
+#[derive(Default)]
+struct Watchdog {
+    /// The first and the last read that found the loop out of its poll.
+    busy: Option<(Instant, Instant)>,
+    sample: Option<Blocked>,
+    stuck_reported: bool,
+}
+
+impl Watchdog {
+    fn step(&mut self, now: Instant, seen: Seen) -> Option<Report> {
+        match seen {
+            Seen::Idle | Seen::Gone => {
+                self.stuck_reported = false;
+                let sample = self.sample.take();
+                let (first, last) = self.busy.take()?;
+                // It left its poll between the read before `first` and
+                // `first`, and came back between `last` and now: one
+                // period over the reads that saw it out.
+                let took = last.duration_since(first) + WATCH_EVERY;
+                (took >= HANG).then_some(Report::Hang { took, blocked: sample })
+            }
+            Seen::Busy(b) => {
+                let (first, _) = *self.busy.get_or_insert((now, now));
+                self.busy = Some((first, now));
+                let age = now.duration_since(first) + WATCH_EVERY;
+                if age >= SAMPLE_AFTER && self.sample.is_none() {
+                    self.sample = Some(b.clone());
+                }
+                if age >= STUCK && !self.stuck_reported {
+                    self.stuck_reported = true;
+                    return Some(Report::Stuck(b));
+                }
+                None
+            }
+        }
     }
-    if age < STUCK || *reported {
-        return None;
+}
+
+/// A hang, as the loop's own tick reported it before (#LOGS-2 + #PERF-24):
+/// the stats line, the minute's summary, a log line at a second or more,
+/// a `ui.hang` transaction (at most one a second).
+fn record_hang(took: Duration, blocked: Option<Blocked>) {
+    let stats = STATS.load(Ordering::Relaxed);
+    let sentry = SENTRY.load(Ordering::Relaxed);
+    let ms = took.as_secs_f32() * 1000.0;
+    let span = with_state(|s, now| {
+        if stats {
+            s.print.hang(ms);
+        }
+        if sentry {
+            s.summary.hang(ms);
+        }
+        sentry && s.span_allowed(now)
+    });
+    if took >= Duration::from_secs(1) {
+        match &blocked {
+            Some(b) => tracing::warn!(target: "ede_hang", blocked_ms = ms as u64, blocked_in = %b.describe(), "main loop blocked"),
+            None => tracing::warn!(target: "ede_hang", blocked_ms = ms as u64, "main loop blocked"),
+        }
     }
-    *reported = true;
-    // What it waits in now, else what it waited in then.
-    Some(read().or_else(|| seen.as_ref().map(|(_, b)| b.clone())))
+    if span {
+        let mut data = vec![("blocked_ms", Value::from(ms as f64))];
+        if let Some(b) = &blocked {
+            data.push(("blocked_call", Value::from(b.call.clone())));
+            data.push(("blocked_in", Value::from(b.describe())));
+        }
+        transaction("main loop hang", "ui.hang", took, &data);
+    }
+}
+
+impl LoopWatch {
+    /// Watches the calling thread (the loop's: call it where the loop
+    /// runs); `None` when nobody listens (no thread at all).
+    pub fn start() -> Option<Self> {
+        if !active() {
+            return None;
+        }
+        let tid = crate::blocked::current_tid()?;
+        Self::watch(tid, |report| match report {
+            Report::Hang { took, blocked } => record_hang(took, blocked),
+            Report::Stuck(b) => {
+                if SENTRY.load(Ordering::Relaxed) {
+                    report_stuck(Some(b));
+                }
+            }
+        })
+        .then_some(Self)
+    }
+
+    /// The watchdog thread over thread `tid`, `on` each report; it ends
+    /// with the thread. Also flushes the stats windows (the loop's tick did).
+    fn watch(tid: u32, on: impl Fn(Report) + Send + 'static) -> bool {
+        std::thread::Builder::new()
+            .name("ede-loop-watchdog".into())
+            .spawn(move || {
+                let mut dog = Watchdog::default();
+                let syscall = Blocked::syscall_file(tid);
+                loop {
+                    std::thread::sleep(WATCH_EVERY);
+                    // One file while idle; the whole read when it is not.
+                    let seen = match syscall.as_ref().map(Blocked::polling) {
+                        Some(Some(true)) => Seen::Idle,
+                        Some(None) => Seen::Gone,
+                        Some(Some(false)) | None => seen(Blocked::of(tid)),
+                    };
+                    let gone = seen == Seen::Gone;
+                    if let Some(report) = dog.step(Instant::now(), seen) {
+                        on(report);
+                    }
+                    let stats = STATS.load(Ordering::Relaxed);
+                    let sentry = SENTRY.load(Ordering::Relaxed);
+                    if let Some((over, h)) = with_state(|s, now| flush_windows(s, now, stats, sentry)) {
+                        send_summary(over, &h);
+                    }
+                    if gone {
+                        return;
+                    }
+                }
+            })
+            .is_ok()
+    }
 }
 
 /// The stuck report: one message (one issue in GlitchTip), what the loop
@@ -305,83 +432,6 @@ fn report_stuck(blocked: Option<Blocked>) {
     }
 }
 
-impl LoopWatch {
-    /// `None` when nobody listens (no timer, no thread).
-    pub fn start() -> Option<Self> {
-        if !active() {
-            return None;
-        }
-        let origin = Instant::now();
-        let beat = Arc::new(AtomicU64::new(0));
-        let seen = Arc::new(Mutex::new(None));
-        if SENTRY.load(Ordering::Relaxed) {
-            let (watched, seen) = (beat.clone(), seen.clone());
-            // The loop's thread: this one (the loop ticks where it starts).
-            let tid = crate::blocked::current_tid();
-            let _ = std::thread::Builder::new().name("ede-loop-watchdog".into()).spawn(move || {
-                let mut reported = false;
-                let read = || tid.and_then(Blocked::of);
-                loop {
-                    std::thread::sleep(WATCH_EVERY);
-                    let at = watched.load(Ordering::Relaxed);
-                    let age = origin.elapsed().saturating_sub(Duration::from_millis(at));
-                    if let Some(blocked) = look(age, at, &seen, &mut reported, read) {
-                        report_stuck(blocked);
-                    }
-                }
-            });
-        }
-        Some(Self { last: origin, origin, beat, seen })
-    }
-
-    /// What the watchdog saw the loop wait in after beat `beat`, if it looked.
-    fn seen_after(&self, beat: u64) -> Option<Blocked> {
-        let seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
-        seen.as_ref().filter(|(at, _)| *at == beat).map(|(_, b)| b.clone())
-    }
-
-    pub fn tick(&mut self) {
-        let now = Instant::now();
-        let late = now.duration_since(self.last).saturating_sub(TICK);
-        self.last = now;
-        let before = self.beat.swap(now.duration_since(self.origin).as_millis() as u64, Ordering::Relaxed);
-        let stats = STATS.load(Ordering::Relaxed);
-        let sentry = SENTRY.load(Ordering::Relaxed);
-        let hang = late >= HANG;
-        let ms = late.as_secs_f32() * 1000.0;
-        let (span, summary) = with_state(|s, now| {
-            if hang {
-                if stats {
-                    s.print.hang(ms);
-                }
-                if sentry {
-                    s.summary.hang(ms);
-                }
-            }
-            let span = sentry && hang && s.span_allowed(now);
-            (span, flush_windows(s, now, stats, sentry))
-        });
-        // #PERF-24: what held it, when the watchdog looked in time.
-        let blocked = if hang { self.seen_after(before) } else { None };
-        if hang && late >= Duration::from_secs(1) {
-            match &blocked {
-                Some(b) => tracing::warn!(target: "ede_hang", blocked_ms = ms as u64, blocked_in = %b.describe(), "main loop blocked"),
-                None => tracing::warn!(target: "ede_hang", blocked_ms = ms as u64, "main loop blocked"),
-            }
-        }
-        if span {
-            let mut data = vec![("blocked_ms", Value::from(ms as f64))];
-            if let Some(b) = &blocked {
-                data.push(("blocked_call", Value::from(b.call.clone())));
-                data.push(("blocked_in", Value::from(b.describe())));
-            }
-            transaction("main loop hang", "ui.hang", late, &data);
-        }
-        if let Some((over, h)) = summary {
-            send_summary(over, &h);
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -424,18 +474,17 @@ mod tests {
         let (mut reader, pipe) = std::io::pipe().unwrap();
         let log = log_thread::install_with(|| log_thread::Log::start(pipe, 16)).expect("the test's log thread");
         STATS.store(true, Ordering::Relaxed);
-        let mut watch = LoopWatch::start().expect("stats on");
         let took = timed(5000, |n| {
             // Due at every call: each one prints.
             with_state(|s, now| s.printed = now.checked_sub(PRINT_EVERY).unwrap_or(now));
             if n % 2 == 0 {
                 record_frame("test", Duration::from_millis(2));
             } else {
-                watch.tick();
+                record_hang(Duration::from_millis(120), None);
             }
         });
         STATS.store(false, Ordering::Relaxed);
-        eprintln!("5000 frames and ticks printing into a pipe nobody reads: median {:?}, worst {:?}", took.0, took.1);
+        eprintln!("5000 frames and hangs printing into a pipe nobody reads: median {:?}, worst {:?}", took.0, took.1);
         assert_never_waited(took);
         assert!(log.dropped() > 0, "the pipe was full");
         // Read at last: the lines get out (and the exit has none to wait for).
@@ -443,46 +492,105 @@ mod tests {
         assert!(log.flush(Duration::from_secs(10)));
     }
 
-    /// #PERF-24: the watchdog reads the loop's thread once per late beat,
-    /// reports a stuck one once with what it waits in now (else what it
-    /// waited in when it looked first), and starts over with the next beat.
-    #[test]
-    fn the_watchdog_reads_a_late_loop_once_and_reports_it_stuck_once() {
-        let seen = Mutex::new(None);
-        let reads = std::cell::Cell::new(0);
-        let waits = |call: &str| Blocked { state: 'S', call: call.into(), on: Some("socket:[1] to Xwayland (pid 9)".into()), wchan: None };
-        let read = || {
-            reads.set(reads.get() + 1);
-            Some(waits(&format!("recvfrom {}", reads.get())))
-        };
-        let mut reported = false;
-        let ms = Duration::from_millis;
-        assert_eq!(look(ms(100), 7, &seen, &mut reported, read), None, "on time");
-        assert_eq!(reads.get(), 0);
-        assert_eq!(look(ms(160), 7, &seen, &mut reported, read), None);
-        assert_eq!(look(ms(900), 7, &seen, &mut reported, read), None);
-        assert_eq!(reads.get(), 1, "once per late beat");
-        assert_eq!(seen.lock().unwrap().as_ref().map(|(at, b)| (*at, b.call.clone())), Some((7, "recvfrom 1".into())));
-        assert_eq!(look(STUCK, 7, &seen, &mut reported, read), Some(Some(waits("recvfrom 2"))), "stuck: what it waits in now");
-        assert_eq!(look(STUCK * 3, 7, &seen, &mut reported, read), None, "reported once");
-        // The loop turns again, then stalls on the next beat.
-        assert_eq!(look(ms(10), 8, &seen, &mut reported, read), None);
-        assert!(!reported);
-        assert_eq!(look(ms(200), 8, &seen, &mut reported, read), None);
-        assert_eq!(seen.lock().unwrap().as_ref().map(|(at, _)| *at), Some(8));
-        // The thread unreadable when stuck: what it waited in at first.
-        assert_eq!(look(STUCK, 8, &seen, &mut reported, || None), Some(Some(waits("recvfrom 3"))));
+    fn busy(call: &str) -> Seen {
+        Seen::Busy(Blocked { state: 'S', call: call.into(), on: None, wchan: None })
     }
 
-    /// The tick hands a hang the sample of the beat it followed, not an
-    /// older one.
+    /// #EXP-2555 (3): a loop in its poll for minutes is idle, never a hang.
     #[test]
-    fn a_hang_takes_the_sample_of_its_own_beat() {
-        let watch = LoopWatch { last: Instant::now(), origin: Instant::now(), beat: Arc::new(AtomicU64::new(0)), seen: Arc::new(Mutex::new(None)) };
-        let b = Blocked { state: 'D', call: "openat".into(), on: Some("/tmp/.mount_x/exe".into()), wchan: Some("fuse_wait".into()) };
-        *watch.seen.lock().unwrap() = Some((40, b.clone()));
-        assert_eq!(watch.seen_after(40), Some(b));
-        assert_eq!(watch.seen_after(90), None);
+    fn a_loop_in_its_poll_for_minutes_is_no_hang() {
+        let mut dog = Watchdog::default();
+        let t0 = Instant::now();
+        for k in 0..(10 * 60 * 20) {
+            assert_eq!(dog.step(t0 + WATCH_EVERY * k, Seen::Idle), None, "read {k}");
+        }
+        assert_eq!(seen(Some(Blocked { state: 'S', call: "epoll_wait".into(), on: None, wchan: Some("ep_poll".into()) })), Seen::Idle);
+        assert_eq!(seen(Some(Blocked { state: 'S', call: "epoll_pwait".into(), on: None, wchan: None })), Seen::Idle);
+    }
+
+    /// #EXP-2555 (1, 2): out of its poll for a hang's time is one hang, with
+    /// what it waited in once it was late; a short frame is none; a loop
+    /// out for STUCK is reported stuck once, then its hang when it returns.
+    #[test]
+    fn the_watchdog_reports_hangs_and_a_stuck_loop_from_its_reads() {
+        let t0 = Instant::now();
+        let at = |k: u32| t0 + WATCH_EVERY * k;
+        let mut dog = Watchdog::default();
+        // A 10 ms frame caught by one read: no hang.
+        assert_eq!(dog.step(at(1), busy("user code")), None);
+        assert_eq!(dog.step(at(2), Seen::Idle), None);
+        // A long render: out of its poll over 4 reads.
+        for k in 3..7 {
+            assert_eq!(dog.step(at(k), busy(&format!("ioctl {k}"))), None);
+        }
+        let Some(Report::Hang { took, blocked }) = dog.step(at(7), Seen::Idle) else { panic!("a hang") };
+        assert_eq!(took, WATCH_EVERY * 4);
+        assert_eq!(blocked.map(|b| b.call), Some("ioctl 5".into()), "what it waited in once SAMPLE_AFTER late");
+        // A deadlock: stuck once at STUCK, then the hang when it returns.
+        let mut stuck = 0;
+        for k in 10..(10 + 60) {
+            match dog.step(at(k), busy("futex")) {
+                Some(Report::Stuck(b)) => {
+                    stuck += 1;
+                    assert_eq!(b.call, "futex");
+                    assert!(WATCH_EVERY * (k - 10 + 1) >= STUCK, "stuck at {:?}", WATCH_EVERY * (k - 10 + 1));
+                    assert!(WATCH_EVERY * (k - 10) < STUCK, "reported as soon as STUCK passed");
+                }
+                None => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(stuck, 1, "stuck once");
+        assert!(matches!(dog.step(at(70), Seen::Idle), Some(Report::Hang { took, .. }) if took == WATCH_EVERY * 60));
+        // The thread gone: no report for an idle loop.
+        assert_eq!(dog.step(at(71), Seen::Gone), None);
+    }
+
+    /// #EXP-2555 (1, 2), on a real thread: the watchdog reading it from
+    /// `/proc` sees a busy loop of 300 ms as a hang of about that, and a
+    /// thread blocked on a lock for over 2 s as stuck.
+    #[test]
+    fn the_watchdog_reads_a_real_thread() {
+        let (tx, rx) = std::sync::mpsc::channel::<Report>();
+        let lock = std::sync::Arc::new(Mutex::new(()));
+        let held = lock.lock().unwrap();
+        let (tid_tx, tid_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let thread_lock = lock.clone();
+        let loop_thread = std::thread::spawn(move || {
+            tid_tx.send(crate::blocked::current_tid().unwrap()).unwrap();
+            // Idle in a poll, as the loop is between events (epoll_wait).
+            let ep = unsafe { libc::epoll_create1(0) };
+            let mut ev = libc::epoll_event { events: 0, u64: 0 };
+            unsafe { libc::epoll_wait(ep, &mut ev, 1, 600) };
+            // A long render: 300 ms of work.
+            let t = Instant::now();
+            while t.elapsed() < Duration::from_millis(300) {
+                std::hint::black_box(0u64.wrapping_add(1));
+            }
+            unsafe { libc::epoll_wait(ep, &mut ev, 1, 400) };
+            go_rx.recv().unwrap();
+            // A deadlock until the test lets go.
+            drop(thread_lock.lock().unwrap());
+            unsafe { libc::epoll_wait(ep, &mut ev, 1, 400) };
+            unsafe { libc::close(ep) };
+        });
+        let tid = tid_rx.recv().unwrap();
+        assert!(LoopWatch::watch(tid, move |r| {
+            let _ = tx.send(r);
+        }));
+        let Report::Hang { took, .. } = rx.recv_timeout(Duration::from_secs(5)).expect("the render's hang") else { panic!("not a hang") };
+        assert!(took >= Duration::from_millis(250) && took <= Duration::from_millis(450), "a 300 ms render read as {took:?}");
+        go_tx.send(()).unwrap();
+        let started = Instant::now();
+        let Report::Stuck(b) = rx.recv_timeout(Duration::from_secs(5)).expect("stuck") else { panic!("not stuck") };
+        assert!(started.elapsed() >= Duration::from_millis(1800), "stuck after {:?}", started.elapsed());
+        assert_eq!(b.call, "futex", "what it waits in: {b:?}");
+        drop(held);
+        let Report::Hang { took, .. } = rx.recv_timeout(Duration::from_secs(5)).expect("the deadlock's hang") else { panic!("not a hang") };
+        assert!(took >= STUCK, "{took:?}");
+        loop_thread.join().unwrap();
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "no hang while it sits in its poll");
     }
 
     #[test]
