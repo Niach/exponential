@@ -1,6 +1,5 @@
 package com.exponential.app.data.ci
 
-import com.exponential.app.data.api.CiApi
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.CiJobEntity
 import com.exponential.app.data.db.CiRunEntity
@@ -21,17 +20,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -43,7 +36,7 @@ import kotlinx.serialization.json.contentOrNull
  * requests, the sessions (a root's starter), the runner devices
  * (`runner.enabled`), the viewer and (#EXP-2214) the repositories shape (names,
  * default branches), the merge queue's runs and its history. The clock is
- * the screen's. [badge] = nav-badges.json destination `ci` ([NavBadges.ciBadge]),
+ * the screen's. [badge] = nav-badges.json destination `ci` ([NavBadges.ciBadge], the running jobs),
  * the value the phones' More menu shows on its CI entry.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -51,7 +44,6 @@ import kotlinx.serialization.json.contentOrNull
 class CiPageSource @Inject constructor(
     private val auth: AuthRepository,
     holder: DatabaseHolder,
-    private val api: CiApi,
 ) {
     private val dbFlow = accountDatabaseFlow(auth, holder)
 
@@ -82,31 +74,23 @@ class CiPageSource @Inject constructor(
         .combine(auth.userId) { rows, viewer -> toInput(rows, viewer.orEmpty()) }
         .flowOn(Dispatchers.Default)
 
-    /** #EXP-2580 (ci-page.json FLAKY CHECKS): the flake registry (`ci.flakes`,
-     *  not synced) of every member team, or [repositoryId]'s: read on
-     *  collection and every [FLAKES_EVERY_MS] while collected; a failed read
-     *  keeps the rows it had. Empty first (no registry = no Section). */
-    fun flakes(repositoryId: String?): Flow<List<CiPage.Flake>> = auth.activeAccountId.flatMapLatest { accountId ->
-        if (accountId == null) {
-            flowOf(emptyList())
-        } else {
-            flow {
-                var rows = emptyList<CiPage.Flake>()
-                while (true) {
-                    runCatching { api.flakes(accountId, repositoryId) }
-                        .onSuccess { read -> rows = read.map { CiPage.Flake(it.repositoryId, it.name, it.flakes, it.lastSeenAt) } }
-                        .onFailure { if (it is CancellationException) throw it }
-                    emit(rows)
-                    delay(FLAKES_EVERY_MS)
-                }
-            }.onStart { emit(emptyList()) }
-        }
-    }.distinctUntilChanged()
-
-    /** nav-badges.json destination `ci` (#EXP-2247: the Needs you rows,
-     *  over the PRs, sessions, repos, jobs and merge queue events above;
-     *  no clock needed). */
-    val badge: Flow<NavBadges.Badge> = input.map { NavBadges.ciBadge(it) }.distinctUntilChanged()
+    /** nav-badges.json destination `ci` (#EXP-2665 `ciRunningJobs`: the
+     *  in-progress jobs of the pending runs, muted; no clock needed). Reads
+     *  only the pending runs and their jobs, not the page's whole input. */
+    val badge: Flow<NavBadges.Badge> = combine(
+        dbFlow.scopedQuery(emptyList<CiRunEntity>()) { it.ciRunDao().observeAll() },
+        dbFlow.scopedQuery(emptyList<CiJobEntity>()) { it.ciJobDao().observeAll() },
+    ) { runs, jobs ->
+        val pending = runs.filter { it.state == "pending" }
+        if (pending.isEmpty()) return@combine NavBadges.NONE
+        val ids = pending.mapTo(HashSet()) { it.id }
+        NavBadges.ciBadge(
+            CiPage.Input(
+                runs = pending.map { it.toPageRun() },
+                jobs = jobs.filter { it.runId in ids && it.status == "in_progress" }.map { it.toPageJob() },
+            ),
+        )
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     // #EXP-2452: an unchanged synced row keeps its page row's instance across
     // emissions, so the CI page's CiPage.Index sends the core only the rows
@@ -155,9 +139,6 @@ class CiPageSource @Inject constructor(
         utcOffsetMinutes = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000,
     )
 }
-
-/** #EXP-2580: the flake registry's re-read while a CI page shows it. */
-private const val FLAKES_EVERY_MS = 5 * 60_000L
 
 /** #EXP-2452: [of] maps a synced table to page rows, reusing the previous
  *  row of an entity that did not change (data class equality). */

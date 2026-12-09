@@ -289,7 +289,7 @@ class StyleguideScreenshotsTest {
             "sg_pr-checks",
             // #EXP-1804: THE CI run page + a device's CI runner section.
             "sg_ci-run", "sg_runner-settings",
-            // #EXP-2172: THE CI page (#EXP-2247 Overview tab over ci-page.json `scenario`).
+            // #EXP-2172: THE CI page (#EXP-2665 the runs list over ci-page.json `scenario`).
             "sg_ci",
             // #EXP-1617: the repo page's Runs tab + its CI settings section.
             "sg_repo-runs", "sg_repo-ci",
@@ -2125,23 +2125,23 @@ class StyleguideScreenshotsTest {
         flow.screenshot("sg_pr-checks")
 
         // --- sg_ci-run · sg_runner-settings (#EXP-1617 / #EXP-1804):
-        // THE run page over ci-run.json `specimen` (phone: a Collapsible per job,
-        // `test (linux)` open on its steps and log) and the device's CI
-        // runner section over runner-settings.json `specimen`,
-        // as the genUI trees web builds (CiRunPage / RunnerSettingsView).
+        // THE run page over ci-run.json `specimen` (phone: the jobs list) and
+        // the device's CI runner section over runner-settings.json
+        // `specimen`, as the genUI trees web builds (CiRunPage /
+        // RunnerSettingsView).
         show(CiRunSpecimenTestId) { CiRunSpecimenScreen() }
         flow.screenshot("sg_ci-run")
         show(RunnerSettingsSpecimenTestId) { RunnerSettingsSpecimenScreen() }
         flow.screenshot("sg_runner-settings")
         // --- sg_ci (#EXP-2172, ci-page.json): THE CI page over the fixture's
-        // `scenario` (#EXP-2247: its Overview tab, the one it opens on),
-        // the genUI tree web builds (CiPageView).
+        // `scenario` (#EXP-2665: the runs list under its pickers), the genUI
+        // tree web builds (CiPageView).
         show(CiPageSpecimenTestId) { CiPageSpecimenScreen() }
         flow.screenshot("sg_ci")
 
         // --- sg_repo-runs · sg_repo-ci (#EXP-1617, repo-ci.json): the repo
-        // page's Runs tab (#EXP-2247: the CI page's Overview of acme/engine,
-        // ci-page-view.json `repositoryId` cases) and the Settings tab's
+        // page's Runs tab (#EXP-2665: the CI page's runs list of acme/engine,
+        // ci-page-view.json `runsCases` with a `repositoryId`) and the Settings tab's
         // CI section of a GitHub repo over the same runs (RepoCi specimen).
         show(RepoRunsSpecimenTestId) { RepoRunsSpecimenScreen() }
         flow.screenshot("sg_repo-runs")

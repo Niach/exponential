@@ -674,6 +674,9 @@ private fun AuthenticatedNav(
     val chatsVm: ChatsViewModel = hiltViewModel()
     val teamsVm: TeamsViewModel = hiltViewModel()
     val chatsBadge by chatsVm.chatsBadge.collectAsStateWithLifecycle()
+    // #EXP-2665 nav-badges.json `ci`: the More menu's CI row = the running jobs.
+    val ciBadgeVm: com.exponential.app.ui.ci.CiBadgeViewModel = hiltViewModel()
+    val ciBadge by ciBadgeVm.badge.collectAsStateWithLifecycle()
     // EXP-825: every launcher entry point is NAVIGATION onto the composer page
     // with a preselection seed — every play button with what it acts on.
     // The seed rides the route string, so the concrete route differs per seed:
@@ -1472,8 +1475,6 @@ private fun AuthenticatedNav(
                 onOpenRun = { id ->
                     navController.navigate(Routes.ciRun(id)) { popUpTo(Routes.CI_RUN_PATTERN) { inclusive = true } }
                 },
-                // #EXP-2172: Fix with an agent = the new-chat composer, seeded.
-                onFix = { seed -> navController.navigateDeepLink(agentRoute(seed)) },
                 // #EXP-2214: a What happened row opens its pull request.
                 onOpenPullRequest = { target -> navController.openCiTarget(target, uriHandler) },
             )
@@ -1628,6 +1629,7 @@ private fun AuthenticatedNav(
                 guarded { navController.openMoreItem(item, tabSwitch, activeAccountId) }
             },
             onDismiss = { moreOpen = false },
+            badges = mapOf("ci" to ciBadge),
         )
     }
     AnimatedVisibility(
@@ -1667,7 +1669,7 @@ private fun AuthenticatedNav(
             selected = lit.value,
             newOpen = newOpen,
             moreOpen = moreOpen,
-            badges = dockBadges(chatsVm, teamsVm, assistant, chatsBadge),
+            badges = dockBadges(chatsVm, teamsVm, assistant, chatsBadge, ciBadge),
             onSelect = { tab ->
                 if (tab == "new") {
                     moreOpen = false
@@ -1695,6 +1697,7 @@ private fun dockBadges(
     teams: TeamsViewModel,
     assistant: kotlinx.coroutines.flow.StateFlow<AssistantRef?>,
     chatsBadge: NavBadges.Badge,
+    ciBadge: NavBadges.Badge,
 ): Map<String, NavBadges.Badge> {
     val ref by assistant.collectAsStateWithLifecycle()
     val rows by chats.rowBadges.collectAsStateWithLifecycle()
@@ -1709,8 +1712,8 @@ private fun dockBadges(
         "teams" to teamsBadge,
         "assistant" to (rows[ref?.sessionId] ?: NavBadges.NONE),
         // #EXP-2171 nav-badges.json `more`: the sum of its items' badges
-        // (`shell.moreMenu.badges`, by destination; none of today's counts).
-        "more" to moreBadge(emptyMap()),
+        // (`shell.moreMenu.badges`, by destination; #EXP-2665 CI's running jobs).
+        "more" to moreBadge(mapOf("ci" to ciBadge)),
     )
 }
 
@@ -1724,7 +1727,8 @@ private fun moreBadge(destinations: Map<String, NavBadges.Badge>): NavBadges.Bad
 
 /**
  * #EXP-2171 a More menu row: its page riding the More tab (the Settings tab
- * root of old): Settings = that root, Devices = the devices list on it.
+ * root of old): Settings = that root, Devices = the devices list on it,
+ * CI (#EXP-2665) the CI page on it.
  */
 private fun NavHostController.openMoreItem(item: String, marker: TabSwitchMarker, accountId: String?) {
     when (item) {
@@ -1737,6 +1741,11 @@ private fun NavHostController.openMoreItem(item: String, marker: TabSwitchMarker
         "devices" -> {
             selectTab(MainTabs.SETTINGS, marker, restore = false)
             navigate(Routes.DEVICES) { launchSingleTop = true }
+        }
+        // #EXP-2665: THE CI page (the runs list), Devices' sibling.
+        "ci" -> {
+            selectTab(MainTabs.SETTINGS, marker, restore = false)
+            navigate(Routes.CI) { launchSingleTop = true }
         }
     }
 }

@@ -337,6 +337,9 @@ private val SPECIMEN_BOARDS = listOf(
     specimenBoard("fb", "Product Feedback", "megaphone", "#22c55e", 3.0),
 )
 
+/** #EXP-2665 nav-badges.json `ci`: two running jobs, muted. */
+private val SPECIMEN_CI_BADGE = NavBadges.Badge(2, NavBadges.Tone.Muted)
+
 @Composable
 private fun SpecimenDock(selected: String, modifier: Modifier = Modifier, newOpen: Boolean = false, moreOpen: Boolean = false) {
     PhoneDock(
@@ -347,6 +350,8 @@ private fun SpecimenDock(selected: String, modifier: Modifier = Modifier, newOpe
             "chats" to NavBadges.Badge(2, NavBadges.Tone.Attention),
             "teams" to NavBadges.Badge(1, NavBadges.Tone.Attention),
             "assistant" to NavBadges.Badge(3, NavBadges.Tone.Muted),
+            // #EXP-2665: with its menu open, the More cell sums its rows (CI's running jobs).
+            "more" to if (moreOpen) SPECIMEN_CI_BADGE else NavBadges.NONE,
         ),
         onSelect = {},
         modifier = modifier,
@@ -384,7 +389,7 @@ fun PhoneTabBarSpecimenScreen() {
             }
             Caption("More open")
             Box(Modifier.fillMaxWidth().height(menuSpecimenHeight(Chats.Shell.MoreMenu.ITEMS.size))) {
-                PhoneMoreMenu(onPick = {}, onDismiss = {}, insetBottom = 0.dp)
+                PhoneMoreMenu(onPick = {}, onDismiss = {}, badges = mapOf("ci" to SPECIMEN_CI_BADGE), insetBottom = 0.dp)
                 SpecimenDock("chats", moreOpen = true, modifier = Modifier.align(Alignment.BottomCenter))
             }
         }

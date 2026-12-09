@@ -20,7 +20,7 @@ import org.junit.Test
 /**
  * #EXP-1804: [CiRunView] builds the SAME genUI trees as web
  * `apps/web/src/lib/ci-run-view.ts`. `packages/domain-contract/fixtures/ci-run-view.json` holds web's
- * own output (its `ciRunTree`, `runnerSectionTree` and `runnerSettingsAfter`
+ * own output (its `ciRunTree` = `detailCases`, `runnerSectionTree` and `runnerSettingsAfter`
  * over the fixtures' specimens and a few variations), replayed here node for
  * node: ids, props and child order.
  */
@@ -50,6 +50,8 @@ class CiRunViewTest {
                 val step = s.jsonObject
                 CiRun.Step(step.str("name")!!, step.str("status")!!, step.str("conclusion"), step.long("startedAt"), step.long("completedAt"))
             },
+            key = o.str("key"),
+            needs = (o["needs"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty(),
         )
     }
 
@@ -98,9 +100,10 @@ class CiRunViewTest {
         is JsonPrimitive -> if (!e.isString && e !is JsonNull) e.content.toDoubleOrNull()?.let(::JsonPrimitive) ?: e else e
     }
 
+    /** #EXP-2665 `detailCases`: the JobGraph (wide), ONE LogView per job, no Fix. */
     @Test
     fun `the run page tree is web's`() {
-        val cases = golden.getValue("ciRun").jsonArray.map { it.jsonObject }
+        val cases = golden.getValue("detailCases").jsonArray.map { it.jsonObject }
         assertTrue(cases.isNotEmpty())
         for (case in cases) {
             val model = case.getValue("model").jsonObject

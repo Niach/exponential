@@ -48,6 +48,8 @@ class CiRunTest {
             startedAt = o.str("startedAt"),
             completedAt = o.str("completedAt"),
             steps = (o["steps"] as? JsonArray)?.map(::step).orEmpty(),
+            key = o.str("key"),
+            needs = (o["needs"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty(),
         )
     }
 
