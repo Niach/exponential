@@ -91,6 +91,8 @@ export function useCiRun(runId: string | null | undefined): { model: CiRunModel 
       }),
       jobs: (jobs ?? []).map((job) => ({
         id: job.id,
+        key: job.key,
+        needs: job.needs ?? [],
         check: job.check,
         position: job.position,
         status: String(job.status),

@@ -262,21 +262,9 @@ fn with_workspace_notes(prompt: String, notes: &[String]) -> String {
 /// device label). Env vars first (cheap), then the
 /// ubiquitous `hostname` binary; never fails (falls back to a placeholder).
 pub fn default_device_label() -> String {
-    for var in ["HOSTNAME", "COMPUTERNAME", "HOST"] {
-        if let Ok(value) = std::env::var(var) {
-            let trimmed = value.trim().to_string();
-            if !trimmed.is_empty() {
-                return trimmed;
-            }
-        }
-    }
-    if let Ok(output) = terminal::process::background_command("hostname").output() {
-        let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if !name.is_empty() {
-            return name;
-        }
-    }
-    "unknown-host".to_string()
+    // #EXP-2653: one implementation, no `hostname` child on unix (it ran on
+    // the main thread from the pickup).
+    api::users::hostname()
 }
 
 /// EXP-1292 — the branch of a session with no single linked issue:

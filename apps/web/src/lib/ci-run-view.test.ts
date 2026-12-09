@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { NestedNode } from "@exponential_app/eui"
 import ciFixture from "@exp/domain-contract/fixtures/ci-run.json"
 import runnerFixture from "@exp/domain-contract/fixtures/runner-settings.json"
-import { CI_RUN_SPECIMEN, ciLogView } from "@exp/domain-contract/ci-run"
+import { CI_RUN_SPECIMEN, ciLogLines } from "@exp/domain-contract/ci-run"
 import {
   appendLogChunk,
   ciRunTree,
@@ -49,7 +49,8 @@ describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
     const chips = all(find(tree, ciFixture.testIds.chips)!, `Chip`).map((c) => c.props?.label)
     expect(chips).toEqual([`Failed`, `exp/APP-33 → main`, `8f3c2a9`, `#213`, `Mara Lind`, `12m 40s`, `mint`])
     expect(find(tree, ciFixture.testIds.rerun)?.props?.variant).toBeUndefined()
-    expect(find(tree, ciFixture.testIds.fix)?.props?.variant).toBe(`outline`)
+    // #EXP-2665: no Fix with an agent (Danny: "Remove it").
+    expect(find(tree, ciFixture.testIds.fix)).toBeUndefined()
     expect(find(tree, ciFixture.testIds.more)?.props?.items).toEqual([{ label: ciFixture.copy.rerunAll, value: `rerunAll` }])
     expect(find(tree, ciFixture.testIds.failure)?.props).toMatchObject({ type: `error`, title: `Failed in test (linux)` })
     const rows = all(find(tree, `ci-run-jobs-section`)!, `Row`)
@@ -60,11 +61,15 @@ describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
     expect(card.component).toBe(`Stack`)
     expect(find(card, `${ciFixture.testIds.jobCard}.j2.title`)?.props?.text).toBe(`test (linux)`)
     expect(all(tree, `Card`)).toHaveLength(0)
-    const steps = all(card, `TraceItem`)
-    expect(steps.map((t) => [t.props?.status, t.props?.open])).toEqual([[`done`, false], [`done`, false], [`error`, true], [`skipped`, false]])
-    const code = all(steps[2]!, `CodeBlock`)
-    expect(code).toHaveLength(1)
-    expect(code[0]!.props).toMatchObject({ language: `ansi`, lineNumbers: true, wrap: false, copyable: true, maxLines: ciFixture.logMaxLines.wide, follow: false, highlight: ciLogView(CI_RUN_SPECIMEN.log).highlight })
+    // #EXP-2665: ONE LogView, its sections the steps; the JobGraph above.
+    expect(all(card, `TraceItem`)).toHaveLength(0)
+    const logs = all(card, `LogView`)
+    expect(logs).toHaveLength(1)
+    expect(logs[0]!.props).toMatchObject({ lines: ciLogLines(CI_RUN_SPECIMEN.log), maxLines: ciFixture.logMaxLines.wide, follow: false })
+    expect((logs[0]!.props?.sections as Array<{ status: string }>).map((s) => s.status)).toEqual([`passed`, `passed`, `failed`])
+    const graph = find(tree, `ci-run-graph`)!
+    expect(graph.component).toBe(`JobGraph`)
+    expect(graph.props?.value).toBe(`j2`)
   })
 
   it(`phones: no breadcrumb, chevron rows; drilling shows the job alone`, () => {
@@ -95,7 +100,7 @@ describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
     expect(find(tree, ciFixture.testIds.cancel)).toBeDefined()
     expect(find(tree, ciFixture.testIds.rerun)).toBeUndefined()
     expect(find(tree, ciFixture.testIds.failure)).toBeUndefined()
-    expect(find(tree, `${ciFixture.testIds.log}.j2`)?.props).toMatchObject({ follow: true, code: `` })
+    expect(find(tree, `${ciFixture.testIds.log}.j2`)?.props).toMatchObject({ follow: true, lines: [] })
   })
 
   it(`a finished job without a log says so`, () => {

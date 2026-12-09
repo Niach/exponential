@@ -13,7 +13,7 @@ use api::issues::IssueMovePreview;
 use domain::rows::Issue;
 use domain::scope_picker::ScopeValue;
 use gpui::prelude::*;
-use gpui::{anchored, deferred, div, px, AnyElement, App, Context, EntityId, Global, Pixels, Point, Render, SharedString, Window, WindowId};
+use gpui::{div, px, AnyElement, App, Context, EntityId, Render, SharedString, Window};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _};
 use sync::Store;
 
@@ -83,52 +83,25 @@ fn pill(id: SharedString, board_id: &str, on_pick: OnScopePick, cx: &App) -> Sco
     }
 }
 
-/// #EXP-2628: the row menu's "Move to board" in flight: THE Select opens at
-/// the pointer, over the list that asked (`host` repaints it).
-struct PendingMove {
-    issue: Issue,
-    at: Point<Pixels>,
-    window: WindowId,
-    host: EntityId,
-}
-
-#[derive(Default)]
-struct Pending(Option<PendingMove>);
-
-impl Global for Pending {}
-
-/// The row menu's "Move to board": the picker opens where the menu was.
+/// The row menu's "Move to board": the picker opens where the menu was
+/// (#EXP-2628 [`crate::select_host::open_at_pointer`]), over the list that
+/// asked (`host` repaints it).
 pub(crate) fn open_picker(issue: &Issue, host: EntityId, window: &mut Window, cx: &mut App) {
-    let at = window.mouse_position();
-    cx.default_global::<Pending>().0 = Some(PendingMove { issue: issue.clone(), at, window: window.window_handle().window_id(), host });
-    cx.notify(host);
-}
-
-/// The pending move's popup, for the list that opened it (`host`).
-pub(crate) fn pending_select(host: EntityId, window: &Window, cx: &App) -> Option<AnyElement> {
-    let pending = cx.try_global::<Pending>()?.0.as_ref()?;
-    if pending.host != host || pending.window != window.window_handle().window_id() {
-        return None;
-    }
-    let issue = pending.issue.clone();
-    let id = SharedString::from(format!("move-issue-{}", issue.id));
-    let board_id = issue.board_id.clone();
-    let select = pill(
-        id,
-        &board_id,
-        Rc::new(move |board_id, window, cx| {
-            let issue = issue.clone();
-            window.defer(cx, move |window, cx| confirm(&issue, board_id, window, cx));
-        }),
-        cx,
-    )
-    .hosted(Hosted::Hidden {
-        on_close: Rc::new(move |_, cx| {
-            cx.default_global::<Pending>().0 = None;
-            cx.notify(host);
-        }),
+    let issue = issue.clone();
+    let build: crate::select_host::BuildHidden = Rc::new(move |mount, cx| {
+        let picked = issue.clone();
+        pill(
+            SharedString::from(format!("move-issue-{}", issue.id)),
+            &issue.board_id,
+            Rc::new(move |board_id, window, cx| {
+                let issue = picked.clone();
+                window.defer(cx, move |window, cx| confirm(&issue, board_id, window, cx));
+            }),
+            cx,
+        )
+        .hosted(mount)
     });
-    Some(deferred(anchored().position(pending.at).child(select)).with_priority(gpui_base::POPUP_PRIORITY).into_any_element())
+    crate::select_host::open_at_pointer(host, build, window, cx);
 }
 
 // ---------------------------------------------------------------------------

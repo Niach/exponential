@@ -378,7 +378,7 @@ impl CiTab {
 }
 
 /// #EXP-2214: what a run is for (`ciRunKind`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CiRunKind {
     Train,
@@ -423,17 +423,41 @@ pub fn kind_filter_label(kind: Option<CiRunKind>) -> &'static str {
 /// push to the repository's default branch, `main` when unknown); anything
 /// else is a BRANCH run.
 pub fn ci_run_kind(run: &CiPageRun, repos: &[CiPageRepo]) -> CiRunKind {
-    if run.trigger == "merge_train" || run.merge_train_id.is_some() || run.r#ref.as_deref().unwrap_or_default().starts_with("exp-train/") {
+    ci_run_kind_of(
+        CiRunKindParts {
+            trigger: &run.trigger,
+            r#ref: run.r#ref.as_deref(),
+            pull_request_id: run.pull_request_id.as_deref(),
+            merge_train_id: run.merge_train_id.as_deref(),
+            repository_id: &run.repository_id,
+        },
+        repos,
+    )
+}
+
+/// What [`ci_run_kind`] reads of a run: a synced row's kind without
+/// building its [`CiPageRun`] (#EXP-2658).
+#[derive(Clone, Copy)]
+pub struct CiRunKindParts<'a> {
+    pub trigger: &'a str,
+    pub r#ref: Option<&'a str>,
+    pub pull_request_id: Option<&'a str>,
+    pub merge_train_id: Option<&'a str>,
+    pub repository_id: &'a str,
+}
+
+pub fn ci_run_kind_of(run: CiRunKindParts<'_>, repos: &[CiPageRepo]) -> CiRunKind {
+    if run.trigger == "merge_train" || run.merge_train_id.is_some() || run.r#ref.unwrap_or_default().starts_with("exp-train/") {
         return CiRunKind::Train;
     }
     if run.pull_request_id.is_some() || run.trigger == "pull_request" {
         return CiRunKind::PullRequest;
     }
-    if matches!(run.trigger.as_str(), "tag" | "manual" | "schedule") {
+    if matches!(run.trigger, "tag" | "manual" | "schedule") {
         return CiRunKind::Release;
     }
     let branch = repos.iter().find(|repo| repo.id == run.repository_id).and_then(|repo| repo.default_branch.as_deref()).unwrap_or("main");
-    if run.trigger == "push" && run.r#ref.as_deref() == Some(branch) { CiRunKind::Release } else { CiRunKind::Branch }
+    if run.trigger == "push" && run.r#ref == Some(branch) { CiRunKind::Release } else { CiRunKind::Branch }
 }
 
 /// The Runs tab's filter (`None` = All).
@@ -615,8 +639,13 @@ pub fn ci_run_row(run: &CiPageRun, input: &CiPageInput) -> CiRunListRow {
 }
 
 fn run_row(run: &CiPageRun, input: &CiPageInput, jobs: &JobIndex) -> CiRunListRow {
+    run_row_of(run, input, jobs.status(run))
+}
+
+/// #EXP-2665: a row whose status the caller already knows (its own jobs
+/// index), never a scan of every job.
+fn run_row_of(run: &CiPageRun, input: &CiPageInput, status: CiRunStatus) -> CiRunListRow {
     let at = ms_of(Some(&input.now)).unwrap_or(0);
-    let status = jobs.status(run);
     let source = ci_source(&run.provider);
     let started = ms_of(run.started_at.as_deref());
     let repository = repo_name(&input.repos, &run.repository_id);
@@ -991,6 +1020,34 @@ pub fn ci_needs_you(input: &CiPageInput) -> Vec<CiNeedsRow> {
     }
     rows.sort_by(|a, b| ms_of(Some(&b.at)).unwrap_or(0).cmp(&ms_of(Some(&a.at)).unwrap_or(0)).then_with(|| a.id.cmp(&b.id)));
     rows
+}
+
+/// #EXP-2658: whether [`ci_needs_you`] reads `pr`'s runs (an open or draft
+/// PR outside the merge queue; whose it is, it checks itself).
+pub fn ci_needs_you_reads_pr(state: &str, merge_state: Option<&str>) -> bool {
+    matches!(state, "open" | "draft") && !matches!(merge_state, Some("queued" | "testing"))
+}
+
+/// #EXP-2658: the runs [`ci_needs_you`] reads: the newest run per pipeline
+/// of each pull request it reads ([`ci_needs_you_reads_pr`]), and the
+/// newest release run per repository and pipeline. The Needs you rows (and
+/// [`ci_badge`]) of `input` cut to these runs, their jobs and the jobs its
+/// merge queue events name are those of `input`.
+pub fn ci_needs_you_runs(input: &CiPageInput) -> HashSet<&str> {
+    let prs: HashSet<&str> =
+        input.pull_requests.iter().filter(|pr| ci_needs_you_reads_pr(&pr.state, pr.merge_state.as_deref())).map(|pr| pr.id.as_str()).collect();
+    let (mut per_pr, mut per_repo): (HashSet<(&str, &str)>, HashSet<(&str, &str)>) = Default::default();
+    let mut ids = HashSet::new();
+    for run in newest_first(&input.runs) {
+        let newest = match run.pull_request_id.as_deref() {
+            Some(pr) if prs.contains(pr) => per_pr.insert((pr, run.name.as_str())),
+            _ => ci_run_kind(run, &input.repos) == CiRunKind::Release && per_repo.insert((run.repository_id.as_str(), run.name.as_str())),
+        };
+        if newest {
+            ids.insert(run.id.as_str());
+        }
+    }
+    ids
 }
 
 /// `ciBadge` (nav-badges.json destination `ci`, #EXP-2247): the Needs you
@@ -1730,6 +1787,217 @@ pub fn ci_run_context(run: &CiPageRun, input: &CiPageInput) -> CiRunContext {
     CiRunContext { kind, badge, title: batch_title(run, input), caption: Some(base_caption(train)), outcome }
 }
 
+// ── #EXP-2665 THE RUNS LIST (GitHub Actions style) ────────────────────────
+// Danny 2026-12-09: "i just wanna see what runs currently is queded has run
+// and detail view. just like in github". ONE list: running, then queued,
+// then finished newest first; filters for status, repository, branch and
+// event; nothing asks the viewer to act. The badge counts running jobs.
+
+/// The runs list's Status picker (`CI_RUNS_STATUSES`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CiRunsStatus {
+    #[default]
+    All,
+    Running,
+    Queued,
+    Passed,
+    Failed,
+    Cancelled,
+}
+
+/// `CI_RUNS_STATUSES`: the Status picker's order.
+pub const CI_RUNS_STATUSES: [CiRunsStatus; 6] =
+    [CiRunsStatus::All, CiRunsStatus::Running, CiRunsStatus::Queued, CiRunsStatus::Passed, CiRunsStatus::Failed, CiRunsStatus::Cancelled];
+
+impl CiRunsStatus {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Running => "running",
+            Self::Queued => "queued",
+            Self::Passed => "passed",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        CI_RUNS_STATUSES.into_iter().find(|status| status.id() == value).unwrap_or_default()
+    }
+
+    /// copy.runs.statuses[id].
+    pub fn label(self) -> &'static str {
+        copy(&format!("runs.statuses.{}", self.id()))
+    }
+
+    fn admits(self, status: CiRunStatus) -> bool {
+        self == Self::All || self.id() == status.id()
+    }
+}
+
+fn kind_filter_de<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<CiRunKind>, D::Error> {
+    let value: Option<String> = Option::deserialize(deserializer)?;
+    Ok(value.as_deref().and_then(CiRunKind::parse))
+}
+
+fn kind_filter_ser<S: serde::Serializer>(kind: &Option<CiRunKind>, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(kind_filter_id(*kind))
+}
+
+/// `CiRunsFilter` (`CI_RUNS_ALL` = the default).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CiRunsFilter {
+    #[serde(default)]
+    pub status: CiRunsStatus,
+    #[serde(default)]
+    pub repository_id: Option<String>,
+    /// A run's ref.
+    #[serde(default)]
+    pub branch: Option<String>,
+    /// `ciRunKind` (None = `all`; the old Merge queue tab is `train`).
+    #[serde(default, deserialize_with = "kind_filter_de", serialize_with = "kind_filter_ser")]
+    pub event: Option<CiRunKind>,
+}
+
+impl CiRunsFilter {
+    /// Anything narrowed (the repository only when not `fixed`).
+    pub fn narrowed(&self, fixed: bool) -> bool {
+        self.status != CiRunsStatus::All || self.branch.is_some() || self.event.is_some() || (!fixed && self.repository_id.is_some())
+    }
+}
+
+/// One row of THE runs list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CiRunsRow {
+    #[serde(flatten)]
+    pub row: CiRunListRow,
+    /// Wide subtitle: `repo · ref · trigger · workflow`.
+    pub detail: String,
+    /// Phones: `repo · ref` (the age follows, drawn relative).
+    pub phone_detail: String,
+    /// The duration, else copy.runs.queued.
+    pub meta: String,
+}
+
+fn live_rank(status: CiRunStatus) -> u8 {
+    match status {
+        CiRunStatus::Running => 0,
+        CiRunStatus::Queued => 1,
+        _ => 2,
+    }
+}
+
+/// The runs of the window (live always; finished within `recentDays`), each
+/// with its status from ONE jobs-by-run index, in list order: running,
+/// queued, then finished, newest first within each, ties by id.
+fn runs_in_window(input: &CiPageInput) -> Vec<(&CiPageRun, CiRunStatus)> {
+    let now = ms_of(Some(&input.now)).unwrap_or(0);
+    let since = now - limit("recentDays") * 86_400_000;
+    let jobs = JobIndex::new(&input.jobs);
+    let mut out: Vec<(&CiPageRun, CiRunStatus, i64)> = Vec::new();
+    for run in &input.runs {
+        let status = jobs.status(run);
+        let at = run_at(run);
+        if live_rank(status) == 2 && at < since {
+            continue;
+        }
+        out.push((run, status, at));
+    }
+    out.sort_by(|a, b| live_rank(a.1).cmp(&live_rank(b.1)).then_with(|| b.2.cmp(&a.2)).then_with(|| a.0.id.cmp(&b.0.id)));
+    out.into_iter().map(|(run, status, _)| (run, status)).collect()
+}
+
+/// `ciRuns`: THE runs list (ci-page.json `runsCases`), at most
+/// `limits.runsList`.
+pub fn ci_runs(input: &CiPageInput, filter: &CiRunsFilter) -> Vec<CiRunsRow> {
+    let max = limit("runsList").max(0) as usize;
+    let mut rows = Vec::new();
+    for (run, status) in runs_in_window(input) {
+        if !filter.status.admits(status) {
+            continue;
+        }
+        if filter.repository_id.as_deref().is_some_and(|id| id != run.repository_id) {
+            continue;
+        }
+        if filter.branch.as_deref().is_some_and(|branch| run.r#ref.as_deref() != Some(branch)) {
+            continue;
+        }
+        if filter.event.is_some_and(|event| event != ci_run_kind(run, &input.repos)) {
+            continue;
+        }
+        let row = run_row_of(run, input, status);
+        let detail = [row.repo.as_str(), row.r#ref.as_str(), row.trigger.as_str(), row.workflow.as_str()].join(" · ");
+        let phone_detail = [row.repo.as_str(), row.r#ref.as_str()].join(" · ");
+        let meta = row.duration.clone().unwrap_or_else(|| copy("runs.queued").to_string());
+        rows.push(CiRunsRow { row, detail, phone_detail, meta });
+        if rows.len() >= max {
+            break;
+        }
+    }
+    rows
+}
+
+/// `ciRunsRepoOptions`: All repositories, then every repository with a run
+/// in the window, by name.
+pub fn ci_runs_repo_options(input: &CiPageInput) -> Vec<CiOption> {
+    let mut ids: Vec<&str> = Vec::new();
+    let mut seen = HashSet::new();
+    for (run, _) in runs_in_window(input) {
+        if seen.insert(run.repository_id.as_str()) {
+            ids.push(&run.repository_id);
+        }
+    }
+    let mut named: Vec<CiOption> = ids.into_iter().map(|id| CiOption { label: repo_name(&input.repos, id), value: id.to_string() }).collect();
+    named.sort_by(|a, b| a.label.cmp(&b.label).then_with(|| a.value.cmp(&b.value)));
+    let mut out = vec![CiOption { label: copy("runs.repositories.all").to_string(), value: "all".into() }];
+    out.extend(named);
+    out
+}
+
+/// `ciRunsBranchOptions` (ci-page.json `branchCases`): All branches, then
+/// the distinct refs of the window's runs (of `repository_id` when given) by
+/// their newest run; merge queue refs and tag runs left out.
+pub fn ci_runs_branch_options(input: &CiPageInput, repository_id: Option<&str>) -> Vec<CiOption> {
+    let mut newest: HashMap<&str, i64> = HashMap::new();
+    for run in &input.runs {
+        if repository_id.is_some_and(|id| id != run.repository_id) {
+            continue;
+        }
+        let Some(r#ref) = run.r#ref.as_deref().filter(|r| !r.is_empty()) else { continue };
+        if run.trigger == "tag" || r#ref.starts_with("exp-train/") {
+            continue;
+        }
+        let at = run_at(run);
+        let entry = newest.entry(r#ref).or_insert(i64::MIN);
+        if at > *entry {
+            *entry = at;
+        }
+    }
+    let in_window: HashSet<&str> = runs_in_window(input).into_iter().filter_map(|(run, _)| run.r#ref.as_deref()).collect();
+    let mut refs: Vec<(&str, i64)> = newest.into_iter().filter(|(r, _)| in_window.contains(r)).collect();
+    refs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    let mut out = vec![CiOption { label: copy("runs.branches.all").to_string(), value: "all".into() }];
+    out.extend(refs.into_iter().take(limit("branchOptions").max(0) as usize).map(|(r, _)| CiOption { label: r.to_string(), value: r.to_string() }));
+    out
+}
+
+/// `ciRunningJobs` (#EXP-2665, nav-badges.json destination `ci`,
+/// `runningJobsCases`): the jobs in progress of the runs still pending,
+/// `muted`; 0 = no badge. `pending_jobs` = each pending run's jobs' statuses
+/// (a host with a jobs-by-run index reads only those).
+pub fn ci_running_jobs_of<'a>(pending_jobs: impl IntoIterator<Item = &'a str>) -> CountBadgeValue {
+    CountBadgeValue { count: pending_jobs.into_iter().filter(|status| *status == "in_progress").count(), tone: CountBadgeTone::Muted }
+}
+
+/// [`ci_running_jobs_of`] over a whole input.
+pub fn ci_running_jobs(runs: &[CiPageRun], jobs: &[CiPageJob]) -> CountBadgeValue {
+    let pending: HashSet<&str> = runs.iter().filter(|run| run.state == "pending").map(|run| run.id.as_str()).collect();
+    ci_running_jobs_of(jobs.iter().filter(|job| pending.contains(job.run_id.as_str())).map(|job| job.status.as_str()))
+}
+
 /// ci-page.json `scenario` as the page's input (the specimen ×4).
 pub fn scenario() -> CiPageInput {
     serde_json::from_value(CI_PAGE["scenario"].clone()).expect("the scenario hydrates")
@@ -1908,6 +2176,79 @@ mod tests {
         for case in cases {
             let input: CiPageInput = serde_json::from_value(case["input"].clone()).unwrap();
             assert_eq!(json!(ci_badge(&input)), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    /// #EXP-2665: a case's `input` overrides the scenario's keys.
+    fn case_input(case: &Value) -> CiPageInput {
+        let mut world = fixture()["scenario"].clone();
+        if let Some(over) = case["input"].as_object() {
+            for (key, value) in over {
+                world[key] = value.clone();
+            }
+        }
+        serde_json::from_value(world).unwrap()
+    }
+
+    #[test]
+    fn runs_match_the_fixture() {
+        let cases = fixture()["runsCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let filter: CiRunsFilter = serde_json::from_value(case["filter"].clone()).unwrap();
+            assert_eq!(json!(ci_runs(&case_input(case), &filter)), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn runs_filter_round_trips() {
+        let filter = CiRunsFilter { status: CiRunsStatus::Failed, repository_id: None, branch: Some("main".into()), event: Some(CiRunKind::Train) };
+        assert_eq!(json!(filter), json!({"status": "failed", "repositoryId": null, "branch": "main", "event": "train"}));
+        assert_eq!(serde_json::from_value::<CiRunsFilter>(json!(filter)).unwrap(), filter);
+    }
+
+    #[test]
+    fn branches_match_the_fixture() {
+        let cases = fixture()["branchCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let input = case_input(case);
+            assert_eq!(json!(ci_runs_branch_options(&input, case["repositoryId"].as_str())), case["expected"], "{}", case["name"]);
+            assert_eq!(json!(ci_runs_repo_options(&input)), case["repoOptions"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn running_jobs_match_the_fixture() {
+        let cases = fixture()["runningJobsCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let runs: Vec<CiPageRun> = serde_json::from_value(case["input"]["runs"].clone()).unwrap();
+            let jobs: Vec<CiPageJob> = serde_json::from_value(case["input"]["jobs"].clone()).unwrap();
+            assert_eq!(json!(ci_running_jobs(&runs, &jobs)), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    /// #EXP-2658: the Needs you rows read only [`ci_needs_you_runs`], their
+    /// jobs and the jobs the merge queue events name.
+    #[test]
+    fn needs_you_reads_only_its_runs() {
+        let mut inputs: Vec<CiPageInput> =
+            fixture()["badgeCases"].as_array().unwrap().iter().map(|case| serde_json::from_value(case["input"].clone()).unwrap()).collect();
+        let mut mine = scenario();
+        mine.sessions = mine.pull_requests.iter().filter_map(|pr| pr.root_session_id.clone()).map(|id| CiPageSession { id, user_id: mine.viewer_id.clone() }).collect();
+        inputs.push(scenario());
+        inputs.push(mine);
+        for input in inputs {
+            let runs: HashSet<String> = ci_needs_you_runs(&input).into_iter().map(str::to_string).collect();
+            let named: HashSet<&str> = input.train_events.iter().filter_map(|event| event.ci_job_id.as_deref()).collect();
+            let cut = CiPageInput {
+                runs: input.runs.iter().filter(|run| runs.contains(&run.id)).cloned().collect(),
+                jobs: input.jobs.iter().filter(|job| runs.contains(&job.run_id) || named.contains(job.id.as_str())).cloned().collect(),
+                ..input.clone()
+            };
+            assert!(cut.runs.len() <= input.runs.len());
+            assert_eq!(ci_needs_you(&cut), ci_needs_you(&input));
         }
     }
 }

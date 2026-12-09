@@ -15,8 +15,6 @@ import {
   Menu,
   PickerItemBody,
   PickerMenuRows,
-  priorityPickerItems,
-  statusPickerItems,
   Pill,
   Prompt,
   UserAvatar,
@@ -37,7 +35,6 @@ import {
 import { READINESS_COPY } from "@/lib/coding-readiness"
 import { useOpenComposer } from "@/hooks/use-open-composer"
 import { trpc } from "@/lib/trpc-client"
-import { issuePriorityOptions } from "@/lib/domain"
 import type { IssuePriority } from "@/lib/domain"
 import { useTeamStatusesContext } from "@/hooks/use-team-statuses"
 import {
@@ -45,10 +42,11 @@ import {
   statusUpdatePayload,
   type StatusRowOption,
 } from "@/lib/team-statuses"
+import { IssueStatusIcon } from "@/components/issue-properties/status-dropdown"
 import {
-  IssueStatusIcon,
-  toStatusPickerStatuses,
-} from "@/components/issue-properties/status-dropdown"
+  PrioritySelect,
+  StatusSelect,
+} from "@/components/issue-properties/property-select"
 import { displayUserName } from "@/lib/user-display"
 
 // Bulk action bar: floats bottom-centre over the board / My Issues lists at
@@ -117,33 +115,19 @@ export function BulkActionBar({
   // is that same cell at every width.
   const actionButtonClass = bulkBarActionClass({ iconOnly })
   const issueIds = useMemo(() => issues.map((issue) => issue.id), [issues])
-  const {
-    options: teamStatusOptions,
-    byId: statusById,
-    resolve: resolveStatus,
-  } = useTeamStatusesContext()
+  const { options: teamStatusOptions, resolve: resolveStatus } =
+    useTeamStatusesContext()
 
   const orderedUsers = useMemo(
     () => [...users].sort((left, right) => left.name.localeCompare(right.name)),
     [users]
   )
 
-  // EXP-957/EXP-1021 — the menu rows and the value they mark. The rows are
-  // the TYPED pickers' rows in the menu arm (`PickerMenuRows`), so
-  // a status row here is the same row the status picker draws. `statusRows`
-  // stays around beside them because a pick reports an id and `applyStatus`
-  // needs the ROW (the fallback set's synthetic ids are not in `statusById`).
+  // EXP-957 / #EXP-2628 — the rows THE Select offers and the value it
+  // marks (none while the selection disagrees).
   const statusRows = useMemo(
     () => creatableStatusOptions(teamStatusOptions),
     [teamStatusOptions]
-  )
-  const statusMenuItems = useMemo(
-    () => statusPickerItems(toStatusPickerStatuses(statusRows)),
-    [statusRows]
-  )
-  const priorityMenuItems = useMemo(
-    () => priorityPickerItems(issuePriorityOptions),
-    []
   )
   const sharedStatus = useMemo(
     () => sharedValue(issues, (issue) => resolveStatus(issue).id),
@@ -332,11 +316,11 @@ export function BulkActionBar({
             (`indeterminate`). No duplicate-CATEGORY row: bulk marking has no
             canonical-issue picker, and status='duplicate' without
             duplicateOfId breaks the pairing invariant. */}
-        <Menu
-          side="bottom"
-          aria-label="Set status"
-          title="Status"
-          contentClassName="w-[11rem]"
+        <StatusSelect
+          statuses={statusRows}
+          value={sharedStatus.mixed ? null : sharedStatus.value}
+          disabled={busy}
+          onPick={(row) => void applyStatus(row)}
           trigger={
             <Button
               variant="ghost"
@@ -355,27 +339,12 @@ export function BulkActionBar({
               {!iconOnly && <span className="hidden md:inline">Status</span>}
             </Button>
           }
-          body={
-            <PickerMenuRows
-              mode="single"
-              items={statusMenuItems}
-              value={sharedStatus.value}
-              indeterminate={sharedStatus.mixed}
-              onChange={(statusId) => {
-                const row =
-                  statusById.get(statusId) ??
-                  statusRows.find((option) => option.id === statusId)
-                if (row) void applyStatus(row)
-              }}
-            />
-          }
         />
 
-        <Menu
-          side="bottom"
-          aria-label="Set priority"
-          title="Priority"
-          contentClassName="w-[11rem]"
+        <PrioritySelect
+          value={sharedPriority.mixed ? null : (sharedPriority.value as IssuePriority | null)}
+          disabled={busy}
+          onPick={(priority) => void applyPriority(priority)}
           trigger={
             <Button
               variant="ghost"
@@ -387,15 +356,6 @@ export function BulkActionBar({
               <PriorityIcon className="size-4" />
               {!iconOnly && <span className="hidden md:inline">Priority</span>}
             </Button>
-          }
-          body={
-            <PickerMenuRows
-              mode="single"
-              items={priorityMenuItems}
-              value={sharedPriority.value}
-              indeterminate={sharedPriority.mixed}
-              onChange={(priority) => void applyPriority(priority as IssuePriority)}
-            />
           }
         />
 

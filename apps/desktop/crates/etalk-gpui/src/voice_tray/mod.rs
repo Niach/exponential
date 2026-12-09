@@ -780,6 +780,8 @@ impl VoiceTray {
         if icon != self.icon {
             self.icon = icon;
             if let (Some(icon), Some(backend)) = (icon, self.backend.as_mut()) {
+                // #EXP-2653: a synchronous call into the shell (Explorer).
+                let _wait = main_wait::wait("tray.shell");
                 backend.set_icon(icon);
             }
             // #EDE-267: the eDE shell's dot follows it.
@@ -1038,6 +1040,7 @@ mod backend {
             let (menu, rows) = build(&items);
             self.rows = rows;
             self.shape = shape;
+            let _wait = main_wait::wait("tray.shell");
             if let Some(tray) = self.tray.as_ref() {
                 tray.set_menu(Some(Box::new(menu)));
                 return;

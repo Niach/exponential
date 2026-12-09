@@ -21,7 +21,6 @@
 //! no time-of-day component anywhere in the product (REV2-49 deleted the
 //! `due_time`/`end_time` columns), so there is nothing to cascade on clear.
 
-use crate::controls::PointerMenuButtonExt as _;
 use std::rc::Rc;
 
 use chrono::NaiveDate;
@@ -44,7 +43,7 @@ use domain::rows::{Issue, Label, Board, User};
 
 use crate::coding_flow::StartCodingControl;
 use crate::icons::{option_icon, registry, ExpIcon};
-use crate::pickers::{chip_button, PICKER_MENU_MIN_WIDTH};
+use crate::pickers::chip_button;
 use crate::issue_detail::{issue_web_url, set_duplicate_of};
 use crate::navigation::go_back;
 use crate::queries;
@@ -262,42 +261,29 @@ impl IssueHeader {
             .icon(crate::icons::resolved_status_icon(&resolved, cx))
             .child(crate::pickers::chip_label(resolved.name.clone(), false, cx))
             .into_any_element();
-        // EXP-1021: THE status picker, through the shared primitive.
-        crate::picker::deferred(move |window, cx| {
-            let statuses = match &team_id {
-                Some(team_id) => crate::queries::team_status_options(cx, team_id),
-                None => domain::statuses::default_resolved_statuses(),
-            };
-            // L27: the duplicate row IS offered here (single-issue scope) —
-            // `apply_status_selection` intercepts it into the canonical
-            // picker, desktop's only path to marking a duplicate.
-            let offered: Vec<domain::statuses::ResolvedStatus> = crate::pickers::status_menu_options(
-                &statuses,
-                crate::pickers::StatusMenuScope::SingleIssue,
-            )
-            .into_iter()
-            .cloned()
-            .collect();
-            let picks = offered.clone();
-            crate::picker::status_picker::status_picker(
-                &offered,
-                crate::picker::PickerMode::Single,
-                vec![current_key.clone()],
-                trigger,
-                Rc::new(move |keys, window, cx| {
-                    let Some(pick) = keys
-                        .first()
-                        .and_then(|key| picks.iter().find(|status| &status.group_key == key))
-                        .map(crate::pickers::StatusPick::from_resolved)
-                    else {
-                        return;
-                    };
-                    crate::issue_detail::apply_status_selection(issue_id.clone(), pick, window, cx);
-                }),
-            )
-            .id("prop-status-picker")
-            .render(window, cx)
-        })
+        // #EXP-2628: THE genUI Select under the chip.
+        let statuses = match &team_id {
+            Some(team_id) => crate::queries::team_status_options(cx, team_id),
+            None => domain::statuses::default_resolved_statuses(),
+        };
+        // L27: the duplicate row IS offered here (single-issue scope) —
+        // `apply_status_selection` intercepts it into the canonical
+        // picker, desktop's only path to marking a duplicate.
+        let offered: Vec<domain::statuses::ResolvedStatus> =
+            crate::pickers::status_menu_options(&statuses, crate::pickers::StatusMenuScope::SingleIssue)
+                .into_iter()
+                .cloned()
+                .collect();
+        crate::property_select::status_select(
+            "prop-status-picker",
+            &offered,
+            Some(&current_key),
+            crate::select_host::Hosted::Trigger(trigger),
+            false,
+            Rc::new(move |pick, window, cx| {
+                crate::issue_detail::apply_status_selection(issue_id.clone(), pick, window, cx);
+            }),
+        )
     }
 
     /// The team behind an issue (via its board) — scopes the status menu.
@@ -319,23 +305,17 @@ impl IssueHeader {
             .icon(option_icon(config, cx))
             .child(crate::pickers::chip_label(config.label, false, cx))
             .into_any_element();
-        crate::picker::deferred(move |window, cx| {
-            crate::picker::priority_picker::priority_picker(
-                crate::picker::PickerMode::Single,
-                vec![current],
-                trigger,
-                Rc::new(move |values, _window, cx| {
-                    let Some(value) = values.first().copied() else {
-                        return;
-                    };
-                    let mut input = api::issues::IssuesUpdateInput::new(issue_id.clone());
-                    input.priority = Some(value);
-                    spawn_issue_update(cx, input);
-                }),
-            )
-            .id("prop-priority-picker")
-            .render(window, cx)
-        })
+        crate::property_select::priority_select(
+            "prop-priority-picker",
+            Some(current),
+            crate::select_host::Hosted::Trigger(trigger),
+            false,
+            Rc::new(move |value, _window, cx| {
+                let mut input = api::issues::IssuesUpdateInput::new(issue_id.clone());
+                input.priority = Some(value);
+                spawn_issue_update(cx, input);
+            }),
+        )
     }
 
     /// Web `AssigneePicker`: avatar + name when assigned, `User` glyph +
@@ -565,15 +545,23 @@ impl IssueHeader {
                     .xsmall()
                     .text_color(cx.theme().muted_foreground),
             )
-            .child(crate::pickers::chip_label(label, current.is_none(), cx));
-        Some(trigger.pointer_menu(move |menu, _window, _cx| {
-            crate::pickers::estimate_menu(
-                menu.min_w(px(PICKER_MENU_MIN_WIDTH)),
-                issue_id.clone(),
-                current,
-                &scale,
-            )
-        }))
+            .child(crate::pickers::chip_label(label, current.is_none(), cx))
+            .into_any_element();
+        // #EXP-2628: THE genUI Select under the chip.
+        Some(crate::property_select::estimate_select(
+            "prop-estimate-picker",
+            &scale,
+            current,
+            crate::select_host::Hosted::Trigger(trigger),
+            Rc::new(move |estimate, _window, cx| {
+                let mut input = api::issues::IssuesUpdateInput::new(issue_id.clone());
+                input.estimate = match estimate {
+                    Some(value) => api::Patch::Set(value),
+                    None => api::Patch::Null,
+                };
+                spawn_issue_update(cx, input);
+            }),
+        ))
     }
 
     /// Origin chip for widget-filed issues (web keys a "Feedback widget"

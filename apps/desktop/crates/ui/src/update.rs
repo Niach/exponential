@@ -405,7 +405,7 @@ impl UpdateState {
                 // A capability that can't self-update never yields a plan —
                 // further fetches would poll GitHub for nothing.
                 if !needs_plan
-                    || !matches!(updater::capability(), updater::Capability::SelfUpdate(_))
+                    || !matches!(main_wait::waited("updater.probe", updater::capability), updater::Capability::SelfUpdate(_))
                 {
                     break;
                 }
@@ -432,7 +432,7 @@ fn auto_install(cx: &mut App) {
         matches!(state.phase, UpdatePhase::Available)
             && state.available.as_ref().is_some_and(|info| info.plan.is_some())
     };
-    if installable && matches!(updater::capability(), updater::Capability::SelfUpdate(_)) {
+    if installable && matches!(main_wait::waited("updater.probe", updater::capability), updater::Capability::SelfUpdate(_)) {
         log::info!("[ui] update: installing the new release in the background");
         start_update(cx);
     }
@@ -853,7 +853,7 @@ fn fetch_latest() -> Result<Option<UpdateInfo>, ()> {
 }
 
 fn can_self_update() -> bool {
-    matches!(updater::capability(), updater::Capability::SelfUpdate(_))
+    matches!(main_wait::waited("updater.probe", updater::capability), updater::Capability::SelfUpdate(_))
 }
 
 /// What the advert says about this build.

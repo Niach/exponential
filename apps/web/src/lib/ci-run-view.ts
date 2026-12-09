@@ -16,10 +16,13 @@ import {
   ciJobRows,
   ciJobsCaption,
   ciJobSummary,
+  ciJobGraph,
+  ciLogLines,
   ciLogView,
+  ciSteps,
+  ciLogSections,
   ciRunActions,
   ciRunChips,
-  ciSteps,
   normalizeRunnerLabel,
   runnerNotice,
   RUNNER_ONBOARDING_LABEL,
@@ -72,6 +75,10 @@ export interface CiRunModel {
   context?: CiRunContext | null
   jobs: Array<{
     id: string
+    /** #EXP-2665: the job's key in the pipeline file and the keys it
+     *  needs (the JobGraph's columns). */
+    key?: string | null
+    needs?: string[] | null
     check: string
     position: number
     status: string
@@ -97,6 +104,8 @@ export const CI_RUN_EVENTS = {
   openPr: `ci-open-pr`,
   /** #EXP-2439: the jobs filter field's text changed (payload `value`). */
   filter: `ci-filter-jobs`,
+  /** #EXP-2665: a JobGraph node was picked (payload `id`). */
+  graph: `ci-graph-select`,
 } as const
 
 /** A busy action (its button spins, the others wait). */
@@ -116,6 +125,48 @@ export function ciRunHeader(model: CiRunModel): { title: string; subtitle: strin
  *  open step holding the log (or the log alone when the job reported no
  *  steps). #EXP-2439: no Card (the log's CodeBlock is the one box). */
 function jobCard(model: CiRunModel, jobId: string, log: string | null, now: Date | string, phone: boolean): NestedNode {
+  const job = model.jobs.find((j) => j.id === jobId)!
+  const running = job.status !== `completed`
+  const text = log ?? ``
+  // #EXP-2665: ONE LogView, its folding sections the job's steps (the
+  // runner writes a `##[group]` per step), GitHub's job log.
+  const logNode: NestedNode =
+    text === `` && job.status !== `in_progress`
+      ? { id: `${CI_RUN_TEST_IDS.log}.${job.id}`, component: `Text`, props: { text: CI_RUN_COPY.emptyLog, variant: `muted` } }
+      : {
+          id: `${CI_RUN_TEST_IDS.log}.${job.id}`,
+          component: `LogView`,
+          props: {
+            lines: ciLogLines(text),
+            sections: ciLogSections(text, job.steps, running, now),
+            follow: running,
+            maxLines: phone ? CI_RUN_LOG_MAX_LINES.phone : CI_RUN_LOG_MAX_LINES.wide,
+          },
+        }
+  // #EXP-2439: no card around the job: its head over the log.
+  const head: NestedNode = {
+    id: `${CI_RUN_TEST_IDS.jobCard}.${job.id}.head`,
+    component: `Stack`,
+    props: { direction: `vertical`, gap: `xs`, align: `stretch` },
+    children: [
+      { id: `${CI_RUN_TEST_IDS.jobCard}.${job.id}.title`, component: `Text`, props: { text: job.check, variant: `title` } },
+      { id: `${CI_RUN_TEST_IDS.jobCard}.${job.id}.summary`, component: `Text`, props: { text: ciJobSummary(job, now), variant: `muted` } },
+    ],
+  }
+  return {
+    id: `${CI_RUN_TEST_IDS.jobCard}.${job.id}`,
+    component: `Stack`,
+    props: { direction: `vertical`, gap: `md`, align: `stretch` },
+    children: [head, logNode],
+  }
+}
+
+/** The pre-#EXP-2665 job (Trace of steps, the open one holding a
+ *  CodeBlock log): only the `ciRun` cases the natives still replay draw it
+ *  (`legacy: true`); gone once every platform draws the LogView. One job: its head (check name, summary line), then the steps with the
+ *  open step holding the log (or the log alone when the job reported no
+ *  steps). #EXP-2439: no Card (the log's CodeBlock is the one box). */
+function legacyJobCard(model: CiRunModel, jobId: string, log: string | null, now: Date | string, phone: boolean): NestedNode {
   const job = model.jobs.find((j) => j.id === jobId)!
   const steps = ciSteps(job.steps, now)
   const view = ciLogView(log ?? ``)
@@ -198,13 +249,14 @@ export function ciJobMatches(title: string, filter: string | null | undefined): 
  *  selected job (the tree is its Card alone). */
 export function ciRunTree(
   model: CiRunModel,
-  options: { selected: string | null; log: string | null; now: Date | string; phone: boolean; busy?: CiRunBusy; jobOpen?: boolean; filter?: string | null }
+  options: { selected: string | null; log: string | null; now: Date | string; phone: boolean; busy?: CiRunBusy; jobOpen?: boolean; filter?: string | null; legacy?: boolean }
 ): NestedNode {
   const { log, now, phone } = options
+  const card = options.legacy ? legacyJobCard : jobCard
   const { run } = model
   const selected = options.selected ?? ciDefaultJob(model.jobs, null)
   if (phone && options.jobOpen && selected) {
-    return { id: CI_RUN_TEST_IDS.page, component: `Stack`, props: { direction: `vertical`, gap: `lg`, align: `stretch` }, children: [jobCard(model, selected, log, now, phone)] }
+    return { id: CI_RUN_TEST_IDS.page, component: `Stack`, props: { direction: `vertical`, gap: `lg`, align: `stretch` }, children: [card(model, selected, log, now, phone)] }
   }
   const head: NestedNode[] = []
   head.push({ id: `ci-run-heading`, component: `Heading`, props: { text: ciRunTitle(model), level: phone ? `h3` : `h2` } })
@@ -243,7 +295,9 @@ export function ciRunTree(
   if (actions.primary === `cancel`) buttons.push(button(CI_RUN_TEST_IDS.cancel, CI_RUN_COPY.cancel, CI_RUN_EVENTS.cancel, `cancel`, { icon: `circle-stop` }))
   if (actions.primary === `rerunFailed`) buttons.push(button(CI_RUN_TEST_IDS.rerun, CI_RUN_COPY.rerunFailed, CI_RUN_EVENTS.rerun, `rerun`, { icon: `refresh-cw` }))
   if (actions.primary === `rerunAll`) buttons.push(button(CI_RUN_TEST_IDS.rerunAll, CI_RUN_COPY.rerunAll, CI_RUN_EVENTS.rerunAll, `rerunAll`, { icon: `refresh-cw` }))
-  if (actions.fix) buttons.push(button(CI_RUN_TEST_IDS.fix, CI_RUN_COPY.fix, CI_RUN_EVENTS.fix, null, { variant: `outline`, icon: `bot` }))
+  // #EXP-2665 (Danny: "Remove it"): the run page asks nobody to act; only
+  // the pre-#EXP-2665 trees the natives still replay draw Fix.
+  if (actions.fix && options.legacy) buttons.push(button(CI_RUN_TEST_IDS.fix, CI_RUN_COPY.fix, CI_RUN_EVENTS.fix, null, { variant: `outline`, icon: `bot` }))
   if (actions.menu.length > 0) {
     buttons.push({
       id: CI_RUN_TEST_IDS.more,
@@ -348,6 +402,16 @@ export function ciRunTree(
   if (phone) {
     children.push({ id: `ci-run-jobs-list`, component: `Stack`, props: { direction: `vertical`, gap: `sm`, align: `stretch` }, children: [jobsHead, ...(filterable ? [filter] : []), list] })
   } else {
+    // #EXP-2665: the jobs as GitHub's graph (stages by `needs`) over the
+    // list and the selected job; a node picks the job.
+    if (model.jobs.length > 1 && !options.legacy) {
+      children.push({
+        id: `ci-run-graph`,
+        component: `JobGraph`,
+        props: { jobs: ciJobGraph(model.jobs, now), ...(selected ? { value: selected } : {}) },
+        on: { select: { event: { name: CI_RUN_EVENTS.graph } } },
+      })
+    }
     children.push({
       id: `ci-run-jobs`,
       component: `Box`,
@@ -360,7 +424,7 @@ export function ciRunTree(
           children: [jobsHead, ...(filterable ? [filter] : []), { id: `ci-run-jobs-scroll`, component: `ScrollArea`, props: { maxHeight: CI_RUN_JOBS_MAX_HEIGHT }, children: [list] }],
         },
         ...(selected
-          ? [{ id: `ci-run-detail`, component: `Box`, style: { minWidth: 0, flexDirection: `column` }, children: [jobCard(model, selected, log, now, phone)] } satisfies NestedNode]
+          ? [{ id: `ci-run-detail`, component: `Box`, style: { minWidth: 0, flexDirection: `column` }, children: [card(model, selected, log, now, phone)] } satisfies NestedNode]
           : []),
       ],
     })

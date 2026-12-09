@@ -67,7 +67,35 @@ pub trait Service: Send + Sync {
     fn interval(&self) -> Duration {
         Duration::from_secs(2)
     }
+    /// #EXP-2555: the bus signals that mean this domain moved (its daemon's
+    /// own signals, its name's owner changing). While they are heard, the
+    /// poll looks when one arrives, and every [`WATCHED_INTERVAL`] only as
+    /// a backstop, instead of every [`Service::interval`].
+    fn watches(&self) -> Vec<Watch> {
+        Vec::new()
+    }
 }
+
+/// #EXP-2555: one bus match rule a domain is nudged by ([`Service::watches`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Watch {
+    pub session_bus: bool,
+    pub rule: String,
+}
+
+impl Watch {
+    /// Every signal `name` (a well-known bus name) sends on the system bus,
+    /// and its owner changing (the daemon starting or stopping).
+    pub fn system_daemon(name: &str) -> Vec<Watch> {
+        vec![
+            Watch { session_bus: false, rule: format!("type='signal',sender='{name}'") },
+            Watch { session_bus: false, rule: format!("type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='{name}'") },
+        ]
+    }
+}
+
+/// #EXP-2555: a watched domain's backstop look (a signal makes it look at once).
+pub const WATCHED_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Every domain, and the last snapshot the poll broadcast of each.
 pub struct Registry {
@@ -81,6 +109,8 @@ pub struct Registry {
     /// due, an action nudges them or a subscriber arrives (they woke every
     /// 200 ms each, ~55 wakeups a second, to check).
     wake: (Mutex<u64>, std::sync::Condvar),
+    /// #EXP-2555: domains whose bus signals are heard right now.
+    watched: Mutex<BTreeSet<String>>,
 }
 
 impl Default for Registry {
@@ -91,7 +121,7 @@ impl Default for Registry {
 
 impl Registry {
     pub fn new(services: Vec<Box<dyn Service>>) -> Self {
-        Self { services, snapshots: Mutex::new(BTreeMap::new()), nudged: Mutex::new(BTreeSet::new()), wake: (Mutex::new(0), std::sync::Condvar::new()) }
+        Self { services, snapshots: Mutex::new(BTreeMap::new()), nudged: Mutex::new(BTreeSet::new()), wake: (Mutex::new(0), std::sync::Condvar::new()), watched: Mutex::new(BTreeSet::new()) }
     }
 
     pub fn names(&self) -> Vec<&'static str> {
@@ -122,9 +152,28 @@ impl Registry {
         self.names().into_iter().filter_map(|name| Some((name.to_string(), self.refresh_one(name)?))).collect()
     }
 
-    /// The poll interval of `name`.
+    /// The poll interval of `name`: [`WATCHED_INTERVAL`] while its signals
+    /// are heard ([`Registry::set_watched`]), else its own.
     pub fn interval(&self, name: &str) -> Option<Duration> {
-        Some(self.service(name)?.interval())
+        let own = self.service(name)?.interval();
+        Some(if self.watched.lock().unwrap_or_else(|p| p.into_inner()).contains(name) { own.max(WATCHED_INTERVAL) } else { own })
+    }
+
+    /// #EXP-2555: whether `name`'s bus signals are heard (a watch thread
+    /// subscribed, or lost its bus).
+    pub fn set_watched(&self, name: &str, on: bool) {
+        let mut watched = self.watched.lock().unwrap_or_else(|p| p.into_inner());
+        if on {
+            watched.insert(name.to_string());
+        } else {
+            watched.remove(name);
+        }
+    }
+
+    /// #EXP-2555: `name` moved (a bus signal): its poll looks now.
+    pub fn nudge(&self, name: &str) {
+        self.nudged.lock().unwrap_or_else(|p| p.into_inner()).insert(name.to_string());
+        self.wake_polls();
     }
 
     /// #EXP-2555: wakes every poll thread (an action nudged one, a
@@ -243,6 +292,22 @@ mod tests {
         assert!(r.refresh().is_empty(), "nothing moved");
         assert_eq!(r.last("echo").unwrap()["n"], 1);
         assert!(r.take_nudge("echo") && !r.take_nudge("echo"), "the calls nudged the poll once");
+    }
+
+    /// #EXP-2555: a watched domain polls only as a backstop, and a signal's
+    /// nudge makes it look at once.
+    #[test]
+    fn a_watched_domain_waits_for_its_signals() {
+        let r = Registry::new(vec![Box::new(Echo)]);
+        assert_eq!(r.interval("echo"), Some(Duration::from_secs(2)));
+        r.set_watched("echo", true);
+        assert_eq!(r.interval("echo"), Some(WATCHED_INTERVAL));
+        let seen = r.poll_generation();
+        r.nudge("echo");
+        assert!(r.poll_generation() > seen && r.take_nudge("echo"), "the nudge woke the poll for that domain");
+        r.set_watched("echo", false);
+        assert_eq!(r.interval("echo"), Some(Duration::from_secs(2)), "a lost bus polls on the domain's own interval again");
+        assert_eq!(Watch::system_daemon("org.example.D")[0].rule, "type='signal',sender='org.example.D'");
     }
 
     /// #EXP-2555: a poll thread sleeps until its look is due, and an action

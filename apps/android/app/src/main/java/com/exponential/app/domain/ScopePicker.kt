@@ -380,6 +380,9 @@ object ScopePicker {
     const val SELECT_COPY_ONLY_THIS = "Only this team"
     const val SELECT_COPY_COUNT = "{count} teams"
     const val SELECT_COPY_BOARD = "Board"
+    /** #EXP-2628: the phone sheet's title per host purpose (`select.copy`). */
+    const val SELECT_COPY_MOVE_TITLE = "Move to board"
+    const val SELECT_COPY_CREATE_TITLE = "Create in"
 
     private fun option(label: String, value: String, section: String, extra: Map<String, String> = emptyMap()) =
         JsonObject(mapOf("label" to JsonPrimitive(label), "value" to JsonPrimitive(value)) + extra.mapValues { JsonPrimitive(it.value) } + ("section" to JsonPrimitive(section)))
@@ -390,9 +393,25 @@ object ScopePicker {
      * ([images], "" = initials); multi adds All / Only <current> and the
      * count; teamBoard = every board under its team's section. The
      * resolved default's [reason] hint ([REASON_HINTS]) is the picked
-     * option's muted `description` (single picks only).
+     * option's muted `description` (single picks only). [title] = the phone
+     * sheet's title ([SELECT_COPY_MOVE_TITLE] / [SELECT_COPY_CREATE_TITLE]);
+     * null = no `title` key.
      */
     fun selectProps(
+        world: World,
+        mode: Mode,
+        value: Value,
+        multi: Boolean = false,
+        current: String? = null,
+        images: Map<String, String?> = emptyMap(),
+        reason: String? = null,
+        title: String? = null,
+    ): JsonObject {
+        val props = selectBody(world, mode, value, multi, current, images, reason)
+        return if (title.isNullOrEmpty()) props else JsonObject(props + ("title" to JsonPrimitive(title)))
+    }
+
+    private fun selectBody(
         world: World,
         mode: Mode,
         value: Value,

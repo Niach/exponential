@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router"
-import { ciDefaultJob, ciFixPrompt } from "@exp/domain-contract/ci-run"
+import { ciDefaultJob } from "@exp/domain-contract/ci-run"
 import { conceptIcon, EmptyState, MobileDetailHeader, SkeletonRows, useIsMobile } from "@exp/ui"
 import { LINK_NO_ACCESS } from "@/lib/app-link"
 import { CiRunView, useRunClock } from "@/components/ci/ci-run-page"
@@ -9,7 +9,6 @@ import { useCiLog, useCiRun } from "@/hooks/use-ci-run"
 import { failedAction } from "@/lib/action-error"
 import { pageTitle } from "@/lib/page-title"
 import { trpc } from "@/lib/trpc-client"
-import { ciRunCollection } from "@/lib/collections"
 import { ciRunHeader, type CiRunBusy } from "@/lib/ci-run-view"
 import { PushedTitle } from "@/components/team/mobile-page-header"
 
@@ -63,21 +62,6 @@ function CiRunRoute() {
     }
   }
 
-  // #EXP-2172: THE new-chat composer on the run's repository, its text the
-  // failing job and the end of its log (ci-run.json `fixPrompt`).
-  const fix = (jobId: string | null) => {
-    const row = ciRunCollection.get(runId)
-    if (!model || !row) return
-    const job = model.jobs.find((entry) => entry.id === jobId) ?? null
-    const text = ciFixPrompt({
-      run: { id: model.run.id, number: model.run.number, name: model.run.name, sha: model.run.sha, ref: model.run.ref },
-      repository: model.repository ?? ``,
-      job: job?.check ?? null,
-      log: log.loaded && log.jobId === jobId ? log.text : null,
-    })
-    void navigate({ to: `/home`, search: { team: row.teamId, repo: row.repositoryId, text } })
-  }
-
   const cancel = async () => {
     setBusy(`cancel`)
     try {
@@ -120,7 +104,6 @@ function CiRunRoute() {
             onRerun={() => void rerun(true)}
             onRerunAll={() => void rerun(false)}
             onCancel={() => void cancel()}
-            onFix={fix}
             onOpenExternal={() => model.run.externalUrl && window.open(model.run.externalUrl, `_blank`, `noopener`)}
           />
         ) : ready ? (

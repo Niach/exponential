@@ -1,0 +1,682 @@
+{
+  "$comment": "#EXP-2628 (Danny 2026-12-08: ONE shared picker, after #EXP-2625): an issue's Status, Priority and Estimate are picked through THE genUI Select x4 (exponential-ui fixtures/select-picker.json), never a hand-built picker or menu rows: the issue chips and property rows, the create-issue chips, the issue menu's Status / Priority / Estimate entries (an ITEM that opens the Select at the menu's anchor, like Move to board), the bulk edit, the team's PR automation rows. Every host mounts the props built here (TS reference src/issue-property-select.ts; Rust domain::issue_property_select, Swift ExpCore IssuePropertySelect, Kotlin domain/IssuePropertySelect replay `statusCases`, `priorityCases`, `estimateCases` and `estimateChangeCases`) in a genUI surface and maps `change {value}` back: status and priority = the value as is; estimate through `estimateSelectChange`. A host may draw its own trigger (a chip, a row: the Select's trigger lies invisible under it) or none (a menu item: the popup opens at the anchor). Every node: component Select, `triggerVariant: button`, `name` = the property, `label` (its accessible name) and `placeholder` = copy[property], `title` = the phone sheet's title: the input's `title` when given (the PR automation row's own label, the bulk edit's), else copy[property]. STATUS (`statusSelectProps`): input `statuses` = the team's RESOLVED rows the surface offers, in display order (the caller drops what it never offers, e.g. `duplicate`), each {id, name, icon (the resolved glyph: the category's, the started clocks by position), color (the row's hex), builtinKey (null = custom)}; one option per row, label = name, value = id, `icon` = its glyph, `iconColor` = a BUILTIN row's `builtinColors.status[builtinKey]` (the shared semantic tokens, so the theme's hue, never the seeded hex), a custom row's own `color`, an empty one `colors.neutral`; `none: true` (the PR automation rows) appends `copy.doNothing` (value `none`, icon `ban`, `colors.neutral`): the automation is off. `value` = the picked row id (`none` for Do nothing), null = \"\". PRIORITY (`prioritySelectProps`): the contract `issuePriority.displayOrder` rows of `priorities` (label, icon, `builtinColors.priority`), value = the priority. ESTIMATE (`estimateSelectProps`, input `scale` = the team's `estimation_type`, `value` = the issue's points or null): the first option is `copy.noEstimate` (value `none`), then the issue-estimate.json picker ladder (the scale's values plus an off-ladder current value in order; scale `none` = only a set value), label = issue-estimate.json's full label (`L`, `3 points`, `1 point`), value = the points as a decimal string; no icons; `value` = the points, `none` for no estimate. `estimateSelectChange(value)`: `none` / empty / not a whole number >= 0 = null (cleared), else the integer. No property here is multiple: no surface filters by status or priority any more (issue filtering is dead), so the old pickers' multi + max mode goes with them.",
+  "copy": {
+    "status": "Status",
+    "priority": "Priority",
+    "estimate": "Estimate",
+    "noEstimate": "No estimate",
+    "doNothing": "Do nothing"
+  },
+  "colors": {
+    "neutral": "#A1A1AA"
+  },
+  "builtinColors": {
+    "status": {
+      "backlog": "#A1A1AA",
+      "in_progress": "#FACC15",
+      "in_review": "#22C55E",
+      "done": "#3B82F6",
+      "cancelled": "#A1A1AA",
+      "duplicate": "#A1A1AA"
+    },
+    "priority": {
+      "urgent": "#EF4444",
+      "high": "#F97316",
+      "medium": "#FACC15",
+      "low": "#3B82F6",
+      "none": "#A1A1AA"
+    }
+  },
+  "priorities": [
+    {
+      "value": "urgent",
+      "label": "Urgent",
+      "icon": "triangle-alert"
+    },
+    {
+      "value": "high",
+      "label": "High",
+      "icon": "signal-high"
+    },
+    {
+      "value": "medium",
+      "label": "Medium",
+      "icon": "signal-medium"
+    },
+    {
+      "value": "low",
+      "label": "Low",
+      "icon": "signal-low"
+    },
+    {
+      "value": "none",
+      "label": "No priority",
+      "icon": "minus"
+    }
+  ],
+  "statusCases": [
+    {
+      "name": "builtin rows wear the semantic colours, custom rows their hex, an empty hex neutral",
+      "input": {
+        "statuses": [
+          {
+            "id": "s-backlog",
+            "name": "Backlog",
+            "icon": "circle-dashed",
+            "color": "#A1A1AA",
+            "builtinKey": "backlog"
+          },
+          {
+            "id": "s-wip",
+            "name": "In Progress",
+            "icon": "progress-2-4",
+            "color": "#EAB308",
+            "builtinKey": "in_progress"
+          },
+          {
+            "id": "s-qa",
+            "name": "QA",
+            "icon": "progress-3-4",
+            "color": "#8B5CF6",
+            "builtinKey": null
+          },
+          {
+            "id": "s-done",
+            "name": "Done",
+            "icon": "circle-check",
+            "color": "#3B82F6",
+            "builtinKey": "done"
+          },
+          {
+            "id": "s-odd",
+            "name": "Parked",
+            "icon": "circle",
+            "color": "",
+            "builtinKey": null
+          }
+        ],
+        "value": "s-qa"
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "status",
+        "label": "Status",
+        "title": "Status",
+        "placeholder": "Status",
+        "value": "s-qa",
+        "options": [
+          {
+            "label": "Backlog",
+            "value": "s-backlog",
+            "icon": "circle-dashed",
+            "iconColor": "#A1A1AA"
+          },
+          {
+            "label": "In Progress",
+            "value": "s-wip",
+            "icon": "progress-2-4",
+            "iconColor": "#FACC15"
+          },
+          {
+            "label": "QA",
+            "value": "s-qa",
+            "icon": "progress-3-4",
+            "iconColor": "#8B5CF6"
+          },
+          {
+            "label": "Done",
+            "value": "s-done",
+            "icon": "circle-check",
+            "iconColor": "#3B82F6"
+          },
+          {
+            "label": "Parked",
+            "value": "s-odd",
+            "icon": "circle",
+            "iconColor": "#A1A1AA"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no value reads empty",
+      "input": {
+        "statuses": [
+          {
+            "id": "s-backlog",
+            "name": "Backlog",
+            "icon": "circle-dashed",
+            "color": "#A1A1AA",
+            "builtinKey": "backlog"
+          },
+          {
+            "id": "s-wip",
+            "name": "In Progress",
+            "icon": "progress-2-4",
+            "color": "#EAB308",
+            "builtinKey": "in_progress"
+          }
+        ],
+        "value": null
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "status",
+        "label": "Status",
+        "title": "Status",
+        "placeholder": "Status",
+        "value": "",
+        "options": [
+          {
+            "label": "Backlog",
+            "value": "s-backlog",
+            "icon": "circle-dashed",
+            "iconColor": "#A1A1AA"
+          },
+          {
+            "label": "In Progress",
+            "value": "s-wip",
+            "icon": "progress-2-4",
+            "iconColor": "#FACC15"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PR automation: Do nothing trails, the row's title",
+      "input": {
+        "statuses": [
+          {
+            "id": "s-backlog",
+            "name": "Backlog",
+            "icon": "circle-dashed",
+            "color": "#A1A1AA",
+            "builtinKey": "backlog"
+          },
+          {
+            "id": "s-wip",
+            "name": "In Progress",
+            "icon": "progress-2-4",
+            "color": "#EAB308",
+            "builtinKey": "in_progress"
+          }
+        ],
+        "value": "none",
+        "none": true,
+        "title": "PR merged"
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "status",
+        "label": "Status",
+        "title": "PR merged",
+        "placeholder": "Status",
+        "value": "none",
+        "options": [
+          {
+            "label": "Backlog",
+            "value": "s-backlog",
+            "icon": "circle-dashed",
+            "iconColor": "#A1A1AA"
+          },
+          {
+            "label": "In Progress",
+            "value": "s-wip",
+            "icon": "progress-2-4",
+            "iconColor": "#FACC15"
+          },
+          {
+            "label": "Do nothing",
+            "value": "none",
+            "icon": "ban",
+            "iconColor": "#A1A1AA"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no rows",
+      "input": {
+        "statuses": [],
+        "value": null
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "status",
+        "label": "Status",
+        "title": "Status",
+        "placeholder": "Status",
+        "value": "",
+        "options": []
+      }
+    }
+  ],
+  "priorityCases": [
+    {
+      "name": "display order, glyphs and tones",
+      "input": {
+        "value": "high"
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "priority",
+        "label": "Priority",
+        "title": "Priority",
+        "placeholder": "Priority",
+        "value": "high",
+        "options": [
+          {
+            "label": "Urgent",
+            "value": "urgent",
+            "icon": "triangle-alert",
+            "iconColor": "#EF4444"
+          },
+          {
+            "label": "High",
+            "value": "high",
+            "icon": "signal-high",
+            "iconColor": "#F97316"
+          },
+          {
+            "label": "Medium",
+            "value": "medium",
+            "icon": "signal-medium",
+            "iconColor": "#FACC15"
+          },
+          {
+            "label": "Low",
+            "value": "low",
+            "icon": "signal-low",
+            "iconColor": "#3B82F6"
+          },
+          {
+            "label": "No priority",
+            "value": "none",
+            "icon": "minus",
+            "iconColor": "#A1A1AA"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no priority is a row like any other",
+      "input": {
+        "value": "none",
+        "title": "Set priority"
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "priority",
+        "label": "Priority",
+        "title": "Set priority",
+        "placeholder": "Priority",
+        "value": "none",
+        "options": [
+          {
+            "label": "Urgent",
+            "value": "urgent",
+            "icon": "triangle-alert",
+            "iconColor": "#EF4444"
+          },
+          {
+            "label": "High",
+            "value": "high",
+            "icon": "signal-high",
+            "iconColor": "#F97316"
+          },
+          {
+            "label": "Medium",
+            "value": "medium",
+            "icon": "signal-medium",
+            "iconColor": "#FACC15"
+          },
+          {
+            "label": "Low",
+            "value": "low",
+            "icon": "signal-low",
+            "iconColor": "#3B82F6"
+          },
+          {
+            "label": "No priority",
+            "value": "none",
+            "icon": "minus",
+            "iconColor": "#A1A1AA"
+          }
+        ]
+      }
+    }
+  ],
+  "estimateCases": [
+    {
+      "name": "fibonacci, nothing set",
+      "input": {
+        "scale": "fibonacci",
+        "value": null
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "estimate",
+        "label": "Estimate",
+        "title": "Estimate",
+        "placeholder": "Estimate",
+        "value": "none",
+        "options": [
+          {
+            "label": "No estimate",
+            "value": "none"
+          },
+          {
+            "label": "1 point",
+            "value": "1"
+          },
+          {
+            "label": "2 points",
+            "value": "2"
+          },
+          {
+            "label": "3 points",
+            "value": "3"
+          },
+          {
+            "label": "5 points",
+            "value": "5"
+          },
+          {
+            "label": "8 points",
+            "value": "8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tshirt reads its sizes",
+      "input": {
+        "scale": "tshirt",
+        "value": 5
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "estimate",
+        "label": "Estimate",
+        "title": "Estimate",
+        "placeholder": "Estimate",
+        "value": "5",
+        "options": [
+          {
+            "label": "No estimate",
+            "value": "none"
+          },
+          {
+            "label": "XS",
+            "value": "1"
+          },
+          {
+            "label": "S",
+            "value": "2"
+          },
+          {
+            "label": "M",
+            "value": "3"
+          },
+          {
+            "label": "L",
+            "value": "5"
+          },
+          {
+            "label": "XL",
+            "value": "8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an off-ladder value joins in order",
+      "input": {
+        "scale": "fibonacci",
+        "value": 4
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "estimate",
+        "label": "Estimate",
+        "title": "Estimate",
+        "placeholder": "Estimate",
+        "value": "4",
+        "options": [
+          {
+            "label": "No estimate",
+            "value": "none"
+          },
+          {
+            "label": "1 point",
+            "value": "1"
+          },
+          {
+            "label": "2 points",
+            "value": "2"
+          },
+          {
+            "label": "3 points",
+            "value": "3"
+          },
+          {
+            "label": "4 points",
+            "value": "4"
+          },
+          {
+            "label": "5 points",
+            "value": "5"
+          },
+          {
+            "label": "8 points",
+            "value": "8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "scale none keeps a set value",
+      "input": {
+        "scale": "none",
+        "value": 7
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "estimate",
+        "label": "Estimate",
+        "title": "Estimate",
+        "placeholder": "Estimate",
+        "value": "7",
+        "options": [
+          {
+            "label": "No estimate",
+            "value": "none"
+          },
+          {
+            "label": "7 points",
+            "value": "7"
+          }
+        ]
+      }
+    },
+    {
+      "name": "scale none with nothing set offers only the clear row",
+      "input": {
+        "scale": "none",
+        "value": null
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "estimate",
+        "label": "Estimate",
+        "title": "Estimate",
+        "placeholder": "Estimate",
+        "value": "none",
+        "options": [
+          {
+            "label": "No estimate",
+            "value": "none"
+          }
+        ]
+      }
+    },
+    {
+      "name": "zero is a value",
+      "input": {
+        "scale": "linear",
+        "value": 0
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "estimate",
+        "label": "Estimate",
+        "title": "Estimate",
+        "placeholder": "Estimate",
+        "value": "0",
+        "options": [
+          {
+            "label": "No estimate",
+            "value": "none"
+          },
+          {
+            "label": "0 points",
+            "value": "0"
+          },
+          {
+            "label": "1 point",
+            "value": "1"
+          },
+          {
+            "label": "2 points",
+            "value": "2"
+          },
+          {
+            "label": "3 points",
+            "value": "3"
+          },
+          {
+            "label": "4 points",
+            "value": "4"
+          },
+          {
+            "label": "5 points",
+            "value": "5"
+          }
+        ]
+      }
+    },
+    {
+      "name": "one point is singular on the exponential scale",
+      "input": {
+        "scale": "exponential",
+        "value": 1
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "estimate",
+        "label": "Estimate",
+        "title": "Estimate",
+        "placeholder": "Estimate",
+        "value": "1",
+        "options": [
+          {
+            "label": "No estimate",
+            "value": "none"
+          },
+          {
+            "label": "1 point",
+            "value": "1"
+          },
+          {
+            "label": "2 points",
+            "value": "2"
+          },
+          {
+            "label": "4 points",
+            "value": "4"
+          },
+          {
+            "label": "8 points",
+            "value": "8"
+          },
+          {
+            "label": "16 points",
+            "value": "16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a host title",
+      "input": {
+        "scale": "linear",
+        "value": null,
+        "title": "Set estimate"
+      },
+      "expected": {
+        "triggerVariant": "button",
+        "name": "estimate",
+        "label": "Estimate",
+        "title": "Set estimate",
+        "placeholder": "Estimate",
+        "value": "none",
+        "options": [
+          {
+            "label": "No estimate",
+            "value": "none"
+          },
+          {
+            "label": "1 point",
+            "value": "1"
+          },
+          {
+            "label": "2 points",
+            "value": "2"
+          },
+          {
+            "label": "3 points",
+            "value": "3"
+          },
+          {
+            "label": "4 points",
+            "value": "4"
+          },
+          {
+            "label": "5 points",
+            "value": "5"
+          }
+        ]
+      }
+    }
+  ],
+  "estimateChangeCases": [
+    {
+      "value": "none",
+      "expected": null
+    },
+    {
+      "value": "",
+      "expected": null
+    },
+    {
+      "value": "5",
+      "expected": 5
+    },
+    {
+      "value": "0",
+      "expected": 0
+    },
+    {
+      "value": "2.5",
+      "expected": null
+    },
+    {
+      "value": "x",
+      "expected": null
+    },
+    {
+      "value": "-1",
+      "expected": null
+    }
+  ]
+}

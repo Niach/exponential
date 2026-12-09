@@ -1,11 +1,9 @@
-//! #EXP-2214 / #EXP-2247: the CI page's three tabs and a merge queue run page, drawn HEADLESS
+//! #EXP-2214 / #EXP-2665: the CI page (the runs list), the run page and a merge queue run page, drawn HEADLESS
 //! with the real text system over their specimens (ci-page.json `scenario`,
 //! ci-run-view.json's merge queue run): the PR's desktop pictures. Run with
 //! `EXP_CI_SHOTS=<dir> cargo test -p ui --release -- --ignored ci_bench --nocapture`.
 use gpui::{div, prelude::*, px, size, AnyView, Window};
 use gpui_component::ActiveTheme as _;
-
-use domain::ci_page::CiTab;
 
 use crate::shell_bench::headless;
 use crate::transcript_bench::draw;
@@ -50,33 +48,20 @@ fn shoot<P: Render + 'static>(name: &str, (w, h): (f32, f32), build: impl FnOnce
     std::mem::forget(cx);
 }
 
-fn page(name: &str, tab: CiTab) {
-    shoot(name, (1180., 1400.), move |window, cx| {
-        let mut page = crate::ci_page::CiPageView::specimen(window, cx);
-        page.set_tab(tab);
-        page
-    });
-}
-
 #[test]
 #[ignore]
-fn ci_bench_overview() {
-    page("desktop-ci-overview", CiTab::Overview);
+fn ci_bench_runs() {
+    shoot("desktop-ci-runs", (1180., 1400.), crate::ci_page::CiPageView::specimen);
 }
 
+/// #EXP-2665: the run page (the JobGraph, the LogView).
 #[test]
 #[ignore]
-fn ci_bench_merge_queue() {
-    page("desktop-ci-merge-queue", CiTab::Train);
+fn ci_bench_run() {
+    shoot("desktop-ci-run", (1180., 1200.), crate::ci_run::CiRunView::specimen);
 }
 
-#[test]
-#[ignore]
-fn ci_bench_runners() {
-    page("desktop-ci-runners", CiTab::Runners);
-}
-
-/// #EXP-2247: the repo page's Runs tab (Overview) over its specimen.
+/// #EXP-2665: the repo page's Runs tab over its specimen.
 #[test]
 #[ignore]
 fn ci_bench_repo_runs() {

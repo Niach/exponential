@@ -64,12 +64,19 @@ const IDLE_WAIT: Duration = Duration::from_secs(60);
 /// between it sleeps until the next look is due or something wakes it
 /// ([`Registry::wake_polls`]), not on a 200 ms tick.
 fn poll(name: &'static str, registry: &Registry, subscribers: &Subscribers) {
-    let interval = registry.interval(name).unwrap_or(Duration::from_secs(2));
     let mut last: Option<Instant> = None;
     let mut seen = registry.poll_generation();
     loop {
         if subscribers.is_empty() {
             seen = registry.wait_poll(seen, IDLE_WAIT);
+            continue;
+        }
+        // Watched or not can change while it runs (#EXP-2555).
+        let interval = registry.interval(name).unwrap_or(Duration::from_secs(2));
+        // A burst of signals (an access point's strength, a player's
+        // position) looks at most every MIN_GAP.
+        if let Some(wait) = last.map(|t| MIN_GAP.saturating_sub(t.elapsed())).filter(|w| !w.is_zero()) {
+            thread::sleep(wait);
             continue;
         }
         let due = last.is_none_or(|t| t.elapsed() >= interval) | registry.take_nudge(name);
@@ -84,12 +91,65 @@ fn poll(name: &'static str, registry: &Registry, subscribers: &Subscribers) {
     }
 }
 
-/// The poll: each domain's changed snapshots to every subscriber.
+/// The fewest milliseconds between two looks at one domain (#EXP-2555).
+const MIN_GAP: Duration = Duration::from_millis(250);
+
+/// How long a watch whose bus went away waits before it subscribes again.
+const WATCH_RETRY: Duration = Duration::from_secs(10);
+
+/// #EXP-2555: one domain's bus signals nudge its poll ([`crate::Service::watches`]).
+/// While every rule is subscribed the domain counts as watched (its poll
+/// waits [`crate::WATCHED_INTERVAL`]); a lost bus puts it back on its own
+/// interval until the watch subscribes again.
+fn watch(name: &'static str, watches: Vec<crate::Watch>, registry: &Arc<Registry>) {
+    loop {
+        let session = watches.iter().any(|w| w.session_bus);
+        let conn = if session { zbus::blocking::Connection::session() } else { zbus::blocking::Connection::system() };
+        let iters: Result<Vec<_>, _> = conn.and_then(|conn| watches.iter().map(|w| zbus::blocking::MessageIterator::for_match_rule(w.rule.as_str(), &conn, Some(64))).collect());
+        match iters {
+            Ok(iters) => {
+                registry.set_watched(name, true);
+                // A look now: whatever moved before the rules were in place.
+                registry.nudge(name);
+                // One reader per rule; the first to end (the bus went away) ends the watch.
+                let (done_tx, done_rx) = mpsc::channel::<()>();
+                for mut iter in iters {
+                    let done_tx = done_tx.clone();
+                    let registry = registry.clone();
+                    let _ = thread::Builder::new().name(format!("ede-services-watch-{name}")).spawn(move || {
+                        while let Some(Ok(_)) = iter.next() {
+                            registry.nudge(name);
+                        }
+                        let _ = done_tx.send(());
+                    });
+                }
+                drop(done_tx);
+                let _ = done_rx.recv();
+                tracing::info!(domain = name, "the bus watch ended; polling on the domain's interval");
+            }
+            Err(e) => tracing::info!(domain = name, "no bus watch ({e}); polling on the domain's interval"),
+        }
+        registry.set_watched(name, false);
+        registry.wake_polls();
+        thread::sleep(WATCH_RETRY);
+    }
+}
+
+/// The poll: each domain's changed snapshots to every subscriber, and the
+/// bus watches that nudge it.
 fn start_polls(registry: &Arc<Registry>, subscribers: &Subscribers) -> std::io::Result<()> {
     for name in registry.names() {
         let registry = registry.clone();
         let subscribers = subscribers.clone();
         thread::Builder::new().name(format!("ede-services-poll-{name}")).spawn(move || poll(name, &registry, &subscribers))?;
+    }
+    for name in registry.names() {
+        let watches = registry.service(name).map(|s| s.watches()).unwrap_or_default();
+        if watches.is_empty() {
+            continue;
+        }
+        let registry = registry.clone();
+        thread::Builder::new().name(format!("ede-services-watch-{name}")).spawn(move || watch(name, watches, &registry))?;
     }
     Ok(())
 }

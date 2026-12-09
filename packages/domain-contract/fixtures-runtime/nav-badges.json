@@ -89,10 +89,10 @@
     {
       "id": "ci",
       "badge": true,
-      "counts": "ciBadge",
-      "tone": "ciBadge",
+      "counts": "ciRunningJobs",
+      "tone": "muted",
       "parent": null,
-      "clears": "the failed run's pipeline runs green again on that ref"
+      "clears": "the running jobs finish"
     },
     {
       "id": "app-icon",
