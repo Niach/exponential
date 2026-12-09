@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use domain::scope_picker::{
-    record_scope_use, resolve_scope_default, scope_multi_names, scope_recent_key, scope_text_cues, ScopeBoard, ScopeContext, ScopeCues, ScopeDefault,
+    record_scope_use, resolve_scope_default, scope_recent_key, scope_text_cues, ScopeBoard, ScopeContext, ScopeCues, ScopeDefault,
     ScopeEntry, ScopeIssue, ScopeMode, ScopeReason, ScopeRepository, ScopeResolveInput, ScopeTeam, ScopeValue,
     ScopeWorld, SCOPE_PICKER, scope_select_change, scope_select_props, ScopeSelectInput,
 };
@@ -21,10 +21,6 @@ use gpui::{actions, div, px, AnyElement, App, FocusHandle, Global, KeyBinding, S
 
 /// `testIds.pill`.
 pub(crate) const TEST_ID_PILL: &str = "scope-pill";
-/// The popup's width: a team's or a board's line with its prefix.
-const POPUP_W: f32 = 288.;
-/// The popup's height where it has the room (the field + eight rows).
-const POPUP_WANTED_H: f32 = 360.;
 /// The pill in a composer's controls row ellipsizes past this.
 pub(crate) const PILL_LABEL_MAX_W: f32 = 180.;
 
@@ -454,21 +450,28 @@ impl ScopePill {
         }
         // The chord (⌘⇧E) OPENS the popup: `open` is bound to `/open`.
         props["open"] = serde_json::json!({"@path": "/open"});
+        let flash = self.flash;
+        let state = window.use_keyed_state(SharedString::from(format!("{}-scope-state", self.id)), cx, |_, _| PillState { flashed: flash, flashing: false, open: false, return_focus: None, host: None, enabled: true, _flash: None });
+        let (shortcut_open, flashing) = state.update(cx, |state, cx| {
+            state.host = self.host.clone();
+            // A hosted Select is the host's: the chord never opens it.
+            state.enabled = !self.disabled && hosted.is_none();
+            // #EXP-2273: a cue moved the pick: the pill wears the accent.
+            state.sync_flash(flash, cx);
+            (std::mem::take(&mut state.open), state.flashing)
+        });
         let tree = match hosted.is_some() {
-            false => serde_json::json!({"id": "scope-root", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "minWidth": 0},
-                "children": [{"id": "scope", "component": "Select", "props": props, "on": {"change": {"event": {"name": SCOPE_CHANGE}}}}]}),
+            false => {
+                let mut select = serde_json::json!({"id": "scope", "component": "Select", "props": props, "on": {"change": {"event": {"name": SCOPE_CHANGE}}}});
+                if flashing {
+                    select["style"] = serde_json::json!({"backgroundColor": "$color.primary", "color": "$color.primaryForeground"});
+                }
+                serde_json::json!({"id": "scope-root", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "minWidth": 0}, "children": [select]})
+            }
             // Hosted: the trigger only anchors the popup (the host's covers it).
             true => serde_json::json!({"id": "scope-root", "component": "Box", "style": {"display": "flex", "width": "100%", "height": "100%"},
                 "children": [{"id": "scope", "component": "Select", "props": props, "style": {"opacity": 0, "width": "100%", "height": "100%", "overflow": "hidden"}, "on": {"change": {"event": {"name": SCOPE_CHANGE}}}}]}),
         };
-        let flash = self.flash;
-        let state = window.use_keyed_state(SharedString::from(format!("{}-scope-state", self.id)), cx, |_, _| PillState { flashed: flash, flashing: false, open: false, return_focus: None, host: None, enabled: true, _flash: None });
-        let shortcut_open = state.update(cx, |state, _| {
-            state.host = self.host.clone();
-            // A hosted Select is the host's: the chord never opens it.
-            state.enabled = !self.disabled && hosted.is_none();
-            std::mem::take(&mut state.open)
-        });
         register(window.window_handle().window_id(), &state, cx);
         let calls = SelectCalls {
             world: world(self.only.as_deref(), cx),
@@ -560,11 +563,6 @@ impl ScopePill {
                 div().id(id).w(px(1.)).h(px(1.)).child(view).into_any_element()
             }
         }
-    }
-
-    /// #EXP-2321 `scopeMultiNames`: the checked teams' names, sidebar order.
-    pub(crate) fn names(&self, cx: &App) -> Vec<String> {
-        scope_multi_names(&world(self.only.as_deref(), cx).teams, self.value.team_ids.as_deref())
     }
 
     /// The multi arm's `current` team: its own, else the window's.
