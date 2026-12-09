@@ -31,13 +31,16 @@ pub(crate) struct RowView {
     surface: WeakEntity<SurfaceView>,
     index: u32,
     place: Place,
+    /// The List's element box (w, h): the row's own box spans it, the row
+    /// inside at its place (as it sits among the List's children).
+    list: (f32, f32),
 }
 
 impl Render for RowView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (index, place) = (self.index, self.place);
         let el = self.surface.update(cx, |view, cx| view.paint_row(index, place, window, cx)).ok().flatten();
-        div().relative().size_full().children(el)
+        div().absolute().top_0().left_0().w(px(self.list.0)).h(px(self.list.1)).children(el)
     }
 }
 
@@ -219,55 +222,40 @@ impl SurfaceView {
 
     /// Row `index` of the List whose element box is `list` (w, h), at
     /// `place`: its cached view, repainted when it changed. `inline` (most
-    /// of the List's rows paint anew anyway: a scroll, a resize) builds it
-    /// in place under its view's element id, so its element state (hover,
-    /// press) carries on, without a view's cost per row.
-    pub(crate) fn cached_row(&self, index: u32, place: Place, list: (f32, f32), inline: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// of the List's rows paint anew anyway: a scroll, a notify) embeds the
+    /// same view uncached: the same element ids (its hover and press carry
+    /// on) and the same current view (an easing row still asks for its own
+    /// frames), without a cache's cost per row.
+    pub(crate) fn cached_row(&self, index: u32, place: Place, list: (f32, f32), inline: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let id = self.cache.ids.get(index as usize)?.clone();
         let surface = self.this.clone();
         let rows = self.rows.as_ref()?;
-        if inline {
-            let view = {
-                let mut slots = rows.slots.borrow_mut();
-                let slot = slots.entry(id).or_insert_with(|| Slot { view: cx.new(|_| RowView { surface, index, place }), index, place, wide: false, used: false });
-                slot.used = true;
-                slot.index = index;
-                slot.place = place;
-                slot.view.clone()
-            };
-            view.update(cx, |row, _| {
-                row.index = index;
-                row.place = place;
-            });
-            rows.built.borrow_mut().push(index);
-            let el = self.paint_node(index, place, window, cx);
-            if rows.animating.contains(&index) {
-                window.request_animation_frame();
-            }
-            let wrapper = div().id(gpui::ElementId::View(view.entity_id())).absolute().top_0().left_0().w(px(list.0)).h(px(list.1));
-            return Some(wrapper.child(div().relative().size_full().children(el)).into_any_element());
-        }
         let mut slots = rows.slots.borrow_mut();
         let fresh = !slots.contains_key(&id);
-        let slot = slots.entry(id).or_insert_with(|| Slot { view: cx.new(|_| RowView { surface, index, place }), index, place, wide: false, used: false });
+        let slot = slots.entry(id).or_insert_with(|| Slot { view: cx.new(|_| RowView { surface, index, place, list }), index, place, wide: false, used: false });
         let moved = slot.index != index || !same_place(&slot.place, &place);
-        if fresh || rows.all || moved || rows.repaint.contains(&index) {
+        let stale = fresh || rows.all || moved || rows.repaint.contains(&index);
+        slot.used = true;
+        if stale || inline {
             if !fresh {
                 slot.wide = !slot.wide;
             }
             slot.index = index;
             slot.place = place;
-            let view = slot.view.clone();
-            view.update(cx, |row, _| {
+            slot.view.update(cx, |row, _| {
                 row.index = index;
                 row.place = place;
+                row.list = list;
             });
             rows.built.borrow_mut().push(index);
         }
-        slot.used = true;
+        let view = AnyView::from(slot.view.clone());
+        if inline {
+            return Some(view.into_any_element());
+        }
         let w = list.0 + if slot.wide { 1.0 } else { 0.0 };
         let style = StyleRefinement::default().absolute().top_0().left_0().w(px(w)).h(px(list.1));
-        Some(AnyView::from(slot.view.clone()).cached(style).into_any_element())
+        Some(view.cached(style).into_any_element())
     }
 
     /// A cached row's element (its view's render).
