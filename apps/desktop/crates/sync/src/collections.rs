@@ -120,8 +120,14 @@ pub struct ActiveSyncStatus {
     pub last_success_at: Option<SystemTime>,
     pub last_error: Option<String>,
     /// EXP-533: a restart is still working its way back to head, or a core
-    /// shape has not reached it — the rail shows its sync spinner.
+    /// shape has not reached it.
     pub catching_up: bool,
+    /// #EXP-2555 (`fixtures/sync-indicator.json`): the rail's sync spinner
+    /// and the offline banner's Retry spin: offline, a restart in flight,
+    /// for at most 15 s. Nothing spins online.
+    pub spinning: bool,
+    /// The offline banner's Retry label (`Retrying…` while `spinning`).
+    pub retry_label: &'static str,
 }
 
 /// EXP-533: how stale the last successful poll must be before a window
@@ -1949,11 +1955,14 @@ impl Store {
         };
         let now = SystemTime::now();
         let health = state.sync_health.get(account_id);
+        let (spinning, retry_label) = state.catch_up.indicator(health.is_some_and(|h| h.health(now) == SyncHealth::Offline), now);
         ActiveSyncStatus {
             health: health.map_or(SyncHealth::Ok, |h| h.health(now)),
             last_success_at: health.and_then(|h| h.last_success_at),
             last_error: health.and_then(|h| h.last_error.clone()),
             catching_up: state.catch_up.is_catching_up(&statuses, now),
+            spinning,
+            retry_label,
         }
     }
 

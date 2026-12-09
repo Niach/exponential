@@ -1,0 +1,20 @@
+{
+  "$comment": "#EXP-2555 (Danny, 2026-12-09): THE SYNC INDICATOR ×4. Nothing about sync spins while the app is online: a spinner (the desktop rail's catch-up spinner, the offline banner's Retry while it says `copy.retrying`, Android's `Syncing…` chip) shows only while the account is OFFLINE (the offline banner shows) AND a retry or catch-up is in flight, and for at most `windowMs` after it started; then the indicator rests (`copy.retry`, no spinner) whether or not the retry finished. syncIndicator({health: 'online' | 'offline', inFlight: bool (a retry or catch-up started and has not finished), sinceMs: number | null (ms since it started; null = none started)}) -> {spinning: bool, retryLabel}: spinning = health 'offline' AND inFlight AND sinceMs not null AND 0 <= sinceMs < windowMs (a negative span, a clock gone backwards, counts as 0); retryLabel = copy.retrying while spinning, else copy.retry. Online the banner is gone and nothing spins (the desktop rail spinner and Android's chip used to spin online during a catch-up, unbounded while a core shape stayed short of live). Mirrors (each replays `cases`): TS `src/sync-indicator.ts` (web OfflineBanner), desktop `sync::activity::sync_indicator` (rail spinner + offline banner), Android `data/electric/SyncIndicator.kt` (the chip), iOS ExpCore `SyncIndicator` (its banner has no Retry and nothing spins: replay only).",
+  "windowMs": 15000,
+  "copy": {
+    "retry": "Retry",
+    "retrying": "Retrying…"
+  },
+  "cases": [
+    { "name": "online, nothing in flight", "input": { "health": "online", "inFlight": false, "sinceMs": null }, "expected": { "spinning": false, "retryLabel": "Retry" } },
+    { "name": "online during a catch-up: nothing spins online", "input": { "health": "online", "inFlight": true, "sinceMs": 2000 }, "expected": { "spinning": false, "retryLabel": "Retry" } },
+    { "name": "offline, nothing in flight", "input": { "health": "offline", "inFlight": false, "sinceMs": null }, "expected": { "spinning": false, "retryLabel": "Retry" } },
+    { "name": "offline, a retry just started", "input": { "health": "offline", "inFlight": true, "sinceMs": 0 }, "expected": { "spinning": true, "retryLabel": "Retrying…" } },
+    { "name": "offline, a retry 14.999 s in", "input": { "health": "offline", "inFlight": true, "sinceMs": 14999 }, "expected": { "spinning": true, "retryLabel": "Retrying…" } },
+    { "name": "offline, a retry 15 s in: it rests", "input": { "health": "offline", "inFlight": true, "sinceMs": 15000 }, "expected": { "spinning": false, "retryLabel": "Retry" } },
+    { "name": "offline, a retry an hour in", "input": { "health": "offline", "inFlight": true, "sinceMs": 3600000 }, "expected": { "spinning": false, "retryLabel": "Retry" } },
+    { "name": "offline, the retry finished", "input": { "health": "offline", "inFlight": false, "sinceMs": 3000 }, "expected": { "spinning": false, "retryLabel": "Retry" } },
+    { "name": "offline, in flight with no start", "input": { "health": "offline", "inFlight": true, "sinceMs": null }, "expected": { "spinning": false, "retryLabel": "Retry" } },
+    { "name": "offline, the clock went backwards", "input": { "health": "offline", "inFlight": true, "sinceMs": -500 }, "expected": { "spinning": true, "retryLabel": "Retrying…" } }
+  ]
+}
