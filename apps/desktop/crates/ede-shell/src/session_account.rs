@@ -142,17 +142,6 @@ impl Installs {
             "rows": self.state.rows.iter().map(|r| json!({"id": r.id, "title": r.title, "code": r.code, "badge": r.badge})).collect::<Vec<_>>(),
         })
     }
-
-    /// The goldens: `EDE_SHELL_DEMO_INSTALLS=rows|waiting`.
-    pub fn demo() -> Self {
-        let row = |id: &str, title: &str, code: &str, badge: &str| api::holder::InstallRow { id: id.into(), title: title.into(), code: code.into(), badge: badge.into() };
-        let state = match std::env::var("EDE_SHELL_DEMO_INSTALLS").as_deref() {
-            Ok("rows") => InstallState { rows: vec![row("n", "Pixel 9", "HNMBN A0319", "New install"), row("t3", "Mira · Mira's new iPhone", "776AF T3NNF", "Reset")], ..Default::default() },
-            Ok("waiting") => InstallState { waiting: Some("HNMBN A0319".into()), ..Default::default() },
-            _ => InstallState::default(),
-        };
-        Self { state, ..Default::default() }
-    }
 }
 
 #[cfg(test)]

@@ -15,6 +15,10 @@ export interface SelectPickerOption {
   selectedLabel?: string
   disabled?: boolean
   image?: string
+  /** #EXP-2628: a mono id leading the label (`EXP-12`); the search matches it. */
+  identifier?: string
+  /** The row's muted end run; the search matches it. */
+  hint?: string
 }
 
 export interface SelectPreset {
@@ -87,4 +91,24 @@ export function selectTriggerText(presets: readonly SelectPreset[], options: rea
   if (chosen.length === 0) return null
   if (chosen.length > 1 && countLabel) return countLabel.replace(`{count}`, String(chosen.length))
   return chosen.map((o) => o.selectedLabel ?? o.label ?? o.value).join(`, `)
+}
+
+/** #EXP-2628: does `option` show for `query`? The trimmed query empty, or
+ *  its label, identifier or hint holding it (case-insensitive substring).
+ *  Every renderer's LOCAL filter (inline, unbound options). */
+export function selectOptionMatches(option: { label?: string; value?: string; identifier?: string; hint?: string }, query: string): boolean {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return true
+  return [option.label ?? option.value ?? ``, option.identifier ?? ``, option.hint ?? ``].some((field) => field.toLowerCase().includes(needle))
+}
+
+/** #EXP-2628: the create row's text: `createLabel` with every `{query}` =
+ *  the trimmed query, while that is not empty and no ENABLED option's label
+ *  equals it case-insensitively; null = no row. */
+export function selectCreateRow(createLabel: string | null | undefined, query: string, options: readonly SelectPickerOption[]): string | null {
+  const q = query.trim()
+  if (!createLabel || !q) return null
+  const lower = q.toLowerCase()
+  if (options.some((o) => !o.disabled && (o.label ?? o.value).toLowerCase() === lower)) return null
+  return createLabel.split(`{query}`).join(q)
 }

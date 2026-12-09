@@ -1096,6 +1096,18 @@ impl Surface {
         let v = n.props.get("value").map(js).unwrap_or_default();
         let owner = self.node_by_id(owner_id).cloned();
         let multiple = owner.as_ref().and_then(|o| o.props.get("multiple")).and_then(Value::as_bool).unwrap_or(false);
+        // #EXP-2628: the create row fires `create {query}`; a single Select
+        // closes, a multiple one stays open.
+        if n.props.get("create").and_then(Value::as_bool) == Some(true) {
+            let query = n.props.get("query").map(js).unwrap_or_default();
+            let mut out = self.fire(owner_id, "create", Some(json!({"query": query})));
+            if multiple {
+                out.push(OutEvent::Relayout);
+            } else {
+                out.extend(self.set_open(owner_id, false));
+            }
+            return out;
+        }
         // #EXP-2625: a preset row sets its whole set (option order).
         let preset = n.props.get("preset").and_then(Value::as_bool).unwrap_or(false);
         let value = if multiple && preset {

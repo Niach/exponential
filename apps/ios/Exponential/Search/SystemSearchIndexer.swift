@@ -58,12 +58,6 @@ final class SystemSearchIndexer {
 
     // MARK: - Opening a result
 
-    /// A Spotlight item's unique id: the domain, then the item id (unique
-    /// across accounts holding the same issue).
-    nonisolated static func uniqueIdentifier(accountId: String, itemId: String) -> String {
-        "\(SystemSearch.domain(accountId: accountId))/\(itemId)"
-    }
-
     /// Routes an opened result like a push tap, under its domain's account:
     /// an issue opens the issue page, a chat the session. Anything that does
     /// not parse (or a signed-out account) leaves the normal start screen.
@@ -104,40 +98,42 @@ final class SystemSearchIndexer {
         }
     }
 
+    /// #PERF-39: the pass runs off the main actor in bounded batches
+    /// (`SystemSearch.write`); only its result lands back here.
     private func write(accountId: String, items: [SystemSearch.Item]) async {
-        let domain = SystemSearch.domain(accountId: accountId)
-        let next = Set(items.map(\.id))
         do {
-            if let previous = indexed[accountId] {
-                let left = previous.subtracting(next)
-                if !left.isEmpty {
-                    try await index.deleteSearchableItems(
-                        withIdentifiers: left.map { Self.uniqueIdentifier(accountId: accountId, itemId: $0) }
-                    )
-                }
-            } else {
-                // First pass in this process: whatever an earlier run left goes.
-                try await index.deleteSearchableItems(withDomainIdentifiers: [domain])
-            }
+            let next = try await SystemSearch.write(
+                accountId: accountId, items: items, previous: indexed[accountId], sink: Self.sink(index)
+            )
             // Cancelled meanwhile (signed out): its domain is already gone.
-            guard !Task.isCancelled else { return }
-            let searchable = items.map { item -> CSSearchableItem in
-                let attributes = CSSearchableItemAttributeSet(contentType: .content)
-                attributes.title = item.title
-                attributes.contentDescription = item.subtitle
-                attributes.keywords = item.keywords
-                return CSSearchableItem(
-                    uniqueIdentifier: Self.uniqueIdentifier(accountId: accountId, itemId: item.id),
-                    domainIdentifier: domain,
-                    attributeSet: attributes
-                )
-            }
-            if !searchable.isEmpty { try await index.indexSearchableItems(searchable) }
-            indexed[accountId] = next
+            if let next, tasks[accountId] != nil { indexed[accountId] = next }
         } catch {
             // Best effort: the next store change retries; titles never reach the log.
             logger.error("Spotlight index failed: \(error.localizedDescription)")
         }
+    }
+
+    /// CoreSpotlight behind `SystemSearch.Sink` (the index is thread-safe).
+    nonisolated private static func sink(_ index: CSSearchableIndex) -> SystemSearch.Sink {
+        nonisolated(unsafe) let index = index
+        return SystemSearch.Sink(
+            deleteDomain: { try await index.deleteSearchableItems(withDomainIdentifiers: [$0]) },
+            deleteIdentifiers: { try await index.deleteSearchableItems(withIdentifiers: $0) },
+            index: { domain, items in
+                let searchable = items.map { item -> CSSearchableItem in
+                    let attributes = CSSearchableItemAttributeSet(contentType: .content)
+                    attributes.title = item.title
+                    attributes.contentDescription = item.subtitle
+                    attributes.keywords = item.keywords
+                    return CSSearchableItem(
+                        uniqueIdentifier: "\(domain)/\(item.id)",
+                        domainIdentifier: domain,
+                        attributeSet: attributes
+                    )
+                }
+                try await index.indexSearchableItems(searchable)
+            }
+        )
     }
 
     nonisolated private static func read(_ db: Database, userId: String?) throws -> [SystemSearch.Item] {

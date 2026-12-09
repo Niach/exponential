@@ -84,7 +84,8 @@ pub fn send(press: Press, token: Option<String>) {
     });
 }
 
-/// The sessions under `EDE_SHELL_DEMO` (the goldens): the planning draft's.
+/// The planning draft's sessions (the area's own test).
+#[cfg(test)]
 pub fn demo() -> Value {
     let trace = json!([
         {"title": "Read sidebar-tree.json", "icon": "trace-read", "status": "done"},

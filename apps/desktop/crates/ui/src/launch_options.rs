@@ -375,22 +375,6 @@ pub(crate) fn inline_pin_trigger_with(
         .child(div().text_xs().child(SharedString::from(label)))
 }
 
-/// N-12 — the pin as its GLYPH alone (web `PickerTrigger iconOnly`): the
-/// session composer's Device pin inside the card; the name lives in the
-/// picker and the tooltip.
-pub(crate) fn inline_pin_glyph_trigger(id: SharedString, icon: ExpIcon, cx: &App) -> Button {
-    // a11y: named by the caller (its label, tooltip or `accessibility_label`).
-    Button::new(id)
-        .ghost()
-        .cursor_pointer()
-        .h_auto()
-        .px_1()
-        .py_0()
-        .text_color(cx.theme().muted_foreground)
-        .dropdown_caret(true)
-        .child(Icon::new(icon).size(gpui::px(12.)))
-}
-
 /// The stored glyph NAME for one machine (EXP-924: its own `icon` when it
 /// names a device icon, else its kind's default) — resolved off the synced
 /// `devices` row, so a picker row and the Devices list wear the same mark.

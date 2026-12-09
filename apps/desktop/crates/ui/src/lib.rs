@@ -372,6 +372,8 @@ mod hang_bench;
 #[cfg(test)]
 mod lag_bench;
 #[cfg(test)]
+mod repo_page_bench;
+#[cfg(test)]
 pub(crate) mod span_clock;
 #[cfg(test)]
 mod settings_bench;
@@ -423,7 +425,6 @@ pub fn init(cx: &mut App) {
     window_hooks::init(cx);
     navigation::init(cx);
     navigation::start_dev_tour(cx);
-    navigation::start_dev_call(cx);
     // #EXP-2555: the lag rig's own-background load (dev only, env-gated).
     lag_load::start(cx);
     // #FEED-237: the outbox's unacked entries go out again on start.

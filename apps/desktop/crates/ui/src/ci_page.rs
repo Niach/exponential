@@ -896,16 +896,24 @@ fn flakes_revision(cx: &App) -> u64 {
 
 /// Every synced row the page reads, as [`CiPageInput`] (`None` = no store).
 pub(crate) fn live_input(cx: &App) -> Option<CiPageInput> {
-    synced_input(page_repos(cx), cx)
+    synced_input(page_repos(cx), None, cx)
 }
 
-/// [`live_input`] over the given `repos`.
-pub(crate) fn synced_input(repos: Vec<CiPageRepo>, cx: &App) -> Option<CiPageInput> {
+/// [`live_input`] over the given `repos`; #EXP-2652: `only` = the runs and
+/// jobs of that repository alone (its page shows no other's).
+pub(crate) fn synced_input(repos: Vec<CiPageRepo>, only: Option<&str>, cx: &App) -> Option<CiPageInput> {
     let store = Store::try_global(cx)?;
     let collections = store.collections().clone();
     let viewer_id = crate::session_data::signed_in_user(cx).unwrap_or_default();
-    let runs: Vec<CiPageRun> = collections.ci_runs.read(cx).iter().map(page_run).collect();
-    let jobs: Vec<CiPageJob> = collections.ci_jobs.read(cx).iter().map(page_job).collect();
+    let (runs, jobs): (Vec<CiPageRun>, Vec<CiPageJob>) = match only {
+        None => (collections.ci_runs.read(cx).iter().map(page_run).collect(), collections.ci_jobs.read(cx).iter().map(page_job).collect()),
+        Some(repository_id) => {
+            let runs: Vec<CiPageRun> = collections.ci_runs.read(cx).iter().filter(|run| run.repository_id.as_deref() == Some(repository_id)).map(page_run).collect();
+            let ids: std::collections::HashSet<&str> = runs.iter().map(|run| run.id.as_str()).collect();
+            let jobs = collections.ci_jobs.read(cx).iter().filter(|job| ids.contains(job.run_id.as_str())).map(page_job).collect();
+            (runs, jobs)
+        }
+    };
     let pull_requests: Vec<CiPagePr> = collections.pull_requests.read(cx).iter().map(page_pr).collect();
     let trains: Vec<CiPageTrain> = collections.merge_trains.read(cx).iter().map(page_train).collect();
     let train_events: Vec<CiPageTrainEvent> = collections.merge_train_events.read(cx).iter().map(page_train_event).collect();
@@ -1071,27 +1079,61 @@ struct TreeKey {
     second: i64,
 }
 
+/// #EXP-2441: the revision of every synced table [`synced_input`] reads, and
+/// the flake registry's (empty = no store).
+pub(crate) fn synced_revisions(cx: &App) -> Vec<u64> {
+    let Some(store) = Store::try_global(cx) else { return Vec::new() };
+    let c = store.collections();
+    vec![
+        c.ci_runs.read(cx).revision(),
+        c.ci_jobs.read(cx).revision(),
+        c.pull_requests.read(cx).revision(),
+        c.merge_trains.read(cx).revision(),
+        c.merge_train_events.read(cx).revision(),
+        session_roots_stamp(cx),
+        c.devices.read(cx).revision(),
+        c.users.read(cx).revision(),
+        c.repositories.read(cx).revision(),
+        flakes_revision(cx),
+    ]
+}
+
 fn tree_key(source: Source, state: &PageState, cx: &App) -> TreeKey {
-    let revisions = match (source, Store::try_global(cx)) {
-        (Source::Live, Some(store)) => {
-            let c = store.collections();
-            vec![
-                c.ci_runs.read(cx).revision(),
-                c.ci_jobs.read(cx).revision(),
-                c.pull_requests.read(cx).revision(),
-                c.merge_trains.read(cx).revision(),
-                c.merge_train_events.read(cx).revision(),
-                c.sessions.read(cx).revision(),
-                c.devices.read(cx).revision(),
-                c.users.read(cx).revision(),
-                c.repositories.read(cx).revision(),
-                flakes_revision(cx),
-            ]
-        }
-        _ => Vec::new(),
-    };
+    let revisions = if source == Source::Live { synced_revisions(cx) } else { Vec::new() };
     let viewer = if source == Source::Live { crate::session_data::signed_in_user(cx).unwrap_or_default() } else { String::new() };
     TreeKey { state: state.clone(), revisions, viewer, second: chrono::Utc::now().timestamp() }
+}
+
+/// #EXP-2555: what [`page_tree`] reads of the sessions (each root's id and
+/// starter, [`page_input`]) as a stamp, re-hashed only when the sessions
+/// move. The sessions' revision moves on every agent turn (a title, a
+/// digest), and with it in [`TreeKey`] the next render (a hover) rebuilt the
+/// whole page (a third of a second at ~42,000 jobs).
+fn session_roots_stamp(cx: &App) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    thread_local! {
+        static MEMO: std::cell::Cell<Option<(gpui::EntityId, u64, u64)>> = const { std::cell::Cell::new(None) };
+    }
+    let Some(store) = Store::try_global(cx) else { return 0 };
+    let sessions = store.collections().sessions.clone();
+    let (id, revision) = (sessions.entity_id(), sessions.read(cx).revision());
+    if let Some((memo_id, memo_revision, stamp)) = MEMO.with(std::cell::Cell::get) {
+        if memo_id == id && memo_revision == revision {
+            return stamp;
+        }
+    }
+    let mut roots: Vec<(&str, Option<&str>)> = sessions
+        .read(cx)
+        .iter()
+        .filter(|session| session.parent_id.is_none())
+        .map(|session| (session.id.as_str(), session.user_id.as_deref()))
+        .collect();
+    roots.sort_unstable();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    roots.hash(&mut hasher);
+    let stamp = hasher.finish();
+    MEMO.with(|memo| memo.set(Some((id, revision, stamp))));
+    stamp
 }
 
 impl CiPageView {
@@ -1099,14 +1141,9 @@ impl CiPageView {
         Self::build(Source::Live, window, cx)
     }
 
-    /// ci-page.json `scenario`, no server; on the Overview, DEV-ONLY
-    /// `EXP_DEV_CI_TAB=train|runners` on that tab (their pictures).
+    /// ci-page.json `scenario`, no server, on the Overview.
     pub(crate) fn specimen(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut this = Self::build(Source::Specimen, window, cx);
-        if let Some(tab) = std::env::var("EXP_DEV_CI_TAB").ok().as_deref().and_then(CiTab::parse) {
-            this.state.tab = tab;
-        }
-        this
+        Self::build(Source::Specimen, window, cx)
     }
 
     fn build(source: Source, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -1462,6 +1499,49 @@ mod tests {
         });
         vcx.run_until_parked();
         assert!(builds() > settled, "a synced run builds the tree again");
+    }
+
+    /// #EXP-2555: a session write that moves no root and no starter (an
+    /// agent turn: its title, its digest) builds nothing; a new root does.
+    #[gpui::test]
+    fn an_agent_turn_does_not_rebuild_the_tree(cx: &mut gpui::TestAppContext) {
+        let (spans, _spans) = crate::span_clock::SpanClock::install();
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+            crate::init(cx);
+            let store = Store::open(cx, None, None);
+            cx.set_global(store);
+        });
+        let session = |id: &str, title: &str| -> domain::rows::SessionRow {
+            serde_json::from_value(json!({"id": id, "team_id": "t0", "root_id": id, "user_id": "u1", "status": "idle", "title": title, "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z"})).unwrap()
+        };
+        let write = |vcx: &mut gpui::VisualTestContext, row: domain::rows::SessionRow| {
+            vcx.update(|_, cx| {
+                let sessions = Store::global(cx).collections().sessions.clone();
+                sessions.update(cx, |sessions, cx| {
+                    sessions.seed(sync::ShapeRow::key(&row), row);
+                    cx.notify();
+                });
+            });
+        };
+        let (view, vcx) = cx.add_window_view(|window, cx| CiPageView::new(window, cx));
+        write(vcx, session("s1", "First"));
+        vcx.run_until_parked();
+        let builds = || spans.entries("ci_page.build");
+        let settled = builds();
+        for k in 0..3 {
+            write(vcx, session("s1", &format!("Turn {k}")));
+            view.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+        }
+        // The clock's second may tick once meanwhile (a running row's duration).
+        assert!(builds() <= settled + 1, "agent turns built the tree {} times", builds() - settled);
+        let turned = builds();
+        write(vcx, session("s2", "A new root"));
+        view.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        assert!(builds() > turned, "a new root builds the tree again");
     }
 
 }

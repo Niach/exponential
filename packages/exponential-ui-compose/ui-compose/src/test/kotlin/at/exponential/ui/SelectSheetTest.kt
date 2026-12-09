@@ -69,6 +69,9 @@ class SelectSheetTest {
         for ((name, props) in listOf(
             "presets" to ""","multiple":true,"presets":[{"label":"All teams"}]""",
             "avatars" to ""","options":[{"label":"Exponential","value":"t1","image":""},{"label":"Acme","value":"t2"}]""",
+            // #EXP-2628: the create row and the issue rows' identifier.
+            "create" to ""","createLabel":"Create {query}"""",
+            "identifiers" to ""","options":[{"label":"Fix login","value":"i1","identifier":"EXP-12"}]""",
         )) {
             val m = surface(wide, 900f, props)
             m.press("s.trigger")

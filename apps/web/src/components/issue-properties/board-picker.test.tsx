@@ -1,9 +1,10 @@
-// EXP-941: the move-to-board picker rides the ScopePicker now, so the
+// EXP-941: the move-to-board picker rides the ScopePicker (#EXP-2628: the
+// genUI Select under the board chip), so the
 // one rule that must survive the swap is the one the primitive knows nothing
 // about — a row NEVER moves the issue. It stages the confirmation dialog
 // (EXP-426: the server renumbers the issue in the target board), and only
 // "Move" reports the pick.
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Board } from "@/db/schema"
 
@@ -33,14 +34,13 @@ const { BoardPicker } = await import(
   `@/components/issue-properties/board-picker`
 )
 
-const rows = () =>
-  Array.from(document.querySelectorAll(`[data-slot=command-item]`))
+const rows = () => screen.getAllByRole(`option`)
 
 describe(`BoardPicker`, () => {
   const onSelect = vi.fn()
   beforeEach(() => onSelect.mockReset())
 
-  const open = () => {
+  const open = async () => {
     render(
       <BoardPicker
         teamId="team-1"
@@ -50,11 +50,14 @@ describe(`BoardPicker`, () => {
         onSelect={onSelect}
       />
     )
-    fireEvent.click(screen.getAllByRole(`button`)[0]!)
+    // The chip opens the Select whose invisible trigger lies under it.
+    await act(async () => {
+      fireEvent.click(screen.getByText(`Design`))
+    })
   }
 
-  it(`stages the confirmation instead of moving the issue`, () => {
-    open()
+  it(`stages the confirmation instead of moving the issue`, async () => {
+    await open()
     expect(rows()).toHaveLength(2)
     fireEvent.click(rows()[1]!)
     // The list closed and the confirmation opened — nothing moved yet.
@@ -65,8 +68,8 @@ describe(`BoardPicker`, () => {
     expect(onSelect).toHaveBeenCalledWith(`board-2`)
   })
 
-  it(`picking the board the issue is already on is a no-op`, () => {
-    open()
+  it(`picking the board the issue is already on is a no-op`, async () => {
+    await open()
     fireEvent.click(rows()[0]!)
     expect(onSelect).not.toHaveBeenCalled()
     expect(screen.queryByTestId(`issue-move-board-confirm`)).toBeNull()

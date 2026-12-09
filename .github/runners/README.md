@@ -362,13 +362,15 @@ bash .github/runners/mac/disk-keeper.sh --dry-run              # what it would d
 tail ~/Library/Logs/exponential/disk-keeper.log                # every removal + WARN lines
 ```
 
-Every 15 minutes, below 40 GB free, it deletes only stale build output until
-40 GB is free: cargo `deps` files (every profile and triple) and `incremental/`
+Every 15 minutes, below 45 GB free, it deletes only stale build output until
+45 GB is free (40 left lanes refused under 30 GB whenever a cold build wrote its
+10-15 GB, 2026-12-09): cargo `deps` files (every profile and triple) and `incremental/`
 dirs older than a day (idle worktrees' `target*` dirs, then the shared
 `CARGO_TARGET_DIR`, a profile only while no build holds its `.cargo-lock`),
 DerivedData nothing wrote to for a day, idle worktrees' `apps/ios/build` and
 Android `build/` dirs, Gradle build-cache entries older than a day, unavailable
-simulators, finished capture stacks (containers exited over a day ago, then
+simulators, the runners' reused-xcframework keys (`~/.cache/exp-ios-xcframeworks`,
+`~/.cache/exp-expcore-xcframework`) untouched for a day except each store's 3 newest, finished capture stacks (containers exited over a day ago, then
 unused volumes; never the `exponential` stack), the user's `/tmp` scratch nothing
 wrote to for a day and no process has open (lanes' `-derivedDataPath /tmp/…`,
 capture stacks: ~9 GB a day), idle worktrees' `node_modules` and
