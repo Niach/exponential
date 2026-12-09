@@ -108,8 +108,10 @@ impl SyncedRecordStore {
     }
 
     fn locked(&self) -> MutexGuard<'_, Queue> {
-        // #EXP-2653: the flusher holds it across its sqlite acks.
-        let _wait = main_wait::wait("outbox.queue");
+        // #EXP-2653: the flusher holds it across its sqlite acks. A
+        // `main_wait` span by its target (the Engine takes no path
+        // dependency, VAPP-261).
+        let _wait = tracing::trace_span!(target: "observability::wait", "wait", what = "outbox.queue").entered();
         self.queue.lock().unwrap_or_else(|e| e.into_inner())
     }
 
