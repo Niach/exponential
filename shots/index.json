@@ -1749,15 +1749,15 @@
         "file": "shots/chats/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 51770,
-        "sha256": "a071fdcc7f7a39be4fe6317cc86cd0d009b47126ce0b76afb4d3c49f108ae399"
+        "bytes": 52236,
+        "sha256": "23a7ce5a2628de6758f4e20d55eeff83a5d61c273376d105aa4545b48c181582"
       },
       "desktop": {
         "file": "shots/chats/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 52476,
-        "sha256": "2cc08acc4ec724cf577c0f066ac7b6b54be2f7feeee86c60d07cc3dec7d6b590"
+        "bytes": 52176,
+        "sha256": "4bd3ddc55a3b9ca733b2348eb552850d4ca25498bbd9034c1d74eef10330023e"
       },
       "ios": {
         "file": "shots/chats/ios.webp",
@@ -1770,15 +1770,15 @@
         "file": "shots/chats/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 63952,
-        "sha256": "71284d926202a5bdecac21b4ec2bf2abbb217524a9368b93e7c6437887b70cb1"
+        "bytes": 59450,
+        "sha256": "f4204f0aaec7cac320f12b8eac6b69d3faf8aeff06a2fc41a7c31b7c9ea2bcbc"
       },
       "web-mobile": {
         "file": "shots/chats/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 51692,
-        "sha256": "dfb40966f28f3c910637c04286c8a6aa4572036d0f4bfa500b2cb039dd4d4f24"
+        "bytes": 52086,
+        "sha256": "11e0e43f5e66dd3bd72b0f4d46e744006a04a95cc65f0ec1d55209ee3efca69a"
       }
     },
     "ci": {
