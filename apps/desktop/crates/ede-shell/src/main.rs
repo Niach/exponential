@@ -2237,6 +2237,47 @@ fn taskbar_popup_room(header: &mut SurfaceHeader, (out_w, out_h): (u32, u32)) {
 /// output's room for them changed (an output that arrived or changed after
 /// the popup opened), their windows at their roots' laid-out heights (a
 /// popup's rows arrive after it opened).
+/// #EXP-2555: wakes the main loop from the shell's own side (a surface
+/// opened or closed: a taskbar popup fits its content from the next turn).
+static LOOP_WAKE: std::sync::OnceLock<flume::Sender<()>> = std::sync::OnceLock::new();
+
+fn wake_loop() {
+    if let Some(wake) = LOOP_WAKE.get() {
+        let _ = wake.try_send(());
+    }
+}
+
+/// #EXP-2555: `rx` again, its every message also waking the main loop
+/// (`wake`): a thread forwards it (no producer changes its channel).
+fn woken<T: Send + 'static>(rx: mpsc::Receiver<T>, wake: &flume::Sender<()>) -> mpsc::Receiver<T> {
+    let (tx, out) = mpsc::channel();
+    let wake = wake.clone();
+    let _ = std::thread::Builder::new().name("ede-shell-wake".into()).spawn(move || {
+        while let Ok(value) = rx.recv() {
+            if tx.send(value).is_err() {
+                return;
+            }
+            let _ = wake.try_send(());
+        }
+    });
+    out
+}
+
+/// [`woken`] for a flume channel.
+fn woken_flume<T: Send + 'static>(rx: flume::Receiver<T>, wake: &flume::Sender<()>) -> flume::Receiver<T> {
+    let (tx, out) = flume::unbounded();
+    let wake = wake.clone();
+    let _ = std::thread::Builder::new().name("ede-shell-wake".into()).spawn(move || {
+        while let Ok(value) = rx.recv() {
+            if tx.send(value).is_err() {
+                return;
+            }
+            let _ = wake.try_send(());
+        }
+    });
+    out
+}
+
 fn fit_popups(shell: &SharedShell, cx: &mut App) {
     let open: Vec<Document> = {
         let s = shell.borrow();
@@ -2369,10 +2410,12 @@ fn open_layer(shell: &SharedShell, doc: &Document, cx: &mut App) {
         let next = s.layers_opened.values().max().map_or(1, |n| n + 1);
         s.layers_opened.insert(doc.name.clone(), next);
     }
+    wake_loop();
 }
 
 fn close(shell: &SharedShell, name: &str, cx: &mut App) {
     shell.borrow_mut().surfaces.close(name, cx);
+    wake_loop();
 }
 
 fn toggle_popup(shell: &SharedShell, name: &str, cx: &mut App) {
@@ -2389,6 +2432,7 @@ fn toggle_popup(shell: &SharedShell, name: &str, cx: &mut App) {
     let feed = shell.borrow().feed.clone();
     shell.borrow_mut().popups_opened.insert(name.to_string(), now_ms());
     shell.borrow_mut().surfaces.open_popup(&doc, &feed, cx);
+    wake_loop();
 }
 
 /// A change on disk: redraw an open surface, open a new layer surface,
@@ -4757,6 +4801,30 @@ fn main() {
 
         // The main loop's inputs: file changes, window lists, hotkeys,
         // thumbnails, the bus, the services, the hosted popups, the clock.
+        // #EXP-2555: each input wakes the loop when it sends; it no longer
+        // looks every 100 ms whether one did.
+        let (wake_tx, wake_rx) = flume::bounded::<()>(1);
+        let changes_rx = woken(changes_rx, &wake_tx);
+        let windows_rx = woken(windows_rx, &wake_tx);
+        let hotkeys_rx = woken(hotkeys_rx, &wake_tx);
+        let menus_rx = woken(menus_rx, &wake_tx);
+        let captures_rx = woken(captures_rx, &wake_tx);
+        let locks_rx = woken(locks_rx, &wake_tx);
+        let dbus_rx = woken(dbus_rx, &wake_tx);
+        let voice_rx = woken(voice_rx, &wake_tx);
+        let holder_feeds_rx = woken(holder_feeds_rx, &wake_tx);
+        let holder_windows_rx = woken(holder_windows_rx, &wake_tx);
+        let services_rx = woken(services_rx, &wake_tx);
+        let outputs_rx = woken(outputs_rx, &wake_tx);
+        let hosted_rx = woken(hosted_rx, &wake_tx);
+        let team_deltas = woken_flume(team_deltas, &wake_tx);
+        let urls_rx = woken(urls_rx, &wake_tx);
+        let connect_open_rx = woken(connect_open_rx, &wake_tx);
+        let signed_out_rx = woken(signed_out_rx, &wake_tx);
+        let connect_rx = woken(connect_rx, &wake_tx);
+        let account_changes = woken_flume(account_changes, &wake_tx);
+        let share_rx = woken(share_rx, &wake_tx);
+        let _ = LOOP_WAKE.set(wake_tx);
         let s = shell.clone();
         cx.spawn(async move |cx| {
             let mut minute = clock::time();
@@ -4967,7 +5035,24 @@ fn main() {
                     cx.update(|cx| refresh(&s, cx));
                 }
                 cx.update(|cx| fit_popups(&s, cx));
-                cx.background_executor().timer(Duration::from_millis(100)).await;
+                // #EXP-2555: what is time-driven keeps the 100 ms beat while it
+                // runs (a toast's or the OSD's end, the tray's once-a-second
+                // refresh, a taskbar popup fitting its content, the first
+                // login's Connect); otherwise the loop sleeps until an input
+                // wakes it, the next minute, or the installs' 1 s look.
+                let beat = {
+                    let sh = s.borrow();
+                    sh.notifications.any_toast() || sh.osd_until.is_some() || tray_pending || first_login || !sh.popup_rooms.is_empty()
+                };
+                let wait = if beat {
+                    Duration::from_millis(100)
+                } else {
+                    let to_minute = Duration::from_millis(60_000 - (now_ms().rem_euclid(60_000)) as u64);
+                    to_minute.min(Duration::from_secs(1).saturating_sub(last_installs.elapsed()).max(Duration::from_millis(10)))
+                };
+                let timer = cx.background_executor().timer(wait);
+                let _ = futures_util::future::select(std::pin::pin!(wake_rx.recv_async()), std::pin::pin!(timer)).await;
+                while wake_rx.try_recv().is_ok() {}
             }
         })
         .detach();
