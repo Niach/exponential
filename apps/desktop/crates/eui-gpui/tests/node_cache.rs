@@ -44,7 +44,9 @@ fn mount(cx: &mut TestAppContext, cache: bool) -> (Entity<SurfaceView>, &mut Vis
         Pane { view }
     });
     let view = pane.read_with(vcx, |p, _| p.view.clone());
-    for _ in 0..3 {
+    // The first frames build in place; the units take their views a few
+    // per frame.
+    for _ in 0..12 {
         draw(vcx);
     }
     (view, vcx)

@@ -742,11 +742,10 @@ impl SurfaceView {
             }
         }
         if !kids.is_empty() {
-            // Most units paint anew anyway (a scroll moved them all): built
-            // in place, without a cached view's cost per unit.
+            // Most units paint anew anyway (a scroll moved them all, a
+            // refresh): built in place, without a cached view's cost per unit.
             let units = kids.iter().filter(|k| k.1).count();
-            let stale = kids.iter().filter(|k| k.1 && self.row_stale(k.0, &place)).count();
-            let inline = stale * 2 > units;
+            let inline = self.rows_in_place() || kids.iter().filter(|k| k.1 && self.row_stale(k.0, &place)).count() * 2 > units;
             for (c, unit) in kids {
                 if unit {
                     out.extend(self.cached_row(c, place, list_box, inline, window, cx));

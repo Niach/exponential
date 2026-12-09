@@ -2053,7 +2053,7 @@ impl SurfaceView {
         // #EXP-2681: a row easing in its cached view asks for its next
         // frame itself (only it repaints then).
         if (moving && !self.rows_cover_motion(now)) || !self.exiting.is_empty() {
-            window.request_animation_frame();
+            self.request_frame(window);
         }
         self.finish_rows();
         el
@@ -2210,7 +2210,7 @@ impl IntoElement for SurfaceElement {
 
 impl Element for SurfaceElement {
     type RequestLayoutState = ();
-    type PrepaintState = Option<AnyElement>;
+    type PrepaintState = (Option<AnyElement>, Option<AnyElement>);
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -2237,13 +2237,22 @@ impl Element for SurfaceElement {
         (id, ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> (Option<AnyElement>, Option<AnyElement>) {
+        // #EXP-2681: the row cache's refresh probe goes first (it tells the
+        // build whether gpui re-renders every view this frame).
+        let mut probe = self.view.update(cx, |v, cx| v.probe_element(cx));
+        if let Some(p) = probe.as_mut() {
+            p.prepaint_as_root(bounds.origin, gpui::size(AvailableSpace::Definite(px(0.0)), AvailableSpace::Definite(px(0.0))), window, cx);
+        }
         let mut el = self.view.update(cx, |v, cx| v.build(bounds, window, cx));
         el.prepaint_as_root(bounds.origin, bounds.size.map(AvailableSpace::Definite), window, cx);
-        Some(el)
+        (probe, Some(el))
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), prepaint: &mut Option<AnyElement>, window: &mut Window, cx: &mut App) {
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), (probe, prepaint): &mut (Option<AnyElement>, Option<AnyElement>), window: &mut Window, cx: &mut App) {
+        if let Some(p) = probe {
+            p.paint(window, cx);
+        }
         // FEED-200 (`swipe.rs`): registered before the nodes, so a wheel
         // event's capture pass starts with no blocker under the pointer.
         let (hits, spot) = {
