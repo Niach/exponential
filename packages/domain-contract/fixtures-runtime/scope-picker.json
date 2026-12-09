@@ -157,5 +157,13 @@
       "only": "scope-shortcut-only",
       "done": "scope-done"
     }
+  },
+  "select": {
+    "copy": {
+      "onlyTeam": "Only {team}",
+      "onlyThis": "Only this team",
+      "count": "{count} teams",
+      "board": "Board"
+    }
   }
 }

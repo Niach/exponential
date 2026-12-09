@@ -128,6 +128,9 @@ class ThemeHandle(val theme: Theme) {
      */
     fun scale(name: String): Float? = tokens["scale"]?.get(name)?.number?.toFloat()
 
+    /** #EXP-2625: a `breakpoint` token (dp; `md` = where a phone ends). */
+    fun breakpoint(name: String): Float? = tokens["breakpoint"]?.get(name)?.number?.toFloat()
+
     /** A `motion` token (ms). */
     fun motion(name: String): Float? = tokens["motion"]?.get(name)?.number?.toFloat()
 
