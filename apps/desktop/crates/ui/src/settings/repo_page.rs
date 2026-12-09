@@ -566,8 +566,9 @@ impl RepoPage {
             }
         }
         let runs: Vec<CiRunRow> = newest.into_values().cloned().collect();
-        let ids: Vec<&str> = runs.iter().map(|run| run.id.as_str()).collect();
-        let jobs = collections.ci_jobs.read(cx).iter().filter(|job| ids.contains(&job.run_id.as_str())).cloned().collect();
+        // #EXP-2658: their jobs by the run index, not a scan of every job.
+        let all_jobs = collections.ci_jobs.read(cx);
+        let jobs = runs.iter().flat_map(|run| all_jobs.in_group(&run.id)).cloned().collect();
         (runs, jobs)
     }
 

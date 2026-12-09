@@ -423,17 +423,41 @@ pub fn kind_filter_label(kind: Option<CiRunKind>) -> &'static str {
 /// push to the repository's default branch, `main` when unknown); anything
 /// else is a BRANCH run.
 pub fn ci_run_kind(run: &CiPageRun, repos: &[CiPageRepo]) -> CiRunKind {
-    if run.trigger == "merge_train" || run.merge_train_id.is_some() || run.r#ref.as_deref().unwrap_or_default().starts_with("exp-train/") {
+    ci_run_kind_of(
+        CiRunKindParts {
+            trigger: &run.trigger,
+            r#ref: run.r#ref.as_deref(),
+            pull_request_id: run.pull_request_id.as_deref(),
+            merge_train_id: run.merge_train_id.as_deref(),
+            repository_id: &run.repository_id,
+        },
+        repos,
+    )
+}
+
+/// What [`ci_run_kind`] reads of a run: a synced row's kind without
+/// building its [`CiPageRun`] (#EXP-2658).
+#[derive(Clone, Copy)]
+pub struct CiRunKindParts<'a> {
+    pub trigger: &'a str,
+    pub r#ref: Option<&'a str>,
+    pub pull_request_id: Option<&'a str>,
+    pub merge_train_id: Option<&'a str>,
+    pub repository_id: &'a str,
+}
+
+pub fn ci_run_kind_of(run: CiRunKindParts<'_>, repos: &[CiPageRepo]) -> CiRunKind {
+    if run.trigger == "merge_train" || run.merge_train_id.is_some() || run.r#ref.unwrap_or_default().starts_with("exp-train/") {
         return CiRunKind::Train;
     }
     if run.pull_request_id.is_some() || run.trigger == "pull_request" {
         return CiRunKind::PullRequest;
     }
-    if matches!(run.trigger.as_str(), "tag" | "manual" | "schedule") {
+    if matches!(run.trigger, "tag" | "manual" | "schedule") {
         return CiRunKind::Release;
     }
     let branch = repos.iter().find(|repo| repo.id == run.repository_id).and_then(|repo| repo.default_branch.as_deref()).unwrap_or("main");
-    if run.trigger == "push" && run.r#ref.as_deref() == Some(branch) { CiRunKind::Release } else { CiRunKind::Branch }
+    if run.trigger == "push" && run.r#ref == Some(branch) { CiRunKind::Release } else { CiRunKind::Branch }
 }
 
 /// The Runs tab's filter (`None` = All).
@@ -991,6 +1015,34 @@ pub fn ci_needs_you(input: &CiPageInput) -> Vec<CiNeedsRow> {
     }
     rows.sort_by(|a, b| ms_of(Some(&b.at)).unwrap_or(0).cmp(&ms_of(Some(&a.at)).unwrap_or(0)).then_with(|| a.id.cmp(&b.id)));
     rows
+}
+
+/// #EXP-2658: whether [`ci_needs_you`] reads `pr`'s runs (an open or draft
+/// PR outside the merge queue; whose it is, it checks itself).
+pub fn ci_needs_you_reads_pr(state: &str, merge_state: Option<&str>) -> bool {
+    matches!(state, "open" | "draft") && !matches!(merge_state, Some("queued" | "testing"))
+}
+
+/// #EXP-2658: the runs [`ci_needs_you`] reads: the newest run per pipeline
+/// of each pull request it reads ([`ci_needs_you_reads_pr`]), and the
+/// newest release run per repository and pipeline. The Needs you rows (and
+/// [`ci_badge`]) of `input` cut to these runs, their jobs and the jobs its
+/// merge queue events name are those of `input`.
+pub fn ci_needs_you_runs(input: &CiPageInput) -> HashSet<&str> {
+    let prs: HashSet<&str> =
+        input.pull_requests.iter().filter(|pr| ci_needs_you_reads_pr(&pr.state, pr.merge_state.as_deref())).map(|pr| pr.id.as_str()).collect();
+    let (mut per_pr, mut per_repo): (HashSet<(&str, &str)>, HashSet<(&str, &str)>) = Default::default();
+    let mut ids = HashSet::new();
+    for run in newest_first(&input.runs) {
+        let newest = match run.pull_request_id.as_deref() {
+            Some(pr) if prs.contains(pr) => per_pr.insert((pr, run.name.as_str())),
+            _ => ci_run_kind(run, &input.repos) == CiRunKind::Release && per_repo.insert((run.repository_id.as_str(), run.name.as_str())),
+        };
+        if newest {
+            ids.insert(run.id.as_str());
+        }
+    }
+    ids
 }
 
 /// `ciBadge` (nav-badges.json destination `ci`, #EXP-2247): the Needs you
@@ -1908,6 +1960,29 @@ mod tests {
         for case in cases {
             let input: CiPageInput = serde_json::from_value(case["input"].clone()).unwrap();
             assert_eq!(json!(ci_badge(&input)), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    /// #EXP-2658: the Needs you rows read only [`ci_needs_you_runs`], their
+    /// jobs and the jobs the merge queue events name.
+    #[test]
+    fn needs_you_reads_only_its_runs() {
+        let mut inputs: Vec<CiPageInput> =
+            fixture()["badgeCases"].as_array().unwrap().iter().map(|case| serde_json::from_value(case["input"].clone()).unwrap()).collect();
+        let mut mine = scenario();
+        mine.sessions = mine.pull_requests.iter().filter_map(|pr| pr.root_session_id.clone()).map(|id| CiPageSession { id, user_id: mine.viewer_id.clone() }).collect();
+        inputs.push(scenario());
+        inputs.push(mine);
+        for input in inputs {
+            let runs: HashSet<String> = ci_needs_you_runs(&input).into_iter().map(str::to_string).collect();
+            let named: HashSet<&str> = input.train_events.iter().filter_map(|event| event.ci_job_id.as_deref()).collect();
+            let cut = CiPageInput {
+                runs: input.runs.iter().filter(|run| runs.contains(&run.id)).cloned().collect(),
+                jobs: input.jobs.iter().filter(|job| runs.contains(&job.run_id) || named.contains(job.id.as_str())).cloned().collect(),
+                ..input.clone()
+            };
+            assert!(cut.runs.len() <= input.runs.len());
+            assert_eq!(ci_needs_you(&cut), ci_needs_you(&input));
         }
     }
 }

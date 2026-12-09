@@ -225,7 +225,6 @@ id_shape_row!(AppVersionRow, "app_versions");
 id_shape_row!(AppRecordRow, "app_records");
 id_shape_row!(SkillRow, "skills");
 id_shape_row!(CiRunRow, "ci_runs");
-id_shape_row!(CiJobRow, "ci_jobs");
 id_shape_row!(SidebarLayoutRow, "sidebar_layout");
 id_shape_row!(RepositoryRow, "repositories");
 id_shape_row!(MergeTrainRow, "merge_trains");
@@ -277,6 +276,20 @@ sealed_shape_row!(ConversationRow, "conversations", open_conversation, |row| {
             .any(|message| domain::sealed::is_closed(message.seal))
     })
 });
+
+// #EXP-2658: indexed by their run (the CI badge and the repository page
+// read a few runs' jobs, never all of them).
+impl ShapeRow for CiJobRow {
+    fn spec() -> &'static ShapeSpec {
+        shape_by_name("ci_jobs").expect("shape registered")
+    }
+    fn key(&self) -> RowKey {
+        RowKey::Single(self.id.clone())
+    }
+    fn group(&self) -> Option<&str> {
+        Some(self.run_id.as_str())
+    }
+}
 
 impl ShapeRow for IssueLabel {
     fn spec() -> &'static ShapeSpec {

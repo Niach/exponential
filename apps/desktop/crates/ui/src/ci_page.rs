@@ -966,6 +966,13 @@ pub(crate) fn synced_input(repos: Vec<CiPageRepo>, only: Option<&str>, cx: &App)
 /// only the viewer's root sessions and the PRs of those (Needs you lists
 /// only the viewer's PRs; release pipelines need no PR), never a whole CI
 /// page's input.
+#[cfg(test)]
+thread_local! {
+    /// #EXP-2658: the badge's derives and the jobs they read (the gate).
+    static BADGE_DERIVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static BADGE_JOBS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(crate) fn ci_badge(cx: &mut App) -> CountBadgeValue {
     type Key = (String, [gpui::EntityId; 6], [u64; 6]);
     thread_local! {
@@ -1011,6 +1018,8 @@ pub(crate) fn ci_badge(cx: &mut App) -> CountBadgeValue {
     if let Some(badge) = MEMO.with(|memo| memo.borrow().as_ref().filter(|(at, _)| *at == key).map(|(_, badge)| *badge)) {
         return badge;
     }
+    #[cfg(test)]
+    BADGE_DERIVES.with(|count| count.set(count.get() + 1));
     let sessions: Vec<CiPageSession> = mine.iter().map(|id| CiPageSession { id: id.to_string(), user_id: viewer_id.clone() }).collect();
     let mine: std::collections::HashSet<&str> = mine.into_iter().collect();
     let pull_requests: Vec<CiPagePr> = c
@@ -1023,10 +1032,38 @@ pub(crate) fn ci_badge(cx: &mut App) -> CountBadgeValue {
     let pr_ids: std::collections::HashSet<&str> = pull_requests.iter().map(|pr| pr.id.as_str()).collect();
     let train_events: Vec<CiPageTrainEvent> =
         c.merge_train_events.read(cx).iter().filter(|event| pr_ids.contains(event.pull_request_id.as_str())).map(page_train_event).collect();
-    let input = CiPageInput {
-        runs: c.ci_runs.read(cx).iter().map(page_run).collect(),
-        jobs: c.ci_jobs.read(cx).iter().map(page_job).collect(),
-        repos: page_repos(cx),
+    let read_prs: std::collections::HashSet<&str> = pull_requests
+        .iter()
+        .filter(|pr| model::ci_needs_you_reads_pr(&pr.state, pr.merge_state.as_deref()))
+        .map(|pr| pr.id.as_str())
+        .collect();
+    // #EXP-2658: only the runs Needs you reads (`ci_needs_you_runs`: the
+    // viewer's PRs' runs, the newest release run per pipeline) and their
+    // jobs (the run index), never every run and job of the account.
+    let repos = page_repos(cx);
+    let runs: Vec<CiPageRun> = c
+        .ci_runs
+        .read(cx)
+        .iter()
+        .filter(|run| match run.pull_request_id.as_deref() {
+            Some(pr) => read_prs.contains(pr),
+            None => {
+                let parts = model::CiRunKindParts {
+                    trigger: run.trigger.as_deref().unwrap_or_default(),
+                    r#ref: run.r#ref.as_deref(),
+                    pull_request_id: None,
+                    merge_train_id: run.merge_train_id.as_deref(),
+                    repository_id: run.repository_id.as_deref().unwrap_or_default(),
+                };
+                model::ci_run_kind_of(parts, &repos) == model::CiRunKind::Release
+            }
+        })
+        .map(page_run)
+        .collect();
+    let mut input = CiPageInput {
+        runs,
+        jobs: Vec::new(),
+        repos,
         pull_requests,
         sessions,
         runners: Vec::new(),
@@ -1038,6 +1075,20 @@ pub(crate) fn ci_badge(cx: &mut App) -> CountBadgeValue {
         utc_offset_minutes: 0,
         flakes: Vec::new(),
     };
+    let read: std::collections::HashSet<String> = model::ci_needs_you_runs(&input).into_iter().map(str::to_string).collect();
+    input.runs.retain(|run| read.contains(&run.id));
+    let job_rows = c.ci_jobs.read(cx);
+    let mut jobs: Vec<CiPageJob> = input.runs.iter().flat_map(|run| job_rows.in_group(&run.id)).map(page_job).collect();
+    for id in input.train_events.iter().filter_map(|event| event.ci_job_id.as_deref()) {
+        if !jobs.iter().any(|job| job.id == id) {
+            if let Some(job) = job_rows.get(id) {
+                jobs.push(page_job(job));
+            }
+        }
+    }
+    #[cfg(test)]
+    BADGE_JOBS.with(|count| count.set(count.get() + jobs.len()));
+    input.jobs = jobs;
     let badge = model::ci_badge(&input);
     MEMO.with(|memo| *memo.borrow_mut() = Some((key, badge)));
     badge
@@ -1542,6 +1593,68 @@ mod tests {
         view.update(vcx, |_, cx| cx.notify());
         vcx.run_until_parked();
         assert!(builds() > turned, "a new root builds the tree again");
+    }
+
+    /// #EXP-2658: the sidebar's CI badge derives once per CI write, and
+    /// reads only the jobs of the runs Needs you reads (the viewer's PRs'
+    /// runs, the newest release per pipeline), never every job; its count
+    /// is the whole input's.
+    #[gpui::test]
+    fn the_badge_reads_only_its_runs_jobs(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+            crate::init(cx);
+            let store = Store::open(cx, None, None);
+            cx.set_global(store);
+        });
+        fn seed<T: sync::ShapeRow>(collection: &gpui::Entity<sync::Collection<T>>, rows: Vec<Value>, cx: &mut App) {
+            collection.update(cx, |collection, cx| {
+                for row in rows {
+                    let row: T = serde_json::from_value(row).unwrap();
+                    collection.seed(sync::ShapeRow::key(&row), row);
+                }
+                cx.notify();
+            });
+        }
+        let run = |id: &str, pr: &str, state: &str, at: usize| {
+            json!({"id": id, "repository_id": "repo1", "number": at, "name": "test", "sha": "abc", "trigger": "pull_request", "pull_request_id": pr, "state": state, "created_at": format!("2026-12-01T00:{:02}:{:02}Z", at / 60 % 60, at % 60)})
+        };
+        let jobs = |run: &str, n: usize, conclusion: &str| -> Vec<Value> {
+            (0..n).map(|j| json!({"id": format!("{run}-job{j}"), "run_id": run, "check": format!("check {j}"), "status": "completed", "conclusion": if j == 0 { conclusion } else { "success" }})).collect()
+        };
+        cx.update(|cx| {
+            let viewer = crate::session_data::signed_in_user(cx).unwrap_or_default();
+            let c = Store::global(cx).collections().clone();
+            seed(&c.sessions, vec![json!({"id": "s1", "team_id": "t0", "root_id": "s1", "user_id": viewer, "status": "idle", "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z"})], cx);
+            seed(
+                &c.pull_requests,
+                vec![
+                    json!({"id": "pr1", "repository_id": "repo1", "number": 1, "state": "open", "title": "Mine", "root_session_id": "s1"}),
+                    json!({"id": "pr2", "repository_id": "repo1", "number": 2, "state": "open", "title": "Theirs"}),
+                ],
+                cx,
+            );
+            seed(&c.ci_runs, std::iter::once(run("mine", "pr1", "failed", 0)).chain((0..200).map(|r| run(&format!("other{r}"), "pr2", "failed", r + 1))).collect(), cx);
+            seed(&c.ci_jobs, jobs("mine", 3, "failure").into_iter().chain((0..200).flat_map(|r| jobs(&format!("other{r}"), 20, "failure"))).collect(), cx);
+        });
+        let whole = cx.update(|cx| synced_input(page_repos(cx), None, cx).map(|input| model::ci_badge(&input)).unwrap());
+        BADGE_DERIVES.with(|count| count.set(0));
+        BADGE_JOBS.with(|count| count.set(0));
+        assert_eq!(cx.update(ci_badge), whole);
+        assert_eq!(whole.count, 1, "the viewer's failing PR");
+        for k in 0..10 {
+            cx.update(|cx| {
+                let runs = Store::global(cx).collections().ci_runs.clone();
+                seed(&runs, vec![run(&format!("other{k}"), "pr2", if k % 2 == 0 { "passed" } else { "running" }, k + 1)], cx);
+            });
+            // Every frame asks; one derive per write.
+            for _ in 0..3 {
+                assert_eq!(cx.update(ci_badge), whole);
+            }
+        }
+        assert_eq!(BADGE_DERIVES.with(|count| count.get()), 11, "one derive per CI write");
+        assert_eq!(BADGE_JOBS.with(|count| count.get()), 11 * 3, "only the viewer's run's jobs, never the other 4,000");
     }
 
 }
