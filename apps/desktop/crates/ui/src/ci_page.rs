@@ -1081,7 +1081,7 @@ fn tree_key(source: Source, state: &PageState, cx: &App) -> TreeKey {
                 c.pull_requests.read(cx).revision(),
                 c.merge_trains.read(cx).revision(),
                 c.merge_train_events.read(cx).revision(),
-                c.sessions.read(cx).revision(),
+                session_roots_stamp(cx),
                 c.devices.read(cx).revision(),
                 c.users.read(cx).revision(),
                 c.repositories.read(cx).revision(),
@@ -1092,6 +1092,38 @@ fn tree_key(source: Source, state: &PageState, cx: &App) -> TreeKey {
     };
     let viewer = if source == Source::Live { crate::session_data::signed_in_user(cx).unwrap_or_default() } else { String::new() };
     TreeKey { state: state.clone(), revisions, viewer, second: chrono::Utc::now().timestamp() }
+}
+
+/// #EXP-2555: what [`page_tree`] reads of the sessions (each root's id and
+/// starter, [`page_input`]) as a stamp, re-hashed only when the sessions
+/// move. The sessions' revision moves on every agent turn (a title, a
+/// digest), and with it in [`TreeKey`] the next render (a hover) rebuilt the
+/// whole page (a third of a second at ~42,000 jobs).
+fn session_roots_stamp(cx: &App) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    thread_local! {
+        static MEMO: std::cell::Cell<Option<(gpui::EntityId, u64, u64)>> = const { std::cell::Cell::new(None) };
+    }
+    let Some(store) = Store::try_global(cx) else { return 0 };
+    let sessions = store.collections().sessions.clone();
+    let (id, revision) = (sessions.entity_id(), sessions.read(cx).revision());
+    if let Some((memo_id, memo_revision, stamp)) = MEMO.with(std::cell::Cell::get) {
+        if memo_id == id && memo_revision == revision {
+            return stamp;
+        }
+    }
+    let mut roots: Vec<(&str, Option<&str>)> = sessions
+        .read(cx)
+        .iter()
+        .filter(|session| session.parent_id.is_none())
+        .map(|session| (session.id.as_str(), session.user_id.as_deref()))
+        .collect();
+    roots.sort_unstable();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    roots.hash(&mut hasher);
+    let stamp = hasher.finish();
+    MEMO.with(|memo| memo.set(Some((id, revision, stamp))));
+    stamp
 }
 
 impl CiPageView {
@@ -1457,6 +1489,49 @@ mod tests {
         });
         vcx.run_until_parked();
         assert!(builds() > settled, "a synced run builds the tree again");
+    }
+
+    /// #EXP-2555: a session write that moves no root and no starter (an
+    /// agent turn: its title, its digest) builds nothing; a new root does.
+    #[gpui::test]
+    fn an_agent_turn_does_not_rebuild_the_tree(cx: &mut gpui::TestAppContext) {
+        let (spans, _spans) = crate::span_clock::SpanClock::install();
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+            crate::init(cx);
+            let store = Store::open(cx, None, None);
+            cx.set_global(store);
+        });
+        let session = |id: &str, title: &str| -> domain::rows::SessionRow {
+            serde_json::from_value(json!({"id": id, "team_id": "t0", "root_id": id, "user_id": "u1", "status": "idle", "title": title, "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z"})).unwrap()
+        };
+        let write = |vcx: &mut gpui::VisualTestContext, row: domain::rows::SessionRow| {
+            vcx.update(|_, cx| {
+                let sessions = Store::global(cx).collections().sessions.clone();
+                sessions.update(cx, |sessions, cx| {
+                    sessions.seed(sync::ShapeRow::key(&row), row);
+                    cx.notify();
+                });
+            });
+        };
+        let (view, vcx) = cx.add_window_view(|window, cx| CiPageView::new(window, cx));
+        write(vcx, session("s1", "First"));
+        vcx.run_until_parked();
+        let builds = || spans.entries("ci_page.build");
+        let settled = builds();
+        for k in 0..3 {
+            write(vcx, session("s1", &format!("Turn {k}")));
+            view.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+        }
+        // The clock's second may tick once meanwhile (a running row's duration).
+        assert!(builds() <= settled + 1, "agent turns built the tree {} times", builds() - settled);
+        let turned = builds();
+        write(vcx, session("s2", "A new root"));
+        view.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        assert!(builds() > turned, "a new root builds the tree again");
     }
 
 }
