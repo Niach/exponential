@@ -709,3 +709,72 @@ pub fn runner_os_label(platform: Option<String>) -> DcResult<Option<String>> {
     guard(|| Ok(d::runner_os_label(platform.as_deref()).map(Into::into)))
 }
 
+
+// ── #EXP-2665 THE JOB GRAPH AND THE LOG VIEW ─────────────────────────────
+
+/// A job with what the JobGraph reads beyond [`DcCiJob`]: its key in the
+/// pipeline file and the keys it needs.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiGraphJobInput {
+    pub job: DcCiJob,
+    pub key: Option<String>,
+    pub needs: Vec<String>,
+}
+
+/// One JobGraph job; `status` = the catalogue's ciStatus (passed, failed,
+/// running, queued, cancelled, skipped).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiGraphJob {
+    pub id: String,
+    pub name: String,
+    pub status: String,
+    pub duration: Option<String>,
+    pub needs: Vec<String>,
+}
+
+/// One LogView section (a `##[group]` of the log).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiLogSection {
+    pub status: String,
+    pub duration: Option<String>,
+}
+
+/// `ciJobGraph` (ci-run.json `jobGraphCases`): the run's jobs as the
+/// JobGraph's, planner order, `needs` = job ids.
+#[uniffi::export]
+pub fn ci_run_job_graph(jobs: Vec<DcCiGraphJobInput>, now_ms: i64) -> DcResult<Vec<DcCiGraphJob>> {
+    guard(|| {
+        let rows = jobs
+            .into_iter()
+            .map(|input| {
+                let mut row = job_row(&input.job)?;
+                row.key = input.key;
+                row.needs = Some(domain::rows::RawJson::from_value(&json!(input.needs)));
+                Ok(row)
+            })
+            .collect::<DcResult<Vec<CiJobRow>>>()?;
+        Ok(d::ci_job_graph(&rows, now_ms)
+            .into_iter()
+            .map(|job| DcCiGraphJob { id: job.id, name: job.name, status: job.status.into(), duration: job.duration, needs: job.needs })
+            .collect())
+    })
+}
+
+/// `ciLogLines`: the log's lines as LogView takes them.
+#[uniffi::export]
+pub fn ci_run_log_lines(text: String) -> DcResult<Vec<String>> {
+    guard(|| Ok(d::ci_log_lines(&text).into_iter().map(str::to_string).collect()))
+}
+
+/// `ciLogSections` (ci-run.json `logSectionsCases`): one section per
+/// `##[group]`, its step's status and duration.
+#[uniffi::export]
+pub fn ci_run_log_sections(text: String, steps: Vec<DcCiStep>, job_running: bool, now_ms: i64) -> DcResult<Vec<DcCiLogSection>> {
+    guard(|| {
+        let steps: Vec<d::CiStep> = steps.into_iter().map(Into::into).collect();
+        Ok(d::ci_log_sections(&text, &steps, job_running, now_ms)
+            .into_iter()
+            .map(|section| DcCiLogSection { status: section.status.into(), duration: section.duration })
+            .collect())
+    })
+}

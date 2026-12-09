@@ -1644,6 +1644,18 @@ impl DcCiPageIndex {
             Ok(snapshot_of(input, query.tab, query.filter, query.kinds, query.repository_id))
         })
     }
+
+    /// #EXP-2665: [`ci_page_runs_snapshot`] over the rows held after
+    /// `patch`, at `query`'s clock.
+    pub fn runs(&self, query: DcCiRunsQuery, patch: DcCiPagePatch) -> DcResult<DcCiRunsSnapshot> {
+        guard(|| {
+            let mut held = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            Self::patch(&mut held, patch)?;
+            let input = &mut held.input;
+            input.now = query.now;
+            Ok(runs_snapshot_of(input, query.filter, query.repository_id))
+        })
+    }
 }
 
 /// `ciRunContext`: the run page's context band.
@@ -1656,4 +1668,140 @@ pub fn ci_page_run_context(run: DcCiPageRun, input: DcCiPageInput) -> DcResult<D
 #[uniffi::export]
 pub fn ci_page_scenario() -> DcResult<DcCiPageInput> {
     guard(|| Ok(d::scenario().into()))
+}
+
+// ── #EXP-2665 THE RUNS LIST (GitHub Actions style) ───────────────────────
+
+/// The runs list's Status picker (`CI_RUNS_STATUSES`, in order).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum DcCiRunsStatus {
+    #[default]
+    All,
+    Running,
+    Queued,
+    Passed,
+    Failed,
+    Cancelled,
+}
+
+/// `CiRunsFilter`: `None` = all (repository, branch, event).
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiRunsFilter {
+    pub status: DcCiRunsStatus,
+    pub repository_id: Option<String>,
+    /// A run's ref.
+    pub branch: Option<String>,
+    /// `ciRunKind` (the old Merge queue tab is `Train`).
+    pub event: Option<DcCiRunKind>,
+}
+
+/// One row of THE runs list: the list row plus its runs-list strings.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiRunsRow {
+    pub row: DcCiRunListRow,
+    /// Wide subtitle: `repo · ref · trigger · workflow`.
+    pub detail: String,
+    /// Phones: `repo · ref` (the age follows, drawn relative).
+    pub phone_detail: String,
+    /// The duration, else copy.runs.queued.
+    pub meta: String,
+}
+
+/// The runs page's whole read in one call.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiRunsSnapshot {
+    pub rows: Vec<DcCiRunsRow>,
+    /// The Repository picker (empty on the repo page).
+    pub repo_options: Vec<DcOption>,
+    /// The Branch picker (of the fixed or picked repository).
+    pub branch_options: Vec<DcOption>,
+}
+
+/// What [`DcCiPageIndex::runs`] asks.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiRunsQuery {
+    pub filter: DcCiRunsFilter,
+    /// The repo page's one repository (no Repository picker).
+    pub repository_id: Option<String>,
+    /// ISO now.
+    pub now: String,
+}
+
+impl From<DcCiRunsStatus> for d::CiRunsStatus {
+    fn from(s: DcCiRunsStatus) -> Self {
+        match s {
+            DcCiRunsStatus::All => Self::All,
+            DcCiRunsStatus::Running => Self::Running,
+            DcCiRunsStatus::Queued => Self::Queued,
+            DcCiRunsStatus::Passed => Self::Passed,
+            DcCiRunsStatus::Failed => Self::Failed,
+            DcCiRunsStatus::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
+impl From<DcCiRunsFilter> for d::CiRunsFilter {
+    fn from(f: DcCiRunsFilter) -> Self {
+        let DcCiRunsFilter { status, repository_id, branch, event } = f;
+        d::CiRunsFilter { status: status.into(), repository_id, branch, event: event.map(Into::into) }
+    }
+}
+
+impl From<d::CiRunsRow> for DcCiRunsRow {
+    fn from(r: d::CiRunsRow) -> Self {
+        let d::CiRunsRow { row, detail, phone_detail, meta } = r;
+        DcCiRunsRow { row: row.into(), detail, phone_detail, meta }
+    }
+}
+
+fn runs_snapshot_of(input: &d::CiPageInput, filter: DcCiRunsFilter, repository_id: Option<String>) -> DcCiRunsSnapshot {
+    let mut filter: d::CiRunsFilter = filter.into();
+    if repository_id.is_some() {
+        filter.repository_id = repository_id.clone();
+    }
+    DcCiRunsSnapshot {
+        rows: all(d::ci_runs(input, &filter)),
+        repo_options: if repository_id.is_some() { Vec::new() } else { all(d::ci_runs_repo_options(input)) },
+        branch_options: all(d::ci_runs_branch_options(input, filter.repository_id.as_deref())),
+    }
+}
+
+/// `ciRuns` (ci-page.json `runsCases`): THE runs list.
+#[uniffi::export]
+pub fn ci_page_runs(input: DcCiPageInput, filter: DcCiRunsFilter) -> DcResult<Vec<DcCiRunsRow>> {
+    guard(|| Ok(all(d::ci_runs(&input.into(), &filter.into()))))
+}
+
+/// `ciRunsRepoOptions`: All repositories, then every repository with a run
+/// in the window.
+#[uniffi::export]
+pub fn ci_page_runs_repo_options(input: DcCiPageInput) -> DcResult<Vec<DcOption>> {
+    guard(|| Ok(all(d::ci_runs_repo_options(&input.into()))))
+}
+
+/// `ciRunsBranchOptions` (ci-page.json `branchCases`).
+#[uniffi::export]
+pub fn ci_page_runs_branch_options(input: DcCiPageInput, repository_id: Option<String>) -> DcResult<Vec<DcOption>> {
+    guard(|| Ok(all(d::ci_runs_branch_options(&input.into(), repository_id.as_deref()))))
+}
+
+/// The runs page's rows and pickers in one call (`repository_id` = the repo
+/// page's fixed repository). A screen that recomputes keeps a
+/// [`DcCiPageIndex`] and calls [`DcCiPageIndex::runs`].
+#[uniffi::export]
+pub fn ci_page_runs_snapshot(input: DcCiPageInput, filter: DcCiRunsFilter, repository_id: Option<String>) -> DcResult<DcCiRunsSnapshot> {
+    guard(|| Ok(runs_snapshot_of(&input.into(), filter, repository_id)))
+}
+
+/// `ciRunningJobs` (#EXP-2665, nav-badges.json destination `ci`,
+/// `runningJobsCases`): the in-progress jobs of the pending runs, `muted`;
+/// 0 = no badge.
+#[uniffi::export]
+pub fn ci_page_running_jobs(runs: Vec<DcCiPageRun>, jobs: Vec<DcCiPageJob>) -> DcResult<DcCountBadge> {
+    guard(|| {
+        let runs: Vec<d::CiPageRun> = all(runs);
+        let jobs: Vec<d::CiPageJob> = all(jobs);
+        let badge = d::ci_running_jobs(&runs, &jobs);
+        Ok(DcCountBadge { count: int(badge.count), tone: "muted".into() })
+    })
 }
