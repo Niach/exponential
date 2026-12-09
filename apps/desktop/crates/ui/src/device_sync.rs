@@ -276,8 +276,9 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
             let outcome = cx
                 .background_executor()
                 .spawn({
-                    let snapshot = snapshot.clone();
+                    let mut snapshot = snapshot.clone();
                     async move {
+                        snapshot.add_sibling_live_ids();
                         // EXP-1099: a panic inside one beat (a collector, a
                         // command body, a reconcile) must not kill this
                         // detached loop without a trace — log it and beat
@@ -440,11 +441,12 @@ fn spawn_presence_keeper(
             // account active, no client) or a failed beat waits a full
             // PRESENCE_AFTER, never retries at the tick.
             *lock_recover(&last_sent) = Instant::now();
-            let Ok(snapshot) = cx.update(|cx| snapshot_for(&account_id, cx)) else {
+            let Ok(mut snapshot) = cx.update(|cx| snapshot_for(&account_id, cx)) else {
                 continue;
             };
             cx.background_executor()
                 .spawn(async move {
+                    snapshot.add_sibling_live_ids();
                     let synced_at =
                         coding::read_marker(&snapshot.settings_path, &snapshot.device_id).synced_at;
                     let input = presence_input(
@@ -628,6 +630,22 @@ enum SnapshotSkip {
     NoClient,
 }
 
+impl BeatSnapshot {
+    /// #EXP-2653: the heartbeat's live ids plus a live sibling's (the
+    /// session registry), capped; on a background thread.
+    fn add_sibling_live_ids(&mut self) {
+        let Some(ids) = self.heartbeat_live_ids.take() else { return };
+        self.heartbeat_live_ids = cap_live_ids(ids, crate::session_registry::live_ids(&self.data_dir));
+    }
+}
+
+/// The heartbeat's `liveSessionIds`: both sets, sorted and deduped; `None`
+/// past the cap. Pure.
+fn cap_live_ids(here: Vec<String>, siblings: Vec<String>) -> Option<Vec<String>> {
+    let ids: std::collections::BTreeSet<String> = here.into_iter().chain(siblings).collect();
+    (ids.len() <= api::devices::LIVE_SESSION_IDS_CAP).then(|| ids.into_iter().collect())
+}
+
 fn snapshot_for(account_id: &str, cx: &mut App) -> Result<BeatSnapshot, SnapshotSkip> {
     let account = queries::active_account(cx).ok_or(SnapshotSkip::NotActive)?;
     if account.id != account_id {
@@ -643,13 +661,14 @@ fn snapshot_for(account_id: &str, cx: &mut App) -> Result<BeatSnapshot, Snapshot
         sessions.held_branches().map(str::to_string).collect();
     let live_session_ids = sessions.session_ids();
     let active_sessions = live_session_ids.len() as u32;
+    // #EXP-2653: a live sibling's sessions are added off the main thread
+    // ([`BeatSnapshot::add_sibling_live_ids`]): the registry is a file, and
+    // each entry's liveness probe a `tasklist` run on Windows.
     let heartbeat_live_ids = {
         let mut ids: std::collections::BTreeSet<String> = live_session_ids.iter().cloned().collect();
         ids.extend(crate::session_pickup::hosted_ids(cx));
         ids.extend(crate::session_registry::left_behind());
-        // #EXP-2653: a file, and per entry a liveness probe.
-        ids.extend(main_wait::waited("session_registry.live", || crate::session_registry::live_ids(&data_dir)));
-        (ids.len() <= api::devices::LIVE_SESSION_IDS_CAP).then(|| ids.into_iter().collect::<Vec<_>>())
+        Some(ids.into_iter().collect::<Vec<_>>())
     };
     let session_activity: Vec<api::devices::SessionActivity> = sessions
         .acp_hosts()
@@ -1917,6 +1936,16 @@ fn reload_hub_settings(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2653: the heartbeat's ids join the sibling's off the main
+    /// thread, deduped and sorted; past the cap they are left out.
+    #[test]
+    fn live_ids_join_the_siblings_and_cap() {
+        let ids = cap_live_ids(vec!["b".into(), "a".into()], vec!["c".into(), "a".into()]);
+        assert_eq!(ids, Some(vec!["a".to_string(), "b".to_string(), "c".to_string()]));
+        let many: Vec<String> = (0..=api::devices::LIVE_SESSION_IDS_CAP).map(|n| format!("s{n}")).collect();
+        assert_eq!(cap_live_ids(many, Vec::new()), None);
+    }
 
     /// #FEED-210: the keeper beats only once the regular beat is late, and
     /// early enough that the server's online window never lapses: a keeper
