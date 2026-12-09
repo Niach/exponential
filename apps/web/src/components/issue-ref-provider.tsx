@@ -48,6 +48,9 @@ export interface ResolvedIssueRef {
   statusIcon: IconName
   statusColor: string
   boardSlug: string
+  /** #EXP-2664: the issue's team slug (its links open through it, never
+   *  the surface's team); absent when the team is not known here. */
+  teamSlug?: string
 }
 
 export interface IssueRefContextValue {
@@ -195,12 +198,13 @@ function useIssueRefValue({
         statusIcon: statusOption.icon,
         statusColor: statusColorCssValue(statusOption),
         boardSlug: board.slug,
+        teamSlug: slugs.get(board.teamId),
       })
     }
     // Most recently created first, so empty-query search surfaces fresh work
     // (the engine's own empty-query order).
     return rankIssueSearch(list, ``, { limit: Number.POSITIVE_INFINITY })
-  }, [issues, boardById, resolveStatus])
+  }, [issues, boardById, resolveStatus, slugs])
 
   const homeRows = useMemo(
     () => refs.filter((ref) => homeIds.has(ref.teamId)),
@@ -256,6 +260,7 @@ function useIssueRefValue({
           statusIcon: statusOption.icon,
           statusColor: statusColorCssValue(statusOption),
           boardSlug: board.slug,
+          teamSlug: slugs.get(board.teamId),
         }
       },
       search: (query, opts) =>
@@ -278,7 +283,7 @@ function useIssueRefValue({
         })
       },
     }),
-    [teamId, byIdentifier, byId, refs, homeRows, menuTeams, boardById, resolveStatus, navigate, teamSlugOf]
+    [teamId, byIdentifier, byId, refs, homeRows, menuTeams, boardById, resolveStatus, navigate, teamSlugOf, slugs]
   )
 }
 
