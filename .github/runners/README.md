@@ -362,19 +362,27 @@ bash .github/runners/mac/disk-keeper.sh --dry-run              # what it would d
 tail ~/Library/Logs/exponential/disk-keeper.log                # every removal + WARN lines
 ```
 
-Every 15 minutes, below 40 GB free, it deletes only stale build output until
-40 GB is free: cargo `deps` files (every profile and triple) and `incremental/`
+Every 15 minutes, below 45 GB free, it deletes only stale build output until
+45 GB is free (40 left lanes refused under 30 GB whenever a cold build wrote its
+10-15 GB, 2026-12-09): cargo `deps` files (every profile and triple) and `incremental/`
 dirs older than a day (idle worktrees' `target*` dirs, then the shared
 `CARGO_TARGET_DIR`, a profile only while no build holds its `.cargo-lock`),
 DerivedData nothing wrote to for a day, idle worktrees' `apps/ios/build` and
 Android `build/` dirs, Gradle build-cache entries older than a day, unavailable
-simulators, finished capture stacks (containers exited over a day ago, then
+simulators, the runners' reused-xcframework keys (`~/.cache/exp-ios-xcframeworks`,
+`~/.cache/exp-expcore-xcframework`) untouched for a day except each store's 3 newest, finished capture stacks (containers exited over a day ago, then
 unused volumes; never the `exponential` stack), the user's `/tmp` scratch nothing
 wrote to for a day and no process has open (lanes' `-derivedDataPath /tmp/…`,
 capture stacks: ~9 GB a day), idle worktrees' `node_modules` and
 `apps/ios/Tuist/.build` (~5 GB of SwiftPM artifacts each), `exp-*` lane
 simulators untouched for two days (never `exp-store`) and cargo git checkouts
-unused for three days. The runners' sccache is capped at 15 GB (`install.sh`). A worktree is live, never touched, when it is locked,
+unused for three days. The runners' sccache is capped at 15 GB (`install.sh`).
+Since 2026-12-09 it also holds 45 GB when nothing is a day old any more: every
+repo's `<repo>.cargo-target` (the hosted repo's too), whole profile dirs of
+those targets untouched for 12 hours (Android triples a Mac build left), shut-down
+iPad simulators untouched for two days, the idle runners' checkout targets and
+`_diag` logs older than three days (only while no `Runner.Worker` runs), and
+last the sccache, oldest first, down to `DISK_KEEPER_SCCACHE_GB` (8). A worktree is live, never touched, when it is locked,
 holds an `index.lock`, is a process's cwd, had a file or git write in the last
 day, or has anything uncommitted; in an idle one only git-ignored paths go.
 Still below 30 GB after cleaning = a `WARN` line in the log and one

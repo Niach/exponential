@@ -435,9 +435,22 @@ impl Builder<'_, '_> {
         // VAPP-146: "" is an ordinary single value: an option holding it (an
         // unseeded value reads as "") is the one chosen.
         let chosen: Vec<String> = if multiple { value.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect() } else { vec![value.clone()].into_iter().filter(|v| !v.is_empty() || label_of(v).is_some()).collect() };
-        let shown: Vec<String> = chosen.iter().map(|v| label_of(v).unwrap_or_else(|| v.clone())).collect();
+        // #EXP-2625: a chosen option reads its `selectedLabel` in the trigger.
+        let trigger_of = |v: &str| options.iter().find(|o| o.get("value").map(js).as_deref() == Some(v)).and_then(|o| o.get("selectedLabel").filter(|l| l.as_str().is_some_and(|l| !l.is_empty())).or_else(|| o.get("label"))).map(js);
+        let shown: Vec<String> = chosen.iter().map(|v| trigger_of(v).unwrap_or_else(|| v.clone())).collect();
         let placeholder = str_prop(&owner.props, "placeholder").map(str::to_string).unwrap_or_else(|| self.string("choose"));
-        let (text, is_placeholder) = if shown.is_empty() { (placeholder, true) } else { (shown.join(", "), false) };
+        // #EXP-2625: a checked preset names the pick (`All teams`).
+        // #EXP-2625: past one pick a multiple reads `countLabel` (`2 teams`).
+        let preset_label = multiple.then(|| crate::select_picker::checked_preset_label(&owner.props, &options, &chosen)).flatten().or_else(|| {
+            let template = str_prop(&owner.props, "countLabel").filter(|t| !t.is_empty())?;
+            let count = chosen.iter().filter(|v| label_of(v).is_some()).count();
+            (multiple && count > 1).then(|| template.replace("{count}", &count.to_string()))
+        });
+        let (text, is_placeholder) = match preset_label {
+            Some(label) => (label, false),
+            None if shown.is_empty() => (placeholder, true),
+            None => (shown.join(", "), false),
+        };
         // #EXP-1764: `triggerIcon` = a row leads its value with the chosen
         // option's `icon` (the IDE Account row's agent mark); one value only.
         let value_icon = (row && bool_prop(&owner.props, "triggerIcon") && chosen.len() == 1)
@@ -469,7 +482,8 @@ impl Builder<'_, '_> {
             self.default_a11y(trigger, "label", json!(label));
         }
         self.field_close(&owner, Some(trigger));
-        if !self.is_open(&owner.id, &Map::new(), false) {
+        // #EXP-2625: a bound `open` opens it from the host (a shortcut).
+        if !self.is_open(&owner.id, &owner.props, false) {
             return;
         }
         // #EXP-1629: `align` (row: end), `popupWidth` (row: the layout's
@@ -482,16 +496,41 @@ impl Builder<'_, '_> {
         // layout's `selectButtonPopupMinWidth`.
         let min_width = min_width.or_else(|| button.then_some(crate::layout::SELECT_BUTTON_POPUP_MIN_WIDTH as f64));
         let width = owner.props.get("popupWidth").and_then(Value::as_f64).filter(|w| w.is_finite() && *w > 0.0).or_else(|| ((row || pill) && min_width.is_none()).then_some(crate::layout::SELECT_ROW_POPUP_WIDTH as f64));
+        // #EXP-2625 (select-picker.json): on a touch phone the popup is the
+        // bottom sheet, exactly where a press Menu is (the Drawer chrome).
+        let sheet = self.ctx.menu_sheet;
         // The IDE picker: 4 under the search field, eight rows before the list scrolls.
-        let mut style = json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.xs", "padding": "$spacing.xs", "borderRadius": "$radius.md", "maxHeight": 320});
-        if let Some(w) = width {
+        let mut style = if sheet {
+            json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.md", "padding": "$spacing.lg", "width": "100%"})
+        } else {
+            json!({"display": "flex", "flexDirection": "column", "gap": "$spacing.xs", "padding": "$spacing.xs", "borderRadius": "$radius.md", "maxHeight": 320})
+        };
+        if sheet {
+        } else if let Some(w) = width {
             style["width"] = json!(w);
         } else if let Some(w) = min_width {
             style["minWidth"] = json!(w);
         }
         let (layer, root) = self.popup(&owner, "content", trigger, style);
+        if sheet {
+            let props = self.ctx.recipes.native_recipe_props("Drawer", &super::obj(json!({"side": "bottom", "dismissible": true})));
+            self.nodes[root as usize].part_query = Some(RecipeQuery::new("Drawer", "content", props, vec!["open".into()]));
+            self.nodes[root as usize].macro_query = None;
+            let h = self.part_in(root, &owner, "handle", "Box", NodeKind::Container, json!({"width": 40, "height": 4, "borderRadius": "$radius.full", "alignSelf": "center", "flexShrink": 0}), json!({}), "");
+            self.nodes[h as usize].part_query = Some(RecipeQuery::new("Drawer", "handle", crate::types::Props::new(), Vec::new()));
+            self.nodes[h as usize].macro_query = None;
+            // #EXP-2628: `title` = the sheet's title row (the Drawer's `title`).
+            if let Some(title) = str_prop(&owner.props, "title").filter(|t| !t.is_empty()).map(str::to_string) {
+                let t = self.part_in(root, &owner, "title", "Text", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"text": title, "variant": "title", "lines": 1}), "");
+                self.nodes[t as usize].part_query = Some(RecipeQuery::new("Drawer", "title", crate::types::Props::new(), Vec::new()));
+                self.nodes[t as usize].macro_query = None;
+            }
+        }
         let query = self.ctx.local.query.get(&owner.id).cloned().unwrap_or_default();
-        if bool_prop(&owner.props, "searchable") {
+        // #EXP-2625: the field shows past `SELECT_SEARCH_AFTER` options too;
+        // #EXP-2628: a `createLabel` shows it (the create row reads its query).
+        let create_label = str_prop(&owner.props, "createLabel").filter(|t| !t.is_empty()).map(str::to_string);
+        if crate::select_picker::shows_search(bool_prop(&owner.props, "searchable") || create_label.is_some(), options.len()) {
             // #EXP-1765: `searchPlaceholder` (else the built-in "Search…").
             let hint = str_prop(&owner.props, "searchPlaceholder").filter(|h| !h.is_empty()).map(str::to_string).unwrap_or_else(|| self.string("search"));
             let search = self.part_in(root, &owner, "search", "Select", NodeKind::Leaf, json!({"alignSelf": "stretch", "flexShrink": 0}), json!({"placeholder": hint, "value": query, "icon": super::builtin_icon("Select.search")}), "");
@@ -501,21 +540,22 @@ impl Builder<'_, '_> {
         // bottom `fade` while more options sit below (SearchList's).
         let body = self.part_in(root, &owner, "body", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "column", "position": "relative", "flexShrink": 1, "minHeight": 0}), json!({}), "");
         self.nodes[body as usize].part_query = None;
-        let list = self.part_in(body, &owner, "list", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "column", "flexShrink": 1, "minHeight": 0, "overflowY": "scroll", "maxHeight": 256, "gap": if button { crate::layout::SELECT_BUTTON_ITEM_GAP } else { 0.0 }}), json!({}), "");
+        let list = self.part_in(body, &owner, "list", "Box", NodeKind::Container, if sheet { json!({"display": "flex", "flexDirection": "column", "flexShrink": 1, "minHeight": 0, "overflowY": "scroll", "gap": 0.0}) } else { json!({"display": "flex", "flexDirection": "column", "flexShrink": 1, "minHeight": 0, "overflowY": "scroll", "maxHeight": 256, "gap": if button { crate::layout::SELECT_BUTTON_ITEM_GAP } else { 0.0 }}) }, json!({}), "");
         self.nodes[list as usize].part_query = None;
         // #EXP-1765: while `loading` the list holds the Skeleton's rows (its
         // own recipe, the item row's height) in place of the options.
         if bool_prop(&owner.props, "loading") {
             let skeleton = self.part_in(list, &owner, "skeleton", "Skeleton", NodeKind::Leaf, json!({"alignSelf": "stretch", "flexShrink": 0}), json!({"rows": crate::layout::SELECT_LOADING_ROWS}), "");
             self.skeleton_rows(skeleton);
-            self.push_layer(layer, root, &owner, LayerPlacement::Anchored { anchor: value_node.unwrap_or(trigger), side: OverlaySide::Bottom, align }, false, true, width.is_none() && min_width.is_none(), Some(list));
-            self.place_select_popup(pill, button, value_node.is_some());
+            self.finish_select_popup(&owner, layer, root, sheet, multiple, value_node.unwrap_or(trigger), align, width.is_none() && min_width.is_none(), list, pill, button, value_node.is_some());
             return;
         }
-        let needle = query.to_lowercase();
-        // The SHOWN options (the search keeps those whose label holds it),
-        // #EXP-2161: in section order (the unsectioned first).
-        let shown: Vec<(usize, &Value)> = section_order(&options).into_iter().filter(|(_, o)| needle.is_empty() || o.get("label").map(js).unwrap_or_default().to_lowercase().contains(&needle)).collect();
+        let needle = query.trim().to_lowercase();
+        // The SHOWN options (#EXP-2628 `option_matches`: the label, the
+        // identifier or the hint holds the query), #EXP-2161: in section
+        // order (the unsectioned first).
+        let field = |o: &Value, k: &str| o.get(k).map(js).unwrap_or_default();
+        let shown: Vec<(usize, &Value)> = section_order(&options).into_iter().filter(|(_, o)| crate::select_picker::option_matches(&field(o, "label"), &field(o, "identifier"), &field(o, "hint"), &query)).collect();
         let picked: Vec<bool> = shown.iter().map(|(_, o)| chosen.contains(&o.get("value").map(js).unwrap_or_default())).collect();
         // #EXP-2161: the heading over each shown run of a section (web's
         // picker group heading): text only, never pressable.
@@ -524,6 +564,60 @@ impl Builder<'_, '_> {
             (!section.is_empty() && (position == 0 || option_section(shown[position - 1].1) != section)).then_some(section)
         }).collect();
         let shown_any = !shown.is_empty();
+        // #EXP-2625: a multiple Select's presets: radio rows over the
+        // options (All / Only <team>), then the Menu's hairline.
+        let picker_options: Vec<crate::select_picker::PickerOption> = options
+            .iter()
+            .map(|o| crate::select_picker::PickerOption {
+                value: o.get("value").map(js).unwrap_or_default(),
+                label: o.get("label").map(js),
+                selected_label: None,
+                disabled: o.get("disabled").and_then(Value::as_bool).unwrap_or(false),
+                image: o.get("image").map(js),
+            })
+            .collect();
+        let presets: Vec<crate::select_picker::SelectPreset> = if multiple {
+            owner.props.get("presets").and_then(Value::as_array).map(|a| {
+                a.iter()
+                    .filter(|p| p.is_object())
+                    .map(|p| crate::select_picker::SelectPreset {
+                        label: p.get("label").map(js).unwrap_or_default(),
+                        values: p.get("values").and_then(Value::as_array).map(|v| v.iter().map(js).collect()),
+                        disabled: p.get("disabled").and_then(Value::as_bool).unwrap_or(false),
+                    })
+                    .collect()
+            }).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        if !presets.is_empty() && needle.is_empty() {
+            let states = crate::select_picker::preset_states(&presets, &picker_options, &chosen);
+            let raw = owner.props.get("presets").and_then(Value::as_array).cloned().unwrap_or_default();
+            for (k, (preset, (checked, disabled))) in presets.iter().zip(states).enumerate() {
+                let set = crate::select_picker::preset_set(preset, &picker_options).join(",");
+                let mut props = json!({"text": preset.label, "value": set, "preset": true, "lines": 1, "selected": checked, "disabled": disabled});
+                if let Some(icon) = raw.get(k).and_then(|p| p.get("icon")).filter(|i| i.as_str().is_some_and(|i| !i.is_empty())) {
+                    props["icon"] = icon.clone();
+                }
+                if checked {
+                    props["check"] = json!(super::builtin_icon("Select.check"));
+                }
+                let item = self.part_in(list, &owner, "item", "Text", NodeKind::Leaf, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 0}), props, &format!(".preset{k}"));
+                self.nodes[item as usize].pressable = !disabled;
+                self.default_a11y(item, "role", json!("menuitemradio"));
+                if checked {
+                    self.add_state(item, "selected");
+                }
+                if disabled {
+                    self.add_state(item, "disabled");
+                }
+            }
+            let sep = self.part_in(list, &owner, "separator", "Box", NodeKind::Container, json!({"height": 1, "marginVertical": "$spacing.xs", "flexShrink": 0}), json!({}), "");
+            self.nodes[sep as usize].part_query = Some(RecipeQuery::new("Menu", "separator", crate::types::Props::new(), Vec::new()));
+            self.nodes[sep as usize].macro_query = None;
+        }
+        // #EXP-2625: any option with `image` = every row leads with an avatar.
+        let avatars = crate::select_picker::avatars(&picker_options);
         let mut heading_count = 0;
         for (position, &(i, option)) in shown.iter().enumerate() {
             if let Some(section) = &headed[position] {
@@ -561,7 +655,10 @@ impl Builder<'_, '_> {
             let icon = option.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string);
             let description = option.get("description").map(js).filter(|d| !d.is_empty());
             let hint = option.get("hint").map(js).filter(|h| !h.is_empty());
-            let item = if icon.is_some() || description.is_some() || hint.is_some() {
+            let avatar = avatars.get(i).cloned().flatten();
+            // #EXP-2628: an issue row's mono `identifier` leads its label.
+            let identifier = option.get("identifier").map(js).filter(|s| !s.is_empty());
+            let item = if icon.is_some() || description.is_some() || hint.is_some() || avatar.is_some() || identifier.is_some() {
                 // #EXP-1629: an option with a glyph or a `description` is a
                 // row of parts (the IDE picker's row): the `itemIcon`, the
                 // `itemText` column (`itemLabel` over the muted
@@ -573,9 +670,22 @@ impl Builder<'_, '_> {
                     style["fontFamily"] = json!("$type.family.mono");
                 }
                 let item = self.part_in(list, &owner, "item", "Box", NodeKind::Container, style, json!({"text": text, "value": v, "selected": selected, "disabled": disabled}), &suffix);
-                if let Some(icon) = icon {
+                if let Some((src, _)) = &avatar {
+                    let mut props = json!({"name": option.get("label").map(js).unwrap_or_default(), "size": "sm"});
+                    if let Some(src) = src {
+                        props["src"] = json!(src);
+                    }
+                    self.part_in(item, &owner, "itemAvatar", "Avatar", NodeKind::Leaf, json!({"flexShrink": 0, "width": 20.0, "height": 20.0}), props, &suffix);
+                } else if let Some(icon) = icon {
                     let glyph = self.part_in(item, &owner, "itemIcon", "Icon", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"name": icon}), &suffix);
                     self.tint(glyph, option.get("iconColor"));
+                }
+                // #EXP-2628: the Menu's `identifier` (its recipe: muted mono).
+                if let Some(identifier) = identifier {
+                    let n = self.part_in(item, &owner, "itemIdentifier", "Text", NodeKind::Leaf, json!({"flexShrink": 0}), json!({"text": identifier, "lines": 1}), &suffix);
+                    self.nodes[n as usize].part_query = Some(RecipeQuery::new("Menu", "identifier", crate::types::Props::new(), Vec::new()));
+                    self.nodes[n as usize].macro_query = None;
+                    self.nodes[n as usize].lines = Some(1);
                 }
                 let column = self.part_in(item, &owner, "itemText", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "column", "flexGrow": 1, "flexShrink": 1, "minWidth": 0}), json!({}), &suffix);
                 self.part_in(column, &owner, "itemLabel", "Text", NodeKind::Leaf, json!({}), json!({"text": text, "lines": 1}), &suffix);
@@ -629,7 +739,15 @@ impl Builder<'_, '_> {
                 self.add_state(item, "disabled");
             }
         }
-        if !shown_any {
+        // #EXP-2628: the create row follows the options (a row the cursor
+        // reaches; a press fires `create {query}`).
+        let create = crate::select_picker::create_row(create_label.as_deref(), &query, &picker_options);
+        if let Some(text) = &create {
+            let props = json!({"text": text, "value": "", "create": true, "query": query.trim(), "lines": 1, "selected": false, "disabled": false, "icon": super::builtin_icon("Select.create")});
+            let item = self.part_in(list, &owner, "item", "Text", NodeKind::Leaf, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 0}), props, ".create");
+            self.nodes[item as usize].pressable = true;
+        }
+        if !shown_any && create.is_none() {
             let empty = owner.props.get("emptyText").map(js).unwrap_or_else(|| self.string("noResults"));
             self.text_part(list, &owner, "empty", &empty, "muted", "");
         }
@@ -638,8 +756,30 @@ impl Builder<'_, '_> {
         }
         // #EXP-1629: a row's popup hangs off its VALUE (the IDE's picker
         // popover: under the value, starting with it, fitted to the view).
-        self.push_layer(layer, root, &owner, LayerPlacement::Anchored { anchor: value_node.unwrap_or(trigger), side: OverlaySide::Bottom, align }, false, true, width.is_none() && min_width.is_none(), Some(list));
-        self.place_select_popup(pill, button, value_node.is_some());
+        self.finish_select_popup(&owner, layer, root, sheet, multiple, value_node.unwrap_or(trigger), align, width.is_none() && min_width.is_none(), list, pill, button, value_node.is_some());
+    }
+
+    /// Push the Select's popup layer: anchored at the trigger (its value on
+    /// a `row`), or #EXP-2625 the bottom sheet on a touch phone (Drawer
+    /// chrome; a `multiple` pins `$string.done` at its bottom).
+    #[allow(clippy::too_many_arguments)]
+    fn finish_select_popup(&mut self, owner: &LNode, layer: u32, root: u32, sheet: bool, multiple: bool, anchor: u32, align: OverlayAlign, fit: bool, list: u32, pill: bool, button: bool, row: bool) {
+        if sheet {
+            if multiple {
+                let label = self.string("done");
+                let done = self.part_in(root, owner, "done", "Button", NodeKind::Leaf, json!({"alignSelf": "stretch", "flexShrink": 0}), json!({"label": label, "variant": "default"}), "");
+                self.nodes[done as usize].pressable = true;
+                // The default Button's own recipe (its fill), as FileUpload's Browse.
+                self.nodes[done as usize].own_query = Some(RecipeQuery::new("Button", "root", self.ctx.recipes.native_recipe_props("Button", &self.nodes[done as usize].props.clone()), Vec::new()));
+            }
+            self.push_layer(layer, root, owner, LayerPlacement::Edge(OverlaySide::Bottom), true, true, false, Some(list));
+            if let Some(spec) = self.layers.last_mut() {
+                spec.kind = "Drawer".into();
+            }
+            return;
+        }
+        self.push_layer(layer, root, owner, LayerPlacement::Anchored { anchor, side: OverlaySide::Bottom, align }, false, true, fit, Some(list));
+        self.place_select_popup(pill, button, row);
     }
 
     /// The just-pushed Select popup's placement: a `row`'s hangs off its
@@ -881,7 +1021,8 @@ impl Builder<'_, '_> {
         let placeholder = str_prop(&owner.props, "placeholder").map(str::to_string).unwrap_or_else(|| "--:--".to_string());
         let trigger = self.trigger(&owner, if value.is_empty() { &placeholder } else { &value }, value.is_empty(), "TimePicker.trigger");
         self.field_close(&owner, Some(trigger));
-        if !self.is_open(&owner.id, &Map::new(), false) {
+        // #EXP-2625: a bound `open` opens it from the host (a shortcut).
+        if !self.is_open(&owner.id, &owner.props, false) {
             return;
         }
         let step = owner.props.get("step").and_then(Value::as_f64).unwrap_or(15.0).max(1.0) as u32;

@@ -199,8 +199,9 @@ impl ChatsView {
     pub fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
         let nav = nav_for_window(window, cx);
         let mut subscriptions = vec![cx.observe(&nav, |_, _, cx| cx.notify())];
-        subscriptions.extend(session_data::observe_session_collections(cx));
-        let mut view = Self {
+        // #EXP-2555: the rows and their digests, not the transcripts.
+        subscriptions.extend(session_data::observe_session_rows(cx));
+        Self {
             nav,
             scroll: ScrollHandle::new(),
             view: ChatListView::List,
@@ -210,17 +211,6 @@ impl ChatsView {
             measured_width: std::rc::Rc::new(std::cell::Cell::new(px(0.))),
             held_wake: false,
             _subscriptions: subscriptions,
-        };
-        view.apply_dev_selection();
-        view
-    }
-
-    /// DEV-ONLY (the EXP_DEV_* family, never documented for users):
-    /// `EXP_DEV_CHAT_SELECT=<id>,<id>` pre-selects those chats so a capture
-    /// lands on the selection bar without synthetic input.
-    fn apply_dev_selection(&mut self) {
-        if let Ok(spec) = std::env::var("EXP_DEV_CHAT_SELECT") {
-            self.selected = spec.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_string).collect();
         }
     }
 
@@ -445,7 +435,14 @@ impl Render for ChatsView {
             .detach();
         }
         let view_kind = self.view;
-        let rows = self.visible_rows(&model);
+        // #EXP-2555: the sections once per render (the list below paints
+        // them; the rows in displayed order follow from them): each pass
+        // clones every chat row.
+        let sections = (view_kind == ChatListView::List).then(|| chat_sections(&model.list.rows)).unwrap_or_default();
+        let rows: Vec<ChatRow> = match view_kind {
+            ChatListView::List => sections.iter().flat_map(|section| section.rows.iter().cloned()).collect(),
+            ChatListView::Archived => model.archived.rows.clone(),
+        };
         // #EXP-2027: each team's mark, loaded once per render.
         let marks = team_marks(cx);
         // The selection keeps only rows still in the list, in list order.
@@ -583,7 +580,6 @@ impl Render for ChatsView {
                 // #FEED-191: Agents, then the sections under their headers;
                 // the Archived entry leads Chats (its header shows while the
                 // entry does).
-                let sections = chat_sections(&model.list.rows);
                 let mut archived_entry = archived_entry;
                 let mut bands: Vec<gpui::AnyElement> = Vec::new();
                 for key in domain::chats::ChatSectionKey::ALL {

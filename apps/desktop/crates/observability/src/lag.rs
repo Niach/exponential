@@ -32,6 +32,11 @@ pub const HANG: Duration = Duration::from_millis(100);
 /// Frame budgets.
 pub const LONG_FRAME: Duration = Duration::from_millis(16);
 pub const VERY_LONG_FRAME: Duration = Duration::from_millis(33);
+/// #EXP-2653: a `main_wait` wait this long on the main thread logs a
+/// warning naming it (three frames' budget).
+pub const SLOW_WAIT: Duration = Duration::from_millis(50);
+/// At most one slow-wait warning per this window.
+const SLOW_WAIT_LOG_EVERY: Duration = Duration::from_secs(1);
 /// The stderr summary's period.
 pub const PRINT_EVERY: Duration = Duration::from_secs(10);
 /// A hang this long is also an error-level event, not only a transaction.
@@ -299,12 +304,13 @@ where
         lock(&shared().stack).push(Live { id: id.into_u64(), name: span.metadata().name(), label, start: Instant::now(), children: Duration::ZERO });
     }
 
-    fn on_exit(&self, id: &Id, _ctx: Context<'_, S>) {
+    fn on_exit(&self, id: &Id, ctx: Context<'_, S>) {
         if !is_main() {
             return;
         }
         let shared = shared();
         let end = Instant::now();
+        let is_wait = ctx.metadata(id).is_some_and(|meta| meta.target() == WAIT_TARGET);
         let record = {
             let mut stack = lock(&shared.stack);
             let Some(position) = stack.iter().rposition(|live| live.id == id.into_u64()) else { return };
@@ -315,12 +321,42 @@ where
             }
             SpanRecord { name: live.name, label: live.label, start: live.start, end, self_time: total.saturating_sub(live.children) }
         };
+        if is_wait {
+            note_wait(&record);
+        }
         let mut ring = lock(&shared.ring);
         if ring.len() == RING {
             ring.pop_front();
         }
         ring.push_back(record);
     }
+}
+
+/// `main_wait`'s span target.
+const WAIT_TARGET: &str = "observability::wait";
+
+/// #EXP-2653: a slow wait on the main thread names itself in the log (and
+/// so in the next event's breadcrumbs), rate-limited.
+fn note_wait(record: &SpanRecord) {
+    let waited = record.end.saturating_duration_since(record.start);
+    if !is_slow_wait(waited) {
+        return;
+    }
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    {
+        let mut last = lock(&LAST);
+        if last.is_some_and(|at| at.elapsed() < SLOW_WAIT_LOG_EVERY) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    let what = record.label.as_deref().unwrap_or("?");
+    log::warn!(target: "observability::wait", "[hang] the main thread waited {:.0} ms on {what}", ms(waited));
+}
+
+/// Pure: whether a main-thread wait this long is reported.
+fn is_slow_wait(waited: Duration) -> bool {
+    waited >= SLOW_WAIT
 }
 
 /// The live main-thread span stack, outermost first (`render(Shell) > …`).
@@ -433,6 +469,10 @@ fn report_hang(hang: Hang) {
         event.tags.insert("hang_stack".into(), top.chars().take(200).collect());
         if let Some(probe) = &hang.probe {
             event.tags.insert("hang_cause".into(), probe.cause().into());
+            // #EXP-2653: what the kernel says the main thread slept in.
+            if let Some((wait, _)) = probe.waits.first() {
+                event.tags.insert("hang_wait".into(), wait.chars().take(64).collect());
+            }
             event.extra.insert("thread".into(), probe.thread_line().into());
             event.extra.insert("system".into(), probe.system_line().into());
         }
@@ -750,9 +790,13 @@ mod tests {
         assert_eq!(lock(&shared.stats).tick_gaps.len(), 1);
     }
 
+    /// The layer tests share the one global stack: one at a time.
+    static LAYER_TESTS: Mutex<()> = Mutex::new(());
+
     #[test]
     fn the_layer_tracks_the_main_thread_stack_and_self_time() {
         use tracing_subscriber::layer::SubscriberExt as _;
+        let _serial = lock(&LAYER_TESTS);
         ACTIVE.store(true, Ordering::Relaxed);
         let subscriber = tracing_subscriber::registry().with(MainThreadLayer);
         tracing::subscriber::with_default(subscriber, || {
@@ -774,5 +818,35 @@ mod tests {
         let parse = &ring[ring.len() - 2];
         assert!(parse.self_time >= Duration::from_millis(5));
         assert!(render.self_time < parse.self_time, "the child's time is not the parent's self time");
+    }
+
+    /// #EXP-2653: a `main_wait` wait shows in the live stack as
+    /// `wait(<what>)`, nested where it ran, and lands in the ring.
+    #[test]
+    fn a_wait_names_itself_in_the_stack() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        let _serial = lock(&LAYER_TESTS);
+        ACTIVE.store(true, Ordering::Relaxed);
+        let subscriber = tracing_subscriber::registry().with(MainThreadLayer);
+        tracing::subscriber::with_default(subscriber, || {
+            mark_main_thread();
+            let outer = tracing::trace_span!("pickup.pass");
+            let _outer = outer.enter();
+            {
+                let _wait = main_wait::wait("engine.state");
+                assert_eq!(current_stack(), "pickup.pass > wait(engine.state)");
+            }
+            main_wait::waited("sync.db", || assert_eq!(current_stack(), "pickup.pass > wait(sync.db)"));
+            assert_eq!(current_stack(), "pickup.pass");
+        });
+        let ring = lock(&shared().ring);
+        assert!(ring.iter().any(|span| span.name == "wait" && span.label.as_deref() == Some("engine.state")));
+    }
+
+    #[test]
+    fn a_wait_past_three_frames_is_slow() {
+        assert!(!is_slow_wait(Duration::from_millis(49)));
+        assert!(is_slow_wait(SLOW_WAIT));
+        assert_eq!(WAIT_TARGET, main_wait::TARGET);
     }
 }

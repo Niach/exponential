@@ -50,16 +50,14 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-08-one-settings",
-    date: "2026-12-08",
-    title: "One Settings dialog, sealed app writes, and a steadier desktop environment",
-    summary: "Desktop and CLI 0.14.199, Android 0.14.171 and iOS 0.14.155 (after App Store review): Settings is one dialog with search on every platform, apps write sealed like your own messages, and eDE stays responsive under load.",
-    body: r##"- **One Settings dialog**: navigation with search, This device, Devices and the team switcher in one place; phones show it as a full-screen list.
-- **Sealed app writes**: a session an app starts and a card it answers leave sealed, like your own messages.
-- **Chats**: phones follow the bottom only when you are there, with a hint for new messages, and no "waiting on" line while the tree is busy.
-- **Find in chat**: counts only what the screen draws, and finds older sent inputs on the web.
-- **CI Secrets**: a repository's CI secrets get their own section.
-- **Steadier desktop**: eDE keeps its main loop free (captures, Xwayland and journald off the loop) and always restarts Xwayland; the desktop app survives a lost X server."##,
+    id: "2026-12-09-quicker-frames",
+    date: "2026-12-09",
+    title: "Quicker frames on the desktop, a quieter idle eDE, and one picker",
+    summary: "Desktop and CLI 0.14.201 and Android 0.14.172: the desktop redraws only what changed and answers typing at once, an idle desktop and eDE stop drawing, and Move to board and sharing use the same picker everywhere.",
+    body: r##"- **Quicker desktop**: a frame redraws only what changed, and a keystroke's frame draws at once on Wayland.
+- **Quiet when idle**: an idle desktop app stops drawing, and an idle eDE screen parks instead of re-rendering every refresh.
+- **One picker**: Move to board and the share page open the same Select on every platform, with board glyphs and colours.
+- **Fixes**: the CI page no longer rebuilds its tree on every session update, and pills in rows are properly round."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

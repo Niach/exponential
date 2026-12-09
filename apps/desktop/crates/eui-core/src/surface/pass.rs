@@ -20,11 +20,28 @@ use crate::style::{self, BoxKind};
 /// The widest a centred Dialog gets, and a side Drawer.
 pub const DIALOG_MAX_WIDTH: f32 = 512.0;
 pub const DRAWER_MAX_WIDTH: f32 = 360.0;
-/// #EXP-2549: a `panel` Dialog's frame and its least margin to the view's
-/// edges (web: `min(860px, 100% - 32px)` × `min(600px, 100% - 32px)`).
+/// #EXP-2549: a `panel` Dialog's least frame and its least margin to the
+/// view's edges; #EXP-2624: it grows with the view, `PANEL_SHARE_*` of it,
+/// up to `PANEL_MAX_*` ([`panel_frame`]; web: `min(max(860px, 80%),
+/// 1200px, 100% - 32px)` × `min(max(600px, 85%), 860px, 100% - 32px)`).
 pub const PANEL_WIDTH: f32 = 860.0;
 pub const PANEL_HEIGHT: f32 = 600.0;
+pub const PANEL_MAX_WIDTH: f32 = 1200.0;
+pub const PANEL_MAX_HEIGHT: f32 = 860.0;
+pub const PANEL_SHARE_WIDTH: f32 = 0.8;
+pub const PANEL_SHARE_HEIGHT: f32 = 0.85;
 pub const PANEL_MARGIN: f32 = 16.0;
+
+/// #EXP-2624 (fixtures/overlay-geometry.json `panel`): the centred panel's
+/// size in a `view_w` × `view_h` view: at least 860 × 600, else 80 % × 85 %
+/// of the view, at most 1200 × 860, and never closer than `PANEL_MARGIN` to
+/// the view's edges. A view with no finite height gets `PANEL_HEIGHT`.
+pub fn panel_frame(view_w: f32, view_h: f32) -> (f32, f32) {
+    let fit = |view: f32, least: f32, share: f32, most: f32| (least.max(share * view)).min(most).min(view - 2.0 * PANEL_MARGIN).max(0.0);
+    let w = fit(view_w, PANEL_WIDTH, PANEL_SHARE_WIDTH, PANEL_MAX_WIDTH);
+    let h = if view_h.is_finite() && view_h > 0.0 { fit(view_h, PANEL_HEIGHT, PANEL_SHARE_HEIGHT, PANEL_MAX_HEIGHT) } else { PANEL_HEIGHT };
+    (w, h)
+}
 /// A top/bottom Drawer takes at most this share of the viewport height.
 pub const SHEET_MAX_HEIGHT: f32 = 0.9;
 /// The widest a toast gets, and the gap between stacked toasts.
@@ -545,10 +562,9 @@ impl Surface {
                 (None, "centered".to_string(), None, 0.0, 0.0)
             }
             LayerPlacement::Centered if spec.panel == Some(false) => {
-                // #EXP-2549: the fixed settings frame, centred, capped by the
-                // view less PANEL_MARGIN on each side.
-                let w = (view.w - 2.0 * PANEL_MARGIN).clamp(0.0, PANEL_WIDTH);
-                let h = if finite { (view.h - 2.0 * PANEL_MARGIN).clamp(0.0, PANEL_HEIGHT) } else { PANEL_HEIGHT };
+                // #EXP-2549 / #EXP-2624: the settings frame, centred, growing
+                // with the view ([`panel_frame`]).
+                let (w, h) = panel_frame(view.w, if finite { view.h } else { f32::INFINITY });
                 self.layer_root_style(root, [0.0; 4], |s| {
                     s.size = Size { width: length(w), height: length(h) };
                 });

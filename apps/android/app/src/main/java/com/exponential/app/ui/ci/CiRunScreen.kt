@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.exponential.app.domain.AgentComposerSeed
 import com.exponential.app.domain.CiPage
 import com.exponential.app.domain.CiRun
 import com.exponential.app.domain.CiRunView
@@ -41,7 +40,6 @@ import kotlinx.serialization.json.contentOrNull
 fun CiRunScreen(
     onBack: () -> Unit,
     onOpenRun: (runId: String) -> Unit,
-    onFix: (AgentComposerSeed) -> Unit = {},
     onOpenPullRequest: (CiPageTarget.PullRequest) -> Unit = {},
     viewModel: CiRunViewModel = hiltViewModel(),
 ) {
@@ -80,7 +78,6 @@ fun CiRunScreen(
         onRerunFailed = viewModel::rerunFailed,
         onRerunAll = viewModel::rerunAll,
         onCancel = viewModel::cancel,
-        onFix = { viewModel.fixSeed()?.let(onFix) },
         onOpenExternal = { run?.externalUrl?.takeIf { it.isNotEmpty() }?.let { runCatching { uriHandler.openUri(it) } } },
         onBack = { if (jobOpen) viewModel.closeJob() else onBack() },
     )
@@ -105,7 +102,6 @@ fun CiRunPage(
     author: String? = null,
     jobOpen: Boolean = false,
     onRerunAll: () -> Unit = {},
-    onFix: () -> Unit = {},
     onOpenExternal: () -> Unit = {},
     context: CiPage.RunContext? = null,
     onOpenPullRequest: (String) -> Unit = {},
@@ -155,6 +151,8 @@ fun CiRunPage(
                         val job = (context?.get("job") as? JsonPrimitive)?.contentOrNull
                         if (job != null) onSelectJob(job)
                     }
+                    // #EXP-2665: a JobGraph node (wide only) picks its job.
+                    CiRunView.Events.GRAPH -> (payload?.get("id") as? JsonPrimitive)?.contentOrNull?.let(onSelectJob)
                     CiRunView.Events.MENU -> when ((payload?.get("value") as? JsonPrimitive)?.contentOrNull) {
                         "rerunAll" -> onRerunAll()
                         "openExternal" -> onOpenExternal()
@@ -162,7 +160,6 @@ fun CiRunPage(
                     CiRunView.Events.RERUN -> onRerunFailed()
                     CiRunView.Events.RERUN_ALL -> onRerunAll()
                     CiRunView.Events.CANCEL -> onCancel()
-                    CiRunView.Events.FIX -> onFix()
                     CiRunView.Events.OPEN_EXTERNAL -> onOpenExternal()
                     // #EXP-2214: a What happened row opens its pull request.
                     CiRunView.Events.OPEN_PR -> (context?.get("pr") as? JsonPrimitive)?.contentOrNull?.let(onOpenPullRequest)

@@ -199,23 +199,6 @@ where
     damage_tracker.render_output(renderer, framebuffer, age, &elements, state.clear_color())
 }
 
-/// Draws what a capture of `output` may see ([`capture_elements`]).
-pub fn render_capture<'a, 'd, R>(
-    state: &mut Ede,
-    output: &Output,
-    renderer: &mut R,
-    framebuffer: &mut R::Framebuffer<'a>,
-    age: usize,
-    damage_tracker: &'d mut OutputDamageTracker,
-) -> Result<RenderOutputResult<'d>, DamageError<R::Error>>
-where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + 'static,
-{
-    let elements = capture_elements(state, output, renderer);
-    damage_tracker.render_output(renderer, framebuffer, age, &elements, state.clear_color())
-}
-
 /// Draws `output` in software (pixman) into memory: `shared` = what a
 /// capture may see ([`capture_elements`]).
 pub fn draw_output(renderer: &mut smithay::backend::renderer::pixman::PixmanRenderer, state: &mut Ede, output: &Output, shared: bool) -> Result<headless::Frame, String> {
@@ -376,19 +359,15 @@ fn draw_offscreen_gles(
     Ok(headless::Frame { width: w, height: h, pixels })
 }
 
-/// #LOGS-2: the main loop's heartbeat for the hang watchdog
-/// (`ede_observability::LoopWatch`): a timer every `TICK`, inserted only
-/// when diagnostics or `EXP_FRAME_STATS=1` listen (an idle desktop stays
-/// idle otherwise).
-pub fn watch_main_loop(handle: &smithay::reexports::calloop::LoopHandle<'static, Ede>) {
-    use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-    let Some(mut watch) = ede_observability::LoopWatch::start() else { return };
-    let inserted = handle.insert_source(Timer::from_duration(ede_observability::TICK), move |_, _, _| {
-        watch.tick();
-        TimeoutAction::ToDuration(ede_observability::TICK)
-    });
-    if let Err(e) = inserted {
-        tracing::warn!("main-loop watchdog: {e}");
+/// #LOGS-2: the main loop's hang watchdog (`ede_observability::LoopWatch`),
+/// started on the loop's thread only when diagnostics or
+/// `EXP_FRAME_STATS=1` listen. #EXP-2555: it reads this thread from its own
+/// (in `epoll_wait` = idle), with no timer on the loop: a 50 ms heartbeat
+/// woke the compositor 20 times a second, a render attempt each with idle
+/// outputs parked.
+pub fn watch_main_loop(_handle: &smithay::reexports::calloop::LoopHandle<'static, Ede>) {
+    if ede_observability::LoopWatch::start().is_none() {
+        tracing::debug!("main-loop watchdog off (no diagnostics, no EXP_FRAME_STATS)");
     }
 }
 
@@ -450,6 +429,39 @@ pub fn frame_done(state: &mut Ede, output: &Output, presented: bool) {
     state.popups.cleanup();
     layer_map_for_output(output).cleanup();
     let _ = state.display_handle.flush_clients();
+}
+
+/// #EXP-2555: a client still waits for a frame callback [`frame_done`]
+/// sends for `output` (a window, a popup, a layer surface on it), or the
+/// session is locked (its surfaces are paced on their own). Without one,
+/// an output whose last frame was empty has nothing to pace: it waits for
+/// the next event instead of re-rendering every refresh.
+pub fn frame_callbacks_pending(state: &Ede, output: &Output) -> bool {
+    use smithay::wayland::compositor::SurfaceAttributes;
+    if state.is_locked() {
+        return true;
+    }
+    let mut pending = false;
+    let mut check = |_: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface, states: &smithay::wayland::compositor::SurfaceData| {
+        if !pending {
+            pending = !states.cached_state.get::<SurfaceAttributes>().current().frame_callbacks.is_empty();
+        }
+    };
+    for window in state.desk.space.elements() {
+        window.with_surfaces(&mut check);
+    }
+    for layer in layer_map_for_output(output).layers() {
+        layer.with_surfaces(&mut check);
+    }
+    pending
+}
+
+/// #EXP-2555: what an output whose last frame was empty does next: `true`
+/// = park (render again on the next event; a render hint, input, any
+/// client request or timer wakes the loop), `false` = keep the frame clock
+/// (a refresh later: frame callbacks out, render again).
+pub fn park_when_idle(callbacks_pending: bool, cursor_animates: bool) -> bool {
+    !callbacks_pending && !cursor_animates
 }
 
 /// The output most of `window` is on (`None` = on none).

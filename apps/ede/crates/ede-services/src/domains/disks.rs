@@ -63,6 +63,10 @@ pub fn removable(drives: &[Value], volumes: &[Value]) -> Vec<Value> {
 }
 
 impl Service for Disks {
+    /// #EXP-2555: its daemon's signals nudge the poll (no 2 s look).
+    fn watches(&self) -> Vec<crate::Watch> {
+        crate::Watch::system_daemon("org.freedesktop.UDisks2")
+    }
     fn name(&self) -> &'static str {
         "disks"
     }

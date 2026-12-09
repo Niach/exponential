@@ -7,50 +7,26 @@ import com.exponential.app.data.db.LabelEntity
 import com.exponential.app.data.db.UserEntity
 import com.exponential.app.domain.AccountOption
 import com.exponential.app.domain.AgentHealthRules
-import com.exponential.app.domain.IssuePriority
 import com.exponential.app.domain.IssueStatus
 import com.exponential.app.domain.LaunchDeviceRules
-import com.exponential.app.domain.ResolvedIssueStatus
 import com.exponential.app.domain.statusIcon
-import com.exponential.app.domain.issuePriorityOrder
 import com.exponential.app.ui.components.picker.AccountPickerOption
 import com.exponential.app.ui.components.picker.AssigneePickerMember
 import com.exponential.app.ui.components.picker.BoardPickerBoard
 import com.exponential.app.ui.components.picker.DevicePickerDevice
 import com.exponential.app.ui.components.picker.IssuePickerIssue
 import com.exponential.app.ui.components.picker.LabelPickerLabel
-import com.exponential.app.ui.components.picker.PriorityPickerOption
-import com.exponential.app.ui.components.picker.StatusPickerStatus
-import com.exponential.app.ui.theme.resolvedStatusColor
 import com.exponential.app.ui.theme.statusColor
 
 /**
  * EXP-1021: the app's rows as the shared picker contract's rows. The picker
  * package is the CONTRACT (the same five types on web, iOS and the IDE), so it
  * never learns about Room entities — the mapping lives here, once, and every
- * screen that picks a status/priority/assignee/board/label/issue goes through
+ * screen that picks an assignee/board/label/issue goes through
  * it. A second copy of one of these is how the four sheets drifted apart in
- * the first place.
+ * the first place. Status, priority and estimate are THE genUI Select
+ * (#EXP-2628, `ui/issue/IssuePropertySelects`).
  */
-
-/**
- * A resolved team status (EXP-314) as a picker row. Glyph and tint are handed
- * in RESOLVED: a started row's glyph is its position's pie clock and a builtin
- * row's colour is its semantic token, neither of which the category alone
- * carries.
- */
-fun ResolvedIssueStatus.toPickerRow(): StatusPickerStatus = StatusPickerStatus(
-    id = id,
-    name = name,
-    category = category.wire,
-    colorHex = colorHex,
-    iconName = iconName,
-    color = resolvedStatusColor(this),
-)
-
-/** The contract's priority table in its display order (urgent → none). */
-fun issuePriorityPickerOptions(): List<PriorityPickerOption> =
-    issuePriorityOrder.map { PriorityPickerOption(value = it.wire, label = it.label) }
 
 fun UserEntity.toPickerMember(): AssigneePickerMember = AssigneePickerMember(
     id = id,
@@ -142,10 +118,6 @@ fun AccountOption.toPickerAccount(): AccountPickerOption = AccountPickerOption(
     healthNote = AgentHealthRules.badgeLabel(health),
     limits = limits,
 )
-
-/** The priority a picker value names. */
-fun pickedPriority(values: Set<String>): IssuePriority? =
-    values.firstOrNull()?.let(IssuePriority::fromWire)
 
 /** #EXP-1383: a synced agent definition as an assignee picker row. */
 fun com.exponential.app.data.db.AgentDefinitionEntity.toPickerAgent(): com.exponential.app.ui.components.picker.AssigneePickerAgent =

@@ -278,7 +278,7 @@ fn every_raw_anchored_overlay_is_watched_or_exempt() {
         ("ui/src/menu_window.rs", "the menu layer's own window; its trigger is watched in controls.rs"),
         ("ui/src/shell_regions.rs", "the start menu follows the start button's painted bounds every frame"),
         ("ui/src/chat_tab_composer.rs", "the MCP picker's anchor follows the +'s painted bounds every frame (#EXP-1793)"),
-        ("ui/src/scope_pill.rs", "the cue tooltip follows the pill's painted bounds every frame (#EXP-2273)"),
+        ("ui/src/select_host.rs", "the row menu's Select (Status, Priority, Estimate, Move to board) opens at the click point, a fixed spot with no source to follow (#EXP-2628)"),
         ("eui-gpui/src/controls/zoomable_image.rs", "a control's own list, inside its control"),
     ];
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

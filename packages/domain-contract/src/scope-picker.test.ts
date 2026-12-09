@@ -85,3 +85,17 @@ describe(`multiPick (#EXP-2321)`, () => {
     test(`names: ${entry.name}`, () => expect(scopeMultiNames({ teams, ...entry.input })).toEqual(entry.expected))
   }
 })
+
+describe(`#EXP-2625 select (the popup as THE genUI Select)`, async () => {
+  const { scopeSelectProps, scopeSelectChange } = await import(`./scope-picker`)
+  test(`nodeCases`, () => {
+    for (const c of fixture.select.nodeCases as { name: string; input: object; expected?: object; expected_value?: string }[]) {
+      const got = scopeSelectProps(merged(c.input))
+      if (c.expected) expect(got, c.name).toEqual(c.expected as never)
+      else expect(got.value, c.name).toBe(c.expected_value!)
+    }
+  })
+  test(`changeCases`, () => {
+    for (const c of fixture.select.changeCases) expect(scopeSelectChange(merged(c.input)), c.name).toEqual(c.expected as never)
+  })
+})

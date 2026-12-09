@@ -977,10 +977,11 @@ impl SurfaceView {
             }
         }
         // A trigger that opens on hover (Tooltip, a hover Popover): its hover
-        // state is set after the platform delay; the core opens it.
-        if let Some(target) = n.trigger_for.clone().filter(|t| self.opens_on_hover(t)) {
+        // styles at once, the core opens it after the platform delay
+        // (`trigger_hover`, #EXP-2555).
+        if n.trigger_for.as_deref().is_some_and(|t| self.opens_on_hover(t)) {
             let hid = id.clone();
-            el = el.on_hover(cx.listener(move |this, hovered: &bool, window, cx| this.hover_trigger(&hid, &target, *hovered, window, cx)));
+            el = el.on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.hover(&hid, *hovered, cx)));
         }
         // Round 2 §1: a Resizable handle drags from an 8 px hit area centred
         // on its hairline; the core resizes from the sizes at the start.

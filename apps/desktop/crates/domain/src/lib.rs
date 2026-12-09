@@ -210,6 +210,8 @@ pub mod inbox_route;
 pub mod notification_delivery;
 pub mod issue_draft;
 pub mod issue_estimate;
+// #EXP-2628: Status / Priority / Estimate as THE genUI Select's props, fixture-locked ×4.
+pub mod issue_property_select;
 pub mod issue_graph;
 pub mod issue_move;
 pub mod issue_nesting;
@@ -291,6 +293,8 @@ pub mod settings_dialog_tables;
 pub mod sidebar_folders;
 // #EXP-2027: the sidebar tree (sidebar-tree.json), fixture-locked ×4.
 pub mod sidebar_tree;
+// #EXP-2583: a board's Flow page (board-flow.json `viewCases`), fixture-locked ×4.
+pub mod board_flow;
 // #EXP-2124: one menu table for every sidebar row (sidebar-menus.json), fixture-locked ×4.
 pub mod header_actions;
 pub mod sidebar_menus;

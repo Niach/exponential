@@ -44,7 +44,7 @@ use theme::tokens as t;
 
 use domain::board::format_short_date;
 use domain::issue_rail::{issue_rail, RailEntry, RailRow};
-use domain::options::{get_issue_priority_config, ColorToken, ISSUE_PRIORITY_OPTIONS};
+use domain::options::{get_issue_priority_config, ColorToken};
 use domain::agent_settings::AgentActorRow;
 use domain::rows::{Issue, Label, User};
 use domain::statuses::{ResolvedStatus, StatusTint};
@@ -54,7 +54,7 @@ use domain::IssueStatus;
 use crate::controls::WebControl as _;
 use crate::icons::{option_icon, registry, resolved_status_icon, ExpIcon};
 use crate::issue_detail::{apply_status_selection, set_duplicate_of};
-use crate::pickers::{estimate_menu, option_item, status_menu, StatusMenuScope, StatusPick};
+use crate::pickers::{StatusMenuScope, StatusPick};
 use crate::navigation::{nav_for_window, resolved_screen, Navigation, Screen};
 use crate::issue_header::toggle_label;
 use crate::queries::{self, BoardData};
@@ -615,6 +615,7 @@ impl IssueListView {
         // frame.
         let menu_issue = issue.clone();
         let menu_statuses = self.team_statuses.clone();
+        let list = cx.entity_id();
         let origin = None;
         let menu_origin = origin.clone();
         let is_selected = self.selected.contains(&issue.id);
@@ -801,6 +802,7 @@ impl IssueListView {
                     &menu_issue,
                     &menu_statuses,
                     menu_origin.clone(),
+                    list,
                     window,
                     cx,
                 )
@@ -918,9 +920,8 @@ pub(crate) fn render_bulk_bar<V: BulkSelectionHost>(
         }
     };
 
-    // EXP-1045: the bulk status edit rides THE status picker — the one the
-    // row chip and the detail header open, and the one the bulk LABELS
-    // beside it already did. One toolbar, one selection language.
+    // EXP-1045 / #EXP-2628: the bulk status edit rides THE genUI Select —
+    // the one the row chip and the detail header open.
     let status_menu = {
         let ids = ids.clone();
         let list = list.clone();
@@ -934,7 +935,7 @@ pub(crate) fn render_bulk_bar<V: BulkSelectionHost>(
             .as_ref()
             .map(|status| resolved_status_icon(status, cx))
             .unwrap_or_else(|| Icon::new(registry::UI_CHECKLIST));
-        let marked: Vec<String> = shared.iter().map(|status| status.group_key.clone()).collect();
+        let marked: Option<String> = shared.as_ref().map(|status| status.group_key.clone());
         let trigger = with_label(
             Button::new("bulk-status")
                 .accessibility_label("Set status")
@@ -946,58 +947,43 @@ pub(crate) fn render_bulk_bar<V: BulkSelectionHost>(
         .tooltip("Status")
         .disabled(busy)
         .into_any_element();
-        crate::picker::deferred(move |window, cx| {
-            // The team's own vocabulary (EXP-314), minus the
-            // duplicate-category rows (`StatusMenuScope::Assignable`): bulk
-            // marking has no canonical-issue picker, and
-            // status='duplicate' without duplicate_of_id breaks the pairing
-            // invariant (the single-issue path intercepts via
-            // apply_status_selection's picker).
-            let statuses = queries::team_status_options(cx, &team_id);
-            let offered: Vec<ResolvedStatus> =
-                crate::pickers::status_menu_options(&statuses, StatusMenuScope::Assignable)
-                    .into_iter()
-                    .cloned()
-                    .collect();
-            let picks = offered.clone();
-            crate::picker::status_picker::status_picker(
-                &offered,
-                crate::picker::PickerMode::Single,
-                // The shared status is marked; a mixed selection marks no
-                // row (web `indeterminate`).
-                marked.clone(),
-                trigger,
-                Rc::new(move |keys: Vec<String>, _window, cx: &mut App| {
-                    let Some(pick) = keys
-                        .first()
-                        .and_then(|key| picks.iter().find(|status| &status.group_key == key))
-                        .map(StatusPick::from_resolved)
-                    else {
-                        return;
-                    };
-                    spawn_bulk_op(
-                        list.clone(),
-                        cx,
-                        ids.clone(),
-                        false,
-                        "issues.bulkUpdate",
-                        move |trpc, chunk| {
-                            let mut input =
-                                api::issues::IssuesBulkUpdateInput::new(chunk.to_vec());
-                            pick.apply_to_bulk(&mut input);
-                            api::issues::issues_bulk_update(trpc, &input).map(|_| ())
-                        },
-                    );
-                }),
-            )
-            .disabled(busy)
-            .id("bulk-status-picker")
-            .render(window, cx)
-        })
-        .into_any_element()
+        // The team's own vocabulary (EXP-314), minus the duplicate-category
+        // rows (`StatusMenuScope::Assignable`): bulk marking has no
+        // canonical-issue picker, and status='duplicate' without
+        // duplicate_of_id breaks the pairing invariant (the single-issue path
+        // intercepts via apply_status_selection's picker).
+        let statuses = queries::team_status_options(cx, &team_id);
+        let offered: Vec<ResolvedStatus> =
+            crate::pickers::status_menu_options(&statuses, StatusMenuScope::Assignable)
+                .into_iter()
+                .cloned()
+                .collect();
+        // #EXP-2628: THE genUI Select under the button. The shared status is
+        // marked; a mixed selection marks no row (web `indeterminate`).
+        crate::property_select::status_select(
+            "bulk-status-picker",
+            &offered,
+            marked.as_deref(),
+            crate::select_host::Hosted::Trigger(trigger),
+            busy,
+            Rc::new(move |pick: StatusPick, _window, cx: &mut App| {
+                spawn_bulk_op(
+                    list.clone(),
+                    cx,
+                    ids.clone(),
+                    false,
+                    "issues.bulkUpdate",
+                    move |trpc, chunk| {
+                        let mut input = api::issues::IssuesBulkUpdateInput::new(chunk.to_vec());
+                        pick.apply_to_bulk(&mut input);
+                        api::issues::issues_bulk_update(trpc, &input).map(|_| ())
+                    },
+                );
+            }),
+        )
     };
 
-    // EXP-1045: THE priority picker (see `status_menu` above).
+    // #EXP-2628: THE genUI Select (see `status_menu` above).
     let priority_menu = {
         let ids = ids.clone();
         let list = list.clone();
@@ -1012,36 +998,28 @@ pub(crate) fn render_bulk_bar<V: BulkSelectionHost>(
         .tooltip("Priority")
         .disabled(busy)
         .into_any_element();
-        crate::picker::deferred(move |window, cx| {
-            crate::picker::priority_picker::priority_picker(
-                crate::picker::PickerMode::Single,
-                // A bulk edit has no ONE current priority.
-                Vec::new(),
-                trigger,
-                Rc::new(move |values: Vec<domain::IssuePriority>, _window, cx: &mut App| {
-                    let Some(value) = values.first().copied() else {
-                        return;
-                    };
-                    spawn_bulk_op(
-                        list.clone(),
-                        cx,
-                        ids.clone(),
-                        false,
-                        "issues.bulkUpdate",
-                        move |trpc, chunk| {
-                            let mut input =
-                                api::issues::IssuesBulkUpdateInput::new(chunk.to_vec());
-                            input.priority = Some(value);
-                            api::issues::issues_bulk_update(trpc, &input).map(|_| ())
-                        },
-                    );
-                }),
-            )
-            .disabled(busy)
-            .id("bulk-priority-picker")
-            .render(window, cx)
-        })
-        .into_any_element()
+        // #EXP-2628: THE genUI Select under the button; a bulk edit has no
+        // ONE current priority.
+        crate::property_select::priority_select(
+            "bulk-priority-picker",
+            None,
+            crate::select_host::Hosted::Trigger(trigger),
+            busy,
+            Rc::new(move |value: domain::IssuePriority, _window, cx: &mut App| {
+                spawn_bulk_op(
+                    list.clone(),
+                    cx,
+                    ids.clone(),
+                    false,
+                    "issues.bulkUpdate",
+                    move |trpc, chunk| {
+                        let mut input = api::issues::IssuesBulkUpdateInput::new(chunk.to_vec());
+                        input.priority = Some(value);
+                        api::issues::issues_bulk_update(trpc, &input).map(|_| ())
+                    },
+                );
+            }),
+        )
     };
 
     // Hidden on a solo team — one member can only self-assign, so the
@@ -1508,6 +1486,9 @@ impl Render for IssueListView {
                 .absolute()
                 .size_full(),
             )
+            // #EXP-2628: the row menu's Select (Status, Priority, Estimate,
+            // Move to board), at the pointer.
+            .children(crate::select_host::pending(cx.entity_id(), window, cx))
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
@@ -1821,16 +1802,14 @@ pub(crate) fn control_cell(id: ElementId) -> gpui::Stateful<gpui::Div> {
 /// Priority dropdown (web `PriorityDropdown`): xsmall ghost trigger with the
 /// colored priority glyph.
 ///
-/// EXP-1045: the row chip opens THE priority picker, the same one the detail
-/// header's chip does — one property, one code path. (The row CONTEXT menu
-/// keeps its hand-built submenu: a trigger-owning `Picker` cannot BE a
-/// submenu of another menu.) A picker per row, so it names itself — the
-/// default identity is the call site, which every row shares.
+/// #EXP-2628: the row chip opens THE genUI Select, the same one the detail
+/// header's chip and the row menu's Priority item do — one property, one
+/// code path. A Select per row, so it names itself.
 fn priority_dropdown(issue: &Issue, cx: &App) -> impl IntoElement {
     let config = get_issue_priority_config(issue.priority);
     let current = issue.priority;
     let issue_id = issue.id.clone();
-    let picker_id = row_id("priority-picker", &issue.id);
+    let picker_id = SharedString::from(format!("priority-picker-{}", issue.id));
 
     let trigger = Button::new(row_id("priority", &issue.id))
         .accessibility_label(format!("Change priority (current: {})", config.label))
@@ -1838,23 +1817,17 @@ fn priority_dropdown(issue: &Issue, cx: &App) -> impl IntoElement {
         .xsmall()
         .icon(option_icon(config, cx))
         .into_any_element();
-    crate::picker::deferred(move |window, cx| {
-        crate::picker::priority_picker::priority_picker(
-            crate::picker::PickerMode::Single,
-            vec![current],
-            trigger,
-            Rc::new(move |values, _window, cx| {
-                let Some(value) = values.first().copied() else {
-                    return;
-                };
-                let mut input = api::issues::IssuesUpdateInput::new(issue_id.clone());
-                input.priority = Some(value);
-                spawn_issue_update(cx, input);
-            }),
-        )
-        .id(picker_id)
-        .render(window, cx)
-    })
+    crate::property_select::priority_select(
+        picker_id,
+        Some(current),
+        crate::select_host::Hosted::Trigger(trigger),
+        false,
+        Rc::new(move |value, _window, cx| {
+            let mut input = api::issues::IssuesUpdateInput::new(issue_id.clone());
+            input.priority = Some(value);
+            spawn_issue_update(cx, input);
+        }),
+    )
 }
 
 /// Status dropdown (web `StatusDropdown`). EXP-314: the trigger renders the
@@ -1862,9 +1835,8 @@ fn priority_dropdown(issue: &Issue, cx: &App) -> impl IntoElement {
 /// picking a duplicate-category status is intercepted into the duplicate
 /// picker (L27), never a direct status write.
 ///
-/// EXP-1045: THE status picker, the same one the detail header's chip opens.
-/// (The row CONTEXT menu keeps `status_menu` — a submenu cannot be a
-/// trigger-owning `Picker`.)
+/// #EXP-2628: THE genUI Select, the same one the detail header's chip and
+/// the row menu's Status item open.
 pub(crate) fn status_dropdown(
     issue: &Issue,
     statuses: &Rc<Vec<ResolvedStatus>>,
@@ -1876,7 +1848,7 @@ pub(crate) fn status_dropdown(
     // handle (it used to be `to_vec()`'d once per row per frame).
     let statuses = statuses.clone();
     let issue_id = issue.id.clone();
-    let picker_id = row_id("status-picker", &issue.id);
+    let picker_id = SharedString::from(format!("status-picker-{}", issue.id));
 
     let trigger = Button::new(row_id("status", &issue.id))
         .accessibility_label(format!("Change status (current: {})", resolved.name))
@@ -1884,32 +1856,18 @@ pub(crate) fn status_dropdown(
         .xsmall()
         .icon(resolved_status_icon(&resolved, cx))
         .into_any_element();
-    crate::picker::deferred(move |window, cx| {
-        // Single-issue surface: the duplicate row IS offered, and
-        // `apply_status_selection` intercepts it into the canonical picker
-        // (L27). `StatusMenuScope::SingleIssue` filters NOTHING, so the
-        // frame's shared vocabulary IS the row list — no per-row `to_vec()`
-        // (EXP-915), and the lookup below rides the same handle.
-        let picks = statuses.clone();
-        crate::picker::status_picker::status_picker(
-            &statuses,
-            crate::picker::PickerMode::Single,
-            vec![current_key],
-            trigger,
-            Rc::new(move |keys, window, cx| {
-                let Some(pick) = keys
-                    .first()
-                    .and_then(|key| picks.iter().find(|status| &status.group_key == key))
-                    .map(StatusPick::from_resolved)
-                else {
-                    return;
-                };
-                apply_status_selection(issue_id.clone(), pick, window, cx);
-            }),
-        )
-        .id(picker_id)
-        .render(window, cx)
-    })
+    // Single-issue surface: the duplicate row IS offered, and
+    // `apply_status_selection` intercepts it into the canonical picker (L27).
+    // `StatusMenuScope::SingleIssue` filters NOTHING, so the frame's shared
+    // vocabulary IS the row list.
+    crate::property_select::status_select(
+        picker_id,
+        &statuses,
+        Some(&current_key),
+        crate::select_host::Hosted::Trigger(trigger),
+        false,
+        Rc::new(move |pick, window, cx| apply_status_selection(issue_id.clone(), pick, window, cx)),
+    )
 }
 
 /// EXP-957 (web `sharedValue`): the ONE group key every selected issue
@@ -2183,14 +2141,17 @@ fn assignable_users(board_id: &str, current: Option<&str>, cx: &App) -> Vec<User
 /// Mirror of the web issue context menu — ONE layout, `@exp/ui`
 /// `ISSUE_MENU_LAYOUT` (`packages/ui/src/issue-menu.ts`, the styleguide's
 /// "Issue context menu"): header label, Open issue, Mark as done / Move to
-/// backlog, Copy issue ID, Unmark duplicate, then the Status / Assignee /
-/// Priority / Labels / Estimate / Set-due-date / Move-to-board / Add-relation
-/// submenus, then Delete issue. Mutations are the §4.1 un-gated form.
+/// backlog, Copy issue ID, Unmark duplicate, then Status (item) / Assignee /
+/// Priority (item) / Labels / Estimate (item) / Set-due-date / Move-to-board
+/// (item) / Add-relation, then Delete issue. #EXP-2628: the Status, Priority
+/// and Estimate items open THE genUI Select at the pointer and carry the
+/// current value at their trailing edge. Mutations are the §4.1 un-gated form.
 pub(crate) fn build_row_context_menu(
     menu: PopupMenu,
     issue: &Issue,
     statuses: &Rc<Vec<ResolvedStatus>>,
     origin: Option<crate::navigation::TabOrigin>,
+    list: gpui::EntityId,
     window: &mut Window,
     cx: &mut gpui::Context<PopupMenu>,
 ) -> PopupMenu {
@@ -2263,29 +2224,37 @@ pub(crate) fn build_row_context_menu(
         );
     }
 
-    // Status submenu (option icons + right-side check). The trigger mirrors
-    // the row's status icon: the CURRENT status, not a generic glyph (EXP-59).
+    // Status (#EXP-2628): an ITEM that opens THE genUI Select at the
+    // pointer, like Move to board. Its glyph mirrors the row's status icon:
+    // the CURRENT status, not a generic glyph (EXP-59).
     {
         let issue_id = issue.id.clone();
         let resolved = resolve_in(issue, statuses);
         let current_key = resolved.group_key.clone();
         let statuses = statuses.clone();
         let icon = resolved_status_icon(&resolved, cx);
-        menu = menu.submenu_with_icon(Some(icon), "Status", window, cx, move |menu, _, cx| {
-            let issue_id = issue_id.clone();
-            status_menu(
-                menu,
-                &statuses,
-                &current_key,
-                // L27: a duplicate-category pick opens the picker; every other
-                // status writes.
-                StatusMenuScope::SingleIssue,
-                Rc::new(move |pick, window, cx| {
-                    apply_status_selection(issue_id.clone(), pick, window, cx)
-                }),
+        let value = resolved.name.clone();
+        menu = menu.item(crate::controls::pointer_value_item("Status", value).icon(icon).on_click(move |_, window, cx| {
+            let (issue_id, current_key, statuses) = (issue_id.clone(), current_key.clone(), statuses.clone());
+            crate::property_select::open_at_pointer(
+                list,
+                move |mount, _| {
+                    let issue_id = issue_id.clone();
+                    // L27: a duplicate-category pick opens the picker; every
+                    // other status writes.
+                    crate::property_select::status_select(
+                        format!("menu-status-{issue_id}"),
+                        &statuses,
+                        Some(&current_key),
+                        mount,
+                        false,
+                        Rc::new(move |pick, window, cx| apply_status_selection(issue_id.clone(), pick, window, cx)),
+                    )
+                },
+                window,
                 cx,
-            )
-        });
+            );
+        }));
     }
 
     // Assignee submenu (current member first, agents hidden). The trigger
@@ -2307,30 +2276,35 @@ pub(crate) fn build_row_context_menu(
         });
     }
 
-    // Priority submenu. The trigger mirrors the row's priority icon: the
-    // CURRENT priority, not a generic glyph (EXP-59).
+    // Priority (#EXP-2628): an ITEM that opens THE genUI Select at the
+    // pointer. Its glyph mirrors the row's priority icon (EXP-59).
     {
         let issue_id = issue.id.clone();
         let current = issue.priority;
         let icon = option_icon(get_issue_priority_config(current), cx);
-        menu = menu.submenu_with_icon(Some(icon), "Priority", window, cx, move |menu, _, cx| {
-            let mut menu = crate::pickers::single_select_menu(menu);
-            for option in &ISSUE_PRIORITY_OPTIONS {
-                let issue_id = issue_id.clone();
-                let value = option.value;
-                menu = menu.item(option_item(
-                    SharedString::from(option.label),
-                    option_icon(option, cx),
-                    option.value == current,
-                    move |_window, cx| {
-                        let mut input = api::issues::IssuesUpdateInput::new(issue_id.clone());
-                        input.priority = Some(value);
-                        spawn_issue_update(cx, input);
-                    },
-                ));
-            }
-            menu
-        });
+        let value = get_issue_priority_config(current).label;
+        menu = menu.item(crate::controls::pointer_value_item("Priority", value).icon(icon).on_click(move |_, window, cx| {
+            let issue_id = issue_id.clone();
+            crate::property_select::open_at_pointer(
+                list,
+                move |mount, _| {
+                    let issue_id = issue_id.clone();
+                    crate::property_select::priority_select(
+                        format!("menu-priority-{issue_id}"),
+                        Some(current),
+                        mount,
+                        false,
+                        Rc::new(move |value, _window, cx| {
+                            let mut input = api::issues::IssuesUpdateInput::new(issue_id.clone());
+                            input.priority = Some(value);
+                            spawn_issue_update(cx, input);
+                        }),
+                    )
+                },
+                window,
+                cx,
+            );
+        }));
     }
 
     // Labels submenu (colored dot + name + check, toggle membership).
@@ -2406,16 +2380,43 @@ pub(crate) fn build_row_context_menu(
         });
     }
 
-    // Estimate submenu (EXP-1077, web `EstimateSubmenu`): the header's
-    // `estimate_control` rows, ONE body in `pickers::estimate_menu`. Absent
-    // while the team's scale is `none`: estimates are OFF, not merely empty.
+    // Estimate (EXP-1077, #EXP-2628): an ITEM that opens THE genUI Select
+    // at the pointer, the header chip's. Absent while the team's scale is
+    // `none`: estimates are OFF, not merely empty.
     if let Some(scale) = estimate_scale_of(&issue.board_id, cx) {
         let issue_id = issue.id.clone();
         let current = issue.estimate;
         let icon = Icon::new(registry::UI_ESTIMATE);
-        menu = menu.submenu_with_icon(Some(icon), "Estimate", window, cx, move |menu, _, _| {
-            estimate_menu(menu, issue_id.clone(), current, &scale)
-        });
+        // The layout's resting value is `None` (web: the chip's short label).
+        let value: SharedString = match current {
+            Some(points) => domain::issue_estimate::estimate_short_label(points, &scale).into(),
+            None => "None".into(),
+        };
+        menu = menu.item(crate::controls::pointer_value_item("Estimate", value).icon(icon).on_click(move |_, window, cx| {
+            let (issue_id, scale) = (issue_id.clone(), scale.clone());
+            crate::property_select::open_at_pointer(
+                list,
+                move |mount, _| {
+                    let issue_id = issue_id.clone();
+                    crate::property_select::estimate_select(
+                        format!("menu-estimate-{issue_id}"),
+                        &scale,
+                        current,
+                        mount,
+                        Rc::new(move |estimate, _window, cx| {
+                            let mut input = api::issues::IssuesUpdateInput::new(issue_id.clone());
+                            input.estimate = match estimate {
+                                Some(value) => api::Patch::Set(value),
+                                None => api::Patch::Null,
+                            };
+                            spawn_issue_update(cx, input);
+                        }),
+                    )
+                },
+                window,
+                cx,
+            );
+        }));
     }
 
     // Set due date submenu (web `due-date-presets.tsx`: Tomorrow / End of this
@@ -2461,15 +2462,16 @@ pub(crate) fn build_row_context_menu(
         });
     }
 
-    // Move to board (EXP-57, #EXP-2268): THE ScopePicker in a dialog (a menu
-    // has no field to search in); hidden without another board. The server
+    // Move to board (EXP-57, #EXP-2268): THE ScopePicker (#EXP-2628 the genUI
+    // Select) at the pointer (a menu has no field to search in); hidden
+    // without another board. The server
     // renumbers the issue in the target board; the row re-homes on the echo.
     if crate::issue_move::can_move(&issue.board_id, cx) {
         let issue = issue.clone();
         menu = menu.item(
             crate::controls::pointer_label_item(crate::issue_move::PICKER_TITLE, false)
                 .icon(Icon::from(ExpIcon::SquareKanban))
-                .on_click(move |_, window, cx| crate::issue_move::open_picker(&issue, window, cx)),
+                .on_click(move |_, window, cx| crate::issue_move::open_picker(&issue, list, window, cx)),
         );
     }
 

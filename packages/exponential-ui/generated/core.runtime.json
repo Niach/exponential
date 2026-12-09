@@ -462,6 +462,9 @@
           "required": true,
           "bindable": true
         },
+        "selectedLabel": {
+          "type": "string"
+        },
         "value": {
           "type": "string",
           "required": true
@@ -485,6 +488,9 @@
         "hint": {
           "type": "string"
         },
+        "identifier": {
+          "type": "string"
+        },
         "section": {
           "type": "string"
         },
@@ -497,6 +503,26 @@
         "count": {
           "type": "number",
           "bindable": true
+        }
+      }
+    },
+    "selectPreset": {
+      "properties": {
+        "label": {
+          "type": "string",
+          "required": true
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "icon": {
+          "type": "icon"
+        },
+        "disabled": {
+          "type": "boolean"
         }
       }
     },
@@ -1516,6 +1542,7 @@
     "Select.chevron": "ui-chevron-right",
     "Select.dropdown": "ui-chevron-down",
     "Select.clear": "ui-clear",
+    "Select.create": "ui-add",
     "SearchList.search": "search",
     "Input.search": "search",
     "SearchList.check": "ui-check",
@@ -4611,6 +4638,22 @@
           "type": "boolean",
           "default": false
         },
+        "presets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "shape": "selectPreset"
+          },
+          "bindable": true
+        },
+        "countLabel": {
+          "type": "string"
+        },
+        "open": {
+          "type": "boolean",
+          "default": false,
+          "bindable": true
+        },
         "searchable": {
           "type": "boolean",
           "default": false
@@ -4622,6 +4665,12 @@
         "searchPlaceholder": {
           "type": "string",
           "default": "$string.search"
+        },
+        "title": {
+          "type": "string"
+        },
+        "createLabel": {
+          "type": "string"
         },
         "triggerVariant": {
           "type": "enum",
@@ -4667,7 +4716,8 @@
       "events": [
         "change",
         "search",
-        "open"
+        "open",
+        "create"
       ]
     },
     "SearchList": {

@@ -27,16 +27,16 @@ use crate::transcript_bench::percentile;
 
 const ME: &str = "u1";
 const TEAMS: usize = 4;
-const ROOTS: usize = 820;
-const RUNS: usize = 1_600;
-const JOBS_PER_RUN: usize = 26;
+pub(crate) const ROOTS: usize = 820;
+pub(crate) const RUNS: usize = 1_600;
+pub(crate) const JOBS_PER_RUN: usize = 26;
 
-fn at(n: usize) -> String {
+pub(crate) fn at(n: usize) -> String {
     let secs = n as i64 * 37;
     format!("2026-11-{:02}T{:02}:{:02}:{:02}.000Z", 1 + (secs / 86_400) % 28, (secs / 3600) % 24, (secs / 60) % 60, secs % 60)
 }
 
-fn seed_rows<T: sync::ShapeRow + serde::de::DeserializeOwned>(collection: &Entity<sync::Collection<T>>, rows: Vec<Value>, cx: &mut gpui::App) {
+pub(crate) fn seed_rows<T: sync::ShapeRow + serde::de::DeserializeOwned>(collection: &Entity<sync::Collection<T>>, rows: Vec<Value>, cx: &mut gpui::App) {
     collection.update(cx, |c, cx| {
         for row in rows {
             let row: T = serde_json::from_value(row).expect("a store row");
@@ -69,7 +69,7 @@ fn seed_shapes() -> Vec<(&'static str, Vec<Value>)> {
 
 /// The account with `roots` roots and `runs` CI runs (the gate's frame
 /// count runs on a small one: [`one_frame_per_input`]).
-fn seed_shapes_of(roots_total: usize, runs_total: usize) -> Vec<(&'static str, Vec<Value>)> {
+pub(crate) fn seed_shapes_of(roots_total: usize, runs_total: usize) -> Vec<(&'static str, Vec<Value>)> {
     let teams: Vec<Value> = (0..TEAMS).map(|t| json!({"id": format!("t{t}"), "name": format!("Team {t}"), "slug": format!("team-{t}")})).collect();
     let users = vec![json!({"id": ME, "name": "Me", "email": "me@example.test"})];
     let members: Vec<Value> = (0..TEAMS).map(|t| json!({"id": format!("tm{t}"), "team_id": format!("t{t}"), "user_id": ME, "role": "owner"})).collect();
@@ -249,7 +249,7 @@ fn lag_seed_db() {
 
 /// A frame the bench forces (the window may be clean: a test app draws a
 /// dirty window by itself at the end of every update, [`frames`]).
-fn frame(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
+pub(crate) fn frame(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
     FORCED.with(|n| n.set(n.get() + 1));
     cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx)).expect("a frame draws");
 }
@@ -276,10 +276,13 @@ fn display_tick(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
 
 /// The whole `Shell` (1600×1000, the Assistant widget open) over the
 /// account `shapes`, settled; the data dir lives as long as the guard.
-fn open_shell(shapes: Vec<(&'static str, Vec<Value>)>) -> (HeadlessAppContext, AnyWindowHandle, tempfile::TempDir) {
-    // The widget opens by itself, its composer takes the focus.
-    std::env::set_var("EXP_DEV_ASSISTANT_OPEN", "1");
-    std::env::set_var("EXP_SKIP_ONBOARDING", "1");
+pub(crate) fn open_shell(shapes: Vec<(&'static str, Vec<Value>)>) -> (HeadlessAppContext, AnyWindowHandle, tempfile::TempDir) {
+    // The widget opens by itself, its composer takes the focus (unless this
+    // thread asked for it closed, [`widget_closed`]).
+    // #EXP-2637: per test thread, never `set_var` (it leaked into every
+    // parallel test of the process: the FAB live tests' widgets opened).
+    crate::assistant_fab::dev_open_for_test(true);
+    crate::onboarding::skip_for_test(true);
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("accounts.json"),
@@ -329,7 +332,7 @@ fn input(window: AnyWindowHandle, cx: &mut HeadlessAppContext, event: impl FnOnc
 
 /// What can run now, the clock left where it is (`run_until_parked` jumps
 /// it to the next timer).
-fn drain(cx: &mut HeadlessAppContext) {
+pub(crate) fn drain(cx: &mut HeadlessAppContext) {
     while cx.background_executor().tick() {}
 }
 
@@ -353,21 +356,21 @@ fn wheel(window: AnyWindowHandle, cx: &mut HeadlessAppContext, at: gpui::Point<g
     (tick, started.elapsed().as_secs_f64() * 1e3)
 }
 
-fn stats(ms: &[f64]) -> String {
+pub(crate) fn stats(ms: &[f64]) -> String {
     let mut ms = ms.to_vec();
     ms.sort_by(f64::total_cmp);
     format!("n {} · p50 {:6.2} ms · p95 {:6.2} ms · p99 {:6.2} ms · max {:6.2} ms", ms.len(), percentile(&ms, 0.5), percentile(&ms, 0.95), percentile(&ms, 0.99), percentile(&ms, 1.0))
 }
 
 /// #EXP-2555: one machine-readable line per scenario.
-fn summary(name: &str, ms: &[f64]) {
+pub(crate) fn summary(name: &str, ms: &[f64]) {
     let mut ms = ms.to_vec();
     ms.sort_by(f64::total_cmp);
     println!("[lag-summary] {name}\t{:.2}\t{:.2}\t{:.2}\t{:.2}", percentile(&ms, 0.5), percentile(&ms, 0.95), percentile(&ms, 0.99), percentile(&ms, 1.0));
 }
 
 /// #EXP-2555: `EXP_LAG_STRESS` busy threads, spinning until the process ends.
-fn stress() -> usize {
+pub(crate) fn stress() -> usize {
     let threads = match std::env::var("EXP_LAG_STRESS").ok().as_deref() {
         None | Some("") => 0,
         Some("all") => std::thread::available_parallelism().map_or(1, |n| n.get()),
@@ -479,9 +482,14 @@ fn lag_bench() {
     // A working session's row changes (every agent turn lands one): the
     // store write, what it wakes and its frame — the main-thread time a
     // keystroke typed meanwhile waits behind.
+    // #EXP-2632: the frames the app draws, as a real window draws them:
+    // the bench forces one only when the write drew none (a forced frame
+    // over a window the write already drew is a second whole frame no real
+    // window draws).
     let mut deltas = Vec::new();
     for k in 0..20 {
         let started = Instant::now();
+        let drawn = frames(&spans);
         cx.update(|cx| {
             let c = sync::Store::global(cx).collections().clone();
             let root = format!("s0-{}", (k * 12) % (ROOTS * 7 / 10));
@@ -492,7 +500,9 @@ fn lag_bench() {
             })], cx);
         });
         cx.run_until_parked();
-        frame(window, &mut cx);
+        if frames(&spans) == drawn {
+            frame(window, &mut cx);
+        }
         deltas.push(started.elapsed().as_secs_f64() * 1e3);
         // The spans name the sample alone, not the frame after the gap.
         spans.pause();
@@ -690,6 +700,577 @@ fn one_frame_per_input() {
             window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
         });
         assert_eq!((drawn, after), (1, 0), "keystroke {key}: (frames, frames after)");
+    }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// #EXP-2629: a frame redraws only what changed. Upstream gpui's renderer
+/// redrew the WHOLE window for every frame, also for one that only steps an
+/// animation (a spinner, a working mark, a hover's tint transition: ~12 ms
+/// of GPU per frame on mint's iGPU, the Wayland frame loop waiting on it and
+/// every input behind it). The renderer now keeps the last frame and redraws
+/// only the region whose primitives changed. On the Home, a hover over a
+/// rail row and its transition's animation frames each redraw a sliver of
+/// the window, and the kept frame equals a full redraw, pixel for pixel.
+/// Fails with `EXP_FULL_REDRAW=1` (upstream's whole-window frames).
+#[cfg(target_os = "linux")]
+#[test]
+fn animation_frames_redraw_only_the_animation() {
+    if !gpu_or_skip("animation_frames_redraw_only_the_animation") {
+        return;
+    }
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    // A test window renders only when asked for its pixels: once per frame.
+    let render = |cx: &mut HeadlessAppContext| cx.update_window(window, |_, window, _| window.render_to_image()).unwrap().expect("a frame's pixels");
+    // The first render draws everything: the kept frame starts empty.
+    render(&mut cx);
+    assert_eq!(gpui_wgpu::last_redrawn_fraction(), Some(1.0), "a new target draws whole");
+    let same_as_full_redraw = |cx: &mut HeadlessAppContext, when: &str| {
+        let kept = render(cx);
+        gpui_wgpu::set_partial_redraw(false);
+        let full = render(cx);
+        gpui_wgpu::set_partial_redraw(true);
+        assert_eq!(kept.dimensions(), full.dimensions());
+        let differing = kept.pixels().zip(full.pixels()).filter(|(a, b)| a != b).count();
+        assert_eq!(differing, 0, "{when}: {differing} pixels of the kept frame differ from a full redraw");
+        // The full redraw left the target matching the scene again.
+        render(cx);
+    };
+
+    // The pointer onto Board 0, then Board 1 of Team 0 (the GPU rig's hover):
+    // each move's frame, then its tint transition's animation frames (on
+    // the wall clock: the ticks are a display refresh apart).
+    let mut shares = vec![];
+    for (k, y) in [332., 360., 332., 360.].into_iter().enumerate() {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: point(px(130.), px(y)), pressed_button: None, modifiers: Modifiers::default() }), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        for _ in 0..12 {
+            let at = frames(&spans);
+            std::thread::sleep(Duration::from_millis(17));
+            display_tick(window, &mut cx);
+            if frames(&spans) > at {
+                render(&mut cx);
+                shares.push(gpui_wgpu::last_redrawn_fraction().expect("a rendered frame"));
+            }
+        }
+        same_as_full_redraw(&mut cx, &format!("hover {k}"));
+    }
+    println!("[lag] hover frames: {}, redrawn shares {shares:.4?}", shares.len());
+    let changed = shares.iter().filter(|share| **share > 0.0).count();
+    assert!(changed >= 4, "the hovers changed pixels in {changed} frames");
+    let worst = shares.iter().copied().fold(0.0, f64::max);
+    assert!(worst <= 0.03, "a hover frame redrew {:.1} % of the window (a rail row is under 2 %)", worst * 100.0);
+
+    // The rest of a person's walk, each step equal to a full redraw: the
+    // wheel over the rail, typing into the Assistant's composer, a board
+    // opened (its skeleton rows pulse), the window resized (a new target).
+    let mut settle = |cx: &mut HeadlessAppContext, when: &str| -> f64 {
+        let mut most = 0.0f64;
+        for _ in 0..12 {
+            let at = frames(&spans);
+            std::thread::sleep(Duration::from_millis(17));
+            display_tick(window, cx);
+            if frames(&spans) > at {
+                render(cx);
+                most = most.max(gpui_wgpu::last_redrawn_fraction().expect("a rendered frame"));
+            }
+        }
+        same_as_full_redraw(cx, when);
+        most
+    };
+    let rail = point(px(130.), px(520.));
+    for dy in [-40., -40., 80.] {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: rail, delta: ScrollDelta::Pixels(point(px(0.), px(dy))), ..Default::default() }), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        // The sidebar's column, not the window (a list row more used to
+        // shift every later draw order and redraw everything).
+        let most = settle(&mut cx, &format!("wheel {dy}"));
+        assert!(most <= 0.25, "a wheel tick over the sidebar redrew {:.1} % of the window", most * 100.0);
+    }
+    let field = point(px(1300.), px(866.));
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1 }), cx);
+    })
+    .unwrap();
+    for key in ["h", "e", "l", "l", "o", "space", "w", "backspace"] {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        settle(&mut cx, &format!("key {key}"));
+    }
+    cx.update_window(window, |_, window, cx| crate::navigation::navigate_from_rail(window, cx, crate::navigation::Screen::BoardIssues { board_id: "b0-0".into() })).unwrap();
+    drain(&mut cx);
+    settle(&mut cx, "a board opened");
+    settle(&mut cx, "the board's frames after");
+    cx.update_window(window, |_, window, _| window.resize(size(px(1200.), px(800.)))).unwrap();
+    frame(window, &mut cx);
+    render(&mut cx);
+    assert_eq!(gpui_wgpu::last_redrawn_fraction(), Some(1.0), "a resized window draws whole");
+    settle(&mut cx, "after a resize");
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// #EXP-2555 (the PR gate, machine-independent): ONE frame per session
+/// write, and the Assistant widget's chat view (its `root_chat_view`, the
+/// steer view's cards and suggestions) is not derived again by a write
+/// outside its conversation. A session row lands on every agent turn: it
+/// drew 2-3 frames (the chat's queued refresh notified whatever it read),
+/// the widget re-deriving its whole chat (#PERF-32) per write. Idle rows
+/// (a run mark's spinner is a real animation, a frame per display tick).
+#[test]
+fn one_frame_per_session_write() {
+    if !gpu_or_skip("one_frame_per_session_write") {
+        return;
+    }
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let mut shapes = seed_shapes_of(120, 20);
+    for (shape, rows) in &mut shapes {
+        if *shape == "sessions" {
+            for row in rows.iter_mut() {
+                row["status"] = json!(if row["status"] == "ended" { "ended" } else { "idle" });
+                row["busy"] = json!(false);
+                row["needs_input"] = json!(false);
+                if let Some(digest) = row["digest"].as_object_mut() {
+                    digest.remove("waiting");
+                    digest.remove("waits");
+                }
+            }
+        }
+    }
+    let (mut cx, window, _dir) = open_shell(shapes);
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    // Roots of the widget's team (t0), outside its conversation: an agent
+    // turn moves the title, the digest and `updated_at`; the rest stays
+    // as seeded (the owner, the device: no move between rail groups).
+    let write = |cx: &mut HeadlessAppContext, r: usize, k: usize| {
+        let root = format!("s0-{r}");
+        cx.update(|cx| {
+            let c = sync::Store::global(cx).collections().clone();
+            seed_rows(&c.sessions, vec![json!({
+                "id": root, "team_id": "t0", "root_id": root, "user_id": if r % 4 == 3 { "someone-else" } else { ME }, "status": "idle", "busy": false,
+                "needs_input": false, "shared": true, "cli": "claude", "device_id": format!("d{}", r % 3), "created_at": at(1), "updated_at": at(60_000 + k),
+                "title": format!("Renamed by turn {k}"), "digest": digest(&root, 60_000 + k, false),
+            })], cx);
+        });
+    };
+    // The viewer's idle roots (not ended, not working; another member's
+    // row lights unread, an animation).
+    let roots: Vec<usize> = (1..).filter(|r| r % 3 != 2 && r % 12 != 0 && r % 4 != 3).take(7).collect();
+    // The first write of the run warms what a first write builds.
+    write(&mut cx, roots[0], 0);
+    for _ in 0..20 {
+        display_tick(window, &mut cx);
+    }
+    // Per write: (frames its dispatch drew, the rail's renders in them,
+    // new chat views), then the frames over the display ticks after it
+    // (a row's own transition is a real animation, not the write's).
+    let mut per_write = Vec::new();
+    let mut after = Vec::new();
+    for (k, &r) in roots[1..].iter().enumerate() {
+        spans.reset();
+        let at_frames = frames(&spans);
+        let views = crate::session_data::ROOT_CHAT_VIEWS_NEW.with(std::cell::Cell::get);
+        write(&mut cx, r, k + 1);
+        drain(&mut cx);
+        per_write.push((
+            frames(&spans) - at_frames,
+            spans.entries("render(RailView)"),
+            crate::session_data::ROOT_CHAT_VIEWS_NEW.with(std::cell::Cell::get) - views,
+        ));
+        let dispatched = frames(&spans);
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+        after.push(frames(&spans) - dispatched);
+        if std::env::var_os("EXP_LAG_DEBUG").is_some() {
+            println!("[lag] write {k}: {}", spans.watched(WATCH));
+        }
+    }
+    println!("[lag] (frames, rail renders, new chat views) per session write: {per_write:?}, frames after: {after:?}");
+    assert_eq!(per_write, vec![(1, 1, 0); 6], "(frames, rail renders, new Assistant chat views) per unrelated session write");
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// #EXP-2555: a streamed message (an agent turn's transcript row, outside
+/// any open chat) does not re-render the cached tab band: the band, the dock
+/// (`ScreensPanel`) and Chats read the session rows, not the transcripts.
+/// The dock still renders once per message here, as a descendant's notify
+/// (the open Assistant widget's chat reaches the Home page behind it,
+/// #EXP-2638), so only the band is gated.
+#[test]
+fn a_streamed_message_renders_no_tab_band() {
+    if !gpu_or_skip("a_streamed_message_renders_no_tab_band") {
+        return;
+    }
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let write = |cx: &mut HeadlessAppContext, k: usize| {
+        cx.update(|cx| {
+            let c = sync::Store::global(cx).collections().clone();
+            seed_rows(&c.messages, vec![json!({"id": format!("stream{k:06}"), "session_id": "s1-10", "author_kind": "agent", "body": format!("Streaming {k}"), "created_at": at(90_000 + k)})], cx);
+        });
+    };
+    write(&mut cx, 0);
+    for _ in 0..20 {
+        display_tick(window, &mut cx);
+    }
+    let mut renders = Vec::new();
+    let mut ms = Vec::new();
+    for k in 1..=20 {
+        spans.reset();
+        let started = Instant::now();
+        write(&mut cx, k);
+        drain(&mut cx);
+        display_tick(window, &mut cx);
+        ms.push(started.elapsed().as_secs_f64() * 1e3);
+        renders.push((spans.entries("render(ScreensPanel)"), spans.entries("render(TabBarRegion)")));
+        if std::env::var_os("EXP_LAG_DEBUG").is_some() {
+            println!("[lag] message {k}: {}", spans.watched(&["render("]));
+        }
+    }
+    summary("streamed message", &ms);
+    println!("[lag] (ScreensPanel, TabBarRegion) renders per streamed message: {renders:?}");
+    assert!(renders.iter().all(|(_, band)| *band == 0), "the tab band rendered on a streamed message: {renders:?}");
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// #EXP-2636 (the PR gate, machine-independent): a keystroke in the HOME
+/// composer (the widget closed, what `lag-gpu.sh`'s `probe-key` types)
+/// draws ONE frame and nothing over the 250 ms after it (the draft's
+/// 150 ms debounced save draws none; the caret's blink-off at 300 ms is a
+/// real animation), and renders only the Home path: the cached rail and tab
+/// band are reused.
+#[test]
+fn home_typing_draws_one_frame() {
+    if !gpu_or_skip("home_typing_draws_one_frame") {
+        return;
+    }
+    WIDGET_CLOSED.with(|c| c.set(true));
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let mut shapes = seed_shapes_of(120, 20);
+    for (shape, rows) in &mut shapes {
+        if *shape == "sessions" {
+            for row in rows.iter_mut() {
+                row["status"] = json!(if row["status"] == "ended" { "ended" } else { "idle" });
+                row["busy"] = json!(false);
+                row["needs_input"] = json!(false);
+                if let Some(digest) = row["digest"].as_object_mut() {
+                    digest.remove("waiting");
+                    digest.remove("waits");
+                }
+            }
+        }
+    }
+    let (mut cx, window, _dir) = open_shell(shapes);
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let field = point(px(935.), px(571.));
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: field, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1 }), cx);
+    })
+    .unwrap();
+    for _ in 0..30 {
+        display_tick(window, &mut cx);
+    }
+    let typed = |cx: &mut HeadlessAppContext, key: &'static str| -> (i64, i64) {
+        let at = frames(&spans);
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        })
+        .unwrap();
+        drain(cx);
+        let drawn = frames(&spans) - at;
+        for _ in 0..15 {
+            display_tick(window, cx);
+        }
+        (drawn, frames(&spans) - at - drawn)
+    };
+    // The first key after the pointer ends gpui's pointer modality (a
+    // whole refresh): typed before the count.
+    typed(&mut cx, "x");
+    spans.reset();
+    let per_key: Vec<(i64, i64)> = ["a", "backspace", "b", "c", "backspace", "d"].into_iter().map(|key| typed(&mut cx, key)).collect();
+    assert_eq!(per_key, vec![(1, 0); 6], "(frames at the key, frames in the 250 ms after) per Home keystroke");
+    assert_eq!(spans.entries("render(ChatScreenView)"), 6, "the Home screen renders once per key");
+    for reused in ["render(RailView)", "render(TabBarRegion)", "render(SidebarRegion)"] {
+        assert_eq!(spans.entries(reused), 0, "{reused}: a cached region re-rendered by a Home keystroke");
+    }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+thread_local! {
+    static WIDGET_CLOSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The Assistant widget stays closed on this thread's shell (the Home
+/// composer typed into, as on the Wayland rig, `lag-gpu.sh`).
+pub(crate) fn widget_closed() -> bool {
+    WIDGET_CLOSED.with(std::cell::Cell::get)
+}
+
+/// #EXP-2555 typing probe: keystrokes into the HOME composer (the widget
+/// closed, `lag-gpu.sh`'s `probe-key`), per key: the frames its dispatch
+/// drew, the frames over the 500 ms after it (the draft's debounced save,
+/// the caret), the views it rendered and where the time went.
+#[test]
+#[ignore = "a release probe: run with --ignored --nocapture"]
+fn home_typing_probe() {
+    WIDGET_CLOSED.with(|c| c.set(true));
+    println!("[lag] stress: {} busy threads", stress());
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes());
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let follow = |cx: &mut HeadlessAppContext, ticks: usize, event: &dyn Fn(&mut Window, &mut gpui::App)| -> (i64, i64, f64) {
+        let at = frames(&spans);
+        let started = Instant::now();
+        cx.update_window(window, |_, window, cx| event(window, cx)).unwrap();
+        drain(cx);
+        let ms = started.elapsed().as_secs_f64() * 1e3;
+        let dispatched = frames(&spans) - at;
+        for _ in 0..ticks {
+            display_tick(window, cx);
+        }
+        (dispatched, frames(&spans) - at - dispatched, ms)
+    };
+    let field = point(px(935.), px(571.));
+    follow(&mut cx, 20, &move |window: &mut Window, cx: &mut gpui::App| {
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: field, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1 }), cx);
+    });
+    follow(&mut cx, 30, &|window: &mut Window, cx: &mut gpui::App| {
+        window.dispatch_keystroke(Keystroke::parse("x").unwrap(), cx);
+    });
+    // Which display tick after a key draws its later frame.
+    let mut at_tick = std::collections::BTreeMap::<usize, usize>::new();
+    for k in 0..10 {
+        let key = ["a", "backspace"][k % 2];
+        let before = frames(&spans);
+        cx.update_window(window, |_, window, cx| { window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx); }).unwrap();
+        drain(&mut cx);
+        let mut last = frames(&spans);
+        assert_eq!(last - before, 1);
+        for t in 1..=40 {
+            display_tick(window, &mut cx);
+            let now = frames(&spans);
+            if now > last {
+                *at_tick.entry(t).or_default() += (now - last) as usize;
+                if k == 0 {
+                    println!("[lag] tick {t} frame: {}", spans.watched(&["render("]));
+                }
+            }
+            last = now;
+        }
+        if k == 0 { spans.reset(); }
+    }
+    println!("[lag] home typing: later frames by display tick after the key: {at_tick:?}");
+    let mut ms = Vec::new();
+    let mut counts = Vec::new();
+    spans.reset();
+    for k in 0..30 {
+        let key = ["a", "backspace"][k % 2];
+        let (drawn, after, t) = follow(&mut cx, 30, &move |window: &mut Window, cx: &mut gpui::App| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        });
+        ms.push(t);
+        counts.push((drawn, after));
+    }
+    println!("[lag] home typing (frames at the key, frames in the 500 ms after): {counts:?}");
+    println!("[lag] home typing renders per 30 keys (+ their later frames): {}", spans.watched(&["render(", "composer.", "eui.", "frame."]));
+    println!("[lag] home typing self time: {}", spans.top(30));
+    summary("home typing (dispatch + its frame)", &ms);
+    if let Some(dir) = std::env::var_os("EXP_LAG_SHOTS") {
+        cx.capture_screenshot(window).expect("the frame").save(std::path::Path::new(&dir).join("home-typing.png")).expect("the PNG");
+    }
+    // Keys only, no ticks between them: the dispatch + its frame alone.
+    spans.reset();
+    let mut ms = Vec::new();
+    for k in 0..30 {
+        let key = ["a", "backspace"][k % 2];
+        ms.push(input(window, &mut cx, move |window, cx| { window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx); }));
+        display_tick(window, &mut cx);
+    }
+    println!("[lag] home key-only renders: {}", spans.watched(&["render(", "composer.", "eui.", "frame."]));
+    println!("[lag] home key-only self time: {}", spans.top(30));
+    summary("home typing (input + forced frame)", &ms);
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// #EXP-2636 probe: the widget OPEN; keys typed into its composer, then
+/// into the Home composer behind it: which views each key renders.
+#[test]
+#[ignore = "a release probe: run with --ignored --nocapture"]
+fn widget_typing_probe() {
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes());
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let click = |cx: &mut HeadlessAppContext, at: gpui::Point<gpui::Pixels>| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        })
+        .unwrap();
+        for _ in 0..20 {
+            display_tick(window, cx);
+        }
+    };
+    let key = |cx: &mut HeadlessAppContext, key: &'static str| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        })
+        .unwrap();
+        drain(cx);
+        for _ in 0..2 {
+            display_tick(window, cx);
+        }
+    };
+    for (name, at) in [("widget", point(px(1300.), px(866.))), ("home", point(px(935.), px(571.)))] {
+        click(&mut cx, at);
+        key(&mut cx, "x");
+        spans.reset();
+        let at_frames = frames(&spans);
+        for k in 0..10 {
+            key(&mut cx, ["a", "backspace"][k % 2]);
+        }
+        println!("[lag] {name} typing: {} frames per 10 keys; renders: {}", frames(&spans) - at_frames, spans.watched(&["render("]));
+    }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+
+/// #EXP-2555 (the PR gate, machine-independent): a hover frame re-renders
+/// only what the hover changed. The Home screen and the dock around it are
+/// cached views; a hover in the rail or over the screen must not rebuild
+/// them (render, layout, prepaint and paint: ~2-6 ms of a hover frame, twice
+/// that under load). It did on every frame: the composer's readiness row
+/// notified itself from the screen's render, so the screen, and with it the
+/// cached dock, was dirty for every next frame. And the cached paint
+/// replayed equals a fresh render, pixel for pixel.
+#[cfg(target_os = "linux")]
+#[test]
+fn hover_frames_reuse_the_screen() {
+    if !gpu_or_skip("hover_frames_reuse_the_screen") {
+        return;
+    }
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let image = |cx: &mut HeadlessAppContext| cx.update_window(window, |_, window, _| window.render_to_image()).unwrap().expect("a frame's pixels");
+    for (k, (x, y)) in [(130., 332.), (130., 360.), (900., 300.), (130., 332.)].into_iter().enumerate() {
+        for _ in 0..30 {
+            display_tick(window, &mut cx);
+        }
+        spans.reset();
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: point(px(x), px(y)), pressed_button: None, modifiers: Modifiers::default() }), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        let rebuilt: Vec<&str> = ["ScreensPanel", "ChatScreenView", "MentionInput", "ReadinessBlock"]
+            .into_iter()
+            .filter(|view| spans.entries(&format!("render({view})")) > 0)
+            .collect();
+        println!("[lag] hover {k}: {}", spans.watched(&["render("]));
+        assert!(spans.entries("frame.prepaint") >= 1, "hover {k} drew a frame");
+        assert!(rebuilt.is_empty(), "hover {k} rebuilt the cached screen: {rebuilt:?}");
+        // The replayed paint equals a fresh render of every view.
+        let kept = image(&mut cx);
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        let fresh = image(&mut cx);
+        let differing = kept.pixels().zip(fresh.pixels()).filter(|(a, b)| a != b).count();
+        assert_eq!(differing, 0, "hover {k}: the cached frame differs from a fresh render in {differing} pixels");
+    }
+    // The rest of a walk, the cached frame against a fresh render after
+    // each step: the wheel over the rail, typing into the Home composer,
+    // boards opened from the rail (a click), the CI page and back Home.
+    let mut same_as_fresh = |cx: &mut HeadlessAppContext, when: &str| {
+        for _ in 0..30 {
+            display_tick(window, cx);
+        }
+        let kept = image(cx);
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        let fresh = image(cx);
+        let differing = kept.pixels().zip(fresh.pixels()).filter(|(a, b)| a != b).count();
+        assert_eq!(differing, 0, "{when}: the cached frame differs from a fresh render in {differing} pixels");
+    };
+    let rail = point(px(130.), px(520.));
+    for dy in [-120., 120.] {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: rail, delta: ScrollDelta::Pixels(point(px(0.), px(dy))), ..Default::default() }), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        same_as_fresh(&mut cx, &format!("wheel {dy}"));
+    }
+    let click = |cx: &mut HeadlessAppContext, at: gpui::Point<gpui::Pixels>| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        })
+        .unwrap();
+        drain(cx);
+    };
+    click(&mut cx, point(px(935.), px(571.)));
+    for key in ["h", "i", "space", "backspace"] {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        same_as_fresh(&mut cx, &format!("key {key}"));
+    }
+    click(&mut cx, point(px(130.), px(332.)));
+    same_as_fresh(&mut cx, "a board opened");
+    click(&mut cx, point(px(130.), px(360.)));
+    same_as_fresh(&mut cx, "another board");
+    for screen in [crate::navigation::Screen::Ci, crate::navigation::Screen::Home] {
+        cx.update_window(window, |_, window, cx| crate::navigation::navigate_from_rail(window, cx, screen.clone())).unwrap();
+        drain(&mut cx);
+        same_as_fresh(&mut cx, &format!("{screen:?}"));
     }
     std::mem::forget(cx);
     std::mem::forget(_dir);

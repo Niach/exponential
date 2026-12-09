@@ -127,11 +127,12 @@ pub(crate) const EVENT_SELECT: &str = "ci-select-job";
 pub(crate) const EVENT_RERUN: &str = "ci-rerun";
 pub(crate) const EVENT_CANCEL: &str = "ci-cancel";
 pub(crate) const EVENT_RERUN_ALL: &str = "ci-rerun-all";
-pub(crate) const EVENT_FIX: &str = "ci-fix";
 pub(crate) const EVENT_OPEN_EXTERNAL: &str = "ci-open-external";
 pub(crate) const EVENT_MENU: &str = "ci-run-menu";
 /// #EXP-2439: the jobs filter field's text changed (payload `value`).
 pub(crate) const EVENT_FILTER: &str = "ci-filter-jobs";
+/// #EXP-2665: a JobGraph node was picked (payload `id`).
+pub(crate) const EVENT_GRAPH: &str = "ci-graph-select";
 
 /// The run page's input (ci-run-view.json `ciRun`).
 pub(crate) struct PageInput<'a> {
@@ -171,61 +172,33 @@ pub(crate) fn run_title_of(run: &CiRunRow, context: Option<&domain::ci_page::CiR
         .unwrap_or_else(|| run.name.clone())
 }
 
-/// One job's Card (web `jobCard`): its summary, the steps with the open
-/// step holding the log (or the log alone without steps).
+/// One job (web `jobCard`, #EXP-2665): its head over ONE `LogView` whose
+/// folding sections are the steps (`ciLogSections`), or the muted
+/// copy.emptyLog for a finished job without a log.
 fn job_card(input: &PageInput, job: &CiJobRow, log: Option<&str>) -> Value {
     let id = model::test_id;
-    let steps = model::ci_steps(&model::ci_steps_of(job.steps.as_ref()), input.now_ms);
-    let view = model::ci_log_view(log.unwrap_or_default());
+    let text = log.unwrap_or_default();
+    let running = job.status != "completed";
     let log_id = format!("{}.{}", id("log"), job.id);
-    let log_node = if view.code.is_empty() && job.status != "in_progress" {
+    let log_node = if text.is_empty() && job.status != "in_progress" {
         json!({"id": log_id, "component": "Text", "props": {"text": model::copy("emptyLog"), "variant": "muted"}})
     } else {
         let max_lines = model::CI_RUN["logMaxLines"][if input.phone { "phone" } else { "wide" }].clone();
+        let steps = model::ci_steps_of(job.steps.as_ref());
         json!({
             "id": log_id,
-            "component": "CodeBlock",
+            "component": "LogView",
             "props": {
-                "code": view.code,
-                "title": model::copy("log"),
-                "language": "ansi",
-                "lineNumbers": true,
-                "wrap": false,
-                "copyable": true,
+                "lines": model::ci_log_lines(text),
+                "sections": model::ci_log_sections(text, &steps, running, input.now_ms),
+                "follow": running,
                 "maxLines": max_lines,
-                "highlight": view.highlight,
-                "follow": job.status != "completed",
             },
         })
     };
-    let children = if steps.is_empty() {
-        vec![log_node]
-    } else {
-        let open_at = steps
-            .iter()
-            .position(|step| step.status.id() == "error")
-            .or_else(|| steps.iter().position(|step| step.status.id() == "running"))
-            .unwrap_or(steps.len() - 1);
-        let items: Vec<Value> = steps
-            .iter()
-            .enumerate()
-            .map(|(index, step)| {
-                let mut props = json!({"title": step.title, "status": step.status.id(), "collapsible": true, "open": index == open_at});
-                if let Some(description) = step.description.as_ref().filter(|d| !d.is_empty()) {
-                    props["description"] = json!(description);
-                }
-                let mut node = json!({"id": format!("{}.{}.{index}", id("steps"), job.id), "component": "TraceItem", "props": props});
-                if index == open_at {
-                    node["children"] = json!([log_node.clone()]);
-                }
-                node
-            })
-            .collect();
-        vec![json!({"id": format!("{}.{}", id("steps"), job.id), "component": "Trace", "props": {"size": "sm"}, "children": items})]
-    };
+    let children = vec![log_node];
     let runner = (input.runner_label)(job);
-    // #EXP-2439: no card around the job: its head over the steps, so the log
-    // (a CodeBlock, the one box) never sits in a second box.
+    // #EXP-2439: no card around the job: its head over the log.
     let card = format!("{}.{}", id("jobCard"), job.id);
     let head = json!({
         "id": format!("{card}.head"),
@@ -328,9 +301,8 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
         Some(model::CiPrimary::RerunAll) => buttons.push(button("rerunAll", model::copy("rerunAll"), EVENT_RERUN_ALL, Some("rerunAll"), json!({"icon": "refresh-cw"}))),
         None => {}
     }
-    if actions.fix {
-        buttons.push(button("fix", model::copy("fix"), EVENT_FIX, None, json!({"variant": "outline", "icon": "bot"})));
-    }
+    // #EXP-2665 (Danny: "Remove it"): no Fix with an agent; nothing on CI
+    // asks the viewer to act.
     if !actions.menu.is_empty() {
         let items: Vec<Value> = actions
             .menu
@@ -466,6 +438,15 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
     if input.phone {
         children.push(json!({"id": "ci-run-jobs-list", "component": "Stack", "props": {"direction": "vertical", "gap": "sm", "align": "stretch"}, "children": if filterable { vec![jobs_head, filter, section] } else { vec![jobs_head, section] }}));
     } else {
+        // #EXP-2665: the jobs as GitHub's graph (stages by `needs`) over the
+        // list and the selected job; a node picks the job.
+        if input.jobs.len() > 1 {
+            let mut props = json!({"jobs": model::ci_job_graph(input.jobs, input.now_ms)});
+            if let Some(selected) = &selected {
+                props["value"] = json!(selected);
+            }
+            children.push(json!({"id": "ci-run-graph", "component": "JobGraph", "props": props, "on": {"select": {"event": {"name": EVENT_GRAPH}}}}));
+        }
         let scroll = json!({"id": "ci-run-jobs-scroll", "component": "ScrollArea", "props": {"maxHeight": JOBS_MAX_HEIGHT}, "children": [section]});
         let mut grid = vec![json!({"id": "ci-run-jobs-list", "component": "Box", "style": {"flexDirection": "column", "gap": "$spacing.sm"}, "children": if filterable { vec![jobs_head, filter, scroll] } else { vec![jobs_head, scroll] }})];
         if let Some(job) = selected.as_deref().and_then(job_of) {
@@ -489,7 +470,12 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
 fn specimen_model() -> &'static Value {
     fn view_case(pick: fn(&Value) -> bool) -> Value {
         let view: Value = serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/ci-run-view.json")).unwrap_or_default();
-        let case = view["ciRun"].as_array().and_then(|cases| cases.iter().find(|case| pick(case) && case["phone"] != true)).cloned().unwrap_or_default();
+        // #EXP-2665: the detail cases first (their jobs carry key + needs).
+        let case = ["detailCases", "ciRun"]
+            .iter()
+            .find_map(|key| view[*key].as_array().and_then(|cases| cases.iter().find(|case| pick(case) && case["phone"] != true)))
+            .cloned()
+            .unwrap_or_default();
         let mut model = case["model"].clone();
         for key in ["selected", "log", "now"] {
             model[key] = case[key].clone();
@@ -629,6 +615,12 @@ impl CiRunView {
                     cx.notify();
                 }
             }
+            EVENT_GRAPH => {
+                if let Some(job) = event.payload.as_ref().and_then(|payload| payload["id"].as_str().or_else(|| payload["value"].as_str())) {
+                    self.requested = Some(job.to_string());
+                    cx.notify();
+                }
+            }
             EVENT_FILTER => {
                 let text = event.payload.as_ref().and_then(|payload| payload["value"].as_str()).unwrap_or_default().to_string();
                 if text != self.filter {
@@ -639,7 +631,6 @@ impl CiRunView {
             EVENT_RERUN if self.busy.is_none() => self.rerun(true, cx),
             EVENT_RERUN_ALL if self.busy.is_none() => self.rerun(false, cx),
             EVENT_CANCEL if self.busy.is_none() => self.cancel(cx),
-            EVENT_FIX => self.fix(cx),
             EVENT_MENU => match event.payload.as_ref().and_then(|payload| payload["value"].as_str()) {
                 Some("rerunAll") if self.busy.is_none() => self.rerun(false, cx),
                 Some("openExternal") => {
@@ -677,27 +668,6 @@ impl CiRunView {
     fn live_run(&self, cx: &App) -> Option<CiRunRow> {
         let run_id = self.run_id()?;
         Store::try_global(cx)?.collections().ci_runs.read(cx).get(&run_id).cloned()
-    }
-
-    /// #EXP-2172 Fix with an agent: the new-chat composer on the run's team
-    /// and repository, its text `ciFixPrompt` over the selected failing job
-    /// and its log as read so far.
-    fn fix(&mut self, cx: &mut Context<Self>) {
-        let Some(run) = self.live_run(cx) else { return };
-        let Some(store) = Store::try_global(cx) else { return };
-        let jobs: Vec<CiJobRow> = store.collections().ci_jobs.read(cx).iter().filter(|job| job.run_id == run.id).cloned().collect();
-        let selected = model::ci_default_job(&jobs, self.requested.as_deref());
-        let job = selected.as_ref().and_then(|id| jobs.iter().find(|job| &job.id == id));
-        let failing = job.filter(|job| domain::pr_checks::is_failing(&job.status, job.conclusion.as_deref()));
-        let log = failing.and_then(|job| self.logs.get(&job.id)).map(|log| log.text.clone());
-        let repository = run
-            .repository_id
-            .as_deref()
-            .and_then(|id| crate::ci_page::repo_full_name(id, cx))
-            .unwrap_or_else(|| domain::ci_page::copy("unknownRepository").to_string());
-        let text = model::ci_fix_prompt(&run, &repository, failing.map(|job| job.check.as_str()), log.as_deref());
-        let seed = crate::navigation::ChatSeed { team_id: run.team_id.clone(), repository_id: run.repository_id.clone(), text: Some(text), ..Default::default() };
-        crate::navigation::on_active_window(cx, move |window, cx| crate::navigation::navigate_to_chat(window, cx, seed));
     }
 
     fn rerun(&mut self, failed_only: bool, cx: &mut Context<Self>) {
@@ -818,7 +788,7 @@ impl CiRunView {
                 let store = Store::try_global(cx)?;
                 let collections = store.collections().clone();
                 let run = collections.ci_runs.read(cx).get(&run_id).cloned()?;
-                let jobs: Vec<CiJobRow> = collections.ci_jobs.read(cx).iter().filter(|job| job.run_id == run_id).cloned().collect();
+                let jobs: Vec<CiJobRow> = collections.ci_jobs.read(cx).in_group(&run_id).cloned().collect();
                 let selected = model::ci_default_job(&jobs, self.requested.as_deref());
                 let log = selected.as_ref().and_then(|id| self.logs.get(id)).map(|log| log.text.clone());
                 let pull_request: Option<(i64, String)> = run
@@ -1357,12 +1327,13 @@ mod tests {
         })
     }
 
-    /// #EXP-1804: ci-run-view.json `ciRun` — the run page node for node as
-    /// web builds it.
+    /// #EXP-2665: ci-run-view.json `detailCases` — the run page node for
+    /// node as web builds it (the JobGraph, ONE LogView, no Fix). The
+    /// pre-#EXP-2665 `ciRun` cases are the phones' until they move.
     #[test]
     fn the_run_page_replays_ci_run_view() {
         let fixture = view_fixture();
-        let cases = fixture["ciRun"].as_array().unwrap();
+        let cases = fixture["detailCases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
             assert_same(case["name"].as_str().unwrap_or("ciRun"), &page_of(case), &case["tree"]);
@@ -1413,7 +1384,7 @@ mod tests {
     #[test]
     fn every_fixture_tree_mounts() {
         let fixture = view_fixture();
-        for case in fixture["ciRun"].as_array().unwrap().iter().chain(fixture["runner"].as_array().unwrap()) {
+        for case in fixture["detailCases"].as_array().unwrap().iter().chain(fixture["runner"].as_array().unwrap()) {
             parses(&case["tree"]);
         }
     }

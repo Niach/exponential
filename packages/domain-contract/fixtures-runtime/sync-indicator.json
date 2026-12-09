@@ -1,0 +1,7 @@
+{
+  "windowMs": 15000,
+  "copy": {
+    "retry": "Retry",
+    "retrying": "Retrying…"
+  }
+}

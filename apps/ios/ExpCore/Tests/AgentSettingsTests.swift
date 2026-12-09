@@ -87,6 +87,30 @@ final class AgentSettingsTests: XCTestCase {
         }
     }
 
+    /// #FEED-365 `repository`: the copy and `valueCases`.
+    func testRepositoryValueReplaysEveryCase() throws {
+        let repository = try XCTUnwrap(try fixture()["repository"] as? [String: Any])
+        XCTAssertEqual(repository["testId"] as? String, AgentSettings.RepositoryRow.testId)
+        let copy = try XCTUnwrap(repository["copy"] as? [String: String])
+        XCTAssertEqual(copy["label"], AgentSettings.RepositoryRow.label)
+        XCTAssertEqual(copy["none"], AgentSettings.RepositoryRow.none)
+        XCTAssertEqual(copy["notInTeam"], AgentSettings.RepositoryRow.notInTeam)
+        XCTAssertEqual(copy["assistantRefused"], AgentSettings.RepositoryRow.assistantRefused)
+        XCTAssertEqual(copy["appRefused"], AgentSettings.RepositoryRow.appRefused)
+        let cases = try XCTUnwrap(repository["valueCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let repositories = try XCTUnwrap(testCase["repositories"] as? [[String: String]]).map {
+                (id: $0["id"] ?? "", fullName: $0["fullName"] ?? "")
+            }
+            let expected = try XCTUnwrap(testCase["expected"] as? [String: Any], name)
+            let value = AgentSettings.agentRepositoryValue(testCase["repositoryId"] as? String, repositories: repositories)
+            XCTAssertEqual(value.label, expected["label"] as? String, name)
+            XCTAssertEqual(value.muted, expected["muted"] as? Bool, name)
+        }
+    }
+
     func testTriggerSummaryReplaysEveryCase() throws {
         let cases = try XCTUnwrap(try fixture()["summaryCases"] as? [[String: Any]])
         XCTAssertFalse(cases.isEmpty)

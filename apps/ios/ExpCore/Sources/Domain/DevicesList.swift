@@ -328,4 +328,129 @@ public enum DevicesList {
             attention: attention
         )
     }
+
+    // MARK: - #EXP-2582: the Saturated badge and the Lanes section (`fixture.saturated`, `fixture.lanes`)
+
+    /// A genUI Badge's text, variant and (optional) icon.
+    public struct Badge: Equatable, Sendable {
+        public let text: String
+        public let variant: String
+        public let icon: String?
+
+        public init(text: String, variant: String, icon: String? = nil) {
+            self.text = text
+            self.variant = variant
+            self.icon = icon
+        }
+    }
+
+    /// `fixture.saturated`, ×4.
+    public enum Saturated {
+        public static let doctorKey = "saturated"
+        public static let label = "Saturated"
+        public static let variant = "destructive"
+        public static let icon = "triangle-alert"
+    }
+
+    /// The card's Saturated badge: an online device whose doctor carries the `saturated` row.
+    public static func saturatedBadge(online: Bool, doctorKeys: [String]) -> Badge? {
+        guard online, doctorKeys.contains(Saturated.doctorKey) else { return nil }
+        return Badge(text: Saturated.label, variant: Saturated.variant, icon: Saturated.icon)
+    }
+
+    /// `fixture.lanes`, ×4.
+    public enum Lanes {
+        public static let title = "Lanes"
+        public static let running = "Running"
+        public static let waiting = "waiting {duration}"
+        public static let free = "Free"
+        public static let runningIcon = "cpu"
+        public static let waitingIcon = "hourglass"
+        public static let freeIcons: [String: String] = [
+            "ios": "smartphone", "android": "smartphone", "heavy": "cpu", "light": "cpu",
+        ]
+    }
+
+    /// One row of the Lanes section.
+    public struct LaneRow: Equatable, Sendable, Identifiable {
+        public let id: Int
+        public let title: String
+        public let subtitle: String
+        public let icon: String
+        public let meta: String?
+        public let badge: Badge?
+    }
+
+    /// `{s}s` under a minute, `{m}m` under an hour, else `{h}h` (+ ` {m}m`).
+    public static func laneDuration(_ interval: TimeInterval) -> String {
+        let seconds = max(0, Int(interval.rounded(.down)))
+        if seconds < 60 { return "\(seconds)s" }
+        let minutes = seconds / 60
+        if minutes < 60 { return "\(minutes)m" }
+        let rest = minutes % 60
+        return rest > 0 ? "\(minutes / 60)h \(rest)m" : "\(minutes / 60)h"
+    }
+
+    /// 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st.
+    public static func laneOrdinal(_ n: Int) -> String {
+        if (11...13).contains(n % 100) { return "\(n)th" }
+        switch n % 10 {
+        case 1: return "\(n)st"
+        case 2: return "\(n)nd"
+        case 3: return "\(n)rd"
+        default: return "\(n)th"
+        }
+    }
+
+    /// The Lanes section's rows (jobs in the device's order, then the free classes) and its count.
+    public static func laneRows(_ lanes: [DeviceDoctor.Lane]?, now: Date) -> (count: Int, rows: [LaneRow]) {
+        guard let lanes else { return (0, []) }
+        func elapsed(_ entry: DeviceDoctor.Lane) -> String {
+            laneDuration(now.timeIntervalSince(entry.since.flatMap(parseIso) ?? now))
+        }
+        let jobs = lanes.filter { $0.state != "free" }
+        let free = lanes.filter { $0.state == "free" }
+        let rows = (jobs + free).enumerated().map { index, entry -> LaneRow in
+            switch entry.state {
+            case "running":
+                return LaneRow(
+                    id: index, title: entry.laneClass, subtitle: entry.owner ?? "", icon: Lanes.runningIcon,
+                    meta: elapsed(entry), badge: Badge(text: Lanes.running, variant: "secondary")
+                )
+            case "waiting":
+                return LaneRow(
+                    id: index, title: entry.laneClass, subtitle: entry.owner ?? "", icon: Lanes.waitingIcon,
+                    meta: Lanes.waiting.replacingOccurrences(of: "{duration}", with: elapsed(entry)),
+                    badge: Badge(text: laneOrdinal(entry.place ?? 1), variant: "outline")
+                )
+            default:
+                return LaneRow(
+                    id: index, title: entry.laneClass, subtitle: Lanes.free,
+                    icon: Lanes.freeIcons[entry.laneClass] ?? Lanes.runningIcon, meta: nil, badge: nil
+                )
+            }
+        }
+        return (jobs.count, rows)
+    }
+
+    /// The Lanes section as THE genUI tree: one Section (title, count) of
+    /// Rows (title, subtitle, icon, meta, the trailing Badge).
+    public static func lanesTree(count: Int, rows: [LaneRow]) -> CardJSON {
+        func node(_ id: String, _ component: String, _ props: [String: CardJSON], children: [CardJSON]? = nil, slots: [String: CardJSON]? = nil) -> CardJSON {
+            var out: [String: CardJSON] = ["id": .string(id), "component": .string(component), "props": .object(props)]
+            if let children { out["children"] = .array(children) }
+            if let slots { out["slots"] = .object(slots) }
+            return .object(out)
+        }
+        let section = "device-lanes"
+        return node(section, "Section", ["title": .string(Lanes.title), "count": .number(Double(count))], children: rows.map { row in
+            let id = "\(section)-row-\(row.id)"
+            var props: [String: CardJSON] = ["title": .string(row.title), "subtitle": .string(row.subtitle), "icon": .string(row.icon)]
+            if let meta = row.meta { props["meta"] = .string(meta) }
+            let slots = row.badge.map { badge in
+                ["trailing": node("\(id)-badge", "Badge", ["text": .string(badge.text), "variant": .string(badge.variant)])]
+            }
+            return node(id, "Row", props, slots: slots)
+        })
+    }
 }

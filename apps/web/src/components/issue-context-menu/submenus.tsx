@@ -1,10 +1,7 @@
-import type { Issue, Label, Board, Team, User } from "@/db/schema"
-import { getIssuePriorityConfig, issuePriorityOptions } from "@/lib/domain"
+import type { Issue, Label, User } from "@/db/schema"
+import { getIssuePriorityConfig } from "@/lib/domain"
 import type { StatusRowOption } from "@/lib/team-statuses"
-import {
-  StatusIcon,
-  toStatusPickerStatuses,
-} from "@/components/issue-properties/status-dropdown"
+import { StatusIcon } from "@/components/issue-properties/status-dropdown"
 import {
   assigneeFromPickerValue,
   assigneePickerItems,
@@ -14,24 +11,15 @@ import {
   labelPickerItems,
   PickerItemBody,
   PickerMenuRows,
-  priorityPickerItems,
-  statusPickerItems,
   UserAvatar,
   type IssueMenuSlot,
 } from "@exp/ui"
-import { ScopePickerList } from "@/components/scope-picker"
 import { displayUserName } from "@/lib/user-display"
 import type { IssueAssignee } from "@/lib/issue-assignee"
 import type { SyncedAgent } from "@/components/team/agents-section"
 import { visibleAgent } from "@exp/domain-contract/agent-settings"
 import type { IssueEstimation } from "@/lib/domain"
-import {
-  NO_ESTIMATE,
-  estimateLabel,
-  estimatePickerValues,
-  estimateShortLabel,
-  parseEstimatePick,
-} from "@/lib/issue-estimate"
+import { estimateShortLabel } from "@/lib/issue-estimate"
 
 // EXP-957 → the UI cleanup batch — every submenu here is a SLOT of the shared
 // issue menu layout (`@exp/ui` `issueMenuEntries`): the row's glyph and
@@ -43,33 +31,19 @@ import {
 
 const UnassignedIcon = conceptIcon(`ui-unassigned`)
 
+// #EXP-2628: Status, Priority and Estimate are ITEMS opening THE genUI
+// Select at the menu's anchor (`IssueMenuSession` mounts it); the item keeps
+// the current value beside its label.
 export function statusSlot({
   status,
-  options,
-  onSelect,
+  onOpen,
 }: {
   /** The RESOLVED team status row of this issue (EXP-314). */
   status: StatusRowOption
-  options: StatusRowOption[]
-  onSelect: (status: StatusRowOption) => void
+  onOpen: () => void
 }): IssueMenuSlot {
-  return {
-    // The CURRENT status, not a generic glyph (EXP-59).
-    icon: <StatusIcon option={status} />,
-    value: status.name,
-    contentClassName: `w-[14rem]`,
-    body: (
-      <PickerMenuRows
-        mode="single"
-        items={statusPickerItems(toStatusPickerStatuses(options))}
-        value={status.id}
-        onChange={(id) => {
-          const picked = options.find((option) => option.id === id)
-          if (picked) onSelect(picked)
-        }}
-      />
-    ),
-  }
+  // The CURRENT status, not a generic glyph (EXP-59).
+  return { icon: <StatusIcon option={status} />, value: status.name, onSelect: onOpen }
 }
 
 export function assigneeSlot({
@@ -153,60 +127,25 @@ export function assigneeSlot({
 
 export function prioritySlot({
   priority,
-  onSelect,
+  onOpen,
 }: {
   priority: Issue[`priority`]
-  onSelect: (priority: Issue[`priority`]) => void
+  onOpen: () => void
 }): IssueMenuSlot {
   const config = getIssuePriorityConfig(priority)
   const PriorityIcon = config.icon
   return {
     icon: <PriorityIcon aria-hidden className={config.color} />,
     value: config.label,
-    contentClassName: `w-[14rem]`,
-    body: (
-      <PickerMenuRows
-        mode="single"
-        items={priorityPickerItems(issuePriorityOptions)}
-        value={priority}
-        onChange={(next) => onSelect(next as Issue[`priority`])}
-      />
-    ),
+    onSelect: onOpen,
   }
 }
 
 // EXP-57: move the issue to another board; it is renumbered there server-side.
-// THE ScopePicker's rows over every member team's boards (#EXP-2269).
-export function boardSlot({
-  issue,
-  teams,
-  boards,
-  onSelect,
-  close,
-}: {
-  issue: Pick<Issue, `boardId` | `teamId`>
-  teams: Team[]
-  boards: Board[]
-  onSelect: (board: Board) => void
-  close: () => void
-}): IssueMenuSlot {
-  return {
-    value: boards.find((board) => board.id === issue.boardId)?.name ?? `Board`,
-    contentClassName: `w-[20rem]`,
-    body: (
-      <ScopePickerList
-        mode="teamBoard"
-        teams={teams}
-        boards={boards}
-        value={{ teamId: issue.teamId, boardId: issue.boardId, teamIds: null }}
-        onPick={(option) => {
-          const board = boards.find((row) => row.id === option.board)
-          if (board && board.id !== issue.boardId) onSelect(board)
-        }}
-        onPicked={close}
-      />
-    ),
-  }
+// #EXP-2628: an item opening THE ScopePicker (the genUI Select) at the menu's
+// anchor (`IssueMenuSession` mounts it).
+export function boardSlot({ onOpen }: { onOpen: () => void }): IssueMenuSlot {
+  return { onSelect: onOpen }
 }
 
 export function labelsSlot({
@@ -245,35 +184,19 @@ export function labelsSlot({
   }
 }
 
-// EXP-1074: story points on the team's scale (EXP-630); "No estimate" is the
-// none row, so a clear reports `null` like the assignee's does. A team that
-// does not estimate gets no slot (the layout's `estimation` condition).
+// EXP-1074: story points on the team's scale (EXP-630). A team that does
+// not estimate gets no row (the layout's `estimation` condition).
 export function estimateSlot({
   estimate,
   estimation,
-  onSelect,
+  onOpen,
 }: {
   estimate: Issue[`estimate`]
   estimation: IssueEstimation
-  onSelect: (estimate: number | null) => void
+  onOpen: () => void
 }): IssueMenuSlot {
-  const items = estimatePickerValues(estimate, estimation).map((value) => ({
-    value: String(value),
-    label: estimateLabel(value, estimation),
-  }))
   return {
-    value:
-      estimate === null ? `None` : estimateShortLabel(estimate, estimation),
-    contentClassName: `w-[14rem]`,
-    body: (
-      <PickerMenuRows
-        mode="single"
-        items={items}
-        value={estimate === null ? null : String(estimate)}
-        onChange={(next) => onSelect(parseEstimatePick(next))}
-        noneLabel={NO_ESTIMATE}
-        onNone={() => onSelect(null)}
-      />
-    ),
+    value: estimate === null ? `None` : estimateShortLabel(estimate, estimation),
+    onSelect: onOpen,
   }
 }

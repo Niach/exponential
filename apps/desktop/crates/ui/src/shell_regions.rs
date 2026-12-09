@@ -1600,6 +1600,8 @@ fn row_menu(kind: &str, id: String, team: String, value: &str, region: gpui::Wea
         "new-team" => window.dispatch_action(Box::new(crate::actions::CreateTeam), cx),
         "join-team" => window.dispatch_action(Box::new(crate::actions::JoinTeam), cx),
         "new-issue" => crate::issue_draft_screen::open_new_from_rail(window, cx, id),
+        // #EXP-2583: the board's Flow page.
+        "flow" => navigate(window, cx, Screen::BoardFlow { board_id: id }),
         "edit" => crate::app_screen::open_app_tab(window, cx, id, domain::apps::EditorTab::Chat, false),
         "settings" => match kind {
             "assistant" => {
@@ -2147,7 +2149,9 @@ impl TabBarRegion {
                 observers.push(cx.observe(&collections.teams, |_, _, cx| cx.notify()));
                 observers.push(cx.observe(&collections.agents, |_, _, cx| cx.notify()));
             }
-            observers.extend(crate::session_data::observe_session_collections(cx));
+            // #EXP-2555: the rows, not the transcripts (a streaming delta
+            // re-rendered the strip; no tab reads a message).
+            observers.extend(crate::session_data::observe_session_rows(cx));
             Self { view, bounds: Rc::default(), doc, tabs, hover, keys: Vec::new(), shown: None, new_menu: json!([]), marks, dev_new_menu_done: false, more: None, observes_panel: false, _observers: observers }
         })
     }

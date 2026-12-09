@@ -12,16 +12,14 @@ import { AssigneePicker } from "@/components/issue-properties/assignee-picker"
 import { LabelPicker } from "@/components/issue-properties/label-picker"
 import {
   getPriorityConfig,
-  priorities,
   PriorityIcon,
 } from "@/components/issue-properties/priority-dropdown"
+import { toStatusMenuOption } from "@/components/issue-properties/status-dropdown"
 import {
-  toStatusMenuOption,
-  toStatusPickerStatuses,
-} from "@/components/issue-properties/status-dropdown"
+  PrioritySelect,
+  StatusSelect,
+} from "@/components/issue-properties/property-select"
 import {
-  PriorityPicker,
-  StatusPicker,
   Button,
   conceptIcon,
   DatePicker,
@@ -83,7 +81,7 @@ export function IssueEditorChips({
   onToggleLabel,
   onDueDateSelect,
 }: IssueEditorChipsProps) {
-  const { options, byId } = useTeamStatusesContext()
+  const { options } = useTeamStatusesContext()
   // #EXP-1383: the team's agents follow the members in the picker.
   const agents = useAgentRows(teamId)
   const statusOptions = creatableStatusOptions(options)
@@ -97,16 +95,11 @@ export function IssueEditorChips({
 
   return (
     <>
-      <StatusPicker
-        statuses={toStatusPickerStatuses(statusOptions)}
+      <StatusSelect
+        statuses={statusOptions}
         value={status.id}
         disabled={disabled || disableStatus}
-        width="sm"
-        onChange={(id) => {
-          const picked = byId.get(id)
-          if (picked) void onStatusChange(picked)
-        }}
-        mobileTitle="Status"
+        onPick={(picked) => void onStatusChange(picked)}
         trigger={
           <Pill
             mode="action"
@@ -127,13 +120,10 @@ export function IssueEditorChips({
         }
       />
 
-      <PriorityPicker
-        options={priorities}
+      <PrioritySelect
         value={priority}
         disabled={disabled}
-        width="sm"
-        onChange={(next) => void onPriorityChange(next as IssuePriority)}
-        mobileTitle="Priority"
+        onPick={(next) => void onPriorityChange(next)}
         trigger={
           <Pill
             mode="action"

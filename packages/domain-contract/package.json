@@ -28,6 +28,7 @@
     "./repo-ci": "./src/repo-ci.ts",
     "./merge-train": "./src/merge-train.ts",
     "./board-flow": "./src/board-flow.ts",
+    "./sync-indicator": "./src/sync-indicator.ts",
     "./script-card": "./src/script-card.ts",
     "./home-greeting": "./src/home-greeting.ts",
     "./composer-send": "./src/composer-send.ts",
@@ -96,6 +97,7 @@
     "./app-records": "./src/app-records.ts",
     "./settings-mcp": "./src/settings-mcp.ts",
     "./skills": "./src/skills.ts",
+    "./agent-memory": "./src/agent-memory.ts",
     "./design-systems": "./src/design-systems.ts",
     "./design-system-pages": "./src/design-system-pages.ts",
     "./design-system-imports": "./src/design-system-imports.ts",
@@ -126,6 +128,7 @@
     "./issue-draft": "./src/issue-draft.ts",
     "./sidebar-menus": "./src/sidebar-menus.ts",
     "./image-actions": "./src/image-actions.ts",
-    "./scope-picker": "./src/scope-picker.ts"
+    "./scope-picker": "./src/scope-picker.ts",
+    "./issue-property-select": "./src/issue-property-select.ts"
   }
 }

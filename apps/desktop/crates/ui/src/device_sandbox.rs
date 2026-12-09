@@ -54,10 +54,16 @@ pub(crate) fn tag_frame(cx: &App) -> Div {
 /// a full radius, the hairline `border` stroke, caption text; one line that
 /// never shrinks. No tone or colour of its own.
 pub(crate) fn catalog_badge(text: impl Into<SharedString>, icon: ExpIcon, cx: &App) -> Div {
+    catalog_badge_variant(text, icon, "outline", cx)
+}
+
+/// [`catalog_badge`] in another catalog `variant` (#EXP-2582: the
+/// Saturated badge is `destructive`).
+pub(crate) fn catalog_badge_variant(text: impl Into<SharedString>, icon: ExpIcon, variant: &str, cx: &App) -> Div {
     use eui_gpui::paint::{color::color_of, parts::part_visual};
     let mode = if cx.theme().is_dark() { eui_core::theme::Mode::Dark } else { eui_core::theme::Mode::Light };
     let theme = eui_core::themes::builtin_theme("exponential");
-    let props = serde_json::Map::from_iter([("variant".to_string(), json!("outline"))]);
+    let props = serde_json::Map::from_iter([("variant".to_string(), json!(variant))]);
     let part = |name: &str| part_visual(theme.as_deref(), mode, "Badge", name, &props, &[]);
     let (root, label, glyph) = (part("root"), part("label"), part("icon"));
     let token = |group: &str, name: &str, fallback: f32| {

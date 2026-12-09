@@ -97,17 +97,26 @@ private const val POPUP_MARGIN = 8f
 internal data class SelectOption(val value: JsonValue, val text: String, val icon: String?, val disabled: Boolean, val mono: Boolean = false, val trailing: String? = null, val description: String? = null, val iconColor: String? = null, val hint: String? = null, val section: String? = null)
 
 /**
- * A Select's OBJECT options whose label contains [query] (lowercase; empty
+ * #EXP-2628 (select-picker.json `matchCases`): does an option show for
+ * [query]? The trimmed query empty, or its label, identifier or hint holding
+ * it (case-insensitive substring); the core's `option_matches`.
+ */
+internal fun selectOptionMatches(label: String, identifier: String, hint: String, query: String): Boolean {
+    val needle = query.trim().lowercase()
+    return needle.isEmpty() || listOf(label, identifier, hint).any { it.lowercase().contains(needle) }
+}
+
+/**
+ * A Select's OBJECT options [selectOptionMatches] keeps for [query] (empty
  * = all); #EXP-1629: an option's `trailing` reads on after its label (the
  * core's item text), #EXP-1765: except on a `mono` option, where it stays
- * its own run. The search matches the label alone. #EXP-2161: in section
- * order ([selectSectionOrder]).
+ * its own run. #EXP-2161: in section order ([selectSectionOrder]).
  */
 internal fun selectOptions(owner: Props, query: String): List<SelectOption> = selectSectionOrder(owner.list("options").mapNotNull { o ->
     if (o !is JsonValue.Obj) return@mapNotNull null
     val v = o["value"] ?: JsonValue.Null
     val label = o["label"]?.displayText ?: v.displayText
-    if (query.isNotEmpty() && !label.lowercase().contains(query)) return@mapNotNull null
+    if (!selectOptionMatches(label, o["identifier"]?.displayText.orEmpty(), o["hint"]?.displayText.orEmpty(), query)) return@mapNotNull null
     val trailing = o["trailing"]?.displayText.orEmpty()
     val mono = o["mono"]?.bool == true
     val text = if (trailing.isEmpty() || mono) label else "$label $trailing"

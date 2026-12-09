@@ -278,8 +278,7 @@ fn parse_dev_settings_section(spec: &str) -> Option<crate::settings::SettingsSec
         "new-skill" => Some(S::NewSkill),
         // #EXP-2329: the Design systems list; `design-system` = the team's
         // first system's specimen page, `design-system:<id>` that one's,
-        // `design-system-editor[:<id>]` its editor (`EXP_DEV_DS_TAB` picks
-        // the editor's tab).
+        // `design-system-editor[:<id>]` its editor.
         "design-systems" => Some(S::DesignSystems),
         "design-system" => Some(S::DesignSystem(String::new())),
         "design-system-editor" => Some(S::DesignSystemEditor(String::new())),
@@ -827,17 +826,18 @@ impl RailView {
         }
     }
 
-    /// EXP-533: the rail footer's "still catching up" spinner. It answers
-    /// the "did the app notice I was asleep?" question the offline banner
-    /// cannot: the banner means "can't reach the server", this means "we ARE
-    /// talking to the server and the boards are still filling in". Nothing
-    /// renders when everything is at head — a permanently visible sync glyph
-    /// would say nothing at all.
+    /// EXP-533: the rail footer's sync spinner. #EXP-2555 (Danny,
+    /// 2026-12-09, `fixtures/sync-indicator.json`): it shows only while the
+    /// account is offline and a retry is working its way back, for at most
+    /// 15 s; online nothing spins (it spun through every catch-up, and for
+    /// good when a core shape stayed short of live).
     ///
     /// Deliberately NOT [`RailBadge::Syncing`]: that badge is the Source
     /// Control tool's vocabulary (a git pull), a different thing entirely.
     fn render_sync_indicator(&self, cx: &mut gpui::Context<Self>) -> Option<gpui::AnyElement> {
-        if !Store::global(cx).sync_status(cx).catching_up {
+        // #EXP-2555 (`fixtures/sync-indicator.json`): only offline, while a
+        // retry is in flight, for at most 15 s; nothing spins online.
+        if !Store::global(cx).sync_status(cx).spinning {
             return None;
         }
         let spinner = Spinner::new()

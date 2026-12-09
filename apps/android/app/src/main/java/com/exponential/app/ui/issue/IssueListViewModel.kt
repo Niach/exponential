@@ -19,10 +19,13 @@ import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.UserEntity
 import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
+import com.exponential.app.data.electric.SyncHealth
+import com.exponential.app.data.electric.SyncHealthTracker
 import com.exponential.app.data.electric.SyncManager
 import com.exponential.app.data.electric.SyncStats
 import com.exponential.app.data.electric.elapsedTicker
 import com.exponential.app.data.electric.isCatchingUp
+import com.exponential.app.data.electric.syncIndicator
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.domain.IssueGraph
 import com.exponential.app.domain.IssueNesting
@@ -121,6 +124,7 @@ class IssueListViewModel @Inject constructor(
     private val steerApi: SteerApi,
     private val stats: SyncStats,
     private val syncManager: SyncManager,
+    private val syncHealth: SyncHealthTracker,
 ) : ViewModel() {
 
     // The pushed mount (`board/{boardId}`) seeds the
@@ -247,18 +251,24 @@ class IssueListViewModel @Inject constructor(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncBanner.None)
 
     /**
-     * Drives the "Syncing…" chip: the app is behind the server and working on
-     * it. Debounced asymmetrically — it only appears after half a second of
-     * being behind (a normal poll finishes well inside that, so nothing
-     * flickers), and disappears the instant we're caught up.
+     * Drives the "Syncing…" chip. #EXP-2555 (`fixtures/sync-indicator.json`):
+     * only while the account is offline and a retry is catching up, for at
+     * most 15 s after it; online it never shows. Debounced asymmetrically —
+     * it only appears after half a second (a normal poll finishes well
+     * inside that, so nothing flickers), and disappears at once.
      */
     val syncingVisible: StateFlow<Boolean> = combine(
         stats.state,
         auth.activeAccountId,
         syncManager.lastKickAt,
         elapsedTicker(),
-    ) { all, accountId, lastKick, now ->
-        isCatchingUp(all[accountId], lastKick, now)
+        syncHealth.activeHealth(auth.activeAccountId),
+    ) { all, accountId, lastKick, now, health ->
+        syncIndicator(
+            offline = health == SyncHealth.Offline,
+            inFlight = isCatchingUp(all[accountId], lastKick, now),
+            sinceMs = lastKick.takeIf { it > 0L }?.let { now - it },
+        ).spinning
     }
         .distinctUntilChanged()
         .debounce { visible -> if (visible) 500L else 0L }

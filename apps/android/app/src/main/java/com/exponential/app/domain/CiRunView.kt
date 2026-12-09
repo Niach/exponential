@@ -14,7 +14,7 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * #EXP-1617 / #EXP-1804 (fixtures/ci-run.json, fixtures/runner-settings.json):
  * the CI run page and a device's CI runner section as genUI trees (the core
- * catalog's StatTile, Section, Row, Collapsible, Trace, CodeBlock, Alert,
+ * catalog's StatTile, Section, Row, Collapsible, JobGraph, LogView, Alert,
  * SettingsRow, Switch, ChipInput, NumberField, Select), painted by
  * `ExponentialSurface` so Android draws exactly what the catalogue draws ×4.
  * A line-for-line port of web `apps/web/src/lib/ci-run-view.ts`: the same
@@ -28,7 +28,6 @@ object CiRunView {
         const val RERUN = "ci-rerun"
         const val RERUN_ALL = "ci-rerun-all"
         const val CANCEL = "ci-cancel"
-        const val FIX = "ci-fix"
         const val OPEN_EXTERNAL = "ci-open-external"
         const val MENU = "ci-run-menu"
         /** #EXP-2214: a What happened row opens its pull request. */
@@ -36,6 +35,9 @@ object CiRunView {
 
         /** #EXP-2439: the jobs filter field's text changed (payload `value`). */
         const val FILTER = "ci-filter-jobs"
+
+        /** #EXP-2665: a JobGraph node was picked (payload `id`). */
+        const val GRAPH = "ci-graph-select"
     }
 
     /** Events the runner section fires. */
@@ -103,56 +105,31 @@ object CiRunView {
         }
     }
 
-    /** One job's Card: its summary line, the steps with the open step
-     *  holding the log (or the log alone when the job reported no steps). */
+    /** One job: its head (check name, summary line) over ONE `LogView`
+     *  (#EXP-2665: its folding sections the job's steps, the runner writes a
+     *  `##[group]` per step; GitHub's job log). #EXP-2439: no Card. */
     private fun jobCard(jobs: List<CiRun.Job>, jobId: String, log: String?, nowMs: Long, phone: Boolean): JsonObject {
         val ids = CiRun.TestIds
         val job = jobs.first { it.id == jobId }
-        val steps = CiRun.steps(job.steps, nowMs)
-        val view = CiRun.logView(log ?: "")
         val running = job.status != "completed"
-        val logNode = if (view.code.isEmpty() && job.status != "in_progress") {
+        val text = log ?: ""
+        val logNode = if (text.isEmpty() && job.status != "in_progress") {
             node("${ids.LOG}.${job.id}", "Text", { put("text", CiRun.Copy.EMPTY_LOG); put("variant", "muted") })
         } else {
-            node("${ids.LOG}.${job.id}", "CodeBlock", {
-                put("code", view.code)
-                put("title", CiRun.Copy.LOG)
-                put("language", "ansi")
-                put("lineNumbers", true)
-                put("wrap", false)
-                put("copyable", true)
-                put("maxLines", if (phone) CiRun.LOG_MAX_LINES_PHONE else CiRun.LOG_MAX_LINES_WIDE)
-                putJsonArray("highlight") { view.highlight.forEach { add(JsonPrimitive(it)) } }
+            node("${ids.LOG}.${job.id}", "LogView", {
+                putJsonArray("lines") { CiRun.logLines(text).forEach { add(JsonPrimitive(it)) } }
+                putJsonArray("sections") {
+                    for (section in CiRun.logSections(text, job.steps, running, nowMs)) {
+                        add(buildJsonObject {
+                            put("status", section.status)
+                            section.duration?.let { put("duration", it) }
+                        })
+                    }
+                }
                 put("follow", running)
+                put("maxLines", if (phone) CiRun.LOG_MAX_LINES_PHONE else CiRun.LOG_MAX_LINES_WIDE)
             })
         }
-        val error = steps.indexOfFirst { it.status == CiRun.StepStatus.Error }
-        val runningAt = steps.indexOfFirst { it.status == CiRun.StepStatus.Running }
-        val openAt = if (error >= 0) error else if (runningAt >= 0) runningAt else steps.size - 1
-        val children: List<JsonElement> = if (steps.isEmpty()) {
-            listOf(logNode)
-        } else {
-            listOf(
-                node(
-                    "${ids.STEPS}.${job.id}", "Trace", { put("size", "sm") },
-                    steps.mapIndexed { i, step ->
-                        node(
-                            "${ids.STEPS}.${job.id}.$i", "TraceItem",
-                            {
-                                put("title", step.title)
-                                put("status", step.status.wire)
-                                if (!step.description.isNullOrEmpty()) put("description", step.description)
-                                put("collapsible", true)
-                                put("open", i == openAt)
-                            },
-                            if (i == openAt) listOf(logNode) else null,
-                        )
-                    },
-                ),
-            )
-        }
-        // #EXP-2439: no card around the job: its head over the steps, so the
-        // log (a CodeBlock, the one box) never sits in a second box.
         val card = "${ids.JOB_CARD}.${job.id}"
         val head = stack(
             "$card.head", "vertical", "xs", "stretch",
@@ -161,7 +138,7 @@ object CiRunView {
                 node("$card.summary", "Text", { put("text", CiRun.jobSummary(job, nowMs)); put("variant", "muted") }),
             ),
         )
-        return stack(card, "vertical", "md", "stretch", listOf(head) + children)
+        return stack(card, "vertical", "md", "stretch", listOf(head, logNode))
     }
 
     /** The run's title: its own, else (#EXP-2214) a merge queue run's batch, else the pipeline's name. */
@@ -243,7 +220,6 @@ object CiRunView {
             "rerunFailed" -> buttons += button(ids.RERUN, CiRun.Copy.RERUN_FAILED, Events.RERUN, Busy.Rerun) { put("icon", "refresh-cw") }
             "rerunAll" -> buttons += button(ids.RERUN_ALL, CiRun.Copy.RERUN_ALL, Events.RERUN_ALL, Busy.RerunAll) { put("icon", "refresh-cw") }
         }
-        if (actions.fix) buttons += button(ids.FIX, CiRun.Copy.FIX, Events.FIX, null) { put("variant", "outline"); put("icon", "bot") }
         if (actions.menu.isNotEmpty()) {
             buttons += node(
                 ids.MORE, "Menu",
@@ -362,6 +338,24 @@ object CiRunView {
         if (phone) {
             children += stack("ci-run-jobs-list", "vertical", "sm", "stretch", if (filterable) listOf(jobsHead, filterField, section) else listOf(jobsHead, section))
         } else {
+            // #EXP-2665: the jobs as GitHub's graph (stages by `needs`) over
+            // the list and the selected job; a node picks the job.
+            if (jobs.size > 1) {
+                children += node("ci-run-graph", "JobGraph", {
+                    putJsonArray("jobs") {
+                        for (g in CiRun.jobGraph(jobs, nowMs)) {
+                            add(buildJsonObject {
+                                put("id", g.id)
+                                put("name", g.name)
+                                put("status", g.status)
+                                g.duration?.let { put("duration", it) }
+                                putJsonArray("needs") { g.needs.forEach { add(JsonPrimitive(it)) } }
+                            })
+                        }
+                    }
+                    if (pick != null) put("value", pick)
+                }) { on("select", Events.GRAPH) }
+            }
             val scroll = node("ci-run-jobs-scroll", "ScrollArea", { put("maxHeight", JOBS_MAX_HEIGHT) }, listOf(section))
             val grid = mutableListOf<JsonElement>(
                 node("ci-run-jobs-list", "Box", children = if (filterable) listOf(jobsHead, filterField, scroll) else listOf(jobsHead, scroll)) {

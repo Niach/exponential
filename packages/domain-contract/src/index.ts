@@ -48,6 +48,7 @@ export interface DomainContract {
   /** EXP-741: who posted a comment — a person, or an agent over MCP. */
   commentSource: { values: readonly string[] }
   commentAudience: { values: readonly string[] }
+  agentMemoryType: { values: readonly string[] }
   notificationType: { values: readonly string[] }
   prState: { values: readonly string[] }
   prChecksState: { values: readonly string[] }

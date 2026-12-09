@@ -186,5 +186,15 @@ keeps it in step with the sources); the Android (`DomainFfiSmokeTest`) and iOS
 (`DomainFfiSmokeTests`) smoke suites run one case per export through the
 binding and fail when one has none.
 
+#EXP-2665 (the CI redesign, "just like in github") adds the runs list and the
+run page's JobGraph + LogView, for the iOS and Android halves:
+
+| module | exports | replaces |
+|---|---|---|
+| `ci_page` | `ci_page_runs` (THE list, `DcCiRunsFilter`), `ci_page_runs_repo_options`, `ci_page_runs_branch_options`, `ci_page_runs_snapshot` (all three in one call; `DcCiPageIndex.runs` over held rows), `ci_page_running_jobs` (the CI badge: in-progress jobs of pending runs, `muted`) | the tabbed overview, Needs you, the merge queue tab and `ci_page_badge` once each platform moves |
+| `ci_run` | `ci_run_job_graph` (`DcCiGraphJobInput` = a `DcCiJob` + its `key` and `needs`), `ci_run_log_lines`, `ci_run_log_sections` | the Trace + CodeBlock log (`ci_run_steps`, `ci_run_log_view`) |
+
+The old exports stay until the phones' PRs land.
+
 Bindings are COMMITTED (`bash generate-bindings.sh` regenerates them). Tests:
 `cargo test -p domain-ffi` (the fixtures replayed through the exports).

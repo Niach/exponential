@@ -180,10 +180,10 @@ object Chats {
 
         /** #EXP-2171 `shell.moreMenu`: the More tab's menu, opened UPWARDS:
          *  Devices · CI · Settings. [ITEMS] = the rows this build has a page
-         *  for (CI joins with its destination, Phase 2: add it here). */
+         *  for (#EXP-2665: CI joins, its badge = the running jobs). */
         object MoreMenu {
             val ALL: List<String> = listOf("devices", "ci", "settings")
-            val ITEMS: List<String> = listOf("devices", "settings")
+            val ITEMS: List<String> = ALL
             val ICONS: Map<String, String> = linkedMapOf("devices" to "nav-devices", "ci" to "nav-ci", "settings" to "nav-settings")
             /** The nav-badges destination each row's badge comes from (null = none). */
             val BADGES: Map<String, String?> = linkedMapOf("devices" to null, "ci" to "ci", "settings" to null)

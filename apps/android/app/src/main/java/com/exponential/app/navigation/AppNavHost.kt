@@ -545,6 +545,7 @@ fun AppNavHost() {
                 assistant = viewModel.assistant,
                 onSetInstanceUrl = { viewModel.setInstanceUrl(it) },
                 onRetrySync = { viewModel.retrySync() },
+                retryLabel = viewModel.retryLabel,
             )
             // NEW-69: a running voice call, full screen over every screen.
             // FEED-272: its Chat tab opens the agent's chat when none shows.
@@ -607,6 +608,7 @@ private fun AuthenticatedNav(
     assistant: kotlinx.coroutines.flow.StateFlow<AssistantRef?>,
     onSetInstanceUrl: (String) -> Unit,
     onRetrySync: () -> Unit,
+    retryLabel: kotlinx.coroutines.flow.StateFlow<String>,
 ) {
     val shell = applicationShellState()
     val planLinks = applicationWebLinkResolver()
@@ -672,6 +674,9 @@ private fun AuthenticatedNav(
     val chatsVm: ChatsViewModel = hiltViewModel()
     val teamsVm: TeamsViewModel = hiltViewModel()
     val chatsBadge by chatsVm.chatsBadge.collectAsStateWithLifecycle()
+    // #EXP-2665 nav-badges.json `ci`: the More menu's CI row = the running jobs.
+    val ciBadgeVm: com.exponential.app.ui.ci.CiBadgeViewModel = hiltViewModel()
+    val ciBadge by ciBadgeVm.badge.collectAsStateWithLifecycle()
     // EXP-825: every launcher entry point is NAVIGATION onto the composer page
     // with a preselection seed — every play button with what it acts on.
     // The seed rides the route string, so the concrete route differs per seed:
@@ -834,6 +839,7 @@ private fun AuthenticatedNav(
                 onOpenComposer = { navController.navigateDeepLink(AGENT_ROUTE) },
                 // #EXP-2171: the repository rows and New › Repository.
                 onOpenRepository = { teamId, id, tab -> navController.navigate(Routes.repo(teamId, id, tab)) },
+                onOpenBoardFlow = { id -> navController.navigate(Routes.boardFlow(id)) },
                 onNewRepoChat = { teamId, id ->
                     navController.navigateDeepLink(agentRoute(AgentComposerSeed(teamId = teamId, repositoryId = id)))
                 },
@@ -1232,6 +1238,7 @@ private fun AuthenticatedNav(
                 onOpenComposer = { navController.navigateDeepLink(AGENT_ROUTE) },
                 onNewIssue = { navController.openIssueDraft(boardId) },
                 onOpenTeamSettings = openReadinessTeamSettings,
+                onOpenFlow = { id -> navController.navigate(Routes.boardFlow(id)) },
                 // Session 58cb32df: the board's Drafts chip reopens a draft.
                 onOpenDraft = { draftBoard, draftId -> navController.openIssueDraft(draftBoard, draftId = draftId) },
                 // #EXP-1830: the My issues widget's header.
@@ -1443,6 +1450,10 @@ private fun AuthenticatedNav(
                 onOpenSession = { id -> navController.navigate(Routes.session(id)) },
             )
         }
+        // #EXP-2583 (board-flow.json): a board's Flow page.
+        composable(Routes.BOARD_FLOW_PATTERN) {
+            com.exponential.app.ui.boards.BoardFlowScreen(onBack = { navController.popBackStack() })
+        }
         composable(Routes.SKILL_SETTINGS_PATTERN) {
             SkillSettingsScreen(onBack = { navController.popBackStack() })
         }
@@ -1464,8 +1475,6 @@ private fun AuthenticatedNav(
                 onOpenRun = { id ->
                     navController.navigate(Routes.ciRun(id)) { popUpTo(Routes.CI_RUN_PATTERN) { inclusive = true } }
                 },
-                // #EXP-2172: Fix with an agent = the new-chat composer, seeded.
-                onFix = { seed -> navController.navigateDeepLink(agentRoute(seed)) },
                 // #EXP-2214: a What happened row opens its pull request.
                 onOpenPullRequest = { target -> navController.openCiTarget(target, uriHandler) },
             )
@@ -1596,7 +1605,7 @@ private fun AuthenticatedNav(
                 .then(if (barVisible) Modifier else Modifier.navigationBarsPadding()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (showsOfflineBanner) OfflineBanner(onRetry = onRetrySync)
+            if (showsOfflineBanner) OfflineBanner(onRetry = onRetrySync, retryLabel = retryLabel)
             if (showsGatedBanner) {
                 GatedServersBanner(
                     servers = gatedOtherServers,
@@ -1620,6 +1629,7 @@ private fun AuthenticatedNav(
                 guarded { navController.openMoreItem(item, tabSwitch, activeAccountId) }
             },
             onDismiss = { moreOpen = false },
+            badges = mapOf("ci" to ciBadge),
         )
     }
     AnimatedVisibility(
@@ -1659,7 +1669,7 @@ private fun AuthenticatedNav(
             selected = lit.value,
             newOpen = newOpen,
             moreOpen = moreOpen,
-            badges = dockBadges(chatsVm, teamsVm, assistant, chatsBadge),
+            badges = dockBadges(chatsVm, teamsVm, assistant, chatsBadge, ciBadge),
             onSelect = { tab ->
                 if (tab == "new") {
                     moreOpen = false
@@ -1687,6 +1697,7 @@ private fun dockBadges(
     teams: TeamsViewModel,
     assistant: kotlinx.coroutines.flow.StateFlow<AssistantRef?>,
     chatsBadge: NavBadges.Badge,
+    ciBadge: NavBadges.Badge,
 ): Map<String, NavBadges.Badge> {
     val ref by assistant.collectAsStateWithLifecycle()
     val rows by chats.rowBadges.collectAsStateWithLifecycle()
@@ -1701,8 +1712,8 @@ private fun dockBadges(
         "teams" to teamsBadge,
         "assistant" to (rows[ref?.sessionId] ?: NavBadges.NONE),
         // #EXP-2171 nav-badges.json `more`: the sum of its items' badges
-        // (`shell.moreMenu.badges`, by destination; none of today's counts).
-        "more" to moreBadge(emptyMap()),
+        // (`shell.moreMenu.badges`, by destination; #EXP-2665 CI's running jobs).
+        "more" to moreBadge(mapOf("ci" to ciBadge)),
     )
 }
 
@@ -1716,7 +1727,8 @@ private fun moreBadge(destinations: Map<String, NavBadges.Badge>): NavBadges.Bad
 
 /**
  * #EXP-2171 a More menu row: its page riding the More tab (the Settings tab
- * root of old): Settings = that root, Devices = the devices list on it.
+ * root of old): Settings = that root, Devices = the devices list on it,
+ * CI (#EXP-2665) the CI page on it.
  */
 private fun NavHostController.openMoreItem(item: String, marker: TabSwitchMarker, accountId: String?) {
     when (item) {
@@ -1729,6 +1741,11 @@ private fun NavHostController.openMoreItem(item: String, marker: TabSwitchMarker
         "devices" -> {
             selectTab(MainTabs.SETTINGS, marker, restore = false)
             navigate(Routes.DEVICES) { launchSingleTop = true }
+        }
+        // #EXP-2665: THE CI page (the runs list), Devices' sibling.
+        "ci" -> {
+            selectTab(MainTabs.SETTINGS, marker, restore = false)
+            navigate(Routes.CI) { launchSingleTop = true }
         }
     }
 }
@@ -1906,8 +1923,12 @@ private fun GatedServersBanner(
 @Composable
 private fun OfflineBanner(
     onRetry: () -> Unit,
+    retryLabel: kotlinx.coroutines.flow.StateFlow<String>,
     modifier: Modifier = Modifier,
 ) {
+    // #EXP-2555 (`fixtures/sync-indicator.json`): `Retrying…` for at most
+    // 15 s after a Retry; collected only while the banner shows.
+    val label by retryLabel.collectAsStateWithLifecycle()
     Row(
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -1931,7 +1952,7 @@ private fun OfflineBanner(
         )
         Spacer(Modifier.width(4.dp))
         TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            Text("Retry", style = MaterialTheme.typography.labelMedium)
+            Text(label, style = MaterialTheme.typography.labelMedium)
         }
     }
 }

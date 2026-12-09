@@ -684,7 +684,9 @@
         "runnerLabel": "mint",
         "startedAt": "2026-11-13T10:00:00.000Z",
         "completedAt": "2026-11-13T10:04:10.000Z",
-        "steps": []
+        "steps": [],
+        "key": "build",
+        "needs": []
       },
       {
         "id": "j2",
@@ -725,6 +727,10 @@
             "startedAt": null,
             "completedAt": null
           }
+        ],
+        "key": "test",
+        "needs": [
+          "build"
         ]
       },
       {
@@ -737,7 +743,11 @@
         "runnerLabel": null,
         "startedAt": null,
         "completedAt": "2026-11-13T10:12:40.000Z",
-        "steps": []
+        "steps": [],
+        "key": "deploy",
+        "needs": [
+          "test"
+        ]
       }
     ],
     "selected": "j2",

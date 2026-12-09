@@ -120,8 +120,14 @@ pub struct ActiveSyncStatus {
     pub last_success_at: Option<SystemTime>,
     pub last_error: Option<String>,
     /// EXP-533: a restart is still working its way back to head, or a core
-    /// shape has not reached it — the rail shows its sync spinner.
+    /// shape has not reached it.
     pub catching_up: bool,
+    /// #EXP-2555 (`fixtures/sync-indicator.json`): the rail's sync spinner
+    /// and the offline banner's Retry spin: offline, a restart in flight,
+    /// for at most 15 s. Nothing spins online.
+    pub spinning: bool,
+    /// The offline banner's Retry label (`Retrying…` while `spinning`).
+    pub retry_label: &'static str,
 }
 
 /// EXP-533: how stale the last successful poll must be before a window
@@ -219,7 +225,6 @@ id_shape_row!(AppVersionRow, "app_versions");
 id_shape_row!(AppRecordRow, "app_records");
 id_shape_row!(SkillRow, "skills");
 id_shape_row!(CiRunRow, "ci_runs");
-id_shape_row!(CiJobRow, "ci_jobs");
 id_shape_row!(SidebarLayoutRow, "sidebar_layout");
 id_shape_row!(RepositoryRow, "repositories");
 id_shape_row!(MergeTrainRow, "merge_trains");
@@ -271,6 +276,20 @@ sealed_shape_row!(ConversationRow, "conversations", open_conversation, |row| {
             .any(|message| domain::sealed::is_closed(message.seal))
     })
 });
+
+// #EXP-2658: indexed by their run (the CI badge and the repository page
+// read a few runs' jobs, never all of them).
+impl ShapeRow for CiJobRow {
+    fn spec() -> &'static ShapeSpec {
+        shape_by_name("ci_jobs").expect("shape registered")
+    }
+    fn key(&self) -> RowKey {
+        RowKey::Single(self.id.clone())
+    }
+    fn group(&self) -> Option<&str> {
+        Some(self.run_id.as_str())
+    }
+}
 
 impl ShapeRow for IssueLabel {
     fn spec() -> &'static ShapeSpec {
@@ -1520,6 +1539,11 @@ fn commit_batch<T: ShapeRow>(entity: &Entity<Collection<T>>, batch: Batch<T>, ph
     // #LOGS-2: the foreground half of a shape batch (the writes + notify).
     let _span = tracing::debug_span!("sync.apply", shape = T::spec().name).entered();
     entity.update(cx, |collection, cx| {
+        // #EXP-2555: an idle shape's `up-to-date` heartbeat lands here with
+        // no rows; telling its observers then re-rendered (and drew) every
+        // visible view of the collection about once a minute per shape, so
+        // an idle online IDE never stopped drawing. Notify only on a change.
+        let changed = heartbeat_changes(collection, &batch, phase, up_to_date);
         for (key, row) in batch {
             match row {
                 Some(row) => collection.upsert(key, row),
@@ -1528,8 +1552,16 @@ fn commit_batch<T: ShapeRow>(entity: &Entity<Collection<T>>, batch: Batch<T>, ph
         }
         collection.set_phase(phase);
         collection.caught_up |= up_to_date;
-        cx.notify();
+        if changed {
+            cx.notify();
+        }
     });
+}
+
+/// #EXP-2555: whether a batch changes what the collection's observers read:
+/// any row write, a new sync phase, or the first `up-to-date`.
+fn heartbeat_changes<T>(collection: &Collection<T>, batch: &Batch<T>, phase: ShapeSyncPhase, up_to_date: bool) -> bool {
+    !batch.is_empty() || collection.phase != phase || (up_to_date && !collection.caught_up)
 }
 
 fn prepare_for<T: ShapeRow + Send + 'static>(
@@ -1813,7 +1845,8 @@ impl Store {
     /// flip the session phase.
     pub fn connect(&self, config: AccountSyncConfig, cx: &mut App) -> Result<(), StoreError> {
         let account_id = config.account_id.clone();
-        self.manager.start_account(config)?;
+        // #EXP-2653: the store's open (file IO, DDL) on the main thread.
+        main_wait::waited("sync.open", || self.manager.start_account(config))?;
         if let Some(sqlite) = self.manager.store(&account_id) {
             self.collections.hydrate_all(&sqlite, cx);
         }
@@ -1880,8 +1913,20 @@ impl Store {
     pub fn resync_active(&self, cx: &App) {
         let session = self.session(cx);
         if let Some(account_id) = session.account_id() {
-            self.manager.restart_account(account_id);
+            self.restart_off_main(account_id.to_string(), cx);
         }
+    }
+
+    /// #EXP-2653: a restart joins the old shape threads (up to
+    /// `STOP_GRACE`) and opens the store (DDL that waits out a straggler's
+    /// commit): never on the main thread.
+    fn restart_off_main(&self, account_id: String, cx: &App) {
+        let manager = Arc::clone(&self.manager);
+        cx.background_executor()
+            .spawn(async move {
+                manager.restart_account(&account_id);
+            })
+            .detach();
     }
 
     /// #FEED-328 (team-leave.json): Leave team SUCCEEDED for the active
@@ -1900,7 +1945,7 @@ impl Store {
                 self.collections.drop_rows(spec.name, &keys, cx);
             }
         }
-        self.manager.restart_account(&account_id);
+        self.restart_off_main(account_id, cx);
         Ok(())
     }
 
@@ -1949,11 +1994,14 @@ impl Store {
         };
         let now = SystemTime::now();
         let health = state.sync_health.get(account_id);
+        let (spinning, retry_label) = state.catch_up.indicator(health.is_some_and(|h| h.health(now) == SyncHealth::Offline), now);
         ActiveSyncStatus {
             health: health.map_or(SyncHealth::Ok, |h| h.health(now)),
             last_success_at: health.and_then(|h| h.last_success_at),
             last_error: health.and_then(|h| h.last_error.clone()),
             catching_up: state.catch_up.is_catching_up(&statuses, now),
+            spinning,
+            retry_label,
         }
     }
 
@@ -1997,7 +2045,7 @@ impl Store {
             }
             *last = Some(Instant::now());
         }
-        self.manager.restart_account(&account_id);
+        self.restart_off_main(account_id, cx);
     }
 
     // -- the single foreground drain (§5.8 / §3.5) ---------------------------
@@ -2236,6 +2284,26 @@ mod tests {
             Value::Object(map) => map,
             _ => panic!("expected object"),
         }
+    }
+
+    /// #EXP-2555: an idle shape's empty `up-to-date` heartbeat is no change
+    /// (its observers would re-render and draw for nothing); rows, a new
+    /// phase or the first `up-to-date` are.
+    #[test]
+    fn an_empty_heartbeat_on_a_live_shape_changes_nothing() {
+        let mut live = Collection::<()>::new();
+        live.set_phase(ShapeSyncPhase::Live);
+        live.caught_up = true;
+        assert!(!heartbeat_changes(&live, &vec![], ShapeSyncPhase::Live, true));
+        assert!(!heartbeat_changes(&live, &vec![], ShapeSyncPhase::Live, false));
+        let row = vec![(RowKey::Single("a".into()), Some(()))];
+        assert!(heartbeat_changes(&live, &row, ShapeSyncPhase::Live, true));
+        let gone = vec![(RowKey::Single("a".into()), None)];
+        assert!(heartbeat_changes(&live, &gone, ShapeSyncPhase::Live, true));
+        assert!(heartbeat_changes(&live, &vec![], ShapeSyncPhase::Refetching, false));
+        let mut cached = Collection::<()>::new();
+        cached.set_phase(ShapeSyncPhase::Live);
+        assert!(heartbeat_changes(&cached, &vec![], ShapeSyncPhase::Live, true), "the first up-to-date flips is_caught_up");
     }
 
     // EXP-501: an account whose failure streak long outlived the grace —

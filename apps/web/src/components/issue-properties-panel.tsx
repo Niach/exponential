@@ -1,12 +1,4 @@
-import {
-  conceptIcon,
-  Picker,
-  Pill,
-  DatePicker,
-  BoardGlyph,
-  PriorityPicker,
-  StatusPicker,
-} from "@exp/ui"
+import { conceptIcon, Pill, DatePicker, BoardGlyph } from "@exp/ui"
 import type { User } from "@/db/schema"
 import type { IssueEstimation, IssuePriority, IssueSource } from "@/lib/domain"
 import { useTeamStatusesContext } from "@/hooks/use-team-statuses"
@@ -16,22 +8,17 @@ import {
 } from "@/lib/team-statuses"
 import { cn } from "@/lib/utils"
 import { dueDateTone, dueDateToneClass } from "@/lib/issue-due-date"
-import {
-  estimateShortLabel,
-  parseEstimatePick,
-  estimatePickerValues,
-  estimateLabel,
-  NO_ESTIMATE,
-} from "@/lib/issue-estimate"
+import { estimateShortLabel } from "@/lib/issue-estimate"
 import {
   getPriorityConfig,
-  priorities,
   PriorityIcon,
 } from "@/components/issue-properties/priority-dropdown"
+import { toStatusMenuOption } from "@/components/issue-properties/status-dropdown"
 import {
-  toStatusMenuOption,
-  toStatusPickerStatuses,
-} from "@/components/issue-properties/status-dropdown"
+  EstimateSelect,
+  PrioritySelect,
+  StatusSelect,
+} from "@/components/issue-properties/property-select"
 import { AssigneePicker } from "@/components/issue-properties/assignee-picker"
 import { useAgentRows } from "@/hooks/use-agent-row"
 import type { IssueAssignee } from "@/lib/issue-assignee"
@@ -101,8 +88,7 @@ export interface IssuePropertiesPanelProps {
 const DueDateGlyph = conceptIcon(`ui-due-date`)
 const EstimateGlyph = conceptIcon(`ui-estimate`)
 
-// EXP-630: story points as a chip + picker, the priority control's shape.
-// Options are strings (the picker's currency); `""` clears.
+// EXP-630: story points as a chip + THE Select (#EXP-2628).
 function EstimateControl({
   disabled,
   estimate,
@@ -115,25 +101,17 @@ function EstimateControl({
   onEstimateChange: (estimate: number | null) => void | Promise<void>
 }) {
   return (
-    <Picker
-      mode="single"
-      value={estimate === null ? null : String(estimate)}
+    <EstimateSelect
+      value={estimate}
+      estimation={estimation}
       disabled={disabled}
-      items={estimatePickerValues(estimate, estimation).map((value) => ({
-        value: String(value),
-        label: estimateLabel(value, estimation),
-      }))}
-      noneLabel={NO_ESTIMATE}
-      onNone={() => void onEstimateChange(null)}
-      width="sm"
-      onChange={(next) => void onEstimateChange(parseEstimatePick(next))}
-      mobileTitle="Estimate"
-      trigger={() => (
+      onPick={(next) => void onEstimateChange(next)}
+      trigger={
         <Pill mode="action" disabled={disabled}>
           <EstimateGlyph className="size-3" />
           {estimate === null ? `Estimate` : estimateShortLabel(estimate, estimation)}
         </Pill>
-      )}
+      }
     />
   )
 }
@@ -235,8 +213,7 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
   // #EXP-1383: the team's agents are someone to assign to as well.
   const agents = useAgentRows(teamId)
   const isSolo = users.length === 1 && agents.length === 0 && !assigneeAgentId
-  const { options: teamStatusOptions, byId: statusById } =
-    useTeamStatusesContext()
+  const { options: teamStatusOptions } = useTeamStatusesContext()
 
   // EXP-958: both chips draw the RESOLVED property the panel was handed,
   // never the picker's matched option — the resolvers already fall back for a
@@ -246,20 +223,15 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
   const priorityTrigger = getPriorityConfig(priority)
 
   const statusControl = (
-    <StatusPicker
-      statuses={toStatusPickerStatuses(
+    <StatusSelect
+      statuses={
         props.creatableOnly
           ? creatableStatusOptions(teamStatusOptions)
           : teamStatusOptions
-      )}
+      }
       value={status.id}
       disabled={disabled}
-      width="sm"
-      onChange={(id) => {
-        const picked = statusById.get(id)
-        if (picked) void onStatusChange(picked)
-      }}
-      mobileTitle="Status"
+      onPick={(picked) => void onStatusChange(picked)}
       trigger={
         <Pill mode="action" disabled={disabled}>
           <StatusTriggerIcon
@@ -277,13 +249,10 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
   )
 
   const priorityControl = (
-    <PriorityPicker
-      options={priorities}
+    <PrioritySelect
       value={priority}
       disabled={disabled}
-      width="sm"
-      onChange={(next) => void onPriorityChange(next as IssuePriority)}
-      mobileTitle="Priority"
+      onPick={(next) => void onPriorityChange(next)}
       trigger={
         <Pill mode="action" disabled={disabled}>
           <PriorityIcon priority={priorityTrigger.value} className="!h-3 !w-3" />

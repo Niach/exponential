@@ -164,6 +164,10 @@ mod member_spaces;
 mod media_tile;
 mod tall_image;
 mod scope_pill;
+// #EXP-2625 / #EXP-2628: THE genUI Select's desktop host (own trigger, under a chip, at the pointer).
+mod select_host;
+// #EXP-2628: an issue's Status / Priority / Estimate through THE genUI Select.
+mod property_select;
 mod teams_pick;
 #[cfg(target_os = "macos")]
 pub mod macos_blur;
@@ -179,6 +183,8 @@ mod overlay_anchor_tests;
 mod pointer_menu_live_tests;
 #[cfg(test)]
 mod dock_sheet_area_tests;
+#[cfg(test)]
+mod caret_tests;
 #[cfg(test)]
 mod overlay_layer_tests;
 #[cfg(test)]
@@ -226,9 +232,11 @@ mod pr_merge;
 mod pr_checks;
 // #EXP-1804: the CI run page and a device's CI runner section (genUI documents).
 mod ci_page;
+mod board_flow;
 mod ci_run;
 // #EXP-2248: a device's Models block (device-models.json; the pure view is
 // `domain::device_models`).
+pub mod device_lanes;
 pub mod device_models;
 // EXP-1248: THE pull-request row + the stack rail (web pr-row.tsx).
 mod pr_rows;
@@ -370,6 +378,8 @@ mod hang_bench;
 #[cfg(test)]
 mod lag_bench;
 #[cfg(test)]
+mod repo_page_bench;
+#[cfg(test)]
 pub(crate) mod span_clock;
 #[cfg(test)]
 mod settings_bench;
@@ -421,7 +431,6 @@ pub fn init(cx: &mut App) {
     window_hooks::init(cx);
     navigation::init(cx);
     navigation::start_dev_tour(cx);
-    navigation::start_dev_call(cx);
     // #EXP-2555: the lag rig's own-background load (dev only, env-gated).
     lag_load::start(cx);
     // #FEED-237: the outbox's unacked entries go out again on start.
@@ -497,4 +506,12 @@ fn macos_reduce_motion() -> bool {
         let reduced: BOOL = msg_send![workspace, accessibilityDisplayShouldReduceMotion];
         reduced != NO
     }
+}
+
+/// #EXP-2427: every genUI surface of the desktop app is on the WIDE form
+/// factor (Danny: desktop keeps 32/14), so a narrow pane or card never
+/// matches `@media (form-factor: phone)`; an editor's phone frame still sets
+/// its own. Call once at startup.
+pub fn genui_wide_form_factor() {
+    eui_core::conditions::set_default_form_factor(Some(eui_core::conditions::FormFactor::Wide));
 }

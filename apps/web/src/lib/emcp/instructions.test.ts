@@ -1,32 +1,35 @@
 import { describe, expect, it } from "vitest"
-import { mcpServerInstructions, SHOW_SENTENCE } from "./instructions"
+import { mcpServerInstructions } from "./instructions"
 
-// S-3: every in-session caller is told to show (one exponential_show card
-// per turn: results, ask, plan); plan mode and its gate are gone; outside a
-// session there is no one to show to.
+// #EXP-2631: a launched session's variant is the opening, the delete rule
+// and its close-out; the runbook (crates/coding/src/runbook.md) says the
+// rest (show, results, @email, report_bug). Outside clients keep it all.
 
 const base = {
   inSession: true,
   unattended: false,
   agent: false,
-  reportBug: false,
+  reportBug: true,
 }
 
-describe(`mcpServerInstructions — the show sentence`, () => {
-  it(`says show in a session, never plan mode`, () => {
-    const plain = mcpServerInstructions(base)
-    expect(plain).toContain(SHOW_SENTENCE)
-    expect(plain).not.toContain(`plan mode`)
-    expect(plain).not.toContain(`exponential_session_self {op: "ask"}`)
+describe(`mcpServerInstructions — in a session vs outside`, () => {
+  it(`keeps a launched session's variant to the opening, the delete rule and the close-out`, () => {
+    for (const gates of [base, { ...base, unattended: true }, { ...base, agent: true }]) {
+      const text = mcpServerInstructions(gates)
+      expect(text.split(`\n\n`)).toHaveLength(3)
+      expect(Buffer.byteLength(text)).toBeLessThan(720)
+      for (const said of [`exponential_show`, `Show your work`, `~/`, `report_bug`, `exponential_sessions_send is the one session verb`]) {
+        expect(text, said).not.toContain(said)
+      }
+    }
   })
 
-  it(`says nothing of it outside a session, where the verb is spelled out`, () => {
+  it(`spells the verb, the registry and report_bug out to an outside client, and never showing`, () => {
     const text = mcpServerInstructions({ ...base, inSession: false })
     expect(text).not.toContain(`exponential_show`)
     expect(text).toContain(`exponential_sessions_send is the one session verb`)
-  })
-
-  it(`keeps a launched session's variant short (the runbook says the rest)`, () => {
-    expect(mcpServerInstructions(base)).not.toContain(`exponential_sessions_send is the one session verb`)
+    expect(text).toContain(`exponential_mcp_servers, never .mcp.json`)
+    expect(text).toContain(`report_bug`)
+    expect(text).not.toContain(`op: "end"`)
   })
 })

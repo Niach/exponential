@@ -1,0 +1,10 @@
+[package]
+name = "main-wait"
+description = "#EXP-2653: a named span around a synchronous wait (a lock, a file, a pipe), so a main-thread hang names what it waited on"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+tracing = "0.1"

@@ -252,10 +252,35 @@ Marked `Exponential patch (#EXP-2555)` in the source.
 - **Test:** `background_priority_tests` (`dispatcher.rs`), in the gate's
   vendored patch test step.
 
+## An input's frame draws at once on Wayland (#EXP-2619)
+
+Marked `Exponential patch (#EXP-2619)` in `src/linux/wayland/window.rs`.
+While an animation keeps the frame loop ticking (a working session's
+spinner), the loop waits for the compositor's frame callback, and a frame
+an input asked for (a hover, a click, a key) waited for it too: input to
+the first draw took 30-34 ms on the GPU rig (`apps/desktop/scripts/perf/
+lag-gpu.sh`), 3-10 ms with the loop parked. Now `handle_input` marks the
+dispatch (`InputFrame`), and a `schedule_frame` during it, while the loop
+awaits the callback, draws at once through the frame ping, at most once per
+callback (`frame_callback_fired` opens the next one), so a burst of pointer
+motion never draws faster than the compositor takes frames. Not under CPU
+load (gpui-pre-wgpu's `under_load`, the partial-redraw `LoadSwitch`): there
+the early frame doubled the frames per callback period and a stressed wheel
+tick landed a refresh later (11 → 39 ms on the rig). Test:
+`input_frame_tests`, in the gate's vendored patch test step.
+
+## The input a frame answers (#EXP-2555)
+
+Marked `Exponential patch (#EXP-2555)` in `src/linux/wayland/window.rs` and
+`src/linux/x11/window.rs`: `handle_input` tells gpui-pre-wgpu what the next
+frame answers (`note_input`: a pointer move, press or key = `Discrete`, a
+wheel, touch or pinch = `Scroll`). Under CPU load the renderer keeps a
+discrete input's frame partial and redraws the rest whole (its PATCHES.md).
+
 ## Packaging
 
 `Cargo.toml` stays the crates.io-normalised manifest. Dropped from the
 published crate: `Cargo.lock`, `Cargo.toml.orig`, `.cargo_vcs_info.json`,
-`.cargo-ok`. Tests: `cargo test -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard handed_activation frame_demand x11_connection`
+`.cargo-ok`. Tests: `cargo test -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard handed_activation frame_demand x11_connection background_priority input_frame`
 from `apps/desktop` (the input shape and clipboard round-trip tests start a
 private Xvfb and are skipped without one).

@@ -9,12 +9,21 @@
 #
 # Deletes ONLY stale build output, each step only while free space is still low:
 #   1. cargo `deps` files (every profile) and `incremental/` dirs older than a day, in the
-#      `target*` dirs of idle worktrees, then in the shared CARGO_TARGET_DIR
+#      `target*` dirs of idle worktrees, then in the shared targets
+#      (CARGO_TARGET_DIR and every repo's `<repo>.cargo-target` under
+#      DISK_KEEPER_REPOS: the hosted repo has its own since 2026-12-09)
 #      (a profile only while no build holds its `.cargo-lock`)
+#   1b. in those shared targets, whole profile dirs (`<triple>/<profile>`,
+#      `debug`, `release`, …) nothing wrote to for 12 hours and no build holds
+#      (2026-12-09: 5 GB of Android triples a Mac build had left behind)
 #   2. Xcode DerivedData entries with nothing written for a day, and idle
 #      worktrees' `apps/ios/build`
 #   3. Gradle: build-cache entries older than a day, idle worktrees' Android `build/` dirs
 #   4. simulators whose runtime is gone (`simctl delete unavailable`)
+#   4b. the Mac runners' reused-xcframework stores (`~/.cache/exp-ios-xcframeworks`,
+#      `~/.cache/exp-expcore-xcframework`, one dir per crates hash, 33-60 MB, touched
+#      on a hit): keys untouched for a day, never the 3 newest of a store (the
+#      workflows keep 7 days: 130+ keys, 7 GB on 2026-12-09)
 #   5. finished capture stacks: docker containers exited over a day ago, then the
 #      volumes no container (running or not) uses (anonymous ones included,
 #      #EXP-2570); never the `exponential` stack, never starts docker
@@ -30,7 +39,17 @@
 #      SwiftPM binary artifacts each)
 #   8. lane simulators (`exp-*`, never the shared `exp-store`) nothing wrote to
 #      for two days, then cargo git checkouts unused for three days (they
-#      re-check out from ~/.cargo/git/db offline)
+#      re-check out from ~/.cargo/git/db offline); shut-down iPad simulators
+#      nothing wrote to for two days (store pictures recreate theirs)
+#   9. the CI runners (`~/actions-runner*`), only while no job runs
+#      (`Runner.Worker`): their checkouts' `apps/desktop/target` (6-7 GB each;
+#      sccache refills it) and `_diag` logs older than three days
+#   10. the runners' shared sccache (`~/Library/Caches/sccache-ci`, capped at
+#      15 GB by `install.sh`), oldest entries first, down to
+#      DISK_KEEPER_SCCACHE_GB (8)
+# Steps 1b, 9 and 10 exist because everything older than a day was already gone
+# on 2026-12-09 and free disk still sat at 27-29 GB: the keeper must hold
+# DISK_KEEPER_TARGET_GB by itself, without a person's cleanup.
 # A worktree is LIVE (never touched) when it is locked (`git worktree lock`, a
 # Claude agent's), holds a `.git` index.lock, is some process's cwd, has a file
 # written in the last day (build output aside), or has anything uncommitted
@@ -39,13 +58,15 @@
 #
 # Log: ~/Library/Logs/exponential/disk-keeper.log (every removal). Warnings go
 # to that log AND, at most once an hour, one Notification Center banner.
-# Env: DISK_KEEPER_TARGET_GB (40: clean until this much is free), DISK_KEEPER_MIN_GB
+# Env: DISK_KEEPER_TARGET_GB (45: clean until this much is free; one cold
+# build writes 10-15 GB, so a 40 GB target left lanes refused under 30 GB
+# several times a day, 2026-12-09), DISK_KEEPER_MIN_GB
 # (30: warn below it after cleaning), DISK_KEEPER_REPOS (~/Exponential/repos:
 # where the repos and their worktrees live), CARGO_TARGET_DIR, DISK_KEEPER_SESSION_DAYS
-# (7), EXP_SESSION_MANIFEST_DIR (the session manifests).
+# (7), DISK_KEEPER_SCCACHE_GB (8), EXP_SESSION_MANIFEST_DIR (the session manifests).
 set -uo pipefail
 
-TARGET_GB="${DISK_KEEPER_TARGET_GB:-40}"
+TARGET_GB="${DISK_KEEPER_TARGET_GB:-45}"
 MIN_GB="${DISK_KEEPER_MIN_GB:-30}"
 REPOS="${DISK_KEEPER_REPOS:-$HOME/Exponential/repos}"
 LOG_DIR="$HOME/Library/Logs/exponential"
@@ -178,9 +199,27 @@ if low; then
     done
   done
 fi
-if low && [ -n "${CARGO_TARGET_DIR:-}" ] && [ -d "$CARGO_TARGET_DIR" ]; then
-  clean_cargo_target "$CARGO_TARGET_DIR"
-fi
+# The shared targets: CARGO_TARGET_DIR and every repo's `<repo>.cargo-target`.
+SHARED_TARGETS=()
+[ -n "${CARGO_TARGET_DIR:-}" ] && [ -d "$CARGO_TARGET_DIR" ] && SHARED_TARGETS+=("$CARGO_TARGET_DIR")
+while IFS= read -r -d '' t; do
+  [ "$t" = "${CARGO_TARGET_DIR:-}" ] || SHARED_TARGETS+=("$t")
+done < <(find "$REPOS" -mindepth 2 -maxdepth 2 -type d -name '*.cargo-target' -print0 2>/dev/null)
+for t in ${SHARED_TARGETS[@]+"${SHARED_TARGETS[@]}"}; do
+  low && clean_cargo_target "$t"
+done
+
+# 1b. Whole profile dirs of the shared targets nothing wrote to for 12 hours.
+for t in ${SHARED_TARGETS[@]+"${SHARED_TARGETS[@]}"}; do
+  low || break
+  while IFS= read -r -d '' lock; do
+    p="$(dirname "$lock")"
+    [ -n "$(lsof -t "$lock" 2>/dev/null)" ] && continue
+    [ -n "$(find "$p" -mmin -720 -print 2>/dev/null | head -1)" ] && continue
+    remove "$p"
+    low || break
+  done < <(find "$t" -mindepth 2 -maxdepth 3 -name .cargo-lock -print0 2>/dev/null)
+done
 
 # 2. DerivedData: an entry nothing wrote to for a day.
 dd="$HOME/Library/Developer/Xcode/DerivedData"
@@ -212,6 +251,16 @@ if low && command -v xcrun >/dev/null; then
     if [ "$MODE" = "dry-run" ]; then log "would delete ${n} unavailable simulators"
     else xcrun simctl delete unavailable && log "deleted ${n} unavailable simulators"; fi
   fi
+fi
+
+# 4b. Reused-xcframework stores: stale keys, the 3 newest of each store stay.
+if low; then
+  for store in "$HOME/.cache/exp-ios-xcframeworks" "$HOME/.cache/exp-expcore-xcframework"; do
+    [ -d "$store" ] || continue
+    while IFS= read -r key; do
+      [ -n "$(find "$store/$key" -maxdepth 0 -mtime +0 2>/dev/null)" ] && remove "$store/$key"
+    done < <(ls -t "$store" 2>/dev/null | grep -v '^\.' | tail -n +4)
+  done
 fi
 
 # 5. Finished capture stacks, only when docker (OrbStack) already runs.
@@ -304,9 +353,51 @@ if low && command -v xcrun >/dev/null; then
     fi
   done
 fi
+# iPad simulators: shut down and untouched for two days.
+if low && command -v xcrun >/dev/null; then
+  sims="$HOME/Library/Developer/CoreSimulator/Devices"
+  xcrun simctl list devices 2>/dev/null | sed -n 's/^ *\(iPad.*\) (\([0-9A-F-]\{36\}\)) (Shutdown).*/\2 \1/p' |
+  while read -r udid name; do
+    [ -d "$sims/$udid" ] || continue
+    [ -n "$(find "$sims/$udid" -mtime -2 -print 2>/dev/null | head -1)" ] && continue
+    kb="$(kb_of "$sims/$udid")"
+    if [ "$MODE" = "dry-run" ]; then log "would delete simulator $name $(human "$kb")"
+    else xcrun simctl delete "$udid" && log "deleted simulator $name $(human "$kb")"; fi
+  done
+fi
 if low && [ -d "$HOME/.cargo/git/checkouts" ]; then
   while IFS= read -r -d '' c; do remove "$c"; done \
     < <(find "$HOME/.cargo/git/checkouts" -mindepth 2 -maxdepth 2 -type d -mtime +3 -print0 2>/dev/null)
+fi
+
+# 9. Idle CI runners: their checkouts' cargo targets and old _diag logs.
+if low && ! pgrep -q -f Runner.Worker; then
+  for r in "$HOME"/actions-runner*; do
+    [ -d "$r/_work" ] || continue
+    for t in "$r"/_work/*/*/apps/desktop/target; do
+      [ -d "$t" ] && remove "$t"
+    done
+    [ -d "$r/_diag" ] || continue
+    while IFS= read -r -d '' f; do remove "$f"; done \
+      < <(find "$r/_diag" -maxdepth 1 -type f -name '*.log' -mtime +3 -print0 2>/dev/null)
+  done
+fi
+
+# 10. The runners' sccache, oldest entries first, down to DISK_KEEPER_SCCACHE_GB.
+sc="$HOME/Library/Caches/sccache-ci"
+if low && [ -d "$sc" ]; then
+  keep_kb=$(( ${DISK_KEEPER_SCCACHE_GB:-8} * 1048576 ))
+  list="$(mktemp -t disk-keeper-sccache)"
+  find "$sc" -type f -print0 2>/dev/null | xargs -0 stat -f '%m %z %N' 2>/dev/null | sort -n |
+    awk -v keep="$keep_kb" '{ sub(/^[0-9]+ /, ""); n = index($0, " "); s[NR] = substr($0, 1, n - 1); f[NR] = substr($0, n + 1); t += s[NR] }
+      END { over = t - keep * 1024; for (i = 1; i <= NR && over > 0; i++) { print f[i]; over -= s[i] } }' > "$list"
+  n="$(wc -l < "$list" | tr -d ' ')"
+  if [ "${n:-0}" -gt 0 ]; then
+    kb="$(tr '\n' '\0' < "$list" | xargs -0 du -ck 2>/dev/null | awk 'END { printf "%d", $1 }')"
+    if [ "$MODE" = "dry-run" ]; then log "would delete $(human "$kb") of the oldest sccache entries ($n files) in $sc"
+    else tr '\n' '\0' < "$list" | xargs -0 rm -f && log "deleted $(human "$kb") of the oldest sccache entries ($n files) in $sc"; fi
+  fi
+  rm -f "$list"
 fi
 
 end="$(free_gb)"

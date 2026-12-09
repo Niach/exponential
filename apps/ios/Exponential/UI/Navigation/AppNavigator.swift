@@ -57,6 +57,8 @@ enum AppRoute: Hashable {
     /// first row.
     case needsYou(accountId: String)
     case board(accountId: String, id: String)
+    /// #EXP-2583 (board-flow.json): a board's Flow page (its `…` › Flow).
+    case boardFlow(accountId: String, boardId: String)
     case issue(accountId: String, id: String)
     /// EXP-1241: an issue's page scrolled to one comment, which briefly
     /// highlights — a comment card tap (web `?comment=<id>`).
@@ -1579,6 +1581,10 @@ extension MainNavigator {
         case let .board(accountId, id):
             BoardPageView(boardId: id)
                 .id(id)
+                .environment(\.accountId, accountId)
+        case let .boardFlow(accountId, boardId):
+            BoardFlowScreen(boardId: boardId)
+                .id(boardId)
                 .environment(\.accountId, accountId)
         case let .issue(accountId, id):
             // `.id(id)`: a card swaps the top route IN PLACE, and the screen

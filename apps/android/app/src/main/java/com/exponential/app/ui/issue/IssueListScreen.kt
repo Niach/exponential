@@ -67,10 +67,6 @@ import com.exponential.app.ui.components.BlocksBadge
 import com.exponential.app.ui.components.picker.AssigneePicker
 import com.exponential.app.ui.components.picker.LabelPicker
 import com.exponential.app.ui.components.picker.PickerChecked
-import com.exponential.app.ui.components.picker.PriorityPicker
-import com.exponential.app.ui.components.picker.StatusPicker
-import com.exponential.app.ui.components.issuePriorityPickerOptions
-import com.exponential.app.ui.components.pickedPriority
 import com.exponential.app.ui.components.toPickerLabel
 import com.exponential.app.ui.components.toPickerMember
 import com.exponential.app.ui.components.toPickerAgent
@@ -79,7 +75,6 @@ import com.exponential.app.ui.components.AgentAvatar
 import com.exponential.app.domain.AgentSettings
 import com.exponential.app.ui.components.picker.assigneeFromPickerValue
 import com.exponential.app.ui.components.picker.assigneePickerValue
-import com.exponential.app.ui.components.toPickerRow
 import com.exponential.app.ui.components.BoardIcon
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.GlassPill
@@ -198,6 +193,8 @@ fun IssueListScreen(
     onOpenComposer: () -> Unit = {},
     onNewIssue: () -> Unit = {},
     onOpenTeamSettings: (teamId: String, section: String) -> Unit = { _, _ -> },
+    /** #EXP-2583: the board's Flow page (its `…`). */
+    onOpenFlow: (boardId: String) -> Unit = {},
     /** Session 58cb32df: a Drafts chip row reopens the New issue page. */
     onOpenDraft: (boardId: String, draftId: String) -> Unit = { _, _ -> },
     /** #EXP-1830: a My issues widget asked for the My issues chip. */
@@ -314,6 +311,7 @@ fun IssueListScreen(
                         onNewIssue = onNewIssue,
                         onOpenTeamSettings = onOpenTeamSettings,
                         onArchived = onBack,
+                        onOpenFlow = onOpenFlow,
                     )
                 },
             )
@@ -455,24 +453,22 @@ fun IssueListScreen(
     // clear the selection; the label sheet stays open across tri-state toggles.
     when (bulkSheet) {
         // Duplicate is set through the mark-duplicate flow, never picked.
-        BulkSheet.Status -> BulkStatusPicker(
+        BulkSheet.Status -> StatusSelect(
             statuses = state.teamStatuses.filter { it.category != IssueStatusCategory.Duplicate },
-            selected = sharedStatus,
-            onSelect = {
+            value = sharedStatus?.id,
+            onPick = {
                 viewModel.bulkUpdateStatus(selectedIds, it)
                 selectedIds = emptySet()
             },
-            onDismiss = { bulkSheet = null },
+            onDismiss = { if (bulkSheet == BulkSheet.Status) bulkSheet = null },
         )
-        BulkSheet.Priority -> PriorityPicker(
-            options = issuePriorityPickerOptions(),
-            value = setOfNotNull(sharedPriority?.wire),
-            onChange = { picked ->
-                pickedPriority(picked)?.let { viewModel.bulkUpdatePriority(selectedIds, it) }
+        BulkSheet.Priority -> PrioritySelect(
+            value = sharedPriority,
+            onPick = {
+                viewModel.bulkUpdatePriority(selectedIds, it)
                 selectedIds = emptySet()
             },
-            open = true,
-            onOpenChange = { open -> if (!open) bulkSheet = null },
+            onDismiss = { if (bulkSheet == BulkSheet.Priority) bulkSheet = null },
         )
         BulkSheet.Assignee -> AssigneePicker(
             members = state.teamUsers.map { it.toPickerMember() },
@@ -508,20 +504,16 @@ fun IssueListScreen(
         val editIssue = state.groups.flatMap { it.issues }
             .firstOrNull { it.issue.id == edit.issueId }?.issue
         when (edit.kind) {
-            InlineKind.Status -> BulkStatusPicker(
+            InlineKind.Status -> StatusSelect(
                 statuses = state.teamStatuses.filter { it.category != IssueStatusCategory.Duplicate },
-                selected = statusByIssueId[edit.issueId],
-                onSelect = { viewModel.updateStatus(edit.issueId, it) },
-                onDismiss = { inlineEdit = null },
+                value = statusByIssueId[edit.issueId]?.id,
+                onPick = { viewModel.updateStatus(edit.issueId, it) },
+                onDismiss = { if (inlineEdit == edit) inlineEdit = null },
             )
-            InlineKind.Priority -> PriorityPicker(
-                options = issuePriorityPickerOptions(),
-                value = setOfNotNull(editIssue?.priority?.let { IssuePriority.fromWire(it).wire }),
-                onChange = { picked ->
-                    pickedPriority(picked)?.let { viewModel.updatePriority(edit.issueId, it) }
-                },
-                open = true,
-                onOpenChange = { open -> if (!open) inlineEdit = null },
+            InlineKind.Priority -> PrioritySelect(
+                value = editIssue?.priority?.let { IssuePriority.fromWire(it) },
+                onPick = { viewModel.updatePriority(edit.issueId, it) },
+                onDismiss = { if (inlineEdit == edit) inlineEdit = null },
             )
         }
     }
@@ -1127,29 +1119,6 @@ private fun BulkLabelSheet(
         query = query,
         onQueryChange = { query = it },
         emptyText = if (query.isBlank()) "No labels yet" else "No matching labels",
-        open = true,
-        onOpenChange = { open -> if (!open) onDismiss() },
-    )
-}
-
-/**
- * The board list's status picker (EXP-1021): the shared [StatusPicker] over
- * RESOLVED team rows, so the bulk bar and the long-press inline edit pick the
- * same way — both hand back the row itself, which is what the mutations take.
- */
-@Composable
-private fun BulkStatusPicker(
-    statuses: List<ResolvedIssueStatus>,
-    selected: ResolvedIssueStatus?,
-    onSelect: (ResolvedIssueStatus) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    StatusPicker(
-        statuses = statuses.map { it.toPickerRow() },
-        value = setOfNotNull(selected?.id),
-        onChange = { picked ->
-            picked.firstOrNull()?.let { id -> statuses.firstOrNull { it.id == id } }?.let(onSelect)
-        },
         open = true,
         onOpenChange = { open -> if (!open) onDismiss() },
     )

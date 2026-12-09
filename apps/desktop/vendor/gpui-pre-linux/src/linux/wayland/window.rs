@@ -561,6 +561,8 @@ pub struct WaylandWindowStatePtr {
     frame_loop: Rc<Cell<FrameLoop>>,
     frame_ping: Ping,
     scheduled_frame_at: Rc<Cell<Option<Instant>>>,
+    // Exponential patch (#EXP-2619): see [`InputFrame`].
+    input_frame: Rc<Cell<InputFrame>>,
 }
 
 impl WaylandWindowState {
@@ -729,6 +731,24 @@ impl PresentationState {
 }
 
 #[cfg(test)]
+mod input_frame_tests {
+    use super::{FrameLoop, InputFrame};
+
+    // Exponential patch (#EXP-2619).
+    #[test]
+    fn an_input_draws_without_waiting_for_the_callback_once_per_frame() {
+        let input = InputFrame { dispatching: true, spent: false };
+        assert!(input.draws_now(FrameLoop::AwaitingCallback, false), "an input's frame does not wait for the callback");
+        assert!(!InputFrame { spent: true, ..input }.draws_now(FrameLoop::AwaitingCallback, false), "one early frame per callback");
+        assert!(!InputFrame::default().draws_now(FrameLoop::AwaitingCallback, false), "an animation's frame waits for the callback");
+        assert!(!input.draws_now(FrameLoop::AwaitingCallback, true), "under CPU load it waits for the callback (#EXP-2619)");
+        for other in [FrameLoop::Unconfigured, FrameLoop::Ticking, FrameLoop::RescheduleRequested, FrameLoop::PresentationFailed, FrameLoop::Scheduled, FrameLoop::RetryScheduled, FrameLoop::Parked] {
+            assert!(!input.draws_now(other, false), "{other:?} keeps its own path");
+        }
+    }
+}
+
+#[cfg(test)]
 mod presentation_state_tests {
     use super::PresentationState;
 
@@ -758,6 +778,36 @@ mod presentation_state_tests {
         assert!(!PresentationState::Presented.requires_presentation());
         assert!(PresentationState::RetryBeforeFirstPresent.requires_presentation());
         assert!(PresentationState::RetryAfterPresent.requires_presentation());
+    }
+}
+
+// Exponential patch (#EXP-2619): a frame asked for while an input is
+// dispatched (its handlers dirtied the window: a hover, a click, a key)
+// draws at once even when the frame loop waits for the compositor's frame
+// callback (an animation keeps it ticking: a working session's spinner).
+// Before, it waited for that callback: waiting, the compositor presented one more frame without the
+// change and the change landed a frame later (hover and click 41-46 ms on
+// the GPU rig, input to the first draw 30-34 ms, where a parked loop draws
+// in 3-10 ms). At most one such frame per callback: a burst of inputs
+// (pointer motion) never draws faster than the compositor takes frames.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct InputFrame {
+    /// An input event is being dispatched (its handlers may dirty the window).
+    dispatching: bool,
+    /// The early frame of this callback period was drawn.
+    spent: bool,
+}
+
+impl InputFrame {
+    /// Whether a frame asked for in this state draws now (true) or waits
+    /// for what the loop already waits for.
+    ///
+    /// Exponential patch (#EXP-2619): never under CPU load (`under_load`,
+    /// gpui-pre-wgpu's `LoadSwitch`). There the early frame doubled the
+    /// frames per callback period beside busy cores, and a stressed wheel
+    /// tick landed a refresh later on the GPU rig (11 → 39 ms).
+    fn draws_now(self, frame_loop: FrameLoop, under_load: bool) -> bool {
+        frame_loop == FrameLoop::AwaitingCallback && self.dispatching && !self.spent && !under_load
     }
 }
 
@@ -897,6 +947,7 @@ impl WaylandWindow {
             frame_loop: Rc::new(Cell::new(FrameLoop::Unconfigured)),
             frame_ping,
             scheduled_frame_at: Rc::new(Cell::new(None)),
+            input_frame: Rc::new(Cell::new(InputFrame::default())),
         });
 
         // Kick things off
@@ -1029,6 +1080,8 @@ impl WaylandWindowStatePtr {
         // Another wl_surface commit may have carried this callback while a retry
         // timer owned the render-loop wakeup.
         self.state.borrow_mut().pending_frame_callback = None;
+        // Exponential patch (#EXP-2619): a new frame period.
+        self.input_frame.set(InputFrame { spent: false, ..self.input_frame.get() });
         if self.frame_loop.get() == FrameLoop::AwaitingCallback {
             self.frame(signal_at, FrameRequestSource::NativeCallback);
         }
@@ -1066,6 +1119,14 @@ impl WaylandWindowStatePtr {
             }
             FrameLoop::Ticking => {
                 self.frame_loop.set(FrameLoop::RescheduleRequested);
+            }
+            // Exponential patch (#EXP-2619): an input's frame draws now.
+            state if self.input_frame.get().draws_now(state, gpui_wgpu::under_load()) => {
+                self.input_frame.set(InputFrame { spent: true, ..self.input_frame.get() });
+                self.frame_loop.set(FrameLoop::Scheduled);
+                self.scheduled_frame_at
+                    .set(PlatformFrameSignal::capture(Instant::now));
+                self.frame_ping.ping();
             }
             // A wake is already armed: a ping or retry timer is in flight, or a
             // presented buffer guarantees a compositor frame callback.
@@ -1591,12 +1652,24 @@ impl WaylandWindowStatePtr {
     }
 
     pub fn handle_input(&self, input: PlatformInput) {
+        // Exponential patch (#EXP-2555): what the next frame answers
+        // (gpui-pre-wgpu `FrameInput`: under load, a pointer move, a click
+        // or a key keeps a partial redraw).
+        gpui_wgpu::note_input(match &input {
+            PlatformInput::Scroll(_) | PlatformInput::Touch(_) | PlatformInput::TouchDrag(_) | PlatformInput::Pinch(_) => gpui_wgpu::FrameInput::Scroll,
+            PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) | PlatformInput::MouseUp(_) | PlatformInput::KeyDown(_) | PlatformInput::KeyUp(_) | PlatformInput::ModifiersChanged(_) => gpui_wgpu::FrameInput::Discrete,
+            _ => gpui_wgpu::FrameInput::None,
+        });
         if self.is_blocked() {
             return;
         }
         let callback = self.callbacks.borrow_mut().input.take();
         if let Some(mut fun) = callback {
+            // Exponential patch (#EXP-2619): a frame this input asks for
+            // draws now ([`InputFrame`]).
+            self.input_frame.set(InputFrame { dispatching: true, ..self.input_frame.get() });
             let result = fun(input.clone());
+            self.input_frame.set(InputFrame { dispatching: false, ..self.input_frame.get() });
             self.callbacks.borrow_mut().input = Some(fun);
             if !result.propagate {
                 return;

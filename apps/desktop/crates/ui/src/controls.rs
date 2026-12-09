@@ -527,6 +527,25 @@ pub(crate) fn pointer_label_item(label: impl Into<SharedString>, disabled: bool)
     .disabled(disabled)
 }
 
+/// #EXP-2628 (`ISSUE_MENU_LAYOUT`): [`pointer_label_item`] carrying the
+/// current value at its trailing edge, muted (the issue menu's Status,
+/// Priority and Estimate items, each opening THE genUI Select).
+pub(crate) fn pointer_value_item(label: impl Into<SharedString>, value: impl Into<SharedString>) -> PopupMenuItem {
+    let (label, value) = (label.into(), value.into());
+    PopupMenuItem::element(move |_, cx| {
+        pointer_fill(
+            gpui_component::h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_4()
+                .justify_between()
+                .child(div().text_color(cx.theme().popover_foreground).child(label.clone()))
+                .child(div().flex_shrink_0().text_color(cx.theme().muted_foreground).child(value.clone())),
+            false,
+        )
+    })
+}
+
 /// One pointer-menu row: an optional leading glyph, the label, and an
 /// optional trailing part (a value, a switch, a chevron) — the web `Menu`'s
 /// item anatomy. The glyph rides INSIDE the body (never `.icon()`), so no

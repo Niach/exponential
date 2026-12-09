@@ -30,7 +30,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.exponential.app.data.db.scopedQuery
-import com.exponential.app.ui.ci.ciQueueCommand
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -98,7 +97,6 @@ class RepoPageViewModel @Inject constructor(
     private val api: RepositoriesApi,
     private val ciApi: CiApi,
     ciPageSource: com.exponential.app.data.ci.CiPageSource,
-    private val pullRequestsApi: com.exponential.app.data.api.PullRequestsApi,
     private val httpClient: io.ktor.client.HttpClient,
 ) : ViewModel() {
 
@@ -137,42 +135,36 @@ class RepoPageViewModel @Inject constructor(
         }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** #EXP-2169 ("one look", ci-page-view.json `repositoryId` cases): THE CI
-     *  page's data for the Runs tab ([CiPageView.ciRepoRunsTree] scopes it to
-     *  this repository; #EXP-2214 its name and default branch from the
-     *  repositories shape, else the repo's full name). Null until read. */
+    /** #EXP-2169 ("one look"; #EXP-2665 ci-page-view.json `runsCases` with
+     *  a `repositoryId`): THE CI page's data for the CI tab
+     *  ([CiPageView.ciRunsTree] scopes it to this repository; #EXP-2214 its
+     *  name from the repositories shape, else the repo's full name). Null until read. */
     val ciPageInput: StateFlow<com.exponential.app.domain.CiPage.Input?> by lazy {
         combine(
             ciPageSource.input,
             _state.map { it.repo?.fullName }.distinctUntilChanged(),
-            // #EXP-2580: this repository's flake registry (its Merge queue).
-            ciPageSource.flakes(repositoryId),
-        ) { input, name, flakes ->
-            val known = if (input.repos.any { it.id == repositoryId }) input
+        ) { input, name ->
+            if (input.repos.any { it.id == repositoryId }) input
             else input.copy(repos = input.repos + com.exponential.app.domain.CiPage.Repo(repositoryId, name ?: ""))
-            known.copy(flakes = flakes)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     }
 
-    /** #EXP-2247: the Runs tab's own switch (Overview first). */
-    private val _runsTab = MutableStateFlow(com.exponential.app.domain.CiPageView.REPO_TABS.first())
-    val runsTab: StateFlow<String> = _runsTab
+    /** #EXP-2665: the CI tab's pickers (Status, Branch, Event). */
+    private val _runsFilter = MutableStateFlow(com.exponential.app.domain.CiPage.RunsFilter())
+    val runsFilter: StateFlow<com.exponential.app.domain.CiPage.RunsFilter> = _runsFilter
 
     private val prRows: StateFlow<List<com.exponential.app.data.db.PullRequestEntity>> =
         dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.PullRequestEntity>()) { it.pullRequestDao().observeAll() }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** A Runs tab event: its switch, the queue's controls (a failure toasts),
-     *  else what it opens. */
+    /** A CI tab event: a picker, else what it opens. */
     fun onRunsEvent(name: String, context: kotlinx.serialization.json.JsonObject?, payload: kotlinx.serialization.json.JsonObject?): com.exponential.app.ui.ci.CiPageTarget? {
         val value = (payload?.get("value") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
-        when (name) {
-            com.exponential.app.domain.CiPageView.Events.TAB -> if (value in com.exponential.app.domain.CiPageView.REPO_TABS) _runsTab.value = value!!
-            com.exponential.app.domain.CiPageView.Events.QUEUE_MENU, com.exponential.app.domain.CiPageView.Events.RESUME ->
-                viewModelScope.ciQueueCommand(name, context, payload, auth.activeAccountId.value, pullRequestsApi) { _failure.value = it }
-            else -> return com.exponential.app.ui.ci.ciOpenTarget(name, context, payload, prRows.value)
+        com.exponential.app.domain.CiPageView.filterAfter(_runsFilter.value, name, value)?.let {
+            _runsFilter.value = it
+            return null
         }
-        return null
+        return com.exponential.app.ui.ci.ciOpenTarget(name, context, payload, prRows.value)
     }
 
     /** Owners own the default branch, the backups' Restore and the mirror. */

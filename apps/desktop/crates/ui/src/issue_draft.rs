@@ -207,40 +207,27 @@ impl IssueDraft {
             .icon(crate::icons::resolved_status_icon(&resolved, cx))
             .child(crate::pickers::chip_label(resolved.name.clone(), false, cx))
             .into_any_element();
-        crate::picker::deferred(move |window, cx| {
-            let statuses = crate::queries::team_status_options(cx, &view.read(cx).team_id);
-            // A brand-new issue can't be a duplicate of anything yet — no
-            // duplicate row here (web `creatableStatusOptions`).
-            let offered: Vec<domain::statuses::ResolvedStatus> = crate::pickers::status_menu_options(
-                &statuses,
-                crate::pickers::StatusMenuScope::Assignable,
-            )
-            .into_iter()
-            .cloned()
-            .collect();
-            let picks = offered.clone();
-            crate::picker::status_picker::status_picker(
-                &offered,
-                crate::picker::PickerMode::Single,
-                vec![current_key.clone()],
-                trigger,
-                Rc::new(move |keys, _window, cx| {
-                    let Some(pick) = keys
-                        .first()
-                        .and_then(|key| picks.iter().find(|status| &status.group_key == key))
-                        .map(crate::pickers::StatusPick::from_resolved)
-                    else {
-                        return;
-                    };
-                    view.update(cx, |this, cx| {
-                        this.status = pick;
-                        cx.notify();
-                    });
-                }),
-            )
-            .id(SharedString::from(format!("{prefix}-status-picker")))
-            .render(window, cx)
-        })
+        // A brand-new issue can't be a duplicate of anything yet — no
+        // duplicate row here (web `creatableStatusOptions`).
+        let offered: Vec<domain::statuses::ResolvedStatus> =
+            crate::pickers::status_menu_options(&statuses, crate::pickers::StatusMenuScope::Assignable)
+                .into_iter()
+                .cloned()
+                .collect();
+        // #EXP-2628: THE genUI Select under the chip.
+        crate::property_select::status_select(
+            SharedString::from(format!("{prefix}-status-picker")),
+            &offered,
+            Some(&current_key),
+            crate::select_host::Hosted::Trigger(trigger),
+            false,
+            Rc::new(move |pick, _window, cx| {
+                view.update(cx, |this, cx| {
+                    this.status = pick;
+                    cx.notify();
+                });
+            }),
+        )
     }
 
     fn priority_chip(
@@ -256,24 +243,18 @@ impl IssueDraft {
             .icon(option_icon(config, cx))
             .child(crate::pickers::chip_label(config.label, false, cx))
             .into_any_element();
-        crate::picker::deferred(move |window, cx| {
-            crate::picker::priority_picker::priority_picker(
-                crate::picker::PickerMode::Single,
-                vec![current],
-                trigger,
-                Rc::new(move |values, _window, cx| {
-                    let Some(value) = values.first().copied() else {
-                        return;
-                    };
-                    view.update(cx, |this, cx| {
-                        this.priority = value;
-                        cx.notify();
-                    });
-                }),
-            )
-            .id(SharedString::from(format!("{prefix}-priority-picker")))
-            .render(window, cx)
-        })
+        crate::property_select::priority_select(
+            SharedString::from(format!("{prefix}-priority-picker")),
+            Some(current),
+            crate::select_host::Hosted::Trigger(trigger),
+            false,
+            Rc::new(move |value, _window, cx| {
+                view.update(cx, |this, cx| {
+                    this.priority = value;
+                    cx.notify();
+                });
+            }),
+        )
     }
 
     /// Web `AssigneePicker`: "Assignee" or the selected member's name;

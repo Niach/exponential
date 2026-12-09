@@ -58,6 +58,8 @@ P=apps/desktop/scripts/perf/lag-gpu.sh
 $P --table runs   # net p50 / p95 per scenario × arm (labels <arm>/r<N>, medians over rounds)
 ```
 
+**Compositor priority (from 2026-12-09, #EXP-2555).** Stressed arms run the private compositor's threads at nice −10 through rtkit (`LAG_COMP_NICE`, default on for `--mode stressed`), which is what a shipped eDE asks for itself since #4232. The installed compositor on mint (0.2.46) predates that, and at nice 0 beside the busy loops it was starved: on master, stressed hover went from 46.2 to 40.2 ms, key from 47.1 to 34.8 and wheel from 12.2 to 5.6 with only the compositor reniced. **Every stressed table before 2026-12-09 ran with the starved compositor, Chrome's included.** With it at −10, Chrome's stressed hover, key and click are ~19 ms.
+
 ### Master vs #4221 (#EXP-2569), 2026-12-08, mint
 
 Net p50 / p95 in ms, medians of 3 interleaved rounds per mode, all on the Intel iGPU, pinned to CPUs 8-15 (stressed: 8 same-weight busy loops there). Chrome stressed has 2 rounds, because the game guard stopped one arm.
@@ -130,6 +132,18 @@ Also:
 - The CI page's first hover pays `ci_page.build` (`ui/src/ci_page.rs:1142`): 35 ms idle, 66 ms stressed.
 - An idle offline IDE repaints the whole window about every 150 ms (spinners).
 - The headless idle tick costs 2.6 ms per frame, because the whole tree renders.
+
+## Where a keystroke goes (#EXP-2636, 2026-12-09)
+
+`probe-key` types into the Home composer with the widget closed. `lag_bench::home_typing_probe` does the same headless (`--ignored --nocapture`); `widget_typing_probe` types into the widget's composer.
+
+- **Main thread, headless, idle:** 1.5 ms per key (dispatch, model update, shaping, render, layout, prepaint, paint), or 2.9 ms with the bench's forced frame. Self time per key: `frame.prepaint` 0.6 ms, `frame.paint` 0.3 ms, `frame.layout` 0.1 ms, `render(ChatScreenView)` 0.1 ms. Shaping is not a stage of its own.
+- **Main thread, real window on the rig:** `EXP_FRAME_STATS=1` shows ≈1.4 ms per frame (p95 2.0 ms) at a steady ≈30 frames/s. The offline "Syncing…"/"Retrying…" spinners keep the frame loop running even with no working sessions.
+- **Frames:** each key draws exactly ONE frame, which already holds the change. The draft's 150 ms debounced save draws none. The caret's blink-off draws one 300 ms after the last key, a real animation that never falls inside `probe-key`'s 150–167 ms spacing. Popups open only on `/` or `@`.
+- **Views:** a key renders Shell → ScreensPanel → ChatScreenView → the input. The rail, tab band and dock regions are cached and reused. A key typed into the widget's composer also re-renders the Home dock behind it (#EXP-2638).
+- **Rig, master, idle, one arm each:** `key` net 52.2 / 59.3 ms with 79 of 80 keys skipping a frame. A seed with no working sessions or running CI gives 32.5 / 60.3 ms with the same 30 frames/s.
+
+On the rig, the key path is ≤2 ms of a 23–52 ms input-to-paint. The rest is the wait for the next frame callback behind the running animation, plus GPU and present: the frame loop (#EXP-2619, #EXP-2629). Typing only beats it once that loop draws an input's frame without waiting. `home_typing_draws_one_frame` (in the gate) locks the key path: one frame per Home keystroke, none in the 250 ms after it, and no cached region re-rendered.
 
 ## CI budget (proposal)
 

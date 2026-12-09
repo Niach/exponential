@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { createAppAgentInTx } from "@/lib/apps/app-agent"
+import { createAppAgentInTx, ensureAppAgentInTx } from "@/lib/apps/app-agent"
 import { TRPCError } from "@trpc/server"
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm"
 import { MAX_AGENT_TRIGGERS, boardIconSchema, type AgentTrigger } from "@exp/db-schema/domain"
@@ -782,6 +782,19 @@ export const appsRouter = router({
   /** eApps V1 (#VAPP-210): PUBLISH a version (default: the head; an older
    *  one = a rollback). Same access as writing a version; an owner's publish
    *  keeps the still-declared grants, anyone else's clears them. */
+  /** #FEED-364 (apps.json `agentSlot`): the app's agent, created when an app
+   *  made before #EXP-1829 has none (its creator or a team owner). */
+  ensureAgent: authedProcedure.input(appRefSchema).mutation(async ({ ctx, input }) => {
+    const app = await loadApp(ctx.db, input)
+    await assertCanManage(ctx.session.user.id, app)
+    return await ctx.db.transaction(async (tx) => {
+      const txid = await generateTxId(tx)
+      const result = await ensureAppAgentInTx(tx, app.id)
+      if (!result) throw new TRPCError({ code: `NOT_FOUND`, message: `App not found` })
+      return { ...result, txid }
+    })
+  }),
+
   publish: authedProcedure
     .input(appRefSchema.and(z.object({ number: z.number().int().min(1).optional() })))
     .mutation(async ({ ctx, input }) => {

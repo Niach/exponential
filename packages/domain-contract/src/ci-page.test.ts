@@ -2,6 +2,11 @@ import { describe, expect, it } from "bun:test"
 import fixture from "../fixtures/ci-page.json" with { type: "json" }
 import {
   ciBadge,
+  ciRuns,
+  ciRunsBranchOptions,
+  ciRunsRepoOptions,
+  ciRunningJobs,
+  type CiRunsFilter,
   ciDayTitle,
   ciNeedsYou,
   ciQueue,
@@ -62,5 +67,18 @@ describe(`ci-page fixture`, () => {
   it(`runners`, () => expect(ciRunnerRows(scenario)).toEqual(fixture.runners))
   it.each(fixture.badgeCases)(`badge: $name`, (c) => {
     expect(ciBadge(c.input as never)).toEqual(c.expected as never)
+  })
+
+  // #EXP-2665: THE runs list, its pickers and the running-jobs badge.
+  it.each(fixture.runsCases)(`runs: $name`, (c) => {
+    expect(ciRuns(((c as { input?: unknown }).input ?? scenario) as CiPageInput, c.filter as CiRunsFilter)).toEqual(c.expected as never)
+  })
+  it.each(fixture.branchCases)(`branches: $name`, (c) => {
+    const input = ((c as { input?: unknown }).input ?? scenario) as CiPageInput
+    expect(ciRunsBranchOptions(input, c.repositoryId)).toEqual(c.expected)
+    expect(ciRunsRepoOptions(input)).toEqual(c.repoOptions)
+  })
+  it.each(fixture.runningJobsCases)(`running jobs badge: $name`, (c) => {
+    expect(ciRunningJobs(c.input as never)).toEqual(c.expected as never)
   })
 })

@@ -506,6 +506,38 @@ impl ChatTranscript {
         }
     }
 
+    /// #EXP-2630: whether `id` (a painted id) is one of the document's host
+    /// rows as last pushed.
+    pub(crate) fn is_host_row(&self, id: &str) -> bool {
+        self.state.borrow().rows.contains_key(id)
+    }
+
+    /// #EXP-2630: host rows whose content moved and nothing else (a
+    /// workflow card's progress, the working row's caption): the
+    /// document's rows stand, so no push (every row's input rebuilt, every
+    /// bubble's prose prepared, the whole view serialized and diffed per
+    /// progress event); only these lay out again.
+    pub(crate) fn refresh_host_rows(&mut self, rows: Vec<(String, HostRow)>, cx: &mut App) {
+        let Some(view) = self.view.clone() else { return };
+        let changed: Vec<String> = {
+            let mut state = self.state.borrow_mut();
+            rows.into_iter()
+                .filter_map(|(id, row)| {
+                    let old = state.rows.insert(id.clone(), row);
+                    (old.and_then(|old| old.fingerprint()) != row.fingerprint()).then_some(id)
+                })
+                .collect()
+        };
+        if changed.is_empty() {
+            return;
+        }
+        view.update(cx, |view, cx| {
+            for id in &changed {
+                view.host_leaf_resized(id, cx);
+            }
+        });
+    }
+
     /// #EDE-129: the find marks differ from the last push's.
     pub(crate) fn find_moved(&self, find: Option<&FindPaint>) -> bool {
         self.find.as_ref() != find

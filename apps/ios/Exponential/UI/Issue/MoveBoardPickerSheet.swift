@@ -20,10 +20,10 @@ struct MoveBoardPicker: View {
     let selectedId: String
     let open: Binding<Bool>
     var onDismiss: (() -> Void)?
-    /// The sheet's caption — the `…` item's words by default (the sheet must
-    /// not read as a plain board switch); the New issue page (EXP-1170)
-    /// picks its draft's board, not a move.
-    var title: String = "Move to board"
+    /// The Select sheet's title (#EXP-2628) — the move's by default (the
+    /// sheet must not read as a plain board switch); the New issue page
+    /// (EXP-1170) picks its draft's board: `createTitle`.
+    var title: String = ScopePicker.SelectCopy.moveTitle
     let onSelect: (BoardEntity) -> Void
 
     private var teams: [TeamEntity] {
@@ -37,17 +37,13 @@ struct MoveBoardPicker: View {
             world: ScopeWorld.world(teams: teams, boards: boards),
             mode: .teamBoard,
             value: ScopePicker.Value(teamId: selected?.teamId, boardId: selected?.id),
-            hint: title,
             teamIcons: Dictionary(
                 teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
                 uniquingKeysWith: { first, _ in first }
             ),
-            boardColors: Dictionary(
-                boards.compactMap { board in board.color.map { (board.id, $0) } },
-                uniquingKeysWith: { first, _ in first }
-            ),
             open: open,
             hideTrigger: true,
+            title: title,
             onDismiss: onDismiss
         ) { picked in
             guard picked.boardId != selectedId,

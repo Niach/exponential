@@ -66,13 +66,16 @@ export const ISSUE_MENU_LAYOUT: readonly IssueMenuLayoutRow[] = [
   { kind: `item`, key: `select`, label: `Select`, icon: SquareCheckBig, when: `phone` },
   { kind: `item`, key: `unmark-duplicate`, label: `Unmark duplicate`, icon: Undo2, when: `duplicate` },
   { kind: `separator` },
-  { kind: `submenu`, key: `status`, label: `Status`, icon: conceptIcon(`status-backlog`), sample: `Backlog` },
+  // #EXP-2628: Status, Priority, Estimate and Move to board are ITEMS opening
+  // THE genUI Select at the menu's anchor (its search, the phone sheet), like
+  // the IDE's row menu; the item keeps the current value at its trailing edge.
+  { kind: `item`, key: `status`, label: `Status`, icon: conceptIcon(`status-backlog`), sample: `Backlog` },
   { kind: `submenu`, key: `assignee`, label: `Assignee`, icon: conceptIcon(`ui-unassigned`), sample: `Unassigned` },
-  { kind: `submenu`, key: `priority`, label: `Priority`, icon: conceptIcon(`priority-none`), sample: `No priority` },
+  { kind: `item`, key: `priority`, label: `Priority`, icon: conceptIcon(`priority-none`), sample: `No priority` },
   { kind: `submenu`, key: `labels`, label: `Labels`, icon: conceptIcon(`settings-labels`), sample: `None` },
-  { kind: `submenu`, key: `estimate`, label: `Estimate`, icon: conceptIcon(`ui-estimate`), sample: `None`, when: `estimation` },
+  { kind: `item`, key: `estimate`, label: `Estimate`, icon: conceptIcon(`ui-estimate`), sample: `None`, when: `estimation` },
   { kind: `submenu`, key: `due-date`, label: `Set due date`, icon: conceptIcon(`ui-due-date`), sample: `None` },
-  { kind: `submenu`, key: `move-board`, label: `Move to board`, icon: conceptIcon(`nav-boards`), sample: `App`, when: `boards` },
+  { kind: `item`, key: `move-board`, label: `Move to board`, icon: conceptIcon(`nav-boards`), when: `boards` },
   { kind: `submenu`, key: `add-relation`, label: `Add relation`, icon: conceptIcon(`relation-section`) },
   // No separator above the destructive row (EXP-687): the red is the divider.
   { kind: `item`, key: `delete`, label: `Delete issue`, icon: conceptIcon(`ui-delete`), destructive: true },
@@ -153,7 +156,9 @@ export function issueMenuSampleEntries(
   for (const row of ISSUE_MENU_LAYOUT) {
     if (!row.key) continue
     slots[row.key] =
-      row.kind === `submenu` ? { value: row.sample, entries: [] } : { onSelect: () => {} }
+      row.kind === `submenu`
+        ? { value: row.sample, entries: [] }
+        : { onSelect: () => {}, ...(row.sample ? { value: row.sample } : {}) }
   }
   return issueMenuEntries({ header, conditions, slots })
 }

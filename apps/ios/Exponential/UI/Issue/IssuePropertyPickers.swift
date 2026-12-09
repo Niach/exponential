@@ -32,8 +32,8 @@ protocol IssuePropertyActions: AnyObject {
     func createLabelPick(named name: String)
 }
 
-/// The per-property TYPED pickers (EXP-1021) — one shared sheet, plain rows,
-/// highlight selection — for every host: the face's chip box, the Properties
+/// The per-property pickers (EXP-1021; Status and Priority = THE genUI
+/// Select, #EXP-2628) for every host: the face's chip box, the Properties
 /// sheet stacked over it, and the New issue page (EXP-1170). Only the binding
 /// and the two host-specific hand-offs differ:
 /// - `onPickDuplicate`: non-nil offers the duplicate CATEGORY and intercepts
@@ -45,52 +45,46 @@ struct IssuePropertyPickers<Model: IssuePropertyActions>: View {
     @Environment(AppDependencies.self) private var deps
     let model: Model
     let child: Binding<IssuePropertyChild?>
-    var boardPickerTitle: String = "Move to board"
+    var boardPickerTitle: String = ScopePicker.SelectCopy.moveTitle
     var onPickDuplicate: (() -> Void)? = nil
     let onSelectBoard: (BoardEntity) -> Void
     let onDismiss: () -> Void
 
     var body: some View {
         ZStack {
-            StatusPicker(
+            // #EXP-2628: Status and Priority ARE THE genUI Select (issue-property-select.json).
+            let statuses = model.teamStatuses.filter { onPickDuplicate != nil || $0.category != .duplicate }
+            PropertySelectControl(
                 // The team's own statuses in render order — the ONE picker
                 // vocabulary (REV2-85, EXP-314).
-                statuses: model.teamStatuses
-                    .filter { onPickDuplicate != nil || $0.category != .duplicate }
-                    .map(StatusPickerStatus.init),
-                value: [model.pickedStatus.id],
-                onChange: { picked in
-                    guard let selected = model.teamStatuses.first(where: { picked.contains($0.id) })
-                    else { return }
-                    // Duplicate CATEGORY = status interception (L27): picking
-                    // it hands off to the canonical-issue picker instead of
-                    // writing the status directly. The hand-off is promoted
-                    // on THIS picker's dismiss, never on a timer.
-                    if selected.category == .duplicate, let onPickDuplicate {
-                        onPickDuplicate()
-                    } else {
-                        model.pickStatus(selected)
-                    }
-                },
+                props: IssuePropertySelect.statusProps(
+                    statuses: statuses.map(IssuePropertySelect.Status.init), value: model.pickedStatus.id
+                ),
                 open: issuePickerOpen(child, .status),
                 hideTrigger: true,
-                onDismiss: onDismiss,
-                trigger: { EmptyView() }
-            )
+                onDismiss: onDismiss
+            ) { picked in
+                guard let selected = statuses.first(where: { $0.id == picked }) else { return }
+                // Duplicate CATEGORY = status interception (L27): picking
+                // it hands off to the canonical-issue picker instead of
+                // writing the status directly. The hand-off is promoted
+                // on THIS picker's dismiss, never on a timer.
+                if selected.category == .duplicate, let onPickDuplicate {
+                    onPickDuplicate()
+                } else if selected.id != model.pickedStatus.id {
+                    model.pickStatus(selected)
+                }
+            }
 
-            PriorityPicker(
-                options: IssuePriority.displayOrder.map(PriorityPickerOption.init),
-                value: [model.pickedPriority.id],
-                onChange: { picked in
-                    guard let selected = IssuePriority.displayOrder
-                        .first(where: { picked.contains($0.id) }) else { return }
-                    model.pickPriority(selected)
-                },
+            PropertySelectControl(
+                props: IssuePropertySelect.priorityProps(value: model.pickedPriority.rawValue),
                 open: issuePickerOpen(child, .priority),
                 hideTrigger: true,
-                onDismiss: onDismiss,
-                trigger: { EmptyView() }
-            )
+                onDismiss: onDismiss
+            ) { picked in
+                guard let selected = IssuePriority(rawValue: picked), selected != model.pickedPriority else { return }
+                model.pickPriority(selected)
+            }
 
             AssigneePicker(
                 members: model.teamUsers.map(AssigneePickerMember.init),

@@ -11,11 +11,10 @@
 //! - Pull requests: `Section{tree}` of `repo_pr_tree` rows over the synced
 //!   `pull_requests` (`Row{depth, identifier, title, subtitle}`, the checks
 //!   `Chip{dot}` and the merge-train pill as its trailing meta);
-//! - Runs (#EXP-2169 / #EXP-2247, ci-page-view.json `repositoryId` cases):
-//!   a `Segmented` of the CI page's Overview · Merge queue (bound at
-//!   `/pane/runsTab`) over that panel of this
-//!   repository (`ci_page::repo_runs_tree` over the CI page's data); a row
-//!   opens the CI run page, Open log the run page on its job;
+//! - Runs (#EXP-2665, ci-page-view.json `runsCases` with `repositoryId`):
+//!   the CI page's runs list of this repository (`ci_page::runs_tree`, no
+//!   Repository picker; the filter bound at `/pane/runsFilter`); a row opens
+//!   the CI run page;
 //! - Branches: `repo_branches` rows (`repositories.branches` for eCode,
 //!   `repositories.listBranches` names for GitHub);
 //! - Settings: `SettingsRow`s (provider, default branch, clone URL,
@@ -33,6 +32,8 @@
 //! The tree is rebuilt whenever its data moves (the voice pane's way); the
 //! tab, the sync drafts, the switches and the alerts stay bound at `/pane`.
 
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use gpui::{div, App, AppContext as _, ClipboardItem, Entity, InteractiveElement as _, IntoElement, ParentElement, Render, Styled, Subscription, Window};
@@ -72,6 +73,52 @@ struct Fetched {
     ci: Option<Result<api::ci::RepoCiSettings, String>>,
 }
 
+/// #EXP-2652: what [`PrRows`] are derived from.
+#[derive(Clone, PartialEq)]
+struct PrKey {
+    repo: String,
+    /// `pull_requests`.
+    revision: u64,
+    branches: Option<Result<Vec<RepoBranch>, String>>,
+    default_branch: String,
+}
+
+/// #EXP-2652: the PR tree and the branches of [`RepoPage::data`].
+struct PrRows {
+    pulls: Vec<Value>,
+    branches: Value,
+}
+
+/// #EXP-2652: what [`CiRows`] are derived from.
+#[derive(Clone, PartialEq)]
+struct CiKey {
+    repo: String,
+    /// `ci_runs`, `ci_jobs`.
+    revisions: [u64; 2],
+    /// The CI config's required checks (`None` = not loaded).
+    required: Option<Vec<String>>,
+}
+
+/// #EXP-2652: the pipelines and the required checks' suggestions of
+/// [`RepoPage::data`], over the rows [`RepoPage::ci_rows`] read.
+struct CiRows {
+    pipelines: Vec<Value>,
+    suggestions: Option<Vec<Value>>,
+    runs: Vec<CiRunRow>,
+    jobs: Vec<CiJobRow>,
+}
+
+/// #EXP-2652: what the Runs tab's tree is built from.
+#[derive(Clone, PartialEq)]
+struct RunsKey {
+    repo: String,
+    /// Every table the CI page reads (a pinned page: none, its runs
+    /// change only with [`RepoPage::show`]).
+    revisions: Vec<u64>,
+    filter: domain::ci_page::CiRunsFilter,
+    second: i64,
+}
+
 /// A pinned state (the headless bench, the `repo-runs` / `repo-ci`
 /// specimens).
 pub(crate) struct RepoPageShot {
@@ -106,6 +153,16 @@ pub struct RepoPage {
     started: bool,
     /// The data the current tree was built from.
     built: Option<Value>,
+    /// #EXP-2652: the rows' part of the data and the Runs tab's tree, with
+    /// what they were derived from: a render with the same inputs (a frame
+    /// the window asked for, a tab switch, a sync draft) reuses them.
+    derived_prs: RefCell<Option<(PrKey, Rc<PrRows>)>>,
+    derived_ci: RefCell<Option<(CiKey, Rc<CiRows>)>>,
+    runs_built: RefCell<Option<(RunsKey, Value)>>,
+    /// The gate's counts: renders, PR rows derived, Runs trees built, CI
+    /// rows derived.
+    #[cfg(test)]
+    counts: std::cell::Cell<[u32; 4]>,
     shot: Option<Pinned>,
     binding: Entity<Binding<Value>>,
     view: Entity<SurfaceView>,
@@ -145,6 +202,13 @@ enum Reveal {
 }
 
 const PATH: &str = "/pane";
+
+#[cfg(test)]
+thread_local! {
+    /// #EXP-2652: the repo page bench's branches (no server): its sections
+    /// load these at once.
+    pub(crate) static BENCH_BRANCHES: std::cell::RefCell<Option<Vec<RepoBranch>>> = const { std::cell::RefCell::new(None) };
+}
 
 /// #EXP-2171: a sidebar repository menu's Pull requests / Runs / Settings:
 /// the tab the repository's page opens on next (taken once by the page).
@@ -194,7 +258,7 @@ impl RepoPage {
                 json!({"tab": tab, "syncMode": "none", "syncUrl": "", "syncToken": "", "syncNeedsToken": false, "syncOptions": [], "restoreOpen": false, "removeOpen": false,
                     "required": [], "githubStatuses": false, "actionsRunners": false, "pullRequestSecrets": false,
                     "secretOpen": false, "secretName": "", "secretValue": "", "secretInvalid": false, "deleteOpen": false, "deleteName": "",
-                    "runsTab": "overview"}),
+                    "runsFilter": domain::ci_page::CiRunsFilter::default()}),
                 |state: &Value, _| state.clone(),
             );
             binding.set_toasts(Rc::new(IdeToasts));
@@ -231,16 +295,8 @@ impl RepoPage {
                     None
                 });
             }
-            // #EXP-2214: the Runs tab's CI events (the inner tab, Open log,
-            // the queue's Merge now / Hold / Resume) carry their whole context.
-            for name in [
-                crate::ci_page::EVENT_TAB,
-                crate::ci_page::EVENT_OPEN_JOB,
-                crate::ci_page::EVENT_OPEN_URL,
-                crate::ci_page::EVENT_OPEN_PR,
-                crate::ci_page::EVENT_QUEUE_MENU,
-                crate::ci_page::EVENT_RESUME,
-            ] {
+            // #EXP-2665: the Runs tab's pickers carry their value.
+            for name in [crate::ci_page::EVENT_STATUS, crate::ci_page::EVENT_BRANCH, crate::ci_page::EVENT_EVENT] {
                 let page = page.clone();
                 binding.on_action(name, move |_, event, cx| {
                     let (event, page) = (event.clone(), page.clone());
@@ -263,6 +319,11 @@ impl RepoPage {
             fetched: Fetched::default(),
             started: false,
             built: None,
+            derived_prs: RefCell::default(),
+            derived_ci: RefCell::default(),
+            runs_built: RefCell::default(),
+            #[cfg(test)]
+            counts: Default::default(),
             shot: None,
             binding,
             view,
@@ -426,7 +487,17 @@ impl RepoPage {
             self.view.update(cx, |view, cx| view.set_clock(Some(now as f64), cx));
         }
         self.shot = Some(Pinned { owner: shot.owner, pulls: shot.pulls, runs: shot.runs, jobs: shot.jobs, now_ms: shot.now_ms });
+        self.derived_prs.take();
+        self.derived_ci.take();
+        self.runs_built.take();
         cx.notify();
+    }
+
+    #[cfg(test)]
+    fn count(&self, at: usize) {
+        let mut counts = self.counts.get();
+        counts[at] += 1;
+        self.counts.set(counts);
     }
 
     fn pinned(&self) -> bool {
@@ -459,21 +530,125 @@ impl RepoPage {
         Store::global(cx).collections().pull_requests.read(cx).iter().filter(|pull| pull.repository_id.as_deref() == Some(repository_id)).cloned().collect()
     }
 
-    /// #EXP-1617: the repository's synced CI runs and their jobs.
+    /// #EXP-1617: the repository's CI runs and jobs the page reads: a
+    /// pinned page's all (its Runs tab draws from them), a synced page's
+    /// newest run of each pipeline and its jobs (the pipelines' rows, the
+    /// required checks' suggestions; its Runs tab reads the store).
+    /// #EXP-2652: one pass over each table and nothing cloned that is not
+    /// read (a scan of the runs per job took seconds on a big history).
     fn ci_rows(&self, repository_id: &str, cx: &App) -> (Vec<CiRunRow>, Vec<CiJobRow>) {
-        let (runs, jobs): (Vec<CiRunRow>, Vec<CiJobRow>) = match &self.shot {
-            Some(pinned) => (pinned.runs.clone(), pinned.jobs.clone()),
-            None => match Store::try_global(cx) {
-                Some(store) => {
-                    let collections = store.collections();
-                    (collections.ci_runs.read(cx).iter().cloned().collect(), collections.ci_jobs.read(cx).iter().cloned().collect())
+        if let Some(pinned) = &self.shot {
+            let runs: Vec<CiRunRow> = pinned.runs.iter().filter(|run| run.repository_id.as_deref() == Some(repository_id)).cloned().collect();
+            let ids: HashSet<&str> = runs.iter().map(|run| run.id.as_str()).collect();
+            let jobs = pinned.jobs.iter().filter(|job| ids.contains(job.run_id.as_str())).cloned().collect();
+            return (runs, jobs);
+        }
+        let Some(store) = Store::try_global(cx) else { return (Vec::new(), Vec::new()) };
+        let collections = store.collections();
+        // `pipeline_rows`' newest run per name, over references.
+        let mut newest: HashMap<&str, &CiRunRow> = HashMap::new();
+        let all_runs = collections.ci_runs.read(cx);
+        for run in all_runs.iter().filter(|run| run.repository_id.as_deref() == Some(repository_id)) {
+            match newest.get(run.name.as_str()) {
+                Some(seen) if run.number.unwrap_or(0) <= seen.number.unwrap_or(0) => {}
+                _ => {
+                    newest.insert(run.name.as_str(), run);
                 }
-                None => (Vec::new(), Vec::new()),
-            },
-        };
-        let runs: Vec<CiRunRow> = runs.into_iter().filter(|run| run.repository_id.as_deref() == Some(repository_id)).collect();
-        let jobs = jobs.into_iter().filter(|job| runs.iter().any(|run| run.id == job.run_id)).collect();
+            }
+        }
+        let runs: Vec<CiRunRow> = newest.into_values().cloned().collect();
+        // #EXP-2658: their jobs by the run index, not a scan of every job.
+        let all_jobs = collections.ci_jobs.read(cx);
+        let jobs = runs.iter().flat_map(|run| all_jobs.in_group(&run.id)).cloned().collect();
         (runs, jobs)
+    }
+
+    /// #EXP-2652: a synced table's revision (a pinned page: 0, its rows
+    /// change only with [`Self::show`]).
+    fn revision<T: 'static>(&self, collection: impl Fn(&sync::Collections) -> &Entity<sync::Collection<T>>, cx: &App) -> u64 {
+        match (&self.shot, Store::try_global(cx)) {
+            (None, Some(store)) => collection(store.collections()).read(cx).revision(),
+            _ => 0,
+        }
+    }
+
+    /// #EXP-2652: the PR tree and the branches of `repo`, derived once per
+    /// change of what they read ([`PrKey`]): a CI row's write keeps them.
+    fn pr_rows(&self, repo: &RepoRow, default_branch: &str, cx: &App) -> Rc<PrRows> {
+        let key = PrKey {
+            repo: repo.id.clone(),
+            revision: self.revision(|c| &c.pull_requests, cx),
+            branches: self.fetched.branches.clone(),
+            default_branch: default_branch.to_string(),
+        };
+        if let Some((_, rows)) = self.derived_prs.borrow().as_ref().filter(|(at, _)| *at == key) {
+            return rows.clone();
+        }
+        let _span = tracing::trace_span!("repo_page.prs").entered();
+        #[cfg(test)]
+        self.count(1);
+        let pull_rows = self.pull_rows(&repo.id, cx);
+        let by_id: HashMap<&str, &PullRequestRow> = pull_rows.iter().map(|pull| (pull.id.as_str(), pull)).collect();
+        let prs: Vec<RepoPr> = pull_rows.iter().map(RepoPr::from_row).collect();
+        let pulls: Vec<Value> = repo_pr_tree(&prs)
+            .into_iter()
+            .map(|row| {
+                let pill = by_id.get(row.id.as_str()).map(|pull| domain::repo_page::merge_pill(pull));
+                let (label, glyph) = pill.map_or((String::new(), ""), |p| (p.label, p.glyph.id()));
+                json!({"key": row.id, "identifier": row.identifier, "title": row.title, "subtitle": row.subtitle, "depth": row.depth, "checks": row.checks, "pill": label, "pillGlyph": glyph})
+            })
+            .collect();
+        let branches = match &self.fetched.branches {
+            None => Value::Null,
+            Some(Err(_)) => json!([]),
+            Some(Ok(list)) => repo_branches(list, default_branch, &prs)
+                .into_iter()
+                .map(|row| json!({"name": row.name, "sha": row.sha, "isDefault": row.is_default, "pr": row.pr_number.map(|n| format!("#{n}"))}))
+                .collect(),
+        };
+        let rows = Rc::new(PrRows { pulls, branches });
+        *self.derived_prs.borrow_mut() = Some((key, rows.clone()));
+        rows
+    }
+
+    /// #EXP-2652: the pipelines and the required checks' suggestions of
+    /// `repo`, derived once per change of what they read ([`CiKey`]).
+    fn ci_derived(&self, repo: &RepoRow, cx: &App) -> Rc<CiRows> {
+        let required = match &self.fetched.ci {
+            Some(Ok(ci)) => Some(ci.config.required_checks.clone().unwrap_or_default()),
+            _ => None,
+        };
+        let key = CiKey { repo: repo.id.clone(), revisions: [self.revision(|c| &c.ci_runs, cx), self.revision(|c| &c.ci_jobs, cx)], required };
+        if let Some((_, rows)) = self.derived_ci.borrow().as_ref().filter(|(at, _)| *at == key) {
+            return rows.clone();
+        }
+        let _span = tracing::trace_span!("repo_page.ci").entered();
+        #[cfg(test)]
+        self.count(3);
+        let (runs, jobs) = self.ci_rows(&repo.id, cx);
+        let pipelines: Vec<Value> = repo_ci::pipeline_rows(&runs).into_iter().map(|row| json!({"name": row.name, "state": row.state})).collect();
+        let suggestions = key.required.as_ref().map(|required| repo_ci::required_suggestions(&runs, &jobs, required).into_iter().map(|name| json!({"label": name, "value": name})).collect());
+        let rows = Rc::new(CiRows { pipelines, suggestions, runs, jobs });
+        *self.derived_ci.borrow_mut() = Some((key, rows.clone()));
+        rows
+    }
+
+    /// #EXP-2652: the Runs tab's tree, built once per change of what it
+    /// reads (every synced table the CI page reads, the inner tab, the
+    /// clock's second: a running row's duration).
+    fn runs_tree(&self, repo: &RepoRow, rows: &CiRows, filter: domain::ci_page::CiRunsFilter, cx: &App) -> Value {
+        let revisions = if self.pinned() { Vec::new() } else { crate::ci_page::synced_revisions(cx) };
+        let key = RunsKey { repo: repo.id.clone(), revisions, filter, second: self.now_ms() / 1000 };
+        if let Some((_, tree)) = self.runs_built.borrow().as_ref().filter(|(at, _)| *at == key) {
+            return tree.clone();
+        }
+        let _span = tracing::trace_span!("repo_page.runs").entered();
+        #[cfg(test)]
+        self.count(2);
+        let state = crate::ci_page::RunsState { filter: key.filter.clone(), phone: false, repository_id: Some(repo.id.clone()) };
+        let tree = crate::ci_page::runs_tree(&self.ci_input(repo, &rows.runs, &rows.jobs, cx), &state);
+        *self.runs_built.borrow_mut() = Some((key, tree.clone()));
+        tree
     }
 
     /// #EXP-2169: the CI page's data for the Runs tab (web `RepoRunsTab`):
@@ -488,9 +663,7 @@ impl RepoPage {
             if !repos.iter().any(|known| known.id == repo.id) {
                 repos.push(own.clone());
             }
-            if let Some(mut input) = crate::ci_page::synced_input(repos.clone(), cx) {
-                // #EXP-2580: this repository's flake registry (its Merge queue).
-                input.flakes = crate::ci_page::flakes(Some(&repo.id), cx);
+            if let Some(input) = crate::ci_page::synced_input(repos.clone(), Some(&repo.id), cx) {
                 return input;
             }
         }
@@ -623,6 +796,12 @@ impl RepoPage {
     /// with an eCode repo's settings (the sync draft needs both), and its CI
     /// settings.
     fn load_sections(&mut self, repo: RepoRow, cx: &mut gpui::Context<Self>) {
+        #[cfg(test)]
+        if let Some(branches) = BENCH_BRANCHES.with(|branches| branches.borrow().clone()) {
+            self.fetched.branches = Some(Ok(branches));
+            self.fetched.ci = Some(Ok(api::ci::RepoCiSettings::default()));
+            return;
+        }
         let Some(trpc) = queries::trpc_client(cx).map(std::sync::Arc::new) else { return };
         let ecode = repo.provider() == "ecode";
         let branches = cx.background_executor().spawn({
@@ -874,28 +1053,19 @@ impl RepoPage {
         }
     }
 
-    /// #EXP-2214: the Runs tab's CI events (web `RepoRunsTab`): `ci-tab`
-    /// moves the inner tab, a PR opens on the forge, the rest are the CI
-    /// page's own ([`crate::ci_page::on_shared_action`]).
+    /// #EXP-2665: the Runs tab's pickers (web `RepoRunsTab`) move the
+    /// bound filter.
     fn ci_event(&mut self, event: &eui_gpui::host::ActionEvent, cx: &mut gpui::Context<Self>) {
-        if event.name == crate::ci_page::EVENT_TAB {
-            if let Some(tab) = crate::ci_page::event_value(event).filter(|tab| ["overview", "train"].contains(&tab.as_str())) {
-                self.binding.update(cx, |binding, cx| binding.update_state(|state| state["runsTab"] = json!(tab), cx));
-            }
-            return;
+        let mut state = crate::ci_page::RunsState { filter: self.runs_filter(cx), ..Default::default() };
+        if state.pick(event) {
+            let filter = json!(state.filter);
+            self.binding.update(cx, |binding, cx| binding.update_state(|state| state["runsFilter"] = filter.clone(), cx));
         }
-        if self.pinned() {
-            return;
-        }
-        if event.name == crate::ci_page::EVENT_OPEN_PR {
-            let pr = event.context["pr"].as_str().unwrap_or_default();
-            let url = Store::try_global(cx).and_then(|store| store.collections().pull_requests.read(cx).get(pr).and_then(|pr| pr.url.clone()));
-            if let Some(url) = url {
-                super::open_url(cx, url);
-            }
-            return;
-        }
-        crate::ci_page::on_shared_action(event, cx);
+    }
+
+    /// #EXP-2665: the Runs tab's filter as bound.
+    fn runs_filter(&self, cx: &App) -> domain::ci_page::CiRunsFilter {
+        serde_json::from_value(self.binding.read(cx).state()["runsFilter"].clone()).unwrap_or_default()
     }
 
     /// #EXP-1617: the Runs tab and the CI section's events.
@@ -1239,6 +1409,7 @@ impl RepoPage {
 
     /// The data the tree is built from.
     fn data(&self, cx: &App) -> Value {
+        let _span = tracing::trace_span!("repo_page.data").entered();
         let repo = match &self.fetched.repo {
             None => return json!({"phase": "loading"}),
             Some(Err(_)) => return json!({"phase": "failed"}),
@@ -1248,16 +1419,6 @@ impl RepoPage {
         let remove = domain::prompts::remove_repository(&repo.full_name);
         let ecode = repo.provider() == "ecode";
         let owner = self.owner(cx);
-        let rows = self.pull_rows(&repo.id, cx);
-        let prs: Vec<RepoPr> = rows.iter().map(RepoPr::from_row).collect();
-        let pulls: Vec<Value> = repo_pr_tree(&prs)
-            .into_iter()
-            .map(|row| {
-                let pill = rows.iter().find(|pull| pull.id == row.id).map(domain::repo_page::merge_pill);
-                let (label, glyph) = pill.map_or((String::new(), ""), |p| (p.label, p.glyph.id()));
-                json!({"key": row.id, "identifier": row.identifier, "title": row.title, "subtitle": row.subtitle, "depth": row.depth, "checks": row.checks, "pill": label, "pillGlyph": glyph})
-            })
-            .collect();
         let default_branch = self
             .fetched
             .settings
@@ -1266,14 +1427,8 @@ impl RepoPage {
             .map(|settings| settings.default_branch.clone())
             .filter(|branch| !branch.is_empty())
             .unwrap_or_else(|| repo.default_branch.clone());
-        let branches = match &self.fetched.branches {
-            None => Value::Null,
-            Some(Err(_)) => json!([]),
-            Some(Ok(list)) => repo_branches(list, &default_branch, &prs)
-                .into_iter()
-                .map(|row| json!({"name": row.name, "sha": row.sha, "isDefault": row.is_default, "pr": row.pr_number.map(|n| format!("#{n}"))}))
-                .collect(),
-        };
+        let prs = self.pr_rows(repo, &default_branch, cx);
+        let ci_rows = self.ci_derived(repo, cx);
         let mut names: Vec<String> = match &self.fetched.branches {
             Some(Ok(list)) => list.iter().map(|branch| branch.name.clone()).collect(),
             _ => Vec::new(),
@@ -1303,16 +1458,12 @@ impl RepoPage {
             });
             json!({"lastSynced": last, "error": sync.last_error.clone().filter(|error| !error.is_empty()), "hasToken": sync.has_token})
         });
-        let (runs, jobs) = self.ci_rows(&repo.id, cx);
-        let runs_tab = self.binding.read(cx).state()["runsTab"].as_str().and_then(domain::ci_page::CiTab::parse).unwrap_or_default();
-        let runs_tree = if tab == "runs" { crate::ci_page::repo_runs_tree(&self.ci_input(repo, &runs, &jobs, cx), &repo.id, runs_tab, false) } else { Value::Null };
-        let pipelines: Vec<Value> = repo_ci::pipeline_rows(&runs).into_iter().map(|row| json!({"name": row.name, "state": row.state})).collect();
+        let runs_tree = if tab == "runs" { self.runs_tree(repo, &ci_rows, self.runs_filter(cx), cx) } else { Value::Null };
         let ci = match &self.fetched.ci {
             None => Value::Null,
             Some(Err(_)) => json!({"failed": true}),
             Some(Ok(ci)) => {
-                let required = ci.config.required_checks.clone().unwrap_or_default();
-                let suggestions: Vec<Value> = repo_ci::required_suggestions(&runs, &jobs, &required).into_iter().map(|name| json!({"label": name, "value": name})).collect();
+                let suggestions = ci_rows.suggestions.clone().unwrap_or_default();
                 let secrets: Vec<Value> = ci.secrets.iter().map(|secret| json!({"name": secret.name, "updated": secret.updated_at})).collect();
                 json!({"suggestions": suggestions, "secrets": secrets})
             }
@@ -1329,11 +1480,11 @@ impl RepoPage {
             "codeTree": code_tree["tree"].clone(),
             "codeTabs": code_tree["tabs"].clone(),
             "commitsTree": commits_tree,
-            "pipelines": pipelines,
+            "pipelines": ci_rows.pipelines,
             "ci": ci,
             "switches": repo_ci::switches(repo.provider()),
-            "pulls": pulls,
-            "branches": branches,
+            "pulls": prs.pulls,
+            "branches": prs.branches,
             "defaultBranch": default_branch,
             "branchNames": names,
             "cloneUrl": self.clone_url(),
@@ -1361,18 +1512,14 @@ fn load_branches(trpc: &api::TrpcClient, repo: &RepoRow) -> Result<Vec<RepoBranc
 impl Render for RepoPage {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "RepoPage").entered();
+        #[cfg(test)]
+        self.count(0);
         self.ensure_loaded(cx);
         self.take_tab_request(cx);
         self.ensure_code(cx);
         // #EXP-2234 / #EXP-2235: against the last frame's layout.
         if self.focus_find || self.reveal.is_some() {
             self.settle_code(window, cx);
-        }
-        // #EXP-2580: the Runs tab's Merge queue reads the flake registry.
-        if !self.pinned() && self.binding.read(cx).state()["tab"].as_str() == Some("runs") {
-            if let Some(id) = self.repo().map(|repo| repo.id.clone()) {
-                crate::ci_page::watch_flakes(Some(&id), cx);
-            }
         }
         let data = self.data(cx);
         if self.repo().is_some() {
@@ -1385,6 +1532,7 @@ impl Render for RepoPage {
         // (`screen.tabs`; always on the desktop's wide layout).
         let code_tabs_hidden = !data["codeTree"].is_null() && data["codeTabs"].as_bool() == Some(false);
         if self.built.as_ref() != Some(&data) {
+            let _span = tracing::trace_span!("repo_page.build").entered();
             let tree: eui_core::NestedNode = serde_json::from_value(document(&Ink::of(cx), &data)).expect("the repo page parses");
             self.view.update(cx, |view, cx| {
                 view.set_nested(tree, cx);
@@ -1534,9 +1682,8 @@ fn branches_tab(data: &Value) -> Value {
     column("branches", vec![json!({"id": "branches_list", "component": "Section", "children": rows})])
 }
 
-/// #EXP-2169 / #EXP-2247 the Runs tab: the CI page's Overview · Merge queue
-/// of this repository (`ci_page::repo_runs_tree`,
-/// ci-page-view.json).
+/// #EXP-2169 / #EXP-2665 the Runs tab: the CI page's runs list of this
+/// repository (`ci_page::runs_tree`, ci-page-view.json).
 fn runs_tab(data: &Value) -> Value {
     column("runs", vec![data["runsTree"].clone()])
 }
@@ -1771,7 +1918,7 @@ mod tests {
             "backups": [{"key": "b1", "title": "2026-11-12 10:00", "subtitle": "3 refs · 4 KB"}],
             "sync": {"lastSynced": "5m", "error": "remote rejected", "hasToken": true},
             "manager": true, "switches": ["githubStatuses", "actionsRunners", "pullRequestSecrets"],
-            "runsTree": crate::ci_page::repo_runs_tree(&domain::ci_page::scenario(), "repo-engine", domain::ci_page::CiTab::Overview, false),
+            "runsTree": crate::ci_page::runs_tree(&domain::ci_page::scenario(), &crate::ci_page::RunsState { repository_id: Some("repo-engine".into()), ..Default::default() }),
             "codeTree": domain::code_view::CODE_VIEW["cases"][0]["screen"]["tree"].clone(),
             "codeTabs": true,
             "commitsTree": domain::code_view::CODE_VIEW["commitsCases"][0]["tree"].clone(),
@@ -1822,7 +1969,7 @@ mod tests {
         bare["branches"] = json!([]);
         bare["backups"] = json!([]);
         bare["ecode"] = json!(false);
-        bare["runsTree"] = crate::ci_page::repo_runs_tree(&domain::ci_page::CiPageInput::default(), "repo-engine", domain::ci_page::CiTab::Overview, false);
+        bare["runsTree"] = crate::ci_page::runs_tree(&domain::ci_page::CiPageInput::default(), &crate::ci_page::RunsState { repository_id: Some("repo-engine".into()), ..Default::default() });
         bare["pipelines"] = json!([]);
         bare["ci"] = json!({"suggestions": [], "secrets": []});
         bare["manager"] = json!(false);
@@ -2112,5 +2259,113 @@ mod code_tests {
             frame(cx);
         }
         assert_eq!(page.read_with(cx, |page, _| page.code.query.clone()), "lib");
+    }
+}
+
+/// #EXP-2652 (GlitchTip DESKTOP-4P, a 3.1 s hang in `render(RepoPage)`):
+/// the page derives its rows ONCE per change of what they read, not per
+/// render; a frame with nothing changed, a tab switch or a draft reuses
+/// them (machine-independent: counts, not times;
+/// `repo_page_bench` has the times).
+#[cfg(test)]
+mod derived_tests {
+    use std::time::Duration;
+
+    use gpui::{px, Entity, VisualTestContext};
+    use serde_json::json;
+
+    use super::{RepoPage, RepoPageShot, RepoScreen};
+
+    fn frame(cx: &mut VisualTestContext) {
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+
+    fn shot(prs: usize, tab: &'static str) -> RepoPageShot {
+        let pulls = (0..prs)
+            .map(|i| {
+                serde_json::from_value(json!({
+                    "id": format!("p{i}"), "team_id": "t1", "repository_id": "r1", "number": i, "state": if i % 4 == 0 { "open" } else { "merged" },
+                    "title": format!("PR {i}"), "head": format!("exp/b{i}"), "base": "main", "checks_state": "success",
+                }))
+                .expect("a PR row")
+            })
+            .collect();
+        let runs = (0..200)
+            .map(|r| {
+                serde_json::from_value(json!({"id": format!("run{r}"), "team_id": "t1", "repository_id": "r1", "number": r, "name": if r % 2 == 0 { "test" } else { "build" }, "state": "passed", "ref": "refs/heads/main", "trigger": "push", "provider": "exponential"}))
+                    .expect("a run row")
+            })
+            .collect();
+        let jobs = (0..1000)
+            .map(|j| {
+                serde_json::from_value(json!({"id": format!("job{j}"), "team_id": "t1", "run_id": format!("run{}", j / 5), "key": format!("k{}", j % 5), "check": format!("check {}", j % 5), "position": j % 5, "status": "completed", "conclusion": "success"}))
+                    .expect("a job row")
+            })
+            .collect();
+        RepoPageShot {
+            repo: json!({"id": "r1", "fullName": "acme/engine", "provider": "ecode", "defaultBranch": "main", "boards": []}),
+            owner: true,
+            tab,
+            pulls,
+            branches: Some(vec![("main", "0123456789ab"), ("exp/b0", "aaaaaaaaaaaa"), ("exp/b4", "bbbbbbbbbbbb")]),
+            settings: None,
+            runs,
+            jobs,
+            ci: Some(json!({"config": {"requiredChecks": ["check 0"]}, "secrets": []})),
+            now_ms: Some(1_764_417_600_000),
+        }
+    }
+
+    fn tab(page: &Entity<RepoPage>, tab: &'static str, cx: &mut VisualTestContext) {
+        page.update(cx, |page, cx| page.binding.update(cx, |binding, cx| binding.update_state(|state| state["tab"] = json!(tab), cx)));
+    }
+
+    #[gpui::test]
+    fn a_render_reuses_the_rows_until_they_change(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let (screen, cx) = cx.add_window_view(|window, cx| RepoScreen::new(window, cx));
+        cx.simulate_resize(gpui::size(px(1280.), px(900.)));
+        let counts = |page: &Entity<RepoPage>, cx: &mut VisualTestContext| page.read_with(cx, |page, _| page.counts.get());
+        screen.update_in(cx, |screen, window, cx| screen.set_repository(format!("{}engine", super::BY_NAME), window, cx));
+        let page = screen.read_with(cx, |screen, _| screen.pages.last().map(|(_, page)| page.clone()).expect("the page"));
+        page.update(cx, |page, cx| page.show(shot(400, "pulls"), cx));
+        for _ in 0..6 {
+            frame(cx);
+        }
+        let [renders, prs, _, ci] = counts(&page, cx);
+        assert!(renders >= 6, "the page rendered every frame ({renders})");
+        assert_eq!((prs, ci), (1, 1), "{renders} renders over the same rows derive them once");
+
+        // Another tab, a sync draft: the same rows; the Runs tab's tree once.
+        tab(&page, "branches", cx);
+        frame(cx);
+        tab(&page, "runs", cx);
+        for _ in 0..4 {
+            frame(cx);
+        }
+        page.update(cx, |page, cx| page.binding.update(cx, |binding, cx| binding.update_state(|state| state["syncUrl"] = json!("https://example.test/x.git"), cx)));
+        frame(cx);
+        let [_, prs, runs, ci] = counts(&page, cx);
+        assert_eq!((prs, ci), (1, 1), "a tab switch or a draft reuses the rows");
+        assert_eq!(runs, 1, "the Runs tree builds once for its rows (a pinned clock)");
+
+        // New rows: derived again, once.
+        page.update(cx, |page, cx| page.show(shot(401, "pulls"), cx));
+        for _ in 0..3 {
+            frame(cx);
+        }
+        let [_, prs, _, ci] = counts(&page, cx);
+        assert_eq!((prs, ci), (2, 2), "new rows derive once more");
+        let pulls = page.read_with(cx, |page, _| page.built.as_ref().map(|data| data["pulls"].as_array().map_or(0, Vec::len)));
+        assert_eq!(pulls, Some(101), "the open PRs of the new rows show");
     }
 }

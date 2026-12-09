@@ -439,6 +439,8 @@ pub(crate) struct ReadinessBlock {
     binding: Entity<Binding<Value>>,
     view: Entity<SurfaceView>,
     props: Rc<RefCell<BlockProps>>,
+    /// The rows shown (#EXP-2555: an unchanged `show` notifies nothing).
+    shown: Option<Value>,
 }
 
 impl ReadinessBlock {
@@ -464,7 +466,7 @@ impl ReadinessBlock {
         let plugin: Rc<dyn HostPlugin> = Rc::new(super::doc::ide_plugin());
         let tree = block(&Ink::of(cx), &Paint::of(cx), "readiness", "/block", false);
         let view = super::doc::mount_with(surface_id, tree, &binding, plugin, false, window, cx);
-        Self { binding, view, props }
+        Self { binding, view, props, shown: None }
     }
 
     /// The mounted document (the settings bench presses its nodes).
@@ -477,6 +479,14 @@ impl ReadinessBlock {
     pub(crate) fn show(&mut self, shape: Shape, props: BlockProps, cx: &mut Context<Self>) {
         let state = project(shape, &Facts::of(&props, &HashMap::new()));
         *self.props.borrow_mut() = props;
+        // #EXP-2555: hosts call this from their render (the chat composer's
+        // row on every frame). An unconditional notify marked the block, and
+        // with it every view above it (the whole Home screen), dirty for the
+        // next frame, so no frame could reuse the screen's cached paint.
+        if self.shown.as_ref() == Some(&state) {
+            return;
+        }
+        self.shown = Some(state.clone());
         self.binding.update(cx, |binding, cx| binding.update_state(|current| *current = state, cx));
         cx.notify();
     }

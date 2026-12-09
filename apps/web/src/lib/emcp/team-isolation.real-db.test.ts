@@ -475,6 +475,7 @@ const CASES: Record<string, Case> = {
   [`apps.publish`]: wr(`apps.publish`, (w) => ({ op: `publish`, slug: w.b.appSlug, teamId: w.b.teamId })),
   [`apps.delete`]: wr(`apps.delete`, (w) => ({ op: `delete`, slug: w.b.appSlug, teamId: w.b.teamId })),
   [`apps.access`]: wr(`apps.access`, (w) => ({ op: `access`, slug: w.b.appSlug, teamId: w.b.teamId, default: `none` })),
+  [`apps.ensure_agent`]: wr(`apps.ensure_agent`, (w) => ({ op: `ensure_agent`, slug: w.b.appSlug, teamId: w.b.teamId })),
   [`apps.catalog`]: r(`apps.catalog`, () => ({ op: `catalog` })),
   [`apps.render`]: r(`apps.render`, (w) => ({ op: `render`, slug: w.b.appSlug, teamId: w.b.teamId })),
   [`apps.screenshot`]: wr(`apps.screenshot`, (w) => ({ op: `screenshot`, slug: w.b.appSlug, teamId: w.b.teamId })),

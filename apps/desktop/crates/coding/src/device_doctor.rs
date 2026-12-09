@@ -47,6 +47,9 @@ pub const KEY_CARGO_SWEEP: &str = "cargo_sweep";
 /// #EXP-1868: the storage row of a memory-throttled slice (see
 /// [`add_memory`]).
 pub const KEY_MEMORY: &str = "memory";
+/// #EXP-2582: the job queue's saturation row (device-doctor.json).
+pub const KEY_SATURATED: &str = "saturated";
+pub const SATURATED_LABEL: &str = "New sessions";
 /// #EXP-2351: the storage row of a process that escaped its session's run
 /// (see [`add_escaped`]).
 pub const KEY_MEMORY_ESCAPED: &str = "memory_escaped";
@@ -112,6 +115,27 @@ pub struct DeviceDoctor {
     /// playing audio right now (`meeting.json`); only on the voice device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop_audio: Option<DoctorDesktopAudio>,
+    /// #EXP-2582: the job queue's jobs and free classes
+    /// (`crate::lane_queue::doctor_lanes`); absent on a device without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lanes: Option<Vec<DoctorLane>>,
+}
+
+/// #EXP-2582: one entry of `doctor.lanes` (device-doctor.json).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DoctorLane {
+    pub class: String,
+    /// `running` | `waiting` | `free`.
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<u32>,
 }
 
 /// NEW-57: `doctor.desktopAudio` (absent = `none` and `[]`).
@@ -599,6 +623,7 @@ pub fn build(report: &DoctorReport, settings: &Settings, computer: ComputerState
         items,
         displays: Vec::new(),
         desktop_audio: None,
+        lanes: None,
     }
 }
 
@@ -643,6 +668,17 @@ pub fn current(settings: &Settings, data_dir: &Path, report: &DoctorReport) -> D
     add_escaped(&mut doctor, &crate::scope_escapes::current());
     add_disk_writes(&mut doctor, eagent::disk_health::failing());
     add_app_update(&mut doctor, updater::pending::get().as_ref(), std::time::SystemTime::now());
+    // #EXP-2582: the job queue (Linux hosts): settled on this beat, its
+    // jobs reported, and the saturation pickup holds new starts on.
+    if cfg!(target_os = "linux") {
+        let build = settings.repos_root_path();
+        let saturated = crate::lane_queue::saturated_reading(&build);
+        add_saturated(&mut doctor, saturated.as_ref());
+        crate::lane_queue::note_saturated(saturated);
+        doctor.lanes = crate::lane_queue::tick(&crate::lane_queue::queue_dir(), &build)
+            .ok()
+            .map(|state| crate::lane_queue::doctor_lanes(&state));
+    }
     // NEW-59: the displays ride every doctor (register + heartbeat), so the
     // Work screen row can offer them before the switch is on.
     doctor.displays = crate::computer::displays().iter().map(DoctorDisplay::from).collect();
@@ -888,6 +924,31 @@ pub fn add_memory(doctor: &mut DeviceDoctor, throttled: Option<&crate::memory_pr
     ));
     row.label = Some(MEMORY_LABEL.to_string());
     doctor.items.push(row);
+}
+
+/// #EXP-2582: the `saturated` storage row (device-doctor.json): new session
+/// starts are held while the build disk is under the lanes' floor or the
+/// runs' slice is at its memory cap. Not saturated = no row.
+pub fn add_saturated(doctor: &mut DeviceDoctor, reading: Option<&crate::lane_queue::SaturatedReading>) {
+    let Some(reading) = reading else { return };
+    let detail = match reading.why {
+        crate::lane_queue::lanes::Saturated::Disk => saturated_disk(reading.free_gb, reading.floor_gb),
+        crate::lane_queue::lanes::Saturated::Memory => saturated_memory(reading.slice.as_deref().unwrap_or("memory")),
+    };
+    let mut row = item(KEY_SATURATED, DoctorGroup::Storage, DoctorState::Action).detail(detail);
+    row.label = Some(SATURATED_LABEL.to_string());
+    doctor.items.push(row);
+}
+
+/// The fixture's `saturatedDisk` template (GB as the disk row writes them).
+pub fn saturated_disk(free_gb: f64, floor_gb: f64) -> String {
+    let gb = |value: f64| crate::worktree_lifecycle::format_free((value.max(0.) * 1e9) as u64);
+    format!("Held · {} free, needs {}", gb(free_gb), gb(floor_gb))
+}
+
+/// The fixture's `saturatedMemory` template.
+pub fn saturated_memory(slice: &str) -> String {
+    format!("Held · {slice} at its memory cap")
 }
 
 /// #EXP-2351: the row of the processes that escaped their session's run
@@ -1136,7 +1197,7 @@ mod tests {
         assert_eq!(KEY_SANDBOX, DEVICE_SANDBOX.doctor_key);
         assert_eq!(DEVICE_SANDBOX_FIXTURE["doctorGroup"], "storage");
         for (probed, state) in [(Ok(()), "ok"), (Err("User namespaces are off".to_string()), "missing")] {
-            let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+            let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
             add_sandbox(&mut doctor, &probed);
             let json = serde_json::to_value(&doctor).unwrap();
             if !cfg!(target_os = "linux") {
@@ -1461,7 +1522,7 @@ mod tests {
         }
         assert_eq!(disk_free("{size}"), copy["diskFree"].as_str().unwrap());
         assert_eq!(space_only_blocked("{reason}"), copy["spaceOnlyBlocked"].as_str().unwrap());
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_key_holder(&mut doctor, true, Some("ignored"));
         assert!(doctor.items.is_empty(), "a running holder adds no row");
         add_key_holder(&mut doctor, false, None);
@@ -1471,14 +1532,14 @@ mod tests {
         assert_eq!(row.label.as_deref(), copy["keyHolderLabel"].as_str());
         assert_eq!(row.detail.as_deref(), copy["keyHolderNotRunning"].as_str());
         // #EXP-1959: eNet off for good names why.
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         let off = crate::sealing::HolderOff::NodeFailed.detail();
         add_key_holder(&mut doctor, false, Some(off));
         assert_eq!(doctor.items[0].detail, Some(copy["keyHolderOff"].as_str().unwrap().replace("{reason}", off)));
         assert_eq!(doctor.items[0].label.as_deref(), copy["keyHolderLabel"].as_str());
         // #EXP-1950: a NEW daemon install waits for approval: the same row,
         // install-trust.json's `copy.waiting` · its code; trusted = no row.
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_install_waiting(&mut doctor, None);
         assert!(doctor.items.is_empty());
         add_install_waiting(&mut doctor, Some("HNMBN A0319"));
@@ -1489,11 +1550,11 @@ mod tests {
             serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/install-trust.json")).unwrap();
         assert_eq!(row.detail, Some(format!("{} · HNMBN A0319", trust["copy"]["waiting"].as_str().unwrap())));
         // A holder that is not running says so first.
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_key_holder(&mut doctor, false, None);
         add_install_waiting(&mut doctor, Some("HNMBN A0319"));
         assert_eq!(doctor.items.len(), 1);
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_store_conflicts(&mut doctor, 0);
         assert!(doctor.items.is_empty(), "no parked copy, no row");
         add_store_conflicts(&mut doctor, 2);
@@ -1503,7 +1564,7 @@ mod tests {
         assert_eq!(row.label.as_deref(), copy["storeConflictsLabel"].as_str());
         assert_eq!(store_conflicts(2), copy["storeConflicts"].as_str().unwrap().replace("{count}", "2"));
         // #EXP-1868: a throttled slice adds the Memory warning; a calm one none.
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         let calm = crate::memory_pressure::SliceMemory { name: "expbg.slice".into(), current: 12_000_000_000, high: 16_000_000_000, full_avg10: 0.0 };
         add_memory(&mut doctor, Some(&calm));
         add_memory(&mut doctor, None);
@@ -1526,8 +1587,23 @@ mod tests {
                     .as_str()
             )
         );
+        // #EXP-2582: a saturated device adds the `saturated` row; none otherwise.
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
+        add_saturated(&mut doctor, None);
+        assert!(doctor.items.is_empty(), "not saturated, no row");
+        let disk = crate::lane_queue::SaturatedReading { why: crate::lane_queue::lanes::Saturated::Disk, free_gb: 4.25, floor_gb: 30., slice: None };
+        let memory = crate::lane_queue::SaturatedReading { why: crate::lane_queue::lanes::Saturated::Memory, free_gb: 400., floor_gb: 30., slice: Some("expbg.slice".into()) };
+        add_saturated(&mut doctor, Some(&disk));
+        add_saturated(&mut doctor, Some(&memory));
+        for row in &doctor.items {
+            assert_eq!((row.key.as_str(), row.group, row.state, row.action), (KEY_SATURATED, DoctorGroup::Storage, DoctorState::Action, None));
+            assert_eq!(row.label.as_deref(), copy["saturatedLabel"].as_str());
+        }
+        let template = |key: &str| copy[key].as_str().unwrap().to_string();
+        assert_eq!(doctor.items[0].detail.as_deref(), Some(template("saturatedDisk").replace("{free}", "4.2 GB").replace("{floor}", "30 GB").as_str()));
+        assert_eq!(doctor.items[1].detail.as_deref(), Some(template("saturatedMemory").replace("{slice}", "expbg.slice").as_str()));
         // #EXP-2351: an escaped unit adds its row: the biggest named.
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_escaped(&mut doctor, &[]);
         assert!(doctor.items.is_empty(), "none escaped, no row");
         let llama = crate::scope_escapes::Escape {
@@ -1564,7 +1640,7 @@ mod tests {
             checked_at: None,
             skipped_locked: 0,
         };
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_cargo_sweep(&mut doctor, Some(&last));
         assert!(doctor.items.is_empty(), "no disk row, no sweep row");
         add_storage(&mut doctor, Some(50_000_000_000), &[], crate::worktree_lifecycle::LOW_DISK_BYTES);
@@ -1582,7 +1658,7 @@ mod tests {
         assert_eq!(cargo_sweep("S", true, "W"), fill(copy["cargoSweepDryRun"].as_str().unwrap()));
         // #EXP-1892: a later sweep that freed nothing says when it ran; one
         // within the minute of the freeing one says nothing more.
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_storage(&mut doctor, Some(50_000_000_000), &[], crate::worktree_lifecycle::LOW_DISK_BYTES);
         add_cargo_sweep(&mut doctor, Some(&crate::cargo_target_gc::SweepRecord { checked_at: Some(last.at + 30), ..last.clone() }));
         add_cargo_sweep(&mut doctor, Some(&crate::cargo_target_gc::SweepRecord { checked_at: Some(last.at + 3_600), ..last.clone() }));
@@ -1595,7 +1671,7 @@ mod tests {
         // #EXP-1996: 2026-11-16 as the row tells it now: the episode's 4.2
         // GB, and the last sweep found two profiles building. A first
         // sweep that was locked out of everything is a row too.
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_storage(&mut doctor, Some(8_000_000_000), &[], crate::worktree_lifecycle::LOW_DISK_BYTES);
         add_cargo_sweep_at(&mut doctor, 4_217_397_948, false, "16 Nov 18:27", Some("16 Nov 18:45"), 2);
         add_cargo_sweep_at(&mut doctor, 0, false, "16 Nov 18:45", None, 2);
@@ -1612,7 +1688,7 @@ mod tests {
             copy["cargoSweepSkipped"].as_str().unwrap().replace("{sweep}", "S").replace("{count}", "2")
         );
         // #EXP-1892: writers the full disk refuses = the Disk writes warning.
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_disk_writes(&mut doctor, None);
         assert!(doctor.items.is_empty(), "every write lands, no row");
         add_disk_writes_at(&mut doctor, "log, state", "16 Nov 18:45");
@@ -1625,7 +1701,7 @@ mod tests {
             Some(copy["diskWritesFailing"].as_str().unwrap().replace("{writers}", "log, state").replace("{when}", "16 Nov 18:45").as_str())
         );
         // #EXP-2144: a newer build this device does not run yet.
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_app_update(&mut doctor, None, std::time::SystemTime::now());
         assert!(doctor.items.is_empty(), "up to date, no row");
         let since = std::time::SystemTime::UNIX_EPOCH;
@@ -1785,7 +1861,7 @@ mod tests {
     /// and the doctor object riding the change key.
     #[test]
     fn wake_row_is_ok_while_listening_with_the_devices_detail() {
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_wake(&mut doctor, true, "Listening");
         add_wake(&mut doctor, false, "Microphone muted");
         let rows: Vec<_> = doctor.items.iter().map(|row| (row.key.as_str(), row.group, row.state, row.detail.as_deref())).collect();
@@ -1809,14 +1885,14 @@ mod tests {
             (SpeechState::Failed, DoctorState::Error, "Download failed"),
         ];
         for (state, expect, detail) in cases {
-            let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+            let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
             add_speech(&mut doctor, state, None);
             let row = &doctor.items[0];
             assert_eq!((row.key.as_str(), row.group, row.state), (KEY_SPEECH, DoctorGroup::Voice, expect));
             assert_eq!((row.detail.as_deref(), row.action), (Some(detail), None));
         }
         // #EXP-2308: the worker's reason follows No usable GPU.
-        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         add_speech(&mut doctor, SpeechState::NoGpu, Some("Intel UHD Graphics found: the voice runs on NVIDIA GPUs only on Linux"));
         add_speech(&mut doctor, SpeechState::NoGpu, Some(" "));
         add_speech(&mut doctor, SpeechState::Ready, Some("ignored"));
@@ -1826,7 +1902,7 @@ mod tests {
 
     #[test]
     fn desktop_audio_row_and_object() {
-        let empty = || DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        let empty = || DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None, lanes: None };
         let cases = [
             (DesktopAudioState::PerApp, DoctorState::Ok, "Per app", None),
             (DesktopAudioState::System, DoctorState::Ok, "Everything only", None),

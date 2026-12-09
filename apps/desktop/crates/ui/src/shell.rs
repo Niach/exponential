@@ -1316,12 +1316,9 @@ impl Shell {
                         .ghost()
                         .cursor_pointer()
                         .small()
-                        .label(if status.catching_up {
-                            "Retrying\u{2026}"
-                        } else {
-                            "Retry"
-                        })
-                        .loading(status.catching_up)
+                        // #EXP-2555: `Retrying…` for at most 15 s.
+                        .label(status.retry_label)
+                        .loading(status.spinning)
                         .on_click(move |_: &ClickEvent, _, cx| {
                             // Restart the account pipeline: parked backoffs and
                             // held long-polls re-poll immediately (EXP-470 rails)

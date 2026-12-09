@@ -3,6 +3,8 @@ import fixture from "../fixtures/ci-run.json" with { type: "json" }
 import runner from "../fixtures/runner-settings.json" with { type: "json" }
 import {
   ciDefaultJob,
+  ciJobGraph,
+  ciLogSections,
   ciFixPrompt,
   ciJobRows,
   ciLogView,
@@ -70,5 +72,12 @@ describe(`runner-settings fixture`, () => {
   })
   it.each(runner.osLabel)(`osLabel: $platform`, (c) => {
     expect(runnerOsLabel(c.platform)).toBe(c.expected)
+  })
+  // #EXP-2665: the JobGraph's jobs and the LogView's step sections.
+  it.each(fixture.jobGraphCases)(`jobGraph: $name`, (c) => {
+    expect(ciJobGraph(c.jobs as never, c.now)).toEqual(c.expected as never)
+  })
+  it.each(fixture.logSectionsCases)(`logSections: $name`, (c) => {
+    expect(ciLogSections(c.log, c.steps as never, c.jobRunning, c.now)).toEqual(c.expected as never)
   })
 })

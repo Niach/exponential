@@ -7,7 +7,9 @@ import { ciRunTree, runnerSectionTree, runnerSettingsAfter, type CiRunBusy, type
 
 type Json = Record<string, unknown>
 
-export function replayCiRun(c: Json): unknown {
+/** `legacy` = the pre-#EXP-2665 job (the `ciRun` cases the natives still
+ *  replay); the `detailCases` draw the JobGraph and the LogView. */
+export function replayCiRun(c: Json, legacy = true): unknown {
   return ciRunTree(c.model as CiRunModel, {
     selected: (c.selected as string | null) ?? null,
     log: (c.log as string | null) ?? null,
@@ -16,6 +18,7 @@ export function replayCiRun(c: Json): unknown {
     busy: (c.busy as CiRunBusy) ?? null,
     jobOpen: c.jobOpen === true,
     filter: (c.filter as string | undefined) ?? null,
+    legacy,
   })
 }
 
