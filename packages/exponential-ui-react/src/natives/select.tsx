@@ -40,11 +40,15 @@
 // leads every row with a 20 px Avatar (`itemAvatar`); on a touch phone the
 // popup is the Menu's bottom sheet (`useMenuSheet`), a `multiple` one with
 // the full-width `done` Button.
+// #EXP-2628: `title` = the phone sheet's title row (the Drawer's `title`);
+// `createLabel` adds the `create` row after the options (fires `create
+// {query}`; `selectCreateRow`), an option's `identifier` leads its label
+// (the Menu's `identifier`), and the local filter is `selectOptionMatches`.
 
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Popover as PopoverPrimitive, Select as SelectPrimitive } from "radix-ui"
-import { nativeRecipeProps, resolveRecipe, selectAvatars, selectPresetPress, selectPresetStates, selectShowsSearch, selectTriggerText, type SelectPreset, type UiNode } from "@exponential_app/eui"
+import { nativeRecipeProps, resolveRecipe, selectAvatars, selectCreateRow, selectOptionMatches, selectPresetPress, selectPresetStates, selectShowsSearch, selectTriggerText, type SelectPreset, type UiNode } from "@exponential_app/eui"
 import { useSurfaceContext } from "../context"
 import { boundPath, propColor, insetPopupNudge, listMoreBelow, openingCursorIndex, revealOption, selectClearSize, selectItemJoins, selectLoadingNode, selectOpensWithoutCursor, selectPopupGeometry, selectSectionHeading, selectSectionOrder, valueAnchorOffsets } from "@exponential_app/eui/web"
 import { DEBOUNCE_MS } from "../inputs"
@@ -79,6 +83,8 @@ export interface SelectOption {
   section?: string
   /** #EXP-2625: the row's avatar picture (any `image` key = the avatar column). */
   image?: string
+  /** #EXP-2628: a mono id leading the label (`EXP-12`); the search matches it. */
+  identifier?: string
 }
 
 /** #EXP-2161: the `sectionHeading` over option `i` of the (section-ordered)
@@ -87,6 +93,15 @@ const SectionHeading = ({ list, i, part }: { list: SelectOption[]; i: number; pa
   const heading = selectSectionHeading(list, i)
   return heading === undefined ? null : <div {...(part(`sectionHeading`) as Record<string, string>)} role="presentation">{heading}</div>
 }
+
+/** #EXP-2625: the recipe props the presets' Menu `separator` (#EXP-2628:
+ *  and an option's `identifier`) paint with. */
+const MENU_PROPS = {}
+
+/** #EXP-2628: an option's mono `identifier` leading its label (the Menu's
+ *  `identifier` part and recipe; `at` = its dump id). */
+const ItemIdentifier = ({ o, at, menuPart }: { o: SelectOption; at: string; menuPart: (name: string) => unknown }) =>
+  str(o.identifier) ? <span {...(menuPart(`identifier`) as Record<string, string>)} data-xui-id={at}>{str(o.identifier)}</span> : null
 
 /** #EXP-1629: an option's `trailing` after its label, one space apart (the
  *  item's own style); #EXP-1765: a `mono` option's is its own run instead. */
@@ -176,8 +191,13 @@ export function SelectNative({ node, props, rootProps, emit, scope, domId }: Nat
   const inline = objects<SelectOption>(props.options)
   // #EXP-2161: the unsectioned options first, then each section's run.
   const options = selectSectionOrder(sourced ?? inline)
-  // #EXP-2625: the filter field shows past `SELECT_SEARCH_AFTER` options too.
-  const searchable = selectShowsSearch(bool(props.searchable), options.length)
+  // #EXP-2625: the filter field shows past `SELECT_SEARCH_AFTER` options too;
+  // #EXP-2628: a `createLabel` shows it (the create row reads its query).
+  const searchable = selectShowsSearch(bool(props.searchable) || str(props.createLabel) !== ``, options.length)
+  // #EXP-2625: the presets' hairline = the Menu's `separator` recipe;
+  // #EXP-2628: an option's `identifier` = the Menu's `identifier`.
+  const menuNode = useMemo(() => ({ ...node, component: `Menu`, recipe: undefined }), [node])
+  const menuPart = useParts(menuNode, MENU_PROPS)
   // #EXP-2625: on a touch phone the popup is the Menu's bottom sheet.
   const sheet = useMenuSheet(node)
   const hasEmpty = options.some((o) => o.value === ``)
@@ -263,13 +283,13 @@ export function SelectNative({ node, props, rootProps, emit, scope, domId }: Nat
   if (!multiple && !searchable && !sheet) {
     const geometry = selectPopupGeometry(props, `--radix-select-trigger-width`)
     return (
-      <PlainSelect {...{ node, props, rootProps, part, id, options, value, commit, open, setOpen, cursor, setCursor, disabled, triggerRef, label, rowLabel, spacer, chevronSlot, source, placeholder, hasEmpty, setPlainRoot, triggerStates, geometry, hint, inButton, byPointer, loading, skeleton }} field={f} />
+      <PlainSelect {...{ node, props, rootProps, part, menuPart, id, options, value, commit, open, setOpen, cursor, setCursor, disabled, triggerRef, label, rowLabel, spacer, chevronSlot, source, placeholder, hasEmpty, setPlainRoot, triggerStates, geometry, hint, inButton, byPointer, loading, skeleton }} field={f} />
     )
   }
 
   return (
     <Combobox
-      {...{ node, props, rootProps, part, id, listId, multiple, searchable, placeholder, options, value, commit, open, setOpen, query, setQuery, disabled, triggerRef, label, rowLabel, spacer, chevronSlot, source, hint, inButton, byPointer, loading, skeleton, searchPlaceholder, sheet }}
+      {...{ node, props, rootProps, part, menuPart, emit, id, listId, multiple, searchable, placeholder, options, value, commit, open, setOpen, query, setQuery, disabled, triggerRef, label, rowLabel, spacer, chevronSlot, source, hint, inButton, byPointer, loading, skeleton, searchPlaceholder, sheet }}
       localFilter={!optionsBound && !source}
       field={f}
     />
@@ -292,6 +312,7 @@ interface PlainSelectProps {
   props: Record<string, unknown>
   rootProps: Record<string, unknown>
   part: ReturnType<typeof useParts>
+  menuPart: ReturnType<typeof useParts>
   id: string
   options: SelectOption[]
   value: string | string[]
@@ -356,7 +377,7 @@ function useInsetNudge(content: HTMLElement | null, trigger: { current: HTMLElem
   }, [content, trigger, align, sideOffset, collisionPadding, inset])
 }
 
-function PlainSelect({ node, props, rootProps, part, id, options, value, commit, open, setOpen, cursor, setCursor, disabled, triggerRef, label, rowLabel, spacer, chevronSlot, source, placeholder, hasEmpty, setPlainRoot, triggerStates, geometry, hint, inButton, byPointer, loading, skeleton, field: f }: PlainSelectProps) {
+function PlainSelect({ node, props, rootProps, part, menuPart, id, options, value, commit, open, setOpen, cursor, setCursor, disabled, triggerRef, label, rowLabel, spacer, chevronSlot, source, placeholder, hasEmpty, setPlainRoot, triggerStates, geometry, hint, inButton, byPointer, loading, skeleton, field: f }: PlainSelectProps) {
   const ctx = useSurfaceContext()
   const chosen = options.find((o) => o.value === value)
   const chosenLabel = chosen ? str(chosen.selectedLabel) || str(chosen.label) : ``
@@ -455,6 +476,7 @@ function PlainSelect({ node, props, rootProps, part, id, options, value, commit,
                   {/* #EXP-1629: Radix focuses the cursor's item: that is `hover`. */}
                   <SelectPrimitive.Item value={toRadix(o.value)} disabled={bool(o.disabled)} {...(part(`item`, o.value === value && `selected`, bool(o.disabled) && `disabled`, o.value === cursor && `hover`) as Record<string, string>)} data-mono={bool(o.mono) ? `` : undefined} onFocus={() => setCursor(o.value)} onBlur={() => setCursor((c) => (c === o.value ? null : c))}>
                     {o.icon ? <span {...(part(`itemIcon`) as Record<string, string>)} style={propColor(o.iconColor) ? { color: propColor(o.iconColor) } : undefined}><IconGlyph icons={ctx.host.icons} name={o.icon} /></span> : null}
+                    <ItemIdentifier o={o} at={`${part.domId}.itemIdentifier.${i}`} menuPart={menuPart} />
                     {str(o.description) ? (
                       <span {...(part(`itemText`) as Record<string, string>)}>
                         <span {...(part(`itemLabel`) as Record<string, string>)}><SelectPrimitive.ItemText>{str(o.label)}</SelectPrimitive.ItemText>{trailingText(o)}</span>
@@ -493,6 +515,8 @@ interface ComboboxProps {
   props: Record<string, unknown>
   rootProps: Record<string, unknown>
   part: ReturnType<typeof useParts>
+  menuPart: ReturnType<typeof useParts>
+  emit: NativeProps[`emit`]
   id: string
   listId: string
   multiple: boolean
@@ -544,23 +568,24 @@ function SheetDone({ id, onPress }: { id: string; onPress: () => void }) {
   return <ButtonNative node={node} props={props} rootProps={{ ...rootProps, style: { alignSelf: `stretch`, flexShrink: 0 } }} theme={ctx.theme} mode={ctx.mode} tokens={ctx.theme.tokens} slots={{}} emit={(event) => (event === `press` ? onPress() : undefined)} scope="" domId={id} />
 }
 
-/** #EXP-2625: the recipe props the presets' Menu `separator` paints with. */
-const MENU_PROPS = {}
-
-function Combobox({ node, sheet, props, rootProps, part, id, listId, multiple, searchable, placeholder, options, value, commit, open, setOpen, query, setQuery, disabled, triggerRef, label, rowLabel, spacer, chevronSlot, source, hint, inButton, byPointer, loading, skeleton, searchPlaceholder, localFilter, field }: ComboboxProps) {
+function Combobox({ sheet, props, rootProps, part, menuPart, emit, id, listId, multiple, searchable, placeholder, options, value, commit, open, setOpen, query, setQuery, disabled, triggerRef, label, rowLabel, spacer, chevronSlot, source, hint, inButton, byPointer, loading, skeleton, searchPlaceholder, localFilter, field }: ComboboxProps) {
   const ctx = useSurfaceContext()
   const selected = multiple ? (value as string[]) : value ? [value as string] : []
   const chosen = options.filter((o) => selected.includes(o.value))
   // #EXP-1765: while `loading` the list holds the skeleton, no option.
-  const shown = useMemo(() => (loading ? [] : query && localFilter ? options.filter((o) => str(o.label).toLowerCase().includes(query.toLowerCase())) : options), [options, query, localFilter, loading])
+  // #EXP-2628: the local filter = `selectOptionMatches` (label, identifier, hint).
+  const shown = useMemo(() => (loading ? [] : localFilter ? options.filter((o) => selectOptionMatches(o, query)) : options), [options, query, localFilter, loading])
   // #EXP-2625: a multiple Select's presets lead the list while the search
   // is empty (rows 0..P-1, then the options); a checked one names the pick.
   const presets = useMemo(() => (multiple ? objects<SelectPreset>(props.presets) : []), [multiple, props.presets])
-  const presetRows = !query && !loading ? presets : []
+  const presetRows = !query.trim() && !loading ? presets : []
   const presetStates = selectPresetStates(presetRows, options, selected)
   const P = presetRows.length
-  const count = P + shown.length
-  const rowDisabled = (i: number) => (i < P ? presetStates[i]!.disabled : bool(shown[i - P]?.disabled))
+  // #EXP-2628: the create row follows the options (row P + shown.length).
+  const createRow = loading ? null : selectCreateRow(str(props.createLabel), query, options)
+  const C = P + shown.length
+  const count = C + (createRow === null ? 0 : 1)
+  const rowDisabled = (i: number) => (i < P ? presetStates[i]!.disabled : i >= C ? false : bool(shown[i - P]?.disabled))
   // #EXP-2625: a checked preset's label, else past one pick `countLabel`.
   const presetLabel = multiple && (presets.length || str(props.countLabel)) ? selectTriggerText(presets, options.map((o) => ({ value: o.value, label: str(o.label), ...(str(o.selectedLabel) ? { selectedLabel: str(o.selectedLabel) } : {}), disabled: bool(o.disabled) })), selected, str(props.countLabel) || null) : null
   // #EXP-2625: any option with `image` = every row leads with an avatar.
@@ -574,6 +599,12 @@ function Combobox({ node, sheet, props, rootProps, part, id, listId, multiple, s
   const pill = str(props.triggerVariant) === `pill`
   const clear = pill ? selectClearSize(resolveRecipe(ctx.theme, { component: `Select`, part: `searchIcon`, props: nativeRecipeProps(`Select`, props, ctx.extensionDefs) }, ctx.mode).width) : null
   const pick = (i: number) => {
+    if (i === C && createRow !== null) {
+      // #EXP-2628: `create {query}`; a single Select closes.
+      void emit(`create`, { query: query.trim() })
+      if (!multiple) setOpen(false)
+      return
+    }
     if (i < P) {
       // #EXP-2625: the whole set (option order); the popup stays open.
       const next = selectPresetPress(presetRows[i]!, options)
@@ -588,9 +619,9 @@ function Combobox({ node, sheet, props, rootProps, part, id, listId, multiple, s
       setOpen(false)
     }
   }
-  const nav = useListNavigation({ count, isDisabled: rowDisabled, labelOf: (i) => (i < P ? presetRows[i]!.label : str(shown[i - P]?.label)), onPick: pick, typeahead: !searchable })
+  const nav = useListNavigation({ count, isDisabled: rowDisabled, labelOf: (i) => (i < P ? presetRows[i]!.label : i >= C ? str(createRow) : str(shown[i - P]?.label)), onPick: pick, typeahead: !searchable })
   useEffect(() => {
-    if (open) nav.setActive(selectOpensWithoutCursor(props, byPointer.current) ? -1 : openingCursorIndex(count, rowDisabled, multiple ? (i) => (i < P ? presetStates[i]!.checked : selected.includes(shown[i - P]!.value)) : undefined))
+    if (open) nav.setActive(selectOpensWithoutCursor(props, byPointer.current) ? -1 : openingCursorIndex(count, rowDisabled, multiple ? (i) => (i < P ? presetStates[i]!.checked : i < C && selected.includes(shown[i - P]!.value)) : undefined))
     else setQuery(``)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
@@ -612,9 +643,6 @@ function Combobox({ node, sheet, props, rootProps, part, id, listId, multiple, s
   }, [open, count])
   const geometry = selectPopupGeometry(props, `--radix-popover-trigger-width`)
   const drag = useDragToDismiss(`bottom`, !!sheet, () => setOpen(false), ctx.reducedMotion)
-  // #EXP-2625: the presets' hairline = the Menu's `separator` recipe.
-  const menuNode = useMemo(() => ({ ...node, component: `Menu`, recipe: undefined }), [node])
-  const menuPart = useParts(menuNode, MENU_PROPS)
   const [content, setContent] = useState<HTMLDivElement | null>(null)
   useInsetNudge(sheet ? null : content, triggerRef, geometry)
   const shownValue = <span>{presetLabel !== null || chosen.length ? <span {...(part.with(`value`, { disabled }, inButton) as Record<string, string>)}>{presetLabel ?? chosen.map((o) => str(o.selectedLabel) || str(o.label)).join(`, `)}</span> : <span {...(part.with(`placeholder`, { disabled }, inButton) as Record<string, string>)}>{placeholder}</span>}</span>
@@ -672,6 +700,8 @@ function Combobox({ node, sheet, props, rootProps, part, id, listId, multiple, s
             }}
           >
             {sheet ? <div {...(sheet(`handle`) as Record<string, string>)} aria-hidden="true" {...drag.handlers} /> : null}
+            {/* #EXP-2628: the sheet's title row (the Drawer's `title`); never the popover's. */}
+            {sheet && str(props.title) ? <div {...(sheet(`title`) as Record<string, string>)} data-xui-id={`${part.domId}.title`} role="heading" aria-level={2}>{str(props.title)}</div> : null}
             {searchable ? (
               // #EXP-1629: the `search` part is the whole box (glyph + field, one hairline).
               <div {...(part(`search`) as Record<string, string>)} className={`${part(`search`).className as string} xui-Select-searchbox`}>
@@ -747,7 +777,7 @@ function Combobox({ node, sheet, props, rootProps, part, id, listId, multiple, s
                 )
               })}
               {P ? <div {...(menuPart(`separator`) as Record<string, string>)} role="separator" data-xui-id={`${part.domId}.separator`} /> : null}
-              {loading ? <NodeView node={skeleton} /> : shown.length === 0 ? <div {...(part(`empty`) as Record<string, string>)}>{str(props.emptyText) || ctx.t(`noResults`)}</div> : null}
+              {loading ? <NodeView node={skeleton} /> : shown.length === 0 && createRow === null ? <div {...(part(`empty`) as Record<string, string>)}>{str(props.emptyText) || ctx.t(`noResults`)}</div> : null}
               {shown.map((o, i) => {
                 const isSel = selected.includes(o.value)
                 const isActive = P + i === nav.active
@@ -768,6 +798,7 @@ function Combobox({ node, sheet, props, rootProps, part, id, listId, multiple, s
                     onClick={() => pick(P + i)}
                   >
                     {avatar?.avatar ? <ItemAvatar id={`${part.domId}.itemAvatar.${options.indexOf(o)}`} name={str(o.label)} src={avatar.src} /> : o.icon ? <span {...(part(`itemIcon`) as Record<string, string>)} style={propColor(o.iconColor) ? { color: propColor(o.iconColor) } : undefined}><IconGlyph icons={ctx.host.icons} name={o.icon} /></span> : null}
+                    <ItemIdentifier o={o} at={`${part.domId}.itemIdentifier.${options.indexOf(o)}`} menuPart={menuPart} />
                     {str(o.description) ? (
                       <span {...(part(`itemText`) as Record<string, string>)}>
                         <span {...(part(`itemLabel`) as Record<string, string>)}>{str(o.label)}{trailingText(o)}</span>
@@ -787,6 +818,22 @@ function Combobox({ node, sheet, props, rootProps, part, id, listId, multiple, s
                   </Fragment>
                 )
               })}
+              {createRow !== null ? (
+                <div
+                  id={optionId(C)}
+                  role="option"
+                  aria-selected={false}
+                  data-active={C === nav.active ? `` : undefined}
+                  data-create=""
+                  {...(part.at(`item`, `create`, C === nav.active && `hover`) as Record<string, string>)}
+                  onPointerMove={() => nav.setActive(C)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pick(C)}
+                >
+                  <BuiltinIcon slot="Select.create" part={part(`itemIcon`)} />
+                  <span>{createRow}</span>
+                </div>
+              ) : null}
             </div>
             {moreBelow ? <div {...(part(`fade`) as Record<string, string>)} aria-hidden="true" /> : null}
             </div>

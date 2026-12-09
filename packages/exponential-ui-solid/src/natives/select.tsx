@@ -28,10 +28,13 @@
 // src/select-picker.ts): search past 8 options, a `multiple` Select's
 // presets + the Menu's hairline, the checked preset's trigger label, the
 // `itemAvatar` column, the phone sheet (`createMenuSheet`) with `done`.
+// #EXP-2628 (React's): the sheet's `title`, the `create` row
+// (`selectCreateRow`, fires `create {query}`), an option's `identifier`
+// (the Menu's) and the local filter `selectOptionMatches`.
 
 import { For, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, untrack, type Accessor, type JSX } from "solid-js"
 import { boundPath, propColor, firstEnabledIndex, listMoreBelow, openingCursorIndex, revealOption, selectClearSize, selectItemJoins, selectLoadingNode, selectOpensWithoutCursor, selectPopupGeometry, selectSectionHeading, selectSectionOrder } from "@exponential_app/eui/web"
-import { nativeRecipeProps, resolveRecipe, selectAvatars, selectPresetPress, selectPresetStates, selectShowsSearch, selectTriggerText, type SelectPreset, type UiNode } from "@exponential_app/eui"
+import { nativeRecipeProps, resolveRecipe, selectAvatars, selectCreateRow, selectOptionMatches, selectPresetPress, selectPresetStates, selectShowsSearch, selectTriggerText, type SelectPreset, type UiNode } from "@exponential_app/eui"
 import { useSurfaceContext } from "../context"
 import { DEBOUNCE_MS } from "../inputs"
 import { FieldErrors, createField, joinIds, type FieldState } from "../form"
@@ -65,7 +68,13 @@ export interface SelectOption {
   section?: string
   /** #EXP-2625: the row's avatar picture (any `image` key = the avatar column). */
   image?: string
+  /** #EXP-2628: a mono id leading the label (`EXP-12`); the search matches it. */
+  identifier?: string
 }
+
+/** #EXP-2628: an option's mono `identifier` leading its label (the Menu's
+ *  `identifier` part and recipe; `at` = its dump id; React's). */
+const ItemIdentifier = (p: { o: SelectOption; at: string; menuPart: PartFn }) => (str(p.o.identifier) ? <span {...p.menuPart(`identifier`)} data-xui-id={p.at}>{str(p.o.identifier)}</span> : null)
 
 /** #EXP-2161: the `sectionHeading` over option `i` of the (section-ordered)
  *  `list`: web's picker group heading, never an option (React's). */
@@ -134,8 +143,10 @@ interface SelectState {
   props: () => Record<string, unknown>
   /** #EXP-2625: the Drawer parts while the popup is the phone sheet, else null. */
   sheet: () => PartFn | null
-  /** #EXP-2625: the Menu's parts (the presets' `separator`). */
+  /** #EXP-2625: the Menu's parts (the presets' `separator`; #EXP-2628: an option's `identifier`). */
   menuPart: PartFn
+  /** #EXP-2628: the node's `emit` (the create row's `create`). */
+  emit: NativeProps[`emit`]
 }
 
 export function SelectNative(props: NativeProps): JSX.Element {
@@ -160,8 +171,9 @@ export function SelectNative(props: NativeProps): JSX.Element {
   const inline = createMemo(() => objects<SelectOption>(props.props.options))
   // #EXP-2161: the unsectioned options first, then each section's run.
   const options = createMemo(() => selectSectionOrder(sourced() ?? inline()))
-  // #EXP-2625: the filter field shows past `SELECT_SEARCH_AFTER` options too.
-  const searchable = () => selectShowsSearch(bool(props.props.searchable), options().length)
+  // #EXP-2625: the filter field shows past `SELECT_SEARCH_AFTER` options too;
+  // #EXP-2628: a `createLabel` shows it (the create row reads its query).
+  const searchable = () => selectShowsSearch(bool(props.props.searchable) || str(props.props.createLabel) !== ``, options().length)
   // #EXP-2625: on a touch phone the popup is the Menu's bottom sheet.
   const sheet = createMenuSheet(() => props.node)
   const menuPart = parts({
@@ -272,7 +284,7 @@ export function SelectNative(props: NativeProps): JSX.Element {
   const loading = () => bool(props.props.loading)
   const skeleton = createMemo(() => selectLoadingNode(props.node.id))
   const searchPlaceholder = () => str(props.props.searchPlaceholder) || ctx.t(`search`)
-  const state: SelectState = { ValueIcon, part, id, listId, multiple, searchable, placeholder, options, value, commit, open, setOpen, query, setQuery, disabled, setTrigger, trigger, source, localFilter: () => !optionsBound() && !source(), field: f, rowLabel, spacer, End, describedBy, setValueEl, valueEl, chevronSlot, inButton, geometry, ariaLabel, byPointer, bare, loading, skeleton, searchPlaceholder, props: () => props.props, sheet, menuPart }
+  const state: SelectState = { ValueIcon, part, id, listId, multiple, searchable, placeholder, options, value, commit, open, setOpen, query, setQuery, disabled, setTrigger, trigger, source, localFilter: () => !optionsBound() && !source(), field: f, rowLabel, spacer, End, describedBy, setValueEl, valueEl, chevronSlot, inButton, geometry, ariaLabel, byPointer, bare, loading, skeleton, searchPlaceholder, props: () => props.props, sheet, menuPart, emit: props.emit }
   return (
     <div {...props.rootProps} data-source={source() || undefined}>
       <Show when={!row() && !pill()}>
@@ -567,6 +579,7 @@ function PlainSelectContent(props: { s: SelectState; contentId: string; current:
                   }}
                 >
                   {o.icon ? <span {...part(`itemIcon`)} style={propColor(o.iconColor) ? { color: propColor(o.iconColor) } : undefined}><IconGlyph icons={ctx.host.icons} name={o.icon} /></span> : null}
+                  <ItemIdentifier o={o} at={`${part.domId}.itemIdentifier.${i()}`} menuPart={s.menuPart} />
                   {str(o.description) ? (
                     <span {...part(`itemText`)}>
                       <span {...part(`itemLabel`)}><span id={textId}>{str(o.label)}</span>{trailingText(o)}</span>
@@ -616,7 +629,7 @@ function Combobox(props: { s: SelectState; emptyText: string }): JSX.Element {
   // #EXP-2625: a multiple Select's presets lead the list while the search
   // is empty (rows 0..P-1, then the options); a checked one names the pick.
   const presets = createMemo(() => (s.multiple() ? objects<SelectPreset>(s.props().presets) : []))
-  const presetRows = createMemo(() => (!s.query() && !s.loading() ? presets() : []))
+  const presetRows = createMemo(() => (!s.query().trim() && !s.loading() ? presets() : []))
   const presetStates = createMemo(() => selectPresetStates(presetRows(), s.options(), selected()))
   const P = () => presetRows().length
   // #EXP-2625: a checked preset's label, else past one pick `countLabel`.
@@ -625,12 +638,22 @@ function Combobox(props: { s: SelectState; emptyText: string }): JSX.Element {
     const q = s.query()
     // #EXP-1765: while `loading` the list holds the skeleton, no option.
     if (s.loading()) return []
-    return q && s.localFilter() ? s.options().filter((o) => str(o.label).toLowerCase().includes(q.toLowerCase())) : s.options()
+    // #EXP-2628: the local filter = `selectOptionMatches` (label, identifier, hint).
+    return s.localFilter() ? s.options().filter((o) => selectOptionMatches(o, q)) : s.options()
   })
+  // #EXP-2628: the create row follows the options (row P + shown.length).
+  const createRow = createMemo(() => (s.loading() ? null : selectCreateRow(str(s.props().createLabel), s.query(), s.options())))
   let listEl: HTMLDivElement | undefined
-  const count = () => P() + shown().length
-  const rowDisabled = (i: number) => (i < P() ? presetStates()[i]!.disabled : bool(shown()[i - P()]?.disabled))
+  const C = () => P() + shown().length
+  const count = () => C() + (createRow() === null ? 0 : 1)
+  const rowDisabled = (i: number) => (i < P() ? presetStates()[i]!.disabled : i >= C() ? false : bool(shown()[i - P()]?.disabled))
   const pick = (i: number) => {
+    if (i === C() && createRow() !== null) {
+      // #EXP-2628: `create {query}`; a single Select closes.
+      void s.emit(`create`, { query: s.query().trim() })
+      if (!s.multiple()) s.setOpen(false)
+      return
+    }
     if (i < P()) {
       // #EXP-2625: the whole set (option order); the popup stays open.
       const next = selectPresetPress(presetRows()[i]!, s.options())
@@ -647,12 +670,12 @@ function Combobox(props: { s: SelectState; emptyText: string }): JSX.Element {
       s.setOpen(false)
     }
   }
-  const nav = createListNavigation({ count, isDisabled: rowDisabled, labelOf: (i) => (i < P() ? presetRows()[i]!.label : str(shown()[i - P()]?.label)), onPick: pick, typeahead: () => !s.searchable() })
+  const nav = createListNavigation({ count, isDisabled: rowDisabled, labelOf: (i) => (i < P() ? presetRows()[i]!.label : i >= C() ? str(createRow()) : str(shown()[i - P()]?.label)), onPick: pick, typeahead: () => !s.searchable() })
   createEffect(
     on(
       s.open,
       (o) => {
-        if (o) nav.setActive(s.bare() ? -1 : openingCursorIndex(count(), rowDisabled, s.multiple() ? (i) => (i < P() ? presetStates()[i]!.checked : selected().includes(shown()[i - P()]!.value)) : undefined))
+        if (o) nav.setActive(s.bare() ? -1 : openingCursorIndex(count(), rowDisabled, s.multiple() ? (i) => (i < P() ? presetStates()[i]!.checked : i < C() && selected().includes(shown()[i - P()]!.value)) : undefined))
         else s.setQuery(``)
       }
     )
@@ -709,7 +732,7 @@ function Combobox(props: { s: SelectState; emptyText: string }): JSX.Element {
         </s.End>
       </button>
       <Show when={s.open()}>
-        <ComboboxContent s={s} contentId={contentId} shown={shown} selected={selected} presetRows={presetRows} presetStates={presetStates} nav={nav} pick={pick} optionId={optionId} activeId={activeId} emptyText={props.emptyText} listRef={(el) => (listEl = el)} />
+        <ComboboxContent s={s} contentId={contentId} shown={shown} createRow={createRow} selected={selected} presetRows={presetRows} presetStates={presetStates} nav={nav} pick={pick} optionId={optionId} activeId={activeId} emptyText={props.emptyText} listRef={(el) => (listEl = el)} />
       </Show>
     </>
   )
@@ -738,6 +761,7 @@ function ComboboxContent(props: {
   s: SelectState
   contentId: string
   shown: Accessor<SelectOption[]>
+  createRow: Accessor<string | null>
   selected: Accessor<string[]>
   presetRows: Accessor<SelectPreset[]>
   presetStates: Accessor<{ checked: boolean; disabled: boolean }[]>
@@ -770,7 +794,7 @@ function ComboboxContent(props: {
   const [moreBelow, setMoreBelow] = createSignal(false)
   const measure = () => setMoreBelow(listMoreBelow(listEl))
   const P = () => props.presetRows().length
-  createEffect(on(() => P() + props.shown().length, () => measure()))
+  createEffect(on(() => P() + props.shown().length + (props.createRow() === null ? 0 : 1), () => measure()))
   const sheet = untrack(s.sheet)
   const drag = createDragToDismiss(() => `bottom`, () => !!sheet, close, () => ctx.reducedMotion)
   // #EXP-2625: any option with `image` = every row leads with an avatar.
@@ -815,6 +839,8 @@ function ComboboxContent(props: {
         })}
       >
         {sheet ? <div {...sheet(`handle`)} aria-hidden="true" onPointerDown={drag.onPointerDown} onPointerMove={drag.onPointerMove} onPointerUp={drag.onPointerUp} on:pointercancel={drag.onPointerCancel} /> : null}
+        {/* #EXP-2628: the sheet's title row (the Drawer's `title`); never the popover's. */}
+        {sheet && str(s.props().title) ? <div {...sheet(`title`)} data-xui-id={`${part.domId}.title`} role="heading" aria-level={2}>{str(s.props().title)}</div> : null}
         {s.searchable() ? (
           // #EXP-1629: the `search` part is the whole box (glyph + field, one hairline).
           <div {...part(`search`)} class={`${part(`search`).class as string} xui-Select-searchbox`}>
@@ -900,7 +926,7 @@ function ComboboxContent(props: {
           <Show when={P()}>
             <div {...s.menuPart(`separator`)} role="separator" data-xui-id={`${part.domId}.separator`} />
           </Show>
-          {s.loading() ? <NodeView node={s.skeleton()} /> : props.shown().length === 0 ? <div {...part(`empty`)}>{props.emptyText || ctx.t(`noResults`)}</div> : null}
+          {s.loading() ? <NodeView node={s.skeleton()} /> : props.shown().length === 0 && props.createRow() === null ? <div {...part(`empty`)}>{props.emptyText || ctx.t(`noResults`)}</div> : null}
           <For each={props.shown()}>
             {(o, i) => {
               const isSel = () => props.selected().includes(o.value)
@@ -922,6 +948,7 @@ function ComboboxContent(props: {
                   onClick={() => props.pick(P() + i())}
                 >
                   {avatar()?.avatar ? <ItemAvatar id={`${part.domId}.itemAvatar.${avatar()!.index}`} name={str(o.label)} src={avatar()!.src} /> : o.icon ? <span {...part(`itemIcon`)} style={propColor(o.iconColor) ? { color: propColor(o.iconColor) } : undefined}><IconGlyph icons={ctx.host.icons} name={o.icon} /></span> : null}
+                  <ItemIdentifier o={o} at={`${part.domId}.itemIdentifier.${s.options().indexOf(o)}`} menuPart={s.menuPart} />
                   {str(o.description) ? (
                     <span {...part(`itemText`)}>
                       <span {...part(`itemLabel`)}>{str(o.label)}{trailingText(o)}</span>
@@ -942,6 +969,22 @@ function ComboboxContent(props: {
               )
             }}
           </For>
+          {props.createRow() !== null ? (
+            <div
+              id={props.optionId(P() + props.shown().length)}
+              role="option"
+              aria-selected={false}
+              data-active={P() + props.shown().length === props.nav.active() ? `` : undefined}
+              data-create=""
+              {...part.at(`item`, `create`, P() + props.shown().length === props.nav.active() && `hover`)}
+              onPointerMove={() => props.nav.setActive(P() + props.shown().length)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => props.pick(P() + props.shown().length)}
+            >
+              <BuiltinIcon slot="Select.create" part={part(`itemIcon`)} />
+              <span>{props.createRow()}</span>
+            </div>
+          ) : null}
         </div>
         <Show when={moreBelow()}>
           <div {...part(`fade`)} aria-hidden="true" />

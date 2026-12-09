@@ -6840,7 +6840,8 @@
       "events": [
         "change",
         "search",
-        "open"
+        "open",
+        "create"
       ],
       "basic": [
         "ChoicePicker (filterable, multipleSelection)"
@@ -6962,6 +6963,22 @@
           "responsive": false,
           "default": "$string.search",
           "description": "Filter field hint."
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": false,
+          "bindable": false,
+          "responsive": false,
+          "description": "Phone sheet's title row; the popover shows none."
+        },
+        {
+          "name": "createLabel",
+          "type": "string",
+          "required": false,
+          "bindable": false,
+          "responsive": false,
+          "description": "Row after the options while the search names none (`Create \"{query}\"`); fires `create`."
         },
         {
           "name": "triggerVariant",
