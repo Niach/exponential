@@ -68,6 +68,34 @@ const BUBBLE_CHROME_X: f32 = 14. * 2. + 2.;
 /// The card kinds that make a waiting card (web `WAITING_CARD_KINDS`).
 const WAITING_CARD_KINDS: [&str; 3] = ["plan", "question", "ask"];
 
+/// `EXP_DEV_ASSISTANT_OPEN`: the widget opens by itself (captures,
+/// benches). #EXP-2637: a test asks per thread ([`dev_open_for_test`]),
+/// never with `set_var`: the process env is shared by every parallel test,
+/// and the lag bench's set opened the live tests' widgets under them.
+/// A bench thread can keep it closed ([`crate::lag_bench::widget_closed`]).
+fn dev_open_requested() -> bool {
+    #[cfg(test)]
+    if crate::lag_bench::widget_closed() {
+        return false;
+    }
+    #[cfg(test)]
+    if DEV_OPEN.with(Cell::get) {
+        return true;
+    }
+    std::env::var("EXP_DEV_ASSISTANT_OPEN").is_ok()
+}
+
+#[cfg(test)]
+thread_local! {
+    static DEV_OPEN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// [`dev_open_requested`] for this test thread only.
+#[cfg(test)]
+pub(crate) fn dev_open_for_test(on: bool) {
+    DEV_OPEN.with(|open| open.set(on));
+}
+
 fn fab_px() -> f32 {
     ASSISTANT_FAB.size
 }
@@ -313,15 +341,6 @@ struct SpeechBubble {
     stay: Duration,
 }
 
-/// DEV-ONLY `EXP_DEV_ASSISTANT_OPEN`; a bench thread can keep it closed.
-fn dev_open() -> bool {
-    #[cfg(test)]
-    if crate::lag_bench::widget_closed() {
-        return false;
-    }
-    std::env::var("EXP_DEV_ASSISTANT_OPEN").is_ok()
-}
-
 impl AssistantFab {
     pub(crate) fn new(nav: Entity<Navigation>, cx: &mut gpui::Context<Self>) -> Self {
         let mut subscriptions = vec![cx.observe(&nav, |this, _, cx| {
@@ -348,7 +367,7 @@ impl AssistantFab {
             open: false,
             chat: None,
             opened_on: None,
-            dev_open: dev_open(),
+            dev_open: dev_open_requested(),
             refresh_queued: false,
             memory: None,
             entrance: Entrance::Unknown,

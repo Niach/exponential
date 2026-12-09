@@ -32,6 +32,8 @@ export interface ScopeBoard {
   sortOrder: number
   icon?: string | null
   repositoryId?: string | null
+  /** #EXP-2628: the board's colour (hex), its glyph's tint in the Select. */
+  color?: string | null
 }
 
 export interface ScopeRepository {
@@ -494,7 +496,7 @@ export interface ScopeSelectInput extends ScopeWorld {
   reason?: ScopeReason | null
 }
 
-type SelectOption = { label: string; selectedLabel?: string; value: string; description?: string; image?: string; icon?: string; hint?: string; section: string }
+type SelectOption = { label: string; selectedLabel?: string; value: string; description?: string; image?: string; icon?: string; iconColor?: string; hint?: string; section: string }
 type SelectPreset = { label: string; values?: string[]; disabled?: boolean }
 export interface ScopeSelectProps {
   triggerVariant: `button`
@@ -523,7 +525,7 @@ export function scopeSelectProps(input: ScopeSelectInput): ScopeSelectProps {
     const options: SelectOption[] = []
     for (const team of ix.teams)
       for (const board of ix.boardsByTeam.get(team.id) ?? [])
-        options.push({ label: board.name, selectedLabel: copy.pair.replace(`{team}`, team.name).replace(`{board}`, board.name), value: board.id, ...(board.icon ? { icon: board.icon } : {}), hint: board.prefix, section: team.name })
+        options.push({ label: board.name, selectedLabel: copy.pair.replace(`{team}`, team.name).replace(`{board}`, board.name), value: board.id, icon: board.icon || (board.repositoryId ? `code` : `square-kanban`), ...(board.color ? { iconColor: board.color } : {}), hint: board.prefix, section: team.name })
     return { triggerVariant: `button`, name: `scope`, label: SCOPE_SELECT_COPY.board, placeholder: copy.chooseBoard, value: input.value.boardId ?? ``, options: described(options, input.value.boardId, input.reason) }
   }
   const options: SelectOption[] = ix.teams.map((team) => ({ label: team.name, value: team.id, image: input.images?.[team.id] ?? ``, section: copy.teams }))

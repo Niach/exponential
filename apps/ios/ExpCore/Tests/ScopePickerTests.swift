@@ -39,7 +39,7 @@ final class ScopePickerTests: XCTestCase {
             ScopePicker.Board(
                 id: $0["id"] as! String, teamId: $0["teamId"] as! String, name: $0["name"] as! String,
                 prefix: $0["prefix"] as! String, sortOrder: ($0["sortOrder"] as! NSNumber).doubleValue,
-                icon: $0["icon"] as? String, repositoryId: $0["repositoryId"] as? String
+                icon: $0["icon"] as? String, repositoryId: $0["repositoryId"] as? String, color: $0["color"] as? String
             )
         }
         let repositories = ((input["repositories"] as? [[String: Any]]) ?? []).map {

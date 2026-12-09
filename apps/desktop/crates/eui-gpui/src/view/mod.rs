@@ -1429,7 +1429,7 @@ impl SurfaceView {
         self.stats.wall_ns = wall_ns;
         self.stats.passes += 1;
         self.stats.width = self.width;
-        if std::env::var_os("EXP_UI_TRACE").is_some() {
+        if crate::trace_on() {
             eprintln!(
                 "[exponential-ui gpui] {} pass {} width {:.0}: {} nodes · {} measure calls · {} upcalls · {} restyled · {} built · core {} µs · wall {} µs · layers {}",
                 self.surface.id,
@@ -2153,7 +2153,7 @@ impl Element for SurfaceElement {
         style.size.width = gpui::relative(1.0).into();
         let view = self.view.clone();
         let id = window.request_measured_layout(style, move |known, available, window, cx| {
-            if std::env::var_os("EXP_UI_TRACE").is_some() {
+            if crate::trace_on() {
                 eprintln!("[exponential-ui gpui] measure known {known:?} available {available:?}");
             }
             let width = known.width.map(f32::from).or(match available.width {
