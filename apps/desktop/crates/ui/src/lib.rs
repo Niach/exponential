@@ -164,6 +164,10 @@ mod member_spaces;
 mod media_tile;
 mod tall_image;
 mod scope_pill;
+// #EXP-2625 / #EXP-2628: THE genUI Select's desktop host (own trigger, under a chip, at the pointer).
+mod select_host;
+// #EXP-2628: an issue's Status / Priority / Estimate through THE genUI Select.
+mod property_select;
 mod teams_pick;
 #[cfg(target_os = "macos")]
 pub mod macos_blur;

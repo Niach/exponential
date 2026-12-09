@@ -784,6 +784,131 @@ pub fn runner_os_label(platform: Option<&str>) -> Option<&'static str> {
     }
 }
 
+// ── #EXP-2665 THE JOB GRAPH AND THE LOG VIEW ─────────────────────────────
+// Danny 2026-12-09 ("detail view ... just like in github"): the run page
+// draws its jobs as the catalogue's JobGraph (stages by `needs`) and the
+// selected job's log as ONE LogView whose folding sections are the steps.
+
+/// One JobGraph job (`ciJobGraph`); `status` = the catalogue's `ciStatus`.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct CiGraphJob {
+    pub id: String,
+    pub name: String,
+    pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: Option<String>,
+    pub needs: Vec<String>,
+}
+
+/// A job's `needs` keys (the synced jsonb text, tolerant).
+pub fn ci_job_needs(job: &CiJobRow) -> Vec<String> {
+    job.needs
+        .as_ref()
+        .map(RawJson::value)
+        .and_then(|value| value.as_array().map(|keys| keys.iter().filter_map(|key| key.as_str().map(str::to_string)).collect()))
+        .unwrap_or_default()
+}
+
+/// ci-run.json `jobGraphCases`: the run's jobs as JobGraph jobs, planner
+/// order; `needs` = the ids of the jobs whose keys it names (unknown keys
+/// dropped); a planned skip is `skipped`, a cancel `cancelled`.
+pub fn ci_job_graph(jobs: &[CiJobRow], now_ms: i64) -> Vec<CiGraphJob> {
+    let mut by_key: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
+    for job in jobs {
+        if let Some(key) = job.key.as_deref().filter(|key| !key.is_empty()) {
+            by_key.entry(key).or_default().push(job.id.as_str());
+        }
+    }
+    let rows: std::collections::HashMap<String, CiJobListRow> = ci_job_rows(jobs, now_ms).into_iter().map(|row| (row.id.clone(), row)).collect();
+    by_position(jobs)
+        .into_iter()
+        .map(|job| {
+            let base = ci_job_status(&job.status, job.conclusion.as_deref());
+            let status = if base == CiRunStatus::Cancelled && job.conclusion.as_deref() == Some("skipped") { "skipped" } else { base.id() };
+            let needs = ci_job_needs(job)
+                .iter()
+                .flat_map(|key| by_key.get(key.as_str()).cloned().unwrap_or_default())
+                .filter(|id| *id != job.id)
+                .map(str::to_string)
+                .collect();
+            CiGraphJob { id: job.id.clone(), name: job.check.clone(), status, duration: rows.get(&job.id).and_then(|row| row.duration.clone()), needs }
+        })
+        .collect()
+}
+
+/// The log's lines as LogView takes them (a trailing newline adds none).
+pub fn ci_log_lines(text: &str) -> Vec<&str> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    lines
+}
+
+/// One LogView section (`ciLogSections`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct CiLogSection {
+    pub status: &'static str,
+    pub duration: Option<String>,
+}
+
+fn step_status(status: CiTraceStatus) -> &'static str {
+    match status {
+        CiTraceStatus::Pending => "queued",
+        CiTraceStatus::Running => "running",
+        CiTraceStatus::Done => "passed",
+        CiTraceStatus::Skipped => "skipped",
+        CiTraceStatus::Error => "failed",
+    }
+}
+
+/// ci-run.json `logSectionsCases`: one `{status, duration}` per `##[group]`
+/// of the log, in order: the step of that name (else the step whose name
+/// starts the title, `Checkout 8f3c2a9`); a group without a step is
+/// `failed` when it holds an `##[error]` line, `running` when it is the
+/// last group of a job still running, else `passed`.
+pub fn ci_log_sections(text: &str, steps: &[CiStep], job_running: bool, now_ms: i64) -> Vec<CiLogSection> {
+    let items = ci_steps(steps, now_ms);
+    let mut groups: Vec<(&str, bool)> = Vec::new();
+    for line in ci_log_lines(text) {
+        if let Some(title) = line.strip_prefix("##[group]") {
+            groups.push((title.trim(), false));
+        } else if line.starts_with("##[error]") {
+            if let Some(last) = groups.last_mut() {
+                last.1 = true;
+            }
+        }
+    }
+    let mut used = vec![false; items.len()];
+    let count = groups.len();
+    groups
+        .into_iter()
+        .enumerate()
+        .map(|(i, (title, error))| {
+            let found = items
+                .iter()
+                .enumerate()
+                .position(|(k, item)| !used[k] && item.title == title)
+                .or_else(|| items.iter().enumerate().position(|(k, item)| !used[k] && title.starts_with(&format!("{} ", item.title))));
+            if let Some(at) = found {
+                used[at] = true;
+                return CiLogSection { status: step_status(items[at].status), duration: items[at].description.clone() };
+            }
+            let status = if error {
+                "failed"
+            } else if job_running && i + 1 == count {
+                "running"
+            } else {
+                "passed"
+            };
+            CiLogSection { status, duration: None }
+        })
+        .collect()
+}
+
 // ── the fixtures as rows (the specimens ×4 draw from them) ───────────────
 
 /// The fixture's camelCase jobs as synced rows (`runnerLabel` rides in
@@ -800,11 +925,11 @@ pub fn fixture_jobs(jobs: &Value) -> Vec<CiJobRow> {
                         id: text("id").unwrap_or_else(|| format!("job-{index}")),
                         team_id: None,
                         run_id: String::new(),
-                        key: None,
+                        key: text("key"),
                         check: text("check").unwrap_or_default(),
                         position: Some(job["position"].as_i64().unwrap_or(index as i64)),
                         runs_on: None,
-                        needs: None,
+                        needs: job.get("needs").filter(|needs| !needs.is_null()).map(RawJson::from_value),
                         matrix: None,
                         timeout_min: None,
                         status: text("status").unwrap_or_default(),
@@ -1147,5 +1272,37 @@ mod tests {
             RunnerSettings { enabled: true, labels: vec!["gpu".into()], slots: 2, timeout_min: 60, memory_max_mb: 8192, pause_when_busy: true }
         );
         assert_eq!(runner_settings(Some(&json!({"enabled": true}))).timeout_min, 60);
+    }
+
+    #[test]
+    fn job_graph_matches_the_fixture() {
+        let cases = fixture()["jobGraphCases"].as_array().unwrap().clone();
+        assert!(!cases.is_empty());
+        for case in &cases {
+            let got = ci_job_graph(&fixture_jobs(&case["jobs"]), now(case));
+            assert_eq!(json!(got), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn log_sections_match_the_fixture() {
+        let cases = fixture()["logSectionsCases"].as_array().unwrap().clone();
+        assert!(!cases.is_empty());
+        for case in &cases {
+            let got = ci_log_sections(
+                case["log"].as_str().unwrap(),
+                &ci_steps_of(Some(&case["steps"])),
+                case["jobRunning"].as_bool().unwrap(),
+                now(case),
+            );
+            assert_eq!(json!(got), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn log_lines_drop_one_trailing_newline() {
+        assert_eq!(ci_log_lines(""), Vec::<&str>::new());
+        assert_eq!(ci_log_lines("a\nb\n"), vec!["a", "b"]);
+        assert_eq!(ci_log_lines("a\n\n"), vec!["a", ""]);
     }
 }

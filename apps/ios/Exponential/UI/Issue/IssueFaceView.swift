@@ -37,15 +37,14 @@ enum IssuePropertyChild: String, Identifiable {
     /// for a case it no longer builds.
     var isPicker: Bool {
         switch self {
-        case .status, .priority, .assignee, .labels, .moveBoard, .duplicateOf: true
-        case .dueDate, .estimate, .addRelation: false
+        case .status, .priority, .estimate, .assignee, .labels, .moveBoard, .duplicateOf: true
+        case .dueDate, .addRelation: false
         }
     }
 }
 
 /// The `.sheet(item:)` half of the child plumbing: the properties that still
-/// present a VIEW of their own (a date wheel, an estimate scale, the two-stage
-/// relation flow). The picker children are filtered out — they are driven by
+/// present a VIEW of their own (a date wheel, the two-stage relation flow). The picker children are filtered out — they are driven by
 /// `open` instead, and an unhandled case here would present an empty sheet.
 /// Free functions because BOTH hosts need them: the face and the Properties
 /// sheet it stacks the same children over.
@@ -584,6 +583,19 @@ struct IssueFaceView: View {
                 onDismiss: onDismiss
             )
 
+            // EXP-630 / #EXP-2628: the estimate IS THE genUI Select: No
+            // estimate, then the team scale's ladder (issue-property-select.json).
+            PropertySelectControl(
+                props: IssuePropertySelect.estimateProps(scale: vm.estimationType, value: issue.estimate),
+                open: issuePickerOpen(child, .estimate),
+                hideTrigger: true,
+                onDismiss: onDismiss
+            ) { picked in
+                let value = IssuePropertySelect.estimateChange(picked)
+                guard value != issue.estimate else { return }
+                Task { await vm.setEstimate(value) }
+            }
+
             // The status picker's duplicate HAND-OFF lands here (L27).
             DuplicateIssuePicker(
                 loadCandidates: { await vm.duplicateCandidates() },
@@ -606,12 +618,6 @@ struct IssueFaceView: View {
                 date: parseDate(issue.dueDate),
                 onDateChange: { date in Task { await vm.setDueDate(date) } }
             )
-        case .estimate:
-            EstimateSheet(
-                current: issue.estimate,
-                estimationType: vm.estimationType,
-                onSelect: { value in Task { await vm.setEstimate(value) } }
-            )
         case .addRelation:
             RelationPickerSheet(
                 loadCandidates: { await vm.relationCandidates() },
@@ -621,7 +627,7 @@ struct IssueFaceView: View {
                 }
             )
         // The typed pickers (EXP-1021) never come through here.
-        case .status, .priority, .assignee, .labels, .moveBoard, .duplicateOf:
+        case .status, .priority, .estimate, .assignee, .labels, .moveBoard, .duplicateOf:
             EmptyView()
         }
     }

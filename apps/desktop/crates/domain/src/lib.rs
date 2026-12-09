@@ -210,6 +210,8 @@ pub mod inbox_route;
 pub mod notification_delivery;
 pub mod issue_draft;
 pub mod issue_estimate;
+// #EXP-2628: Status / Priority / Estimate as THE genUI Select's props, fixture-locked ×4.
+pub mod issue_property_select;
 pub mod issue_graph;
 pub mod issue_move;
 pub mod issue_nesting;

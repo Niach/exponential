@@ -44,7 +44,12 @@ pub(crate) const EXPORTS: &[&str] = &[
     "ci_page_runner_chip",
     "ci_page_runner_labels",
     "ci_page_runner_rows",
+    "ci_page_running_jobs",
     "ci_page_running_now",
+    "ci_page_runs",
+    "ci_page_runs_branch_options",
+    "ci_page_runs_repo_options",
+    "ci_page_runs_snapshot",
     "ci_page_scenario",
     "ci_page_snapshot",
     "ci_page_source",
@@ -60,12 +65,15 @@ pub(crate) const EXPORTS: &[&str] = &[
     "ci_run_default_job",
     "ci_run_failure_summary",
     "ci_run_fix_prompt",
+    "ci_run_job_graph",
     "ci_run_job_rows",
     "ci_run_job_status",
     "ci_run_job_summary",
     "ci_run_jobs_caption",
     "ci_run_limits",
     "ci_run_link",
+    "ci_run_log_lines",
+    "ci_run_log_sections",
     "ci_run_log_view",
     "ci_run_page",
     "ci_run_status",
@@ -337,516 +345,556 @@ pub(crate) fn dispatch(id: i32, r: &mut Reader, w: &mut Writer) -> Result<(), St
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_runner_rows(a0, &mut s); w.buffer(s, v) } }
         }
         37 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_running_jobs(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
+            let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_running_jobs(a0, a1, &mut s); w.buffer(s, v) } }
+        }
+        38 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_running_now(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_running_now(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        38 => {
+        39 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_runs(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
+            let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_runs(a0, a1, &mut s); w.buffer(s, v) } }
+        }
+        40 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_runs_branch_options(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
+            let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_runs_branch_options(a0, a1, &mut s); w.buffer(s, v) } }
+        }
+        41 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_runs_repo_options(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
+            let a0 = r.buffer()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_runs_repo_options(a0, &mut s); w.buffer(s, v) } }
+        }
+        42 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_runs_snapshot(a0: RustBuffer, a1: RustBuffer, a2: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
+            let a0 = r.buffer()?; let a1 = r.buffer()?; let a2 = r.buffer()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_runs_snapshot(a0, a1, a2, &mut s); w.buffer(s, v) } }
+        }
+        43 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_scenario(s: &mut RustCallStatus) -> RustBuffer; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_scenario(&mut s); w.buffer(s, v) } }
         }
-        39 => {
+        44 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_snapshot(a0: RustBuffer, a1: RustBuffer, a2: RustBuffer, a3: RustBuffer, a4: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let a2 = r.buffer()?; let a3 = r.buffer()?; let a4 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_snapshot(a0, a1, a2, a3, a4, &mut s); w.buffer(s, v) } }
         }
-        40 => {
+        45 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_source(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_source(a0, &mut s); w.buffer(s, v) } }
         }
-        41 => {
+        46 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_status_tone(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_status_tone(a0, &mut s); w.buffer(s, v) } }
         }
-        42 => {
+        47 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_tab_counts(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_tab_counts(a0, &mut s); w.buffer(s, v) } }
         }
-        43 => {
+        48 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_tab_label(a0: RustBuffer, a1: i8, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.i8()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_tab_label(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        44 => {
+        49 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_test_id(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_test_id(a0, &mut s); w.buffer(s, v) } }
         }
-        45 => {
+        50 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_train_eta(a0: RustBuffer, a1: i64, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.i64()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_train_eta(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        46 => {
+        51 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_page_typical_train_ms(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_page_typical_train_ms(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        47 => {
+        52 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_actions(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_actions(a0, &mut s); w.buffer(s, v) } }
         }
-        48 => {
+        53 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_chips(a0: RustBuffer, a1: RustBuffer, a2: RustBuffer, a3: RustBuffer, a4: i64, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let a2 = r.buffer()?; let a3 = r.buffer()?; let a4 = r.i64()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_chips(a0, a1, a2, a3, a4, &mut s); w.buffer(s, v) } }
         }
-        49 => {
+        54 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_copy(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_copy(a0, &mut s); w.buffer(s, v) } }
         }
-        50 => {
+        55 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_default_job(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_default_job(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        51 => {
+        56 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_failure_summary(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_failure_summary(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        52 => {
+        57 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_fix_prompt(a0: RustBuffer, a1: RustBuffer, a2: RustBuffer, a3: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let a2 = r.buffer()?; let a3 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_fix_prompt(a0, a1, a2, a3, &mut s); w.buffer(s, v) } }
         }
-        53 => {
+        58 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_job_graph(a0: RustBuffer, a1: i64, s: &mut RustCallStatus) -> RustBuffer; }
+            let a0 = r.buffer()?; let a1 = r.i64()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_job_graph(a0, a1, &mut s); w.buffer(s, v) } }
+        }
+        59 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_job_rows(a0: RustBuffer, a1: i64, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.i64()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_job_rows(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        54 => {
+        60 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_job_status(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_job_status(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        55 => {
+        61 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_job_summary(a0: RustBuffer, a1: i64, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.i64()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_job_summary(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        56 => {
+        62 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_jobs_caption(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_jobs_caption(a0, &mut s); w.buffer(s, v) } }
         }
-        57 => {
+        63 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_limits(s: &mut RustCallStatus) -> RustBuffer; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_limits(&mut s); w.buffer(s, v) } }
         }
-        58 => {
+        64 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_link(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_link(a0, &mut s); w.buffer(s, v) } }
         }
-        59 => {
+        65 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_log_lines(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
+            let a0 = r.buffer()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_log_lines(a0, &mut s); w.buffer(s, v) } }
+        }
+        66 => {
+            extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_log_sections(a0: RustBuffer, a1: RustBuffer, a2: i8, a3: i64, s: &mut RustCallStatus) -> RustBuffer; }
+            let a0 = r.buffer()?; let a1 = r.buffer()?; let a2 = r.i8()?; let a3 = r.i64()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_log_sections(a0, a1, a2, a3, &mut s); w.buffer(s, v) } }
+        }
+        67 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_log_view(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_log_view(a0, &mut s); w.buffer(s, v) } }
         }
-        60 => {
+        68 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_page(a0: RustBuffer, a1: RustBuffer, a2: RustBuffer, a3: RustBuffer, a4: i64, a5: RustBuffer, a6: RustBuffer, a7: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let a2 = r.buffer()?; let a3 = r.buffer()?; let a4 = r.i64()?; let a5 = r.buffer()?; let a6 = r.buffer()?; let a7 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_page(a0, a1, a2, a3, a4, a5, a6, a7, &mut s); w.buffer(s, v) } }
         }
-        61 => {
+        69 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_status(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_status(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        62 => {
+        70 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_status_tone(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_status_tone(a0, &mut s); w.buffer(s, v) } }
         }
-        63 => {
+        71 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_steps(a0: RustBuffer, a1: i64, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.i64()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_steps(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        64 => {
+        72 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_steps_of(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_steps_of(a0, &mut s); w.buffer(s, v) } }
         }
-        65 => {
+        73 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_test_id(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_test_id(a0, &mut s); w.buffer(s, v) } }
         }
-        66 => {
+        74 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_title(a0: i64, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.i64()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_title(a0, &mut s); w.buffer(s, v) } }
         }
-        67 => {
+        75 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_base_name(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_base_name(a0, &mut s); w.buffer(s, v) } }
         }
-        68 => {
+        76 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_blob_info(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_blob_info(a0, &mut s); w.buffer(s, v) } }
         }
-        69 => {
+        77 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_commit_author(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_commit_author(a0, &mut s); w.buffer(s, v) } }
         }
-        70 => {
+        78 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_commit_days(a0: RustBuffer, a1: i64, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.i64()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_commit_days(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        71 => {
+        79 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_commits_tree(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_commits_tree(a0, &mut s); w.buffer(s, v) } }
         }
-        72 => {
+        80 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_file_modes(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_file_modes(a0, &mut s); w.buffer(s, v) } }
         }
-        73 => {
+        81 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_format_bytes(a0: f64, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.f64()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_format_bytes(a0, &mut s); w.buffer(s, v) } }
         }
-        74 => {
+        82 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_group_thousands(a0: i64, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.i64()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_group_thousands(a0, &mut s); w.buffer(s, v) } }
         }
-        75 => {
+        83 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_has_commits(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_has_commits(a0, &mut s); w.buffer(s, v) } }
         }
-        76 => {
+        84 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_href(a0: RustBuffer, a1: RustBuffer, a2: RustBuffer, a3: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let a2 = r.buffer()?; let a3 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_href(a0, a1, a2, a3, &mut s); w.buffer(s, v) } }
         }
-        77 => {
+        85 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_is_markdown_path(a0: RustBuffer, s: &mut RustCallStatus) -> i8; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_is_markdown_path(a0, &mut s); w.i8(s, v) } }
         }
-        78 => {
+        86 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_loc(a0: RustBuffer, s: &mut RustCallStatus) -> i64; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_loc(a0, &mut s); w.i64(s, v) } }
         }
-        79 => {
+        87 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_parent_path(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_parent_path(a0, &mut s); w.buffer(s, v) } }
         }
-        80 => {
+        88 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_parse_splat(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_parse_splat(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        81 => {
+        89 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_rank_goto_paths(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_rank_goto_paths(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        82 => {
+        90 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_short_age(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_short_age(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        83 => {
+        91 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_short_sha(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_short_sha(a0, &mut s); w.buffer(s, v) } }
         }
-        84 => {
+        92 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_splat_candidates(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_splat_candidates(a0, &mut s); w.buffer(s, v) } }
         }
-        85 => {
+        93 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_splat_max_candidates(s: &mut RustCallStatus) -> i64; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_splat_max_candidates(&mut s); w.i64(s, v) } }
         }
-        86 => {
+        94 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_tree_items(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_tree_items(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        87 => {
+        95 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_tree_open(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_tree_open(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        88 => {
+        96 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_view_copy(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_view_copy(a0, &mut s); w.buffer(s, v) } }
         }
-        89 => {
+        97 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_view_events(s: &mut RustCallStatus) -> RustBuffer; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_view_events(&mut s); w.buffer(s, v) } }
         }
-        90 => {
+        98 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_code_view_screen(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_code_view_screen(a0, &mut s); w.buffer(s, v) } }
         }
-        91 => {
+        99 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_additions_label(a0: i32, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.i32()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_additions_label(a0, &mut s); w.buffer(s, v) } }
         }
-        92 => {
+        100 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_deletions_label(a0: i32, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.i32()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_deletions_label(a0, &mut s); w.buffer(s, v) } }
         }
-        93 => {
+        101 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_file_tree(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_file_tree(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        94 => {
+        102 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_file_tree_compact(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_file_tree_compact(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        95 => {
+        103 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_from_pull_file(a0: RustBuffer, a1: RustBuffer, a2: RustBuffer, a3: i64, a4: i64, a5: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let a2 = r.buffer()?; let a3 = r.i64()?; let a4 = r.i64()?; let a5 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_from_pull_file(a0, a1, a2, a3, a4, a5, &mut s); w.buffer(s, v) } }
         }
-        96 => {
+        104 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_line_max(s: &mut RustCallStatus) -> i32; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_line_max(&mut s); w.i32(s, v) } }
         }
-        97 => {
+        105 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_merge_files_by_path(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_merge_files_by_path(a0, &mut s); w.buffer(s, v) } }
         }
-        98 => {
+        106 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_parse(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_parse(a0, &mut s); w.buffer(s, v) } }
         }
-        99 => {
+        107 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_parse_compact(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_parse_compact(a0, &mut s); w.buffer(s, v) } }
         }
-        100 => {
+        108 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_parse_patch(a0: RustBuffer, a1: RustBuffer, a2: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let a2 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_parse_patch(a0, a1, a2, &mut s); w.buffer(s, v) } }
         }
-        101 => {
+        109 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_render(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_render(a0, &mut s); w.buffer(s, v) } }
         }
-        102 => {
+        110 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_render_tree(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_render_tree(a0, &mut s); w.buffer(s, v) } }
         }
-        103 => {
+        111 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_summary_label(a0: i64, a1: i32, a2: i32, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.i64()?; let a1 = r.i32()?; let a2 = r.i32()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_summary_label(a0, a1, a2, &mut s); w.buffer(s, v) } }
         }
-        104 => {
+        112 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_totals(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_totals(a0, &mut s); w.buffer(s, v) } }
         }
-        105 => {
+        113 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_unchanged_before(a0: RustBuffer, s: &mut RustCallStatus) -> i32; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_unchanged_before(a0, &mut s); w.i32(s, v) } }
         }
-        106 => {
+        114 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_unchanged_between(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> i32; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_unchanged_between(a0, a1, &mut s); w.i32(s, v) } }
         }
-        107 => {
+        115 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_diff_unchanged_label(a0: i32, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.i32()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_diff_unchanged_label(a0, &mut s); w.buffer(s, v) } }
         }
-        108 => {
+        116 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_dock_auto_open(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_dock_auto_open(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        109 => {
+        117 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_dock_chat_dock_queue(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_dock_chat_dock_queue(a0, &mut s); w.buffer(s, v) } }
         }
-        110 => {
+        118 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_dock_chat_queue_child_state(a0: i8, a1: i8, a2: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.i8()?; let a1 = r.i8()?; let a2 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_dock_chat_queue_child_state(a0, a1, a2, &mut s); w.buffer(s, v) } }
         }
-        111 => {
+        119 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_dock_chat_queue_probe(a0: i8, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.i8()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_dock_chat_queue_probe(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        112 => {
+        120 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_dock_layout(a0: RustBuffer, a1: i8, a2: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.i8()?; let a2 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_dock_layout(a0, a1, a2, &mut s); w.buffer(s, v) } }
         }
-        113 => {
+        121 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_dock_rows(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_dock_rows(a0, &mut s); w.buffer(s, v) } }
         }
-        114 => {
+        122 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_dock_spec(s: &mut RustCallStatus) -> RustBuffer; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_dock_spec(&mut s); w.buffer(s, v) } }
         }
-        115 => {
+        123 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_dock_suggestion_sources(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_dock_suggestion_sources(a0, &mut s); w.buffer(s, v) } }
         }
-        116 => {
+        124 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_issue_index_apply(a0: i64, a1: RustBuffer, s: &mut RustCallStatus) -> i64; }
             let a0 = r.i64()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_issue_index_apply(a0, a1, &mut s); w.i64(s, v) } }
         }
-        117 => {
+        125 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_issue_index_drop(a0: i64, s: &mut RustCallStatus) -> i8; }
             let a0 = r.i64()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_issue_index_drop(a0, &mut s); w.i8(s, v) } }
         }
-        118 => {
+        126 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_issue_index_new(s: &mut RustCallStatus) -> i64; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_issue_index_new(&mut s); w.i64(s, v) } }
         }
-        119 => {
+        127 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_issue_index_rank(a0: i64, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.i64()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_issue_index_rank(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        120 => {
+        128 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_prompts_destructive_tool(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> i8; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_prompts_destructive_tool(a0, a1, &mut s); w.i8(s, v) } }
         }
-        121 => {
+        129 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_prompts_render(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_prompts_render(a0, &mut s); w.buffer(s, v) } }
         }
-        122 => {
+        130 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_prompts_specs(s: &mut RustCallStatus) -> RustBuffer; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_prompts_specs(&mut s); w.buffer(s, v) } }
         }
-        123 => {
+        131 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_copy(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_copy(a0, &mut s); w.buffer(s, v) } }
         }
-        124 => {
+        132 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_limits(s: &mut RustCallStatus) -> RustBuffer; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_limits(&mut s); w.buffer(s, v) } }
         }
-        125 => {
+        133 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_memory_options(s: &mut RustCallStatus) -> RustBuffer; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_memory_options(&mut s); w.buffer(s, v) } }
         }
-        126 => {
+        134 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_normalize_label(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_normalize_label(a0, &mut s); w.buffer(s, v) } }
         }
-        127 => {
+        135 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_notice(a0: RustBuffer, a1: RustBuffer, a2: RustBuffer, a3: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let a2 = r.buffer()?; let a3 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_notice(a0, a1, a2, a3, &mut s); w.buffer(s, v) } }
         }
-        128 => {
+        136 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_onboarding_label(s: &mut RustCallStatus) -> RustBuffer; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_onboarding_label(&mut s); w.buffer(s, v) } }
         }
-        129 => {
+        137 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_onboarding_rows(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_onboarding_rows(a0, &mut s); w.buffer(s, v) } }
         }
-        130 => {
+        138 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_os_label(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_os_label(a0, &mut s); w.buffer(s, v) } }
         }
-        131 => {
+        139 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_settings(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_settings(a0, &mut s); w.buffer(s, v) } }
         }
-        132 => {
+        140 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_test_id(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_test_id(a0, &mut s); w.buffer(s, v) } }
         }
-        133 => {
+        141 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_timeout_options(s: &mut RustCallStatus) -> RustBuffer; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_timeout_options(&mut s); w.buffer(s, v) } }
         }
-        134 => {
+        142 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_runner_unsupported(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> i8; }
             let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_runner_unsupported(a0, a1, &mut s); w.i8(s, v) } }
         }
-        135 => {
+        143 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_session_index_apply(a0: i64, a1: RustBuffer, s: &mut RustCallStatus) -> i64; }
             let a0 = r.i64()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_session_index_apply(a0, a1, &mut s); w.i64(s, v) } }
         }
-        136 => {
+        144 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_session_index_badges(a0: i64, a1: i64, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.i64()?; let a1 = r.i64()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_session_index_badges(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        137 => {
+        145 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_session_index_chats(a0: i64, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
             let a0 = r.i64()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_session_index_chats(a0, a1, &mut s); w.buffer(s, v) } }
         }
-        138 => {
+        146 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_session_index_drop(a0: i64, s: &mut RustCallStatus) -> i8; }
             let a0 = r.i64()?; let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_session_index_drop(a0, &mut s); w.i8(s, v) } }
         }
-        139 => {
+        147 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_session_index_new(s: &mut RustCallStatus) -> i64; }
             let mut s = RustCallStatus::default();
             unsafe { { let v = uniffi_domain_ffi_fn_func_session_index_new(&mut s); w.i64(s, v) } }

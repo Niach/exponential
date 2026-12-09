@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-09-quicker-frames`,
+    date: `2026-12-09`,
+    title: `Quicker frames on the desktop, a quieter idle eDE, and one picker`,
+    summary: `Desktop and CLI 0.14.201 and Android 0.14.172: the desktop redraws only what changed and answers typing at once, an idle desktop and eDE stop drawing, and Move to board and sharing use the same picker everywhere.`,
+    body: `- **Quicker desktop**: a frame redraws only what changed, and a keystroke's frame draws at once on Wayland.
+- **Quiet when idle**: an idle desktop app stops drawing, and an idle eDE screen parks instead of re-rendering every refresh.
+- **One picker**: Move to board and the share page open the same Select on every platform, with board glyphs and colours.
+- **Fixes**: the CI page no longer rebuilds its tree on every session update, and pills in rows are properly round.`,
+  },
+  {
     id: `2026-12-09-desktop-0-14-200`,
     date: `2026-12-09`,
     title: `Shared agent memory, steadier sessions and a calmer desktop`,

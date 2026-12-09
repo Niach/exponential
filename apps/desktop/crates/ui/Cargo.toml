@@ -21,6 +21,8 @@ frame-stats = ["gpui/profiler"]
 erechner-sample = ["dep:erechner-sample"]
 
 [dependencies]
+# #EXP-2653: the main thread's waits name themselves in a hang.
+main-wait = { path = "../main-wait" }
 theme = { path = "../theme" }
 app-painters = { path = "../app-painters" }
 domain = { path = "../domain" }

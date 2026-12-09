@@ -16,17 +16,15 @@ import { LabelPicker } from "@/components/issue-properties/label-picker"
 import { MobileRelationBands } from "@/components/issue-relations-card"
 import {
   getPriorityConfig,
-  priorities,
   PriorityIcon,
 } from "@/components/issue-properties/priority-dropdown"
+import { toStatusMenuOption } from "@/components/issue-properties/status-dropdown"
 import {
-  toStatusMenuOption,
-  toStatusPickerStatuses,
-} from "@/components/issue-properties/status-dropdown"
+  EstimateSelect,
+  PrioritySelect,
+  StatusSelect,
+} from "@/components/issue-properties/property-select"
 import {
-  Picker,
-  PriorityPicker,
-  StatusPicker,
   conceptIcon,
   DatePicker,
   Button,
@@ -36,12 +34,10 @@ import {
   BoardGlyph,
   BOARD_FALLBACK_COLOR,
 } from "@exp/ui"
-import {
-  estimateLabel,
-  parseEstimatePick,
-  estimatePickerValues,
-  NO_ESTIMATE,
-} from "@/lib/issue-estimate"
+import { estimateLabel } from "@/lib/issue-estimate"
+
+// A property row hosting THE Select (#EXP-2628) keeps its full width.
+const ROW_HOST = `flex w-full`
 
 const DueDateGlyph = conceptIcon(`ui-due-date`)
 const EstimateGlyph = conceptIcon(`ui-estimate`)
@@ -151,7 +147,7 @@ export function IssueEditorMobileProperties({
   onToggleLabel,
   onDueDateSelect,
 }: IssueEditorMobilePropertiesProps) {
-  const { options, byId } = useTeamStatusesContext()
+  const { options } = useTeamStatusesContext()
   // Only queried when the Board row is asked for (`undefined` skips it).
   const boardOptions = useTeamBoards(board?.teamId)
   const currentBoard = board
@@ -180,16 +176,12 @@ export function IssueEditorMobileProperties({
     <div className="mx-3 my-3 flex flex-col gap-4">
       {/* EXP-994: the divided-rows shell, not a hand-divided card. */}
       <GlassGroup>
-        <StatusPicker
-          statuses={toStatusPickerStatuses(statusOptions)}
+        <StatusSelect
+          statuses={statusOptions}
           value={status.id}
           disabled={disabled || disableStatus}
-          width="sm"
-          onChange={(id) => {
-            const picked = byId.get(id)
-            if (picked) void onStatusChange(picked)
-          }}
-          mobileTitle="Status"
+          onPick={(picked) => void onStatusChange(picked)}
+          className={ROW_HOST}
           trigger={
             <PropertyValueRow
               label="Status"
@@ -211,13 +203,11 @@ export function IssueEditorMobileProperties({
           }
         />
 
-        <PriorityPicker
-          options={priorities}
+        <PrioritySelect
           value={priority}
           disabled={disabled}
-          width="sm"
-          onChange={(next) => void onPriorityChange(next as IssuePriority)}
-          mobileTitle="Priority"
+          onPick={(next) => void onPriorityChange(next)}
+          className={ROW_HOST}
           trigger={
             <PropertyValueRow
               label="Priority"
@@ -330,21 +320,13 @@ export function IssueEditorMobileProperties({
         )}
 
         {onEstimateChange && estimation && estimation !== `none` && (
-          <Picker
-            mode="single"
-            value={estimate == null ? null : String(estimate)}
+          <EstimateSelect
+            value={estimate ?? null}
+            estimation={estimation}
             disabled={disabled}
-            items={estimatePickerValues(estimate ?? null, estimation).map(
-              (value) => ({
-                value: String(value),
-                label: estimateLabel(value, estimation),
-              })
-            )}
-            noneLabel={NO_ESTIMATE}
-            onNone={() => void onEstimateChange(null)}
-            onChange={(next) => void onEstimateChange(parseEstimatePick(next))}
-            mobileTitle="Estimate"
-            trigger={() => (
+            onPick={(next) => void onEstimateChange(next)}
+            className={ROW_HOST}
+            trigger={
               <PropertyValueRow
                 label="Estimate"
                 disabled={disabled}
@@ -355,7 +337,7 @@ export function IssueEditorMobileProperties({
                   </>
                 }
               />
-            )}
+            }
           />
         )}
 

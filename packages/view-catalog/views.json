@@ -1888,7 +1888,7 @@
       "id": "repo-runs",
       "group": "settings",
       "title": "Repository runs",
-      "blurb": "The repo page's Runs tab (#EXP-2247, ci-page-view.json `repositoryId` cases): the CI page's Overview (Needs you, Running now, the finished runs by day) and Merge queue for that repository, switched by a Segmented control; a row opens its run page or pull request.",
+      "blurb": "The repo page's Runs tab (#EXP-2665): the CI page's runs list for that one repository (Status, Branch and Event pickers); a row opens its run page.",
       "order": 32,
       "web": {
         "route": "/t/$teamSlug/repos/engine?tab=runs",
@@ -6894,7 +6894,7 @@
       "id": "ci",
       "group": "reviews",
       "title": "CI",
-      "blurb": "THE CI page (#EXP-2172, ci-page.json; #EXP-2247): one root row after Devices across every team; three tabs in the app's segmented switcher: Overview first (Needs you with Open log or Resume, Running now with the merge queue's ETA, then one filter bar with a Kind picker over the finished runs by day), Merge queue (one Section per busy repository, its caption instead of stat tiles, quiet repositories folded) and Runners.",
+      "blurb": "THE CI page (#EXP-2665, ci-page.json `ciRuns`): one runs list like GitHub Actions across every team, running first, then queued, then finished newest first, under Status, Repository, Branch and Event pickers; a row opens the run page. Nothing asks the viewer to act.",
       "order": 10,
       "web": {
         "route": "/home?dev=ci",
@@ -6939,7 +6939,7 @@
       "id": "ci-run",
       "group": "reviews",
       "title": "CI run",
-      "blurb": "One CI run (#EXP-1617, ci-run.json), the page every check's Details link opens: the run's title and a muted line (no breadcrumb, like an issue), the chip strip and Re-run failed / Fix with an agent, the jobs beside the selected job's steps and its live log; #EXP-2214: a kind badge leads the chips, and a merge queue run lists What happened to each pull request it tested.",
+      "blurb": "One CI run (#EXP-1617, ci-run.json), the page every check's Details link opens: the run's title and a muted line, the chip strip with Re-run / Cancel; #EXP-2665: the jobs as a JobGraph over the job list and the selected job's log as one LogView whose steps fold.",
       "order": 8,
       "web": {
         "route": "/home?dev=ci-run",

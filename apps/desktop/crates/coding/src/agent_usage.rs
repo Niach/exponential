@@ -669,6 +669,9 @@ pub fn profile_usage_snapshot(
 /// entry into [`collect_inner`] holds it, its own cache prep included.
 fn one_pass() -> std::sync::MutexGuard<'static, ()> {
     static PASS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // #EXP-2653: a pass holds it across keychain reads, HTTPS and a codex
+    // app-server spawn.
+    let _wait = main_wait::wait("usage.pass");
     PASS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 

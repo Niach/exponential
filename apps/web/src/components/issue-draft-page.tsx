@@ -22,6 +22,7 @@ import {
   scopeOptions,
   SCOPE_PICKER_COPY,
   scopePillLabel,
+  SCOPE_SELECT_COPY,
   scopeTextCues,
   type ScopeDefault,
   type ScopeEntry,
@@ -630,6 +631,7 @@ export function IssueDraftPage({
     reason,
     flash: live.flash,
     disabled,
+    title: SCOPE_SELECT_COPY.createTitle,
     onPick: (option: { board: string | null }) => {
       if (option.board) pickBoard(option.board)
     },

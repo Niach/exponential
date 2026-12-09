@@ -18,7 +18,7 @@ import {
   type SearchListSection,
 } from "@exp/ui"
 import { globalSections, SEARCH_LIST_CHATS, SEARCH_LIST_SUGGESTION } from "@exp/domain-contract/search-list"
-import { toStatusPickerStatus } from "@/components/issue-properties/status-dropdown"
+import { statusRowGlyph } from "@/components/issue-properties/status-dropdown"
 import { useTeamStatusesContext } from "@/hooks/use-team-statuses"
 import {
   useIssueSearchResults,
@@ -204,7 +204,7 @@ export function IssuePickerBody<R extends IssuePickerRow>(
     () =>
       issueSearchItems(
         ordered.map((row) => {
-          const status = toStatusPickerStatus(statusOf ? statusOf(row) : resolve(row as never))
+          const status = statusRowGlyph(statusOf ? statusOf(row) : resolve(row as never))
           return {
             id: row.id,
             identifier: row.identifier,

@@ -390,3 +390,87 @@ export function runnerOsLabel(platform: string | null | undefined): string | nul
   return null
 }
 
+
+// ── #EXP-2665 THE JOB GRAPH AND THE LOG VIEW ─────────────────────────────
+// Danny 2026-12-09 ("detail view ... just like in github"): the run page
+// draws its jobs as the catalogue's JobGraph (stages by `needs`) and the
+// selected job's log as ONE LogView whose folding sections are the steps.
+
+/** The catalogue's `ciStatus` (JobGraph nodes, LogView sections). */
+export type CiCatalogStatus = `passed` | `failed` | `running` | `queued` | `cancelled` | `skipped`
+
+export interface CiGraphJobInput extends CiJobLike {
+  id: string
+  /** The job's key in the pipeline file (what `needs` names). */
+  key?: string | null
+  check: string
+  position: number
+  needs?: readonly string[] | null
+  reason: string | null
+  startedAt: string | null
+  completedAt: string | null
+}
+
+/** ci-run.json `jobGraphCases`: the run's jobs as JobGraph jobs, planner
+ *  order; `needs` = the ids of the jobs whose keys it names (unknown keys
+ *  dropped); a planned skip is `skipped`, a cancel `cancelled`. */
+export function ciJobGraph(
+  jobs: readonly CiGraphJobInput[],
+  now: Date | string
+): Array<{ id: string; name: string; status: CiCatalogStatus; duration?: string; needs: string[] }> {
+  const byKey = new Map<string, string[]>()
+  for (const job of jobs) {
+    if (!job.key) continue
+    const ids = byKey.get(job.key)
+    if (ids) ids.push(job.id)
+    else byKey.set(job.key, [job.id])
+  }
+  const rows = new Map(ciJobRows(jobs, now).map((row) => [row.id, row]))
+  return byPosition(jobs).map((job) => {
+    const row = rows.get(job.id)!
+    const base = ciJobStatus(job)
+    const status: CiCatalogStatus = base === `cancelled` && job.conclusion === `skipped` ? `skipped` : base
+    const needs = (job.needs ?? []).flatMap((key) => byKey.get(key) ?? []).filter((id) => id !== job.id)
+    return { id: job.id, name: job.check, status, ...(row.duration ? { duration: row.duration } : {}), needs }
+  })
+}
+
+/** The log's lines as LogView takes them (a trailing newline adds none). */
+export function ciLogLines(text: string): string[] {
+  if (text === ``) return []
+  const lines = text.split(`\n`)
+  if (lines[lines.length - 1] === ``) lines.pop()
+  return lines
+}
+
+const STEP_STATUS: Record<CiTraceStatus, CiCatalogStatus> = { pending: `queued`, running: `running`, done: `passed`, skipped: `skipped`, error: `failed` }
+
+/** ci-run.json `logSectionsCases`: one `{status, duration}` per
+ *  `##[group]` of the log, in order: the step of that name (else the step
+ *  whose name starts the title, `Checkout 8f3c2a9`); a group without a step
+ *  is `failed` when it holds an `##[error]` line, `running` when it is the
+ *  last group of a job still running, else `passed`. */
+export function ciLogSections(
+  text: string,
+  steps: readonly CiStepLike[],
+  jobRunning: boolean,
+  now: Date | string
+): Array<{ status: CiCatalogStatus; duration: string | null }> {
+  const items = ciSteps(steps, now)
+  const groups: Array<{ title: string; error: boolean }> = []
+  for (const line of ciLogLines(text)) {
+    if (line.startsWith(`##[group]`)) groups.push({ title: line.slice(`##[group]`.length).trim(), error: false })
+    else if (line.startsWith(`##[error]`) && groups.length > 0) groups[groups.length - 1]!.error = true
+  }
+  const used = new Set<number>()
+  return groups.map((group, i) => {
+    let at = items.findIndex((item, k) => !used.has(k) && item.title === group.title)
+    if (at < 0) at = items.findIndex((item, k) => !used.has(k) && group.title.startsWith(`${item.title} `))
+    if (at >= 0) {
+      used.add(at)
+      return { status: STEP_STATUS[items[at]!.status], duration: items[at]!.description }
+    }
+    const status: CiCatalogStatus = group.error ? `failed` : jobRunning && i === groups.length - 1 ? `running` : `passed`
+    return { status, duration: null }
+  })
+}

@@ -740,38 +740,33 @@ struct IssueListView: View {
         )
     }
 
-    /// The selection bar's property pickers — the SAME typed pickers the issue
-    /// face uses, over the same sheet. Bulk status has no duplicate category:
+    /// The selection bar's property pickers — the SAME genUI Select the issue
+    /// face uses (#EXP-2628). Bulk status has no duplicate category:
     /// bulk marking has no canonical-issue picker (web parity), so the
     /// vocabulary is `pickableStatuses`.
     @ViewBuilder
     private func bulkPickers(_ vm: IssueListViewModel) -> some View {
         ZStack {
-            StatusPicker(
-                statuses: vm.pickableStatuses.map(StatusPickerStatus.init),
-                value: sharedStatus(vm).map { [$0.id] } ?? [],
-                onChange: { picked in
-                    guard let selected = vm.pickableStatuses.first(where: { picked.contains($0.id) })
-                    else { return }
-                    bulkSetStatus(vm, selected)
-                },
+            // #EXP-2628: THE genUI Select (issue-property-select.json).
+            PropertySelectControl(
+                props: IssuePropertySelect.statusProps(
+                    statuses: vm.pickableStatuses.map(IssuePropertySelect.Status.init), value: sharedStatus(vm)?.id
+                ),
                 open: bulkOpen(.status),
-                hideTrigger: true,
-                trigger: { EmptyView() }
-            )
+                hideTrigger: true
+            ) { picked in
+                guard let selected = vm.pickableStatuses.first(where: { $0.id == picked }) else { return }
+                bulkSetStatus(vm, selected)
+            }
 
-            PriorityPicker(
-                options: IssuePriority.displayOrder.map(PriorityPickerOption.init),
-                value: sharedPriority(vm).map { [$0.id] } ?? [],
-                onChange: { picked in
-                    guard let selected = IssuePriority.displayOrder
-                        .first(where: { picked.contains($0.id) }) else { return }
-                    bulkSetPriority(vm, selected)
-                },
+            PropertySelectControl(
+                props: IssuePropertySelect.priorityProps(value: sharedPriority(vm)?.rawValue),
                 open: bulkOpen(.priority),
-                hideTrigger: true,
-                trigger: { EmptyView() }
-            )
+                hideTrigger: true
+            ) { picked in
+                guard let selected = IssuePriority(rawValue: picked) else { return }
+                bulkSetPriority(vm, selected)
+            }
 
             AssigneePicker(
                 members: vm.teamUsers.map(AssigneePickerMember.init),
@@ -841,7 +836,7 @@ struct IssueListView: View {
     }
 
     /// One inline edit's open state: the row's own status / priority glyph
-    /// opens the same typed picker the bar does (EXP-1021).
+    /// opens the same Select the bar does (EXP-1021, #EXP-2628).
     private func inlineOpen(_ kind: InlineEdit.Kind) -> Binding<Bool> {
         Binding(
             get: { inlineEdit?.kind == kind },
@@ -852,33 +847,31 @@ struct IssueListView: View {
     @ViewBuilder
     private func inlineEditPickers(_ vm: IssueListViewModel) -> some View {
         ZStack {
-            StatusPicker(
-                statuses: vm.pickableStatuses.map(StatusPickerStatus.init),
-                value: inlineEdit.map { [vm.resolved($0.issue).id] } ?? [],
-                onChange: { picked in
-                    guard let issue = inlineEdit?.issue,
-                          let selected = vm.pickableStatuses.first(where: { picked.contains($0.id) })
-                    else { return }
-                    Task { await vm.setStatus(issueId: issue.id, resolved: selected) }
-                },
+            PropertySelectControl(
+                props: IssuePropertySelect.statusProps(
+                    statuses: vm.pickableStatuses.map(IssuePropertySelect.Status.init),
+                    value: inlineEdit.map { vm.resolved($0.issue).id }
+                ),
                 open: inlineOpen(.status),
-                hideTrigger: true,
-                trigger: { EmptyView() }
-            )
+                hideTrigger: true
+            ) { picked in
+                guard let issue = inlineEdit?.issue,
+                      let selected = vm.pickableStatuses.first(where: { $0.id == picked }),
+                      selected.id != vm.resolved(issue).id
+                else { return }
+                Task { await vm.setStatus(issueId: issue.id, resolved: selected) }
+            }
 
-            PriorityPicker(
-                options: IssuePriority.displayOrder.map(PriorityPickerOption.init),
-                value: inlineEdit.map { [IssuePriority.from($0.issue.priority).id] } ?? [],
-                onChange: { picked in
-                    guard let issue = inlineEdit?.issue,
-                          let selected = IssuePriority.displayOrder
-                            .first(where: { picked.contains($0.id) }) else { return }
-                    Task { await vm.setPriority(issueId: issue.id, priority: selected) }
-                },
+            PropertySelectControl(
+                props: IssuePropertySelect.priorityProps(value: inlineEdit.map { IssuePriority.from($0.issue.priority).rawValue }),
                 open: inlineOpen(.priority),
-                hideTrigger: true,
-                trigger: { EmptyView() }
-            )
+                hideTrigger: true
+            ) { picked in
+                guard let issue = inlineEdit?.issue,
+                      let selected = IssuePriority(rawValue: picked),
+                      selected != IssuePriority.from(issue.priority) else { return }
+                Task { await vm.setPriority(issueId: issue.id, priority: selected) }
+            }
         }
     }
 

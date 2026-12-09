@@ -3,9 +3,9 @@
 // the fixture; `scripts/bless-ci-page-view.ts` rewrites the trees after a
 // deliberate change.
 import pageFixture from "@exp/domain-contract/fixtures-runtime/ci-page.json"
-import type { CiKindFilter, CiPageInput, CiRunFilter, CiTab } from "@exp/domain-contract/ci-page"
+import type { CiKindFilter, CiPageInput, CiRunFilter, CiRunsFilter, CiTab } from "@exp/domain-contract/ci-page"
 import type { CiRepoTab } from "@/lib/ci-page-view"
-import { ciPageTree, ciRepoRunsTree } from "@/lib/ci-page-view"
+import { ciPageTree, ciRepoRunsTree, ciRunsTree } from "@/lib/ci-page-view"
 
 type Json = Record<string, unknown>
 
@@ -37,5 +37,15 @@ export function replayCiPage(c: Json): unknown {
     filter: c.filter as CiRunFilter,
     kind: (c.kind as CiKindFilter | undefined) ?? `all`,
     phone: c.phone === true,
+  })
+}
+
+/** #EXP-2665: a `runsCases` case (the runs list; `repositoryId` = the repo
+ *  page's CI tab). */
+export function replayCiRuns(c: Json): unknown {
+  return ciRunsTree(ciPageWorld(c.world as string), {
+    filter: c.filter as CiRunsFilter,
+    phone: c.phone === true,
+    repositoryId: typeof c.repositoryId === `string` ? c.repositoryId : null,
   })
 }

@@ -1,12 +1,7 @@
-import { Button, PriorityPicker } from "@exp/ui"
+import { Button } from "@exp/ui"
+import { PrioritySelect } from "@/components/issue-properties/property-select"
 import { trpc } from "@/lib/trpc-client"
-import {
-  getIssuePriorityConfig,
-  issuePriorityOptions,
-  type IssuePriority,
-} from "@/lib/domain"
-
-export const priorities = issuePriorityOptions
+import { getIssuePriorityConfig, type IssuePriority } from "@/lib/domain"
 
 export function getPriorityConfig(priority: IssuePriority | string) {
   return getIssuePriorityConfig(priority)
@@ -42,17 +37,11 @@ export function PriorityDropdown({
   const TriggerIcon = current.icon
 
   return (
-    <PriorityPicker
-      options={priorities}
+    <PrioritySelect
       value={priority}
       disabled={disabled}
-      mobileTitle="Priority"
-      width="sm"
-      onChange={async (nextPriority) => {
-        await trpc.issues.update.mutate({
-          id: issueId,
-          priority: nextPriority as IssuePriority,
-        })
+      onPick={(nextPriority) => {
+        void trpc.issues.update.mutate({ id: issueId, priority: nextPriority })
       }}
       trigger={
         <Button

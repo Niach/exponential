@@ -64,6 +64,10 @@ pub fn battery_text(present: bool, percent: u32, time: &str) -> String {
 }
 
 impl Service for Power {
+    /// #EXP-2555: its daemon's signals nudge the poll (no 2 s look).
+    fn watches(&self) -> Vec<crate::Watch> {
+        crate::Watch::system_daemon("org.freedesktop.UPower")
+    }
     fn name(&self) -> &'static str {
         "power"
     }

@@ -70,6 +70,9 @@ impl Drop for RegistryGuard {
 }
 
 fn locked(data_dir: &Path) -> RegistryGuard {
+    // #EXP-2653: machine-wide (a flock the engines and the CLI daemon take
+    // across a whole-file rewrite and its fsync).
+    let _wait = main_wait::wait("run_registry");
     let process = match LOCK.lock() {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
@@ -901,6 +904,7 @@ pub fn get_cached(data_dir: &Path, session_id: &str) -> Option<RunRecord> {
         Ok(meta) => (meta.modified().ok(), meta.len()),
         Err(_) => return None,
     };
+    let _wait = main_wait::wait("run_registry.cached");
     let mut parsed = PARSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let fresh = parsed.as_ref().is_some_and(|(at, when, size, _)| *at == path && when.is_some() && *when == modified && *size == len);
     if !fresh {

@@ -56,6 +56,9 @@ pub struct ScopeSelectCopy {
     pub only_this: String,
     pub count: String,
     pub board: String,
+    /// #EXP-2628: the phone sheet's titles (the issue move, the create).
+    pub move_title: String,
+    pub create_title: String,
 }
 
 /// #EXP-2321 `multiPick`: the multi arm's copy + test ids.
@@ -786,6 +789,9 @@ pub struct ScopeSelectInput {
     /// The resolved default's reason: its hint is the picked option's description.
     #[serde(default)]
     pub reason: Option<ScopeReason>,
+    /// #EXP-2628: the phone sheet's title (`select.copy.move_title` / `create_title`).
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 /// The picked option carries the default's reason hint as its description.
@@ -803,6 +809,14 @@ fn described(mut options: Vec<serde_json::Value>, picked: Option<&str>, reason: 
 }
 
 pub fn scope_select_props(input: &ScopeSelectInput) -> serde_json::Value {
+    let mut props = scope_select_body(input);
+    if let Some(title) = input.title.as_deref().filter(|t| !t.is_empty()) {
+        props["title"] = serde_json::json!(title);
+    }
+    props
+}
+
+fn scope_select_body(input: &ScopeSelectInput) -> serde_json::Value {
     use serde_json::json;
     let ix = Index::new(&input.world);
     let copy = &SCOPE_PICKER.copy;

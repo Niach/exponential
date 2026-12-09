@@ -109,30 +109,6 @@ class PickerContractTest {
     }
 
     /**
-     * A status row is a GLYPH row on every client: an unresolvable registry
-     * name degrades to the neutral backlog glyph rather than blanking the
-     * leading slot — a coloured row with no glyph would silently drop to the
-     * DOT a label row wears (`IssueVisuals`' `StatusIcon` rule).
-     */
-    @Test
-    fun aStatusRowCanNeverLoseItsGlyph() {
-        val rows = statusPickerItems(
-            listOf(
-                StatusPickerStatus(id = "s", name = "Shipping", category = "started"),
-                StatusPickerStatus(
-                    id = "t",
-                    name = "Unknown",
-                    category = "backlog",
-                    iconName = "not-a-registry-name",
-                    colorHex = "#EF4444",
-                ),
-            ),
-        )
-        assertTrue(rows.all { it.icon != null })
-        assertEquals(ExpIcons.statusBacklog, rows[1].icon)
-    }
-
-    /**
      * The 44dp row is the HIGHLIGHT's height: the minimum has to sit ABOVE the
      * inner padding in the modifier chain (`GlassSheetRow`'s order). Below it
      * the padding is added on top of the minimum and a picker row stands ~18dp
@@ -235,7 +211,7 @@ class PickerContractTest {
     fun everyTypedPickerRendersThroughThePrimitive() {
         val typed = listOf(
             "IssuePicker", "AccountPicker", "DevicePicker",
-            "AssigneePicker", "StatusPicker", "PriorityPicker", "LabelPicker", "ModelPicker",
+            "AssigneePicker", "LabelPicker", "ModelPicker",
         )
         for (name in typed) {
             val source = pickerSource("$name.kt")
@@ -271,7 +247,7 @@ class PickerContractTest {
             .toList()
         val typed = listOf(
             "IssuePicker", "AccountPicker", "DevicePicker",
-            "AssigneePicker", "StatusPicker", "PriorityPicker", "LabelPicker", "IconPicker",
+            "AssigneePicker", "LabelPicker", "IconPicker",
             "ModelPicker",
         )
         for (name in typed) {
@@ -366,27 +342,36 @@ class PickerContractTest {
     }
 
     /**
-     * EXP-1021's ONE recorded exception to "a sheet of options is a [Picker]":
-     * the estimate sheet. An estimate is not one of the ten typed subjects —
-     * no id, no glyph, no colour, just a number rendered as a word — and iOS's
-     * `EstimateSheet` keeps the same `GlassSheetRow` idiom, so sweeping the
-     * Android one alone would put the two phones back out of step. Recorded
-     * here so it reads as a DECISION rather than as a sheet the sweep missed;
-     * what it may not do is mark a pick in some third way, and it does not:
-     * `GlassSheetRow`'s `selected` draws the single arm's trailing check.
+     * #EXP-2628 (issue-property-select.json): an issue's Status, Priority and
+     * Estimate are THE genUI Select, never a typed picker or a hand-built
+     * sheet: the old StatusPicker / PriorityPicker / EstimatePickerSheet are
+     * gone, the three hosts mount [com.exponential.app.ui.components.GenUiSelect]
+     * over the pure `IssuePropertySelect` props, and no screen calls a
+     * removed picker back into being.
      */
     @Test
-    fun theEstimateSheetIsTheOneRecordedExceptionToThePickerSweep() {
-        val estimate = moduleFile("src/main/java/com/exponential/app/ui/issue/EstimatePickerSheet.kt")
-            .readText()
-        assertTrue("the exception is recorded in the file", estimate.contains("recorded exception"))
-        assertTrue("it stays on the sheet row idiom", estimate.contains("GlassSheetRow("))
-        assertFalse("and never grows a picker of its own", estimate.contains("Picker("))
-        // The sheet row's own mark is the single arm's: a trailing `uiCheck`.
-        val sheet = moduleFile("src/main/java/com/exponential/app/ui/components/GlassSheet.kt").readText()
-        val selected = sheet.indexOf("} else if (selected) {")
-        assertTrue(selected > 0)
-        assertTrue(sheet.indexOf("ExpIcons.uiCheck", selected) > selected)
+    fun statusPriorityAndEstimateAreTheGenUiSelect() {
+        for (gone in listOf(
+            "com/exponential/app/ui/components/picker/StatusPicker.kt",
+            "com/exponential/app/ui/components/picker/PriorityPicker.kt",
+            "com/exponential/app/ui/issue/EstimatePickerSheet.kt",
+        )) {
+            assertFalse("$gone is gone", File(moduleDir("src/main/java"), gone).exists())
+        }
+        val hosts = moduleFile("src/main/java/com/exponential/app/ui/issue/IssuePropertySelects.kt").readText()
+        for (builder in listOf("statusProps(", "priorityProps(", "estimateProps(", "estimateChange(")) {
+            assertTrue("the hosts mount IssuePropertySelect.$builder", hosts.contains("IssuePropertySelect.$builder"))
+        }
+        assertTrue("over THE genUI Select", hosts.contains("GenUiSelect("))
+        assertFalse("never a sheet of their own", hosts.contains("GlassSheet("))
+        val code = moduleDir("src/main/java").walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .map { codeOf(it.readText()) }
+            .toList()
+        for (name in listOf("StatusPicker", "PriorityPicker", "EstimatePickerSheet")) {
+            val call = Regex("""(^|[^A-Za-z0-9_])$name\s*\(""")
+            assertFalse("$name is called nowhere", code.any(call::containsMatchIn))
+        }
     }
 
     @Test

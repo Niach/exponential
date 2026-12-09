@@ -116,7 +116,7 @@ pub(crate) fn start(account_id: &str, cx: &mut App) {
     }
     stop(cx);
     let Some(data_dir) = cx.try_global::<AuthContext>().map(|auth| auth.data_dir.clone()) else { return };
-    let store = match SqliteStore::open(&store_path(&data_dir, account_id)) {
+    let store = match main_wait::waited("chat_store.open", || SqliteStore::open(&store_path(&data_dir, account_id))) {
         Ok(store) => Arc::new(store),
         Err(err) => {
             log::warn!("[chat-store] opening the store failed: {err}");
