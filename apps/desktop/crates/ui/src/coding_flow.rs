@@ -12,7 +12,7 @@
 //!   claude/codex — plus `git`, EXP-201) and re-runs whenever the settings
 //!   change.
 //! - [`LocalSessions`] — the sessions THIS process hosts, keyed by their
-//!   `sessions` row id (EXP-1294). [`host_prepared`] registers one when the
+//!   `sessions` row id (EXP-1294). [`begin_host`] registers one when the
 //!   pickup ([`crate::session_pickup`]) launches a queued row; the engine's
 //!   exit edge drops it. EXP-105: app quit ends every hosted session
 //!   ([`install_quit_hook`]).
@@ -24,7 +24,7 @@
 //!
 //! EXP-1294: there is no local launch path any more. Every start is a
 //! `sessions.send` row; the hosting device picks it up from its shapes
-//! (`coding::pickup`) and [`host_prepared`] is the engine start plus its
+//! (`coding::pickup`) and [`begin_host`] is the engine start plus its
 //! registration.
 
 use std::collections::HashMap;
@@ -983,21 +983,28 @@ impl engine::EngineHost for DesktopEngineHost {
 /// ([`crate::session_pickup`]). It never touches a window: whoever started
 /// the session already navigated to it (the composer lands on its root).
 ///
-/// The ORDER below is the whole function: every step is an invariant some
-/// earlier bug bought.
+/// #EXP-2659: three hops, so the engine start (the run registry's
+/// machine-wide flock, the worktree's git calls, a codex spawn) never runs
+/// on the main thread: [`begin_host`] on the foreground, [`HostStart::run`]
+/// on the background executor, [`finish_host`] on the foreground.
+///
+/// The ORDER is the whole flow: every step is an invariant some earlier bug
+/// bought.
 ///
 /// 1. `launch_hold` comes out first (EXP-478) — anything that consumes
 ///    `prepared` afterwards would drop the gate pre-spawn.
 /// 2. The kill watch is registered BEFORE `engine::start` (D14) so no
 ///    `ended` edge can land in the gap between the row existing and the
 ///    engine reading its feed.
-/// 3. The exit drain is spawned before the start for the same reason.
+/// 3. The exit channel exists before the start; its drain starts once the
+///    session is registered (an exit that lands meanwhile waits in it, so
+///    its `LocalSessions::remove` never runs before the insert).
 /// 4. The hold is dropped only after `LocalSessions` registered the session,
 ///    so the auto-prune never sees an unheld worktree.
-pub(crate) fn host_prepared(
+pub(crate) fn begin_host(
     mut prepared: coding::PreparedLaunch,
     cx: &mut App,
-) -> Result<engine::EngineSession, String> {
+) -> Result<(HostStart, HostFinish), String> {
     // EXP-478, before anything can consume `prepared`.
     let launch_hold = prepared.launch_hold.take();
 
@@ -1010,10 +1017,6 @@ pub(crate) fn host_prepared(
     let agent = prepared.agent;
     // EXP-444: the row's starter (a teammate's start on this shared machine).
     let started_by_id = crate::session_data::session(&session_id, cx).and_then(|row| row.user_id);
-    // EXP-1292: a team agent's ROOT never ends — its engine idles the row on
-    // exit. `prepare` recorded the kind in the run record a moment ago.
-    let persistent = coding::run_registry::get(&coding_data_dir(cx), &session_id)
-        .is_some_and(|record| record.kind.is_persistent());
     let run_cleanup = prepared.run_cleanup.clone();
     // EXP-792: the team MCP servers this run starts WITHOUT — logged; the
     // run's own transcript carries the warning.
@@ -1046,12 +1049,121 @@ pub(crate) fn host_prepared(
 
     let sessions = LocalSessions::global(cx);
     let (exit_tx, exit_rx) = flume::bounded::<engine::EngineExit>(1);
+
+    // D14: registered with our `cx` before the engine exists, so an `ended`
+    // row that lands during the handshake is not lost.
+    let kill = crate::steer_wiring::register_kill_feed(&session_id, cx);
+    let start = engine::EngineStart {
+        prepared,
+        trpc: Arc::clone(&trpc),
+        runtime,
+        data_dir: coding_data_dir(cx),
+        account_id: account.id,
+        own_user_id: Some(account.user_id),
+        // REV2-17 + the agent's MCP bearer.
+        personal_key: crate::steer_wiring::personal_key(cx),
+        // [`HostStart::run`] reads it (the run registry, off the main thread).
+        persistent: false,
+        foreign_host: crate::steer_wiring::foreign_host(started_by_id.as_deref(), cx),
+        // EXP-1005: the desktop runs the account-rotation beat.
+        rotation_host: true,
+        publish: true,
+        kill,
+        // The session screen reads the feed through `EngineSession::subscribe`;
+        // the sink's PRESENCE tells the engine this host renders locally.
+        local_sink: Some(Arc::new(|_| {})),
+    };
+
+    let host = Arc::new(DesktopEngineHost {
+        exits: exit_tx,
+        worktree: worktree.clone(),
+    });
+    Ok((
+        HostStart { start, host },
+        HostFinish { launch_hold, session_id, clone, repository_id, branch, worktree, agent, run_cleanup, issue_ids, trpc, sessions, exit_rx },
+    ))
+}
+
+/// #EXP-2659: [`begin_host`]'s engine start, for the background executor.
+pub(crate) struct HostStart {
+    start: engine::EngineStart,
+    host: Arc<DesktopEngineHost>,
+}
+
+impl HostStart {
+    /// The run registry (a machine-wide flock taken four times), the
+    /// worktree's git calls, the adapter (a codex spawn): off the main
+    /// thread.
+    pub(crate) fn run(self) -> Result<engine::EngineSession, engine::EngineError> {
+        let HostStart { mut start, host } = self;
+        // EXP-1292: a team agent's ROOT never ends — its engine idles the row
+        // on exit. `prepare` recorded the kind in the run record a moment ago.
+        start.persistent = coding::run_registry::get(&start.data_dir, &start.prepared.session_id)
+            .is_some_and(|record| record.kind.is_persistent());
+        engine::start(start, host)
+    }
+}
+
+/// #EXP-2659: what [`finish_host`] registers on the foreground.
+pub(crate) struct HostFinish {
+    launch_hold: Option<coding::launch_gate::LaunchHold>,
+    session_id: String,
+    clone: PathBuf,
+    repository_id: Option<String>,
+    branch: String,
+    worktree: PathBuf,
+    agent: coding::CodingAgent,
+    run_cleanup: Option<coding::RunCleanup>,
+    issue_ids: Vec<String>,
+    trpc: Arc<api::TrpcClient>,
+    sessions: Entity<LocalSessions>,
+    exit_rx: flume::Receiver<engine::EngineExit>,
+}
+
+/// #EXP-2659: the started engine's foreground half — registered, then its
+/// exit drain (an exit that landed during the start waits in the channel).
+pub(crate) fn finish_host(
+    finish: HostFinish,
+    started: Result<engine::EngineSession, engine::EngineError>,
+    cx: &mut App,
+) -> Result<engine::EngineSession, String> {
+    let HostFinish { launch_hold, session_id, clone, repository_id, branch, worktree, agent, run_cleanup, issue_ids, trpc, sessions, exit_rx } = finish;
+    let result = match started {
+        Ok(session) => {
+            // P9: keep the clone's embedded token fresh for the session's life
+            // (released via `LocalSessions::remove` on the exit edge).
+            if let Some(repository_id) = &repository_id {
+                TokenRefreshers::retain(&clone, repository_id, cx);
+            }
+            LocalSessions::insert(
+                &sessions,
+                LocalSession {
+                    session_id: session_id.clone(),
+                    issue_ids,
+                    clone,
+                    branch,
+                    host: LocalSessionHost {
+                        session: session.clone(),
+                    },
+                    agent,
+                    worktree,
+                    run_cleanup,
+                },
+                cx,
+            );
+            Ok(session)
+        }
+        Err(err) => {
+            crate::steer_wiring::unwatch_kill(&session_id, cx);
+            end_row_best_effort(&trpc, &session_id);
+            Err(format!("Could not start the coding session: {err}"))
+        }
+    };
     // The exit edge lands on the engine's thread; this is its foreground half
     // (EXP-283's ordering, verbatim: unwatch before our own `ended` flip can
     // sync back and read as a remote kill).
     {
         let sessions = sessions.downgrade();
-        let session_id = session_id.clone();
         cx.spawn(async move |cx| {
             let Ok(exit) = exit_rx.recv_async().await else {
                 return;
@@ -1079,71 +1191,9 @@ pub(crate) fn host_prepared(
         })
         .detach();
     }
-
-    // D14: registered with our `cx` before the engine exists, so an `ended`
-    // row that lands during the handshake is not lost.
-    let kill = crate::steer_wiring::register_kill_feed(&session_id, cx);
-    let start = engine::EngineStart {
-        prepared,
-        trpc: Arc::clone(&trpc),
-        runtime,
-        data_dir: coding_data_dir(cx),
-        account_id: account.id,
-        own_user_id: Some(account.user_id),
-        // REV2-17 + the agent's MCP bearer.
-        personal_key: crate::steer_wiring::personal_key(cx),
-        persistent,
-        foreign_host: crate::steer_wiring::foreign_host(started_by_id.as_deref(), cx),
-        // EXP-1005: the desktop runs the account-rotation beat.
-        rotation_host: true,
-        publish: true,
-        kill,
-        // The session screen reads the feed through `EngineSession::subscribe`;
-        // the sink's PRESENCE tells the engine this host renders locally.
-        local_sink: Some(Arc::new(|_| {})),
-    };
-
-    let host = Arc::new(DesktopEngineHost {
-        exits: exit_tx,
-        worktree: worktree.clone(),
-    });
-    // #EXP-2653: the run registry (a machine-wide flock), the worktree's
-    // git calls and a codex spawn, all on the main thread.
-    let started = main_wait::waited("engine.start", || engine::start(start, host));
-    let session = match started {
-        Ok(session) => session,
-        Err(err) => {
-            crate::steer_wiring::unwatch_kill(&session_id, cx);
-            end_row_best_effort(&trpc, &session_id);
-            // `launch_hold` releases via RAII with this return.
-            return Err(format!("Could not start the coding session: {err}"));
-        }
-    };
-
-    // P9: keep the clone's embedded token fresh for the session's life
-    // (released via `LocalSessions::remove` on the exit edge).
-    if let Some(repository_id) = &repository_id {
-        TokenRefreshers::retain(&clone, repository_id, cx);
-    }
-    LocalSessions::insert(
-        &sessions,
-        LocalSession {
-            session_id: session_id.clone(),
-            issue_ids,
-            clone,
-            branch,
-            host: LocalSessionHost {
-                session: session.clone(),
-            },
-            agent,
-            worktree,
-            run_cleanup,
-        },
-        cx,
-    );
-    // EXP-478: only now.
+    // EXP-478: only now (an `Err` releases it with the start).
     drop(launch_hold);
-    Ok(session)
+    result
 }
 
 /// End `session_id`'s row off the foreground, best effort: `prepare` already
