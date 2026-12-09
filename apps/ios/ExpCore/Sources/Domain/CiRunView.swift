@@ -3,12 +3,12 @@ import Foundation
 /// #EXP-1617 / #EXP-1804 (fixtures/ci-run.json, fixtures/runner-settings.json):
 /// the CI run page and a device's CI runner section as genUI trees (the core
 /// catalog's Heading, Chip, Toolbar, Button, Menu, Alert, Section,
-/// Row, Card, Trace, CodeBlock; SettingsRow, Switch, ChipInput, NumberField,
+/// Row, JobGraph, LogView (#EXP-2665); SettingsRow, Switch, ChipInput, NumberField,
 /// Select; #EXP-2172 the approved redesign), painted by
 /// `ExponentialSurface` so iOS draws exactly what the catalogue draws ×4. A
 /// line-for-line port of web `apps/web/src/lib/ci-run-view.ts`: the same node
 /// ids, props and child order (`CiRunViewTests` replays
-/// fixtures/ci-run-view.json).
+/// fixtures/ci-run-view.json `detailCases`).
 public enum CiRunView {
     /// Events the page's tree fires (action names).
     public enum Events {
@@ -16,7 +16,6 @@ public enum CiRunView {
         public static let rerun = "ci-rerun"
         public static let rerunAll = "ci-rerun-all"
         public static let cancel = "ci-cancel"
-        public static let fix = "ci-fix"
         public static let openExternal = "ci-open-external"
         /// The ⋯ Menu; payload `value` = rerunAll | openExternal.
         public static let menu = "ci-run-menu"
@@ -24,6 +23,8 @@ public enum CiRunView {
         public static let openPr = "ci-open-pr"
         /// #EXP-2439: the jobs filter field's text changed (payload `value`).
         public static let filter = "ci-filter-jobs"
+        /// #EXP-2665: a JobGraph node was picked (payload `id`).
+        public static let graph = "ci-graph-select"
     }
 
     /// The run page's input (web `CiRunModel`): the synced rows.
@@ -155,43 +156,24 @@ public enum CiRunView {
         stack(CiRun.TestIds.page, "vertical", "lg", "stretch", children)
     }
 
-    /// One job's Card: its summary line, the steps with the open step holding
-    /// the log (or the log alone when the job reported no steps).
-    private static func jobCard(_ model: Model, _ jobId: String, _ page: CiRun.Page, _ steps: [CiRun.TraceItem], _ phone: Bool) -> CardJSON {
+    /// One job: its head (check name, summary line) over ONE `LogView`
+    /// (#EXP-2665: its folding sections the job's steps, the runner writes a
+    /// `##[group]` per step), GitHub's job log. #EXP-2439: no Card.
+    private static func jobCard(_ model: Model, _ jobId: String, _ page: CiRun.Page, _ log: String?, _ now: Date, _ phone: Bool) -> CardJSON {
         let ids = CiRun.TestIds.self
         guard let job = model.jobs.first(where: { $0.id == jobId }) else { return node("\(ids.jobCard).\(jobId)", "Stack") }
-        let view = page.logView
         let running = job.status != "completed"
-        let logNode: CardJSON = view.code.isEmpty && job.status != "in_progress"
+        let text = log ?? ""
+        let logNode: CardJSON = text.isEmpty && job.status != "in_progress"
             ? node("\(ids.log).\(job.id)", "Text", props: ["text": .string(CiRun.Copy.emptyLog), "variant": .string("muted")])
-            : node("\(ids.log).\(job.id)", "CodeBlock", props: [
-                "code": .string(view.code),
-                "title": .string(CiRun.Copy.log),
-                "language": .string("ansi"),
-                "lineNumbers": .bool(true),
-                "wrap": .bool(false),
-                "copyable": .bool(true),
-                "maxLines": .number(Double(phone ? CiRun.logMaxLinesPhone : CiRun.logMaxLinesWide)),
-                "highlight": .array(view.highlight.map { .number(Double($0)) }),
+            : node("\(ids.log).\(job.id)", "LogView", props: [
+                "lines": .array(CiRun.logLines(text).map { .string($0) }),
+                "sections": .array(CiRun.logSections(text, steps: job.steps, running: running, now: now).map { section in
+                    .object(["status": .string(section.status), "duration": section.duration.map { .string($0) } ?? .null])
+                }),
                 "follow": .bool(running),
+                "maxLines": .number(Double(phone ? CiRun.logMaxLinesPhone : CiRun.logMaxLinesWide)),
             ])
-        let openAt = steps.firstIndex { $0.status == .error }
-            ?? steps.firstIndex { $0.status == .running }
-            ?? steps.count - 1
-        let children: [CardJSON] = steps.isEmpty
-            ? [logNode]
-            : [node(
-                "\(ids.steps).\(job.id)", "Trace", props: ["size": .string("sm")],
-                children: steps.enumerated().map { i, step in
-                    var props: [String: CardJSON] = ["title": .string(step.title), "status": .string(step.status.rawValue)]
-                    if let description = step.description, !description.isEmpty { props["description"] = .string(description) }
-                    props["collapsible"] = .bool(true)
-                    props["open"] = .bool(i == openAt)
-                    return node("\(ids.steps).\(job.id).\(i)", "TraceItem", props: props, children: i == openAt ? [logNode] : nil)
-                }
-            )]
-        // #EXP-2439: no card around the job: its head over the steps, so the
-        // log (a CodeBlock, the one box) never sits in a second box.
         let card = "\(ids.jobCard).\(job.id)"
         let head = node("\(card).head", "Stack", props: [
             "direction": .string("vertical"), "gap": .string("xs"), "align": .string("stretch"),
@@ -201,7 +183,7 @@ public enum CiRunView {
         ])
         return node(card, "Stack", props: [
             "direction": .string("vertical"), "gap": .string("md"), "align": .string("stretch"),
-        ], children: [head] + children)
+        ], children: [head, logNode])
     }
 
     /// The run page (ci-run.json LAYOUT). `log` = the SELECTED job's log text
@@ -227,10 +209,8 @@ public enum CiRunView {
             selected: requested, steps: steps(of: requested), log: log
         )
         let selected = page.selected
-        // Without a request the core picked the job: its steps come after.
-        let shownSteps = requested == nil && !steps(of: selected).isEmpty ? CiRun.steps(steps(of: selected), now: now) : page.selectedSteps
         if phone, jobOpen, let selected {
-            return pageStack([jobCard(model, selected, page, shownSteps, phone)])
+            return pageStack([jobCard(model, selected, page, log, now, phone)])
         }
         // #EXP-2169 "one look": no Breadcrumb (the issue page has none).
         var head: [CardJSON] = []
@@ -280,9 +260,7 @@ public enum CiRunView {
         case nil:
             break
         }
-        if actions.fix {
-            buttons.append(button(ids.fix, CiRun.Copy.fix, Events.fix, nil, ["variant": .string("outline"), "icon": .string("bot")]))
-        }
+        // #EXP-2665 (Danny: "Remove it"): no Fix; nothing on CI asks the viewer to act.
         if !actions.menu.isEmpty {
             let items: [CardJSON] = actions.menu.map { item in
                 .object([
@@ -387,6 +365,18 @@ public enum CiRunView {
                 "direction": .string("vertical"), "gap": .string("sm"), "align": .string("stretch"),
             ], children: filterable ? [jobsHead, filterField, section] : [jobsHead, section]))
         } else {
+            // #EXP-2665: the jobs as GitHub's graph (stages by `needs`) over
+            // the list and the selected job; a node picks the job.
+            if model.jobs.count > 1 {
+                var props: [String: CardJSON] = ["jobs": .array(CiRun.jobGraph(model.jobs, now: now).map { job in
+                    var out: [String: CardJSON] = ["id": .string(job.id), "name": .string(job.name), "status": .string(job.status)]
+                    if let duration = job.duration { out["duration"] = .string(duration) }
+                    out["needs"] = .array(job.needs.map { .string($0) })
+                    return .object(out)
+                })]
+                if let selected { props["value"] = .string(selected) }
+                children.append(node("ci-run-graph", "JobGraph", props: props, extra: on("select", Events.graph)))
+            }
             let scroll = node("ci-run-jobs-scroll", "ScrollArea", props: ["maxHeight": .number(Double(jobsMaxHeight))], children: [section])
             var grid: [CardJSON] = [
                 node("ci-run-jobs-list", "Box", children: filterable ? [jobsHead, filterField, scroll] : [jobsHead, scroll], extra: ["style": .object([
@@ -396,7 +386,7 @@ public enum CiRunView {
             if let selected {
                 grid.append(node(
                     "ci-run-detail", "Box",
-                    children: [jobCard(model, selected, page, shownSteps, phone)],
+                    children: [jobCard(model, selected, page, log, now, phone)],
                     extra: ["style": .object(["minWidth": .number(0), "flexDirection": .string("column")])]
                 ))
             }

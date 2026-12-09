@@ -103,15 +103,19 @@ final class NavBadgesTests: XCTestCase {
         XCTAssertTrue(quiet.contains("repository"))
     }
 
-    // #EXP-2172: the CI destination's badge is ci-page.json `ciBadge`.
-    func testCiDestinationIsCiPageBadge() throws {
+    // #EXP-2665: the CI destination's badge is ci-page.json `ciRunningJobs`
+    // (the jobs running now, muted; 0 = none).
+    func testCiDestinationIsRunningJobs() throws {
         let row = try XCTUnwrap(try cases("destinations").first { $0["id"] as? String == "ci" })
-        XCTAssertEqual(row["counts"] as? String, "ciBadge")
-        XCTAssertEqual(row["tone"] as? String, "ciBadge")
-        for c in try XCTUnwrap(try ciFixture("ci-page.json")["badgeCases"] as? [[String: Any]]) {
+        XCTAssertEqual(row["counts"] as? String, "ciRunningJobs")
+        XCTAssertEqual(row["tone"] as? String, "muted")
+        let list = try XCTUnwrap(try ciFixture("ci-page.json")["runningJobsCases"] as? [[String: Any]])
+        XCTAssertFalse(list.isEmpty)
+        for c in list {
             var raw = try XCTUnwrap(c["input"] as? [String: Any])
-            raw["now"] = ""
-            let got = NavBadges.ciBadge(try ciPageInput(raw))
+            raw["viewerId"] = raw["viewerId"] ?? ""
+            let input = try ciPageInput(raw)
+            let got = NavBadges.ciBadge(runs: input.runs, jobs: input.jobs)
             XCTAssertEqual(["count": got.count, "tone": got.tone.rawValue] as NSDictionary, c["expected"] as? NSDictionary, c["name"] as? String ?? "")
         }
     }

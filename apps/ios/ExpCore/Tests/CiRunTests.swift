@@ -38,7 +38,9 @@ func ciJob(_ raw: [String: Any]) throws -> CiRun.Job {
         runnerLabel: ciString(raw["runnerLabel"]),
         startedAt: ciString(raw["startedAt"]),
         completedAt: ciString(raw["completedAt"]),
-        steps: try ((raw["steps"] as? [[String: Any]]) ?? []).map(ciStep)
+        steps: try ((raw["steps"] as? [[String: Any]]) ?? []).map(ciStep),
+        key: ciString(raw["key"]),
+        needs: raw["needs"] as? [String] ?? []
     )
 }
 
@@ -269,8 +271,10 @@ final class CiRunViewTests: XCTestCase {
         )
     }
 
+    /// #EXP-2665 `detailCases` (the JobGraph wide, the selected job's
+    /// LogView, no Fix); they supersede the old `ciRun` cases.
     func testRunPageTreesAreWebs() throws {
-        for item in try cases("ciRun") {
+        for item in try cases("detailCases") {
             let tree = CiRunView.ciRunTree(
                 try model(try XCTUnwrap(item["model"] as? [String: Any])),
                 selected: ciString(item["selected"]),
@@ -287,7 +291,7 @@ final class CiRunViewTests: XCTestCase {
     }
 
     func testQueueSpecimenIsTheFixtureCase() throws {
-        let item = try XCTUnwrap(try cases("ciRun").first { ($0["name"] as? String)?.hasPrefix("#EXP-2214 a merge queue run") == true })
+        let item = try XCTUnwrap(try cases("detailCases").first { ($0["name"] as? String)?.hasPrefix("#EXP-2665 #EXP-2214 a merge queue run") == true })
         XCTAssertEqual(CiRunView.queueSpecimenModel, try model(try XCTUnwrap(item["model"] as? [String: Any])))
         XCTAssertEqual(CiRunView.queueSpecimenSelected, ciString(item["selected"]))
         XCTAssertEqual(CiRunView.queueSpecimenLog, ciString(item["log"]))
@@ -296,7 +300,7 @@ final class CiRunViewTests: XCTestCase {
     }
 
     func testHeaderAndTitle() throws {
-        let item = try XCTUnwrap(try cases("ciRun").first)
+        let item = try XCTUnwrap(try cases("detailCases").first)
         let m = try model(try XCTUnwrap(item["model"] as? [String: Any]))
         let header = CiRunView.ciRunHeader(m)
         XCTAssertEqual(header.title, "ci #12")

@@ -114,11 +114,6 @@ private struct CiRepoInput: Encodable {
     let repositoryId: String
 }
 
-/// #EXP-2580: no repository = every member team's registry.
-private struct CiFlakesInput: Encodable {
-    let repositoryId: String?
-}
-
 /// Nil keys drop off the wire: only the given keys change.
 private struct CiSetRepoConfigInput: Encodable {
     let repositoryId: String
@@ -184,12 +179,6 @@ public final class CiApi: Sendable {
     /// `ci.repoSettings{repositoryId}`: the repo's CI config + secret names (members).
     public func repoSettings(accountId: String, repositoryId: String) async throws -> RepoCiSettings {
         try await trpc.query(accountId: accountId, path: "ci.repoSettings", input: CiRepoInput(repositoryId: repositoryId))
-    }
-
-    /// #EXP-2580 (ci-page.json FLAKY CHECKS): `ci.flakes{repositoryId?}`, the
-    /// flake registry (not synced: read on open and every 5 minutes).
-    public func flakes(accountId: String, repositoryId: String? = nil) async throws -> [CiPage.Flake] {
-        try await trpc.query(accountId: accountId, path: "ci.flakes", input: CiFlakesInput(repositoryId: repositoryId))
     }
 
     /// `ci.setRepoConfig`: only the non-nil keys change (the repo's managers).
