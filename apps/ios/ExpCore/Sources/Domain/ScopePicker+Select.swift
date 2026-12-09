@@ -37,7 +37,10 @@ extension ScopePicker {
                         "value": .string(board.id),
                         "hint": .string(board.prefix), "section": .string(team.name),
                     ]
-                    if let icon = board.icon, !icon.isEmpty { option["icon"] = .string(icon) }
+                    // #EXP-2628: THE board fallback glyph, tinted in its colour.
+                    let fallback = board.repositoryId == nil ? "square-kanban" : "code"
+                    option["icon"] = .string(board.icon.flatMap { $0.isEmpty ? nil : $0 } ?? fallback)
+                    if let color = board.color, !color.isEmpty { option["iconColor"] = .string(color) }
                     options.append(.object(option))
                 }
             }
