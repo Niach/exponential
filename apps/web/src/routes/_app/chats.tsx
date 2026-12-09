@@ -3,7 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { startListDrag } from "@exponential_app/eui/web"
 import { SIDEBAR_TREE_MAX_DEPTH } from "@exp/domain-contract/sidebar-tree"
 import { chatSections, chatsMarkAllRead, CHATS_COPY, type ChatListView, type ChatSelectionRow } from "@exp/domain-contract/chats"
-import { CHAT_SELECTION_ICONS, ChatList, ChatsHeader, conceptIcon, FAB_FOOT_CLASS, HeaderAction, HeaderBack, NeedsYouEntryRow, useIsMobile } from "@exp/ui"
+import { ChatList, ChatsHeader, conceptIcon, FAB_FOOT_CLASS, HeaderAction, HeaderBack, NeedsYouEntryRow, useIsMobile } from "@exp/ui"
 import { ChatSelectionBar, markAllChatsRead } from "@/components/chat/chat-selection-bar"
 import { useCrossTeamChatList } from "@/components/chat/cross-team-chat-list"
 import { useChatListSelection } from "@/components/chat/use-chat-list-selection"
@@ -31,7 +31,7 @@ import { CHATS_LIST_COPY } from "@/lib/session-tree"
 
 const COPY = CHATS_COPY
 const UiBackIcon = conceptIcon(`ui-back`)
-const MarkReadIcon = CHAT_SELECTION_ICONS.markRead
+const MarkReadIcon = conceptIcon(`notification-mark-read`)
 
 /** The wide layout (md+), where the sidebar's team lists are a drop target. */
 const WIDE_QUERY = `(min-width: 768px)`
