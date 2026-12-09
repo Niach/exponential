@@ -10,7 +10,7 @@ import { CORE_CATALOG_ID, builtinTheme, reduceNested } from "@exponential_app/eu
 import type { NestedNode, UiNode } from "@exponential_app/eui"
 import { BASE_CSS, compiledTheme, walkNodes } from "@exponential_app/eui/web"
 import kitchenSink from "@exponential_app/eui/fixtures/kitchen-sink.json"
-import { ExponentialSurface, type SurfaceHandle } from "./surface"
+import { ExponentialSurface, HostFormFactorContext, type SurfaceHandle } from "./surface"
 import { createSurface } from "./create-surface"
 import type { HostPlugin, SurfaceActionEvent } from "./host"
 
@@ -141,5 +141,15 @@ describe(`createSurface`, () => {
     const s = createSurface({ surfaceId: `s` })
     s.apply({ version: `1.0`, updateDataModel: { surfaceId: `other`, path: `/x`, value: 1 } })
     expect(s.data).toEqual({})
+  })
+})
+
+describe(`#EXP-2427: HostFormFactorContext (React parity)`, () => {
+  it(`reaches every surface; a narrow desktop pane stays wide; the prop still wins`, () => {
+    const { root } = tree({ id: `n`, component: `Box`, style: { "@media (form-factor: phone)": { gap: 4 }, "@media (form-factor: wide)": { gap: 8 } } })
+    const xq = (r: ReturnType<typeof render>) => (r.container.firstElementChild as HTMLElement).dataset.xq
+    expect(xq(render(() => <HostFormFactorContext.Provider value="wide"><ExponentialSurface root={root} theme="neutral" width={400} id="ffw" /></HostFormFactorContext.Provider>))).toBe(`form-factor-wide`)
+    expect(xq(render(() => <HostFormFactorContext.Provider value="phone"><ExponentialSurface root={root} theme="neutral" width={1280} id="ffp" /></HostFormFactorContext.Provider>))).toBe(`form-factor-phone`)
+    expect(xq(render(() => <HostFormFactorContext.Provider value="wide"><ExponentialSurface root={root} theme="neutral" width={400} formFactor="phone" id="ffo" /></HostFormFactorContext.Provider>))).toBe(`form-factor-phone`)
   })
 })

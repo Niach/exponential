@@ -487,15 +487,9 @@ struct IssueDraftPageView: View {
                 world: ScopeWorld.world(teams: vm.teams, boards: vm.boards),
                 mode: .teamBoard,
                 value: ScopePicker.Value(teamId: vm.board?.teamId, boardId: vm.board?.id),
-                recents: vm.issueRecents,
-                resolved: vm.liveScope.scope,
-                hint: vm.scopeReason.flatMap { ScopePicker.reasonHints[$0] ?? nil },
+                reason: vm.scopeReason,
                 teamIcons: Dictionary(
                     vm.teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
-                    uniquingKeysWith: { first, _ in first }
-                ),
-                boardColors: Dictionary(
-                    vm.boards.compactMap { board in board.color.map { (board.id, $0) } },
                     uniquingKeysWith: { first, _ in first }
                 ),
                 // #EXP-2267: an unboarded draft always offers its pick.

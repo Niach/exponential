@@ -121,7 +121,12 @@ fn decide_sessions(seen: &Observed, rested: Duration, waited: Duration) -> Resta
     let draining = waited >= DRAIN_AFTER;
     let wait = if draining { RestartGate::Drain } else { RestartGate::Wait };
     if holdable && seen.unresumable {
-        return wait;
+        // #FEED-356: past the cap a hold that is not a turn drains nothing:
+        // the turns it would hold back reach their edge either way, and new
+        // ones then waited up to HOLD_MAX (the MacBook's idle sessions took
+        // no input for 3 h behind one sign-in claim). They start again; the
+        // restart goes the tick the hold clears.
+        return if waited >= MAX_WAIT { RestartGate::Wait } else { wait };
     }
     let gap = if draining { DRAIN_GAP } else { TURN_GAP };
     if waited >= MAX_WAIT || (!seen.working && rested >= gap) {
@@ -332,8 +337,24 @@ mod tests {
         let starting = Observed { unresumable: true, ..WORKING };
         let (at, gates) = run(|_| starting);
         assert_eq!(at, HOLD_MAX);
-        assert_eq!(*gates.last().unwrap(), RestartGate::Drain);
+        assert_eq!(gates[(DRAIN_AFTER.as_secs() / 5) as usize], RestartGate::Drain);
         assert_eq!(run(|at| if at < 65 * MIN { starting } else { WORKING }).0, 65 * MIN);
+    }
+
+    /// #FEED-356 (MacBook, 0.14.197): a claim that never cleared held the
+    /// update 4 h, and from DRAIN_AFTER on every new turn waited (inputs to
+    /// idle sessions sat unclaimed for 3 h). A hold drains at most from
+    /// DRAIN_AFTER to MAX_WAIT; then turns start again until it clears.
+    #[test]
+    fn a_hold_past_the_cap_starves_no_turns() {
+        let held = Observed { unresumable: true, ..WORKING };
+        let (at, gates) = run(|_| held);
+        assert_eq!(at, HOLD_MAX);
+        let drained = gates.iter().filter(|gate| **gate == RestartGate::Drain).count() as u64 * 5;
+        assert_eq!(drained, (MAX_WAIT - DRAIN_AFTER).as_secs());
+        assert!(gates[(MAX_WAIT.as_secs() / 5) as usize..].iter().all(|gate| *gate == RestartGate::Wait));
+        // The hold clears past the cap: the restart goes at once.
+        assert_eq!(run(|at| if at < 2 * MAX_WAIT { held } else { WORKING }).0, 2 * MAX_WAIT);
     }
 
     #[test]

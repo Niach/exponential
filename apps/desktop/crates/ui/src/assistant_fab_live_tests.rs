@@ -525,3 +525,27 @@ fn the_widget_sizes_off_the_card_and_resizes_from_its_edges(cx: &mut gpui::TestA
     assert_eq!((w3, h3), (default.width, default.height), "a header double-click resets the size");
     assert_eq!(crate::ui_prefs::assistant_widget_size("u1"), None);
 }
+
+/// #EXP-2637: the FAB reads `EXP_DEV_ASSISTANT_OPEN` at construction, and
+/// the process env is shared by every parallel test: one `set_var` of it
+/// (the lag bench's) opened the widget under these tests, in the full run
+/// only. A test asks per thread (`assistant_fab::dev_open_for_test`).
+#[test]
+fn no_test_sets_the_fab_env() {
+    fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                if text.contains(concat!("set_var(\"EXP_DEV_", "ASSISTANT_OPEN\"")) {
+                    found.push(path.display().to_string());
+                }
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+    assert!(found.is_empty(), "set the FAB's dev open per thread (`dev_open_for_test`), never with set_var: {found:?}");
+}

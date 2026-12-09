@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ecode_core::{
-    file_number, json_union, lockfile_duplicates, prepend_union, resolve_conflicts, rule_of, same_contents, stale_rules, train_checks_mode, train_glob_match,
+    file_number, json_sum, json_union, lockfile_duplicates, prepend_union, resolve_conflicts, rule_of, same_contents, stale_rules, train_checks_mode, train_glob_match,
     Against, ChecksModeInput, ResolveStrategy, ResolveVerdict, TrainChecksMode, TrainMode, TrainPipelineOutcome, TrainPipelineUnit,
     TrainRepoConfig, TrainUnitOutcome, UnitOutcome,
 };
@@ -537,8 +537,9 @@ fn pick_by(git: &Git, path: &str, strategy: ResolveStrategy, tip: &str) -> Step<
         (Some(ours), Some(theirs)) => (ours, theirs),
         (_, theirs) => return Ok(pick(git, path, if theirs.is_none() { Side::Ours } else { Side::Theirs }, tip)?),
     };
-    let text = if strategy == ResolveStrategy::JsonUnion {
-        json_union(base.as_deref(), &ours, &theirs).map_err(|e| Fail::Error(Error::Invalid(format!("{path}: {e}"))))?
+    let text = if matches!(strategy, ResolveStrategy::JsonUnion | ResolveStrategy::JsonSum) {
+        let merge = if strategy == ResolveStrategy::JsonSum { json_sum } else { json_union };
+        merge(base.as_deref(), &ours, &theirs).map_err(|e| Fail::Error(Error::Invalid(format!("{path}: {e}"))))?
     } else {
         // prepend-union: each side ONE pure insertion at one split point,
         // the later unit's block first; anything else bounces (#LOGS-2).

@@ -36,6 +36,7 @@ import {
 } from "@/lib/storage/session-attachment-upload"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { buildAttachmentUrl } from "@/lib/storage/issue-attachments"
+import { trainEdge } from "@/lib/merge-train/edge"
 
 // EXP-1280 custom plan mode: the plan / question card a session posts on
 // ITSELF over MCP (`exponential_plan_propose`, `exponential_sessions_ask`;
@@ -1021,8 +1022,12 @@ export async function publishCardPicture(
   // A shown picture is a PR picture: the chat's live PR bodies
   // re-render (lib/pull-requests.ts, lazily: it imports this module's peers).
   // A card flagged off (`result: false`, an engine ask) is no PR picture.
-  if (isPrPictureCard(published.card)) void import(`@/lib/pull-requests`)
-    .then(({ syncPullRequestBodies }) => syncPullRequestBodies(published.rootId))
-    .catch((error: unknown) => console.error(`[results] PR body sync failed`, error))
+  // #EXP-2631: and a merge-train edge: a PR held for its pictures goes on.
+  if (isPrPictureCard(published.card)) {
+    void import(`@/lib/pull-requests`)
+      .then(({ syncPullRequestBodies }) => syncPullRequestBodies(published.rootId))
+      .catch((error: unknown) => console.error(`[results] PR body sync failed`, error))
+    trainEdge(published.rootId)
+  }
   return { label: published.label, card: published.card }
 }

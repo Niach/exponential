@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +48,7 @@ import com.exponential.app.domain.WorkCardLane
 import com.exponential.app.domain.WorkCardLaneTarget
 import com.exponential.app.domain.WorkCardRow
 import com.exponential.app.domain.WorkCardSpec
+import com.exponential.app.domain.WorkCards
 import com.exponential.app.domain.WorkState
 import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.icons.ExpIcons
@@ -105,6 +107,9 @@ fun WorkCardView(
     foldedPhases: List<WorkCardFoldedPhase> = emptyList(),
     /** A workflow lane row was picked: open that lane's transcript. */
     onOpenLane: ((WorkCardLaneTarget) -> Unit)? = null,
+    /** #EXP-2630 HOLD: the rows height the caller keeps for this workflow
+     *  while it runs ([WorkCards.hold]); default = this card's own rows + reserve. */
+    hold: Int = WorkCards.hold(0, card),
     /** A subagent card was picked: open its transcript. */
     onOpenSubagent: (() -> Unit)? = null,
     /** Rows the host appends under the card's own (an amber duplicate
@@ -114,6 +119,11 @@ fun WorkCardView(
     val style = chatCardTextStyle()
     val subagentOpens = card.kind == WorkCardKind.Subagent && onOpenSubagent != null
     val phases = remember(card) { if (card.kind == WorkCardKind.Workflow) rowPhases(card) else emptyList() }
+    // The folded row's in-place expansion, hoisted so the lines it opens take
+    // from the #EXP-2630 reserve first.
+    var foldedOpen by rememberSaveable { mutableStateOf(false) }
+    val opened = if (foldedOpen) foldedPhases.sumOf { 1 + it.lanes.size } else 0
+    val blank = maxOf(0, hold - WorkCards.rowsHeight(card) - opened * WorkCardSpec.LANE_ROW)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -173,7 +183,14 @@ fun WorkCardView(
             card.rows.forEachIndexed { index, row ->
                 Hairline()
                 when (row) {
-                    is WorkCardRow.Folded -> FoldedRow(row, foldedPhases, onOpenLane, style)
+                    is WorkCardRow.Folded -> FoldedRow(
+                        row = row,
+                        phases = foldedPhases,
+                        open = foldedOpen,
+                        onToggle = { foldedOpen = !foldedOpen },
+                        onOpenLane = onOpenLane,
+                        style = style,
+                    )
                     is WorkCardRow.Phase -> PhaseRow(row, phases.getOrElse(index) { index }, onOpenLane, style)
                     is WorkCardRow.Task -> CardRow {
                         StateGlyph(row.state)
@@ -189,6 +206,8 @@ fun WorkCardView(
                 }
             }
         }
+        // #EXP-2630 RESERVE + HOLD: blank space inside the card while a workflow runs.
+        if (blank > 0) Spacer(Modifier.fillMaxWidth().height(blank.dp))
         footer()
     }
 }
@@ -322,16 +341,17 @@ private fun LaneRow(lane: WorkCardLane, style: TextStyle, onOpen: (() -> Unit)?)
 private fun FoldedRow(
     row: WorkCardRow.Folded,
     phases: List<WorkCardFoldedPhase>,
+    open: Boolean,
+    onToggle: () -> Unit,
     onOpenLane: ((WorkCardLaneTarget) -> Unit)?,
     style: TextStyle,
 ) {
-    var open by rememberSaveable { mutableStateOf(false) }
     val expandable = phases.isNotEmpty()
     val muted = chatCardMuted()
     val turn by animateFloatAsState(if (open) 90f else 0f, Motion.fast(), label = "work-card-fold")
     Column(modifier = Modifier.fillMaxWidth().testTag(WorkCardSpec.TEST_ID_FOLDED)) {
         CardRow(
-            modifier = if (expandable) Modifier.clickable(role = Role.Button) { open = !open } else Modifier,
+            modifier = if (expandable) Modifier.clickable(role = Role.Button, onClick = onToggle) else Modifier,
         ) {
             Icon(ExpIcons.uiCheck, null, Modifier.size(12.dp), tint = muted)
             LeadText(row.label, style = style, color = MaterialTheme.colorScheme.onSurface) {
@@ -374,7 +394,7 @@ private fun FoldedRow(
                     LaneRow(
                         lane = lane,
                         style = style,
-                        onOpen = onOpenLane?.let { open -> { open(WorkCardLaneTarget(phaseIndex, laneIndex)) } },
+                        onOpen = onOpenLane?.let { open -> { open(WorkCardLaneTarget(phaseIndex, laneIndex, folded = true)) } },
                     )
                 }
             }
@@ -418,6 +438,20 @@ private fun PhaseRow(
                 style = style,
                 onOpen = onOpenLane?.let { open -> { open(WorkCardLaneTarget(phase, laneIndex)) } },
             )
+        }
+        row.more?.let { more ->
+            // #EXP-2630 LANE CAP: `+N more`, muted, no dot, the text where a
+            // lane's label starts (indent + the 6dp dot + its 8dp gap).
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(WorkCardSpec.LANE_ROW.dp)
+                    .padding(start = (WorkCardSpec.LANE_INDENT + 6 + 8).dp, end = 12.dp)
+                    .testTag(WorkCardSpec.TEST_ID_MORE),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(more, style = style, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

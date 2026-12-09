@@ -346,12 +346,19 @@ describe.skipIf(!ready.ok)(`sessions.send — a new root`, () => {
     expect(brief.brief).toContain(`Triage the backlog.`)
     expect(brief.brief).toContain(`Web board only.`)
     expect(brief.brief).not.toContain(`## Action`)
+    // #EXP-2631: a person's chat root is read in person.
+    expect(brief.unattended).toBe(false)
     // A passed name wins over the prompt's.
     const named = await sendSession({
       userId: w.owner,
       input: { teamId: w.teamId, deviceId: w.deviceId, promptId: prompt!.id, name: `Tidy` },
     })
     expect(await row(named.sessionId)).toMatchObject({ title: `Tidy` })
+    // #EXP-2583: each run names its prompt and counts on it.
+    expect(await row(named.sessionId)).toMatchObject({ promptId: prompt!.id })
+    const [counted] = await db.select().from(prompts).where(eq(prompts.id, prompt!.id))
+    expect(counted).toMatchObject({ runCount: 2 })
+    expect(counted!.lastRunAt).toBeInstanceOf(Date)
   })
 })
 
@@ -476,6 +483,8 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
     const brief = await composeSessionBrief(child.sessionId)
     expect(brief.brief).toContain(`root`)
     expect(brief.parentBranch).toBeNull()
+    // #EXP-2631: a child's launch carries no Express layer.
+    expect(brief.unattended).toBe(true)
 
     // Depth cap: 3 below the root.
     const d2 = await sendSession({ userId: w.owner, input: { parentId: child.sessionId, text: `d2` } })
@@ -999,6 +1008,7 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
     expect(cards.map((c) => c.card)).toEqual([{ kind: `thread_started`, sessionId: spawned.sessionId }])
     const brief = await composeSessionBrief(agent.sessionId)
     expect(brief.agentInstructions).toBe(`Be brief.`)
+    expect(brief.unattended).toBe(false)
     // Only the member's conversation with their VOICE agent is the voice
     // conversation; the chat it spawned never is.
     expect(brief.voicePolicy).toBe(false)

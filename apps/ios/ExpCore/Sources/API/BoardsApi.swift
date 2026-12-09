@@ -258,6 +258,11 @@ private struct BoardIdInput: Encodable, Sendable {
     let boardId: String
 }
 
+private struct BoardFlowInput: Encodable, Sendable {
+    let boardId: String
+    let weeks: Int
+}
+
 public extension BoardsApi {
     /// `boards.listArchived` (owner-only).
     func listArchived(accountId: String, teamId: String) async throws -> [PutAwayBoard] {
@@ -277,6 +282,11 @@ public extension BoardsApi {
     /// `boards.unarchive` (owner-only).
     func unarchive(accountId: String, boardId: String) async throws {
         try await trpc.mutationVoid(accountId: accountId, path: "boards.unarchive", input: BoardIdInput(boardId: boardId))
+    }
+
+    /// #EXP-2583 `boards.flow`: the Flow page's weekly rows, oldest first.
+    func flow(accountId: String, boardId: String, weeks: Int) async throws -> BoardFlowView.Result {
+        try await trpc.query(accountId: accountId, path: "boards.flow", input: BoardFlowInput(boardId: boardId, weeks: weeks))
     }
 
     /// `boards.restore` (owner-only): out of the trash before the purge.

@@ -74,7 +74,8 @@
         "prefix": "EXP",
         "sortOrder": 1,
         "icon": "code",
-        "repositoryId": "r1"
+        "repositoryId": "r1",
+        "color": "#3b82f6"
       },
       {
         "id": "b3",
@@ -92,7 +93,8 @@
         "prefix": "SITE",
         "sortOrder": 2,
         "icon": "globe",
-        "repositoryId": "r2"
+        "repositoryId": "r2",
+        "color": "#22c55e"
       },
       {
         "id": "b5",
@@ -2428,6 +2430,453 @@
           "Feedback",
           "Ops"
         ]
+      }
+    ]
+  },
+  "select": {
+    "$comment": "#EXP-2625 (Danny 2026-12-08: ONE shared picker): the ScopePicker's popup IS the genUI Select (exponential-ui fixtures/select-picker.json) x4, never a hand-built list, inline panel or custom popover: every surface mounts `scopeSelectNode` (TS reference; Rust domain::scope_picker, Swift ScopePicker, Kotlin ScopePicker replay `nodeCases` + `changeCases` against `world`) in a genUI surface (its `open` bound to a data path the scope shortcut writes `true`: the chord OPENS the popup) and maps the Select's `change {value}` through `scopeSelectChange`. The node: component Select, `triggerVariant: button`, `name: scope`, `label` = copy.teams (team) / copy.board (teamBoard) as the accessible name, `placeholder` = copy.chooseTeam / copy.chooseBoard. TEAM mode: one option per viewer team in sidebar order, label = its name, value = its id, `image` = the team's picture url or \"\" (initials), section = copy.teams. MULTI (the Assistant's / a plain chat's teams): `multiple`, value = the checked team ids (null = every team, so every id), `presets` = [copy.all (every team), `select.copy.onlyTeam` with {team} = the current team's name (values [its id]; no current team = disabled, label copy.onlyThis)], `countLabel` = `select.copy.count`; a single team = that option alone, no presets. TEAMBOARD (New issue, share, move): one option per board (teams in sidebar order, boards by sortOrder; a team with no board offers nothing; boards of teams the viewer left drop), label = the board's name, `selectedLabel` = copy.pair (`{team} › {board}`: the trigger names the board under its team; a bare board name is ambiguous across teams), value = its id, `icon` = the board's icon, none = THE board fallback (`code` for a board with a repository, else `square-kanban`; #EXP-2628: every board row leads with its glyph, as before the Select), `iconColor` = the board's colour when it has one (its glyph tinted, as on the board chip), `hint` = its prefix, section = its team's name; NO Suggested section any more (options must be unique; the resolved default is preselected, the recents keep feeding resolveScopeDefault). The Select searches past 8 options by itself. REASON (`reason`, the resolved default's): its `reasonHints` text, when not null, is the PICKED option's muted `description` (`Last used` under the board), the same line x4 wherever the popup shows (popover and phone sheet); a hand pick (reason null) shows none; multi shows none. CHANGE (`scopeSelectChange`): team = {teamId: value}; teamBoard = {teamId: the board's team, boardId: value}; multi = the comma list in sidebar order with the `locked` team (a plain chat's own) added back, empty = the locked team, else every team; every team checked = null.",
+    "copy": {
+      "onlyTeam": "Only {team}",
+      "onlyThis": "Only this team",
+      "count": "{count} teams",
+      "board": "Board"
+    },
+    "nodeCases": [
+      {
+        "name": "team mode: the viewer's teams, pictures or initials",
+        "input": {
+          "mode": "team",
+          "multi": false,
+          "value": {
+            "teamId": "t2",
+            "boardId": null,
+            "teamIds": null
+          },
+          "images": {
+            "t1": "https://example.com/t1.png"
+          }
+        },
+        "expected": {
+          "triggerVariant": "button",
+          "name": "scope",
+          "label": "Teams",
+          "placeholder": "Choose team",
+          "value": "t2",
+          "options": [
+            {
+              "label": "Exponential",
+              "value": "t1",
+              "image": "https://example.com/t1.png",
+              "section": "Teams"
+            },
+            {
+              "label": "Feedback",
+              "value": "t2",
+              "image": "",
+              "section": "Teams"
+            },
+            {
+              "label": "Ops",
+              "value": "t3",
+              "image": "",
+              "section": "Teams"
+            }
+          ]
+        }
+      },
+      {
+        "name": "multi: every team = every id, All + Only <current>, the count",
+        "input": {
+          "mode": "team",
+          "multi": true,
+          "value": {
+            "teamId": null,
+            "boardId": null,
+            "teamIds": null
+          },
+          "current": "t1"
+        },
+        "expected": {
+          "triggerVariant": "button",
+          "name": "scope",
+          "label": "Teams",
+          "placeholder": "Choose team",
+          "multiple": true,
+          "value": "t1,t2,t3",
+          "presets": [
+            {
+              "label": "All teams"
+            },
+            {
+              "label": "Only Exponential",
+              "values": [
+                "t1"
+              ]
+            }
+          ],
+          "countLabel": "{count} teams",
+          "options": [
+            {
+              "label": "Exponential",
+              "value": "t1",
+              "image": "",
+              "section": "Teams"
+            },
+            {
+              "label": "Feedback",
+              "value": "t2",
+              "image": "",
+              "section": "Teams"
+            },
+            {
+              "label": "Ops",
+              "value": "t3",
+              "image": "",
+              "section": "Teams"
+            }
+          ]
+        }
+      },
+      {
+        "name": "multi without a current team: Only disabled",
+        "input": {
+          "mode": "team",
+          "multi": true,
+          "value": {
+            "teamId": null,
+            "boardId": null,
+            "teamIds": [
+              "t1",
+              "t3"
+            ]
+          },
+          "current": null
+        },
+        "expected": {
+          "triggerVariant": "button",
+          "name": "scope",
+          "label": "Teams",
+          "placeholder": "Choose team",
+          "multiple": true,
+          "value": "t1,t3",
+          "presets": [
+            {
+              "label": "All teams"
+            },
+            {
+              "label": "Only this team",
+              "values": [],
+              "disabled": true
+            }
+          ],
+          "countLabel": "{count} teams",
+          "options": [
+            {
+              "label": "Exponential",
+              "value": "t1",
+              "image": "",
+              "section": "Teams"
+            },
+            {
+              "label": "Feedback",
+              "value": "t2",
+              "image": "",
+              "section": "Teams"
+            },
+            {
+              "label": "Ops",
+              "value": "t3",
+              "image": "",
+              "section": "Teams"
+            }
+          ]
+        }
+      },
+      {
+        "name": "teamBoard: boards by team, icon + prefix hint, a vanished team's board drops",
+        "input": {
+          "mode": "teamBoard",
+          "multi": false,
+          "value": {
+            "teamId": "t1",
+            "boardId": "b1",
+            "teamIds": null
+          }
+        },
+        "expected": {
+          "triggerVariant": "button",
+          "name": "scope",
+          "label": "Board",
+          "placeholder": "Choose board",
+          "value": "b1",
+          "options": [
+            {
+              "label": "Exponential",
+              "selectedLabel": "Exponential › Exponential",
+              "value": "b1",
+              "icon": "code",
+              "iconColor": "#3b82f6",
+              "hint": "EXP",
+              "section": "Exponential"
+            },
+            {
+              "label": "Desktop",
+              "selectedLabel": "Exponential › Desktop",
+              "value": "b2",
+              "icon": "cpu",
+              "hint": "DSK",
+              "section": "Exponential"
+            },
+            {
+              "label": "Feedback",
+              "selectedLabel": "Feedback › Feedback",
+              "value": "b3",
+              "icon": "megaphone",
+              "hint": "FEED",
+              "section": "Feedback"
+            },
+            {
+              "label": "Site",
+              "selectedLabel": "Feedback › Site",
+              "value": "b4",
+              "icon": "globe",
+              "iconColor": "#22c55e",
+              "hint": "SITE",
+              "section": "Feedback"
+            },
+            {
+              "label": "Experiments",
+              "selectedLabel": "Feedback › Experiments",
+              "value": "b5",
+              "icon": "square-kanban",
+              "hint": "EXP",
+              "section": "Feedback"
+            }
+          ]
+        }
+      },
+      {
+        "name": "teamBoard with nothing picked: empty value",
+        "input": {
+          "mode": "teamBoard",
+          "multi": false,
+          "value": {
+            "teamId": null,
+            "boardId": null,
+            "teamIds": null
+          }
+        },
+        "expected_value": ""
+      },
+      {
+        "name": "teamBoard: a resolved default's reason is the picked option's description",
+        "input": {
+          "mode": "teamBoard",
+          "multi": false,
+          "value": {
+            "teamId": "t1",
+            "boardId": "b1",
+            "teamIds": null
+          },
+          "reason": "recent"
+        },
+        "expected": {
+          "triggerVariant": "button",
+          "name": "scope",
+          "label": "Board",
+          "placeholder": "Choose board",
+          "value": "b1",
+          "options": [
+            {
+              "label": "Exponential",
+              "selectedLabel": "Exponential › Exponential",
+              "value": "b1",
+              "icon": "code",
+              "iconColor": "#3b82f6",
+              "hint": "EXP",
+              "section": "Exponential",
+              "description": "Last used"
+            },
+            {
+              "label": "Desktop",
+              "selectedLabel": "Exponential › Desktop",
+              "value": "b2",
+              "icon": "cpu",
+              "hint": "DSK",
+              "section": "Exponential"
+            },
+            {
+              "label": "Feedback",
+              "selectedLabel": "Feedback › Feedback",
+              "value": "b3",
+              "icon": "megaphone",
+              "hint": "FEED",
+              "section": "Feedback"
+            },
+            {
+              "label": "Site",
+              "selectedLabel": "Feedback › Site",
+              "value": "b4",
+              "icon": "globe",
+              "iconColor": "#22c55e",
+              "hint": "SITE",
+              "section": "Feedback"
+            },
+            {
+              "label": "Experiments",
+              "selectedLabel": "Feedback › Experiments",
+              "value": "b5",
+              "icon": "square-kanban",
+              "hint": "EXP",
+              "section": "Feedback"
+            }
+          ]
+        }
+      },
+      {
+        "name": "team mode: a null hint (context) adds nothing",
+        "input": {
+          "mode": "team",
+          "multi": false,
+          "value": {
+            "teamId": "t2",
+            "boardId": null,
+            "teamIds": null
+          },
+          "images": {
+            "t1": "https://example.com/t1.png"
+          },
+          "reason": "context"
+        },
+        "expected": {
+          "triggerVariant": "button",
+          "name": "scope",
+          "label": "Teams",
+          "placeholder": "Choose team",
+          "value": "t2",
+          "options": [
+            {
+              "label": "Exponential",
+              "value": "t1",
+              "image": "https://example.com/t1.png",
+              "section": "Teams"
+            },
+            {
+              "label": "Feedback",
+              "value": "t2",
+              "image": "",
+              "section": "Teams"
+            },
+            {
+              "label": "Ops",
+              "value": "t3",
+              "image": "",
+              "section": "Teams"
+            }
+          ]
+        }
+      }
+    ],
+    "changeCases": [
+      {
+        "name": "team",
+        "input": {
+          "mode": "team",
+          "multi": false,
+          "value": "t3"
+        },
+        "expected": {
+          "teamId": "t3",
+          "boardId": null,
+          "teamIds": null
+        }
+      },
+      {
+        "name": "teamBoard: the board's team",
+        "input": {
+          "mode": "teamBoard",
+          "multi": false,
+          "value": "b4"
+        },
+        "expected": {
+          "teamId": "t2",
+          "boardId": "b4",
+          "teamIds": null
+        }
+      },
+      {
+        "name": "multi: a narrower set in sidebar order",
+        "input": {
+          "mode": "team",
+          "multi": true,
+          "value": "t3,t1"
+        },
+        "expected": {
+          "teamId": null,
+          "boardId": null,
+          "teamIds": [
+            "t1",
+            "t3"
+          ]
+        }
+      },
+      {
+        "name": "multi: every team = null",
+        "input": {
+          "mode": "team",
+          "multi": true,
+          "value": "t1,t2,t3"
+        },
+        "expected": {
+          "teamId": null,
+          "boardId": null,
+          "teamIds": null
+        }
+      },
+      {
+        "name": "multi: the locked team comes back",
+        "input": {
+          "mode": "team",
+          "multi": true,
+          "value": "t2",
+          "locked": "t1"
+        },
+        "expected": {
+          "teamId": null,
+          "boardId": null,
+          "teamIds": [
+            "t1",
+            "t2"
+          ]
+        }
+      },
+      {
+        "name": "multi: empty with no lock = every team",
+        "input": {
+          "mode": "team",
+          "multi": true,
+          "value": ""
+        },
+        "expected": {
+          "teamId": null,
+          "boardId": null,
+          "teamIds": null
+        }
+      },
+      {
+        "name": "multi: unknown ids drop",
+        "input": {
+          "mode": "team",
+          "multi": true,
+          "value": "t2,gone"
+        },
+        "expected": {
+          "teamId": null,
+          "boardId": null,
+          "teamIds": [
+            "t2"
+          ]
+        }
       }
     ]
   }

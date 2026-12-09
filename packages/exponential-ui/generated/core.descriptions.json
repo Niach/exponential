@@ -1116,7 +1116,7 @@
           "description": "Closes on the backdrop or Escape."
         },
         "size": {
-          "description": "panel = an ~860×600 frame its children fill (no padding or header), full screen on phones."
+          "description": "panel = a frame its children fill, growing with the view (860×600 up to 1200×860; no padding or header), full screen on phones."
         }
       },
       "description": "Centred modal, opened by its trigger slot or bound `open`.",
@@ -2472,8 +2472,17 @@
         "multiple": {
           "description": "Allows several values."
         },
+        "presets": {
+          "description": "`multiple`: radio rows above the options; each sets its `values` (none = every option)."
+        },
+        "countLabel": {
+          "description": "`multiple`: the trigger past one pick (`{count} teams`), unless a preset reads checked."
+        },
+        "open": {
+          "description": "Whether the popup shows; bind it to open it from the host."
+        },
         "searchable": {
-          "description": "Filter field; typing fires `search`."
+          "description": "Filter field; typing fires `search`. Shown anyway past 8 options."
         },
         "emptyText": {
           "description": "Shown on no match."
@@ -2509,7 +2518,7 @@
           "description": "When the checks run."
         }
       },
-      "description": "Picks one or many options.",
+      "description": "Picks one or many options; phones: a bottom sheet.",
       "example": {
         "label": "Board",
         "name": "board",
@@ -4028,6 +4037,9 @@
         "label": {
           "description": "Text shown for the option."
         },
+        "selectedLabel": {
+          "description": "Select: the trigger's text once chosen (`Acme › Web`)."
+        },
         "value": {
           "description": "Stable value the selection reports."
         },
@@ -4056,13 +4068,30 @@
           "description": "Label in the mono type (Select popup)."
         },
         "image": {
-          "description": "Tile picture."
+          "description": "Tile picture; Select: a row avatar (initials when empty)."
         },
         "count": {
           "description": "Badge on a bar item."
         }
       },
       "description": "One selectable option."
+    },
+    "selectPreset": {
+      "properties": {
+        "label": {
+          "description": "Row text (`All teams`)."
+        },
+        "values": {
+          "description": "Option values it sets; omit = every enabled option."
+        },
+        "icon": {
+          "description": "Icon before the label."
+        },
+        "disabled": {
+          "description": "Shows it greyed; presses do nothing."
+        }
+      },
+      "description": "A Select preset: one radio row setting the value to a set of options."
     },
     "check": {
       "properties": {

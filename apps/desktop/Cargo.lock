@@ -329,7 +329,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 
 [[package]]
 name = "api"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "app"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "anyhow",
  "api",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "app-painters"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "eui-core",
  "eui-gpui",
@@ -1610,7 +1610,7 @@ checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
 
 [[package]]
 name = "ci-runner"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "api",
  "dirs 6.0.0",
@@ -1717,7 +1717,7 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
 name = "cloud-guest"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "anyhow",
  "libc",
@@ -1827,7 +1827,7 @@ dependencies = [
 
 [[package]]
 name = "codemode"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "domain",
  "emcp",
@@ -1847,7 +1847,7 @@ dependencies = [
 
 [[package]]
 name = "coding"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "api",
  "chrono",
@@ -2255,7 +2255,7 @@ dependencies = [
 
 [[package]]
 name = "crash-monitor"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "crash-handler",
  "futures-executor",
@@ -2807,7 +2807,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "chrono",
  "eengine",
@@ -3039,7 +3039,7 @@ dependencies = [
 
 [[package]]
 name = "ede-protocol"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "ecore",
  "libc",
@@ -3065,7 +3065,7 @@ dependencies = [
 
 [[package]]
 name = "ede-shell"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "api",
  "base64 0.22.1",
@@ -3281,7 +3281,7 @@ checksum = "91622ff5e7162018101f2fea40d6ebf4a78bbe5a49736a2020649edf9693679e"
 
 [[package]]
 name = "elocal"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "api",
  "domain",
@@ -3409,7 +3409,7 @@ dependencies = [
 
 [[package]]
 name = "engine"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "agent-client-protocol",
  "api",
@@ -3840,7 +3840,7 @@ dependencies = [
 
 [[package]]
 name = "eui-shot"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "app-painters",
  "eui-core",
@@ -3876,7 +3876,7 @@ dependencies = [
 
 [[package]]
 name = "exp-cli"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "anyhow",
  "api",
@@ -3915,7 +3915,7 @@ dependencies = [
 
 [[package]]
 name = "exp-http"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "reqwest",
  "rustls",
@@ -7837,7 +7837,7 @@ dependencies = [
 
 [[package]]
 name = "main-wait"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "tracing",
 ]
@@ -7934,7 +7934,7 @@ dependencies = [
 
 [[package]]
 name = "member-space"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "ipstack",
  "libc",
@@ -9505,7 +9505,7 @@ dependencies = [
 
 [[package]]
 name = "observability"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "crash-monitor",
  "exp-http",
@@ -12456,7 +12456,7 @@ dependencies = [
 
 [[package]]
 name = "stall-watch"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "libc",
  "log",
@@ -12470,7 +12470,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "steer"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "api",
  "chat-store",
@@ -12821,7 +12821,7 @@ dependencies = [
 
 [[package]]
 name = "sync"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "api",
  "domain",
@@ -13048,7 +13048,7 @@ dependencies = [
 
 [[package]]
 name = "terminal"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "anyhow",
  "eagent",
@@ -13074,7 +13074,7 @@ dependencies = [
 
 [[package]]
 name = "theme"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "eui-core",
  "gpui-component",
@@ -13129,7 +13129,7 @@ dependencies = [
 
 [[package]]
 name = "thread-priority"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "libc",
  "log",
@@ -14247,7 +14247,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "anyhow",
  "api",
@@ -14286,6 +14286,7 @@ dependencies = [
  "gpui-pre-apple",
  "gpui-pre-linux",
  "gpui-pre-platform",
+ "gpui-pre-wgpu",
  "history-index",
  "iana-time-zone",
  "image",
@@ -14323,7 +14324,7 @@ dependencies = [
 
 [[package]]
 name = "uicore-data"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "ede-protocol",
  "libc",
@@ -14334,7 +14335,7 @@ dependencies = [
 
 [[package]]
 name = "uicore-docs"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "ede-ui",
  "eui-core",
@@ -14344,7 +14345,7 @@ dependencies = [
 
 [[package]]
 name = "uicore-gpui"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "ede-ui",
  "eui-core",
@@ -14364,7 +14365,7 @@ dependencies = [
 
 [[package]]
 name = "uicore-model"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "serde",
  "serde_json",
@@ -14623,7 +14624,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "updater"
-version = "0.14.199"
+version = "0.14.200"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",

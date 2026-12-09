@@ -26,7 +26,7 @@ use eui_gpui::host::HostPlugin;
 use eui_gpui::view::SurfaceView;
 
 use super::agent_detail::{account_options, agent_devices, current_account, seed_device, AgentDevice};
-use super::agent_doc::{account_rows, agent_mark_icon, device_row, divided, field_error, identity, instructions_caption, instructions_field, select_row, Chrome};
+use super::agent_doc::{account_rows, agent_mark_icon, device_row, divided, field_error, identity, instructions_caption, instructions_field, picked_repository, repository_projection, repository_row, select_row, Chrome, REPOSITORY};
 use super::agent_triggers::{self, AgentTriggers, ListTarget};
 use super::doc::{path, Ink, SM};
 use super::SettingsSection;
@@ -57,6 +57,9 @@ pub struct NewAgentPane {
     /// #EXP-1846: the pinned model; `None` = the device default for the
     /// login's CLI (the Model row's own default).
     model: Option<String>,
+    /// #FEED-365 (agent-settings.json `repository`): the picked team
+    /// repository, sent with `agents.create`; `None` = a scratch dir.
+    repository_id: Option<String>,
     /// THE trigger list's state (the draft never writes, so never busy).
     trigger_list: AgentTriggers,
     /// The Triggers' draft — shared with the trigger dialog's save.
@@ -81,17 +84,20 @@ impl NewAgentPane {
         let mut subscriptions = Vec::new();
         if let Some(store) = Store::try_global(cx) {
             let devices = store.collections().devices.clone();
+            let repositories = store.collections().repositories.clone();
             subscriptions.push(cx.observe(&devices, |this: &mut Self, _, cx| {
                 this.seed_device(cx);
                 cx.notify();
             }));
+            // #FEED-365: the Repository row lists the team's repositories.
+            subscriptions.push(cx.observe(&repositories, |_: &mut Self, _, cx| cx.notify()));
         }
         let pane = cx.weak_entity();
         let handle = window.window_handle();
         let binding = cx.new(|_| {
             let mut binding = Binding::new(PATH, Value::Null, |state: &Value, _| state.clone());
             binding.set_toasts(Rc::new(super::doc::IdeToasts));
-            for name in ["icon", "color", "device", "account", "model", "create"].into_iter().chain(agent_triggers::ACTIONS) {
+            for name in ["icon", "color", "device", "account", "model", REPOSITORY, "create"].into_iter().chain(agent_triggers::ACTIONS) {
                 let pane = pane.clone();
                 binding.on_action(name, move |_, event, cx| {
                     let context = event.context.clone();
@@ -120,6 +126,7 @@ impl NewAgentPane {
             device_id: None,
             account: None,
             model: None,
+            repository_id: None,
             trigger_list: AgentTriggers::default(),
             triggers: Rc::default(),
             pending: false,
@@ -281,6 +288,9 @@ impl NewAgentPane {
                 }
             }
             "model" if !value.is_empty() => self.model = Some(value),
+            // #FEED-365: a popup opening or closing fires `change` with no
+            // value (#FEED-247): never a pick.
+            REPOSITORY if payload.get("value").and_then(Value::as_str).is_some() => self.repository_id = picked_repository(&value),
             "create" => self.submit(window, cx),
             _ => {}
         }
@@ -318,6 +328,8 @@ impl NewAgentPane {
             cli: login.as_ref().map(|login| login.agent.id().to_string()),
             account: login.as_ref().and_then(coding::AccountOption::wire_account),
             model: self.model.clone(),
+            // #FEED-365: the Repository row's pick.
+            repository_id: self.repository_id.clone(),
         };
         cx.spawn_in(window, async move |this, window| {
             let result = window.background_executor().spawn(async move { api::agents::create(&trpc, &input) }).await;
@@ -398,6 +410,7 @@ impl NewAgentPane {
             "device": {"value": self.device_id.clone().unwrap_or_default(), "options": device_options},
             "account": {"has": current.is_some(), "none": current.is_none(), "value": current.as_ref().map(|option| option.account_option_key()).unwrap_or_default(), "options": logins},
             "model": {"value": domain::agent_settings::assistant_model_value(self.model.as_deref(), Some(&cli)), "options": models.iter().map(|(label, value)| json!({"label": label, "value": value})).collect::<Vec<_>>()},
+            "repository": repository_projection(&self.team_id, self.repository_id.as_deref(), cx),
             "triggerList": agent_triggers::project_list(&self.triggers.borrow(), true, false),
             "deviceError": device_error.clone().unwrap_or_default(),
             "hasDeviceError": device_error.is_some(),
@@ -462,7 +475,7 @@ impl HostPlugin for PanePlugin {
 }
 
 /// The page's tree (`gap_4`, #EXP-1846 `page`): the identity group and its
-/// message; Runs on (Device, Account, Model) and the device's message; THE
+/// message; Runs on (Device, Account, Model, Repository) and the device's message; THE
 /// Triggers list over the draft; the Instructions card and its message; the
 /// right-aligned "Create agent".
 fn document(ink: &Ink, chrome: &Chrome) -> Value {
@@ -473,6 +486,8 @@ fn document(ink: &Ink, chrome: &Chrome) -> Value {
     runs_on.extend(divided(ink, account_pick));
     runs_on.extend(divided(ink, account_none));
     runs_on.extend(divided(ink, select_row("model", crate::chat_screen::MENU_MODEL, "model", "model", json!({}))));
+    // #FEED-365 (agent-settings.json `repository`): right after Model.
+    runs_on.extend(divided(ink, repository_row()));
     let runs_on_block = json!({"id": "runs_on_block", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%"},
         "children": [ink.band("runs_on_band", AGENT_SETTINGS.copy.runs_on.as_str(), None), ink.group("runs_on_group", runs_on),
             field_error(ink, chrome, "device_error", path("/pane/deviceError"), path("/pane/hasDeviceError"))]});
@@ -534,5 +549,33 @@ mod tests {
         let outcome = surface.set_nested(serde_json::from_value(tree).expect("parses"));
         let issues = super::super::doc::unexpected_issues(&bound, &outcome.issues);
         assert!(issues.is_empty(), "{issues:?}");
+    }
+
+    /// Every id in a document tree.
+    fn ids(node: &Value, out: &mut Vec<String>) {
+        if let Some(id) = node.get("id").and_then(Value::as_str) {
+            out.push(id.to_string());
+        }
+        for child in node.get("children").and_then(Value::as_array).into_iter().flatten() {
+            ids(child, out);
+        }
+    }
+
+    /// #FEED-365 (`page.sections` runs-on): the form's Repository row sits
+    /// right after Model, labelled and placeholdered from the fixture; a
+    /// pick of `None` is no repository, any other value its id.
+    #[test]
+    fn the_repository_row_follows_model() {
+        let tree = document(&super::super::readiness::tests::test_ink(), &Chrome::test());
+        let mut found = Vec::new();
+        ids(&tree, &mut found);
+        let at = |id: &str| found.iter().position(|found| found == id).unwrap_or_else(|| panic!("{id}"));
+        assert!(at("model") < at("repository_divider") && at("repository_divider") < at("repository") && at("repository") < at("device_error"));
+        let text = tree.to_string();
+        assert!(text.contains(r#""label":"Repository""#), "{text}");
+        assert!(text.contains(r#""placeholder":"None""#), "{text}");
+        assert_eq!(picked_repository(super::super::agent_doc::REPOSITORY_NONE), None);
+        assert_eq!(picked_repository(""), None);
+        assert_eq!(picked_repository("r-1"), Some("r-1".to_string()));
     }
 }

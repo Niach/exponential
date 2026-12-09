@@ -10,7 +10,7 @@
 // mode incl. `system`, density, contrast) are props; nothing global is
 // touched, so two surfaces on one page can wear two themes.
 
-import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from "react"
+import { useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from "react"
 import {
   activeBreakpoint,
   formFactorOf,
@@ -35,7 +35,7 @@ import {
 import type { FormFactor, Formatter, ModeName, ResolvedTheme, ScrollAlign, TemplateBudget, ThemeIssue, ThemeSource, UiNode, SurfaceCommand } from "@exponential_app/eui"
 import { BASE_CSS } from "@exponential_app/eui/web"
 import { compileNodeSheet, nodeSheetBatches, queryToken, share, surfaceClass, type NodeSheetBatch } from "@exponential_app/eui/web"
-import { SurfaceContext, type SurfaceContextValue } from "./context"
+import { HostFormFactorContext, SurfaceContext, type SurfaceContextValue } from "./context"
 import { CLIENT_FUNCTIONS, memoFormatter, setPointer, type DataModel } from "@exponential_app/eui/web"
 import { extensionCatalogs, extensionMacroNames, registeredExtensions, subscribeExtensions, type ReactExtension } from "./extensions"
 import type { HostPlugin } from "./host"
@@ -376,7 +376,7 @@ export function ExponentialSurface({
   direction: directionProp,
   width,
   viewportHeight,
-  formFactor,
+  formFactor: formFactorProp,
   id: idProp,
   handleRef,
   className,
@@ -384,6 +384,8 @@ export function ExponentialSurface({
   children,
 }: ExponentialSurfaceProps) {
   const reactId = useId()
+  const hostFormFactor = useContext(HostFormFactorContext)
+  const formFactor = formFactorProp ?? hostFormFactor
   const surfaceId = idProp ?? surface?.surfaceId ?? reactId.replace(/[^a-zA-Z0-9]/g, ``)
   const prefersDark = useMediaQuery(`(prefers-color-scheme: dark)`)
   const prefersContrast = useMediaQuery(`(prefers-contrast: more)`)

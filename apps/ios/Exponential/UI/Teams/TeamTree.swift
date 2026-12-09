@@ -444,6 +444,7 @@ struct TeamTreeList: View {
         case .rename: tree.editingFolder = row.id
         case .ungroup: layout(row.teamId) { SidebarFolders.ungroup(items: $0, entries: $1, folderId: row.id) }
         case .newIssue: pushRoute(.issueDraft(accountId: accountId, draftId: newId(), boardId: row.id))
+        case .flow: pushRoute(.boardFlow(accountId: accountId, boardId: row.id))
         case .compact: send(row, .compact)
         case .newConversation: send(row, .newConversation)
         case .edit: pushRoute(.app(accountId: accountId, appId: row.id))

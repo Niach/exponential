@@ -640,8 +640,8 @@ fn the_working_predicate_needs_a_turn_in_flight_and_no_veto() {
 }
 
 /// FEED-26 + EXP-848: the idle caption and a pulsing "Working…" are
-/// mutually exclusive by construction — `stale_minutes` asks the same
-/// predicate, so a mid-turn run never reads as stalled.
+/// mutually exclusive by construction (the header and the spinner ask the same
+/// predicate), so a mid-turn run never reads as stalled.
 #[test]
 fn the_idle_caption_never_sits_under_a_working_run() {
     let mid_turn = WorkingFacts {
@@ -659,14 +659,6 @@ fn the_idle_caption_never_sits_under_a_working_run() {
     // Quiet with no turn in flight is the real FEED-26 case, and the
     // caption is free to name it.
     assert!(!is_working(&WorkingFacts { turn_working: false, ..mid_turn }));
-}
-
-/// FEED-26: the threshold is shared byte-for-byte with the other three
-/// clients — 10 minutes, and the caption counts WHOLE minutes.
-#[test]
-fn the_stale_activity_window_is_ten_minutes() {
-    assert_eq!(STALE_ACTIVITY_AFTER, Duration::from_secs(600));
-    assert!(STALE_TICK < STALE_ACTIVITY_AFTER);
 }
 
 /// EXP-1279: the settle's `script` log (folded into the row by the feed)

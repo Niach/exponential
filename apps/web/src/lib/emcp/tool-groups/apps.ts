@@ -420,6 +420,23 @@ export function registerAppTools(scope: ToolScope) {
     }
   )
 
+  // #FEED-364 (apps.json `agentSlot`): an app made before #EXP-1829 gets its agent.
+  server.registerTool(
+    `exponential_apps_ensure_agent`,
+    {
+      description: `Give an app its agent when it has none (apps made before agents; its creator or a team owner). Answers {agentId, created}; idempotent. Edit it with exponential_agents_write update.`,
+      inputSchema: strictInput({ slug: appSlug, teamId: uuidString.optional() }),
+    },
+    async ({ slug, teamId }) => {
+      try {
+        const { agentId, created } = await caller(user, request).apps.ensureAgent({ slug, teamId: await appsTeam(teamId) })
+        return ok({ ok: true, slug, agentId, created })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
   // VAPP-122: an app's records (its own data) for an agent: seed, inspect, fix.
   server.registerTool(
     `exponential_apps_records_list`,

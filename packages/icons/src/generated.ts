@@ -506,6 +506,7 @@ export const SEMANTIC_ICONS = {
   "attachment-video": `file-play`,
   "auth-passkey": `fingerprint`,
   "automation-off": `ban`,
+  "board-flow": `chart-line`,
   "call-end": `phone-off`,
   "call-incoming": `phone-incoming`,
   "call-mute": `mic`,

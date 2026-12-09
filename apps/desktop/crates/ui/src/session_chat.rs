@@ -3346,6 +3346,20 @@ struct ChatModel {
 }
 
 impl ChatModel {
+    /// #EXP-2555: what a render reads did not move (the view by identity:
+    /// its memo keeps it while nothing it read was written).
+    fn same(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.view, &other.view)
+            && self.root == other.root
+            && self.issue_order == other.issue_order
+            && self.issues == other.issues
+            && self.links == other.links
+            && self.pulls == other.pulls
+            && self.tree == other.tree
+    }
+}
+
+impl ChatModel {
     /// Every issue of the tree.
     fn linked_ids(&self) -> Vec<String> {
         self.issue_order.clone()
@@ -3616,8 +3630,11 @@ impl SessionChatScreenView {
                 cx,
             )
         });
-        // The Chat tab repaints with the root's feed.
-        let mut subscriptions = vec![cx.observe(&root_view, |_, _, cx| cx.notify())];
+        // The Chat tab repaints with the root's feed. #EXP-2555: the feed's
+        // own view (the screen around it notifies on every write of the
+        // session collections, a re-render of the chat per session write
+        // anywhere; the chat follows them through its model).
+        let mut subscriptions = vec![cx.observe(&inner, |_, _, cx| cx.notify())];
         if let Some(store) = Store::try_global(cx) {
             let collections = store.collections().clone();
             subscriptions.push(cx.observe(&collections.sessions, |this, _, cx| this.queue_refresh(cx)));
@@ -3755,10 +3772,22 @@ impl SessionChatScreenView {
             }
         }
         // The pane's session: its own origin (the tree's view focused on it).
-        self.focus_origin = self.focus.as_ref().and_then(|(id, _)| {
+        let focus_origin = self.focus.as_ref().and_then(|(id, _)| {
             crate::session_data::chat_view_and_messages(&self.root_id, Some(id), crate::session_data::now_ms(), false, cx)
                 .and_then(|(view, _)| view.origin)
         });
+        // #EXP-2555: nothing the chat draws moved (a write to another chat
+        // of the team): no re-render, no frame.
+        let same = focus_origin == self.focus_origin
+            && match (&model, &self.model) {
+                (Some(model), Some(kept)) => model.same(kept),
+                (None, None) => true,
+                _ => false,
+            };
+        if same {
+            return;
+        }
+        self.focus_origin = focus_origin;
         if let Some(model) = &model {
             self.note_seen(&model.links, cx);
             // An unlinked issue closes.

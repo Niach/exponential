@@ -1,0 +1,884 @@
+{
+  "$comment": "Team-shared AGENT MEMORY (part of #EXP-2584, plan approved by Danny 2026-12-08: team-wide + per repository, `user` memories per member, no UI, no MCP tool, no shape). Agents keep writing Claude's OWN memory files (`<name>.md` with a frontmatter + MEMORY.md, in the profile's `projects/<slug>/memory/` dir); the LAUNCHER syncs them. DATA: the server-only `agent_memories` table: team_id, repository_id (null = team-wide), user_id (null = shared; set = the member's PRIVATE row, only ever handed to that member's own launcher), name (unique per team + repository + user, `limits.namePattern`, at most `limits.nameMax` chars), description (one line, at most `limits.descriptionMax`), type (contract `agentMemoryType`), body (GFM, at most `limits.bodyMaxBytes` UTF-8 bytes), created_by_session_id, updated_at (the write's time: last writer wins), archived_at (a deleted file; a later write revives the row). The rules here see a row as {id, name, scope: team|repo|private, type, description, body, updatedAt, archivedAt} with ISO-8601 UTC times (`YYYY-MM-DDTHH:mm:ss.sssZ`, compared as strings). LAUNCH (`launchCases`, launchMemories(rows)): `sessions.brief {withMemories: true}` answers `memories` = the run's rows (team-wide + the run's repository + the member's private ones when the CALLER is that member; never another member's): archived rows dropped, ONE row per name (private over repo over team), newest first (equal times by name), whole rendered files kept while they fit `limits.launchMaxBytes` (a file that does not fit is skipped, a later smaller one may still fit). An older launcher never asks, so its brief is unchanged (no client floor). FILES (`renderCases`, renderMemoryFile): `---`, `name: <name>`, `description: <one line>` (double-quoted, `\\\\` and `\\\"` escaped, when it is empty, starts with one of - ? : , [ ] { } # & * ! | > ' \" % @ ` or whitespace, contains `: ` or ` #`, or ends in whitespace), `metadata:`, `  type: <type>`, `---`, a blank line, the body (CRLF folded, leading blank lines and trailing whitespace cut), a final newline; `roundTrip` = parseMemoryFile of that text. The launcher writes every launch file into the memory dir, then MEMORY.md (`indexCases`, renderMemoryIndex): one `- [<name>](<name>.md) — <description>` line per memory in launch order, at most `limits.indexMaxLines`, empty text for none; MEMORY.md is NEVER stored. Codex gets the same index as one append layer. PARSE (`parseCases`, parseMemoryFile(file, text)): MEMORY.md and non-.md files are `file`; the file's STEM is the name (the frontmatter `name` is ignored; a stem off the pattern = `name`); CRLF folds to LF; the text must open with a `---` line and close the frontmatter with another (`frontmatter`); `description` = a plain, \"double-quoted\" (\\\\n \\\\t \\\\\\\" \\\\\\\\ escapes) or 'single-quoted' ('' = ') scalar, folded to one line, required (`description`); `type` under `metadata:` or at the top level, absent = `project`, else one of the contract values (`type`); other keys are dropped; the body is normalized as above and must be non-empty (`body`) and fit `limits.bodyMaxBytes` (`tooLarge`). A case's `text` may be spelled {prefix, repeat, times} = prefix + repeat × times. DIFF (`diffCases`, diffMemoryDir(written, dir)): at every turn end and at exit the launcher compares the dir with `written` (file name → the exact text it last synced there; kept beside the dir and shared by every run on that profile): a .md file (MEMORY.md aside) whose text differs or is new is parsed into `writes` (by file name) or `refused` {file, reason}; a written file that is gone = `archives` (its name). Unchanged files are never sent. The launcher sends them in ONE `memories.upsert {sessionId, mode: sync, writes: [{…, writtenAt = the file's mtime}], archives: [{name, writtenAt = now}]}` (at most `limits.upsertMaxWrites` writes a call), then records what it sent as written. UPSERT (`upsertCases`, decideUpsert(rows, write, run, mode); the server clamps writtenAt to its own clock first): a `user` write targets the member's private row of that name; any other type the run's shared row of that name, repository before team-wide (a run without a repository: team-wide only); a live row beats an archived one; none = `insert` at that scope (`private`, else `repo` with a repository, else `team`). Sync: identical type + description + body on a live row = `unchanged`; else the write wins (`update`, reviving an archived row) only when STRICTLY newer than the row's updated_at (an archived row's archived_at), else `stale` (the next launch brings the newer row). IMPORT (the one-time upload of a device's existing store, deduplicated by name): a name any LIVE row of the run has, in any scope, is `skipped`, as is a name archived at its target; a new name is inserted like a sync. A caller that is not the session's member (a shared device) never writes or reads `user` memories (`refused`). ARCHIVE (`archiveCases`, decideArchive(rows, name, writtenAt)): the live row the launch would have written for the name (private over repo over team) is archived when the deletion is strictly newer than its updated_at, else `stale`; no live row = `missing`. ACCESS: every call resolves the session named by `sessionId` (X-Exp-Session-Id style: the caller must be its device host, `isSessionPrincipal`) and its team through resolveTeamAccess (a member). THE LAUNCHER (apps/desktop crates/coding memory_sync.rs): a brief WITH `memories` writes them into the run's memory dir (claude: its per-project `memory/` dir; codex: a dir under the device's data dir, named with the index in one append layer) under a lock shared by every run on that store, keeping `written` as digests in a manifest beside the dir; a launch never overwrites a file with unsynced edits (its digest differs from `written`), never brings back a pending deletion, never touches a file it did not write (adopting one only when its text equals the launch file), and removes a file it wrote that no longer comes; MEMORY.md lists the launch memories, then every other memory file there (newest first). Files older than the launcher's takeover of the dir that it never wrote go up ONCE, at the dir's first sync, as the IMPORT (`memories.upsert {mode: import}`, writtenAt = the file's mtime; a name the team already has is skipped and the team's copy replaces the file at the next launch; a file that is not a memory stays untouched); they stay in the index until then. A `refused` file (a `user` memory from a shared device's host) is noted apart, never offered again while unchanged and never removed. The diff runs over the files it wrote and those changed since the takeover. Replayed by TS src/agent-memory.test.ts (every case list) and the launcher crate (Rust: renderCases, parseCases, indexCases, diffCases; launch, upsert and archive are the server's).",
+  "limits": {
+    "namePattern": "^[a-z0-9][a-z0-9-]*$",
+    "nameMax": 64,
+    "descriptionMax": 1024,
+    "bodyMaxBytes": 65536,
+    "indexMaxLines": 200,
+    "launchMaxBytes": 524288,
+    "upsertMaxWrites": 50
+  },
+  "renderCases": [
+    {
+      "name": "plain description",
+      "memory": {
+        "name": "dev-stack",
+        "description": "How to run the web app in a worktree",
+        "type": "reference",
+        "body": "Node 24 lives under n.\n"
+      },
+      "expected": "---\nname: dev-stack\ndescription: How to run the web app in a worktree\nmetadata:\n  type: reference\n---\n\nNode 24 lives under n.\n",
+      "roundTrip": {
+        "name": "dev-stack",
+        "description": "How to run the web app in a worktree",
+        "type": "reference",
+        "body": "Node 24 lives under n."
+      }
+    },
+    {
+      "name": "a description YAML would misread is double-quoted",
+      "memory": {
+        "name": "real-db-tests",
+        "description": "The gate skips *.real-db.test.ts: run them \"by hand\" on a disposable Postgres",
+        "type": "reference",
+        "body": "- docker run postgres"
+      },
+      "expected": "---\nname: real-db-tests\ndescription: \"The gate skips *.real-db.test.ts: run them \\\"by hand\\\" on a disposable Postgres\"\nmetadata:\n  type: reference\n---\n\n- docker run postgres\n",
+      "roundTrip": {
+        "name": "real-db-tests",
+        "description": "The gate skips *.real-db.test.ts: run them \"by hand\" on a disposable Postgres",
+        "type": "reference",
+        "body": "- docker run postgres"
+      }
+    },
+    {
+      "name": "a leading quote or dash is quoted too",
+      "memory": {
+        "name": "quote-start",
+        "description": "'mint' is the Linux box",
+        "type": "user",
+        "body": "Body"
+      },
+      "expected": "---\nname: quote-start\ndescription: \"'mint' is the Linux box\"\nmetadata:\n  type: user\n---\n\nBody\n",
+      "roundTrip": {
+        "name": "quote-start",
+        "description": "'mint' is the Linux box",
+        "type": "user",
+        "body": "Body"
+      }
+    },
+    {
+      "name": "line breaks in a description fold to one line; body loses leading blank lines and trailing space",
+      "memory": {
+        "name": "fold",
+        "description": "first line\n second line",
+        "type": "feedback",
+        "body": "\n\nThe rule.\n\n**Why:** because.  \n\n"
+      },
+      "expected": "---\nname: fold\ndescription: first line second line\nmetadata:\n  type: feedback\n---\n\nThe rule.\n\n**Why:** because.\n",
+      "roundTrip": {
+        "name": "fold",
+        "description": "first line second line",
+        "type": "feedback",
+        "body": "The rule.\n\n**Why:** because."
+      }
+    }
+  ],
+  "parseCases": [
+    {
+      "name": "Claude's own format: type under metadata, extra keys dropped, the stem is the name",
+      "file": "do-it-now.md",
+      "text": "---\nname: do-it-now\ndescription: Danny 2026-11-22 - never park work for a later wake\nmetadata:\n  node_type: memory\n  type: feedback\n  originSessionId: 43ebeb50\n  modified: 2026-11-22T14:01:35.688Z\n---\n\nDanny: \"do everything now\".\n",
+      "expected": {
+        "ok": true,
+        "memory": {
+          "name": "do-it-now",
+          "description": "Danny 2026-11-22 - never park work for a later wake",
+          "type": "feedback",
+          "body": "Danny: \"do everything now\"."
+        }
+      }
+    },
+    {
+      "name": "double-quoted description with escapes",
+      "file": "quoted.md",
+      "text": "---\nname: quoted\ndescription: \"The PR gate skips *.real-db.test.ts; a \\\"quote\\\" and a back\\\\slash\"\nmetadata:\n  type: reference\n---\nBody line\n",
+      "expected": {
+        "ok": true,
+        "memory": {
+          "name": "quoted",
+          "description": "The PR gate skips *.real-db.test.ts; a \"quote\" and a back\\slash",
+          "type": "reference",
+          "body": "Body line"
+        }
+      }
+    },
+    {
+      "name": "single-quoted description, '' is one quote",
+      "file": "single.md",
+      "text": "---\nname: single\ndescription: 'Danny''s rule: no stash'\ntype: user\n---\n\nNever git stash.\n",
+      "expected": {
+        "ok": true,
+        "memory": {
+          "name": "single",
+          "description": "Danny's rule: no stash",
+          "type": "user",
+          "body": "Never git stash."
+        }
+      }
+    },
+    {
+      "name": "top-level type, CRLF line ends",
+      "file": "crlf.md",
+      "text": "---\r\nname: crlf\r\ndescription: Windows file\r\ntype: project\r\n---\r\n\r\nLine one\r\nLine two\r\n",
+      "expected": {
+        "ok": true,
+        "memory": {
+          "name": "crlf",
+          "description": "Windows file",
+          "type": "project",
+          "body": "Line one\nLine two"
+        }
+      }
+    },
+    {
+      "name": "no type at all = project",
+      "file": "untyped.md",
+      "text": "---\nname: untyped\ndescription: An old file\n---\nBody\n",
+      "expected": {
+        "ok": true,
+        "memory": {
+          "name": "untyped",
+          "description": "An old file",
+          "type": "project",
+          "body": "Body"
+        }
+      }
+    },
+    {
+      "name": "the frontmatter name is ignored: the file's stem wins",
+      "file": "stem-wins.md",
+      "text": "---\nname: Something Else\ndescription: Renamed in the frontmatter only\nmetadata:\n  type: project\n---\nBody\n",
+      "expected": {
+        "ok": true,
+        "memory": {
+          "name": "stem-wins",
+          "description": "Renamed in the frontmatter only",
+          "type": "project",
+          "body": "Body"
+        }
+      }
+    },
+    {
+      "name": "MEMORY.md is never a memory",
+      "file": "MEMORY.md",
+      "text": "- [a](a.md) — b\n",
+      "expected": {
+        "ok": false,
+        "reason": "file"
+      }
+    },
+    {
+      "name": "not markdown",
+      "file": "turnrig-scripts.tgz",
+      "text": "binary",
+      "expected": {
+        "ok": false,
+        "reason": "file"
+      }
+    },
+    {
+      "name": "a stem outside the name pattern",
+      "file": "Bad_Name.md",
+      "text": "---\ndescription: x\n---\nBody\n",
+      "expected": {
+        "ok": false,
+        "reason": "name"
+      }
+    },
+    {
+      "name": "no frontmatter",
+      "file": "loose.md",
+      "text": "Just some notes\n",
+      "expected": {
+        "ok": false,
+        "reason": "frontmatter"
+      }
+    },
+    {
+      "name": "unclosed frontmatter",
+      "file": "open.md",
+      "text": "---\ndescription: x\nBody\n",
+      "expected": {
+        "ok": false,
+        "reason": "frontmatter"
+      }
+    },
+    {
+      "name": "empty description",
+      "file": "nodesc.md",
+      "text": "---\nname: nodesc\ndescription:\nmetadata:\n  type: project\n---\nBody\n",
+      "expected": {
+        "ok": false,
+        "reason": "description"
+      }
+    },
+    {
+      "name": "an unknown type",
+      "file": "badtype.md",
+      "text": "---\ndescription: x\nmetadata:\n  type: secret\n---\nBody\n",
+      "expected": {
+        "ok": false,
+        "reason": "type"
+      }
+    },
+    {
+      "name": "an empty body",
+      "file": "empty.md",
+      "text": "---\ndescription: x\ntype: project\n---\n\n   \n",
+      "expected": {
+        "ok": false,
+        "reason": "body"
+      }
+    },
+    {
+      "name": "a body over bodyMaxBytes",
+      "file": "huge.md",
+      "text": {
+        "prefix": "---\ndescription: x\ntype: project\n---\n",
+        "repeat": "0123456789abcdef",
+        "times": 4097
+      },
+      "expected": {
+        "ok": false,
+        "reason": "tooLarge"
+      }
+    }
+  ],
+  "launchCases": [
+    {
+      "name": "one per name: private over repo over team; archived rows never; newest first, names break ties",
+      "rows": [
+        {
+          "id": "t1",
+          "name": "stack",
+          "scope": "team",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": null
+        },
+        {
+          "id": "r1",
+          "name": "stack",
+          "scope": "repo",
+          "type": "project",
+          "description": "Repo stack",
+          "body": "Body.",
+          "updatedAt": "2026-12-02T10:00:00.000Z",
+          "archivedAt": null
+        },
+        {
+          "id": "p1",
+          "name": "me",
+          "scope": "private",
+          "type": "user",
+          "description": "Who I am",
+          "body": "Body.",
+          "updatedAt": "2026-12-03T10:00:00.000Z",
+          "archivedAt": null
+        },
+        {
+          "id": "r2",
+          "name": "ci",
+          "scope": "repo",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-04T10:00:00.000Z",
+          "archivedAt": null
+        },
+        {
+          "id": "t2",
+          "name": "old",
+          "scope": "team",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-05T10:00:00.000Z",
+          "archivedAt": "2026-12-06T10:00:00.000Z"
+        },
+        {
+          "id": "t3",
+          "name": "alpha",
+          "scope": "team",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-04T10:00:00.000Z",
+          "archivedAt": null
+        },
+        {
+          "id": "p2",
+          "name": "stack",
+          "scope": "private",
+          "type": "user",
+          "description": "My stack notes",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": null
+        }
+      ],
+      "expected": [
+        "t3",
+        "r2",
+        "p1",
+        "p2"
+      ]
+    }
+  ],
+  "indexCases": [
+    {
+      "name": "one pointer line per memory in launch order",
+      "memories": [
+        {
+          "name": "ci",
+          "description": "CI rules",
+          "type": "project",
+          "body": "x"
+        },
+        {
+          "name": "me",
+          "description": "Who I\nam",
+          "type": "user",
+          "body": "x"
+        }
+      ],
+      "expected": "- [ci](ci.md) — CI rules\n- [me](me.md) — Who I am\n"
+    },
+    {
+      "name": "nothing = an empty file",
+      "memories": [],
+      "expected": ""
+    }
+  ],
+  "diffCases": [
+    {
+      "name": "unchanged files are not sent; edited and new ones are; a written file that is gone is archived; the index and other files are ignored",
+      "written": {
+        "a.md": "---\nname: a\ndescription: A\nmetadata:\n  type: project\n---\n\nOld\n",
+        "b.md": "---\nname: b\ndescription: B\nmetadata:\n  type: project\n---\n\nSame\n",
+        "gone.md": "---\nname: gone\ndescription: G\nmetadata:\n  type: project\n---\n\nG\n",
+        "MEMORY.md": "- [a](a.md) — A\n"
+      },
+      "dir": {
+        "a.md": "---\nname: a\ndescription: A\nmetadata:\n  type: project\n---\n\nNew\n",
+        "b.md": "---\nname: b\ndescription: B\nmetadata:\n  type: project\n---\n\nSame\n",
+        "new-one.md": "---\nname: new-one\ndescription: Fresh\nmetadata:\n  type: feedback\n---\n\nRule\n",
+        "MEMORY.md": "- [a](a.md) — A, edited by the agent\n",
+        "Broken.md": "no frontmatter",
+        "notes.txt": "x"
+      },
+      "expected": {
+        "writes": [
+          {
+            "name": "a",
+            "description": "A",
+            "type": "project",
+            "body": "New"
+          },
+          {
+            "name": "new-one",
+            "description": "Fresh",
+            "type": "feedback",
+            "body": "Rule"
+          }
+        ],
+        "archives": [
+          "gone"
+        ],
+        "refused": [
+          {
+            "file": "Broken.md",
+            "reason": "name"
+          }
+        ]
+      }
+    }
+  ],
+  "upsertCases": [
+    {
+      "name": "a new shared memory lands at the run's repository",
+      "rows": [],
+      "write": {
+        "name": "ci",
+        "type": "project",
+        "description": "A fact",
+        "body": "Body.",
+        "writtenAt": "2026-12-02T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "sync",
+      "expected": {
+        "action": "insert",
+        "scope": "repo"
+      }
+    },
+    {
+      "name": "a new shared memory without a repository is team-wide",
+      "rows": [],
+      "write": {
+        "name": "ci",
+        "type": "project",
+        "description": "A fact",
+        "body": "Body.",
+        "writtenAt": "2026-12-02T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": false
+      },
+      "mode": "sync",
+      "expected": {
+        "action": "insert",
+        "scope": "team"
+      }
+    },
+    {
+      "name": "a new user memory is the member's private row",
+      "rows": [
+        {
+          "id": "t1",
+          "name": "me",
+          "scope": "team",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": null
+        }
+      ],
+      "write": {
+        "name": "me",
+        "type": "user",
+        "description": "A fact",
+        "body": "Body.",
+        "writtenAt": "2026-12-02T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "sync",
+      "expected": {
+        "action": "insert",
+        "scope": "private"
+      }
+    },
+    {
+      "name": "an existing team-wide name is updated in place (repo run)",
+      "rows": [
+        {
+          "id": "t1",
+          "name": "stack",
+          "scope": "team",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": null
+        }
+      ],
+      "write": {
+        "name": "stack",
+        "type": "project",
+        "description": "A fact",
+        "body": "New.",
+        "writtenAt": "2026-12-02T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "sync",
+      "expected": {
+        "action": "update",
+        "id": "t1"
+      }
+    },
+    {
+      "name": "the repo row wins over the team row of that name",
+      "rows": [
+        {
+          "id": "t1",
+          "name": "stack",
+          "scope": "team",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": null
+        },
+        {
+          "id": "r1",
+          "name": "stack",
+          "scope": "repo",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": null
+        }
+      ],
+      "write": {
+        "name": "stack",
+        "type": "project",
+        "description": "A fact",
+        "body": "New.",
+        "writtenAt": "2026-12-02T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "sync",
+      "expected": {
+        "action": "update",
+        "id": "r1"
+      }
+    },
+    {
+      "name": "identical content is unchanged",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "stack",
+          "scope": "repo",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": null
+        }
+      ],
+      "write": {
+        "name": "stack",
+        "type": "project",
+        "description": "A fact",
+        "body": "Body.",
+        "writtenAt": "2026-12-02T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "sync",
+      "expected": {
+        "action": "unchanged",
+        "id": "r1"
+      }
+    },
+    {
+      "name": "last writer wins: an older write than the row is stale",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "stack",
+          "scope": "repo",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-03T10:00:00.000Z",
+          "archivedAt": null
+        }
+      ],
+      "write": {
+        "name": "stack",
+        "type": "project",
+        "description": "A fact",
+        "body": "New.",
+        "writtenAt": "2026-12-02T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "sync",
+      "expected": {
+        "action": "stale",
+        "id": "r1"
+      }
+    },
+    {
+      "name": "equal times are stale (strictly newer wins)",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "stack",
+          "scope": "repo",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-02T10:00:00.000Z",
+          "archivedAt": null
+        }
+      ],
+      "write": {
+        "name": "stack",
+        "type": "project",
+        "description": "A fact",
+        "body": "New.",
+        "writtenAt": "2026-12-02T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "sync",
+      "expected": {
+        "action": "stale",
+        "id": "r1"
+      }
+    },
+    {
+      "name": "an archived row is revived by a newer write",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "stack",
+          "scope": "repo",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": "2026-12-02T10:00:00.000Z"
+        }
+      ],
+      "write": {
+        "name": "stack",
+        "type": "project",
+        "description": "A fact",
+        "body": "Body.",
+        "writtenAt": "2026-12-03T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "sync",
+      "expected": {
+        "action": "update",
+        "id": "r1"
+      }
+    },
+    {
+      "name": "a write older than the archive is stale",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "stack",
+          "scope": "repo",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": "2026-12-03T10:00:00.000Z"
+        }
+      ],
+      "write": {
+        "name": "stack",
+        "type": "project",
+        "description": "A fact",
+        "body": "New.",
+        "writtenAt": "2026-12-02T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "sync",
+      "expected": {
+        "action": "stale",
+        "id": "r1"
+      }
+    },
+    {
+      "name": "a live team row beats an archived repo row of the name",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "stack",
+          "scope": "repo",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": "2026-12-02T10:00:00.000Z"
+        },
+        {
+          "id": "t1",
+          "name": "stack",
+          "scope": "team",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": null
+        }
+      ],
+      "write": {
+        "name": "stack",
+        "type": "project",
+        "description": "A fact",
+        "body": "New.",
+        "writtenAt": "2026-12-03T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "sync",
+      "expected": {
+        "action": "update",
+        "id": "t1"
+      }
+    },
+    {
+      "name": "import: a name any live row has is skipped (dedup by name, any scope)",
+      "rows": [
+        {
+          "id": "p1",
+          "name": "stack",
+          "scope": "private",
+          "type": "user",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": null
+        }
+      ],
+      "write": {
+        "name": "stack",
+        "type": "project",
+        "description": "A fact",
+        "body": "Device copy.",
+        "writtenAt": "2026-12-03T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "import",
+      "expected": {
+        "action": "skipped",
+        "id": "p1"
+      }
+    },
+    {
+      "name": "import: a name archived at its target stays archived",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "stack",
+          "scope": "repo",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": "2026-12-02T10:00:00.000Z"
+        }
+      ],
+      "write": {
+        "name": "stack",
+        "type": "project",
+        "description": "A fact",
+        "body": "Body.",
+        "writtenAt": "2026-12-03T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "import",
+      "expected": {
+        "action": "skipped",
+        "id": "r1"
+      }
+    },
+    {
+      "name": "import: a new name is inserted like a sync",
+      "rows": [],
+      "write": {
+        "name": "fresh",
+        "type": "user",
+        "description": "A fact",
+        "body": "Body.",
+        "writtenAt": "2026-12-03T10:00:00.000Z"
+      },
+      "run": {
+        "hasRepo": true
+      },
+      "mode": "import",
+      "expected": {
+        "action": "insert",
+        "scope": "private"
+      }
+    }
+  ],
+  "archiveCases": [
+    {
+      "name": "a deleted file archives the row the launch wrote (private first)",
+      "rows": [
+        {
+          "id": "t1",
+          "name": "me",
+          "scope": "team",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": null
+        },
+        {
+          "id": "p1",
+          "name": "me",
+          "scope": "private",
+          "type": "user",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": null
+        }
+      ],
+      "memory": "me",
+      "writtenAt": "2026-12-02T10:00:00.000Z",
+      "expected": {
+        "action": "archive",
+        "id": "p1"
+      }
+    },
+    {
+      "name": "a row written after the deletion stays",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "ci",
+          "scope": "repo",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-03T10:00:00.000Z",
+          "archivedAt": null
+        }
+      ],
+      "memory": "ci",
+      "writtenAt": "2026-12-02T10:00:00.000Z",
+      "expected": {
+        "action": "stale",
+        "id": "r1"
+      }
+    },
+    {
+      "name": "a name with no live row is missing",
+      "rows": [
+        {
+          "id": "r1",
+          "name": "ci",
+          "scope": "repo",
+          "type": "project",
+          "description": "A fact",
+          "body": "Body.",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "archivedAt": "2026-12-02T10:00:00.000Z"
+        }
+      ],
+      "memory": "ci",
+      "writtenAt": "2026-12-03T10:00:00.000Z",
+      "expected": {
+        "action": "missing"
+      }
+    }
+  ]
+}

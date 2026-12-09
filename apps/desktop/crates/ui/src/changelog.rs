@@ -50,16 +50,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-08-one-settings",
-    date: "2026-12-08",
-    title: "One Settings dialog, sealed app writes, and a steadier desktop environment",
-    summary: "Desktop and CLI 0.14.199, Android 0.14.171 and iOS 0.14.155 (after App Store review): Settings is one dialog with search on every platform, apps write sealed like your own messages, and eDE stays responsive under load.",
-    body: r##"- **One Settings dialog**: navigation with search, This device, Devices and the team switcher in one place; phones show it as a full-screen list.
-- **Sealed app writes**: a session an app starts and a card it answers leave sealed, like your own messages.
-- **Chats**: phones follow the bottom only when you are there, with a hint for new messages, and no "waiting on" line while the tree is busy.
-- **Find in chat**: counts only what the screen draws, and finds older sent inputs on the web.
-- **CI Secrets**: a repository's CI secrets get their own section.
-- **Steadier desktop**: eDE keeps its main loop free (captures, Xwayland and journald off the loop) and always restarts Xwayland; the desktop app survives a lost X server."##,
+    id: "2026-12-09-desktop-0-14-200",
+    date: "2026-12-09",
+    title: "Shared agent memory, steadier sessions and a calmer desktop",
+    summary: "Desktop and CLI 0.14.200: agents share their memories across the team's devices, sign-in codes and missing rows no longer stall or end sessions, and one session write draws one frame.",
+    body: r##"- **Shared agent memory**: each run's memories go to the team, and every device imports its existing store once.
+- **Steadier sessions**: an answered sign-in code no longer holds a pending update, a child holding work is never ended by a stale process report, and a run is no longer killed while its row refetches.
+- **Agents**: every app has its agent, an agent can have a repository, and a trigger pauses after 3 identical failures.
+- **Faster desktop**: one session write draws one frame, and a running workflow lays out only its own rows.
+- **Clearer errors**: a refused sign-out or login removal shows the machine's own reason."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

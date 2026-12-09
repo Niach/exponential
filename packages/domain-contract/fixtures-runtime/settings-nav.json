@@ -387,8 +387,6 @@
   },
   "dialog": {
     "frame": {
-      "width": 860,
-      "height": 600,
       "sidebar": 256
     },
     "pages": {

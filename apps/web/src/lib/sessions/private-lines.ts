@@ -3,6 +3,7 @@ import type { MessageCard } from "@exp/db-schema/domain"
 import { PRIVATE_PR_LEAD, PRIVATE_REPLY_LEAD, PRIVATE_REPORT_LEAD } from "@exp/domain-contract/chats"
 import type { Event } from "@/db/schema"
 import { TRIGGER_COPY } from "@/lib/agents/triggers"
+import { triggerCardHint } from "@exp/domain-contract/agent-settings"
 import { askHiddenText, privateText } from "@/lib/sessions/bus"
 import { clearCard, isSealedBody, isSealedCard } from "@/lib/sessions/sealed"
 import type { Tx } from "@/lib/sessions/tx"
@@ -134,7 +135,10 @@ export async function hidePrivateLinesInTx(tx: Tx, rootIds: readonly string[]): 
   }
   for (const row of firings.rows) {
     const payload = { rootId: row.rootId, sessionId: row.sessionId }
-    const body = TRIGGER_COPY.event({ name: `session.ended`, emittedBy: firingEmitter(row.body), payload })
+    const line = TRIGGER_COPY.event({ name: `session.ended`, emittedBy: firingEmitter(row.body), payload })
+    // #FEED-365: the firing keeps its failure hint.
+    const triggerId = (row.card as { triggerId?: unknown } | null)?.triggerId
+    const body = typeof triggerId === `string` ? `${line}\n\n${triggerCardHint(triggerId)}` : line
     if (body !== row.body) changes.push({ id: row.id, body, card: row.card })
   }
   if (changes.length === 0) return 0

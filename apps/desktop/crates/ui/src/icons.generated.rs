@@ -495,6 +495,8 @@ pub const ATTACHMENT_VIDEO: ExpIcon = ExpIcon::FilePlay;
 pub const AUTH_PASSKEY: ExpIcon = ExpIcon::Fingerprint;
 /// Registry concept `automation-off` -> Lucide `ban`.
 pub const AUTOMATION_OFF: ExpIcon = ExpIcon::Ban;
+/// Registry concept `board-flow` -> Lucide `chart-line`.
+pub const BOARD_FLOW: ExpIcon = ExpIcon::ChartLine;
 /// Registry concept `call-end` -> Lucide `phone-off`.
 pub const CALL_END: ExpIcon = ExpIcon::PhoneOff;
 /// Registry concept `call-incoming` -> Lucide `phone-incoming`.
@@ -1185,6 +1187,7 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "attachment-video" => ATTACHMENT_VIDEO,
         "auth-passkey" => AUTH_PASSKEY,
         "automation-off" => AUTOMATION_OFF,
+        "board-flow" => BOARD_FLOW,
         "call-end" => CALL_END,
         "call-incoming" => CALL_INCOMING,
         "call-mute" => CALL_MUTE,
