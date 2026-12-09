@@ -537,6 +537,8 @@ impl ScopePill {
                     .min_w_0()
                     .child(div().absolute().top_0().left_0().size_full().child(view))
                     .child(
+                        // The host's trigger inside is the control (its own role + name).
+                        // a11y: a click guard, not a control
                         div()
                             .id(id)
                             .on_click(move |_, _, cx| {
