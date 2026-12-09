@@ -186,7 +186,8 @@ public enum ScopePicker {
         public let options: [Option]
     }
 
-    private struct Index {
+    /// Internal: the Select arm (`ScopePicker+Select.swift`) reads it.
+    struct Index {
         let teams: [Team]
         let teamById: [String: Team]
         let boardsByTeam: [String: [Board]]
@@ -425,7 +426,7 @@ extension ScopePicker {
     }
 
     /// The checked teams, sidebar order; nil (or none left) = every team.
-    private static func checkedTeams(_ teams: [Team], _ teamIds: [String]?) -> [Team] {
+    static func checkedTeams(_ teams: [Team], _ teamIds: [String]?) -> [Team] {
         let kept = teams.filter { teamIds?.contains($0.id) == true }
         return teamIds == nil || kept.isEmpty ? teams : kept
     }

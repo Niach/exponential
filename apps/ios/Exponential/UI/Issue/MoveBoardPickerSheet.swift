@@ -37,13 +37,8 @@ struct MoveBoardPicker: View {
             world: ScopeWorld.world(teams: teams, boards: boards),
             mode: .teamBoard,
             value: ScopePicker.Value(teamId: selected?.teamId, boardId: selected?.id),
-            hint: title,
             teamIcons: Dictionary(
                 teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
-                uniquingKeysWith: { first, _ in first }
-            ),
-            boardColors: Dictionary(
-                boards.compactMap { board in board.color.map { (board.id, $0) } },
                 uniquingKeysWith: { first, _ in first }
             ),
             open: open,

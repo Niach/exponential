@@ -1172,7 +1172,7 @@ const MENU_SHEET_PROPS = { side: `bottom`, dismissible: true }
  *  presents as THE bottom action sheet: the Drawer's
  *  overlay, content and handle parts (a drag down dismisses), its rows the
  *  Menu's. The Drawer parts while it does, else null. */
-function createMenuSheet(node: () => UiNode): Accessor<PartFn | null> {
+export function createMenuSheet(node: () => UiNode): Accessor<PartFn | null> {
   const ctx = useSurfaceContext()
   const md = () => Number(ctx.theme.tokens.breakpoint?.md) || MENU_SHEET_BREAKPOINT
   const compact = createMemo(() => createMediaQuery(menuSheetMedia(md()))())

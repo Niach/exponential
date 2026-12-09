@@ -153,3 +153,28 @@ fn constants() {
     assert_eq!(SCOPE_PICKER.multi_pick.test_ids.only, f["multiPick"]["testIds"]["only"].as_str().unwrap());
     assert_eq!(SCOPE_PICKER.reason_hints["cue:repo"].as_deref(), f["reasonHints"]["cue:repo"].as_str());
 }
+
+#[test]
+fn select_node_cases() {
+    let f = fixture();
+    for case in f["select"]["nodeCases"].as_array().unwrap() {
+        let input: domain::scope_picker::ScopeSelectInput = serde_json::from_value(merged(&f, &case["input"])).unwrap();
+        let got = domain::scope_picker::scope_select_props(&input);
+        match case.get("expected") {
+            Some(want) => assert_eq!(got, *want, "{}", case["name"]),
+            None => assert_eq!(got["value"], case["expected_value"], "{}", case["name"]),
+        }
+    }
+}
+
+#[test]
+fn select_change_cases() {
+    let f = fixture();
+    for case in f["select"]["changeCases"].as_array().unwrap() {
+        let world: ScopeWorld = serde_json::from_value(f["world"].clone()).unwrap();
+        let i = &case["input"];
+        let mode: ScopeMode = serde_json::from_value(i["mode"].clone()).unwrap();
+        let got = domain::scope_picker::scope_select_change(&world, mode, i["multi"].as_bool().unwrap_or(false), i["value"].as_str().unwrap(), i["locked"].as_str());
+        assert_eq!(json!(got), case["expected"], "{}", case["name"]);
+    }
+}
