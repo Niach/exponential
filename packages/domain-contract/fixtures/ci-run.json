@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-1617 / #EXP-1804, redesigned by #EXP-2172 (the approved CI redesign, session 64abb994, Danny 2026-11-27): THE CI RUN PAGE (view `ci-run`, ×4: web /t/$teamSlug/ci/$runId?job=<jobId>, the desktop, iOS, Android; the target of every check's `details_url` our CI writes). genUI catalog only. DATA: the synced `ci_runs` row (with `title`, `provider`, `externalUrl`, `externalAccess`) + its `ci_jobs` rows, the runner devices' labels, the PR (number, base), the author (users shape), the repository's full name, and the selected job's LOG fetched on demand (tRPC `ci.log{jobId, offset}` → {text, nextOffset, complete}; read once from 0, then while not complete from `nextOffset` every `liveTailMs`; a GitHub job's log comes from GitHub once it finished, reading empty while it runs). THE HEAD (#EXP-2169 \"one look\": no Breadcrumb, as the issue page has none; the sidebar and the work tab navigate): the `Heading` = the run's TITLE (ci-page.json's row title rule) and a muted line `name #n · repository · <age>` (the age = the catalog's formatRelativeTime of startedAt, else createdAt); phones put `name #n` / repository in the platform's page header and start the tree with the title. Then ONE LINE: the CHIP STRIP (`chips`: status with its dot, ref → base, sha, #PR, author, duration, runners; a chip without data is left out) and the ACTIONS (`actions`): THE one default Button = `primary` (copy.cancel = `ci.cancel{runId}` while it runs or waits; copy.rerunFailed = `ci.rerun{runId, failedOnly: true}` after a failure; copy.rerunAll = `ci.rerun{failedOnly: false}` after a pass; then open the returned run when it differs: ours = a new run, GitHub = the same run, a new attempt), copy.fix (outline, icon bot) when it failed = THE new-chat composer on the run's team and repository with `fixPrompt` as its text, and a ⋯ `Menu` (Button ghost icon `ellipsis`, copy.more) of `menu`: copy.rerunAll, copy.openExternal (opens externalUrl). A GitHub run without Actions: write has no primary (Open on GitHub stays in ⋯). Wide: a Toolbar with the chips and the actions in its trailing slot; phones: the chips wrap, the actions below. FAILURE SUMMARY (`failureSummary`): once the selected FAILED job's log is read and holds an error line, an `Alert` type error: title copy.failure.title, message = its first error line; none before (logs are read on demand; no test counting). An `error` run (the pipeline file did not plan) shows an Alert copy.pipelineError with the error instead of the jobs. JOBS (`jobRows` in planner order; statuses and tones = ci-page.json `statusTones`; `jobsCaption` = the non-zero counts failed · running · queued · passed · skipped): WIDE (#EXP-2439) the list's head (copy.jobs over the counts as a wrapping caption: they read in full), a search `Input` (copy.filterJobs, variant box; only when the run has MORE than `jobFilterAbove` jobs, a filter over a few is noise, and then the filter applies only while it shows) whose text keeps only the rows whose title holds it (trimmed, any case; the host passes the text back to the builder as `filter`, copy.noJobMatches when none is left), then a title-less `Section` in a `ScrollArea` of its own (a fixed max height), one `Row` per job (leading the status Icon, title = check name, subtitle = reason text, meta = duration, selected) beside the selected job (#EXP-2439: NO card, one level: a Stack of its head, a `title` Text of its check name over a `muted` Text of `jobSummary`: `Failed after {d}` / `Passed in {d}` / `Running for {d}` (+ ` on {runner}`), copy.jobSummary.queued, a skip's reason) holding its steps as a `Trace` of collapsible `TraceItem`s (title, status, description = duration) where the failed (else running, else last) step is OPEN and holds the log: ONE `CodeBlock{title: copy.log, language: ansi, lineNumbers: true, wrap: false, copyable: true, maxLines: logMaxLines.wide | .phone, highlight: logView(text).highlight, follow: the job is not completed}` (copy.emptyLog as muted Text when the job has no log and is not running; a job without steps shows the log under the job's head). PHONES the same head, filter and Section (no scroll of its own); the Section rows carry a chevron and DRILL into the job (`jobOpen`): the job alone (the platform's back returns). A JobGraph of stages comes with genUI (#EXP-2204). SELECTION (`defaultJob`): the `job` query param when it names a job of the run, else the first FAILING job, else the first RUNNING one, else the first; selecting rewrites `?job=`. `steps`: queued → pending, in_progress → running, completed success → done, skipped/neutral → skipped, other → error; description = its duration. `logView`: `##[group]X` → `▸ X`, `##[endgroup]` dropped, `##[error]X` → `Error: X` (its displayed line into `highlight`), `##[warning]X` → `Warning: X`; a trailing newline adds no empty last line. `fixPrompt`: copy.fixPrompt.head (sha = its 7), .job when a failing job is named, .read, then, when the log is read, a blank line, .tail and the last `fixLogLines` lines of logView(log).code in a ```text fence. testIds name the parts for the e2e/shots. The trees are pinned by ci-run-view.json.",
+  "$comment": "#EXP-1617 / #EXP-1804, redesigned by #EXP-2172 (the approved CI redesign, session 64abb994, Danny 2026-11-27): THE CI RUN PAGE (view `ci-run`, ×4: web /t/$teamSlug/ci/$runId?job=<jobId>, the desktop, iOS, Android; the target of every check's `details_url` our CI writes). genUI catalog only. DATA: the synced `ci_runs` row (with `title`, `provider`, `externalUrl`, `externalAccess`) + its `ci_jobs` rows, the runner devices' labels, the PR (number, base), the author (users shape), the repository's full name, and the selected job's LOG fetched on demand (tRPC `ci.log{jobId, offset}` → {text, nextOffset, complete}; read once from 0, then while not complete from `nextOffset` every `liveTailMs`; a GitHub job's log comes from GitHub once it finished, reading empty while it runs). THE HEAD (#EXP-2169 \"one look\": no Breadcrumb, as the issue page has none; the sidebar and the work tab navigate): the `Heading` = the run's TITLE (ci-page.json's row title rule) and a muted line `name #n · repository · <age>` (the age = the catalog's formatRelativeTime of startedAt, else createdAt); phones put `name #n` / repository in the platform's page header and start the tree with the title. Then ONE LINE: the CHIP STRIP (`chips`: status with its dot, ref → base, sha, #PR, author, duration, runners; a chip without data is left out) and the ACTIONS (`actions`): THE one default Button = `primary` (copy.cancel = `ci.cancel{runId}` while it runs or waits; copy.rerunFailed = `ci.rerun{runId, failedOnly: true}` after a failure; copy.rerunAll = `ci.rerun{failedOnly: false}` after a pass; then open the returned run when it differs: ours = a new run, GitHub = the same run, a new attempt), copy.fix (outline, icon bot) when it failed = THE new-chat composer on the run's team and repository with `fixPrompt` as its text, and a ⋯ `Menu` (Button ghost icon `ellipsis`, copy.more) of `menu`: copy.rerunAll, copy.openExternal (opens externalUrl). A GitHub run without Actions: write has no primary (Open on GitHub stays in ⋯). Wide: a Toolbar with the chips and the actions in its trailing slot; phones: the chips wrap, the actions below. FAILURE SUMMARY (`failureSummary`): once the selected FAILED job's log is read and holds an error line, an `Alert` type error: title copy.failure.title, message = its first error line; none before (logs are read on demand; no test counting). An `error` run (the pipeline file did not plan) shows an Alert copy.pipelineError with the error instead of the jobs. JOBS (`jobRows` in planner order; statuses and tones = ci-page.json `statusTones`; `jobsCaption` = the non-zero counts failed · running · queued · passed · skipped): WIDE (#EXP-2439) the list's head (copy.jobs over the counts as a wrapping caption: they read in full), a search `Input` (copy.filterJobs, variant box; only when the run has MORE than `jobFilterAbove` jobs, a filter over a few is noise, and then the filter applies only while it shows) whose text keeps only the rows whose title holds it (trimmed, any case; the host passes the text back to the builder as `filter`, copy.noJobMatches when none is left), then a title-less `Section` in a `ScrollArea` of its own (a fixed max height), one `Row` per job (leading the status Icon, title = check name, subtitle = reason text, meta = duration, selected) beside the selected job (#EXP-2439: NO card, one level: a Stack of its head, a `title` Text of its check name over a `muted` Text of `jobSummary`: `Failed after {d}` / `Passed in {d}` / `Running for {d}` (+ ` on {runner}`), copy.jobSummary.queued, a skip's reason) holding its steps as a `Trace` of collapsible `TraceItem`s (title, status, description = duration) where the failed (else running, else last) step is OPEN and holds the log: ONE `CodeBlock{title: copy.log, language: ansi, lineNumbers: true, wrap: false, copyable: true, maxLines: logMaxLines.wide | .phone, highlight: logView(text).highlight, follow: the job is not completed}` (copy.emptyLog as muted Text when the job has no log and is not running; a job without steps shows the log under the job's head). PHONES the same head, filter and Section (no scroll of its own); the Section rows carry a chevron and DRILL into the job (`jobOpen`): the job alone (the platform's back returns). A JobGraph of stages comes with genUI (#EXP-2204). SELECTION (`defaultJob`): the `job` query param when it names a job of the run, else the first FAILING job, else the first RUNNING one, else the first; selecting rewrites `?job=`. `steps`: queued → pending, in_progress → running, completed success → done, skipped/neutral → skipped, other → error; description = its duration. `logView`: `##[group]X` → `▸ X`, `##[endgroup]` dropped, `##[error]X` → `Error: X` (its displayed line into `highlight`), `##[warning]X` → `Warning: X`; a trailing newline adds no empty last line. `fixPrompt`: copy.fixPrompt.head (sha = its 7), .job when a failing job is named, .read, then, when the log is read, a blank line, .tail and the last `fixLogLines` lines of logView(log).code in a ```text fence. testIds name the parts for the e2e/shots. The trees are pinned by ci-run-view.json. #EXP-2665 (Danny 2026-12-09, \"detail view ... just like in github\"): WIDE, a run with more than one job draws THE catalogue's `JobGraph` over the jobs list and the selected job (`jobGraph` = `ciJobGraph`, `jobGraphCases`: planner order, name = the check, status = the job's (`skipped` for a planned skip), duration, `needs` = the ids of the jobs whose `key` it names; `value` = the selected job; a node's `select` picks the job, event ci-graph-select {id}); phones keep the list (the JobGraph's own list form adds nothing). THE JOB'S LOG is ONE `LogView` (no Trace, no CodeBlock): `lines` = `ciLogLines(log)` (raw: the runner's `##[group]` per step folds, `##[error]` marks the line, LogView searches and links lines), `sections` = `ciLogSections` (`logSectionsCases`: per `##[group]` the step of that name, else the step whose name starts the title, `{status, duration}` in the catalogue's ciStatus; a group without a step: failed with an `##[error]`, running when last of a running job, else passed), `follow` = the job is not completed, `maxLines` = logMaxLines; the job's head (check name, jobSummary) stays above it. #EXP-2665 (Danny 2026-12-09, \"Remove it\"): the run page has NO Fix with an agent button (`actions.fix` is no longer drawn; Re-run / Cancel and the ⋯ menu stay), nothing on CI asks the viewer to act.",
   "copy": {
     "title": "Run #{number}",
     "jobs": "Jobs",
@@ -686,7 +686,9 @@
         "runnerLabel": "mint",
         "startedAt": "2026-11-13T10:00:00.000Z",
         "completedAt": "2026-11-13T10:04:10.000Z",
-        "steps": []
+        "steps": [],
+        "key": "build",
+        "needs": []
       },
       {
         "id": "j2",
@@ -727,6 +729,10 @@
             "startedAt": null,
             "completedAt": null
           }
+        ],
+        "key": "test",
+        "needs": [
+          "build"
         ]
       },
       {
@@ -739,7 +745,11 @@
         "runnerLabel": null,
         "startedAt": null,
         "completedAt": "2026-11-13T10:12:40.000Z",
-        "steps": []
+        "steps": [],
+        "key": "deploy",
+        "needs": [
+          "test"
+        ]
       }
     ],
     "selected": "j2",
@@ -1262,6 +1272,303 @@
       },
       "log": "##[group]Build\nok\n##[endgroup]\n",
       "expected": null
+    }
+  ],
+  "jobGraphCases": [
+    {
+      "name": "the specimen: build → test → deploy",
+      "jobs": [
+        {
+          "id": "j1",
+          "check": "build",
+          "position": 0,
+          "status": "completed",
+          "conclusion": "success",
+          "reason": null,
+          "runnerLabel": "mint",
+          "startedAt": "2026-11-13T10:00:00.000Z",
+          "completedAt": "2026-11-13T10:04:10.000Z",
+          "steps": [],
+          "key": "build",
+          "needs": []
+        },
+        {
+          "id": "j2",
+          "check": "test (linux)",
+          "position": 1,
+          "status": "completed",
+          "conclusion": "failure",
+          "reason": null,
+          "runnerLabel": "mint",
+          "startedAt": "2026-11-13T10:04:15.000Z",
+          "completedAt": "2026-11-13T10:12:40.000Z",
+          "steps": [
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "startedAt": 1794564255000,
+              "completedAt": 1794564259000
+            },
+            {
+              "name": "Install",
+              "status": "completed",
+              "conclusion": "success",
+              "startedAt": 1794564259000,
+              "completedAt": 1794564301000
+            },
+            {
+              "name": "Unit tests",
+              "status": "completed",
+              "conclusion": "failure",
+              "startedAt": 1794564301000,
+              "completedAt": 1794564760000
+            },
+            {
+              "name": "Upload report",
+              "status": "completed",
+              "conclusion": "skipped",
+              "startedAt": null,
+              "completedAt": null
+            }
+          ],
+          "key": "test",
+          "needs": [
+            "build"
+          ]
+        },
+        {
+          "id": "j3",
+          "check": "deploy",
+          "position": 2,
+          "status": "completed",
+          "conclusion": "skipped",
+          "reason": "needs",
+          "runnerLabel": null,
+          "startedAt": null,
+          "completedAt": "2026-11-13T10:12:40.000Z",
+          "steps": [],
+          "key": "deploy",
+          "needs": [
+            "test"
+          ]
+        }
+      ],
+      "now": "2026-11-13T10:14:00.000Z",
+      "expected": [
+        {
+          "id": "j1",
+          "name": "build",
+          "status": "passed",
+          "duration": "4m 10s",
+          "needs": []
+        },
+        {
+          "id": "j2",
+          "name": "test (linux)",
+          "status": "failed",
+          "duration": "8m 25s",
+          "needs": [
+            "j1"
+          ]
+        },
+        {
+          "id": "j3",
+          "name": "deploy",
+          "status": "skipped",
+          "needs": [
+            "j2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unknown needs drop; a planned skip is skipped; no keys = one column",
+      "jobs": [
+        {
+          "id": "a",
+          "key": "lint",
+          "check": "lint",
+          "position": 0,
+          "needs": [],
+          "status": "completed",
+          "conclusion": "success",
+          "reason": null,
+          "startedAt": "2026-11-13T10:00:00.000Z",
+          "completedAt": "2026-11-13T10:00:30.000Z"
+        },
+        {
+          "id": "b",
+          "key": "e2e",
+          "check": "e2e",
+          "position": 1,
+          "needs": [
+            "lint",
+            "gone"
+          ],
+          "status": "completed",
+          "conclusion": "skipped",
+          "reason": "paths",
+          "startedAt": null,
+          "completedAt": null
+        },
+        {
+          "id": "c",
+          "key": null,
+          "check": "bench",
+          "position": 2,
+          "needs": null,
+          "status": "in_progress",
+          "conclusion": null,
+          "reason": null,
+          "startedAt": "2026-11-13T10:01:00.000Z",
+          "completedAt": null
+        }
+      ],
+      "now": "2026-11-13T10:02:00.000Z",
+      "expected": [
+        {
+          "id": "a",
+          "name": "lint",
+          "status": "passed",
+          "duration": "30s",
+          "needs": []
+        },
+        {
+          "id": "b",
+          "name": "e2e",
+          "status": "skipped",
+          "needs": [
+            "a"
+          ]
+        },
+        {
+          "id": "c",
+          "name": "bench",
+          "status": "running",
+          "duration": "1m 0s",
+          "needs": []
+        }
+      ]
+    }
+  ],
+  "logSectionsCases": [
+    {
+      "name": "the specimen: Checkout <sha> takes the Checkout step, the failed step is failed",
+      "log": "##[group]Checkout 8f3c2a9d1e7b\n##[endgroup]\n##[group]Install\nbun install v1.3.14\n1652 packages installed [611.00ms]\n##[endgroup]\n##[group]Unit tests\n\u001b[32m✓\u001b[0m src/lib/ci/state.test.ts (6 tests) 12ms\n\u001b[32m✓\u001b[0m src/lib/ci/logs.test.ts (3 tests) 9ms\n\u001b[31m×\u001b[0m src/lib/ci/train.test.ts > squashes each PR in order\n  AssertionError: expected 'conflict' to be 'composed'\n Test Files  1 failed | 2 passed (3)\n##[error]exited with code 1\n##[endgroup]\n",
+      "steps": [
+        {
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "startedAt": 1794564255000,
+          "completedAt": 1794564259000
+        },
+        {
+          "name": "Install",
+          "status": "completed",
+          "conclusion": "success",
+          "startedAt": 1794564259000,
+          "completedAt": 1794564301000
+        },
+        {
+          "name": "Unit tests",
+          "status": "completed",
+          "conclusion": "failure",
+          "startedAt": 1794564301000,
+          "completedAt": 1794564760000
+        },
+        {
+          "name": "Upload report",
+          "status": "completed",
+          "conclusion": "skipped",
+          "startedAt": null,
+          "completedAt": null
+        }
+      ],
+      "jobRunning": false,
+      "now": "2026-11-13T10:14:00.000Z",
+      "expected": [
+        {
+          "status": "passed",
+          "duration": "4s"
+        },
+        {
+          "status": "passed",
+          "duration": "42s"
+        },
+        {
+          "status": "failed",
+          "duration": "7m 39s"
+        }
+      ]
+    },
+    {
+      "name": "a running job: a group without a step is running while last",
+      "log": "##[group]Checkout abc\n##[endgroup]\n##[group]Setup\nline\n",
+      "steps": [],
+      "jobRunning": true,
+      "now": "2026-11-13T10:14:00.000Z",
+      "expected": [
+        {
+          "status": "passed",
+          "duration": null
+        },
+        {
+          "status": "running",
+          "duration": null
+        }
+      ]
+    },
+    {
+      "name": "a group without a step holding an error is failed",
+      "log": "##[group]Checkout abc\n##[error]checkout failed: no such ref\n##[endgroup]\n",
+      "steps": [],
+      "jobRunning": false,
+      "now": "2026-11-13T10:14:00.000Z",
+      "expected": [
+        {
+          "status": "failed",
+          "duration": null
+        }
+      ]
+    },
+    {
+      "name": "no groups, no sections",
+      "log": "plain output\n",
+      "steps": [
+        {
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "startedAt": 1794564255000,
+          "completedAt": 1794564259000
+        },
+        {
+          "name": "Install",
+          "status": "completed",
+          "conclusion": "success",
+          "startedAt": 1794564259000,
+          "completedAt": 1794564301000
+        },
+        {
+          "name": "Unit tests",
+          "status": "completed",
+          "conclusion": "failure",
+          "startedAt": 1794564301000,
+          "completedAt": 1794564760000
+        },
+        {
+          "name": "Upload report",
+          "status": "completed",
+          "conclusion": "skipped",
+          "startedAt": null,
+          "completedAt": null
+        }
+      ],
+      "jobRunning": false,
+      "now": "2026-11-13T10:14:00.000Z",
+      "expected": []
     }
   ]
 }

@@ -7,6 +7,7 @@ const path = new URL(`../../../packages/domain-contract/fixtures/ci-run-view.jso
 const fixture = JSON.parse(readFileSync(path, `utf8`))
 const json = (value: unknown) => JSON.parse(JSON.stringify(value))
 for (const c of fixture.ciRun) c.tree = json(replayCiRun(c))
+for (const c of fixture.detailCases) c.tree = json(replayCiRun(c, false))
 for (const c of fixture.runner) c.tree = json(replayRunner(c))
 for (const c of fixture.after) Object.assign(c, json(replayAfter(c)))
 writeFileSync(path, `${JSON.stringify(fixture, null, 1)}\n`)

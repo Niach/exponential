@@ -179,7 +179,7 @@ export function TeamSidebar({
   }, [chatsList.groups])
   const sessionReads = useSessionReads()
   const chatsCount = chatsBadge(chatsList.groups, sessionReads)
-  const ciCount = useCiBadge(me ?? ``)
+  const ciCount = useCiBadge()
   const runningTeams = useMemo(
     () =>
       new Map<string, SidebarRunningTeam>(

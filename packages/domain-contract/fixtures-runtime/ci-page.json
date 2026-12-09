@@ -156,6 +156,38 @@
       "title": "Flaky checks",
       "one": "1 flake",
       "other": "{count} flakes"
+    },
+    "runs": {
+      "filterLabels": {
+        "status": "Status",
+        "repository": "Repository",
+        "branch": "Branch",
+        "event": "Event"
+      },
+      "statuses": {
+        "all": "All statuses",
+        "running": "Running",
+        "queued": "Queued",
+        "passed": "Passed",
+        "failed": "Failed",
+        "cancelled": "Cancelled"
+      },
+      "events": {
+        "all": "All events",
+        "pull_request": "Pull requests",
+        "train": "Merge queue",
+        "release": "Releases",
+        "branch": "Branch pushes"
+      },
+      "repositories": {
+        "all": "All repositories"
+      },
+      "branches": {
+        "all": "All branches"
+      },
+      "queued": "Queued",
+      "empty": "No runs yet",
+      "filtered": "No runs match"
     }
   },
   "limits": {
@@ -164,7 +196,10 @@
     "history": 10,
     "historyHours": 48,
     "etaSamples": 3,
-    "flakes": 20
+    "flakes": 20,
+    "runsList": 300,
+    "recentDays": 14,
+    "branchOptions": 30
   },
   "testIds": {
     "page": "ci-page",
@@ -189,7 +224,12 @@
     "kindFilter": "ci-filter-kind",
     "queueQuiet": "ci-queue-quiet",
     "queueFlakes": "ci-queue-flakes",
-    "flakeRow": "ci-flake-row"
+    "flakeRow": "ci-flake-row",
+    "runsList": "ci-runs-list",
+    "runsFilters": "ci-runs-filters",
+    "runsRow": "ci-runs-row",
+    "branchFilter": "ci-filter-branch",
+    "eventFilter": "ci-filter-event"
   },
   "scenario": {
     "viewerId": "u-me",
