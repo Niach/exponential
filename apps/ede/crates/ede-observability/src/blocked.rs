@@ -40,6 +40,22 @@ impl Blocked {
         Some(Self { state, call, on, wchan })
     }
 
+    /// #EXP-2555: whether the thread whose `/proc/self/task/<tid>/syscall`
+    /// is `file` sits in its loop's `epoll_wait` now (`None` when it is
+    /// gone). The watchdog's every-50 ms look keeps the file open and reads
+    /// it again in place (no path walk per look); the whole [`Blocked::of`]
+    /// only when the loop is out of its poll.
+    pub fn polling(file: &std::fs::File) -> Option<bool> {
+        let mut buf = [0u8; 256];
+        let n = file.read_at(&mut buf, 0).ok().filter(|n| *n > 0)?;
+        Some(call(std::str::from_utf8(&buf[..n]).ok()?).0.starts_with("epoll"))
+    }
+
+    /// The file [`Blocked::polling`] reads for thread `tid`.
+    pub fn syscall_file(tid: u32) -> Option<std::fs::File> {
+        std::fs::File::open(format!("/proc/self/task/{tid}/syscall")).ok()
+    }
+
     /// One line: `recvfrom on socket:[42] to Xwayland (pid 812), state S, in unix_stream_read_generic`.
     pub fn describe(&self) -> String {
         let mut line = self.call.clone();
@@ -168,6 +184,8 @@ const SYSCALLS: &[(i64, &str, Arg)] = &[
     (269, "faccessat", Arg::Path(1)),
     (271, "ppoll", Arg::None),
     (281, "epoll_pwait", Arg::None),
+    // #EXP-2555: what a loop idles in (the watchdog tells idle by `epoll`).
+    (441, "epoll_pwait2", Arg::None),
     (332, "statx", Arg::Path(1)),
     (439, "faccessat2", Arg::Path(1)),
 ];
@@ -175,6 +193,7 @@ const SYSCALLS: &[(i64, &str, Arg)] = &[
 #[cfg(target_arch = "aarch64")]
 const SYSCALLS: &[(i64, &str, Arg)] = &[
     (22, "epoll_pwait", Arg::None),
+    (441, "epoll_pwait2", Arg::None),
     (29, "ioctl", Arg::Fd),
     (32, "flock", Arg::Fd),
     (48, "faccessat", Arg::Path(1)),

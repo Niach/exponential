@@ -896,16 +896,24 @@ fn flakes_revision(cx: &App) -> u64 {
 
 /// Every synced row the page reads, as [`CiPageInput`] (`None` = no store).
 pub(crate) fn live_input(cx: &App) -> Option<CiPageInput> {
-    synced_input(page_repos(cx), cx)
+    synced_input(page_repos(cx), None, cx)
 }
 
-/// [`live_input`] over the given `repos`.
-pub(crate) fn synced_input(repos: Vec<CiPageRepo>, cx: &App) -> Option<CiPageInput> {
+/// [`live_input`] over the given `repos`; #EXP-2652: `only` = the runs and
+/// jobs of that repository alone (its page shows no other's).
+pub(crate) fn synced_input(repos: Vec<CiPageRepo>, only: Option<&str>, cx: &App) -> Option<CiPageInput> {
     let store = Store::try_global(cx)?;
     let collections = store.collections().clone();
     let viewer_id = crate::session_data::signed_in_user(cx).unwrap_or_default();
-    let runs: Vec<CiPageRun> = collections.ci_runs.read(cx).iter().map(page_run).collect();
-    let jobs: Vec<CiPageJob> = collections.ci_jobs.read(cx).iter().map(page_job).collect();
+    let (runs, jobs): (Vec<CiPageRun>, Vec<CiPageJob>) = match only {
+        None => (collections.ci_runs.read(cx).iter().map(page_run).collect(), collections.ci_jobs.read(cx).iter().map(page_job).collect()),
+        Some(repository_id) => {
+            let runs: Vec<CiPageRun> = collections.ci_runs.read(cx).iter().filter(|run| run.repository_id.as_deref() == Some(repository_id)).map(page_run).collect();
+            let ids: std::collections::HashSet<&str> = runs.iter().map(|run| run.id.as_str()).collect();
+            let jobs = collections.ci_jobs.read(cx).iter().filter(|job| ids.contains(job.run_id.as_str())).map(page_job).collect();
+            (runs, jobs)
+        }
+    };
     let pull_requests: Vec<CiPagePr> = collections.pull_requests.read(cx).iter().map(page_pr).collect();
     let trains: Vec<CiPageTrain> = collections.merge_trains.read(cx).iter().map(page_train).collect();
     let train_events: Vec<CiPageTrainEvent> = collections.merge_train_events.read(cx).iter().map(page_train_event).collect();
@@ -1071,25 +1079,27 @@ struct TreeKey {
     second: i64,
 }
 
+/// #EXP-2441: the revision of every synced table [`synced_input`] reads, and
+/// the flake registry's (empty = no store).
+pub(crate) fn synced_revisions(cx: &App) -> Vec<u64> {
+    let Some(store) = Store::try_global(cx) else { return Vec::new() };
+    let c = store.collections();
+    vec![
+        c.ci_runs.read(cx).revision(),
+        c.ci_jobs.read(cx).revision(),
+        c.pull_requests.read(cx).revision(),
+        c.merge_trains.read(cx).revision(),
+        c.merge_train_events.read(cx).revision(),
+        session_roots_stamp(cx),
+        c.devices.read(cx).revision(),
+        c.users.read(cx).revision(),
+        c.repositories.read(cx).revision(),
+        flakes_revision(cx),
+    ]
+}
+
 fn tree_key(source: Source, state: &PageState, cx: &App) -> TreeKey {
-    let revisions = match (source, Store::try_global(cx)) {
-        (Source::Live, Some(store)) => {
-            let c = store.collections();
-            vec![
-                c.ci_runs.read(cx).revision(),
-                c.ci_jobs.read(cx).revision(),
-                c.pull_requests.read(cx).revision(),
-                c.merge_trains.read(cx).revision(),
-                c.merge_train_events.read(cx).revision(),
-                session_roots_stamp(cx),
-                c.devices.read(cx).revision(),
-                c.users.read(cx).revision(),
-                c.repositories.read(cx).revision(),
-                flakes_revision(cx),
-            ]
-        }
-        _ => Vec::new(),
-    };
+    let revisions = if source == Source::Live { synced_revisions(cx) } else { Vec::new() };
     let viewer = if source == Source::Live { crate::session_data::signed_in_user(cx).unwrap_or_default() } else { String::new() };
     TreeKey { state: state.clone(), revisions, viewer, second: chrono::Utc::now().timestamp() }
 }

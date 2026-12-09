@@ -67,5 +67,59 @@ final class SelectPickerTests: XCTestCase {
         m.pass()
         XCTAssertNil(m.layers.first { $0.owner == "sel" }, "Done closed the sheet")
     }
+
+    /// #EXP-2628: the sheet's `title` row (the Drawer's), the issue rows'
+    /// `itemIdentifier` (the Menu's), the search over the identifier, and
+    /// the `create` row firing `create {query}` then closing a single Select.
+    /// `EXP2628_SHOT=<path>` also writes the open sheet (440 × 956, dark).
+    func testPhoneSheetTitleIdentifiersAndCreate() throws {
+        var o = SurfaceOptions()
+        o.theme = ThemeHandle.builtin("exponential")
+        o.mode = .dark
+        o.settings = SurfaceSettings(hover: false)
+        let host = Round1Host()
+        let m = try SurfaceModel(id: "picker", options: o, host: host)
+        let options: [JSONValue] = [
+            .object(["label": .string("Fix login"), "value": .string("i1"), "identifier": .string("EXP-12")]),
+            .object(["label": .string("Ship the picker"), "value": .string("i2"), "identifier": .string("EXP-13"), "hint": .string("Todo")]),
+        ]
+        let select: JSONValue = .object(["id": .string("sel"), "component": .string("Select"), "props": .object([
+            "label": .string("Issue"), "name": .string("issue"), "title": .string("Link issue"), "createLabel": .string("Create issue \"{query}\""), "options": .array(options),
+        ]), "on": .object(["create": .object(["event": .object(["name": .string("create")])])])])
+        let root: JSONValue = .object(["id": .string("root"), "component": .string("Stack"), "children": .array([select])])
+        try m.setNested(json: root.json)
+        let size = CGSize(width: 440, height: 956)
+        m.setViewport(width: size.width, height: size.height)
+        m.pass()
+        m.press(id: "sel.trigger")
+        m.pass()
+
+        XCTAssertEqual(m.layers.first { $0.owner == "sel" }?.kind, "Drawer", "the bottom sheet")
+        XCTAssertEqual(m.node(id: "sel.title")?.props["text"]?.string, "Link issue", "the title row")
+        XCTAssertEqual(m.node(id: "sel.itemIdentifier.0")?.props["text"]?.string, "EXP-12")
+        XCTAssertEqual(m.node(id: "sel.itemIdentifier.1")?.props["text"]?.string, "EXP-13")
+
+        let search = try XCTUnwrap(m.index(of: "sel.search"), "a createLabel shows the field")
+        m.fieldEdited(search, text: "exp-13")
+        m.flushPending(search)
+        m.pass()
+        XCTAssertNil(m.index(of: "sel.item.0"), "the identifier filters")
+        XCTAssertNotNil(m.index(of: "sel.item.1"))
+        XCTAssertEqual(m.node(id: "sel.item.create")?.props["text"]?.string, "Create issue \"exp-13\"")
+
+        let view = NSHostingView(rootView: ExponentialSurface(model: m).frame(width: size.width, height: size.height, alignment: .topLeading).background(m.color("background") ?? .black))
+        view.frame = CGRect(origin: .zero, size: size)
+        view.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        if let path = ProcessInfo.processInfo.environment["EXP2628_SHOT"] {
+            try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        }
+
+        m.press(id: "sel.item.create")
+        m.pass()
+        XCTAssertEqual(host.actions.filter { $0.name == "create" }.map { $0.payload?["query"]?.string }, ["exp-13"])
+        XCTAssertNil(m.layers.first { $0.owner == "sel" }, "a single Select closed")
+    }
 }
 #endif

@@ -269,6 +269,14 @@ the early frame doubled the frames per callback period and a stressed wheel
 tick landed a refresh later (11 → 39 ms on the rig). Test:
 `input_frame_tests`, in the gate's vendored patch test step.
 
+## The input a frame answers (#EXP-2555)
+
+Marked `Exponential patch (#EXP-2555)` in `src/linux/wayland/window.rs` and
+`src/linux/x11/window.rs`: `handle_input` tells gpui-pre-wgpu what the next
+frame answers (`note_input`: a pointer move, press or key = `Discrete`, a
+wheel, touch or pinch = `Scroll`). Under CPU load the renderer keeps a
+discrete input's frame partial and redraws the rest whole (its PATCHES.md).
+
 ## Packaging
 
 `Cargo.toml` stays the crates.io-normalised manifest. Dropped from the

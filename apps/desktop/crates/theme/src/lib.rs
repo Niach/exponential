@@ -638,7 +638,17 @@ pub fn background_gradient_stops() -> (Hsla, Hsla) {
 pub fn init(cx: &mut App) {
     Theme::change(ThemeMode::Dark, None, cx);
     apply_exponential_dark(cx);
+    Theme::update(cx, |theme| theme.cursor_blink = CARET);
 }
+
+/// #EXP-2555 (Danny, 2026-12-09): a focused field's caret blinks at 500 ms
+/// and stays solid once nothing happened in it for 10 s (it drew two frames
+/// a second for as long as a composer kept the focus). Web, iOS and
+/// Android draw the platform's own caret.
+pub const CARET: gpui_component::input::CursorBlink = gpui_component::input::CursorBlink::blinking(std::time::Duration::from_millis(500)).with_idle_timeout(CARET_IDLE);
+
+/// How long a caret blinks after the last edit, move or focus.
+pub const CARET_IDLE: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[cfg(test)]
 mod tests {

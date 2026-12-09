@@ -14,7 +14,7 @@ const OfflineIcon = conceptIcon(`ui-offline`)
  * `styles.css`, hence the literal amber utilities.)
  */
 export function OfflineBanner() {
-  const { health, retry, retrying } = useConnectivity()
+  const { health, retry, retrying, retryLabel } = useConnectivity()
   if (health !== `offline`) return null
   return (
     <div
@@ -34,7 +34,7 @@ export function OfflineBanner() {
         disabled={retrying}
         onClick={retry}
       >
-        {retrying ? `Retrying…` : `Retry`}
+        {retryLabel}
       </Button>
     </div>
   )

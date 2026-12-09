@@ -2490,6 +2490,12 @@
         "searchPlaceholder": {
           "description": "Filter field hint."
         },
+        "title": {
+          "description": "Phone sheet's title row; the popover shows none."
+        },
+        "createLabel": {
+          "description": "Row after the options while the search names none (`Create \"{query}\"`); fires `create`."
+        },
         "triggerVariant": {
           "description": "`row` = Group row; `pill` = capsule; `inline` = text + chevron."
         },
@@ -4060,6 +4066,9 @@
         },
         "hint": {
           "description": "Small muted text at the row's end (Select popup)."
+        },
+        "identifier": {
+          "description": "Select: mono id before the label (`EXP-12`); the search matches it."
         },
         "section": {
           "description": "Popup heading it sits under."

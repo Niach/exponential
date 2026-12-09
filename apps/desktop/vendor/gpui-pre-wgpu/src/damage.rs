@@ -821,3 +821,45 @@ pub fn under_load() -> bool {
         full
     })
 }
+
+/// Exponential patch (#EXP-2555): what input the next window frame answers.
+/// Under CPU load a window redraws whole frames ([`LoadSwitch`]), which
+/// keeps an integrated GPU clocked; a frame that answers a pointer move, a
+/// click or a key still redraws only what changed (its whole-frame GPU time
+/// was the bulk of a stressed hover's latency), the next animation frame
+/// keeps the GPU warm. A wheel or a scroll keeps whole frames: partial
+/// redraw slowed a stressed wheel tick on the GPU rig (6 → 12 ms).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameInput {
+    /// No input since the last frame (an animation step, a data change).
+    #[default]
+    None,
+    /// A pointer move, a press or a key.
+    Discrete,
+    /// A wheel or a scroll gesture.
+    Scroll,
+}
+
+thread_local! {
+    static NEXT_INPUT: std::cell::Cell<FrameInput> = const { std::cell::Cell::new(FrameInput::None) };
+}
+
+/// A platform window got `kind` of input: the next frame answers it (a
+/// scroll since the last frame wins over a discrete input).
+pub fn note_input(kind: FrameInput) {
+    NEXT_INPUT.with(|next| {
+        if kind == FrameInput::Scroll || next.get() == FrameInput::None {
+            next.set(kind);
+        }
+    });
+}
+
+pub(crate) fn take_frame_input() -> FrameInput {
+    NEXT_INPUT.with(|next| next.replace(FrameInput::None))
+}
+
+/// Whether a window frame redraws whole: under load, unless it answers a
+/// pointer move, a click or a key.
+pub fn whole_frame(under_load: bool, input: FrameInput) -> bool {
+    under_load && input != FrameInput::Discrete
+}

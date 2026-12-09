@@ -545,6 +545,7 @@ fun AppNavHost() {
                 assistant = viewModel.assistant,
                 onSetInstanceUrl = { viewModel.setInstanceUrl(it) },
                 onRetrySync = { viewModel.retrySync() },
+                retryLabel = viewModel.retryLabel,
             )
             // NEW-69: a running voice call, full screen over every screen.
             // FEED-272: its Chat tab opens the agent's chat when none shows.
@@ -607,6 +608,7 @@ private fun AuthenticatedNav(
     assistant: kotlinx.coroutines.flow.StateFlow<AssistantRef?>,
     onSetInstanceUrl: (String) -> Unit,
     onRetrySync: () -> Unit,
+    retryLabel: kotlinx.coroutines.flow.StateFlow<String>,
 ) {
     val shell = applicationShellState()
     val planLinks = applicationWebLinkResolver()
@@ -1602,7 +1604,7 @@ private fun AuthenticatedNav(
                 .then(if (barVisible) Modifier else Modifier.navigationBarsPadding()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (showsOfflineBanner) OfflineBanner(onRetry = onRetrySync)
+            if (showsOfflineBanner) OfflineBanner(onRetry = onRetrySync, retryLabel = retryLabel)
             if (showsGatedBanner) {
                 GatedServersBanner(
                     servers = gatedOtherServers,
@@ -1912,8 +1914,12 @@ private fun GatedServersBanner(
 @Composable
 private fun OfflineBanner(
     onRetry: () -> Unit,
+    retryLabel: kotlinx.coroutines.flow.StateFlow<String>,
     modifier: Modifier = Modifier,
 ) {
+    // #EXP-2555 (`fixtures/sync-indicator.json`): `Retrying…` for at most
+    // 15 s after a Retry; collected only while the banner shows.
+    val label by retryLabel.collectAsStateWithLifecycle()
     Row(
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -1937,7 +1943,7 @@ private fun OfflineBanner(
         )
         Spacer(Modifier.width(4.dp))
         TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            Text("Retry", style = MaterialTheme.typography.labelMedium)
+            Text(label, style = MaterialTheme.typography.labelMedium)
         }
     }
 }

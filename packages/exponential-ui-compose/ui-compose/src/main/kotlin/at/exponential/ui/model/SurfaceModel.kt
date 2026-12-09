@@ -1568,12 +1568,15 @@ class SurfaceModel(
     /**
      * #EXP-2625: what the M3 menu cannot show (select-picker.json): a
      * `multiple` Select's `presets` (radio rows over a hairline) or option
-     * avatars (any option carrying `image`). The core's popup paints them.
+     * avatars (any option carrying `image`); #EXP-2628: the `create` row
+     * (`createLabel`) or an issue row's `identifier`. The core's popup
+     * paints them.
      */
     fun selectNeedsCore(props: Props): Boolean {
         val multiple = props["multiple"]?.bool == true
         if (multiple && !props["presets"]?.array.isNullOrEmpty()) return true
-        return props["options"]?.array?.any { it.obj?.containsKey("image") == true } == true
+        if (!props["createLabel"]?.string.isNullOrEmpty()) return true
+        return props["options"]?.array?.any { o -> o.obj?.containsKey("image") == true || !o.obj?.get("identifier")?.string.isNullOrEmpty() } == true
     }
 
     /** Is `layer` painted inside the surface (tooltips and toasts; every layer under [OverlayPresentation.Painted])? */

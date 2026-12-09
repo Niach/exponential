@@ -27,16 +27,16 @@ use crate::transcript_bench::percentile;
 
 const ME: &str = "u1";
 const TEAMS: usize = 4;
-const ROOTS: usize = 820;
-const RUNS: usize = 1_600;
-const JOBS_PER_RUN: usize = 26;
+pub(crate) const ROOTS: usize = 820;
+pub(crate) const RUNS: usize = 1_600;
+pub(crate) const JOBS_PER_RUN: usize = 26;
 
-fn at(n: usize) -> String {
+pub(crate) fn at(n: usize) -> String {
     let secs = n as i64 * 37;
     format!("2026-11-{:02}T{:02}:{:02}:{:02}.000Z", 1 + (secs / 86_400) % 28, (secs / 3600) % 24, (secs / 60) % 60, secs % 60)
 }
 
-fn seed_rows<T: sync::ShapeRow + serde::de::DeserializeOwned>(collection: &Entity<sync::Collection<T>>, rows: Vec<Value>, cx: &mut gpui::App) {
+pub(crate) fn seed_rows<T: sync::ShapeRow + serde::de::DeserializeOwned>(collection: &Entity<sync::Collection<T>>, rows: Vec<Value>, cx: &mut gpui::App) {
     collection.update(cx, |c, cx| {
         for row in rows {
             let row: T = serde_json::from_value(row).expect("a store row");
@@ -69,7 +69,7 @@ fn seed_shapes() -> Vec<(&'static str, Vec<Value>)> {
 
 /// The account with `roots` roots and `runs` CI runs (the gate's frame
 /// count runs on a small one: [`one_frame_per_input`]).
-fn seed_shapes_of(roots_total: usize, runs_total: usize) -> Vec<(&'static str, Vec<Value>)> {
+pub(crate) fn seed_shapes_of(roots_total: usize, runs_total: usize) -> Vec<(&'static str, Vec<Value>)> {
     let teams: Vec<Value> = (0..TEAMS).map(|t| json!({"id": format!("t{t}"), "name": format!("Team {t}"), "slug": format!("team-{t}")})).collect();
     let users = vec![json!({"id": ME, "name": "Me", "email": "me@example.test"})];
     let members: Vec<Value> = (0..TEAMS).map(|t| json!({"id": format!("tm{t}"), "team_id": format!("t{t}"), "user_id": ME, "role": "owner"})).collect();
@@ -249,7 +249,7 @@ fn lag_seed_db() {
 
 /// A frame the bench forces (the window may be clean: a test app draws a
 /// dirty window by itself at the end of every update, [`frames`]).
-fn frame(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
+pub(crate) fn frame(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
     FORCED.with(|n| n.set(n.get() + 1));
     cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx)).expect("a frame draws");
 }
@@ -276,7 +276,7 @@ fn display_tick(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
 
 /// The whole `Shell` (1600×1000, the Assistant widget open) over the
 /// account `shapes`, settled; the data dir lives as long as the guard.
-fn open_shell(shapes: Vec<(&'static str, Vec<Value>)>) -> (HeadlessAppContext, AnyWindowHandle, tempfile::TempDir) {
+pub(crate) fn open_shell(shapes: Vec<(&'static str, Vec<Value>)>) -> (HeadlessAppContext, AnyWindowHandle, tempfile::TempDir) {
     // The widget opens by itself, its composer takes the focus (unless this
     // thread asked for it closed, [`widget_closed`]).
     // #EXP-2637: per test thread, never `set_var` (it leaked into every
@@ -332,7 +332,7 @@ fn input(window: AnyWindowHandle, cx: &mut HeadlessAppContext, event: impl FnOnc
 
 /// What can run now, the clock left where it is (`run_until_parked` jumps
 /// it to the next timer).
-fn drain(cx: &mut HeadlessAppContext) {
+pub(crate) fn drain(cx: &mut HeadlessAppContext) {
     while cx.background_executor().tick() {}
 }
 
@@ -356,7 +356,7 @@ fn wheel(window: AnyWindowHandle, cx: &mut HeadlessAppContext, at: gpui::Point<g
     (tick, started.elapsed().as_secs_f64() * 1e3)
 }
 
-fn stats(ms: &[f64]) -> String {
+pub(crate) fn stats(ms: &[f64]) -> String {
     let mut ms = ms.to_vec();
     ms.sort_by(f64::total_cmp);
     format!("n {} · p50 {:6.2} ms · p95 {:6.2} ms · p99 {:6.2} ms · max {:6.2} ms", ms.len(), percentile(&ms, 0.5), percentile(&ms, 0.95), percentile(&ms, 0.99), percentile(&ms, 1.0))
@@ -909,6 +909,53 @@ fn one_frame_per_session_write() {
     std::mem::forget(_dir);
 }
 
+/// #EXP-2555: a streamed message (an agent turn's transcript row, outside
+/// any open chat) does not re-render the cached tab band: the band, the dock
+/// (`ScreensPanel`) and Chats read the session rows, not the transcripts.
+/// The dock still renders once per message here, as a descendant's notify
+/// (the open Assistant widget's chat reaches the Home page behind it,
+/// #EXP-2638), so only the band is gated.
+#[test]
+fn a_streamed_message_renders_no_tab_band() {
+    if !gpu_or_skip("a_streamed_message_renders_no_tab_band") {
+        return;
+    }
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let write = |cx: &mut HeadlessAppContext, k: usize| {
+        cx.update(|cx| {
+            let c = sync::Store::global(cx).collections().clone();
+            seed_rows(&c.messages, vec![json!({"id": format!("stream{k:06}"), "session_id": "s1-10", "author_kind": "agent", "body": format!("Streaming {k}"), "created_at": at(90_000 + k)})], cx);
+        });
+    };
+    write(&mut cx, 0);
+    for _ in 0..20 {
+        display_tick(window, &mut cx);
+    }
+    let mut renders = Vec::new();
+    let mut ms = Vec::new();
+    for k in 1..=20 {
+        spans.reset();
+        let started = Instant::now();
+        write(&mut cx, k);
+        drain(&mut cx);
+        display_tick(window, &mut cx);
+        ms.push(started.elapsed().as_secs_f64() * 1e3);
+        renders.push((spans.entries("render(ScreensPanel)"), spans.entries("render(TabBarRegion)")));
+        if std::env::var_os("EXP_LAG_DEBUG").is_some() {
+            println!("[lag] message {k}: {}", spans.watched(&["render("]));
+        }
+    }
+    summary("streamed message", &ms);
+    println!("[lag] (ScreensPanel, TabBarRegion) renders per streamed message: {renders:?}");
+    assert!(renders.iter().all(|(_, band)| *band == 0), "the tab band rendered on a streamed message: {renders:?}");
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
 /// #EXP-2636 (the PR gate, machine-independent): a keystroke in the HOME
 /// composer (the widget closed, what `lag-gpu.sh`'s `probe-key` types)
 /// draws ONE frame and nothing over the 250 ms after it (the draft's
@@ -1123,3 +1170,108 @@ fn widget_typing_probe() {
     std::mem::forget(_dir);
 }
 
+
+/// #EXP-2555 (the PR gate, machine-independent): a hover frame re-renders
+/// only what the hover changed. The Home screen and the dock around it are
+/// cached views; a hover in the rail or over the screen must not rebuild
+/// them (render, layout, prepaint and paint: ~2-6 ms of a hover frame, twice
+/// that under load). It did on every frame: the composer's readiness row
+/// notified itself from the screen's render, so the screen, and with it the
+/// cached dock, was dirty for every next frame. And the cached paint
+/// replayed equals a fresh render, pixel for pixel.
+#[cfg(target_os = "linux")]
+#[test]
+fn hover_frames_reuse_the_screen() {
+    if !gpu_or_skip("hover_frames_reuse_the_screen") {
+        return;
+    }
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let image = |cx: &mut HeadlessAppContext| cx.update_window(window, |_, window, _| window.render_to_image()).unwrap().expect("a frame's pixels");
+    for (k, (x, y)) in [(130., 332.), (130., 360.), (900., 300.), (130., 332.)].into_iter().enumerate() {
+        for _ in 0..30 {
+            display_tick(window, &mut cx);
+        }
+        spans.reset();
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: point(px(x), px(y)), pressed_button: None, modifiers: Modifiers::default() }), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        let rebuilt: Vec<&str> = ["ScreensPanel", "ChatScreenView", "MentionInput", "ReadinessBlock"]
+            .into_iter()
+            .filter(|view| spans.entries(&format!("render({view})")) > 0)
+            .collect();
+        println!("[lag] hover {k}: {}", spans.watched(&["render("]));
+        assert!(spans.entries("frame.prepaint") >= 1, "hover {k} drew a frame");
+        assert!(rebuilt.is_empty(), "hover {k} rebuilt the cached screen: {rebuilt:?}");
+        // The replayed paint equals a fresh render of every view.
+        let kept = image(&mut cx);
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        let fresh = image(&mut cx);
+        let differing = kept.pixels().zip(fresh.pixels()).filter(|(a, b)| a != b).count();
+        assert_eq!(differing, 0, "hover {k}: the cached frame differs from a fresh render in {differing} pixels");
+    }
+    // The rest of a walk, the cached frame against a fresh render after
+    // each step: the wheel over the rail, typing into the Home composer,
+    // boards opened from the rail (a click), the CI page and back Home.
+    let mut same_as_fresh = |cx: &mut HeadlessAppContext, when: &str| {
+        for _ in 0..30 {
+            display_tick(window, cx);
+        }
+        let kept = image(cx);
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        let fresh = image(cx);
+        let differing = kept.pixels().zip(fresh.pixels()).filter(|(a, b)| a != b).count();
+        assert_eq!(differing, 0, "{when}: the cached frame differs from a fresh render in {differing} pixels");
+    };
+    let rail = point(px(130.), px(520.));
+    for dy in [-120., 120.] {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: rail, delta: ScrollDelta::Pixels(point(px(0.), px(dy))), ..Default::default() }), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        same_as_fresh(&mut cx, &format!("wheel {dy}"));
+    }
+    let click = |cx: &mut HeadlessAppContext, at: gpui::Point<gpui::Pixels>| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        })
+        .unwrap();
+        drain(cx);
+    };
+    click(&mut cx, point(px(935.), px(571.)));
+    for key in ["h", "i", "space", "backspace"] {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        same_as_fresh(&mut cx, &format!("key {key}"));
+    }
+    click(&mut cx, point(px(130.), px(332.)));
+    same_as_fresh(&mut cx, "a board opened");
+    click(&mut cx, point(px(130.), px(360.)));
+    same_as_fresh(&mut cx, "another board");
+    for screen in [crate::navigation::Screen::Ci, crate::navigation::Screen::Home] {
+        cx.update_window(window, |_, window, cx| crate::navigation::navigate_from_rail(window, cx, screen.clone())).unwrap();
+        drain(&mut cx);
+        same_as_fresh(&mut cx, &format!("{screen:?}"));
+    }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}

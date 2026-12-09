@@ -180,6 +180,8 @@ mod pointer_menu_live_tests;
 #[cfg(test)]
 mod dock_sheet_area_tests;
 #[cfg(test)]
+mod caret_tests;
+#[cfg(test)]
 mod overlay_layer_tests;
 #[cfg(test)]
 mod assistant_fab_live_tests;
@@ -371,6 +373,8 @@ mod real_data_bench;
 mod hang_bench;
 #[cfg(test)]
 mod lag_bench;
+#[cfg(test)]
+mod repo_page_bench;
 #[cfg(test)]
 pub(crate) mod span_clock;
 #[cfg(test)]

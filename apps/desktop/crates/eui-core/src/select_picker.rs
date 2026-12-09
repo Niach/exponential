@@ -114,3 +114,27 @@ pub fn trigger_text(presets: &[SelectPreset], options: &[PickerOption], value: &
         _ => Some(chosen.iter().map(|o| o.selected_label.clone().or_else(|| o.label.clone()).unwrap_or_else(|| o.value.clone())).collect::<Vec<_>>().join(", ")),
     }
 }
+
+/// #EXP-2628: does an option show for `query`? The trimmed query empty, or
+/// its label, identifier or hint holding it (case-insensitive substring).
+/// Every renderer's LOCAL filter.
+pub fn option_matches(label: &str, identifier: &str, hint: &str, query: &str) -> bool {
+    let needle = query.trim().to_lowercase();
+    needle.is_empty() || [label, identifier, hint].iter().any(|field| field.to_lowercase().contains(&needle))
+}
+
+/// #EXP-2628: the create row's text: `createLabel` with every `{query}` =
+/// the trimmed query, while that is not empty and no ENABLED option's
+/// label equals it case-insensitively; None = no row.
+pub fn create_row(create_label: Option<&str>, query: &str, options: &[PickerOption]) -> Option<String> {
+    let q = query.trim();
+    let template = create_label.filter(|t| !t.is_empty())?;
+    if q.is_empty() {
+        return None;
+    }
+    let lower = q.to_lowercase();
+    if options.iter().any(|o| !o.disabled && o.label.as_deref().unwrap_or(&o.value).to_lowercase() == lower) {
+        return None;
+    }
+    Some(template.replace("{query}", q))
+}
