@@ -56,6 +56,7 @@ fn a_focused_caret_stops_blinking_after_ten_seconds(cx: &mut TestAppContext) {
     for _ in 0..40 {
         tick(vcx, Duration::from_millis(250));
     }
+    println!("[caret] frames/s from a focused caret after 10 s idle: {:.1}", (renders.get() - idle) as f32 / 10.0);
     assert_eq!(renders.get(), idle, "an idle caret repainted");
     assert_eq!(gpui_component::Theme::global(vcx).cursor_blink.idle_timeout(), Some(theme::CARET_IDLE));
 }
