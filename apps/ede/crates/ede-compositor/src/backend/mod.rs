@@ -359,19 +359,15 @@ fn draw_offscreen_gles(
     Ok(headless::Frame { width: w, height: h, pixels })
 }
 
-/// #LOGS-2: the main loop's heartbeat for the hang watchdog
-/// (`ede_observability::LoopWatch`): a timer every `TICK`, inserted only
-/// when diagnostics or `EXP_FRAME_STATS=1` listen (an idle desktop stays
-/// idle otherwise).
-pub fn watch_main_loop(handle: &smithay::reexports::calloop::LoopHandle<'static, Ede>) {
-    use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-    let Some(mut watch) = ede_observability::LoopWatch::start() else { return };
-    let inserted = handle.insert_source(Timer::from_duration(ede_observability::TICK), move |_, _, _| {
-        watch.tick();
-        TimeoutAction::ToDuration(ede_observability::TICK)
-    });
-    if let Err(e) = inserted {
-        tracing::warn!("main-loop watchdog: {e}");
+/// #LOGS-2: the main loop's hang watchdog (`ede_observability::LoopWatch`),
+/// started on the loop's thread only when diagnostics or
+/// `EXP_FRAME_STATS=1` listen. #EXP-2555: it reads this thread from its own
+/// (in `epoll_wait` = idle), with no timer on the loop: a 50 ms heartbeat
+/// woke the compositor 20 times a second, a render attempt each with idle
+/// outputs parked.
+pub fn watch_main_loop(_handle: &smithay::reexports::calloop::LoopHandle<'static, Ede>) {
+    if ede_observability::LoopWatch::start().is_none() {
+        tracing::debug!("main-loop watchdog off (no diagnostics, no EXP_FRAME_STATS)");
     }
 }
 

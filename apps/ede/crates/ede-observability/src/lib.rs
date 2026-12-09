@@ -55,7 +55,7 @@ use tracing_subscriber::{
 };
 
 pub use log_thread::line as log_line;
-pub use stats::{record_frame, LoopWatch, HANG, LONG_FRAME, TICK};
+pub use stats::{record_frame, LoopWatch, HANG, LONG_FRAME};
 
 /// `exponential-ede@<version>`: one release name for every eDE binary.
 pub const RELEASE: &str = concat!("exponential-ede@", env!("CARGO_PKG_VERSION"));
