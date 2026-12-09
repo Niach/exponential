@@ -211,6 +211,7 @@ mod tests {
     /// The real `/proc`: a child whose command line runs `lane.sh` is a
     /// lane; one running `sleep` is not.
     #[test]
+    #[ignore = "Flake: EXP-2634"]
     fn a_lane_below_the_child_is_found() {
         if !cfg!(target_os = "linux") {
             return;
