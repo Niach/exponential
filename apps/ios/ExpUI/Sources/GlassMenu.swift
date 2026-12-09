@@ -206,6 +206,9 @@ public struct GlassMenuItem: View {
     var image: Image? = nil
     var destructive: Bool = false
     var enabled: Bool = true
+    /// #EXP-2628: the current value at the trailing edge (an item that opens
+    /// a Select: Status, Priority, Estimate).
+    var value: String? = nil
     let action: () -> Void
 
     @Environment(\.glassMenuDismiss) private var dismissMenu
@@ -216,6 +219,7 @@ public struct GlassMenuItem: View {
         image: Image? = nil,
         destructive: Bool = false,
         enabled: Bool = true,
+        value: String? = nil,
         action: @escaping () -> Void
     ) {
         self.title = title
@@ -223,6 +227,7 @@ public struct GlassMenuItem: View {
         self.image = image
         self.destructive = destructive
         self.enabled = enabled
+        self.value = value
         self.action = action
     }
 
@@ -232,7 +237,7 @@ public struct GlassMenuItem: View {
             action()
         } label: {
             GlassMenuItemLabel(
-                title, icon: icon, image: image, destructive: destructive, enabled: enabled
+                title, icon: icon, image: image, destructive: destructive, enabled: enabled, value: value
             )
         }
         .buttonStyle(.plain)

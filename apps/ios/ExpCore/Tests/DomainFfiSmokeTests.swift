@@ -70,6 +70,8 @@ final class DomainFfiSmokeTests: XCTestCase {
         )
     }
 
+    let allRuns = DcCiRunsFilter(status: .all, repositoryId: nil, branch: nil, event: nil)
+
     let noPatch = DcCiPagePatch(
         viewerId: nil, runs: nil, jobs: nil, repos: nil, pullRequests: nil, sessions: nil, runners: nil, users: nil, trains: nil, trainEvents: nil
     )
@@ -163,6 +165,29 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(snap.tabCounts, try ciPageTabCounts(input: self.scenario))
                 XCTAssertTrue(snap.queue.isEmpty && snap.needsYou.isEmpty)
             },
+            // #EXP-2665: THE runs list, its pickers, the running-jobs badge.
+            "ci_page_runs": {
+                let rows = try ciPageRuns(input: self.scenario, filter: self.allRuns)
+                XCTAssertEqual(rows.prefix(2).map(\.row.id), ["r91", "r483"])
+                XCTAssertEqual(rows.first?.phoneDetail, "engine · main")
+            },
+            "ci_page_runs_repo_options": { XCTAssertEqual(try ciPageRunsRepoOptions(input: self.scenario).first, DcOption(label: "All repositories", value: "all")) },
+            "ci_page_runs_branch_options": {
+                XCTAssertEqual(try ciPageRunsBranchOptions(input: self.scenario, repositoryId: nil).map(\.value), ["all", "main", "exp/APP-32", "exp/APP-33", "exp/spike"])
+            },
+            "ci_page_runs_snapshot": {
+                let snap = try ciPageRunsSnapshot(input: self.scenario, filter: self.allRuns, repositoryId: "repo-engine")
+                XCTAssertTrue(snap.repoOptions.isEmpty && snap.rows.allSatisfy { $0.row.repositoryId == "repo-engine" })
+            },
+            "ci_page_running_jobs": {
+                XCTAssertEqual(try ciPageRunningJobs(runs: self.scenario.runs, jobs: self.scenario.jobs), DcCountBadge(count: 2, tone: "muted"))
+            },
+            "DcCiPageIndex.runs": {
+                XCTAssertEqual(
+                    try DcCiPageIndex().runs(query: DcCiRunsQuery(filter: self.allRuns, repositoryId: nil, now: self.scenario.now), patch: self.whole(self.scenario)),
+                    try ciPageRunsSnapshot(input: self.scenario, filter: self.allRuns, repositoryId: nil)
+                )
+            },
             "DcCiPageIndex.new": {
                 XCTAssertEqual(try DcCiPageIndex().snapshot(query: self.query(.runners, self.scenario), patch: self.noPatch).tabCounts.runners, 0)
             },
@@ -225,6 +250,23 @@ final class DomainFfiSmokeTests: XCTestCase {
             "ci_run_steps": {
                 let items = try ciRunSteps(steps: [DcCiStep(name: "Checkout", status: "completed", conclusion: "success", startedAt: 0, completedAt: 4000)], nowMs: 5000)
                 XCTAssertEqual(items, [DcCiTraceItem(title: "Checkout", status: .done, description: "4s")])
+            },
+            // #EXP-2665: the JobGraph and the LogView's sections.
+            "ci_run_job_graph": {
+                let graph = try ciRunJobGraph(
+                    jobs: [DcCiGraphJobInput(job: self.passed, key: "build", needs: []), DcCiGraphJobInput(job: self.job, key: "test", needs: ["build"])],
+                    nowMs: self.jobNowMs
+                )
+                XCTAssertEqual(graph.first { $0.id == "j1" }?.needs, ["j0"])
+                XCTAssertEqual(graph.first { $0.id == "j1" }?.status, "failed")
+            },
+            "ci_run_log_lines": { XCTAssertEqual(try ciRunLogLines(text: "a\nb\n"), ["a", "b"]) },
+            "ci_run_log_sections": {
+                let steps = [DcCiStep(name: "Checkout", status: "completed", conclusion: "success", startedAt: 0, completedAt: 4000)]
+                XCTAssertEqual(
+                    try ciRunLogSections(text: "##[group]Checkout abc\n##[endgroup]\n##[group]Build\n##[error]boom\n", steps: steps, jobRunning: false, nowMs: 5000),
+                    [DcCiLogSection(status: "passed", duration: "4s"), DcCiLogSection(status: "failed", duration: nil)]
+                )
             },
             "ci_run_log_view": { XCTAssertEqual(try ciRunLogView(text: "ok\n##[error]boom\n").highlight, [2]) },
             // #EXP-2453: the run page's reads in one call.

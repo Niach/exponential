@@ -38,7 +38,12 @@ import at.exponential.domain.ffi.DcFast.ciPageRunRow
 import at.exponential.domain.ffi.DcFast.ciPageRunnerChip
 import at.exponential.domain.ffi.DcFast.ciPageRunnerLabels
 import at.exponential.domain.ffi.DcFast.ciPageRunnerRows
+import at.exponential.domain.ffi.DcFast.ciPageRunningJobs
 import at.exponential.domain.ffi.DcFast.ciPageRunningNow
+import at.exponential.domain.ffi.DcFast.ciPageRuns
+import at.exponential.domain.ffi.DcFast.ciPageRunsBranchOptions
+import at.exponential.domain.ffi.DcFast.ciPageRunsRepoOptions
+import at.exponential.domain.ffi.DcFast.ciPageRunsSnapshot
 import at.exponential.domain.ffi.DcFast.ciPageScenario
 import at.exponential.domain.ffi.DcFast.ciPageSnapshot
 import at.exponential.domain.ffi.DcFast.ciPageSource
@@ -54,12 +59,15 @@ import at.exponential.domain.ffi.DcFast.ciRunCopy
 import at.exponential.domain.ffi.DcFast.ciRunDefaultJob
 import at.exponential.domain.ffi.DcFast.ciRunFailureSummary
 import at.exponential.domain.ffi.DcFast.ciRunFixPrompt
+import at.exponential.domain.ffi.DcFast.ciRunJobGraph
 import at.exponential.domain.ffi.DcFast.ciRunJobRows
 import at.exponential.domain.ffi.DcFast.ciRunJobStatus
 import at.exponential.domain.ffi.DcFast.ciRunJobSummary
 import at.exponential.domain.ffi.DcFast.ciRunJobsCaption
 import at.exponential.domain.ffi.DcFast.ciRunLimits
 import at.exponential.domain.ffi.DcFast.ciRunLink
+import at.exponential.domain.ffi.DcFast.ciRunLogLines
+import at.exponential.domain.ffi.DcFast.ciRunLogSections
 import at.exponential.domain.ffi.DcFast.ciRunLogView
 import at.exponential.domain.ffi.DcFast.ciRunPage
 import at.exponential.domain.ffi.DcFast.ciRunStatus
@@ -207,6 +215,7 @@ class DomainFfiSmokeTest {
         trains = DcCiTrainsPatch(i.trains.map { it.id }, emptyList(), i.trains, emptyList()),
         trainEvents = DcCiTrainEventsPatch(i.trainEvents.map { it.id }, emptyList(), i.trainEvents, emptyList()),
     )
+    private val allRuns = DcCiRunsFilter(status = DcCiRunsStatus.ALL, repositoryId = null, branch = null, event = null)
     private val noPatch = DcCiPagePatch(null, null, null, null, null, null, null, null, null, null)
 
     // #EXP-2493 (P5a): the settings group.
@@ -442,6 +451,26 @@ class DomainFfiSmokeTest {
             assertEquals(ciPageTabCounts(scenario), snap.tabCounts)
             assertTrue(snap.queue.isEmpty() && snap.needsYou.isEmpty())
         },
+        // #EXP-2665: THE runs list, its pickers, the running-jobs badge.
+        "ci_page_runs" to {
+            val rows = ciPageRuns(scenario, allRuns)
+            assertEquals(listOf("r91", "r483"), rows.take(2).map { it.row.id })
+            assertEquals("engine · main", rows.first().phoneDetail)
+        },
+        "ci_page_runs_repo_options" to { assertEquals(DcOption(label = "All repositories", value = "all"), ciPageRunsRepoOptions(scenario).first()) },
+        "ci_page_runs_branch_options" to {
+            assertEquals(listOf("all", "main", "exp/APP-32", "exp/APP-33", "exp/spike"), ciPageRunsBranchOptions(scenario, null).map { it.value })
+        },
+        "ci_page_runs_snapshot" to {
+            val snap = ciPageRunsSnapshot(scenario, allRuns, "repo-engine")
+            assertTrue(snap.repoOptions.isEmpty() && snap.rows.all { it.row.repositoryId == "repo-engine" })
+        },
+        "ci_page_running_jobs" to { assertEquals(DcCountBadge(count = 2, tone = "muted"), ciPageRunningJobs(scenario.runs, scenario.jobs)) },
+        "DcCiPageIndex.runs" to {
+            DcCiPageIndex().use { index ->
+                assertEquals(ciPageRunsSnapshot(scenario, allRuns, null), index.runs(DcCiRunsQuery(allRuns, null, scenario.now), whole(scenario)))
+            }
+        },
         "DcCiPageIndex.new" to {
             DcCiPageIndex().use { assertEquals(0L, it.snapshot(query(DcCiTab.RUNNERS), noPatch).tabCounts.runners) }
         },
@@ -493,6 +522,17 @@ class DomainFfiSmokeTest {
         "ci_run_steps" to {
             val items = ciRunSteps(listOf(DcCiStep(name = "Checkout", status = "completed", conclusion = "success", startedAt = 0L, completedAt = 4000L)), 5000L)
             assertEquals(listOf(DcCiTraceItem(title = "Checkout", status = DcCiTraceStatus.DONE, description = "4s")), items)
+        },
+        // #EXP-2665: the JobGraph and the LogView's sections.
+        "ci_run_job_graph" to {
+            val graph = ciRunJobGraph(listOf(DcCiGraphJobInput(passed, "build", emptyList()), DcCiGraphJobInput(job, "test", listOf("build"))), jobNowMs)
+            assertEquals(listOf("j0"), graph.first { it.id == "j1" }.needs)
+            assertEquals("failed", graph.first { it.id == "j1" }.status)
+        },
+        "ci_run_log_lines" to { assertEquals(listOf("a", "b"), ciRunLogLines("a\nb\n")) },
+        "ci_run_log_sections" to {
+            val steps = listOf(DcCiStep(name = "Checkout", status = "completed", conclusion = "success", startedAt = 0L, completedAt = 4000L))
+            assertEquals(listOf(DcCiLogSection(status = "passed", duration = "4s"), DcCiLogSection(status = "failed", duration = null)), ciRunLogSections("##[group]Checkout abc\n##[endgroup]\n##[group]Build\n##[error]boom\n", steps, false, 5000L))
         },
         "ci_run_log_view" to { assertEquals(listOf(2L), ciRunLogView("ok\n##[error]boom\n").highlight) },
         // #EXP-2453: the run page's reads in one call (iOS's run page).

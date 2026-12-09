@@ -9,6 +9,9 @@ extension ScopePicker {
         public static let onlyThis = "Only this team"
         public static let count = "{count} teams"
         public static let board = "Board"
+        /// #EXP-2628: the phone sheet's titles (the host's purpose).
+        public static let moveTitle = "Move to board"
+        public static let createTitle = "Create in"
     }
 
     /// The genUI Select node's props every surface mounts for the scope pick
@@ -16,6 +19,7 @@ extension ScopePicker {
     /// url, "" = initials), multi adds `presets` + `countLabel`; teamBoard =
     /// one option per board under its team's section. `reason` = the
     /// resolved default's: its hint is the picked option's `description`.
+    /// `title` (#EXP-2628) = the phone sheet's title; nil = no `title` key.
     public static func selectProps(
         world: World,
         mode: Mode,
@@ -23,7 +27,17 @@ extension ScopePicker {
         value: Value,
         current: String? = nil,
         images: [String: String] = [:],
-        reason: String? = nil
+        reason: String? = nil,
+        title: String? = nil
+    ) -> CardJSON {
+        let body = selectBody(world: world, mode: mode, multi: multi, value: value, current: current, images: images, reason: reason)
+        guard let title, !title.isEmpty, var props = body.objectValue else { return body }
+        props["title"] = .string(title)
+        return .object(props)
+    }
+
+    private static func selectBody(
+        world: World, mode: Mode, multi: Bool, value: Value, current: String?, images: [String: String], reason: String?
     ) -> CardJSON {
         let ix = Index(world)
         var props: [String: CardJSON] = ["triggerVariant": .string("button"), "name": .string("scope")]

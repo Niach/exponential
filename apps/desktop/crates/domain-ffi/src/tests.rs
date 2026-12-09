@@ -1027,3 +1027,118 @@ fn diff_file_tree_compact_matches_the_tree() {
     }
     assert!(diff_file_tree_compact(vec![1, 0, 0, 0], String::new()).is_err());
 }
+
+/// #EXP-2665: the runs list, its pickers, the running-jobs badge, the
+/// JobGraph and the LogView's sections replay THROUGH the exports.
+#[test]
+fn ci_runs_and_the_run_page_replay_through_the_exports() {
+    use crate::DcOption;
+    use domain::ci_page as d;
+    let f = fixture("ci-page.json");
+    let case_input = |case: &Value| -> d::CiPageInput {
+        let mut world = f["scenario"].clone();
+        if let Some(over) = case["input"].as_object() {
+            for (key, value) in over {
+                world[key] = value.clone();
+            }
+        }
+        serde_json::from_value(world).unwrap()
+    };
+    let event = |value: &Value| -> Option<DcCiRunKind> {
+        match value.as_str() {
+            Some("pull_request") => Some(DcCiRunKind::PullRequest),
+            Some("train") => Some(DcCiRunKind::Train),
+            Some("release") => Some(DcCiRunKind::Release),
+            Some("branch") => Some(DcCiRunKind::Branch),
+            _ => None,
+        }
+    };
+    let status = |value: &Value| match value.as_str() {
+        Some("running") => DcCiRunsStatus::Running,
+        Some("queued") => DcCiRunsStatus::Queued,
+        Some("passed") => DcCiRunsStatus::Passed,
+        Some("failed") => DcCiRunsStatus::Failed,
+        Some("cancelled") => DcCiRunsStatus::Cancelled,
+        _ => DcCiRunsStatus::All,
+    };
+    for case in f["runsCases"].as_array().unwrap() {
+        let input = case_input(case);
+        let filter = DcCiRunsFilter {
+            status: status(&case["filter"]["status"]),
+            repository_id: s(&case["filter"]["repositoryId"]),
+            branch: s(&case["filter"]["branch"]),
+            event: event(&case["filter"]["event"]),
+        };
+        let got = ci_page_runs(input.clone().into(), filter.clone()).unwrap();
+        let ids: Vec<String> = got.iter().map(|row| row.row.id.clone()).collect();
+        let want: Vec<String> = case["expected"].as_array().unwrap().iter().map(|row| text(&row["id"])).collect();
+        assert_eq!(ids, want, "{}", case["name"]);
+        for (row, expected) in got.iter().zip(case["expected"].as_array().unwrap()) {
+            assert_eq!((row.detail.as_str(), row.phone_detail.as_str(), row.meta.as_str()), (
+                expected["detail"].as_str().unwrap(),
+                expected["phoneDetail"].as_str().unwrap(),
+                expected["meta"].as_str().unwrap(),
+            ));
+        }
+        let snapshot = ci_page_runs_snapshot(input.clone().into(), filter.clone(), None).unwrap();
+        assert_eq!(snapshot.rows, got);
+        let index = DcCiPageIndex::new();
+        let query = DcCiRunsQuery { filter, repository_id: None, now: input.now.clone() };
+        let patch = DcCiPagePatch {
+            runs: Some(DcCiRunsPatch { order: None, removed: Vec::new(), rows: input.runs.iter().cloned().map(Into::into).collect(), at: (0..input.runs.len() as i64).collect() }),
+            jobs: Some(DcCiJobsPatch { order: None, removed: Vec::new(), rows: input.jobs.iter().cloned().map(Into::into).collect(), at: (0..input.jobs.len() as i64).collect() }),
+            repos: Some(DcCiReposPatch { order: None, removed: Vec::new(), rows: input.repos.iter().cloned().map(Into::into).collect(), at: (0..input.repos.len() as i64).collect() }),
+            pull_requests: Some(DcCiPullRequestsPatch {
+                order: None,
+                removed: Vec::new(),
+                rows: input.pull_requests.iter().cloned().map(Into::into).collect(),
+                at: (0..input.pull_requests.len() as i64).collect(),
+            }),
+            trains: Some(DcCiTrainsPatch { order: None, removed: Vec::new(), rows: input.trains.iter().cloned().map(Into::into).collect(), at: (0..input.trains.len() as i64).collect() }),
+            users: Some(DcCiUsersPatch { order: None, removed: Vec::new(), rows: input.users.iter().cloned().map(Into::into).collect(), at: (0..input.users.len() as i64).collect() }),
+            ..Default::default()
+        };
+        assert_eq!(index.runs(query, patch).unwrap(), snapshot, "{}", case["name"]);
+    }
+    for case in f["branchCases"].as_array().unwrap() {
+        let input: DcCiPageInput = case_input(case).into();
+        let options = |items: Vec<DcOption>| -> Value { json!(items.iter().map(|o| json!({"label": o.label, "value": o.value})).collect::<Vec<_>>()) };
+        assert_eq!(options(ci_page_runs_branch_options(input.clone(), s(&case["repositoryId"])).unwrap()), case["expected"], "{}", case["name"]);
+        assert_eq!(options(ci_page_runs_repo_options(input).unwrap()), case["repoOptions"], "{}", case["name"]);
+    }
+    for case in f["runningJobsCases"].as_array().unwrap() {
+        let runs: Vec<d::CiPageRun> = serde_json::from_value(case["input"]["runs"].clone()).unwrap();
+        let jobs: Vec<d::CiPageJob> = serde_json::from_value(case["input"]["jobs"].clone()).unwrap();
+        let badge = ci_page_running_jobs(runs.into_iter().map(Into::into).collect(), jobs.into_iter().map(Into::into).collect()).unwrap();
+        assert_eq!(json!({"count": badge.count, "tone": badge.tone}), case["expected"], "{}", case["name"]);
+    }
+    let r = fixture("ci-run.json");
+    for case in r["jobGraphCases"].as_array().unwrap() {
+        let jobs: Vec<DcCiGraphJobInput> = case["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(index, job)| DcCiGraphJobInput { job: ci_job(job, index), key: s(&job["key"]), needs: strings(&job["needs"]) })
+            .collect();
+        let got = ci_run_job_graph(jobs, iso_ms(case["now"].as_str().unwrap())).unwrap();
+        let got: Vec<Value> = got
+            .iter()
+            .map(|job| {
+                let mut value = json!({"id": job.id, "name": job.name, "status": job.status, "needs": job.needs});
+                if let Some(duration) = &job.duration {
+                    value["duration"] = json!(duration);
+                }
+                value
+            })
+            .collect();
+        assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
+    }
+    for case in r["logSectionsCases"].as_array().unwrap() {
+        let steps = ci_run_steps_of(Some(case["steps"].to_string())).unwrap();
+        let got = ci_run_log_sections(text(&case["log"]), steps, case["jobRunning"].as_bool().unwrap(), iso_ms(case["now"].as_str().unwrap())).unwrap();
+        let got: Vec<Value> = got.iter().map(|section| json!({"status": section.status, "duration": section.duration})).collect();
+        assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
+        assert_eq!(ci_run_log_lines(text(&case["log"])).unwrap().len(), domain::ci_run::ci_log_lines(case["log"].as_str().unwrap()).len());
+    }
+}

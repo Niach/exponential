@@ -81,7 +81,8 @@ final class PickerContractTests: XCTestCase {
         XCTAssertEqual(rows[1].searchKeywords, ["ada@exp.dev", "codex"])
     }
 
-    /// All ten, including the two EXP-1021 re-homed (the account picker and
+    /// All eight (Status and Priority ARE THE genUI Select since #EXP-2628),
+    /// including the two EXP-1021 re-homed (the account picker and
     /// the icon picker's grid). A typed picker's `body` is `some View`, so its
     /// `Body` is the concrete type it returns: if any of them ever renders its
     /// own sheet again, its `Body` stops being `GlassPicker` and this fails.
@@ -94,11 +95,9 @@ final class PickerContractTests: XCTestCase {
             ("ModelPicker", ModelPicker<EmptyView>.Body.self),
             ("AssigneePicker", AssigneePicker<EmptyView>.Body.self),
             ("IconPicker", IconPicker.Body.self),
-            ("StatusPicker", StatusPicker<EmptyView>.Body.self),
-            ("PriorityPicker", PriorityPicker<EmptyView>.Body.self),
             ("LabelPicker", LabelPicker<EmptyView>.Body.self),
         ]
-        XCTAssertEqual(typed.count, 10)
+        XCTAssertEqual(typed.count, 8)
         for (name, body) in typed {
             XCTAssertTrue(
                 String(describing: body).hasPrefix("GlassPicker<"),
@@ -147,14 +146,6 @@ final class PickerContractTests: XCTestCase {
                 trigger: { EmptyView() }
             ).title,
             "Runs on"
-        )
-        XCTAssertEqual(
-            StatusPicker(statuses: [], value: [], onChange: { _ in }, trigger: { EmptyView() }).title,
-            "Status"
-        )
-        XCTAssertEqual(
-            PriorityPicker(options: [], value: [], onChange: { _ in }, trigger: { EmptyView() }).title,
-            "Priority"
         )
         XCTAssertEqual(
             LabelPicker(labels: [], value: [], onChange: { _ in }, trigger: { EmptyView() }).title,

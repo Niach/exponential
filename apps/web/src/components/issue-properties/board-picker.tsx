@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react"
 import { Pill, BoardGlyph, BOARD_FALLBACK_COLOR } from "@exp/ui"
 import { MoveBoardConfirmDialog } from "@/components/issue-properties/move-board-confirm"
 import { ScopePicker } from "@/components/scope-picker"
+import { SCOPE_SELECT_COPY } from "@exp/domain-contract/scope-picker"
 import { useMoveTargets } from "@/hooks/use-move-targets"
 import type { Board } from "@/db/schema"
 
@@ -61,6 +62,7 @@ export function BoardPicker({
         open={disabled ? false : open}
         onOpenChange={onOpenChange}
         hideTrigger={hideTrigger}
+        title={SCOPE_SELECT_COPY.moveTitle}
         trigger={
           hideTrigger ? undefined : trigger ?? (
             <Pill mode="action" disabled={disabled}>

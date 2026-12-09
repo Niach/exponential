@@ -60,6 +60,10 @@ pub struct ThreadCounters {
     pub major_faults: Option<u64>,
 }
 
+fn main_id() -> Option<u64> {
+    Some(MAIN.load(Ordering::Relaxed)).filter(|id| *id != 0)
+}
+
 /// One sample: the state and the counters.
 pub fn sample_main() -> Option<(ThreadState, ThreadCounters)> {
     let id = MAIN.load(Ordering::Relaxed);
@@ -117,6 +121,9 @@ pub struct HangProbe {
     pub major_faults: Option<u64>,
     /// Samples per state.
     pub states: Vec<(ThreadState, u32)>,
+    /// #EXP-2653: what the kernel says it waited in (Linux `wchan`, else
+    /// the syscall), samples per answer, most first; empty elsewhere.
+    pub waits: Vec<(String, u32)>,
     pub system: SystemSample,
 }
 
@@ -161,6 +168,9 @@ impl HangProbe {
         if let Some(faults) = self.major_faults {
             parts.push(format!("major faults {faults}"));
         }
+        if !self.waits.is_empty() {
+            parts.push(format!("in {}", self.waits.iter().take(3).map(|(wait, n)| format!("{wait} {n}")).collect::<Vec<_>>().join(", ")));
+        }
         parts.join(" · ")
     }
 
@@ -190,6 +200,7 @@ pub struct HangProbeBuilder {
     start: Option<ThreadCounters>,
     last: Option<ThreadCounters>,
     states: std::collections::BTreeMap<ThreadState, u32>,
+    waits: std::collections::BTreeMap<String, u32>,
 }
 
 impl HangProbeBuilder {
@@ -198,6 +209,11 @@ impl HangProbeBuilder {
         self.start.get_or_insert(counters);
         self.last = Some(counters);
         *self.states.entry(state).or_default() += 1;
+        if state == ThreadState::Waiting || state == ThreadState::Disk {
+            if let Some(wait) = main_id().and_then(read_wait) {
+                *self.waits.entry(wait).or_default() += 1;
+            }
+        }
     }
 
     pub fn finish(mut self, wall: Duration) -> HangProbe {
@@ -214,7 +230,9 @@ impl HangProbeBuilder {
         };
         let mut states: Vec<(ThreadState, u32)> = self.states.into_iter().collect();
         states.sort_by(|a, b| b.1.cmp(&a.1));
-        HangProbe { wall, cpu, major_faults, states, system: sample_system() }
+        let mut waits: Vec<(String, u32)> = self.waits.into_iter().collect();
+        waits.sort_by(|a, b| b.1.cmp(&a.1));
+        HangProbe { wall, cpu, major_faults, states, waits, system: sample_system() }
     }
 }
 
@@ -234,6 +252,30 @@ fn read_thread(tid: u64) -> Option<(ThreadState, ThreadCounters)> {
     // SAFETY: sysconf has no preconditions.
     let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
     parse_stat(&stat, ticks)
+}
+
+/// #EXP-2653: where a sleeping thread sleeps: its kernel wait channel
+/// (`futex_wait_queue` = a lock or a condvar, `pipe_read`, `do_epoll_wait`
+/// = its event loop), else its syscall (`syscall 202`).
+#[cfg(target_os = "linux")]
+fn read_wait(tid: u64) -> Option<String> {
+    let read = |file: &str| std::fs::read_to_string(format!("/proc/self/task/{tid}/{file}")).ok();
+    wait_name(read("wchan").as_deref(), read("syscall").as_deref())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn read_wait(_: u64) -> Option<String> {
+    None
+}
+
+/// Pure: the wait's name from `wchan` and `syscall`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn wait_name(wchan: Option<&str>, syscall: Option<&str>) -> Option<String> {
+    if let Some(wchan) = wchan.map(str::trim).filter(|w| !w.is_empty() && *w != "0") {
+        return Some(wchan.to_string());
+    }
+    let number = syscall?.split_whitespace().next()?;
+    number.parse::<i64>().ok().filter(|n| *n >= 0).map(|n| format!("syscall {n}"))
 }
 
 /// `/proc/<pid>/task/<tid>/stat`: the fields after the `(comm)` (which may
@@ -348,6 +390,17 @@ mod tests {
     }
 
     #[test]
+    fn a_wait_reads_wchan_then_the_syscall() {
+        assert_eq!(wait_name(Some("futex_wait_queue\n"), Some("202 0x7f 0x80")).as_deref(), Some("futex_wait_queue"));
+        assert_eq!(wait_name(Some("0"), Some("7 0x1 0x2")).as_deref(), Some("syscall 7"));
+        // `running` and a hidden wchan read nothing.
+        assert_eq!(wait_name(None, Some("running")), None);
+        assert_eq!(wait_name(Some(""), Some("-1 0x0")), None);
+        let probe = HangProbe { wall: Duration::from_secs(2), cpu: Some(Duration::from_millis(20)), major_faults: Some(0), states: vec![(ThreadState::Waiting, 90)], waits: vec![("futex_wait_queue".into(), 88), ("do_epoll_wait".into(), 2)], system: SystemSample::default() };
+        assert_eq!(probe.thread_line(), "cpu 20 of 2000 ms · S 90 · major faults 0 · in futex_wait_queue 88, do_epoll_wait 2");
+    }
+
+    #[test]
     fn pressure_reads_some_avg10() {
         let text = "some avg10=12.50 avg60=3.00 avg300=1.00 total=123\nfull avg10=1.00 avg60=0.00 avg300=0.00 total=9\n";
         assert_eq!(pressure_some_avg10(text), Some(12.5));
@@ -357,14 +410,14 @@ mod tests {
     #[test]
     fn the_cause_follows_the_counters() {
         let wall = Duration::from_secs(2);
-        let probe = |cpu_ms: u64, faults: Option<u64>, states: Vec<(ThreadState, u32)>| HangProbe { wall, cpu: Some(Duration::from_millis(cpu_ms)), major_faults: faults, states, system: SystemSample::default() };
+        let probe = |cpu_ms: u64, faults: Option<u64>, states: Vec<(ThreadState, u32)>| HangProbe { wall, cpu: Some(Duration::from_millis(cpu_ms)), major_faults: faults, states, waits: Vec::new(), system: SystemSample::default() };
         assert_eq!(probe(1900, Some(0), vec![(ThreadState::Running, 90)]).cause(), "busy");
         assert_eq!(probe(150, Some(0), vec![(ThreadState::Running, 90)]).cause(), "starved");
         assert_eq!(probe(150, Some(3), vec![(ThreadState::Disk, 60), (ThreadState::Running, 30)]).cause(), "disk");
         assert_eq!(probe(150, Some(4000), vec![(ThreadState::Running, 90)]).cause(), "paging");
         assert_eq!(probe(20, Some(0), vec![(ThreadState::Waiting, 90)]).cause(), "blocked");
         // #PERF-34: Windows reads CPU time only.
-        let stateless = |cpu_ms: u64| HangProbe { wall, cpu: Some(Duration::from_millis(cpu_ms)), major_faults: None, states: vec![(ThreadState::Other, 90)], system: SystemSample::default() };
+        let stateless = |cpu_ms: u64| HangProbe { wall, cpu: Some(Duration::from_millis(cpu_ms)), major_faults: None, states: vec![(ThreadState::Other, 90)], waits: Vec::new(), system: SystemSample::default() };
         assert_eq!(stateless(1900).cause(), "busy");
         assert_eq!(stateless(30).cause(), "waiting");
         assert_eq!(stateless(30).thread_line(), "cpu 30 of 2000 ms");

@@ -45,7 +45,7 @@ vi.mock(`@/hooks/use-team-statuses`, () => ({
   }),
 }))
 vi.mock(`@/components/issue-properties/status-dropdown`, () => ({
-  toStatusPickerStatus: () => ({
+  statusRowGlyph: () => ({
     id: `s1`,
     name: `Backlog`,
     category: `backlog`,

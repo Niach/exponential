@@ -76,6 +76,9 @@ pub fn locked(data_dir: &Path) -> SettingsGuard {
 /// itself). Each lock file gets its own in-process mutex, so a store write
 /// nested inside the settings section does not wait on itself.
 pub fn locked_at(lock_file: &Path) -> SettingsGuard {
+    // #EXP-2653: shared with the CLI daemon; holders read, rewrite and
+    // fsync the file.
+    let _wait = main_wait::wait("settings.lock");
     let process = match process_lock(lock_file).lock() {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),

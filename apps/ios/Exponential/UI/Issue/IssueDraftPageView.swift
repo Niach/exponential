@@ -22,7 +22,7 @@ struct IssueDraftPageView: View {
     @State private var vm: IssueDraftViewModel
 
     /// The board picker's title: the draft PICKS its board, it never moves.
-    static let boardPickerTitle = "Board"
+    static let boardPickerTitle = ScopePicker.SelectCopy.createTitle
 
     init(
         draftId: String,
@@ -494,7 +494,8 @@ struct IssueDraftPageView: View {
                 ),
                 // #EXP-2267: an unboarded draft always offers its pick.
                 disabled: vm.creating || (vm.board != nil && vm.boards.count < 2),
-                flash: vm.liveScope.flash
+                flash: vm.liveScope.flash,
+                title: ScopePicker.SelectCopy.createTitle
             ) { picked in
                 if let boardId = picked.boardId { vm.setBoard(boardId) }
             }

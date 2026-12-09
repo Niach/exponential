@@ -25,6 +25,8 @@ stall-watch = { path = "../stall-watch" }
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_SystemInformation"] }
 
 [dev-dependencies]
+# #EXP-2653: the wait spans the lag layer names.
+main-wait = { path = "../main-wait" }
 # The tunnel test builds its own reqwest client.
 exp-http = { path = "../exp-http" }
 

@@ -11,11 +11,10 @@
 //! - Pull requests: `Section{tree}` of `repo_pr_tree` rows over the synced
 //!   `pull_requests` (`Row{depth, identifier, title, subtitle}`, the checks
 //!   `Chip{dot}` and the merge-train pill as its trailing meta);
-//! - Runs (#EXP-2169 / #EXP-2247, ci-page-view.json `repositoryId` cases):
-//!   a `Segmented` of the CI page's Overview · Merge queue (bound at
-//!   `/pane/runsTab`) over that panel of this
-//!   repository (`ci_page::repo_runs_tree` over the CI page's data); a row
-//!   opens the CI run page, Open log the run page on its job;
+//! - Runs (#EXP-2665, ci-page-view.json `runsCases` with `repositoryId`):
+//!   the CI page's runs list of this repository (`ci_page::runs_tree`, no
+//!   Repository picker; the filter bound at `/pane/runsFilter`); a row opens
+//!   the CI run page;
 //! - Branches: `repo_branches` rows (`repositories.branches` for eCode,
 //!   `repositories.listBranches` names for GitHub);
 //! - Settings: `SettingsRow`s (provider, default branch, clone URL,
@@ -116,7 +115,7 @@ struct RunsKey {
     /// Every table the CI page reads (a pinned page: none, its runs
     /// change only with [`RepoPage::show`]).
     revisions: Vec<u64>,
-    tab: domain::ci_page::CiTab,
+    filter: domain::ci_page::CiRunsFilter,
     second: i64,
 }
 
@@ -259,7 +258,7 @@ impl RepoPage {
                 json!({"tab": tab, "syncMode": "none", "syncUrl": "", "syncToken": "", "syncNeedsToken": false, "syncOptions": [], "restoreOpen": false, "removeOpen": false,
                     "required": [], "githubStatuses": false, "actionsRunners": false, "pullRequestSecrets": false,
                     "secretOpen": false, "secretName": "", "secretValue": "", "secretInvalid": false, "deleteOpen": false, "deleteName": "",
-                    "runsTab": "overview"}),
+                    "runsFilter": domain::ci_page::CiRunsFilter::default()}),
                 |state: &Value, _| state.clone(),
             );
             binding.set_toasts(Rc::new(IdeToasts));
@@ -296,16 +295,8 @@ impl RepoPage {
                     None
                 });
             }
-            // #EXP-2214: the Runs tab's CI events (the inner tab, Open log,
-            // the queue's Merge now / Hold / Resume) carry their whole context.
-            for name in [
-                crate::ci_page::EVENT_TAB,
-                crate::ci_page::EVENT_OPEN_JOB,
-                crate::ci_page::EVENT_OPEN_URL,
-                crate::ci_page::EVENT_OPEN_PR,
-                crate::ci_page::EVENT_QUEUE_MENU,
-                crate::ci_page::EVENT_RESUME,
-            ] {
+            // #EXP-2665: the Runs tab's pickers carry their value.
+            for name in [crate::ci_page::EVENT_STATUS, crate::ci_page::EVENT_BRANCH, crate::ci_page::EVENT_EVENT] {
                 let page = page.clone();
                 binding.on_action(name, move |_, event, cx| {
                     let (event, page) = (event.clone(), page.clone());
@@ -566,8 +557,9 @@ impl RepoPage {
             }
         }
         let runs: Vec<CiRunRow> = newest.into_values().cloned().collect();
-        let ids: Vec<&str> = runs.iter().map(|run| run.id.as_str()).collect();
-        let jobs = collections.ci_jobs.read(cx).iter().filter(|job| ids.contains(&job.run_id.as_str())).cloned().collect();
+        // #EXP-2658: their jobs by the run index, not a scan of every job.
+        let all_jobs = collections.ci_jobs.read(cx);
+        let jobs = runs.iter().flat_map(|run| all_jobs.in_group(&run.id)).cloned().collect();
         (runs, jobs)
     }
 
@@ -644,16 +636,17 @@ impl RepoPage {
     /// #EXP-2652: the Runs tab's tree, built once per change of what it
     /// reads (every synced table the CI page reads, the inner tab, the
     /// clock's second: a running row's duration).
-    fn runs_tree(&self, repo: &RepoRow, rows: &CiRows, runs_tab: domain::ci_page::CiTab, cx: &App) -> Value {
+    fn runs_tree(&self, repo: &RepoRow, rows: &CiRows, filter: domain::ci_page::CiRunsFilter, cx: &App) -> Value {
         let revisions = if self.pinned() { Vec::new() } else { crate::ci_page::synced_revisions(cx) };
-        let key = RunsKey { repo: repo.id.clone(), revisions, tab: runs_tab, second: self.now_ms() / 1000 };
+        let key = RunsKey { repo: repo.id.clone(), revisions, filter, second: self.now_ms() / 1000 };
         if let Some((_, tree)) = self.runs_built.borrow().as_ref().filter(|(at, _)| *at == key) {
             return tree.clone();
         }
         let _span = tracing::trace_span!("repo_page.runs").entered();
         #[cfg(test)]
         self.count(2);
-        let tree = crate::ci_page::repo_runs_tree(&self.ci_input(repo, &rows.runs, &rows.jobs, cx), &repo.id, runs_tab, false);
+        let state = crate::ci_page::RunsState { filter: key.filter.clone(), phone: false, repository_id: Some(repo.id.clone()) };
+        let tree = crate::ci_page::runs_tree(&self.ci_input(repo, &rows.runs, &rows.jobs, cx), &state);
         *self.runs_built.borrow_mut() = Some((key, tree.clone()));
         tree
     }
@@ -670,9 +663,7 @@ impl RepoPage {
             if !repos.iter().any(|known| known.id == repo.id) {
                 repos.push(own.clone());
             }
-            if let Some(mut input) = crate::ci_page::synced_input(repos.clone(), Some(&repo.id), cx) {
-                // #EXP-2580: this repository's flake registry (its Merge queue).
-                input.flakes = crate::ci_page::flakes(Some(&repo.id), cx);
+            if let Some(input) = crate::ci_page::synced_input(repos.clone(), Some(&repo.id), cx) {
                 return input;
             }
         }
@@ -1062,28 +1053,19 @@ impl RepoPage {
         }
     }
 
-    /// #EXP-2214: the Runs tab's CI events (web `RepoRunsTab`): `ci-tab`
-    /// moves the inner tab, a PR opens on the forge, the rest are the CI
-    /// page's own ([`crate::ci_page::on_shared_action`]).
+    /// #EXP-2665: the Runs tab's pickers (web `RepoRunsTab`) move the
+    /// bound filter.
     fn ci_event(&mut self, event: &eui_gpui::host::ActionEvent, cx: &mut gpui::Context<Self>) {
-        if event.name == crate::ci_page::EVENT_TAB {
-            if let Some(tab) = crate::ci_page::event_value(event).filter(|tab| ["overview", "train"].contains(&tab.as_str())) {
-                self.binding.update(cx, |binding, cx| binding.update_state(|state| state["runsTab"] = json!(tab), cx));
-            }
-            return;
+        let mut state = crate::ci_page::RunsState { filter: self.runs_filter(cx), ..Default::default() };
+        if state.pick(event) {
+            let filter = json!(state.filter);
+            self.binding.update(cx, |binding, cx| binding.update_state(|state| state["runsFilter"] = filter.clone(), cx));
         }
-        if self.pinned() {
-            return;
-        }
-        if event.name == crate::ci_page::EVENT_OPEN_PR {
-            let pr = event.context["pr"].as_str().unwrap_or_default();
-            let url = Store::try_global(cx).and_then(|store| store.collections().pull_requests.read(cx).get(pr).and_then(|pr| pr.url.clone()));
-            if let Some(url) = url {
-                super::open_url(cx, url);
-            }
-            return;
-        }
-        crate::ci_page::on_shared_action(event, cx);
+    }
+
+    /// #EXP-2665: the Runs tab's filter as bound.
+    fn runs_filter(&self, cx: &App) -> domain::ci_page::CiRunsFilter {
+        serde_json::from_value(self.binding.read(cx).state()["runsFilter"].clone()).unwrap_or_default()
     }
 
     /// #EXP-1617: the Runs tab and the CI section's events.
@@ -1476,8 +1458,7 @@ impl RepoPage {
             });
             json!({"lastSynced": last, "error": sync.last_error.clone().filter(|error| !error.is_empty()), "hasToken": sync.has_token})
         });
-        let runs_tab = self.binding.read(cx).state()["runsTab"].as_str().and_then(domain::ci_page::CiTab::parse).unwrap_or_default();
-        let runs_tree = if tab == "runs" { self.runs_tree(repo, &ci_rows, runs_tab, cx) } else { Value::Null };
+        let runs_tree = if tab == "runs" { self.runs_tree(repo, &ci_rows, self.runs_filter(cx), cx) } else { Value::Null };
         let ci = match &self.fetched.ci {
             None => Value::Null,
             Some(Err(_)) => json!({"failed": true}),
@@ -1539,12 +1520,6 @@ impl Render for RepoPage {
         // #EXP-2234 / #EXP-2235: against the last frame's layout.
         if self.focus_find || self.reveal.is_some() {
             self.settle_code(window, cx);
-        }
-        // #EXP-2580: the Runs tab's Merge queue reads the flake registry.
-        if !self.pinned() && self.binding.read(cx).state()["tab"].as_str() == Some("runs") {
-            if let Some(id) = self.repo().map(|repo| repo.id.clone()) {
-                crate::ci_page::watch_flakes(Some(&id), cx);
-            }
         }
         let data = self.data(cx);
         if self.repo().is_some() {
@@ -1707,9 +1682,8 @@ fn branches_tab(data: &Value) -> Value {
     column("branches", vec![json!({"id": "branches_list", "component": "Section", "children": rows})])
 }
 
-/// #EXP-2169 / #EXP-2247 the Runs tab: the CI page's Overview · Merge queue
-/// of this repository (`ci_page::repo_runs_tree`,
-/// ci-page-view.json).
+/// #EXP-2169 / #EXP-2665 the Runs tab: the CI page's runs list of this
+/// repository (`ci_page::runs_tree`, ci-page-view.json).
 fn runs_tab(data: &Value) -> Value {
     column("runs", vec![data["runsTree"].clone()])
 }
@@ -1944,7 +1918,7 @@ mod tests {
             "backups": [{"key": "b1", "title": "2026-11-12 10:00", "subtitle": "3 refs · 4 KB"}],
             "sync": {"lastSynced": "5m", "error": "remote rejected", "hasToken": true},
             "manager": true, "switches": ["githubStatuses", "actionsRunners", "pullRequestSecrets"],
-            "runsTree": crate::ci_page::repo_runs_tree(&domain::ci_page::scenario(), "repo-engine", domain::ci_page::CiTab::Overview, false),
+            "runsTree": crate::ci_page::runs_tree(&domain::ci_page::scenario(), &crate::ci_page::RunsState { repository_id: Some("repo-engine".into()), ..Default::default() }),
             "codeTree": domain::code_view::CODE_VIEW["cases"][0]["screen"]["tree"].clone(),
             "codeTabs": true,
             "commitsTree": domain::code_view::CODE_VIEW["commitsCases"][0]["tree"].clone(),
@@ -1995,7 +1969,7 @@ mod tests {
         bare["branches"] = json!([]);
         bare["backups"] = json!([]);
         bare["ecode"] = json!(false);
-        bare["runsTree"] = crate::ci_page::repo_runs_tree(&domain::ci_page::CiPageInput::default(), "repo-engine", domain::ci_page::CiTab::Overview, false);
+        bare["runsTree"] = crate::ci_page::runs_tree(&domain::ci_page::CiPageInput::default(), &crate::ci_page::RunsState { repository_id: Some("repo-engine".into()), ..Default::default() });
         bare["pipelines"] = json!([]);
         bare["ci"] = json!({"suggestions": [], "secrets": []});
         bare["manager"] = json!(false);

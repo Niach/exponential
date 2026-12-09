@@ -937,6 +937,45 @@ fn restart_account_rebuilds_a_live_pipeline() {
     assert!(manager.stop_account("acct-1"));
 }
 
+/// #EXP-2653: a restart opens the store with the `pipelines` lock released
+/// and the old store still in place: while the open waits on the file (here
+/// a write transaction another connection holds; in the field a detached
+/// shape thread's commit), `store()`, which the main thread calls on every
+/// delta, answers at once.
+#[test]
+fn a_restart_never_holds_the_store_lookup() {
+    let _serial = serial();
+    let server = MockShapeServer::start(live_idle("h-1", "0_0", Duration::from_millis(50)));
+    let dir = TempDir::new("restart-unlocked");
+    let manager = Arc::new(SyncManager::new());
+    assert!(manager
+        .start_account(AccountSyncConfig {
+            account_id: "acct-1".into(),
+            base_url: server.base_url.clone(),
+            db_path: dir.db_path(),
+            token: Arc::new(|| Some("token".to_string())),
+            shapes: None,
+        })
+        .unwrap());
+
+    let holder = rusqlite::Connection::open(dir.db_path()).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let restart = std::thread::spawn({
+        let manager = Arc::clone(&manager);
+        move || manager.restart_account("acct-1")
+    });
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(!restart.is_finished(), "the open waits on the held write lock");
+    let asked = Instant::now();
+    assert!(manager.store("acct-1").is_some(), "the old store stays readable");
+    assert!(asked.elapsed() < Duration::from_millis(100), "store() waited {:?}", asked.elapsed());
+
+    holder.execute_batch("ROLLBACK").unwrap();
+    assert!(restart.join().unwrap());
+    assert!(manager.running_accounts().contains(&"acct-1".to_string()));
+    assert!(manager.stop_account("acct-1"));
+}
+
 // ---------------------------------------------------------------------------
 // EXP-533: a wake restarts EVERY live pipeline — after a suspend all of them
 // are parked in reads on an h2 connection that died with the machine.
