@@ -85,6 +85,11 @@ struct RegistryEntry {
 /// not wedge session bookkeeping forever.
 static LOCK: Mutex<()> = Mutex::new(());
 
+fn lock_registry() -> std::sync::MutexGuard<'static, ()> {
+    let _wait = main_wait::wait("session_registry");
+    LOCK.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
 fn registry_path(data_dir: &Path) -> PathBuf {
     data_dir.join("coding-session-registry.json")
 }
@@ -127,7 +132,7 @@ fn save(data_dir: &Path, entries: &[RegistryEntry]) {
 /// Record a freshly launched session (dedupes on id — re-recording is a
 /// no-op). Called from [`LocalSessions::insert`].
 pub(crate) fn record(data_dir: &Path, session_id: &str, account_id: &str) {
-    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let _guard = lock_registry();
     let mut entries = load(data_dir);
     if entries.iter().any(|entry| entry.id == session_id) {
         return;
@@ -143,7 +148,7 @@ pub(crate) fn record(data_dir: &Path, session_id: &str, account_id: &str) {
 /// Drop a session (normal end paths + resolved reconcile/sign-out ends).
 /// Unknown ids are a no-op.
 pub(crate) fn remove(data_dir: &Path, session_id: &str) {
-    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let _guard = lock_registry();
     let mut entries = load(data_dir);
     let before = entries.len();
     entries.retain(|entry| entry.id != session_id);
@@ -192,7 +197,7 @@ pub fn install_end_observer(data_dir: PathBuf) {
 
 /// The recorded entries belonging to `account_id`.
 fn entries_for_account(data_dir: &Path, account_id: &str) -> Vec<RegistryEntry> {
-    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let _guard = lock_registry();
     load(data_dir)
         .into_iter()
         .filter(|entry| entry.account_id == account_id)
@@ -268,13 +273,23 @@ fn stale_ids(
 /// it and still owned (an ended run's entry has no pid, or is gone): runs
 /// that are not over. The scratch sweep keeps them.
 pub(crate) fn recorded_ids(data_dir: &Path) -> Vec<String> {
-    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let _guard = lock_registry();
     load(data_dir).into_iter().filter(|entry| entry.pid.is_some()).map(|entry| entry.id).collect()
 }
 
+/// #EXP-2653: the liveness probes run after the lock is released: on
+/// Windows each is a `tasklist` run, and a writer (a launch's [`record`])
+/// must not wait them out.
 pub(crate) fn live_ids(data_dir: &Path) -> Vec<String> {
-    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
-    live_ids_from(load(data_dir), std::process::id(), process_is_alive)
+    live_ids_with(data_dir, process_is_alive)
+}
+
+fn live_ids_with(data_dir: &Path, process_alive: impl Fn(u32) -> bool) -> Vec<String> {
+    let entries = {
+        let _guard = lock_registry();
+        load(data_dir)
+    };
+    live_ids_from(entries, std::process::id(), process_alive)
 }
 
 fn live_ids_from(
@@ -320,17 +335,14 @@ pub(crate) fn end_outcome_resolves<T>(result: &Result<T, api::ApiError>) -> bool
 /// another instance that is still alive on this machine are filtered out
 /// first ([`entry_is_owned_by_live_instance`]) — they are that instance's
 /// live work, not orphans.
-pub(crate) fn reconcile_stale_sessions(account: &api::Account, cx: &mut App) {
-    let Some(auth) = cx.try_global::<AuthContext>() else {
-        return;
-    };
-    let data_dir = auth.data_dir.clone();
-    let live_ids: Vec<String> = LocalSessions::global_ref(cx)
-        .map(|sessions| sessions.read(cx).session_ids())
-        .unwrap_or_default();
+///
+/// #EXP-2653: it reads a file and probes each entry's pid (a `tasklist` run
+/// per entry on Windows), so the caller runs it OFF the main thread with
+/// the live ids read on it ([`live_local_ids`]).
+pub(crate) fn reconcile_stale_sessions(data_dir: &Path, account_id: &str, live_ids: &[String]) {
     let stale = stale_ids(
-        entries_for_account(&data_dir, &account.id),
-        &live_ids,
+        entries_for_account(data_dir, account_id),
+        live_ids,
         std::process::id(),
         process_is_alive,
     );
@@ -346,9 +358,14 @@ pub(crate) fn reconcile_stale_sessions(account: &api::Account, cx: &mut App) {
     left.until = Some(std::time::Instant::now() + RECLAIM_GRACE);
     for id in stale {
         log::info!("[session-registry] session {id} was left behind by an earlier process — re-claiming it");
-        remove(&data_dir, &id);
+        remove(data_dir, &id);
         left.ids.insert(id);
     }
+}
+
+/// What [`reconcile_stale_sessions`] keeps: the sessions THIS process runs.
+pub(crate) fn live_local_ids(cx: &App) -> Vec<String> {
+    LocalSessions::global_ref(cx).map(|sessions| sessions.read(cx).session_ids()).unwrap_or_default()
 }
 
 /// NEW-5: how long the heartbeat counts the left-behind sessions as live
@@ -449,6 +466,31 @@ mod tests {
         // Recorded under our own pid: not a sibling's.
         assert!(live_ids(&dir.path).is_empty());
         assert!(live_ids(&TempDir::new("live-ids-missing").path).is_empty());
+    }
+
+    /// #EXP-2653: a slow liveness probe (`tasklist` on Windows) runs with
+    /// the registry unlocked: a launch recording itself meanwhile (on the
+    /// main thread) does not wait it out.
+    #[test]
+    fn live_ids_probe_without_the_lock() {
+        let dir = TempDir::new("live-ids-unlocked");
+        fs::write(
+            registry_path(&dir.path),
+            serde_json::to_string(&[RegistryEntry { id: "sibling".into(), account_id: "a".into(), pid: Some(std::process::id() + 1) }]).unwrap(),
+        )
+        .unwrap();
+        let live = live_ids_with(&dir.path, |_| {
+            let (done, recorded) = std::sync::mpsc::channel();
+            let path = dir.path.clone();
+            std::thread::spawn(move || {
+                record(&path, "launched", "a");
+                let _ = done.send(());
+            });
+            recorded.recv_timeout(std::time::Duration::from_secs(5)).expect("record ran while the probe did");
+            true
+        });
+        assert_eq!(live, vec!["sibling".to_string()]);
+        assert!(session_ids_for_account(&dir.path, "a").contains(&"launched".to_string()));
     }
 
     #[test]

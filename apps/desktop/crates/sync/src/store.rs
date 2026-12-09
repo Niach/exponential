@@ -188,6 +188,19 @@ impl ShapeStore {
         })
     }
 
+    /// #EXP-2653: the write connection; a main-thread wait here (behind a
+    /// shape thread's whole batch transaction) reads `wait(sync.writer)`.
+    fn lock_writer(&self) -> std::sync::MutexGuard<'_, Connection> {
+        let _wait = main_wait::wait("sync.writer");
+        self.writer.lock().expect("writer poisoned")
+    }
+
+    /// #EXP-2653: the read connection (shared with the off-main page reads).
+    fn lock_reader(&self) -> std::sync::MutexGuard<'_, Connection> {
+        let _wait = main_wait::wait("sync.reader");
+        self.reader.lock().expect("reader poisoned")
+    }
+
     /// #EDE-238: a store another process syncs, opened READ-ONLY (both
     /// connections): eDE's shell reads the login's holder's store (one
     /// store, one sync per login) and never writes it; a write errors.
@@ -207,7 +220,7 @@ impl ShapeStore {
     /// #EXP-1727: a Local desktop's store is authoritative: every shape is
     /// live with no pipeline behind it.
     pub fn mark_live(&self, shapes: &[&str]) -> Result<()> {
-        let conn = self.writer.lock().expect("writer poisoned");
+        let conn = self.lock_writer();
         for shape in shapes {
             upsert_state(&conn, shape, &ShapeState { handle: String::new(), offset: String::new(), needs_refetch: false, is_live: true })?;
         }
@@ -215,7 +228,7 @@ impl ShapeStore {
     }
 
     pub fn shape_state(&self, shape: &str) -> Result<Option<ShapeState>> {
-        let conn = self.reader.lock().expect("reader poisoned");
+        let conn = self.lock_reader();
         let mut stmt = conn.prepare_cached(
             r#"SELECT handle, "offset", needs_refetch, is_live
                FROM electric_offsets WHERE shape = ?1"#,
@@ -244,7 +257,7 @@ impl ShapeStore {
         replacement_handle: Option<&str>,
     ) -> Result<()> {
         let state = ShapeState::refetch_marker(replacement_handle);
-        let conn = self.writer.lock().expect("writer poisoned");
+        let conn = self.lock_writer();
         upsert_state(&conn, shape, &state)?;
         Ok(())
     }
@@ -267,7 +280,7 @@ impl ShapeStore {
         state: Option<&ShapeState>,
     ) -> Result<()> {
         let _span = tracing::debug_span!("sync.write_batch", shape = spec.name, messages = msgs.len()).entered();
-        let mut conn = self.writer.lock().expect("writer poisoned");
+        let mut conn = self.lock_writer();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for msg in msgs {
             match msg {
@@ -300,7 +313,7 @@ impl ShapeStore {
     /// cursors) are never touched. Answers each table's dropped keys, for
     /// the collections to drop the same rows.
     pub fn drop_team(&self, team_id: &str) -> Result<Vec<(&'static ShapeSpec, Vec<RowKey>)>> {
-        let mut conn = self.writer.lock().expect("writer poisoned");
+        let mut conn = self.lock_writer();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut tables: Vec<(&'static str, Vec<String>)> = Vec::with_capacity(SHAPES.len());
         for spec in &SHAPES {
@@ -349,7 +362,7 @@ impl ShapeStore {
     /// values re-wrapped as JSON) for tolerant deserialization into `domain`
     /// structs. Uses the read-only WAL connection — never blocks the writer.
     pub fn read_all(&self, spec: &ShapeSpec) -> Result<Vec<Map<String, Value>>> {
-        let conn = self.reader.lock().expect("reader poisoned");
+        let conn = self.lock_reader();
         let mut stmt = conn.prepare_cached(&format!("SELECT * FROM \"{}\"", spec.name))?;
         let names: Vec<String> = stmt
             .column_names()
@@ -382,7 +395,7 @@ impl ShapeStore {
             format!("WHERE ({pk_list}) > ({placeholders}) ")
         };
         binds.push(limit.to_string());
-        let conn = self.reader.lock().expect("reader poisoned");
+        let conn = self.lock_reader();
         let mut stmt = conn.prepare_cached(&format!("SELECT * FROM \"{}\" {filter}ORDER BY {pk_list} LIMIT CAST(?{} AS INTEGER)", spec.name, binds.len()))?;
         let names: Vec<String> = stmt.column_names().into_iter().map(|s| s.to_string()).collect();
         let mut rows = stmt.query(rusqlite::params_from_iter(binds))?;
@@ -420,7 +433,7 @@ impl ShapeStore {
             .map(|(i, c)| format!("\"{c}\" = ?{}", i + 1))
             .collect::<Vec<_>>()
             .join(" AND ");
-        let conn = self.reader.lock().expect("reader poisoned");
+        let conn = self.lock_reader();
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT * FROM \"{}\" WHERE {where_clause}",
             spec.name
@@ -471,7 +484,7 @@ impl ShapeStore {
                 column.to_string(),
             )));
         }
-        let conn = self.reader.lock().expect("reader poisoned");
+        let conn = self.lock_reader();
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT * FROM \"{}\" WHERE \"{column}\" >= ?1",
             spec.name
@@ -515,7 +528,7 @@ impl ShapeStore {
 
     /// #EXP-2018: the newest arrival position of `messages` (0 = empty).
     pub fn messages_arrival_max(&self) -> Result<i64> {
-        let conn = self.reader.lock().expect("reader poisoned");
+        let conn = self.lock_reader();
         Ok(conn.query_row(r#"SELECT COALESCE(MAX(rowid), 0) FROM "messages""#, [], |row| row.get(0))?)
     }
 
@@ -594,7 +607,7 @@ impl ShapeStore {
 
     /// `sql`'s rows as JSON objects (the read-only connection).
     fn read_rows(&self, sql: &str, params: &[&dyn rusqlite::ToSql]) -> Result<Vec<Map<String, Value>>> {
-        let conn = self.reader.lock().expect("reader poisoned");
+        let conn = self.lock_reader();
         let mut stmt = conn.prepare_cached(sql)?;
         let names: Vec<String> = stmt.column_names().into_iter().map(|s| s.to_string()).collect();
         let mut rows = stmt.query(params)?;
@@ -607,7 +620,7 @@ impl ShapeStore {
 
     /// The query plan SQLite picks for `sql` (tests: the index is used).
     pub fn explain(&self, sql: &str) -> Result<String> {
-        let conn = self.reader.lock().expect("reader poisoned");
+        let conn = self.lock_reader();
         let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
         let details = stmt
             .query_map([], |row| row.get::<_, String>(3))?
@@ -620,7 +633,7 @@ impl ShapeStore {
     /// Every outbox entry, oldest first (a row that no longer parses is
     /// skipped).
     pub fn outbox_entries(&self) -> Result<Vec<OutboxEntry>> {
-        let conn = self.reader.lock().expect("reader poisoned");
+        let conn = self.lock_reader();
         let mut stmt = conn.prepare_cached(
             "SELECT write_id, app_id, call, writes, at, state, acked_at FROM app_record_outbox ORDER BY seq",
         )?;
@@ -651,7 +664,7 @@ impl ShapeStore {
     /// Queue an entry behind every other one.
     pub fn outbox_push(&self, entry: &OutboxEntry) -> Result<()> {
         let writes = serde_json::to_string(&entry.writes).unwrap_or_else(|_| "[]".into());
-        let conn = self.writer.lock().expect("writer poisoned");
+        let conn = self.lock_writer();
         conn.execute(
             "INSERT INTO app_record_outbox (write_id, seq, app_id, call, writes, at, state, acked_at)
              VALUES (?1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM app_record_outbox), ?2, ?3, ?4, ?5, ?6, ?7)
@@ -672,7 +685,7 @@ impl ShapeStore {
     /// An entry landed: `acked` at `acked_at` (it keeps overlaying until the
     /// shape reflects it).
     pub fn outbox_ack(&self, write_id: &str, acked_at: &str) -> Result<()> {
-        let conn = self.writer.lock().expect("writer poisoned");
+        let conn = self.lock_writer();
         conn.execute(
             "UPDATE app_record_outbox SET state = 'acked', acked_at = ?2 WHERE write_id = ?1",
             params![write_id, acked_at],
@@ -682,7 +695,7 @@ impl ShapeStore {
 
     /// Drop entries (refused, dropped or pruned).
     pub fn outbox_remove(&self, write_ids: &[&str]) -> Result<()> {
-        let mut conn = self.writer.lock().expect("writer poisoned");
+        let mut conn = self.lock_writer();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for write_id in write_ids {
             tx.execute("DELETE FROM app_record_outbox WHERE write_id = ?1", params![write_id])?;
@@ -693,7 +706,7 @@ impl ShapeStore {
 
     /// Row count of a shape table (read-only connection) — cheap UI/test probe.
     pub fn count(&self, spec: &ShapeSpec) -> Result<i64> {
-        let conn = self.reader.lock().expect("reader poisoned");
+        let conn = self.lock_reader();
         let n = conn.query_row(
             &format!("SELECT COUNT(*) FROM \"{}\"", spec.name),
             [],

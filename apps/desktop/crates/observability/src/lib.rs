@@ -266,7 +266,9 @@ fn install_subscriber(frame_stats: bool) {
     use tracing_subscriber::layer::SubscriberExt as _;
     use tracing_subscriber::{reload, Layer as _};
 
-    let lag_level = if frame_stats { LevelFilter::TRACE } else { LevelFilter::OFF };
+    // #EXP-2653: debug builds always read the main thread's spans, so a
+    // slow wait logs its name in development too.
+    let lag_level = if frame_stats || cfg!(debug_assertions) { LevelFilter::TRACE } else { LevelFilter::OFF };
     let (lag_filter, lag_handle) = reload::Layer::new(our_targets(lag_level));
     let (sentry_filter, sentry_handle) = reload::Layer::new(our_targets(LevelFilter::OFF));
     use sentry::integrations::tracing::{BreadcrumbLayer, ErrorLayer, SpanLayer};
@@ -293,7 +295,7 @@ static LEVELS: OnceLock<SetLevels> = OnceLock::new();
 fn set_levels(sentry_on: bool) {
     use tracing_subscriber::filter::LevelFilter;
     if let Some(set) = LEVELS.get() {
-        let lag = if sentry_on || frame_stats_requested() { LevelFilter::TRACE } else { LevelFilter::OFF };
+        let lag = if sentry_on || frame_stats_requested() || cfg!(debug_assertions) { LevelFilter::TRACE } else { LevelFilter::OFF };
         set(lag, if sentry_on { LevelFilter::INFO } else { LevelFilter::OFF });
     }
 }
@@ -403,9 +405,9 @@ fn apply(remote: RemoteConfig) {
     if let Some(client) = hub.client() {
         SENTRY_ON.store(false, Ordering::Relaxed);
         set_panic_dir(None);
-        client.close(Some(Duration::from_secs(2)));
         hub.bind_client(None);
         set_levels(false);
+        close_off_thread(client);
     }
     let Some(config) = wanted else { return };
     let Ok(dsn) = config.dsn.as_deref().unwrap_or_default().parse::<sentry::types::Dsn>() else {
@@ -468,6 +470,21 @@ fn apply(remote: RemoteConfig) {
     // The lag data feeds Sentry's hang and long-frame transactions too.
     set_levels(true);
     lag::activate(frame_stats_requested());
+}
+
+/// #EXP-2653: a replaced client flushes what it queued (up to 2 s) on a
+/// thread of its own, never under the state lock nor on the caller's
+/// thread (the UI's, on an account change).
+fn close_off_thread(client: Arc<sentry::Client>) {
+    let spawned = std::thread::Builder::new().name("exp-diagnostics-close".into()).spawn({
+        let client = Arc::clone(&client);
+        move || {
+            client.close(Some(Duration::from_secs(2)));
+        }
+    });
+    if spawned.is_err() {
+        client.close(Some(Duration::from_secs(2)));
+    }
 }
 
 /// How much of a stall's sample its event carries (the file has all of it).
