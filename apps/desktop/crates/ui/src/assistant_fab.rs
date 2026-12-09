@@ -72,7 +72,12 @@ const WAITING_CARD_KINDS: [&str; 3] = ["plan", "question", "ask"];
 /// benches). #EXP-2637: a test asks per thread ([`dev_open_for_test`]),
 /// never with `set_var`: the process env is shared by every parallel test,
 /// and the lag bench's set opened the live tests' widgets under them.
+/// A bench thread can keep it closed ([`crate::lag_bench::widget_closed`]).
 fn dev_open_requested() -> bool {
+    #[cfg(test)]
+    if crate::lag_bench::widget_closed() {
+        return false;
+    }
     #[cfg(test)]
     if DEV_OPEN.with(Cell::get) {
         return true;
