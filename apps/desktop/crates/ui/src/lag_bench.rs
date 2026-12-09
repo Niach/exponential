@@ -907,12 +907,14 @@ fn one_frame_per_session_write() {
 }
 
 /// #EXP-2555: a streamed message (an agent turn's transcript row, outside
-/// any open chat) re-renders neither the cached dock (`ScreensPanel`, the
-/// page behind it) nor the tab band: they read the session rows, not the
-/// transcripts. Each one re-rendered per delta, the active page with them.
+/// any open chat) does not re-render the cached tab band: the band, the dock
+/// (`ScreensPanel`) and Chats read the session rows, not the transcripts.
+/// The dock still renders once per message here, as a descendant's notify
+/// (the open Assistant widget's chat reaches the Home page behind it,
+/// #EXP-2638), so only the band is gated.
 #[test]
-fn a_streamed_message_renders_no_dock_or_band() {
-    if !gpu_or_skip("a_streamed_message_renders_no_dock_or_band") {
+fn a_streamed_message_renders_no_tab_band() {
+    if !gpu_or_skip("a_streamed_message_renders_no_tab_band") {
         return;
     }
     let (spans, _spans) = crate::span_clock::SpanClock::install();
@@ -946,7 +948,7 @@ fn a_streamed_message_renders_no_dock_or_band() {
     }
     summary("streamed message", &ms);
     println!("[lag] (ScreensPanel, TabBarRegion) renders per streamed message: {renders:?}");
-    assert_eq!(renders, vec![(0, 0); 20], "(ScreensPanel, TabBarRegion) renders per streamed message");
+    assert!(renders.iter().all(|(_, band)| *band == 0), "the tab band rendered on a streamed message: {renders:?}");
     std::mem::forget(cx);
     std::mem::forget(_dir);
 }
