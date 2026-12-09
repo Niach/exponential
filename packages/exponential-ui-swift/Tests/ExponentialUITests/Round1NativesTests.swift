@@ -601,11 +601,11 @@ final class Round1NativesTests: XCTestCase {
     /// before its start edge (align start; `end` = past its right edge).
     /// #EXP-2625 (select-picker.json `sheetCases`): a 390 pt surface without
     /// hover (the iOS simulator) opens the phone's bottom sheet, so the popup
-    /// cases pin the `wide` host form factor; `phone` keeps the sheet.
+    /// cases pin the `wide` host form factor; a hoverless `phone` keeps the sheet.
     func testSelectPillPopupGeometry() throws {
         let tree: JSONValue = .object(["id": .string("root"), "component": .string("Box"), "style": .object(["display": .string("flex"), "flexDirection": .string("column"), "padding": .number(16)]), "children": .array([pillSelect(["searchable": .bool(true)])])])
         let phone = try surface(tree)
-        phone.setSettings(SurfaceSettings(formFactor: .phone))
+        phone.setSettings(SurfaceSettings(hover: false, formFactor: .phone))
         phone.setOpen("sel", true)
         XCTAssertEqual(phone.layers.first { $0.owner == "sel" }?.kind, "Drawer", "a phone opens the bottom sheet")
         XCTAssertEqual(phone.frame(try XCTUnwrap(phone.index(of: "sel.content"))).width, 390, accuracy: 0.01)
