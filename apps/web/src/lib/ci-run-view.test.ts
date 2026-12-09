@@ -49,7 +49,8 @@ describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
     const chips = all(find(tree, ciFixture.testIds.chips)!, `Chip`).map((c) => c.props?.label)
     expect(chips).toEqual([`Failed`, `exp/APP-33 → main`, `8f3c2a9`, `#213`, `Mara Lind`, `12m 40s`, `mint`])
     expect(find(tree, ciFixture.testIds.rerun)?.props?.variant).toBeUndefined()
-    expect(find(tree, ciFixture.testIds.fix)?.props?.variant).toBe(`outline`)
+    // #EXP-2665: no Fix with an agent (Danny: "Remove it").
+    expect(find(tree, ciFixture.testIds.fix)).toBeUndefined()
     expect(find(tree, ciFixture.testIds.more)?.props?.items).toEqual([{ label: ciFixture.copy.rerunAll, value: `rerunAll` }])
     expect(find(tree, ciFixture.testIds.failure)?.props).toMatchObject({ type: `error`, title: `Failed in test (linux)` })
     const rows = all(find(tree, `ci-run-jobs-section`)!, `Row`)

@@ -295,7 +295,9 @@ export function ciRunTree(
   if (actions.primary === `cancel`) buttons.push(button(CI_RUN_TEST_IDS.cancel, CI_RUN_COPY.cancel, CI_RUN_EVENTS.cancel, `cancel`, { icon: `circle-stop` }))
   if (actions.primary === `rerunFailed`) buttons.push(button(CI_RUN_TEST_IDS.rerun, CI_RUN_COPY.rerunFailed, CI_RUN_EVENTS.rerun, `rerun`, { icon: `refresh-cw` }))
   if (actions.primary === `rerunAll`) buttons.push(button(CI_RUN_TEST_IDS.rerunAll, CI_RUN_COPY.rerunAll, CI_RUN_EVENTS.rerunAll, `rerunAll`, { icon: `refresh-cw` }))
-  if (actions.fix) buttons.push(button(CI_RUN_TEST_IDS.fix, CI_RUN_COPY.fix, CI_RUN_EVENTS.fix, null, { variant: `outline`, icon: `bot` }))
+  // #EXP-2665 (Danny: "Remove it"): the run page asks nobody to act; only
+  // the pre-#EXP-2665 trees the natives still replay draw Fix.
+  if (actions.fix && options.legacy) buttons.push(button(CI_RUN_TEST_IDS.fix, CI_RUN_COPY.fix, CI_RUN_EVENTS.fix, null, { variant: `outline`, icon: `bot` }))
   if (actions.menu.length > 0) {
     buttons.push({
       id: CI_RUN_TEST_IDS.more,

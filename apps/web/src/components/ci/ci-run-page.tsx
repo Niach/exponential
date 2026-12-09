@@ -24,7 +24,6 @@ export function CiRunView({
   onRerun,
   onRerunAll,
   onCancel,
-  onFix,
   onOpenExternal,
 }: {
   model: CiRunModel
@@ -41,8 +40,6 @@ export function CiRunView({
   onRerun: () => void
   onRerunAll: () => void
   onCancel: () => void
-  /** #EXP-2172: Fix with an agent (the selected job). */
-  onFix: (selectedJobId: string | null) => void
   onOpenExternal: () => void
 }) {
   const phone = useIsMobile()
@@ -71,7 +68,6 @@ export function CiRunView({
     } else if (event.name === CI_RUN_EVENTS.rerun) onRerun()
     else if (event.name === CI_RUN_EVENTS.rerunAll) onRerunAll()
     else if (event.name === CI_RUN_EVENTS.cancel) onCancel()
-    else if (event.name === CI_RUN_EVENTS.fix) onFix(selected)
     else if (event.name === CI_RUN_EVENTS.openExternal) onOpenExternal()
     else if (event.name === CI_RUN_EVENTS.openPr) {
       // #EXP-2214: a What happened row opens its pull request on the forge.
@@ -112,7 +108,6 @@ export function CiRunSpecimen() {
       onRerun={() => undefined}
       onRerunAll={() => undefined}
       onCancel={() => undefined}
-      onFix={() => undefined}
       onOpenExternal={() => undefined}
     />
   )
@@ -134,7 +129,6 @@ export function CiRunQueueSpecimen() {
       onRerun={() => undefined}
       onRerunAll={() => undefined}
       onCancel={() => undefined}
-      onFix={() => undefined}
       onOpenExternal={() => undefined}
     />
   )
