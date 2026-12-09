@@ -798,7 +798,7 @@ fn one_session_write_gathers_its_own_root() {
     if !gpu_or_skip("one_session_write_gathers_its_own_root") {
         return;
     }
-    let mut shapes = seed_shapes_of(120, 20);
+    let mut shapes = seed_shapes_of(ROOTS, RUNS);
     // The viewer placed a dozen of team t0's roots in its sidebar.
     shapes.push((
         "sidebar_layout",
@@ -837,6 +837,24 @@ fn one_session_write_gathers_its_own_root() {
     }
     println!("[lag] (written root, roots gathered, others) per session write: {per_write:?}");
     assert!(per_write.iter().all(|(_, n, others)| *n == 1 && others.is_empty()), "one session write gathers its own root alone: {per_write:?}");
+    // The gather a write costs, off the kept rows and whole (the bench's
+    // numbers; the gate is the count above).
+    let mut timed = |whole: bool, cx: &mut HeadlessAppContext| {
+        let mut spans = Vec::new();
+        for k in 0..15 {
+            cx.update(|cx| crate::shell_regions::sidebar_input(cx));
+            write(cx, [3usize, 12, 5][k % 3], 100 + k + if whole { 50 } else { 0 });
+            crate::session_data::RAIL_KEEPS_NOTHING.with(|off| off.set(whole));
+            let started = std::time::Instant::now();
+            cx.update(|cx| crate::shell_regions::sidebar_input(cx));
+            spans.push(started.elapsed().as_secs_f64() * 1e3);
+        }
+        crate::session_data::RAIL_KEEPS_NOTHING.with(|off| off.set(false));
+        spans.sort_by(f64::total_cmp);
+        spans[spans.len() / 2]
+    };
+    let (kept_ms, whole_ms) = (timed(false, &mut cx), timed(true, &mut cx));
+    println!("[lag] rail gather after one session write: kept {kept_ms:.2} ms, whole {whole_ms:.2} ms (p50 of 15)");
     // Children leave their trees (a live root's running child, a placed
     // root's ended one): both old roots re-gather too.
     cx.update(|cx| {

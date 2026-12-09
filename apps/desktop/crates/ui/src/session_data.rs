@@ -2374,6 +2374,23 @@ pub(crate) fn roots_written_since(since: Option<(gpui::EntityId, u64)>, cx: &App
     Some(roots)
 }
 
+/// #EXP-2555 (bench): the rail keeps no per-root rows (the whole gathers
+/// a session write cost before).
+#[cfg(test)]
+thread_local! {
+    pub(crate) static RAIL_KEEPS_NOTHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(crate) fn rail_keeps_nothing() -> bool {
+    RAIL_KEEPS_NOTHING.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+pub(crate) fn rail_keeps_nothing() -> bool {
+    false
+}
+
 #[cfg(test)]
 thread_local! {
     pub(crate) static RAIL_ROOTS_GATHERED: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
@@ -2417,8 +2434,8 @@ pub(crate) fn live_roots_for_rail(team_id: &str, cx: &mut App) -> Vec<LiveRootRo
         return rows;
     }
     let (moved, kept) = match before {
-        Some((at, trees)) => (roots_written_since(Some(at), cx), trees),
-        None => (None, HashMap::new()),
+        Some((at, trees)) if !rail_keeps_nothing() => (roots_written_since(Some(at), cx), trees),
+        _ => (None, HashMap::new()),
     };
     // A tree a written row left (a child moved to another root) moved too.
     let keep = |root: &str| {

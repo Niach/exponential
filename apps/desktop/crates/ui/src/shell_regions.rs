@@ -319,12 +319,19 @@ thread_local! {
     static RAIL_ROOTS: RefCell<RailRoots> = RefCell::default();
 }
 
+/// #EXP-2555 (tests): forget the rows kept across derives (the next
+/// gather is a whole one).
+#[cfg(test)]
+pub(crate) fn forget_rail_rows() {
+    RAIL_ROOTS.with(|kept| *kept.borrow_mut() = RailRoots::default());
+}
+
 /// #EXP-2555 (tests): a gather off the kept rows equals a whole one (the
 /// input, every glyph, the Delete entries); `None` = equal, else both.
 #[cfg(test)]
 pub(crate) fn kept_rail_rows_differ(cx: &mut App) -> Option<String> {
     let kept = gather_at(None, None, false, &mut TeamMarks::new(), cx);
-    RAIL_ROOTS.with(|kept| *kept.borrow_mut() = RailRoots::default());
+    forget_rail_rows();
     let whole = gather_at(None, None, false, &mut TeamMarks::new(), cx);
     if kept.0 != whole.0 {
         return Some(format!("input: kept {:?}\nwhole {:?}", kept.0, whole.0));
@@ -415,7 +422,7 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
     let rail_at = (collections.sessions.entity_id(), collections.sessions.read(cx).revision());
     let mut kept = RAIL_ROOTS.with(|kept| std::mem::take(&mut *kept.borrow_mut()));
     let moved = match kept.at.take() {
-        Some((at, stamp)) if stamp == rail_stamp => crate::session_data::roots_written_since(Some(at), cx),
+        Some((at, stamp)) if stamp == rail_stamp && !crate::session_data::rail_keeps_nothing() => crate::session_data::roots_written_since(Some(at), cx),
         _ => None,
     };
     // A root stands when no write touched it nor a row of its kept tree (a
