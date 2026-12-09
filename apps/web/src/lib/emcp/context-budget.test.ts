@@ -129,12 +129,15 @@ it(`keeps the always-loaded MCP tool set exactly ALWAYS_LOAD_TOOLS`, () => {
     [...ALWAYS_LOAD_TOOLS, ...GATED_ALWAYS_LOAD_TOOLS].sort()
   )
   // S-3: show (cards, ask, plan) is, since every turn may end with one;
-  // #EXP-2579: so is session_self (quiet ends most turns). sessions stays
-  // deferred: its deferred-tool error names the one ToolSearch line.
+  // #EXP-2579: so is session_self (quiet ends most turns). #EXP-2631: and
+  // sessions' reads (get, end), while comments are searched for.
   expect(flagged).toContain(`exponential_session_self`)
-  expect(flagged).not.toContain(`exponential_sessions`)
+  expect(flagged).toContain(`exponential_sessions`)
+  expect(flagged).not.toContain(`exponential_sessions_write`)
+  expect(flagged).not.toContain(`exponential_comments`)
+  expect(flagged).not.toContain(`exponential_comments_write`)
   expect(flagged).toContain(`exponential_show`)
-  expect(flagged).toHaveLength(9)
+  expect(flagged).toHaveLength(8)
 })
 
 // NEW-4 (plan 3.11): NO conditional registration — the 23 (43 tools since
@@ -245,14 +248,14 @@ it(`keeps the MCP server instructions self-contained and in budget`, () => {
   expect(person).toContain(
     `exponential_sessions {op: "end"} ends this session; call it only when the person asks you to end the session.`
   )
-  expect(person).not.toContain(`This session is unattended`)
-  // S-3: plan mode is gone; every session is told to show (ask and plan
-  // included) with exponential_show.
+  expect(person).not.toContain(`Unattended`)
+  // #EXP-2631: a launched session's variant leaves showing, results,
+  // @email and report_bug to the runbook; an outside client keeps them.
   expect(MCP_SERVER_INSTRUCTIONS).not.toContain(`plan mode`)
-  expect(person).toContain(`exponential_show`)
   expect(MCP_SERVER_INSTRUCTIONS).toContain(`exponential_sessions {op: "end", summary} LAST`)
   expect(MCP_SERVER_INSTRUCTIONS).not.toContain(`only when the person asks`)
-  // A team agent never ends and writes no Guide of its own.
+  expect(MCP_SERVER_INSTRUCTIONS).not.toContain(`Show your work as results`)
+  // A team agent never ends.
   const agent = mcpServerInstructions({
     inSession: true,
     unattended: false,
@@ -261,27 +264,26 @@ it(`keeps the MCP server instructions self-contained and in budget`, () => {
   })
   expect(agent).toContain(`You are a team agent`)
   expect(agent).not.toContain(`op: "end"`)
-  // FEED-21: the report-bug trigger follows the tool's EXP-496 cloud gate.
+  // FEED-21: the report-bug trigger follows the tool's EXP-496 cloud gate
+  // (outside a session; a session's runbook names it).
   const selfHosted = mcpServerInstructions({
-    inSession: true,
-    unattended: true,
+    inSession: false,
+    unattended: false,
     agent: false,
     reportBug: false,
   })
   expect(selfHosted).not.toContain(`report_bug`)
-  expect(MCP_SERVER_INSTRUCTIONS).toContain(`report_bug`)
-  // EXP-879/1251: the Guide ask follows the session gate.
   const noSession = mcpServerInstructions({
     inSession: false,
     unattended: false,
     agent: false,
     reportBug: true,
   })
+  expect(noSession).toContain(`report_bug`)
   expect(noSession).not.toContain(`Show your work as results`)
   expect(noSession).not.toContain(`op: "end"`)
-  expect(MCP_SERVER_INSTRUCTIONS).toContain(`Show your work as results`)
   // EXP-1291: people are pinged by @email, never a notify tool.
-  expect(MCP_SERVER_INSTRUCTIONS).toContain(`@email`)
+  expect(noSession).toContain(`@email`)
   expect(MCP_SERVER_INSTRUCTIONS).not.toContain(`notifications_send`)
   for (const variant of [person, agent, selfHosted, noSession]) {
     expect(variant.length).toBeLessThan(2_000)

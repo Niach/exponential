@@ -1228,6 +1228,49 @@ pub fn rotation_account_options<'a>(
 }
 
 // ---------------------------------------------------------------------------
+// #FEED-365: A TEAM AGENT'S REPOSITORY (`repository` in the fixture; TS
+// `agentRepositoryValue`). Replays `valueCases`. The id is server-only
+// (`agents.get` / `agents.update`), never on the synced agents row.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRepositoryCopy {
+    pub label: String,
+    pub none: String,
+    pub not_in_team: String,
+    pub assistant_refused: String,
+    pub app_refused: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRepositorySpec {
+    pub test_id: String,
+    pub copy: AgentRepositoryCopy,
+}
+
+/// `repository` off the fixture.
+pub static AGENT_REPOSITORY: LazyLock<AgentRepositorySpec> = LazyLock::new(|| {
+    let fixture: Value = serde_json::from_str(AGENT_SETTINGS_JSON).expect("agent-settings.json parses");
+    serde_json::from_value(fixture["repository"].clone()).expect("agent-settings.json repository parses")
+});
+
+/// TS `agentRepositoryValue` (`valueCases`): the picked repository's
+/// `owner/name` (not muted), else `None` muted (unset or no longer the team's).
+/// `repositories` = `(id, full_name)` pairs.
+pub fn agent_repository_value<'a>(
+    repository_id: Option<&str>,
+    repositories: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> (String, bool) {
+    repository_id
+        .filter(|id| !id.is_empty())
+        .and_then(|id| repositories.into_iter().find(|(rid, _)| *rid == id))
+        .map(|(_, full_name)| (full_name.to_string(), false))
+        .unwrap_or_else(|| (AGENT_REPOSITORY.copy.none.clone(), true))
+}
+
+// ---------------------------------------------------------------------------
 // #EXP-1847: EVERY agent's own voice (`voice` in the fixture; TS
 // `agentVoiceOf`). Replays `voiceOfCases`. The agent's `voice` jsonb
 // (`{language?, clipId?, clipName?, transcript?, wakePhrase?}`, `{}` = the
@@ -2386,6 +2429,29 @@ mod tests {
             let (reported, picked) = (strings(&case["reported"]), strings(&case["picked"]));
             let got = rotation_account_options(reported.iter().map(String::as_str), picked.iter().map(String::as_str));
             assert_eq!(got, strings(&case["expected"]), "{}", case["name"]);
+        }
+    }
+
+    /// #FEED-365: `repository.valueCases` (TS `agentRepositoryValue`).
+    #[test]
+    fn agent_repository_cases_match_the_fixture() {
+        let fixture = fixture();
+        let block = &fixture["repository"];
+        assert_eq!(AGENT_REPOSITORY.copy.label, block["copy"]["label"].as_str().unwrap());
+        assert_eq!(AGENT_REPOSITORY.test_id, block["testId"].as_str().unwrap());
+        for case in block["valueCases"].as_array().unwrap() {
+            let repositories: Vec<(&str, &str)> = case["repositories"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| (r["id"].as_str().unwrap(), r["fullName"].as_str().unwrap()))
+                .collect();
+            let got = agent_repository_value(case["repositoryId"].as_str(), repositories);
+            let expected = (
+                case["expected"]["label"].as_str().unwrap().to_string(),
+                case["expected"]["muted"].as_bool().unwrap(),
+            );
+            assert_eq!(got, expected, "{}", case["name"]);
         }
     }
 

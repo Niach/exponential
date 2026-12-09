@@ -153,7 +153,9 @@ function conversationValues(agent: Agent, id: string) {
     skillIds: agent.skillIds.length > 0 ? agent.skillIds : null,
     // #EXP-1793: and its MCP servers.
     mcpServerIds: agent.mcpServerIds.length > 0 ? agent.mcpServerIds : null,
-    repositoryId: null,
+    // #FEED-365 (agent-settings.json `repository`): a team agent's
+    // conversations start in a worktree of its repository.
+    repositoryId: agent.role === `assistant` ? null : (agent.repositoryId ?? null),
     status: `queued` as const,
     title: agent.name,
   }

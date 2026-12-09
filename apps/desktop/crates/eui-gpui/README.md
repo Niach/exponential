@@ -669,7 +669,7 @@ does not tag. The ratchet records on Linux only (the `gpui` job of
 
 `examples/kitchen_sink.rs` opens the kitchen sink in a real window
 (`XUI_THEME`, `XUI_MODE`, `XUI_LOCALE=ar` for RTL, `XUI_OPEN=1`,
-`XUI_SCROLL`). Set `EXP_UI_TRACE=1` to print one `[eui-core gpui] …`
+`XUI_SCROLL`). Set `EXP_UI_TRACE=1` to print one `[exponential-ui gpui] …`
 line per pass (and every announcement).
 
 ## Numbers

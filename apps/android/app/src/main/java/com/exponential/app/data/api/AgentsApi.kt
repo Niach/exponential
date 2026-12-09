@@ -31,6 +31,9 @@ data class AgentCreateInput(
     val cli: String? = null,
     val account: String? = null,
     val model: String? = null,
+    /** #FEED-365 (agent-settings.json `repository`): the team repository
+     *  its conversations start in; null = a scratch dir (dropped off the wire). */
+    val repositoryId: String? = null,
 )
 
 /** One agent row as `agents.get` / the write echoes answer it. */
@@ -50,6 +53,8 @@ data class AgentDto(
     val model: String? = null,
     val ownerId: String = "",
     val sortOrder: Double = 0.0,
+    /** #FEED-365: server-only (`agents.get`), never on the agents shape. */
+    val repositoryId: String? = null,
 )
 
 @Serializable
@@ -96,6 +101,11 @@ data class UpdateAgentPatch(
     val pickTeamId: String? = null,
     /** #EXP-1847: the agent's own voice, a partial write ([AgentVoicePatch]). */
     val voice: AgentVoicePatch? = null,
+    /** #FEED-365 (agent-settings.json `repository`): the team repository the
+     *  agent's conversations start in; [clearRepository] sends an explicit
+     *  null (back to a scratch dir). */
+    val repositoryId: String? = null,
+    val clearRepository: Boolean = false,
 )
 
 /**
@@ -142,6 +152,10 @@ internal fun updateAgentInput(agentId: String, patch: UpdateAgentPatch): JsonObj
         patch.mcpServerIds?.let { ids -> put("mcpServerIds", JsonArray(ids.map(::JsonPrimitive))) }
         patch.pickTeamId?.let { put("pickTeamId", it) }
         patch.voice?.let { put("voice", it.toJson()) }
+        when {
+            patch.repositoryId != null -> put("repositoryId", patch.repositoryId)
+            patch.clearRepository -> put("repositoryId", JsonNull)
+        }
     }
 
 @Singleton

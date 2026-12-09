@@ -2,6 +2,7 @@ import FirebaseCore
 import SwiftUI
 import ExpCore
 import ExpUI
+import ExponentialUI
 
 @main
 struct ExponentialApp: App {
@@ -13,6 +14,9 @@ struct ExponentialApp: App {
     init() {
         // #LOGS-2: crash reporting first, from the last cached server answer.
         Observability.launch(origins: [])
+        // #EXP-2427: genUI on an iPhone always draws the phone density
+        // (rows 44, body 16), whatever a surface's own width; iPad: derived.
+        if UIDevice.current.userInterfaceIdiom == .phone { SurfaceSettings.defaultFormFactor = .phone }
         // Built first, as the property initializer did before (#EXP-1640:
         // held here so an intent launched in the background reaches it).
         // #EDE-114: the chat store's background window, before launch ends.

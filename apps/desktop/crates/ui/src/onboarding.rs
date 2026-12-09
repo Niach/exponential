@@ -145,13 +145,39 @@ pub(crate) fn resolve_step(
 /// key. Anything else (and unset) keeps the ordinary start. Never document
 /// for users.
 fn dev_onboarding() -> Option<SetupStep> {
-    let value = std::env::var("EXP_DEV_ONBOARDING").ok()?;
+    dev_onboarding_step(&std::env::var("EXP_DEV_ONBOARDING").ok()?)
+}
+
+/// [`dev_onboarding`]'s parse, pure (its test sets no process env).
+fn dev_onboarding_step(value: &str) -> Option<SetupStep> {
     match value.trim() {
         "choice" => Some(SetupStep::Welcome),
         "create" => Some(SetupStep::Team),
         "invite" => Some(SetupStep::People),
         other => SetupStep::from_key(other),
     }
+}
+
+/// `EXP_SKIP_ONBOARDING=1` (benches, captures): the wizard stays away.
+/// #EXP-2637: a test asks per thread ([`skip_for_test`]), never with
+/// `set_var`, which every parallel test of the process would see.
+fn skip_requested() -> bool {
+    #[cfg(test)]
+    if SKIP.with(std::cell::Cell::get) {
+        return true;
+    }
+    std::env::var("EXP_SKIP_ONBOARDING").as_deref() == Ok("1")
+}
+
+#[cfg(test)]
+thread_local! {
+    static SKIP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// [`skip_requested`] for this test thread only.
+#[cfg(test)]
+pub(crate) fn skip_for_test(on: bool) {
+    SKIP.with(|skip| skip.set(on));
 }
 
 /// #EXP-2298: a run asked for in a window — New team (the team switcher,
@@ -258,7 +284,7 @@ impl OnboardingView {
     /// Whether the Shell must render the wizard instead of the app.
     /// Read-only — safe from the Shell's render path.
     pub fn is_active(&self, cx: &App) -> bool {
-        if self.run.is_none() && std::env::var("EXP_SKIP_ONBOARDING").as_deref() == Ok("1") && !self.new_team_requested(cx) {
+        if self.run.is_none() && skip_requested() && !self.new_team_requested(cx) {
             return false;
         }
         // #EDE-227: eDE's component shows no onboarding (the shell's
@@ -668,8 +694,9 @@ mod tests {
     /// ordinary start; the shots pipeline's names map onto the steps.
     #[test]
     fn dev_onboarding_reads_the_env_override() {
-        std::env::remove_var("EXP_DEV_ONBOARDING");
-        assert_eq!(dev_onboarding(), None);
+        // #EXP-2637: the parse alone; a `set_var` here leaked into every
+        // parallel test of the process.
+        assert_eq!(dev_onboarding_step(""), None);
         for (value, expected) in [
             ("choice", Some(SetupStep::Welcome)),
             ("create", Some(SetupStep::Team)),
@@ -679,10 +706,8 @@ mod tests {
             ("done", Some(SetupStep::Done)),
             ("nonsense", None),
         ] {
-            std::env::set_var("EXP_DEV_ONBOARDING", value);
-            assert_eq!(dev_onboarding(), expected, "{value}");
+            assert_eq!(dev_onboarding_step(value), expected, "{value}");
         }
-        std::env::remove_var("EXP_DEV_ONBOARDING");
     }
 
     /// EXP-725: the shared copy is what the other three clients render — the

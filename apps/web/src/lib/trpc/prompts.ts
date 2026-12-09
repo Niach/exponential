@@ -26,6 +26,9 @@ const wireColumns = {
   name: prompts.name,
   icon: prompts.icon,
   sortOrder: prompts.sortOrder,
+  // #EXP-2583: its runs (server-only columns; tRPC + MCP only).
+  lastRunAt: prompts.lastRunAt,
+  runCount: prompts.runCount,
   createdAt: prompts.createdAt,
   updatedAt: prompts.updatedAt,
 }

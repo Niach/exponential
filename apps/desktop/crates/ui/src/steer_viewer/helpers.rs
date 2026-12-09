@@ -180,15 +180,6 @@ pub(crate) fn merge_ended_phase(current: &ViewerPhase, next: ViewerPhase) -> Vie
     }
 }
 
-/// FEED-26 — the cheap "did the feed move?" probe behind the stale-activity
-/// clock. Ids are monotonic, so an APPEND always changes the tail's id and a
-/// splice its length; a REPLACED last row (a question resolving, a subagent
-/// marker updating) changes the item itself. One tail clone per event costs
-/// less than the event that produced it, and a mid-feed edit is deliberately
-/// out of scope: it can only make the caption appear a beat early, never
-/// hide a genuinely stalled run.
-pub(crate) type FeedPulse = (usize, Option<FeedItem>);
-
 /// #FEED-204 / #EXP-1729: an ended editor root's send: the move (team id,
 /// app id, device id; `None` = a plain message) and the held Account /
 /// Model picks.
@@ -198,10 +189,6 @@ pub(super) type EditorRevive = (Option<(String, String, String)>, Option<crate::
 /// [`DRAIN_BATCH_MAX`] events.
 pub(super) fn next_batch(first: ViewerEvent, events: &flume::Receiver<ViewerEvent>) -> Vec<ViewerEvent> {
     std::iter::once(first).chain(events.try_iter().take(DRAIN_BATCH_MAX - 1)).collect()
-}
-
-pub(crate) fn feed_pulse(feed: &SteerFeed) -> FeedPulse {
-    (feed.len(), feed.items().last().cloned())
 }
 
 /// EXP-848 — everything the working predicate reads, gathered so the rule

@@ -278,8 +278,7 @@ fn parse_dev_settings_section(spec: &str) -> Option<crate::settings::SettingsSec
         "new-skill" => Some(S::NewSkill),
         // #EXP-2329: the Design systems list; `design-system` = the team's
         // first system's specimen page, `design-system:<id>` that one's,
-        // `design-system-editor[:<id>]` its editor (`EXP_DEV_DS_TAB` picks
-        // the editor's tab).
+        // `design-system-editor[:<id>]` its editor.
         "design-systems" => Some(S::DesignSystems),
         "design-system" => Some(S::DesignSystem(String::new())),
         "design-system-editor" => Some(S::DesignSystemEditor(String::new())),

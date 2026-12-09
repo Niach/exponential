@@ -69,7 +69,9 @@ public enum ScopePicker {
         public let sortOrder: Double
         public let icon: String?
         public let repositoryId: String?
-        public init(id: String, teamId: String, name: String, prefix: String, sortOrder: Double, icon: String? = nil, repositoryId: String? = nil) {
+        /// #EXP-2628: the board's colour (hex), its glyph's tint in the Select.
+        public let color: String?
+        public init(id: String, teamId: String, name: String, prefix: String, sortOrder: Double, icon: String? = nil, repositoryId: String? = nil, color: String? = nil) {
             self.id = id
             self.teamId = teamId
             self.name = name
@@ -77,6 +79,7 @@ public enum ScopePicker {
             self.sortOrder = sortOrder
             self.icon = icon
             self.repositoryId = repositoryId
+            self.color = color
         }
     }
 
@@ -186,7 +189,8 @@ public enum ScopePicker {
         public let options: [Option]
     }
 
-    private struct Index {
+    /// Internal: the Select arm (`ScopePicker+Select.swift`) reads it.
+    struct Index {
         let teams: [Team]
         let teamById: [String: Team]
         let boardsByTeam: [String: [Board]]
@@ -425,7 +429,7 @@ extension ScopePicker {
     }
 
     /// The checked teams, sidebar order; nil (or none left) = every team.
-    private static func checkedTeams(_ teams: [Team], _ teamIds: [String]?) -> [Team] {
+    static func checkedTeams(_ teams: [Team], _ teamIds: [String]?) -> [Team] {
         let kept = teams.filter { teamIds?.contains($0.id) == true }
         return teamIds == nil || kept.isEmpty ? teams : kept
     }

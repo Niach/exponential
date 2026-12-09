@@ -100,17 +100,14 @@ fn pid_alive(pid: u32) -> bool {
 
 /// Run `f` on the queue file under its lock and write the result back.
 fn with_queue<T>(dir: &Path, f: impl FnOnce(&mut QueueFile) -> T) -> std::io::Result<T> {
-    use std::os::unix::io::AsRawFd;
     std::fs::create_dir_all(dir)?;
     let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("queue.lock"))?;
+    // flock on unix, LockFileEx on Windows; released when `lock` drops.
     loop {
-        // SAFETY: our own open fd.
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } == 0 {
-            break;
-        }
-        let err = std::io::Error::last_os_error();
-        if err.raw_os_error() != Some(libc::EINTR) {
-            return Err(err);
+        match lock.lock() {
+            Ok(()) => break,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
         }
     }
     let path = dir.join("queue.json");
@@ -151,7 +148,10 @@ fn end_overdue(job: &LaneJob) {
     if job.pid > 1 && pid_alive(job.pid) {
         log::warn!("lane queue: {} held the {} lane past its max hold: ending its lane.sh (pid {})", job.owner, job.class.as_str(), job.pid);
         // SAFETY: a plain signal to the pid the job registered as its own.
-        unsafe { libc::kill(job.pid as i32, libc::SIGTERM) };
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(job.pid as i32, libc::SIGTERM)
+        };
     }
 }
 
@@ -252,9 +252,79 @@ pub fn report_wakes(trpc: &api::TrpcClient) {
 /// Whether the machine takes new session starts (`lanes.json` SATURATED):
 /// `None` = yes, else why not.
 pub fn saturated(build_dir: &Path) -> Option<lanes::Saturated> {
+    saturated_reading(build_dir).map(|reading| reading.why)
+}
+
+/// Why the machine is saturated, with what the doctor's `saturated` row
+/// says (device-doctor.json).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SaturatedReading {
+    pub why: lanes::Saturated,
+    /// Free GB on the build disk, and the lanes' floor.
+    pub free_gb: f64,
+    pub floor_gb: f64,
+    /// The throttled cgroup (`why` = memory).
+    pub slice: Option<String>,
+}
+
+pub fn saturated_reading(build_dir: &Path) -> Option<SaturatedReading> {
     let config = config();
-    let free = crate::worktree_lifecycle::free_bytes(build_dir).map(|bytes| bytes as f64 / 1_073_741_824.).unwrap_or(f64::MAX);
-    lanes::saturated(free, crate::memory_pressure::throttled_slice().is_some(), &config)
+    let free_gb = crate::worktree_lifecycle::free_bytes(build_dir).map(|bytes| bytes as f64 / 1_073_741_824.).unwrap_or(f64::MAX);
+    let slice = crate::memory_pressure::throttled_slice().map(|slice| slice.name);
+    let why = lanes::saturated(free_gb, slice.is_some(), &config)?;
+    Some(SaturatedReading { why, free_gb, floor_gb: config.min_free_gb, slice })
+}
+
+/// The last doctor run's [`saturated_reading`] (the hosts build the doctor
+/// on every beat): what pickup holds new starts on ([`crate::pickup::drop_memory_held`]).
+static LAST_SATURATED: std::sync::Mutex<Option<SaturatedReading>> = std::sync::Mutex::new(None);
+
+pub fn note_saturated(reading: Option<SaturatedReading>) {
+    *LAST_SATURATED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = reading;
+}
+
+pub fn last_saturated() -> Option<SaturatedReading> {
+    LAST_SATURATED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+}
+
+/// `doctor.lanes` (device-doctor.json): per class in `rules.classes` order
+/// its holders by slot, then its waiters by ticket (place 1 = next), a class
+/// with neither one `free` entry. Times are ISO instants.
+pub fn doctor_lanes(state: &LaneState) -> Vec<crate::device_doctor::DoctorLane> {
+    use crate::device_doctor::DoctorLane;
+    let iso = |ms: i64| chrono::DateTime::from_timestamp_millis(ms).map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+    let mut out = Vec::new();
+    for class in LaneClass::ALL {
+        let mut holders: Vec<_> = state.holders.iter().filter(|h| h.job.class == class).collect();
+        holders.sort_by_key(|h| h.slot);
+        let mut waiters: Vec<_> = state.waiters.iter().filter(|w| w.job.class == class).collect();
+        waiters.sort_by_key(|w| w.ticket);
+        if holders.is_empty() && waiters.is_empty() {
+            out.push(DoctorLane { class: class.as_str().to_string(), state: "free".into(), owner: None, session_id: None, since: None, place: None });
+            continue;
+        }
+        for holder in holders {
+            out.push(DoctorLane {
+                class: class.as_str().to_string(),
+                state: "running".into(),
+                owner: Some(holder.job.owner.clone()),
+                session_id: holder.job.session_id.clone(),
+                since: iso(holder.since),
+                place: None,
+            });
+        }
+        for (i, waiter) in waiters.into_iter().enumerate() {
+            out.push(DoctorLane {
+                class: class.as_str().to_string(),
+                state: "waiting".into(),
+                owner: Some(waiter.job.owner.clone()),
+                session_id: waiter.job.session_id.clone(),
+                since: iso(waiter.since),
+                place: Some(i as u32 + 1),
+            });
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -269,6 +339,40 @@ mod tests {
 
     fn job(id: &str, class: LaneClass, session: Option<&str>) -> LaneJob {
         LaneJob { id: id.into(), class, session_id: session.map(str::to_string), owner: id.into(), pid: std::process::id() }
+    }
+
+    /// #EXP-2582 `doctor.lanes`: per class its holders by slot, its waiters
+    /// by ticket with their place, a class with neither one free entry.
+    #[test]
+    fn doctor_lanes_list_jobs_then_free_classes() {
+        use eagent::lanes::{LaneHolder, LaneWaiter};
+        let state = LaneState {
+            next: 9,
+            holders: vec![LaneHolder { job: job("h1", LaneClass::Heavy, Some("d4ef444c")), slot: 1, since: 1_765_195_680_000 }],
+            waiters: vec![
+                LaneWaiter { job: job("w2", LaneClass::Heavy, None), ticket: 8, since: 1_765_195_920_000 },
+                LaneWaiter { job: job("w1", LaneClass::Heavy, Some("e9738662")), ticket: 5, since: 1_765_195_800_000 },
+            ],
+        };
+        let lanes = doctor_lanes(&state);
+        let summary: Vec<(String, String, Option<String>, Option<u32>)> =
+            lanes.iter().map(|lane| (lane.class.clone(), lane.state.clone(), lane.owner.clone(), lane.place)).collect();
+        let row = |class: &str, state: &str, owner: Option<&str>, place: Option<u32>| (class.to_string(), state.to_string(), owner.map(str::to_string), place);
+        assert_eq!(
+            summary,
+            vec![
+                row("ios", "free", None, None),
+                row("android", "free", None, None),
+                row("heavy", "running", Some("h1"), None),
+                row("heavy", "waiting", Some("w1"), Some(1)),
+                row("heavy", "waiting", Some("w2"), Some(2)),
+                row("light", "free", None, None),
+            ]
+        );
+        assert_eq!(lanes[2].since.as_deref(), Some("2025-12-08T12:08:00.000Z"));
+        assert_eq!(lanes[2].session_id.as_deref(), Some("d4ef444c"));
+        let json = serde_json::to_value(&lanes[0]).unwrap();
+        assert_eq!(json, serde_json::json!({"class": "ios", "state": "free"}), "a free entry carries only its class");
     }
 
     #[test]

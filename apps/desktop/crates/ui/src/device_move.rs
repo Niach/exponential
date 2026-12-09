@@ -19,9 +19,8 @@
 //!
 //! S-3 (composer-menu.json): the session composer's Device pin is GONE (no
 //! options line; a running session never moves device from its composer),
-//! so the pin and its move flow have no caller until a new surface hosts
-//! them; kept (and tested) rather than rewritten later. #EXP-1703: the
-//! Dock's offline banner hosts the same picker behind its Move
+//! and its pin went with it (#EXP-2555). #EXP-1703: the Dock's offline
+//! banner hosts the move picker behind its Move
 //! ([`session_device_move_button`]).
 #![allow(dead_code)]
 
@@ -478,42 +477,9 @@ impl EditorDevice {
 // The pin + the call
 // ---------------------------------------------------------------------------
 
-/// THE session composer's Device pin (before Model). `None` when the session
-/// takes no pin ([`PinState::Hidden`]) or names no device yet.
-pub(crate) fn session_device_pin(
-    id: SharedString,
-    session: &domain::rows::SessionRow,
-    may_steer: bool,
-    cx: &mut App,
-) -> Option<AnyElement> {
-    let state = pin_state(pinless_agent(session), may_steer, session.is_ended());
-    if state == PinState::Hidden {
-        return None;
-    }
-    let current = session.device_id.clone().filter(|id| !id.is_empty())?;
-    let candidates = candidates(session, cx);
-    let rows = move_rows(&candidates, Some(current.as_str()), &move_session(session, cx));
-    let current_label = candidates
-        .iter()
-        .find(|candidate| candidate.device_id == current)
-        .map(|candidate| candidate.label.clone())
-        .unwrap_or_else(|| current.clone());
-    // N-12: the pin is its glyph alone; the name is the tooltip.
-    let glyph = crate::icons::device_icon(Some(crate::launch_options::device_glyph_name(&current, cx)), false);
-    let tooltip = match state {
-        PinState::Disabled(reason) => SharedString::from(format!("{current_label}\n{reason}")),
-        _ => SharedString::from(current_label),
-    };
-    let trigger = crate::launch_options::inline_pin_glyph_trigger(id.clone(), glyph, cx)
-        .tooltip(tooltip)
-        .into_any_element();
-    let disabled = matches!(state, PinState::Disabled(_));
-    Some(move_picker(id, session, current, &rows, trigger, disabled, cx))
-}
-
 /// #EXP-1703 (web `SessionDeviceMoveButton`): the Dock's offline banner
 /// action (session-card.json `bannerActions.offline`, `Move`): THE device
-/// picker of [`session_device_pin`] (the same rows and refusals, a pick =
+/// picker (the same rows and refusals, a pick =
 /// [`request_move`]) behind an outline button labelled `label`. `None` when
 /// the viewer may not move it (an agent, not steerable, ended) or it names
 /// no device.

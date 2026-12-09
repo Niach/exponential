@@ -20,7 +20,7 @@ import {
   type TrainUnitOutcome,
 } from "../../packages/domain-contract/src/merge-train"
 import { Git, sh } from "./git"
-import { fileNumber, jsonUnion, lockfileDuplicates, prependUnion, sameContents } from "./strategies"
+import { fileNumber, jsonSum, jsonUnion, lockfileDuplicates, prependUnion, sameContents } from "./strategies"
 
 export interface ComposeInput {
   /** A clone with base_sha and every head (and tested_sha) fetched. */
@@ -332,6 +332,7 @@ function pickBy(git: Git, path: string, strategy: ResolveStrategy, tip: string):
   if (ours === null || theirs === null) return pick(git, path, theirs === null ? `ours` : `theirs`, tip)
   let text: string
   if (strategy === `json-union`) text = jsonUnion(base, ours, theirs)
+  else if (strategy === `json-sum`) text = jsonSum(base, ours, theirs)
   else {
     // prepend-union: each side ONE pure insertion at one split point, the
     // later unit's block first; anything else bounces (#LOGS-2).

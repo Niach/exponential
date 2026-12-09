@@ -154,4 +154,77 @@ class DevicesListTest {
             }
         }
     }
+
+    /** #EXP-2582: `saturated` copy + `cases`. */
+    @Test
+    fun saturatedBadgeReplaysTheFixture() {
+        val saturated = fixture.getValue("saturated").jsonObject
+        assertEquals(saturated.str("doctorKey"), DevicesList.Saturated.DOCTOR_KEY)
+        assertEquals(saturated.getValue("copy").jsonObject.str("label"), DevicesList.Saturated.LABEL)
+        val badge = saturated.getValue("badge").jsonObject
+        assertEquals(badge.str("variant"), DevicesList.Saturated.VARIANT)
+        assertEquals(badge.str("icon"), DevicesList.Saturated.ICON)
+        for (case in saturated.getValue("cases").jsonArray.map { it.jsonObject }) {
+            val name = case.str("name")
+            val input = case.getValue("input").jsonObject
+            val got = DevicesList.saturatedBadge(
+                online = input.bool("online"),
+                doctorKeys = input.getValue("doctorKeys").jsonArray.map { it.jsonPrimitive.content },
+            )
+            val want = case["badge"]?.takeIf { it !is JsonNull }?.jsonObject
+            assertEquals(name, want?.let { DevicesList.Badge(it.str("text")!!, it.str("variant")!!, it.str("icon")) }, got)
+        }
+    }
+
+    /** #EXP-2582: `lanes` copy, icons + `cases` (through the lenient doctor parse). */
+    @Test
+    fun laneRowsReplayTheFixture() {
+        val lanes = fixture.getValue("lanes").jsonObject
+        val copy = lanes.getValue("copy").jsonObject
+        assertEquals(copy.str("title"), DevicesList.Lanes.TITLE)
+        assertEquals(copy.str("running"), DevicesList.Lanes.RUNNING)
+        assertEquals(copy.str("waiting"), DevicesList.Lanes.WAITING)
+        assertEquals(copy.str("free"), DevicesList.Lanes.FREE)
+        val icons = lanes.getValue("icons").jsonObject
+        assertEquals(icons.str("running"), DevicesList.Lanes.ICON_RUNNING)
+        assertEquals(icons.str("waiting"), DevicesList.Lanes.ICON_WAITING)
+        assertEquals(icons.getValue("free").jsonObject.mapValues { it.value.jsonPrimitive.content }, DevicesList.Lanes.ICON_FREE)
+        for (case in lanes.getValue("cases").jsonArray.map { it.jsonObject }) {
+            val name = case.str("name")
+            val input = case.getValue("input").jsonObject
+            val doctor = parseDeviceDoctor("""{"items":[],"lanes":${input.getValue("lanes")}}""")!!
+            val now = java.time.Instant.parse(input.str("now")!!).toEpochMilli()
+            val got = DevicesList.laneRows(doctor.lanes, now)
+            val expect = case.getValue("expect").jsonObject
+            assertEquals(name, expect.getValue("count").jsonPrimitive.content.toInt(), got.count)
+            val want = expect.getValue("rows").jsonArray.map { it.jsonObject }.map { row ->
+                DevicesList.LaneRow(
+                    title = row.str("title")!!,
+                    subtitle = row.str("subtitle")!!,
+                    icon = row.str("icon")!!,
+                    meta = row.str("meta"),
+                    badge = row["badge"]?.takeIf { it !is JsonNull }?.jsonObject?.let { DevicesList.Badge(it.str("text")!!, it.str("variant")!!) },
+                )
+            }
+            assertEquals(name, want, got.rows)
+        }
+    }
+
+    @Test
+    fun lanesParseLeniently() {
+        assertEquals(null, parseDeviceDoctor("""{"items":[]}""")!!.lanes)
+        assertEquals(null, parseDeviceDoctor("""{"items":[],"lanes":"busy"}""")!!.lanes)
+        val lanes = parseDeviceDoctor("""{"items":[],"lanes":[{"class":"heavy"},7,{"class":"ios","state":"free"}]}""")!!.lanes
+        assertEquals(listOf(DeviceLaneEntry(laneClass = "ios", state = "free")), lanes)
+    }
+
+    @Test
+    fun laneDurationAndOrdinal() {
+        assertEquals("0s", DevicesList.laneDuration(-5_000))
+        assertEquals("59s", DevicesList.laneDuration(59_999))
+        assertEquals("1m", DevicesList.laneDuration(60_000))
+        assertEquals("1h", DevicesList.laneDuration(3_600_000))
+        assertEquals("2h 1m", DevicesList.laneDuration(7_260_000))
+        assertEquals(listOf("1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "112th"), listOf(1, 2, 3, 4, 11, 12, 13, 21, 112).map(DevicesList::laneOrdinal))
+    }
 }

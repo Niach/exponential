@@ -5,7 +5,7 @@ import type { TrainCheck, TrainPipelineInputs, TrainPipelineOutcome, TrainPipeli
 import { db } from "@/db/connection"
 import { agents, boards, ciFlakes, ciJobs, ciRuns, commitChecks, devices, mergeTrainEvents, mergeTrains, messages, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb, retryingConflict } from "@/test/real-db"
-import { inSession } from "@/lib/sessions/messages"
+import { inSession, insertMessage } from "@/lib/sessions/messages"
 import { partialForgeForTests, type Forge } from "@/lib/ecode/forge"
 
 // EXP-1709 against the REAL migrated Postgres with an in-memory forge: the
@@ -316,6 +316,47 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await db.update(pullRequests).set({ mergeState: `conflict`, mergeHeadSha: null }).where(eq(pullRequests.id, a))
     await pass(w.repoId)
     expect(fake.dispatches.map((d) => d.units.map((u) => u.prs.map((p) => p.number)))).toEqual([[[241]]])
+    expect((await prRow(a)).mergeState).toBe(`testing`)
+  })
+
+  // #EXP-2631 (merge-train.json READINESS `pictures`): a UI diff waits for a
+  // result picture per touched platform; one waking line per missing set;
+  // the pictures release it.
+  it(`#EXP-2631: a UI diff waits for its pictures, says so once, and the pictures release it`, async () => {
+    const w = await world()
+    fake.prFiles.set(2631, [`apps/web/src/components/nav.tsx`, `apps/ios/Exponential/UI/Nav.swift`, `apps/web/src/lib/nav.ts`])
+    const a = await w.pr(2631)
+    await w.idle()
+    await pass(w.repoId)
+    expect(fake.dispatches).toEqual([])
+    expect(await prRow(a)).toMatchObject({ mergeState: `checks`, mergeWait: `pictures` })
+    const child = w.children[2631]!
+    const told = await lines(child)
+    expect(told.map(outcomeOf)).toEqual([`pictures`])
+    expect(told[0]!.card).toMatchObject({ missingPictures: [`web`, `ios`] })
+    expect(told[0]!.body).toMatch(/changes UI on web, ios/)
+    expect(told[0]!.consumedAt).toBeNull()
+    expect((await worker.queueReport(a))?.missingPictures).toEqual([`web`, `ios`])
+    // Its own turn end re-reads readiness: the same set is never said twice.
+    await pass(w.repoId)
+    expect((await lines(child)).map(outcomeOf)).toEqual([`pictures`])
+    const [row] = await db.select({ id: sessions.id, rootId: sessions.rootId, teamId: sessions.teamId, shared: sessions.shared, userId: sessions.userId }).from(sessions).where(eq(sessions.id, child))
+    const picture = (label: string) =>
+      db.transaction((tx) =>
+        insertMessage(tx, row!, {
+          authorKind: `agent`,
+          authorSessionId: child,
+          body: ``,
+          card: { kind: `surface`, surface: { version: `1.0`, root: { id: `s`, component: `Stack` } }, pictures: [{ label, attachmentId: crypto.randomUUID() }] } as never,
+        })
+      )
+    await picture(`web-nav`)
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeState: `checks`, mergeWait: `pictures` })
+    expect((await lines(child)).at(-1)!.card).toMatchObject({ mergeOutcome: `pictures`, missingPictures: [`ios`] })
+    await picture(`ios-nav`)
+    await pass(w.repoId)
+    expect(fake.dispatches.map((d) => d.units.flatMap((u) => u.prs.map((p) => p.number)))).toEqual([[2631]])
     expect((await prRow(a)).mergeState).toBe(`testing`)
   })
 

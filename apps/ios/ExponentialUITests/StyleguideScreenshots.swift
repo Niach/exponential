@@ -363,6 +363,19 @@ final class StyleguideScreenshots: XCTestCase {
         app.buttons["Clear selection"].firstMatch.tap()
         _ = bulkBar.waitForNonExistence(timeout: Wait.nav)
 
+        // ── sg_board-flow (#EXP-2583, board-flow.json): the board's `…` ›
+        // Flow, the seeded board's last 12 weeks. A detour back to the board.
+        if ScreenshotShots.isWanted("sg_board-flow") {
+            anyElement(app, identified: "board-menu").tap()
+            let flow = anyElement(app, identified: "sidebar-menu-flow")
+            expect(flow, within: Wait.nav, "The board menu has no Flow")
+            flow.tap()
+            expect(anyElement(app, identified: "board-flow-page"), within: Wait.sync, "The Flow page never loaded")
+            snapshot("sg_board-flow", settle: 3)
+            goBack(app)
+            expect(showcaseRowTitle, within: Wait.nav, "Did not return from the Flow page")
+        }
+
         // ── sg_issue-comments: APP-5 scrolled to its comments ──────────
         // Tap the row's TITLE text, never the `issue-row-*` element (EXP-348).
         expect(showcaseRowTitle, within: Wait.nav, "Did not return to the board")

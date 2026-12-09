@@ -21,7 +21,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, describe, expect, it } from "vitest"
 import { Pool } from "pg"
-import { and, eq, sql } from "drizzle-orm"
+import { and, eq, getTableColumns, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/node-postgres"
 import { migrate } from "drizzle-orm/node-postgres/migrator"
 import {
@@ -135,6 +135,9 @@ afterAll(async () => {
 
 // Named: a later migration's teams columns are not there before it.
 const TEAM_COLUMNS = { id: teams.id, name: teams.name, slug: teams.slug, kind: teams.kind, ownerId: teams.ownerId }
+// #EXP-2583: nor its agents run counters.
+// #FEED-365: `repository_id` (0339) came after this migration too.
+const { lastRunAt: _lastRunAt, runCount: _runCount, repositoryId: _repositoryId, ...AGENT_COLUMNS } = getTableColumns(agents)
 
 describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzle's migrator (#EXP-1989)`, () => {
   it(`moves an install that never set the switch, leaves who already moved, then holds one Assistant per owner`, async () => {
@@ -181,13 +184,17 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
           .returning({ id: installs.id })
         return { id: row!.id, secret, x25519Public }
       }
-      const assistant = async (teamId: string, ownerId: string, deviceId: string, createdAt: string, picks: { skillIds: string[]; mcpServerIds: string[] }) =>
-        (
-          await db
-            .insert(agents)
-            .values({ teamId, ownerId, deviceId, name: `Assistant`, role: `assistant`, createdAt: new Date(createdAt), instructionsUpdatedAt: new Date(createdAt), ...picks } as never)
-            .returning()
-        )[0]!
+      // Raw, like the teams row: that schema has no agents column a later one adds.
+      const agentRow = async (values: { teamId: string; ownerId: string; deviceId: string; name: string; role: string; createdAt?: string; skillIds?: string[]; mcpServerIds?: string[] }) => {
+        const { rows: [row] } = await pool.query<{ id: string }>(
+          `INSERT INTO agents (team_id, owner_id, device_id, name, role, created_at, updated_at, instructions_updated_at, skill_ids, mcp_server_ids)
+           VALUES ($1, $2, $3, $4, $5, coalesce($6::timestamptz, now()), now(), coalesce($6::timestamptz, now()), $7::jsonb, $8::jsonb) RETURNING id`,
+          [values.teamId, values.ownerId, values.deviceId, values.name, values.role, values.createdAt ?? null, JSON.stringify(values.skillIds ?? []), JSON.stringify(values.mcpServerIds ?? [])]
+        )
+        return (await db.select(AGENT_COLUMNS).from(agents).where(eq(agents.id, row!.id)))[0]!
+      }
+      const assistant = (teamId: string, ownerId: string, deviceId: string, createdAt: string, picks: { skillIds: string[]; mcpServerIds: string[] }) =>
+        agentRow({ teamId, ownerId, deviceId, name: `Assistant`, role: `assistant`, createdAt, ...picks })
       const root = async (input: { teamId: string; agentId: string; userId: string; deviceId: string; shared?: boolean; lastActivityAt: string; publicKey?: string; skillIds?: string[]; mcpServerIds?: string[] }) => {
         const id = crypto.randomUUID()
         // Raw, like the devices row: that schema has no column a later one adds.
@@ -257,10 +264,10 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
       // (3) A member without an Assistant, and a team agent of theirs.
       const plain = await user(`plain`)
       const plainTeam = await team([plain])
-      await db.insert(agents).values({ teamId: plainTeam, ownerId: plain, deviceId: `dev-${id8()}`, name: `Triage`, role: `agent` } as never)
+      await agentRow({ teamId: plainTeam, ownerId: plain, deviceId: `dev-${id8()}`, name: `Triage`, role: `agent` })
 
       const untouched = async () => ({
-        agents: await db.select().from(agents).where(eq(agents.ownerId, solo)),
+        agents: await db.select(AGENT_COLUMNS).from(agents).where(eq(agents.ownerId, solo)),
         teams: await db.select(TEAM_COLUMNS).from(teams).where(eq(teams.ownerId, solo)),
         // Named: a later migration's columns are not there before it.
         sessions: await db
@@ -268,7 +275,7 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
           .from(sessions)
           .where(eq(sessions.userId, solo)),
         messages: await db.select().from(messages).where(eq(messages.sessionId, rSolo)),
-        plain: await db.select().from(agents).where(eq(agents.ownerId, plain)),
+        plain: await db.select(AGENT_COLUMNS).from(agents).where(eq(agents.ownerId, plain)),
         plainHome: await db.select(TEAM_COLUMNS).from(teams).where(and(eq(teams.ownerId, plain), eq(teams.kind, `personal`))),
       })
       const before = await untouched()
@@ -304,15 +311,18 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
       // (2) + (3): nothing of theirs changed.
       expect(await untouched()).toEqual(before)
 
-      // The index: no second Assistant for one owner, in any team.
+      // The index: no second Assistant for one owner, in any team (today's
+      // schema now: drizzle writes it).
+      const current = async (teamId: string, ownerId: string, deviceId: string) =>
+        (await db.insert(agents).values({ teamId, ownerId, deviceId, name: `Assistant`, role: `assistant` } as never).returning())[0]!
       for (const teamId of [teamA, home!.id, soloTeam]) {
         const owner = teamId === soloTeam ? solo : me
-        await expect(assistant(teamId, owner, deviceId, `2026-11-20T09:00:00Z`, { skillIds: [], mcpServerIds: [] })).rejects.toMatchObject({
+        await expect(current(teamId, owner, deviceId)).rejects.toMatchObject({
           cause: { code: `23505`, constraint: `uniq_agents_assistant` },
         })
       }
       // Someone's first Assistant still fits.
-      const first = await assistant(plainTeam, plain, `dev-${id8()}`, `2026-11-20T09:00:00Z`, { skillIds: [], mcpServerIds: [] })
+      const first = await current(plainTeam, plain, `dev-${id8()}`)
       expect(first.role).toBe(`assistant`)
 
       // The migrator again (the next boot): nothing pending, nothing changes.

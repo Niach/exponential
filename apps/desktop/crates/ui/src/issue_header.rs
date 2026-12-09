@@ -27,7 +27,7 @@ use std::rc::Rc;
 use chrono::NaiveDate;
 
 use gpui::{
-    div, px, App, AppContext as _, ClipboardItem, Entity, IntoElement, ParentElement,
+    px, App, AppContext as _, ClipboardItem, Entity, IntoElement, ParentElement,
     SharedString, Styled, Subscription, Window,
 };
 use gpui_component::{
@@ -799,23 +799,17 @@ impl IssueHeader {
             .icon(icon.xsmall())
             .child(crate::pickers::chip_label(name, false, cx))
             .into_any_element();
+        let from = issue.board_id.clone();
         let issue = issue.clone();
-        Some(
-            crate::picker::deferred(move |window, cx| {
-                let from = issue.board_id.clone();
-                crate::issue_move::picker(
-                    "prop-board",
-                    &from,
-                    trigger,
-                    Rc::new(move |board_id, window, cx| {
-                        crate::issue_move::confirm(&issue, board_id, window, cx);
-                    }),
-                    cx,
-                )
-                .render(window, cx)
-            })
-            .into_any_element(),
-        )
+        Some(crate::issue_move::chip(
+            "prop-board",
+            &from,
+            trigger,
+            Rc::new(move |board_id, window, cx| {
+                crate::issue_move::confirm(&issue, board_id, window, cx);
+            }),
+            cx,
+        ))
     }
 }
 

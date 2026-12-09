@@ -389,11 +389,6 @@ impl Ede {
         }
     }
 
-    /// #EDE-172: the peer of connection `conn` as it connected.
-    pub fn ipc_peer(&self, conn: u64) -> Option<&crate::peer::Peer> {
-        self.ipc.clients.iter().find(|c| c.id == conn).and_then(|c| c.peer.as_ref())
-    }
-
     /// The peers of the live socket connections: pid and executable.
     pub fn ipc_peers(&self) -> Vec<(u32, Option<PathBuf>)> {
         self.ipc.clients.iter().filter(|c| !c.dead).filter_map(|c| c.peer.as_ref()).map(|p| (p.pid, p.exe_path())).collect()

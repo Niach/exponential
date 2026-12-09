@@ -149,3 +149,97 @@ export function deviceListRow(input: DeviceListInput): DeviceListRow {
     attention,
   }
 }
+
+// --- #EXP-2582: THE SATURATED BADGE and THE LANES SECTION (`fixture.saturated`, `fixture.lanes`) ---
+
+export const DEVICE_SATURATED = fixture.saturated
+export const DEVICE_LANES = fixture.lanes
+
+export interface DeviceBadge {
+  text: string
+  variant: string
+  icon: string
+}
+
+/** The card's Saturated badge: an online device whose doctor carries the `saturated` row. */
+export function deviceSaturatedBadge(online: boolean, doctorKeys: readonly string[]): DeviceBadge | null {
+  if (!online || !doctorKeys.includes(DEVICE_SATURATED.doctorKey)) return null
+  return { text: DEVICE_SATURATED.copy.label, ...DEVICE_SATURATED.badge }
+}
+
+export type LaneEntryState = `running` | `waiting` | `free`
+
+/** One entry of a device's `doctor.lanes` (device-doctor.json). */
+export interface DeviceLaneEntry {
+  class: string
+  state: LaneEntryState
+  owner?: string | null
+  sessionId?: string | null
+  since?: string | null
+  place?: number | null
+}
+
+export interface DeviceLaneRow {
+  title: string
+  subtitle: string
+  icon: string
+  meta: string | null
+  badge: { text: string; variant: string } | null
+}
+
+/** `{s}s` under a minute, `{m}m` under an hour, else `{h}h` (+ ` {m}m`). */
+export function laneDuration(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest > 0 ? `${hours}h ${rest}m` : `${hours}h`
+}
+
+/** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */
+export function laneOrdinal(n: number): string {
+  const tens = n % 100
+  if (tens >= 11 && tens <= 13) return `${n}th`
+  switch (n % 10) {
+    case 1:
+      return `${n}st`
+    case 2:
+      return `${n}nd`
+    case 3:
+      return `${n}rd`
+    default:
+      return `${n}th`
+  }
+}
+
+/** The Lanes section's rows (jobs in the device's order, then the free classes) and its count. */
+export function deviceLaneRows(
+  lanes: readonly DeviceLaneEntry[] | null | undefined,
+  now: number
+): { count: number; rows: DeviceLaneRow[] } {
+  if (!lanes) return { count: 0, rows: [] }
+  const copy = DEVICE_LANES.copy
+  const icons = DEVICE_LANES.icons
+  const elapsed = (entry: DeviceLaneEntry) => laneDuration(now - (entry.since ? Date.parse(entry.since) : now))
+  const jobs = lanes.filter((entry) => entry.state !== `free`)
+  const free = lanes.filter((entry) => entry.state === `free`)
+  const rows = [...jobs, ...free].map((entry): DeviceLaneRow => {
+    if (entry.state === `running`) {
+      return { title: entry.class, subtitle: entry.owner ?? ``, icon: icons.running, meta: elapsed(entry), badge: { text: copy.running, variant: `secondary` } }
+    }
+    if (entry.state === `waiting`) {
+      return {
+        title: entry.class,
+        subtitle: entry.owner ?? ``,
+        icon: icons.waiting,
+        meta: copy.waiting.replace(`{duration}`, elapsed(entry)),
+        badge: { text: laneOrdinal(entry.place ?? 1), variant: `outline` },
+      }
+    }
+    const freeIcon = (icons.free as Record<string, string>)[entry.class] ?? icons.running
+    return { title: entry.class, subtitle: copy.free, icon: freeIcon, meta: null, badge: null }
+  })
+  return { count: jobs.length, rows }
+}

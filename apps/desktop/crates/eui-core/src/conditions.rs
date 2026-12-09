@@ -113,6 +113,30 @@ impl FormFactor {
     }
 }
 
+static DEFAULT_FORM_FACTOR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// #EXP-2427: the APP's form factor for every surface whose settings name
+/// none (the desktop app and eDE: `Wide`, so a narrow pane never draws the
+/// phone density). A surface's own `form_factor` wins; `None` (the default)
+/// = derived from the surface width. Set once at startup.
+pub fn set_default_form_factor(form_factor: Option<FormFactor>) {
+    let v = match form_factor {
+        None => 0,
+        Some(FormFactor::Phone) => 1,
+        Some(FormFactor::Wide) => 2,
+    };
+    DEFAULT_FORM_FACTOR.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The app's form factor ([`set_default_form_factor`]); `None` when unset.
+pub fn default_form_factor() -> Option<FormFactor> {
+    match DEFAULT_FORM_FACTOR.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => Some(FormFactor::Phone),
+        2 => Some(FormFactor::Wide),
+        _ => None,
+    }
+}
+
 /// The `md` breakpoint [`form_factor_of`] falls back to (the built-in themes').
 pub const DEFAULT_FORM_FACTOR_BREAKPOINT: f32 = 768.0;
 

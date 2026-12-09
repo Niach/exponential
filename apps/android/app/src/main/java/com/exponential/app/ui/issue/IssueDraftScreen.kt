@@ -10,11 +10,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontFamily
 import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.ShareTargets
-import com.exponential.app.ui.components.BoardIcon
-import com.exponential.app.ui.components.GlassPillDefaults
 import com.exponential.app.ui.components.GlassSubmitButton
-import com.exponential.app.ui.scope.ScopePickerSheet
-import com.exponential.app.ui.scope.ScopePill
+import com.exponential.app.ui.scope.ScopeSelect
+import com.exponential.app.ui.scope.scopeReason
 import com.exponential.app.ui.share.ShareDestination
 import com.exponential.app.ui.share.SharePreviewLine
 import com.exponential.app.ui.theme.TextEmphasis
@@ -100,7 +98,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.launch
 
-private enum class DraftSheet { Status, Priority, Assignee, Labels, DueDate, Board }
+private enum class DraftSheet { Status, Priority, Assignee, Labels, DueDate }
 
 /**
  * EXP-1170: the New issue PAGE — the phone issue face (`IssueFace` inside
@@ -318,7 +316,6 @@ fun IssueDraftScreen(
     }
 
     val scopeValue = ScopePicker.Value(teamId = board?.teamId, boardId = board?.id)
-    val scopeLabel = ScopePicker.pillLabel(scopeSource.world, ScopePicker.Mode.TEAM_BOARD, scopeValue)
     // #EXP-2249: the submit names the board it files on.
     val submitLabel = board?.let { ShareTargets.issueSubmit(it.prefix) } ?: IssueDraftPage.CREATE
 
@@ -420,7 +417,6 @@ fun IssueDraftScreen(
                                 value = scopeValue,
                                 recents = scopeRecents,
                                 resolved = scopeDefault,
-                                onOpen = { sheet = DraftSheet.Board },
                                 onPick = viewModel::pickBoard,
                             )
                             ShareTargets.previewLabel(shareImages.size)?.let { SharePreviewLine(shareImages, it) }
@@ -430,12 +426,15 @@ fun IssueDraftScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                             ) {
-                                ScopePill(
-                                    scopeLabel,
-                                    onClick = { sheet = DraftSheet.Board },
-                                    leading = board?.let { b -> { BoardIcon(b, size = GlassPillDefaults.SmGlyphSize) } },
+                                // Picks directly: nothing exists yet, so no move confirm.
+                                ScopeSelect(
+                                    source = scopeSource,
+                                    mode = ScopePicker.Mode.TEAM_BOARD,
+                                    value = scopeValue,
+                                    onChange = { next -> next.boardId?.let(viewModel::pickBoard) },
                                     modifier = Modifier.weight(1f, fill = false),
                                     flash = scopeFlash,
+                                    reason = scopeReason(scopeDefault, scopeValue),
                                 )
                                 nextIdentifier?.let { next ->
                                     Text(
@@ -672,16 +671,6 @@ fun IssueDraftScreen(
                 }
             },
             onDismiss = { sheet = null },
-        )
-        // Picks directly: nothing exists yet, so no move confirm.
-        DraftSheet.Board -> ScopePickerSheet(
-            source = scopeSource,
-            mode = ScopePicker.Mode.TEAM_BOARD,
-            value = scopeValue,
-            onPick = { option -> option.board?.let(viewModel::pickBoard) },
-            onDismiss = { sheet = null },
-            recents = scopeRecents,
-            resolved = scopeDefault,
         )
         null -> Unit
     }

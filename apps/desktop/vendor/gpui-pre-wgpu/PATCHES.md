@@ -1,4 +1,4 @@
-# Vendored gpui-pre-wgpu (Exponential patches, #EDE-65, #VAPP-166, #EDE-155, #EDE-237, #EXP-2211, #PERF-17)
+# Vendored gpui-pre-wgpu (Exponential patches, #EDE-65, #VAPP-166, #EDE-155, #EDE-237, #EXP-2211, #PERF-17, #EXP-2629)
 
 Source: the `gpui-pre-wgpu` crate 0.3.11 as published on crates.io, a
 snapshot of the `gpui_wgpu` crate (`crates/gpui_wgpu`) of
@@ -119,3 +119,72 @@ RSS by ~25 MB (Mesa's GL driver and its llvmpipe threads are never loaded).
   `set_missing_glyph_sink` never waits. `new_without_system_fonts` is
   unchanged.
 
+
+## #EXP-2629: a frame redraws only what changed
+
+Marked `Exponential patch (#EXP-2629)`. Upstream rendered the whole window
+on every frame. On mint's iGPU, the IDE's 1600×1000 window cost ~8–12 ms
+of GPU per frame, mostly the full-window fill of its quads at the GPU's low
+idle clock, also for a frame that only turned a spinner. So a window that
+animated anything kept the GPU and the Wayland frame loop busy, and every
+input's frame waited behind it (#EXP-2619).
+
+- **`src/damage.rs` (new):** `SceneSignature` hashes every primitive's bytes
+  (all but its draw order; a path's vertices) with the device-pixel region
+  it can paint (a shadow's blur tail, a transformed sprite's box, clipped to
+  its content mask, plus 1 px of antialiasing). `damage` diffs two
+  signatures into at most `Damage::MAX_RECTS` rectangles of the changed
+  primitives, or the whole target past half of it. `KeptFrame` keeps a
+  target's last signature. The whole target is redrawn on a new target, after
+  `WgpuAtlas::epoch` moved (a removed tile id can come back holding other
+  pixels), with a surface in the scene, or with `EXP_FULL_REDRAW=1` /
+  `set_partial_redraw(false)`. `last_redrawn_fraction` reports the last frame's
+  redrawn share for tests. The clear pipeline writes the blend constant over a
+  scissor rectangle, which is `LoadOp::Clear` for that rectangle only.
+- **`src/wgpu_renderer.rs`:** `WgpuRenderer::draw` renders into a kept
+  texture of the surface's size and format (`kept_texture`), only inside the
+  damage, then copies it to the acquired surface texture. The surface is
+  configured with `COPY_DST` when it supports it; a surface that doesn't
+  is drawn whole, as upstream. `render_frame_damaged` / `record_frame` load
+  the target instead of clearing it, clear each rectangle, and run every
+  batch's draw once per rectangle, scissored (`scissored`). The headless
+  renderer keeps its render target the same way, so headless tests run the
+  same path. Resize, transparency, recovery and the GPU-error reset forget
+  the kept frame.
+- **`src/wgpu_atlas.rs`:** `WgpuAtlas` counts removals and clears (`epoch`).
+
+**Under CPU load, whole frames again** (`LoadSwitch`, `LoadProbe`). A frame
+that redraws only a spinner leaves the GPU idle. An integrated GPU sharing its
+package with busy cores then wakes and clocks up too late for the next input:
+on mint's iGPU, a stressed wheel tick landed a refresh later (11 → 41 ms). An
+unshown full render per frame brought it back, so the cause is the idle GPU,
+not the copy or a stall. `/proc/stat` (every 250 ms, the CPUs in
+`Cpus_allowed_list`) gives the busy share: on the GPU rig 0.10 idle vs 1.00
+stressed. PSI `some avg10` and the load average did not separate the two.
+Whole frames turn on above 75 % for 0.75 s and off below 50 % for 8 s, and
+each mode holds at least 5 s, so hogs going on and off every 2 or 6 s switch
+it once. Other platforms keep partial redraw. With `EXP_FRAME_STATS=1` the
+mode joins the frame stats block, and each switch logs at info level.
+`EXP_REDRAW_LOAD_SWITCH=0` keeps partial redraw on regardless.
+`apps/desktop/crates/eui-gpui/tests/partial_redraw.rs` feeds it load series.
+
+The damage's rectangles never overlap: every batch draws once per rectangle,
+so an overlap would blend translucent primitives twice
+(`apps/desktop/crates/eui-gpui/tests/partial_redraw.rs`).
+`EXP_REDRAW_CHECK=1` is a diagnostic for drivers the tests never saw. It also
+draws every window frame whole, reads both back, logs any frame whose kept
+pixels differ (stderr), and names the adapter and whether partial redraw runs.
+It is slow and meant for a person checking a machine.
+
+Draw orders are compared apart. They shift as a whole when something painted
+earlier changes (one list row more), which moves nothing relative, so a
+kept primitive counts as changed only when it now draws after one it
+overlaps that it used to draw before. A pixel outside the damage is
+therefore covered by the same primitives, drawn in the same relative order,
+as in the previous frame, and it keeps its colour. Hashing the order itself
+made a wheel tick over the sidebar a whole-window frame: every primitive
+painted after the list moved up an order. The frame equals a
+full redraw: `apps/desktop/crates/ui/src/lag_bench.rs`
+`animation_frames_redraw_only_the_animation` compares the kept frame with a
+full redraw pixel for pixel, and asserts that a hover's frames redraw ≤ 3 %
+of the window.
