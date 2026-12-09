@@ -29,6 +29,8 @@ struct IssueScreen: View {
     @State private var shareTarget: ShareTarget?
     @State private var showDeleteConfirm = false
     @State private var showMoveBoard = false
+    /// #EXP-2628: the `…` menu's Status / Priority / Estimate item opened its Select.
+    @State private var menuSelect: IssuePropertyChild?
     /// The board picked in the move sheet, pending confirmation (EXP-57).
     @State private var moveTarget: BoardEntity?
     /// Courier: the picked board, promoted once the picker dismissed.
@@ -187,6 +189,10 @@ struct IssueScreen: View {
                     )
                 }
             }
+            // #EXP-2628: the menu's Status / Priority / Estimate Selects.
+            .background {
+                if let vm = issueVM, let issue = vm.issue { menuSelects(vm, issue) }
+            }
             // The alert cards (`.glassAlert` = a full-screen cover) hang off
             // zero-size nodes of their own as well.
             .background {
@@ -236,13 +242,32 @@ struct IssueScreen: View {
             }
     }
 
-    /// EXP-327: one `…` — Share, Move to board, Unmark duplicate, Delete.
+    /// EXP-327: one `…` — Share, Status, Priority, Estimate (#EXP-2628: each
+    /// an item that opens THE genUI Select, its current value trailing),
+    /// Move to board, Unmark duplicate, Delete.
     @ViewBuilder
     private var menuItems: some View {
         if let vm = issueVM, let issue = vm.issue {
             if let shareURL = vm.shareURL {
                 GlassMenuItem("Share", icon: AppIcons.uiShare) {
                     shareTarget = ShareTarget(url: shareURL, text: vm.shareText)
+                }
+            }
+            if vm.permissions.canMutateIssue(creatorId: issue.creatorId) {
+                GlassMenuItem(IssuePropertySelect.Copy.status, icon: vm.resolvedStatus.iconName, value: vm.resolvedStatus.name) {
+                    menuSelect = .status
+                }
+                let priority = IssuePriority.from(issue.priority)
+                GlassMenuItem(IssuePropertySelect.Copy.priority, icon: priority.iconName, value: priority.label) {
+                    menuSelect = .priority
+                }
+                if IssueEstimate.isEnabled(vm.estimationType) {
+                    GlassMenuItem(
+                        IssuePropertySelect.Copy.estimate, icon: AppIcons.uiEstimate,
+                        value: IssueEstimate.label(issue.estimate, scale: vm.estimationType)
+                    ) {
+                        menuSelect = .estimate
+                    }
                 }
             }
             if vm.permissions.isModerator {
@@ -411,6 +436,47 @@ struct IssueScreen: View {
         Task {
             if await issueVM?.deleteIssue() == true {
                 dismiss()
+            }
+        }
+    }
+
+    /// The `…` menu's property Selects (issue-property-select.json), opened at
+    /// the menu's item; the menu offers no duplicate (marking one needs the
+    /// canonical-issue picker the issue's own Status chip hands off to).
+    @ViewBuilder
+    private func menuSelects(_ vm: IssueDetailViewModel, _ issue: IssueEntity) -> some View {
+        let statuses = vm.teamStatuses.filter { $0.category != .duplicate }
+        ZStack {
+            PropertySelectControl(
+                props: IssuePropertySelect.statusProps(
+                    statuses: statuses.map(IssuePropertySelect.Status.init), value: vm.resolvedStatus.id
+                ),
+                open: issuePickerOpen($menuSelect, .status),
+                hideTrigger: true
+            ) { picked in
+                guard let selected = statuses.first(where: { $0.id == picked }), selected.id != vm.resolvedStatus.id
+                else { return }
+                Task { await vm.setStatus(selected) }
+            }
+            PropertySelectControl(
+                props: IssuePropertySelect.priorityProps(value: IssuePriority.from(issue.priority).rawValue),
+                open: issuePickerOpen($menuSelect, .priority),
+                hideTrigger: true
+            ) { picked in
+                guard let selected = IssuePriority(rawValue: picked), selected != IssuePriority.from(issue.priority)
+                else { return }
+                Task { await vm.setPriority(selected) }
+            }
+            if IssueEstimate.isEnabled(vm.estimationType) {
+                PropertySelectControl(
+                    props: IssuePropertySelect.estimateProps(scale: vm.estimationType, value: issue.estimate),
+                    open: issuePickerOpen($menuSelect, .estimate),
+                    hideTrigger: true
+                ) { picked in
+                    let value = IssuePropertySelect.estimateChange(picked)
+                    guard value != issue.estimate else { return }
+                    Task { await vm.setEstimate(value) }
+                }
             }
         }
     }

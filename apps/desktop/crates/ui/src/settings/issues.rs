@@ -15,7 +15,6 @@ use std::rc::Rc;
 
 use eui_gpui::{binding::Binding, view::SurfaceView};
 use gpui::{div, App, AppContext as _, Entity, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window};
-use gpui_component::ActiveTheme as _;
 use serde_json::{json, Value};
 use sync::Store;
 
@@ -24,7 +23,7 @@ use domain::statuses::{resolve_pr_target, resolve_row, IssueStatusCategory, Reso
 
 use crate::navigation::{settings_team_id, Navigation};
 
-use super::doc::{hex, path, IdeToasts, Ink, SM};
+use super::doc::{path, IdeToasts, Ink, SM};
 use super::is_owner;
 
 /// Both pickers share this width so their edges line up (EXP-328, web's
@@ -38,6 +37,9 @@ const POPUP_WIDTH: f32 = 224.;
 /// (web's `none`). It can never collide with a real key — those are a row
 /// uuid or `builtin:<key>`.
 const PR_TARGET_NONE: &str = "none";
+/// The PR automation rows' labels (each its Select's sheet title, #EXP-2628).
+const PR_OPENED_LABEL: &str = "When a PR opens, move issues to";
+const PR_MERGED_LABEL: &str = "When a PR merges, move issues to";
 
 /// The data-model path the pane's projection is written at.
 const PATH: &str = "/pane";
@@ -248,12 +250,15 @@ impl IssuesPane {
         let statuses = self.scoped_statuses(cx);
         let rows: Vec<IssueStatusRow> = statuses.iter().map(|(row, _)| row.clone()).collect();
         let candidates = Self::candidates(&statuses);
-        let mut options: Vec<Value> = candidates.iter().map(|status| json!({"label": status.name, "value": status.group_key, "icon": status.glyph.file_name(), "iconColor": hex(crate::icons::status_tint_color(&status.tint, cx))})).collect();
-        // Web's `ban`, muted: the automation is off.
-        options.push(json!({"label": "Do nothing", "value": PR_TARGET_NONE, "icon": "automation-off", "iconColor": hex(cx.theme().muted_foreground)}));
-        let target = |status_id: Option<&str>, automation: Option<bool>, default_builtin: &str| {
+        // #EXP-2628: THE Status Select's props (`none`: Do nothing trails,
+        // the automation is off; the row's label is the sheet's title).
+        let status_rows = crate::property_select::status_rows(&candidates);
+        let target = |status_id: Option<&str>, automation: Option<bool>, default_builtin: &str, title: &str| {
             let value = resolve_pr_target(&rows, status_id, automation, default_builtin).map_or_else(|| PR_TARGET_NONE.to_string(), |status| status.group_key);
-            json!({"value": value, "options": options})
+            let mut props = domain::issue_property_select::status_select_props(&status_rows, Some(&value), true, Some(title));
+            // Two Selects on one pane: each is named by its row, not "Status".
+            props["label"] = json!(title);
+            props
         };
         json!({
             "ready": true,
@@ -262,8 +267,8 @@ impl IssuesPane {
             // Web: no statuses to offer, no card.
             "hasPr": !candidates.is_empty(),
             "estimate": {"value": current, "label": estimation_label(&current), "options": estimate_options},
-            "prOpened": target(team.pr_opened_status_id.as_deref(), team.pr_opened_automation, "in_review"),
-            "prMerged": target(team.pr_merged_status_id.as_deref(), team.pr_merged_automation, "done"),
+            "prOpened": target(team.pr_opened_status_id.as_deref(), team.pr_opened_automation, "in_review", PR_OPENED_LABEL),
+            "prMerged": target(team.pr_merged_status_id.as_deref(), team.pr_merged_automation, "done", PR_MERGED_LABEL),
         })
     }
 }
@@ -283,6 +288,15 @@ impl Render for IssuesPane {
 fn picker(id: &str, label: &str, data: &str, action: &str) -> Value {
     json!({"id": id, "component": "Select", "style": {"width": PICKER_WIDTH, "flexShrink": 0},
         "props": {"label": label, "name": id, "triggerVariant": "button", "align": "end", "popupWidth": POPUP_WIDTH, "value": path(&format!("/pane/{data}/value")), "options": path(&format!("/pane/{data}/options"))},
+        "on": {"change": {"event": {"name": action}}}})
+}
+
+/// #EXP-2628: a PR automation picker: THE Status Select, every prop bound
+/// to the shared builder's (`statusSelectProps`, `none`), at web's `w-44`.
+fn pr_picker(id: &str, data: &str, action: &str) -> Value {
+    let bound = |key: &str| path(&format!("/pane/{data}/{key}"));
+    json!({"id": id, "component": "Select", "style": {"width": PICKER_WIDTH, "flexShrink": 0},
+        "props": {"name": id, "triggerVariant": "button", "align": "end", "popupWidth": POPUP_WIDTH, "label": bound("label"), "title": bound("title"), "placeholder": bound("placeholder"), "value": bound("value"), "options": bound("options")},
         "on": {"change": {"event": {"name": action}}}})
 }
 
@@ -309,8 +323,8 @@ fn document(ink: &Ink) -> Value {
     reader["visible"] = path("/pane/reader");
     reader["style"]["flexShrink"] = json!(0);
     let scale = ink.shell("scale", false, json!(true), vec![row_label(ink, "scale_label", "Estimate scale"), estimate, reader]);
-    let opened = ink.shell("opened", false, json!(true), vec![row_label(ink, "opened_label", "When a PR opens, move issues to"), picker("pr_opened", "When a PR opens", "prOpened", "prOpened")]);
-    let merged = ink.shell("merged", false, json!(true), vec![row_label(ink, "merged_label", "When a PR merges, move issues to"), picker("pr_merged", "When a PR merges", "prMerged", "prMerged")]);
+    let opened = ink.shell("opened", false, json!(true), vec![row_label(ink, "opened_label", PR_OPENED_LABEL), pr_picker("pr_opened", "prOpened", "prOpened")]);
+    let merged = ink.shell("merged", false, json!(true), vec![row_label(ink, "merged_label", PR_MERGED_LABEL), pr_picker("pr_merged", "prMerged", "prMerged")]);
     let estimates = card(ink, "estimates", "Estimates", path("/pane/ready"), vec![scale]);
     let automation = card(ink, "automation", "PR automation", path("/pane/hasPr"), vec![opened, ink.divider("merged_divider", json!(true)), merged]);
     json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(1.5), "width": "100%", "minWidth": 0}, "children": [estimates, automation]})

@@ -81,10 +81,3 @@ export function estimateEventPhrase(
   if (to === null || !Number.isFinite(to)) return `removed the estimate`
   return `set the estimate to ${estimateLabel(to, type)}`
 }
-
-/** The picker's string back to the wire value (`""` → null). */
-export function parseEstimatePick(value: string | null | undefined): number | null {
-  if (!value) return null
-  const parsed = Number.parseInt(value, 10)
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
-}

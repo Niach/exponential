@@ -74,6 +74,7 @@ internal fun ShareDestination(
             mode = ScopePicker.Mode.TEAM_BOARD,
             value = value,
             onChange = { next -> next.boardId?.let(onPick) },
+            title = ScopePicker.SELECT_COPY_CREATE_TITLE,
             open = open,
             hidden = true,
             onOpenChange = { if (!it) open = false },

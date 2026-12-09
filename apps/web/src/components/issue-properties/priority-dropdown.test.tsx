@@ -4,7 +4,7 @@
 // EXP-958 moved that guarantee here: the picker is the shared `Combobox` now,
 // whose matched selection is EMPTY for a value the table does not carry, so the
 // trigger renders from the caller's resolved config instead.
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { PriorityDropdown } from "@/components/issue-properties/priority-dropdown"
 import type { IssuePriority } from "@/lib/domain"
@@ -23,8 +23,8 @@ class ResizeObserverStub {
 globalThis.ResizeObserver ??= ResizeObserverStub as never
 Element.prototype.scrollIntoView ??= function scrollIntoView() {}
 
-const rows = () =>
-  Array.from(document.querySelectorAll(`[data-slot=command-item]`))
+// #EXP-2628: the rows are THE genUI Select's options.
+const rows = () => screen.getAllByRole(`option`)
 
 describe(`PriorityDropdown`, () => {
   beforeEach(() => mockState.update.mockReset().mockResolvedValue({}))
@@ -45,13 +45,15 @@ describe(`PriorityDropdown`, () => {
     ).toBeNull()
   })
 
-  it(`checks the picked row and reports the pick`, () => {
+  it(`checks the picked row and reports the pick`, async () => {
     render(<PriorityDropdown issueId="issue-1" priority="high" />)
-    fireEvent.click(screen.getByLabelText(`Change priority (current: High)`))
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText(`Change priority (current: High)`))
+    })
 
     const all = rows()
     expect(all).toHaveLength(5)
-    expect(all[1]!.querySelector(`[data-selected-glyph=check]`)).toBeTruthy()
+    expect(all[1]!.getAttribute(`aria-selected`)).toBe(`true`)
 
     fireEvent.click(all[0]!)
     expect(mockState.update).toHaveBeenCalledWith({

@@ -42,6 +42,9 @@ public struct ScopePickerControl: View {
     /// Host-driven: true opens the Select's popup; it closing sets false.
     public let open: Binding<Bool>?
     public let hideTrigger: Bool
+    /// #EXP-2628: the phone sheet's title, the host's purpose
+    /// (`ScopePicker.SelectCopy.moveTitle` / `createTitle`); nil = none.
+    public let title: String?
     /// The popup finished closing (a host-driven picker promotes its pick).
     public let onDismiss: (() -> Void)?
     /// Single: the picked {teamId, boardId}; multi: `teamIds` in sidebar
@@ -65,6 +68,7 @@ public struct ScopePickerControl: View {
         flashUntil: Date? = nil,
         open: Binding<Bool>? = nil,
         hideTrigger: Bool = false,
+        title: String? = nil,
         onDismiss: (() -> Void)? = nil,
         onPick: @escaping (ScopePicker.Value) -> Void
     ) {
@@ -81,6 +85,7 @@ public struct ScopePickerControl: View {
         self.flashUntil = flashUntil
         self.open = open
         self.hideTrigger = hideTrigger
+        self.title = title
         self.onDismiss = onDismiss
         self.onPick = onPick
     }
@@ -98,14 +103,15 @@ public struct ScopePickerControl: View {
     /// trigger keeps its own width.
     private var tree: CardJSON {
         var props = ScopePicker.selectProps(
-            world: world, mode: mode, multi: multi, value: value, current: currentTeamId, images: teamIcons, reason: reason
+            world: world, mode: mode, multi: multi, value: value, current: currentTeamId, images: teamIcons, reason: reason,
+            title: title
         ).objectValue ?? [:]
         if disabled { props["disabled"] = .bool(true) }
         var select: [String: CardJSON] = [
-            "id": .string(ScopeSelectSurface.selectId),
+            "id": .string(GenUISelectSurface.selectId),
             "component": .string("Select"),
             "props": .object(props),
-            "on": .object(["change": .object(["event": .object(["name": .string(ScopeSelectSurface.changeEvent)])])]),
+            "on": .object(["change": .object(["event": .object(["name": .string(GenUISelectSurface.changeEvent)])])]),
         ]
         if flashing {
             select["style"] = .object([
@@ -123,7 +129,8 @@ public struct ScopePickerControl: View {
     }
 
     public var body: some View {
-        ScopeSelectSurface(
+        GenUISelectSurface(
+            surfaceId: "scope-select",
             tree: tree,
             open: open,
             hideTrigger: hideTrigger,
@@ -160,162 +167,5 @@ public struct ScopePickerControl: View {
         } else if next.teamId != nil, next != value {
             onPick(next)
         }
-    }
-}
-
-/// The scope Select's genUI surface: the trigger at its own size (the
-/// surface lays out at `layoutWidth`, clipped to the trigger's frame), the
-/// popup lifted over the window in a clear cover.
-private struct ScopeSelectSurface: View {
-    static let selectId = "scope"
-    static let changeEvent = "scope.change"
-    /// The width the surface lays its row out in (the trigger hugs its
-    /// label, truncating past it).
-    static let layoutWidth: CGFloat = 320
-
-    let tree: CardJSON
-    let open: Binding<Bool>?
-    let hideTrigger: Bool
-    let onDismiss: (() -> Void)?
-    let onChange: (String) -> Void
-
-    @Environment(AppDependencies.self) private var deps: AppDependencies?
-    @Environment(\.accountId) private var accountId
-    @State private var box = ScopeSelectBox()
-    @State private var model: SurfaceModel?
-    @State private var triggerSize = CGSize(width: 0, height: 28)
-    @State private var coverShown = false
-    @State private var wasOpen = false
-
-    private var layersOpen: Bool { model?.liftedLayersOpen ?? false }
-
-    var body: some View {
-        // The latest handler, read when an event fires.
-        let _ = { box.onChange = onChange }()
-        Color.clear
-            .frame(width: hideTrigger ? 0 : triggerSize.width, height: hideTrigger ? 0 : triggerSize.height)
-            .overlay(alignment: .topLeading) {
-                if let model {
-                    ExponentialSurface(model: model)
-                        .frame(width: Self.layoutWidth)
-                        .onChange(of: model.passCount, initial: true) { measure(model) }
-                }
-            }
-            .clipped()
-            .opacity(hideTrigger ? 0 : 1)
-            .task { build() }
-            .onChange(of: tree) { _, next in _ = try? model?.setNested(json: next.compactString) }
-            .onChange(of: open?.wrappedValue ?? false, initial: true) { _, wanted in
-                guard wanted, let model, !layersOpen else { return }
-                model.setOpen(Self.selectId, true)
-            }
-            .onChange(of: layersOpen) { _, isOpen in
-                if isOpen {
-                    wasOpen = true
-                    setCover(true)
-                    return
-                }
-                // The cover stays for the layers' exit.
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(140))
-                    guard !layersOpen else { return }
-                    setCover(false)
-                    guard wasOpen else { return }
-                    wasOpen = false
-                    if open?.wrappedValue == true { open?.wrappedValue = false }
-                    onDismiss?()
-                }
-            }
-            .fullScreenCover(isPresented: Binding(get: { coverShown }, set: { setCover($0) })) {
-                Group {
-                    if let model { ExponentialSurfaceLayers(model: model) }
-                }
-                .presentationBackground(.clear)
-            }
-            .transaction(value: coverShown) { $0.disablesAnimations = true }
-    }
-
-    private func setCover(_ value: Bool) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { coverShown = value }
-    }
-
-    private func measure(_ model: SurfaceModel) {
-        guard let index = model.index(of: Self.selectId) else { return }
-        let size = model.frame(index).size
-        if size.width > 0, size.height > 0, size != triggerSize { triggerSize = size }
-    }
-
-    private func build() {
-        guard model == nil else { return }
-        let target = box
-        let host = ScopeSelectHost(
-            baseURL: deps.flatMap { $0.auth.instanceBaseURL(forAccountId: accountId) },
-            accountId: accountId,
-            httpClient: deps?.httpClient
-        ) { event in
-            guard event.name == Self.changeEvent, let value = event.payload?.object?["value"] else { return }
-            // A multiple Select's value: the comma list (or the toggled set).
-            let raw = value.array.map { $0.map(\.displayText).joined(separator: ",") } ?? (value.isNull ? "" : value.displayText)
-            target.onChange(raw)
-        }
-        var options = SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .dark)
-        options.liftsLayers = true
-        guard let next = try? SurfaceModel(id: "scope-select", options: options, host: host) else { return }
-        _ = try? next.setNested(json: tree.compactString)
-        model = next
-        if open?.wrappedValue == true { next.setOpen(Self.selectId, true) }
-    }
-}
-
-/// The latest change handler, read when the Select fires.
-@MainActor
-private final class ScopeSelectBox {
-    var onChange: (String) -> Void = { _ in }
-}
-
-/// The scope Select's host: the app's icons, the change event, team
-/// pictures (`/api/attachments/*` with the account's auth, else https).
-@MainActor
-private final class ScopeSelectHost: HostPlugin {
-    let baseURL: URL?
-    let accountId: String
-    let httpClient: HTTPClient?
-    let actions: (SurfaceActionEvent) -> Void
-
-    init(baseURL: URL?, accountId: String, httpClient: HTTPClient?, actions: @escaping (SurfaceActionEvent) -> Void) {
-        self.baseURL = baseURL
-        self.accountId = accountId
-        self.httpClient = httpClient
-        self.actions = actions
-    }
-
-    private var base: String? {
-        baseURL.map { $0.absoluteString.hasSuffix("/") ? String($0.absoluteString.dropLast()) : $0.absoluteString }
-    }
-
-    func icon(_ name: String, size: CGFloat) -> AnyView? {
-        guard let resolved = AppIcons.conceptOrName(name) else { return nil }
-        return AnyView(AppIcon(resolved, size: size))
-    }
-
-    func onAction(_ event: SurfaceActionEvent) { actions(event) }
-
-    var mediaOptions: MediaOptions? {
-        MediaOptions(
-            baseUrl: base,
-            schemes: ["https"] + (baseURL?.scheme == "http" ? ["http"] : []),
-            allowPrivate: baseURL?.host().map { [$0] }
-        )
-    }
-
-    func mediaRequest(_ src: String) -> URLRequest? {
-        if let base, let httpClient, src.hasPrefix("/api/attachments/") || src.hasPrefix("\(base)/api/attachments/") {
-            guard let url = URL(string: src.hasPrefix("/") ? base + src : src) else { return nil }
-            return httpClient.request(url, accountId: accountId, contentType: nil)
-        }
-        guard src.lowercased().hasPrefix("https://") else { return nil }
-        return policyMediaRequest(src, options: MediaOptions(schemes: ["https"]))
     }
 }

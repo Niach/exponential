@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.exponential.app.ui.theme.DesignTokens
@@ -62,6 +63,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.domain.ReporterReply
 import com.exponential.app.domain.IssuePriority
+import com.exponential.app.domain.IssuePropertySelect
+import com.exponential.app.domain.estimateShortLabel
+import com.exponential.app.ui.components.PriorityIcon
+import com.exponential.app.ui.components.StatusIcon
 import com.exponential.app.domain.IssueRelationType
 import com.exponential.app.domain.IssueStatusCategory
 import com.exponential.app.domain.IssueStatusResolver
@@ -69,16 +74,11 @@ import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.picker.AssigneePicker
 import com.exponential.app.domain.ScopePicker
 import com.exponential.app.ui.scope.ScopeSelect
-import com.exponential.app.ui.components.picker.PriorityPicker
-import com.exponential.app.ui.components.picker.StatusPicker
-import com.exponential.app.ui.components.issuePriorityPickerOptions
-import com.exponential.app.ui.components.pickedPriority
 import com.exponential.app.ui.components.toPickerMember
 import com.exponential.app.ui.components.toPickerAgent
 import com.exponential.app.ui.components.actorRow
 import com.exponential.app.ui.components.picker.assigneeFromPickerValue
 import com.exponential.app.ui.components.picker.assigneePickerValue
-import com.exponential.app.ui.components.toPickerRow
 import com.exponential.app.ui.components.BottomBarInset
 import com.exponential.app.ui.components.FloatingBarEdge
 import com.exponential.app.ui.components.detailHazeSource
@@ -162,6 +162,8 @@ fun IssueMenuActions(
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val shareUrl by viewModel.shareUrl.collectAsStateWithLifecycle()
     val canMove by viewModel.canMove.collectAsStateWithLifecycle()
+    val menuStatuses by viewModel.teamStatuses.collectAsStateWithLifecycle()
+    val menuEstimation by viewModel.estimationType.collectAsStateWithLifecycle()
     val issue = state.issue ?: return
     val isModerator = permissions.isModerator
     val context = LocalContext.current
@@ -190,6 +192,46 @@ fun IssueMenuActions(
                         }
                     },
                 )
+            }
+            // #EXP-2628 (issue-property-select.json): Status, Priority and
+            // Estimate are ITEMS carrying the current value at the trailing
+            // edge; each opens THE genUI Select (the face mounts it off
+            // `activeSheet`), like Move to board.
+            if (isModerator) {
+                val status = IssueStatusResolver.resolve(issue, menuStatuses)
+                GlassMenuItem(
+                    leadingIcon = { if (status != null) StatusIcon(status) else Icon(ExpIcons.statusBacklog, contentDescription = null) },
+                    text = { Text(IssuePropertySelect.COPY_STATUS) },
+                    trailing = { IssueMenuValue(status?.name) },
+                    onClick = {
+                        overflowOpen = false
+                        controller.activeSheet = IssueSheet.Status
+                    },
+                    modifier = Modifier.testTag("issue-menu-status"),
+                )
+                val priority = IssuePriority.fromWire(issue.priority)
+                GlassMenuItem(
+                    leadingIcon = { PriorityIcon(priority) },
+                    text = { Text(IssuePropertySelect.COPY_PRIORITY) },
+                    trailing = { IssueMenuValue(priority.label) },
+                    onClick = {
+                        overflowOpen = false
+                        controller.activeSheet = IssueSheet.Priority
+                    },
+                    modifier = Modifier.testTag("issue-menu-priority"),
+                )
+                if (menuEstimation != DomainContract.issueEstimationNone) {
+                    GlassMenuItem(
+                        leadingIcon = { Icon(ExpIcons.uiEstimate, contentDescription = null) },
+                        text = { Text(IssuePropertySelect.COPY_ESTIMATE) },
+                        trailing = { IssueMenuValue(issue.estimate?.let { estimateShortLabel(it, menuEstimation) } ?: "None") },
+                        onClick = {
+                            overflowOpen = false
+                            controller.activeSheet = IssueSheet.Estimate
+                        },
+                        modifier = Modifier.testTag("issue-menu-estimate"),
+                    )
+                }
             }
             // Move to another board (EXP-57; #EXP-2274: of any team) — hidden
             // when this is the only board the viewer has.
@@ -243,6 +285,18 @@ fun IssueMenuActions(
             }
         }
     }
+}
+
+/** An issue menu item's current value, muted at the trailing edge (web `IssueMenuSlot.value`). */
+@Composable
+private fun IssueMenuValue(value: String?) {
+    if (value == null) return
+    Text(
+        value,
+        style = MaterialTheme.typography.bodyMedium,
+        color = Color.White.copy(alpha = TextEmphasis.Tertiary),
+        maxLines = 1,
+    )
 }
 
 // EXP-893: the Work screen's ISSUE FACE — the Linear-mobile-style issue body
@@ -927,12 +981,10 @@ fun IssueFace(
 
     if (activeSheet == IssueSheet.Status && issue != null && isModerator) {
         val currentStatus = IssueStatusResolver.resolve(issue, teamStatuses)
-        StatusPicker(
-            statuses = teamStatuses.map { it.toPickerRow() },
-            value = setOfNotNull(currentStatus?.id),
-            onChange = { picked ->
-                val status = picked.firstOrNull()?.let { id -> teamStatuses.firstOrNull { it.id == id } }
-                    ?: return@StatusPicker
+        StatusSelect(
+            statuses = teamStatuses,
+            value = currentStatus?.id,
+            onPick = { status ->
                 // Duplicate = status interception (L27): picking a
                 // duplicate-CATEGORY status opens the canonical-issue picker
                 // instead of writing the status directly; markDuplicate sets
@@ -944,23 +996,18 @@ fun IssueFace(
                     viewModel.updateStatus(status)
                 }
             },
-            open = true,
-            onOpenChange = { open ->
-                // The duplicate interception has already moved the sheet on;
-                // only a dismiss that still owns the Status sheet closes it.
-                if (!open && controller.activeSheet == IssueSheet.Status) controller.activeSheet = null
-            },
+            // The duplicate interception has already moved the sheet on;
+            // only a dismiss that still owns the Status sheet closes it.
+            onDismiss = { if (controller.activeSheet == IssueSheet.Status) controller.activeSheet = null },
         )
     }
 
     if (activeSheet == IssueSheet.Priority && issue != null && isModerator) {
         val currentPriority = IssuePriority.fromWire(issue.priority)
-        PriorityPicker(
-            options = issuePriorityPickerOptions(),
-            value = setOf(currentPriority.wire),
-            onChange = { picked -> pickedPriority(picked)?.let(viewModel::updatePriority) },
-            open = true,
-            onOpenChange = { open -> if (!open) controller.activeSheet = null },
+        PrioritySelect(
+            value = currentPriority,
+            onPick = viewModel::updatePriority,
+            onDismiss = { if (controller.activeSheet == IssueSheet.Priority) controller.activeSheet = null },
         )
     }
 
@@ -985,11 +1032,11 @@ fun IssueFace(
     }
 
     if (activeSheet == IssueSheet.Estimate && issue != null && isModerator) {
-        EstimatePickerSheet(
-            current = issue.estimate,
-            estimationType = estimationType,
-            onSelect = { viewModel.updateEstimate(it) },
-            onDismiss = { controller.activeSheet = null },
+        EstimateSelect(
+            scale = estimationType,
+            value = issue.estimate,
+            onPick = { viewModel.updateEstimate(it) },
+            onDismiss = { if (controller.activeSheet == IssueSheet.Estimate) controller.activeSheet = null },
         )
     }
 
@@ -1035,6 +1082,7 @@ fun IssueFace(
             onChange = { next ->
                 if (next.boardId != issue.boardId) moveTarget = next.boardId?.let { moveScope.boards[it] }
             },
+            title = ScopePicker.SELECT_COPY_MOVE_TITLE,
             open = true,
             hidden = true,
             onOpenChange = { if (!it) controller.activeSheet = null },
