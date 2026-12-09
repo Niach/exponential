@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
@@ -160,7 +159,7 @@ internal fun PaintedLayers(model: SurfaceModel) {
                 val shift = if (layer.placementSide == null && layer.position != "point") model.surfaceScroll.y else 0f
                 val unbounded = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
                 if (layer.isModal) {
-                    val scrim = model.part("Dialog", "overlay", emptyMap()).style.background ?: Color.Black.copy(alpha = 0.5f)
+                    val scrim = model.scrimColor(layer)
                     Box(
                         unbounded
                             .requiredSize(catcherW.dp, catcherH.dp)
@@ -310,6 +309,19 @@ internal fun dialogHoldOffset(heightDp: Float, heldDp: Float, density: Float, fr
 }
 
 /**
+ * #EXP-2625: a modal layer's scrim, the THEME's: its kind's `overlay` part
+ * (`Drawer/overlay`, `Dialog/overlay`) for the owner's props in state
+ * `open` (as web and iOS resolve it), else `Dialog/overlay`, never M3's
+ * default.
+ */
+internal fun SurfaceModel.scrimColor(layer: LayerInfo): Color {
+    val props = indexOf(layer.owner)?.let { node(it)?.props } ?: emptyMap()
+    return part(layer.kind, "overlay", props, listOf("open")).style.background
+        ?: part("Dialog", "overlay", emptyMap(), listOf("open")).style.background
+        ?: Color.Black.copy(alpha = 0.5f)
+}
+
+/**
  * A Drawer: the layer tree in a modal bottom sheet (swipe / scrim / back
  * dismiss unless pinned). The layer paints the ONE sheet itself (its
  * `content` surface, top radius and `handle` grabber, like every other
@@ -324,7 +336,7 @@ private fun DrawerLayer(model: SurfaceModel, layer: LayerInfo) {
         skipPartiallyExpanded = true,
         confirmValueChange = { it != SheetValue.Hidden || dismissible },
     )
-    val scrim = model.part("Dialog", "overlay", emptyMap()).style.background ?: BottomSheetDefaults.ScrimColor
+    val scrim = model.scrimColor(layer)
     ModalBottomSheet(
         onDismissRequest = { if (dismissible) model.dismissLayer(layer.owner) },
         sheetState = state,
@@ -339,6 +351,12 @@ private fun DrawerLayer(model: SurfaceModel, layer: LayerInfo) {
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissible),
     ) {
+        // #EXP-2625: the sheet's dialog window (a DeviceDefault.Dialog) dims
+        // what is behind it on top of the scrim (0.6 over 0.6 = near-black):
+        // the theme's scrim is the only one.
+        (LocalView.current.parent as? DialogWindowProvider)?.window?.let { w ->
+            SideEffect { w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND); w.setDimAmount(0f) }
+        }
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             val windowWidth = maxWidth.value
             val windowHeight = maxHeight.value
@@ -364,7 +382,7 @@ private fun DrawerLayer(model: SurfaceModel, layer: LayerInfo) {
 @Composable
 private fun SideDrawerLayer(model: SurfaceModel, layer: LayerInfo) {
     val dismissible = model.dismissible(layer.owner)
-    val scrim = model.part("Dialog", "overlay", emptyMap()).style.background ?: Color.Black.copy(alpha = 0.5f)
+    val scrim = model.scrimColor(layer)
     Dialog(
         onDismissRequest = { if (dismissible) model.dismissLayer(layer.owner) },
         properties = DialogProperties(

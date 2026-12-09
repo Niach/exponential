@@ -289,6 +289,16 @@ function choose(path: string[], testId = `row-issue-1`) {
   fireEvent.click(within(scope).getByText(path[path.length - 1]!))
 }
 
+/** #EXP-2628: "Move to board" is an item opening THE ScopePicker (the genUI
+ *  Select) at the menu's anchor; `board` is picked among its options. */
+async function moveTo(board: string, testId = `row-issue-1`) {
+  choose([`Move to board`], testId)
+  await act(async () => {
+    vi.runAllTimers()
+  })
+  fireEvent.click(screen.getByRole(`option`, { name: new RegExp(`^${board}`) }))
+}
+
 describe(`IssueContextMenuProvider`, () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -438,7 +448,7 @@ describe(`IssueContextMenuProvider`, () => {
     render(<Host>{row()}</Host>)
     expect(screen.queryByTestId(`issue-move-board-confirm`)).toBeNull()
 
-    choose([`Move to board`, `Platform`])
+    await moveTo(`Platform`)
     await act(async () => {
       vi.runAllTimers()
     })
@@ -477,7 +487,7 @@ describe(`IssueContextMenuProvider`, () => {
   })
   const pickOps = async () => {
     render(<Host>{row()}</Host>)
-    choose([`Move to board`, `Ops`])
+    await moveTo(`Ops`)
     await act(async () => {
       vi.runAllTimers()
     })
@@ -748,7 +758,7 @@ describe(`IssueContextMenuProvider`, () => {
       })
     })
 
-    it(`offers that team's statuses, labels and members, not the layout's`, () => {
+    it(`offers that team's statuses, labels and members, not the layout's`, async () => {
       render(<Host>{row(`issue-7`)}</Host>)
       openOn(`row-issue-7`)
       const menu = screen.getByRole(`menu`)
@@ -770,10 +780,13 @@ describe(`IssueContextMenuProvider`, () => {
       const assignees = sub(`Assignee`)
       expect(within(assignees).getByText(`Cleo Ray`)).not.toBeNull()
       expect(within(assignees).queryByText(`Alice Doe`)).toBeNull()
-      const boards = sub(`Move to board`)
-      expect(within(boards).getByText(`Infra`)).not.toBeNull()
+      fireEvent.click(within(menu).getByText(`Move to board`))
+      await act(async () => {
+        vi.runAllTimers()
+      })
+      expect(screen.getByRole(`option`, { name: /^Infra/ })).not.toBeNull()
       // #EXP-2269: the boards of every member team.
-      expect(within(boards).getByText(`Platform`)).not.toBeNull()
+      expect(screen.getByRole(`option`, { name: /^Platform/ })).not.toBeNull()
     })
 
     it(`opens the issue through that team's refs`, () => {

@@ -560,16 +560,6 @@ impl SteerSessionView {
             let _span = tracing::trace_span!("steer.derive").entered();
             self.refresh_derived();
         }
-        // #EXP-2074 (DEV-ONLY): `EXP_DEV_SUBAGENT` opens that subagent's tab
-        // once the feed holds it (the subagent-lane capture).
-        if self.dev_subagent_pending {
-            if let Some(id) = dev_subagent().filter(|id| self.subagents.iter().any(|agent| agent.subagent_id == *id)) {
-                self.dev_subagent_pending = false;
-                self.focused_subagent = Some(id.to_string());
-                self.window_from = None;
-                self.chat.scroll_to_end();
-            }
-        }
         self.reanchor_window();
         if std::mem::take(&mut self.extend_window) {
             self.grow_window();
@@ -886,11 +876,54 @@ impl SteerSessionView {
                 + synthetic.iter().filter(|key| !self.synthetic_keys.contains(key)).count();
             self.chat.arrival(added as u32, cx);
         }
+        // #EXP-2630: only host rows' content moved (a workflow card's
+        // progress, the working row's caption): those lay out again, the
+        // document's rows stand (no whole push per progress event).
+        if !self.chat.dirty && synthetic == self.synthetic_keys {
+            if let Some(rows) = self.host_only_remeasures(&ops, &keys) {
+                self.row_keys = keys;
+                self.chat.refresh_host_rows(rows, cx);
+                return;
+            }
+        }
         // #EDE-65 lane O: the Chat tab's document takes the rows on this
         // frame ([`Self::sync_chat`]): a changed host row lays out again.
         self.row_keys = keys;
         self.synthetic_keys = synthetic;
         self.chat.dirty = true;
+    }
+
+    /// #EXP-2630: when `ops` only remeasure rows that are (and stay) the
+    /// document's host rows, those rows with their new fingerprints; `None`
+    /// = the document's rows move (a splice, a bubble's text, a row that
+    /// may turn from a bubble into a host row or back).
+    fn host_only_remeasures(&self, ops: &[ListOp], keys: &[RowKey]) -> Option<Vec<(String, crate::chat_tab_transcript::HostRow)>> {
+        use crate::chat_tab_transcript::{host_id, HostRow};
+        let items = self.feed.items();
+        let synced = self.rows.len()..self.rows.len() + self.synced_tail.len();
+        let mut rows = Vec::new();
+        for op in ops {
+            let ListOp::Remeasure(range) = op else { return None };
+            for ix in range.clone() {
+                let key = keys.get(ix)?;
+                // A synced tail row is a bubble; a feed row of prose may be
+                // one (or turn into one).
+                if synced.contains(&ix) {
+                    return None;
+                }
+                if let Some(FeedRowSpec::Single { item, .. }) = self.rows.get(ix) {
+                    if matches!(items.get(*item).map(|item| &item.kind), Some(FeedKind::Narration { .. } | FeedKind::UserMessage { .. })) {
+                        return None;
+                    }
+                }
+                let id = host_id(&self.doc_row_key(ix));
+                if !self.chat.is_host_row(&id) {
+                    return None;
+                }
+                rows.push((id, HostRow::List { ix, fingerprint: key.fingerprint }));
+            }
+        }
+        Some(rows)
     }
 
     /// #EDE-65 lane O: the transcript's rows into the Chat tab's document
@@ -1152,10 +1185,6 @@ impl SteerSessionView {
             }
             self.refresh_slash(cx);
             cx.notify();
-        }
-        if let Some(path) = crate::screens::take_dev_composer_image() {
-            let picked = composer_images::read_pick(&path).into_iter().collect();
-            self.stage_images(picked, window, cx);
         }
     }
 

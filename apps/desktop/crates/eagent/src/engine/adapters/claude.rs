@@ -68,7 +68,7 @@ use serde_json::{json, Map, Value};
 
 use super::claude_wire::{self as wire, ClaudeArgs, ClaudeOut, McpConfig, SystemSubtype, TurnOutcome};
 use super::LaunchSpec;
-use crate::engine::launch::{CANCEL_QUEUED_META_KEY, FRESH_CONTEXT_META_KEY, NATIVE_SESSION_META_KEY};
+use crate::engine::launch::{CANCEL_QUEUED_META_KEY, FRESH_CONTEXT_META_KEY, MAY_END_SILENT_META_KEY, NATIVE_SESSION_META_KEY};
 use crate::engine::mapper::{API_ERROR_META_KEY, RATE_LIMIT_META_KEY};
 use crate::engine::launch::{EngineError, ResumeHandle};
 use crate::engine::starved::{self, StartClock, StartEnd};
@@ -824,7 +824,8 @@ struct State {
     cancel_epoch: u64,
     closed: bool,
     /// The running turn may end without a word: it is a team agent's
-    /// schedule or event tick, or the agent called `quiet` in it.
+    /// schedule or event tick, any input that is not a person's own
+    /// (#EXP-2631, [`MAY_END_SILENT_META_KEY`]), or the agent called `quiet`.
     silent_turn: bool,
     /// The CLI nudged a [`Self::silent_turn`] for "visible output"
     /// ([`wire::NO_VISIBLE_OUTPUT_NUDGE`]): what the model writes in answer is
@@ -2074,6 +2075,14 @@ impl ClaudeSession {
             .and_then(|meta| meta.get(FRESH_CONTEXT_META_KEY))
             .and_then(Value::as_bool)
             == Some(true);
+        // #EXP-2631 (bus.json): a prompt that is not the person's own may be
+        // answered with silence.
+        let may_end_silent = request
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.get(MAY_END_SILENT_META_KEY))
+            .and_then(Value::as_bool)
+            == Some(true);
         // `/new` = a fresh conversation in the SAME session: claude's own
         // `/clear` goes in its place, never the `/new` line as a prompt. The
         // host holds a mid-turn `/new` until the turn ends, so this lands
@@ -2109,8 +2118,9 @@ impl ClaudeSession {
             // EXP-1224 review: this prompt is the next turn; a notification
             // that landed before it is answered in it.
             state.notification_pending = false;
-            // A tick may end without a word; a person's message is answered.
-            state.silent_turn = wire::is_tick_prompt(&text);
+            // A tick or (#EXP-2631) any input that is not a person's own
+            // may end without a word; a person's message is answered.
+            state.silent_turn = may_end_silent || wire::is_tick_prompt(&text);
             state.nudged_filler = false;
             let line = (!new_conversation).then(|| message.clone());
             let echo = if new_conversation { String::new() } else { wire::prompt_to_claude(&text) };

@@ -25,6 +25,17 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-09-desktop-0-14-200`,
+    date: `2026-12-09`,
+    title: `Shared agent memory, steadier sessions and a calmer desktop`,
+    summary: `Desktop and CLI 0.14.200: agents share their memories across the team's devices, sign-in codes and missing rows no longer stall or end sessions, and one session write draws one frame.`,
+    body: `- **Shared agent memory**: each run's memories go to the team, and every device imports its existing store once.
+- **Steadier sessions**: an answered sign-in code no longer holds a pending update, a child holding work is never ended by a stale process report, and a run is no longer killed while its row refetches.
+- **Agents**: every app has its agent, an agent can have a repository, and a trigger pauses after 3 identical failures.
+- **Faster desktop**: one session write draws one frame, and a running workflow lays out only its own rows.
+- **Clearer errors**: a refused sign-out or login removal shows the machine's own reason.`,
+  },
+  {
     id: `2026-12-08-one-settings`,
     date: `2026-12-08`,
     title: `One Settings dialog, sealed app writes, and a steadier desktop environment`,

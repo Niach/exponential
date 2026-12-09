@@ -1,0 +1,108 @@
+//! #EXP-2555: a trigger that opens on hover (a Tooltip's, a hover
+//! Popover's: eDE's taskbar buttons, the IDE's tooltipped buttons) shows its
+//! hover style in the very next frame after the pointer enters; only its
+//! overlay waits the platform delay. Before, the trigger's whole `hover`
+//! waited `TOOLTIP_DELAY` (300 ms: no hover paint until the tooltip), and
+//! moving straight from one trigger onto the next could cancel the next
+//! one's wait for good (one shared timer): it never hovered at all.
+
+use std::time::Duration;
+
+use eui_core::NestedNode;
+use eui_gpui::view::{SurfaceView, SurfaceViewOptions, TOOLTIP_DELAY};
+use gpui::{px, Entity, Modifiers, TestAppContext, VisualTestContext};
+use serde_json::json;
+
+/// One frame: draw once, run what it scheduled (no clock advance).
+fn frame(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+}
+
+fn bg(view: &Entity<SurfaceView>, cx: &mut VisualTestContext, id: &str) -> Option<String> {
+    view.read_with(cx, |v, _| v.surface().visual(v.index_of(id).unwrap()).and_then(|s| s.background_color.clone()))
+}
+
+fn open(view: &Entity<SurfaceView>, cx: &mut VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |v, _| v.layers().iter().map(|l| l.owner.clone()).collect())
+}
+
+/// A taskbar in small: a plain ghost Button (the reference hover) and two
+/// ghost Buttons that are hover Popovers' triggers, side by side.
+fn taskbar(cx: &mut TestAppContext) -> (Entity<SurfaceView>, &mut VisualTestContext) {
+    cx.update(gpui_component::init);
+    let button = |id: &str| json!({"id": id, "component": "Button", "props": {"label": id, "variant": "ghost"}, "style": {"width": 60, "height": 40}});
+    let previews = |id: &str, trigger: &str| json!({"id": id, "component": "Popover", "props": {"openOn": "hover", "side": "top"}, "slots": {"trigger": button(trigger)}, "children": [{"id": format!("{id}.card"), "component": "Text", "props": {"text": "previews"}}]});
+    let tree = json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "gap": 4, "paddingTop": 200, "paddingLeft": 20}, "children": [
+        button("plain"), previews("pa", "a"), previews("pb", "b")
+    ]});
+    let options = SurfaceViewOptions { theme: eui_core::themes::builtin_theme("neutral"), mode: eui_core::theme::Mode::Light, ..Default::default() };
+    let (view, cx) = cx.add_window_view(move |window, cx| SurfaceView::new(options, window, cx));
+    view.update(cx, |v, cx| {
+        let out = v.set_nested(serde_json::from_value::<NestedNode>(tree).unwrap(), cx);
+        assert!(out.issues.is_empty(), "{:?}", out.issues);
+        v.record_bounds(true);
+    });
+    frame(cx);
+    frame(cx);
+    (view, cx)
+}
+
+#[gpui::test]
+fn a_hover_triggers_style_is_in_the_next_frame_and_only_its_overlay_waits(cx: &mut TestAppContext) {
+    let (view, cx) = taskbar(cx);
+    let at = |view: &Entity<SurfaceView>, cx: &mut VisualTestContext, id: &str| view.read_with(cx, |v, _| v.painted_bounds(id).expect("painted").center());
+    let idle = bg(&view, cx, "a");
+    // The reference: a plain ghost Button's hover, one frame after entering.
+    let plain = at(&view, cx, "plain");
+    cx.simulate_mouse_move(plain, None, Modifiers::default());
+    frame(cx);
+    let hovered = bg(&view, cx, "plain");
+    assert!(hovered.is_some() && hovered != idle, "the plain Button hovers: {idle:?} → {hovered:?}");
+
+    // Enter trigger `a`: its hover style in the very next frame.
+    let a = at(&view, cx, "a");
+    cx.simulate_mouse_move(a, None, Modifiers::default());
+    frame(cx);
+    assert_eq!(bg(&view, cx, "a"), hovered, "the trigger's hover paints in the next frame, not after the tooltip delay");
+    assert_eq!(bg(&view, cx, "plain"), idle, "the plain Button left");
+    assert!(open(&view, cx).is_empty(), "the overlay waits the delay");
+    cx.executor().advance_clock(TOOLTIP_DELAY + Duration::from_millis(20));
+    cx.run_until_parked();
+    frame(cx);
+    assert_eq!(open(&view, cx), ["pa"], "the delay ran out: its previews open");
+    assert_eq!(bg(&view, cx, "a"), hovered, "still hovered");
+
+    // Straight onto `b` (the next taskbar button): it hovers in the next
+    // frame, `a` unhovers at once, and `b`'s own wait is never cancelled.
+    let b = at(&view, cx, "b");
+    cx.simulate_mouse_move(b, None, Modifiers::default());
+    frame(cx);
+    assert_eq!(bg(&view, cx, "b"), hovered, "b hovers in the next frame");
+    assert_eq!(bg(&view, cx, "a"), idle, "a's hover style left with the pointer");
+    cx.executor().advance_clock(TOOLTIP_DELAY + Duration::from_millis(20));
+    cx.run_until_parked();
+    frame(cx);
+    assert_eq!(open(&view, cx), ["pb"], "a's grace ran out, b's delay opened b");
+
+    // Back and forth fast (under the delay each): every enter paints at once.
+    for _ in 0..4 {
+        for (id, other, p) in [("a", "b", a), ("b", "a", b)] {
+            cx.simulate_mouse_move(p, None, Modifiers::default());
+            frame(cx);
+            assert_eq!(bg(&view, cx, id), hovered, "{id} hovers in the next frame");
+            assert_eq!(bg(&view, cx, other), idle, "{other} unhovered");
+            cx.executor().advance_clock(Duration::from_millis(40));
+            cx.run_until_parked();
+        }
+    }
+
+    // Away from both: no hover left, every overlay closes after the grace.
+    cx.simulate_mouse_move(gpui::point(px(5.0), px(5.0)), None, Modifiers::default());
+    frame(cx);
+    assert_eq!((bg(&view, cx, "a"), bg(&view, cx, "b")), (idle.clone(), idle), "nothing hovered");
+    cx.executor().advance_clock(TOOLTIP_DELAY);
+    cx.run_until_parked();
+    frame(cx);
+    assert!(open(&view, cx).is_empty(), "closed: {:?}", open(&view, cx));
+}

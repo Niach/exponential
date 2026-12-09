@@ -1188,21 +1188,36 @@ fn profile_signed_in(report: &DoctorReport, agent: CodingAgent, profile: &str) -
 }
 
 /// EXP-1137 — the accounts the runs a host is executing right now, as
-/// `(agent, profile id)` pairs (`agent_profiles::profile_id`): the guard
-/// [`sign_out_profile`] and [`remove_profile`] apply before pulling a
+/// `(agent, profile id, session id)` (`agent_profiles::profile_id`): the
+/// guard [`sign_out_profile`] and [`remove_profile`] apply before pulling a
 /// credential out from under a turn.
-pub type LiveAccounts = [(CodingAgent, String)];
+pub type LiveAccounts = [(CodingAgent, String, String)];
 
 /// The sentence both bodies refuse with when a live run holds the login.
 pub const LIVE_RUN_USES_ACCOUNT: &str =
     "A live session on this machine still uses that account. End it first.";
 
+/// #FEED-363: [`LIVE_RUN_USES_ACCOUNT`] naming the sessions that hold the
+/// login (their 8-char ids), so a refusal says WHICH session to end.
+pub fn live_run_uses_account(session_ids: &[&str]) -> String {
+    if session_ids.is_empty() {
+        return LIVE_RUN_USES_ACCOUNT.to_string();
+    }
+    let ids: Vec<String> = session_ids.iter().map(|id| id.chars().take(8).collect()).collect();
+    format!(
+        "A live session on this machine still uses that account ({}). End it first.",
+        ids.join(", ")
+    )
+}
+
 fn refuse_if_live(live: &LiveAccounts, agent: CodingAgent, profile: &str) -> Result<(), String> {
-    if live
+    let holders: Vec<&str> = live
         .iter()
-        .any(|(live_agent, account)| *live_agent == agent && account.trim() == profile)
-    {
-        return Err(LIVE_RUN_USES_ACCOUNT.to_string());
+        .filter(|(live_agent, account, _)| *live_agent == agent && account.trim() == profile)
+        .map(|(_, _, session_id)| session_id.as_str())
+        .collect();
+    if !holders.is_empty() {
+        return Err(live_run_uses_account(&holders));
     }
     Ok(())
 }

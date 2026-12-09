@@ -66,8 +66,10 @@ enum SessionDock {
         let blocked = AgentUsagePresentation.parseBlocked(row.blocked)
         // S-3: an interruption (device_offline, restarted) has no label.
         if let label = AgentUsagePresentation.blockedBadgeLabel(blocked, now: model.activityNow) {
+            // #FEED-350: a watchdog flag is no usage limit.
+            let head = AgentUsagePresentation.blockedBannerHead(blocked)
             out.append(.banner(
-                id: "blocked", icon: "ui-usage", label: "Usage limit", text: label, tone: .warning,
+                id: "blocked", icon: head.icon, label: head.label, text: label, tone: .warning,
                 action: !model.sessionEnded && model.mayPost && AgentUsagePresentation.isUsageWall(blocked)
                     ? SessionAccountSwitch.wallSwitchLabel : nil
             ))

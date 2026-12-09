@@ -40,6 +40,22 @@ pub struct ScopePickerSpec {
     pub shortcut: ScopeShortcut,
     pub flash: ScopeFlash,
     pub multi_pick: ScopeMultiPick,
+    pub select: ScopeSelectSpec,
+}
+
+/// #EXP-2625 `select`: the popup as THE genUI Select.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ScopeSelectSpec {
+    pub copy: ScopeSelectCopy,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopeSelectCopy {
+    pub only_team: String,
+    pub only_this: String,
+    pub count: String,
+    pub board: String,
 }
 
 /// #EXP-2321 `multiPick`: the multi arm's copy + test ids.
@@ -144,6 +160,9 @@ pub struct ScopeBoard {
     pub icon: Option<String>,
     #[serde(default)]
     pub repository_id: Option<String>,
+    /// #EXP-2628: the board's colour (hex), its glyph's tint in the Select.
+    #[serde(default)]
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -747,4 +766,99 @@ pub fn scope_multi_key(key: &str, query: &str) -> Option<ScopeMultiKeyAction> {
 /// The checked teams' names, sidebar order (the pill's tooltip).
 pub fn scope_multi_names(teams: &[ScopeTeam], team_ids: Option<&[String]>) -> Vec<String> {
     checked_teams(teams, team_ids).iter().map(|t| t.name.clone()).collect()
+}
+
+/// #EXP-2625 (`select`): the genUI Select node's props every surface mounts
+/// for the scope pick (team, multi, team › board).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopeSelectInput {
+    #[serde(flatten)]
+    pub world: ScopeWorld,
+    pub mode: ScopeMode,
+    #[serde(default)]
+    pub multi: bool,
+    pub value: ScopeValue,
+    #[serde(default)]
+    pub current: Option<String>,
+    #[serde(default)]
+    pub images: HashMap<String, Option<String>>,
+    /// The resolved default's reason: its hint is the picked option's description.
+    #[serde(default)]
+    pub reason: Option<ScopeReason>,
+}
+
+/// The picked option carries the default's reason hint as its description.
+fn described(mut options: Vec<serde_json::Value>, picked: Option<&str>, reason: Option<ScopeReason>) -> Vec<serde_json::Value> {
+    let key = reason.and_then(|r| serde_json::to_value(r).ok()).and_then(|v| v.as_str().map(str::to_string));
+    let hint = key.and_then(|k| SCOPE_PICKER.reason_hints.get(&k).cloned().flatten());
+    if let (Some(hint), Some(picked)) = (hint, picked) {
+        for o in &mut options {
+            if o["value"] == serde_json::json!(picked) {
+                o["description"] = serde_json::json!(hint);
+            }
+        }
+    }
+    options
+}
+
+pub fn scope_select_props(input: &ScopeSelectInput) -> serde_json::Value {
+    use serde_json::json;
+    let ix = Index::new(&input.world);
+    let copy = &SCOPE_PICKER.copy;
+    let sel = &SCOPE_PICKER.select.copy;
+    if input.mode == ScopeMode::TeamBoard {
+        let mut options = Vec::new();
+        for team in ix.teams {
+            for board in ix.boards_of(&team.id) {
+                let mut o = json!({"label": board.name, "selectedLabel": copy.pair.replace("{team}", &team.name).replace("{board}", &board.name), "value": board.id});
+                // #EXP-2628: THE board fallback glyph, tinted in its colour.
+                let fallback = if board.repository_id.is_some() { "code" } else { "square-kanban" };
+                o["icon"] = json!(board.icon.as_deref().filter(|i| !i.is_empty()).unwrap_or(fallback));
+                if let Some(color) = board.color.as_deref().filter(|c| !c.is_empty()) {
+                    o["iconColor"] = json!(color);
+                }
+                o["hint"] = json!(board.prefix);
+                o["section"] = json!(team.name);
+                options.push(o);
+            }
+        }
+        let options = described(options, input.value.board_id.as_deref(), input.reason);
+        return json!({"triggerVariant": "button", "name": "scope", "label": sel.board, "placeholder": copy.choose_board, "value": input.value.board_id.clone().unwrap_or_default(), "options": options});
+    }
+    let options: Vec<serde_json::Value> = ix
+        .teams
+        .iter()
+        .map(|t| json!({"label": t.name, "value": t.id, "image": input.images.get(&t.id).cloned().flatten().unwrap_or_default(), "section": copy.teams}))
+        .collect();
+    if !input.multi {
+        let options = described(options, input.value.team_id.as_deref(), input.reason);
+        return json!({"triggerVariant": "button", "name": "scope", "label": copy.teams, "placeholder": copy.choose_team, "value": input.value.team_id.clone().unwrap_or_default(), "options": options});
+    }
+    let checked: Vec<&str> = checked_teams(ix.teams, input.value.team_ids.as_deref()).iter().map(|t| t.id.as_str()).collect();
+    let current = input.current.as_deref().and_then(|c| ix.team_by_id.get(c));
+    let only = match current {
+        Some(team) => json!({"label": sel.only_team.replace("{team}", &team.name), "values": [team.id]}),
+        None => json!({"label": sel.only_this, "values": [], "disabled": true}),
+    };
+    json!({"triggerVariant": "button", "name": "scope", "label": copy.teams, "placeholder": copy.choose_team, "multiple": true, "value": checked.join(","),
+        "presets": [{"label": copy.all}, only], "countLabel": sel.count, "options": options})
+}
+
+/// #EXP-2625: the Select's `change {value}` as the scope value.
+pub fn scope_select_change(world: &ScopeWorld, mode: ScopeMode, multi: bool, value: &str, locked: Option<&str>) -> ScopeValue {
+    let ix = Index::new(world);
+    if mode == ScopeMode::TeamBoard {
+        let board = ix.board_by_id.get(value);
+        return ScopeValue { team_id: board.map(|b| b.team_id.clone()), board_id: board.map(|b| b.id.clone()), team_ids: None };
+    }
+    if !multi {
+        return ScopeValue { team_id: (!value.is_empty()).then(|| value.to_string()), board_id: None, team_ids: None };
+    }
+    let mut picked: std::collections::HashSet<&str> = value.split(',').filter(|v| !v.is_empty()).collect();
+    if let Some(l) = locked {
+        picked.insert(l);
+    }
+    let ids: Vec<String> = ix.teams.iter().filter(|t| picked.contains(t.id.as_str())).map(|t| t.id.clone()).collect();
+    ScopeValue { team_id: None, board_id: None, team_ids: (!ids.is_empty() && ids.len() < ix.teams.len()).then_some(ids) }
 }

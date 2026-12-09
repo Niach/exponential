@@ -5,7 +5,7 @@
 // real bundles are checked by `size.ts npm` in CI (exponential-ui.yml).
 
 import { describe, expect, test } from "bun:test"
-import { RENDERER_ENTRIES, SPLIT_RULES, budgetFor, overBudget, readBudget, splitViolations } from "./size"
+import { ABSORB_ROUND, RENDERER_ENTRIES, SPLIT_RULES, absorbBudget, budgetFor, overBudget, readBudget, splitViolations } from "./size"
 
 const clean = [
   `packages/exponential-ui/src/index.ts`,
@@ -78,5 +78,39 @@ describe(`the budget per build machine (EXP-1371)`, () => {
     const gh = readBudget(`github-macos-26`)
     const base = readBudget(``)
     for (const key of Object.keys(base).filter((k) => k.startsWith(`xcframework/`))) expect(gh[key].bytes).toBeGreaterThan(base[key].bytes)
+  })
+})
+
+describe(`--absorb on the merge train's composed tree (#EXP-2580)`, () => {
+  const file = {
+    $comment: `x.`,
+    "a/index": { bytes: 10_000, gzip: 3_000 },
+    "b/index": { bytes: 10_000 },
+    "xcframework/ios-arm64": { bytes: 1_000 },
+    $machines: { "github-macos-26": { "xcframework/ios-arm64": { bytes: 2_000 } } },
+  }
+  test(`within budget = the file as is`, () => {
+    const r = absorbBudget(file, { "a/index": { bytes: 10_000, gzip: 3_000 }, "c/new": { bytes: 1 } })
+    expect(r).toEqual({ file, raised: [], left: [] })
+  })
+  test(`an overage up to 2% is raised to the measure rounded up, and said in $comment`, () => {
+    const r = absorbBudget(file, { "a/index": { bytes: 10_150, gzip: 3_001 }, "b/index": { bytes: 9_000 } })
+    expect(r.file[`a/index`]).toEqual({ bytes: 10_200, gzip: 3_100 })
+    expect(r.file[`b/index`]).toEqual({ bytes: 10_000 })
+    expect(r.raised).toEqual([`a/index 10000 → 10200 (+150 over)`, `a/index gzip 3000 → 3100 (+1 over)`])
+    expect(r.file.$comment).toBe(`x. #EXP-2580 merge train: the composed tree measured over the summed budgets, raised: ${r.raised.join(`, `)}.`)
+    expect(file[`a/index`]).toEqual({ bytes: 10_000, gzip: 3_000 })
+    expect(ABSORB_ROUND).toBe(100)
+  })
+  test(`past 2% stays over: a real blow-up keeps the gate red`, () => {
+    const r = absorbBudget(file, { "a/index": { bytes: 10_201, gzip: 3_000 } })
+    expect(r.raised).toEqual([])
+    expect(r.file).toBe(file)
+    expect(r.left).toEqual([`a/index: 10201, budget 10000 (+201, past 2%)`])
+  })
+  test(`a machine's own override is the one raised`, () => {
+    const r = absorbBudget(file, { "xcframework/ios-arm64": { bytes: 2_010 } }, `github-macos-26`)
+    expect((r.file.$machines as Record<string, Record<string, unknown>>)[`github-macos-26`]![`xcframework/ios-arm64`]).toEqual({ bytes: 2_100 })
+    expect(r.file[`xcframework/ios-arm64`]).toEqual({ bytes: 1_000 })
   })
 })

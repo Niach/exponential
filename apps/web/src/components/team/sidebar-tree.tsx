@@ -758,6 +758,7 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
             entries={sidebarMenuEntries(`board`, { owner }, {
               ...openHandlers(href, () => go(href), { kind: `board`, boardId: board.id, from: null, ...tabTeam }),
               "new-issue": () => openNewDraft({ boardId: board.id }),
+              flow: () => go(`${href}/flow`),
               move,
               settings: () => go(`${base}/settings/boards/${board.id}`),
               archive: () => boardArchive.ask(board),

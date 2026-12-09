@@ -46,10 +46,16 @@ export interface DecisionReviewRow {
 const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key] ?? ``))
 
-/** A step's label: the page's title, else its question's prompt, else `Page n`. */
+/** #EXP-2627: a title opening with its own step number (`1 · Idee` on step 1) reads without it. */
+function withoutOwnOrdinal(title: string, index: number): string {
+  const match = /^(\d+)\s*[·.):-]\s+(\S.*)$/su.exec(title)
+  return match && Number(match[1]) === index + 1 ? match[2]! : title
+}
+
+/** A step's label: the page's title (without its own ordinal), else its question's prompt, else `Page n`. */
 export function pageLabel(page: DecisionPage, index: number): string {
   const title = page.title?.trim()
-  if (title) return title
+  if (title) return withoutOwnOrdinal(title, index)
   const prompt = page.question?.prompt.trim()
   if (prompt) return prompt
   return fill(fixture.copy.pageN, { n: index + 1 })

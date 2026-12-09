@@ -180,6 +180,78 @@ final class DevicesListTests: XCTestCase {
         }
     }
 
+    /// #EXP-2582: the card's Saturated badge (`saturated.cases`).
+    func testSaturatedBadgeReplaysTheFixture() throws {
+        let saturated = try XCTUnwrap(try fixture()["saturated"] as? [String: Any])
+        XCTAssertEqual(saturated["doctorKey"] as? String, DevicesList.Saturated.doctorKey)
+        XCTAssertEqual((saturated["copy"] as? [String: String])?["label"], DevicesList.Saturated.label)
+        let badge = try XCTUnwrap(saturated["badge"] as? [String: String])
+        XCTAssertEqual(badge, ["variant": DevicesList.Saturated.variant, "icon": DevicesList.Saturated.icon])
+        let cases = try XCTUnwrap(saturated["cases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for entry in cases {
+            let name = entry["name"] as? String ?? "?"
+            let input = try XCTUnwrap(entry["input"] as? [String: Any], name)
+            let got = DevicesList.saturatedBadge(
+                online: try XCTUnwrap(input["online"] as? Bool, name),
+                doctorKeys: try XCTUnwrap(input["doctorKeys"] as? [String], name)
+            )
+            if let want = entry["badge"] as? [String: String] {
+                XCTAssertEqual(got, DevicesList.Badge(text: want["text"]!, variant: want["variant"]!, icon: want["icon"]), name)
+            } else {
+                XCTAssertNil(got, name)
+            }
+        }
+    }
+
+    /// #EXP-2582: the Lanes section (`lanes.cases`), decoded through `DeviceDoctor` like the synced column.
+    func testLaneRowsReplayTheFixture() throws {
+        let lanes = try XCTUnwrap(try fixture()["lanes"] as? [String: Any])
+        let copy = try XCTUnwrap(lanes["copy"] as? [String: String])
+        XCTAssertEqual(copy, [
+            "title": DevicesList.Lanes.title,
+            "running": DevicesList.Lanes.running,
+            "waiting": DevicesList.Lanes.waiting,
+            "free": DevicesList.Lanes.free,
+        ])
+        let icons = try XCTUnwrap(lanes["icons"] as? [String: Any])
+        XCTAssertEqual(icons["running"] as? String, DevicesList.Lanes.runningIcon)
+        XCTAssertEqual(icons["waiting"] as? String, DevicesList.Lanes.waitingIcon)
+        XCTAssertEqual(icons["free"] as? [String: String], DevicesList.Lanes.freeIcons)
+        let cases = try XCTUnwrap(lanes["cases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for entry in cases {
+            let name = entry["name"] as? String ?? "?"
+            let input = try XCTUnwrap(entry["input"] as? [String: Any], name)
+            let now = try XCTUnwrap(DevicesList.parseIso(try XCTUnwrap(input["now"] as? String, name)), name)
+            let doctorJson = try JSONSerialization.data(withJSONObject: ["items": [], "lanes": input["lanes"] ?? NSNull()])
+            let doctor = try XCTUnwrap(DeviceDoctor.decode(json: String(data: doctorJson, encoding: .utf8)), name)
+            let got = DevicesList.laneRows(doctor.lanes, now: now)
+            let expect = try XCTUnwrap(entry["expect"] as? [String: Any], name)
+            XCTAssertEqual(got.count, expect["count"] as? Int, name)
+            let rows = try XCTUnwrap(expect["rows"] as? [[String: Any]], name)
+            XCTAssertEqual(got.rows.count, rows.count, name)
+            for (row, want) in zip(got.rows, rows) {
+                XCTAssertEqual(row.title, want["title"] as? String, name)
+                XCTAssertEqual(row.subtitle, want["subtitle"] as? String, name)
+                XCTAssertEqual(row.icon, want["icon"] as? String, name)
+                XCTAssertEqual(row.meta, want["meta"] as? String, name)
+                let badge = (want["badge"] as? [String: String]).map { DevicesList.Badge(text: $0["text"]!, variant: $0["variant"]!) }
+                XCTAssertEqual(row.badge, badge, name)
+            }
+        }
+    }
+
+    /// #EXP-2582: an unreadable `doctor.lanes` draws no section; a malformed entry drops alone.
+    func testLanesDecodeLeniently() {
+        XCTAssertNil(DeviceDoctor.decode(json: #"{"items":[],"lanes":"nope"}"#)?.lanes)
+        XCTAssertNil(DeviceDoctor.decode(json: #"{"items":[]}"#)?.lanes)
+        XCTAssertEqual(
+            DeviceDoctor.decode(json: #"{"items":[],"lanes":[{"state":"free"},{"class":"ios","state":"free"}]}"#)?.lanes,
+            [DeviceDoctor.Lane(laneClass: "ios", state: "free")]
+        )
+    }
+
     /// The old IDE bug: an agent installed but never signed in (no profile)
     /// badges nothing — the device-level health folds profiles only.
     func testAnAgentWithoutProfilesBadgesNothing() {

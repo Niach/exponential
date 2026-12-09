@@ -62,6 +62,11 @@ pub struct Agent {
     /// (`agents.get` carries it; `agents.list` does not).
     #[serde(default)]
     pub voice: Option<serde_json::Value>,
+    /// #FEED-365 (agent-settings.json `repository`): the team repository
+    /// its conversations start in. Server-only: `agents.get` carries it,
+    /// `agents.list` and the synced shape never do.
+    #[serde(default)]
+    pub repository_id: Option<String>,
 }
 
 /// `{txid}` of a plain mutation.
@@ -149,6 +154,9 @@ pub struct CreateInput {
     pub account: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// #FEED-365: the team repository its conversations start in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository_id: Option<String>,
 }
 
 /// `agents.create`: the new definition.
@@ -158,7 +166,8 @@ pub fn create(trpc: &TrpcClient, input: &CreateInput) -> Result<Agent, ApiError>
 }
 
 /// `agents.update` input (owner only): unset keys are omitted;
-/// `icon`/`color`/`account`/`model` take `Some(None)` to send `null`.
+/// `icon`/`color`/`account`/`model`/`repository_id` take `Some(None)` to
+/// send `null`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInput {
@@ -200,6 +209,10 @@ pub struct UpdateInput {
     /// clip is written only through its route.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice: Option<VoicePatch>,
+    /// #FEED-365 (agent-settings.json `repository`): `Some(None)` (sent as
+    /// null) clears it back to the scratch dir.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository_id: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sort_order: Option<f64>,
 }
@@ -325,9 +338,12 @@ mod tests {
 
         let (base, captured) = one_shot_server(
             200,
-            r#"{"result":{"data":{"agent":{"id":"ag-1","teamId":"t-1","name":"Triage","instructions":"Keep it tidy."}}}}"#,
+            r#"{"result":{"data":{"agent":{"id":"ag-1","teamId":"t-1","name":"Triage","instructions":"Keep it tidy.","repositoryId":"r-1"}}}}"#,
         );
-        assert_eq!(get(&client(&base), "ag-1").unwrap().instructions, "Keep it tidy.");
+        let agent = get(&client(&base), "ag-1").unwrap();
+        assert_eq!(agent.instructions, "Keep it tidy.");
+        assert_eq!(agent.repository_id.as_deref(), Some("r-1"));
+        assert_eq!(agents[0].repository_id, None);
         assert!(request(&captured)
             .starts_with("GET /api/trpc/agents.get?input=%7B%22id%22%3A%22ag-1%22%7D HTTP/1.1"));
     }
@@ -342,6 +358,7 @@ mod tests {
             icon: Some("bot".into()),
             triggers: vec![serde_json::json!({"kind": "schedule", "cron": "0 9 * * 1-5"})],
             device_id: "dev-1".into(),
+            repository_id: Some("r-1".into()),
             ..CreateInput::default()
         };
         assert_eq!(create(&client(&base), &input).unwrap().id, "ag-1");
@@ -351,7 +368,7 @@ mod tests {
         assert_eq!(
             body,
             serde_json::json!({"teamId": "t-1", "name": "Triage", "icon": "bot", "instructions": "",
-                "triggers": [{"kind": "schedule", "cron": "0 9 * * 1-5"}], "deviceId": "dev-1"})
+                "triggers": [{"kind": "schedule", "cron": "0 9 * * 1-5"}], "deviceId": "dev-1", "repositoryId": "r-1"})
         );
 
         let (base, captured) =
@@ -374,6 +391,13 @@ mod tests {
         update(&client(&base), &input).unwrap();
         let text = request(&captured);
         assert!(text.ends_with(r#"{"id":"ag-1","skillIds":["sk-1"],"pickTeamId":"t-2"}"#), "{text}");
+
+        // #FEED-365: an explicit null clears the repository.
+        let (base, captured) =
+            one_shot_server(200, r#"{"result":{"data":{"agent":{"id":"ag-1","teamId":"t-1","name":"Docs"},"txid":2}}}"#);
+        update(&client(&base), &UpdateInput { repository_id: Some(None), ..UpdateInput::new("ag-1") }).unwrap();
+        let text = request(&captured);
+        assert!(text.ends_with(r#"{"id":"ag-1","repositoryId":null}"#), "{text}");
 
         // #EXP-1850: a triggers write names every kind.
         let (base, captured) =

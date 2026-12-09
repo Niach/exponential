@@ -119,11 +119,31 @@ private data class PutAwayTeamInput(val teamId: String)
 @Serializable
 private data class PutAwayBoardInput(val boardId: String)
 
+/** #EXP-2583 (board-flow.json): `boards.flow`'s input and answer. */
+@Serializable
+private data class BoardFlowInput(val boardId: String, val weeks: Int)
+
+@Serializable
+data class BoardFlowWeek(val weekStart: String, val created: Int, val closed: Int, val open: Int)
+
+@Serializable
+data class BoardFlowResult(val weeks: Int, val flow: List<BoardFlowWeek>)
+
 @Singleton
 class BoardsApi @Inject constructor(
     private val trpc: TrpcClient,
     private val json: Json,
 ) {
+
+    /** #EXP-2583: `boards.flow{boardId, weeks}`: the board's weekly flow (member read). */
+    suspend fun flow(accountId: String, boardId: String, weeks: Int): BoardFlowResult =
+        trpc.query(
+            accountId,
+            path = "boards.flow",
+            input = BoardFlowInput(boardId, weeks),
+            inputSerializer = BoardFlowInput.serializer(),
+            outputSerializer = BoardFlowResult.serializer(),
+        )
 
     /**
      * Create a board. The server uppercases `prefix` and defaults `color` to

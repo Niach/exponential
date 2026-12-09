@@ -39,6 +39,9 @@ pub(crate) struct WorkCardProps<'a> {
     /// row-aligned): the folded row's are drawn while `folded_open`.
     pub lanes: Vec<Vec<WorkCardLane>>,
     pub folded_open: bool,
+    /// #EXP-2630 HOLD: the rows height kept for this run
+    /// ([`steer::work_card::hold`]); the blank under the rows makes it up.
+    pub hold: f32,
     pub on_toggle_folded: Option<CardClick>,
     /// Opens a lane's transcript; `None` = lanes are plain lines.
     pub on_lane: Option<LaneClick>,
@@ -298,6 +301,8 @@ pub(crate) fn work_card(props: WorkCardProps<'_>, cx: &App) -> AnyElement {
         .bg(crate::dock::card_fill())
         .child(header(card, cx))
         .children(segment_bar(card, cx));
+    // #EXP-2630: lanes a person opened in place take from the reserve.
+    let mut opened = 0usize;
     for (index, row) in card.rows.iter().enumerate() {
         let frame = row_frame(geometry::ROW).border_t_1().border_color(hairline());
         let lanes = props.lanes.get(index).map(Vec::as_slice).unwrap_or(&[]);
@@ -343,12 +348,13 @@ pub(crate) fn work_card(props: WorkCardProps<'_>, cx: &App) -> AnyElement {
                 };
                 column = column.child(line);
                 if open {
+                    opened += lanes.len();
                     for (lane_ix, lane) in lanes.iter().enumerate() {
                         column = column.child(lane_row(&props, (index, lane_ix), lane, cx));
                     }
                 }
             }
-            WorkCardRow::Phase { title, state, detail, duration, lanes: shown } => {
+            WorkCardRow::Phase { title, state, detail, duration, lanes: shown, more } => {
                 column = column.child(
                     frame
                         .child(state_glyph(*state, cx))
@@ -377,6 +383,17 @@ pub(crate) fn work_card(props: WorkCardProps<'_>, cx: &App) -> AnyElement {
                 for (lane_ix, lane) in shown.iter().enumerate() {
                     column = column.child(lane_row(&props, (index, lane_ix), lane, cx));
                 }
+                // #EXP-2630: the lanes past the cap, counted on one line
+                // where a lane's label starts (after its dot).
+                if let Some(more) = more {
+                    column = column.child(
+                        row_frame(geometry::LANE)
+                            .id(ElementId::from(SharedString::from(format!("{}-more-{index}", props.id))))
+                            .pl(px(geometry::LANE_INDENT + 6. + 8.))
+                            .text_color(muted)
+                            .child(div().min_w_0().truncate().child(SharedString::from(more.clone()))),
+                    );
+                }
             }
             WorkCardRow::Task { label, state } => {
                 column = column.child(
@@ -401,6 +418,13 @@ pub(crate) fn work_card(props: WorkCardProps<'_>, cx: &App) -> AnyElement {
                 );
             }
         }
+    }
+    // #EXP-2630: a running workflow's card never shrinks: the space its
+    // folded phases left stays until it settles (lanes opened in place
+    // take from it first).
+    let blank = (props.hold - steer::work_card::rows_height(card) - opened as f32 * geometry::LANE).max(0.0);
+    if blank > 0.5 {
+        column = column.child(div().w_full().flex_shrink_0().h(px(blank)));
     }
     for footer in props.footer {
         column = column.child(

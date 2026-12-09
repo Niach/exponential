@@ -341,6 +341,88 @@ fun BoardRepoField(
 }
 
 /**
+ * #FEED-365 (agent-settings.json `repository`): the board form's repository
+ * row and sheet on their own, for a team agent's Repository row (Runs on,
+ * after Model) inside the caller's group. [noneLabel] first, then [repos] in
+ * the caller's order; no connect row and no branch (the agent starts on its
+ * own branch cut from the default). [value] reads `None` muted when null.
+ */
+@Composable
+fun RepositoryPickerRow(
+    label: String,
+    noneLabel: String,
+    repos: List<TeamRepo>,
+    value: String?,
+    onSelect: (String?) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    if (!settingsRowShown(label)) return
+    val tertiary = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary)
+    var sheet by remember { mutableStateOf(false) }
+    val picked = value?.let { id -> repos.firstOrNull { it.id == id } }
+    Column(modifier = modifier.fillMaxWidth()) {
+        SelectRow(
+            label = label,
+            value = picked?.fullName ?: noneLabel,
+            // The Runs on rows' value look (web, iOS, IDE alike): no mono, no glyph.
+            placeholder = picked == null,
+            enabled = enabled,
+            onClick = { sheet = true },
+        )
+    }
+    if (sheet) {
+        GlassSheet(title = label, onDismiss = { sheet = false }) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 12.dp),
+            ) {
+                item {
+                    GlassSheetRow(
+                        label = noneLabel,
+                        selected = picked == null,
+                        onClick = {
+                            sheet = false
+                            onSelect(null)
+                        },
+                    )
+                }
+                items(repos, key = { it.id }) { repo ->
+                    val selected = picked?.id == repo.id
+                    GlassSheetRow(
+                        label = repo.fullName,
+                        selected = selected,
+                        leading = { RowGlyph(ExpIcons.uiRepository) },
+                        trailing = {
+                            if (selected) {
+                                Icon(
+                                    ExpIcons.uiCheck,
+                                    contentDescription = "Selected",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            if (repo.isPrivate) {
+                                if (selected) Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    ExpIcons.uiPrivate,
+                                    contentDescription = "Private",
+                                    modifier = Modifier.size(14.dp),
+                                    tint = tertiary,
+                                )
+                            }
+                        },
+                        onClick = {
+                            sheet = false
+                            onSelect(repo.id)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * THE branch sheet (EXP-712): the repo's branches from GitHub, [repoDefault]
  * always pickable and marked `default`; picking the default hands back null
  * (clear the pin). The board form's Branch row and the Repositories page's

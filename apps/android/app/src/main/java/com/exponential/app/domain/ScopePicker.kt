@@ -1,5 +1,11 @@
 package com.exponential.app.domain
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
 /**
  * #EXP-2249 / #EXP-2254: THE ScopePicker's pure model, the Android mirror of
  * `packages/domain-contract/src/scope-picker.ts`, locked by
@@ -53,6 +59,8 @@ object ScopePicker {
         val sortOrder: Double,
         val icon: String? = null,
         val repositoryId: String? = null,
+        /** #EXP-2628: the board's colour (hex), its glyph's tint in the Select. */
+        val color: String? = null,
     )
     data class Repository(val id: String, val teamId: String, val fullName: String)
     data class Issue(val identifier: String, val boardId: String)
@@ -365,4 +373,86 @@ object ScopePicker {
     /** A successful create's destination leads the surface's recents. */
     fun recordUse(recents: List<Entry>, entry: Entry): List<Entry> =
         (listOf(entry) + recents.filter { it != entry }).take(RECENT_MAX)
+
+    // ── #EXP-2625 (`select`): the popup IS the genUI Select ×4 ──────────────
+
+    const val SELECT_COPY_ONLY_TEAM = "Only {team}"
+    const val SELECT_COPY_ONLY_THIS = "Only this team"
+    const val SELECT_COPY_COUNT = "{count} teams"
+    const val SELECT_COPY_BOARD = "Board"
+
+    private fun option(label: String, value: String, section: String, extra: Map<String, String> = emptyMap()) =
+        JsonObject(mapOf("label" to JsonPrimitive(label), "value" to JsonPrimitive(value)) + extra.mapValues { JsonPrimitive(it.value) } + ("section" to JsonPrimitive(section)))
+
+    /**
+     * The genUI Select node's props every surface mounts for the scope pick
+     * (TS `scopeSelectProps`): team = the viewer's teams with their picture
+     * ([images], "" = initials); multi adds All / Only <current> and the
+     * count; teamBoard = every board under its team's section. The
+     * resolved default's [reason] hint ([REASON_HINTS]) is the picked
+     * option's muted `description` (single picks only).
+     */
+    fun selectProps(
+        world: World,
+        mode: Mode,
+        value: Value,
+        multi: Boolean = false,
+        current: String? = null,
+        images: Map<String, String?> = emptyMap(),
+        reason: String? = null,
+    ): JsonObject {
+        val ix = Index(world)
+        if (mode == Mode.TEAM_BOARD) {
+            val options = ix.teams.flatMap { team ->
+                ix.boardsOf(team.id).map { board ->
+                    option(board.name, board.id, team.name, listOfNotNull("selectedLabel" to COPY_PAIR.replace("{team}", team.name).replace("{board}", board.name), "icon" to (board.icon?.takeIf { it.isNotEmpty() } ?: if (board.repositoryId != null) "code" else "square-kanban"), board.color?.takeIf { it.isNotEmpty() }?.let { "iconColor" to it }, "hint" to board.prefix).toMap())
+                }
+            }
+            return buildJsonObject {
+                put("triggerVariant", "button"); put("name", "scope"); put("label", SELECT_COPY_BOARD)
+                put("placeholder", COPY_CHOOSE_BOARD); put("value", value.boardId ?: ""); put("options", JsonArray(described(options, value.boardId, reason)))
+            }
+        }
+        val options = ix.teams.map { option(it.name, it.id, COPY_TEAMS, mapOf("image" to (images[it.id] ?: ""))) }
+        return buildJsonObject {
+            put("triggerVariant", "button"); put("name", "scope"); put("label", COPY_TEAMS); put("placeholder", COPY_CHOOSE_TEAM)
+            if (!multi) {
+                put("value", value.teamId ?: "")
+            } else {
+                put("multiple", true)
+                put("value", checkedTeams(ix.teams, value.teamIds).joinToString(",") { it.id })
+                val team = ix.teams.firstOrNull { it.id == current }
+                val only = if (team != null) {
+                    buildJsonObject { put("label", SELECT_COPY_ONLY_TEAM.replace("{team}", team.name)); put("values", JsonArray(listOf(JsonPrimitive(team.id)))) }
+                } else {
+                    buildJsonObject { put("label", SELECT_COPY_ONLY_THIS); put("values", JsonArray(emptyList())); put("disabled", true) }
+                }
+                put("presets", JsonArray(listOf(buildJsonObject { put("label", COPY_ALL) }, only)))
+                put("countLabel", SELECT_COPY_COUNT)
+            }
+            put("options", JsonArray(if (multi) options else described(options, value.teamId, reason)))
+        }
+    }
+
+    /** The picked option carries the default's reason hint as its `description` (TS `described`). */
+    private fun described(options: List<JsonObject>, picked: String?, reason: String?): List<JsonObject> {
+        val hint = reason?.let { REASON_HINTS[it] }
+        if (hint == null || picked.isNullOrEmpty()) return options
+        return options.map { if ((it["value"] as? JsonPrimitive)?.content == picked) JsonObject(it + ("description" to JsonPrimitive(hint))) else it }
+    }
+
+    /** The Select's `change {value}` as the scope value (TS `scopeSelectChange`);
+     *  multi = the comma list, [locked] added back, every team (or none) = null. */
+    fun selectChange(world: World, mode: Mode, value: String, multi: Boolean = false, locked: String? = null): Value {
+        val ix = Index(world)
+        if (mode == Mode.TEAM_BOARD) {
+            val board = ix.boardById[value]
+            return Value(teamId = board?.teamId, boardId = board?.id)
+        }
+        if (!multi) return Value(teamId = value.ifEmpty { null })
+        val picked = value.split(',').filter { it.isNotEmpty() }.toMutableSet()
+        if (!locked.isNullOrEmpty()) picked += locked
+        val ids = ix.teams.filter { it.id in picked }.map { it.id }
+        return Value(teamIds = if (ids.isEmpty() || ids.size == ix.teams.size) null else ids)
+    }
 }

@@ -455,6 +455,22 @@ object AgentUsagePresentation {
         return "$label · $countdown"
     }
 
+    /**
+     * #FEED-350: the Dock banner's label and icon over [blockedBadgeLabel].
+     * A usage wall (`rate_limit`, or a kind this build has no word for) reads
+     * `Usage limit` with the usage icon; a watchdog flag (`unclaimed`,
+     * `stuck`, `start_failed`) is no usage limit: it reads the card's
+     * `Needs you` with the warning icon, its own word the banner's text.
+     * Locked x4 (web `blockedBannerHead`).
+     */
+    fun blockedBannerHead(blocked: CodingSessionBlocked?): Pair<String, String> {
+        val kind = blocked?.kind ?: "rate_limit"
+        if (kind != "rate_limit" && SessionTree.CardCopy.BLOCKED_KINDS.containsKey(kind)) {
+            return SessionTree.CardCopy.STATES.getValue(SessionTree.SessionState.NeedsYou) to "ui-warning"
+        }
+        return (SessionTree.CardCopy.BLOCKED_KINDS["rate_limit"] ?: "Usage limit") to "ui-usage"
+    }
+
     /** NEW-1: a USAGE wall (`rate_limit`, or no kind) — the only block a
      *  switch of account gets out of; a watchdog flag never offers it. */
     fun isUsageWall(blocked: CodingSessionBlocked?): Boolean =

@@ -123,7 +123,7 @@ public enum AgentSettings {
 
     public static let pageSections: [PageSection] = [
         PageSection(id: "identity"),
-        PageSection(id: "runs-on", label: "runsOn", rows: ["device", "account", "model", "skills", "mcp-servers"]),
+        PageSection(id: "runs-on", label: "runsOn", rows: ["device", "account", "model", "repository", "skills", "mcp-servers"]),
         // #EXP-1988: the Assistant's skills + MCP servers, one section per
         // team (header = the team's name); its `runs-on` draws neither.
         PageSection(id: "team-picks", rows: ["skills", "mcp-servers"], assistantOnly: true, perTeam: true),
@@ -151,6 +151,28 @@ public enum AgentSettings {
         if names.isEmpty { return McpRow.none }
         if names.count <= 2 { return names.joined(separator: ", ") }
         return names.prefix(2).joined(separator: ", ") + " +\(names.count - 2)"
+    }
+
+    /// #FEED-365 (fixture `repository`): a team agent's Repository row in
+    /// `runs-on`, right after Model (never the Assistant's nor an app's agent).
+    public enum RepositoryRow {
+        public static let testId = "agent-repository"
+        public static let label = "Repository"
+        public static let none = "None"
+        public static let notInTeam = "Pick a repository of this team"
+        public static let assistantRefused = "The Assistant has no repository"
+        public static let appRefused = "An app's agent has no repository"
+    }
+
+    /// The Repository row's value (`repository.valueCases`): the picked
+    /// repository's `owner/name`, else `None` muted (unset or gone).
+    public static func agentRepositoryValue(
+        _ repositoryId: String?, repositories: [(id: String, fullName: String)]
+    ) -> (label: String, muted: Bool) {
+        guard let repositoryId, let picked = repositories.first(where: { $0.id == repositoryId }) else {
+            return (RepositoryRow.none, true)
+        }
+        return (picked.fullName, false)
     }
 
     /// Fixture `testIds`.

@@ -175,6 +175,10 @@ pub enum Screen {
     /// [`crate::ci_run::CiRunView`]). `job` = the job asked for. Tab-less
     /// full-page mode like Devices.
     CiRun { run_id: String, job: Option<String> },
+    /// #EXP-2583 (board-flow.json): a board's Flow page, the board `…`'s
+    /// Flow ([`crate::board_flow::BoardFlowView`]). Tab-less full page like
+    /// a CI run.
+    BoardFlow { board_id: String },
     /// #EXP-2172 (ci-page.json): THE CI page ([`crate::ci_page::CiPageView`]),
     /// the sidebar's root row after Devices, across every member team. A
     /// work-tab page like Chats and Drafts.
@@ -451,6 +455,7 @@ pub(crate) fn screen_title(screen: &Screen, cx: &App) -> gpui::SharedString {
             .and_then(|run| run.number)
             .map(|number| gpui::SharedString::from(domain::ci_run::run_title(number)))
             .unwrap_or_else(|| "CI".into()),
+        Screen::BoardFlow { .. } => domain::board_flow::TITLE.into(),
     }
 }
 
@@ -962,6 +967,10 @@ pub(crate) fn parse_dev_screen(spec: &str) -> Option<Screen> {
             Some(Screen::ExponentialUiSpecimen { id: id.to_string() })
         }
         _ => {
+            // #EXP-2583: a board's Flow page (view `board-flow`).
+            if let Some(id) = spec.strip_prefix("board-flow:") {
+                return Some(Screen::BoardFlow { board_id: id.to_string() });
+            }
             if let Some(id) = spec.strip_prefix("issue:") {
                 return Some(Screen::IssueDetail {
                     issue_id: id.to_string(),
@@ -2144,22 +2153,6 @@ pub fn init(cx: &mut App) {
         gpui::KeyBinding::new("cmd-[", GoBack, None),
         gpui::KeyBinding::new("cmd-]", GoForward, None),
     ]);
-}
-
-/// DEV-ONLY `EXP_DEV_CALL=<agentId>@<seconds>` (#EXP-1857, same family as
-/// `EXP_DEV_TOUR`): after the seconds, call that agent as the telephone would
-/// (a local call, or this IDE dialling the target desktop), so a real call
-/// test needs no synthetic input. Unset in normal runs; never document for users.
-pub fn start_dev_call(cx: &mut App) {
-    let Ok(spec) = std::env::var("EXP_DEV_CALL") else { return };
-    let Some((agent_id, secs)) = spec.trim().rsplit_once('@') else { return };
-    let (agent_id, Ok(secs)) = (agent_id.to_string(), secs.parse::<f32>()) else { return };
-    cx.spawn(async move |cx| {
-        cx.background_executor().timer(std::time::Duration::from_secs_f32(secs)).await;
-        eprintln!("[dev-call] {agent_id}");
-        let _ = cx.update(|cx| etalk_gpui::voice_call::start(agent_id, cx));
-    })
-    .detach();
 }
 
 /// DEV-ONLY `EXP_DEV_TOUR=<screen>@<seconds>,…` (#LOGS-3/4/5, same family as

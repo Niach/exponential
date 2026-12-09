@@ -1,4 +1,5 @@
 // Modified for gpui-pre (snapshot of zed@f816e1f): adapt device queues and sRGB detection to wgpu 30.0.1.
+use crate::damage::{Damage, KeptFrame};
 use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
 use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
@@ -318,6 +319,10 @@ pub struct WgpuRenderer {
     observed_error_generation: u64,
     last_surface_error: Option<String>,
     needs_redraw: bool,
+    /// Exponential patch (#EXP-2629): the last frame, kept in a texture of
+    /// the surface's size and format (see `damage`), and what it shows.
+    kept_texture: Option<wgpu::Texture>,
+    kept: KeptFrame,
 }
 
 impl WgpuRenderer {
@@ -529,8 +534,14 @@ impl WgpuRenderer {
             );
         }
 
+        // Exponential patch (#EXP-2629): the kept frame is copied in.
+        let usage = if surface_caps.usages.contains(wgpu::TextureUsages::COPY_DST) {
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST
+        } else {
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+        };
         let surface_config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage,
             format: surface_format,
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: clamped_width.max(1),
@@ -584,6 +595,8 @@ impl WgpuRenderer {
             observed_error_generation: 0,
             last_surface_error: None,
             needs_redraw: false,
+            kept_texture: None,
+            kept: KeptFrame::default(),
         })
     }
 }
@@ -1093,6 +1106,7 @@ impl WgpuRenderer {
     /// Records the new drawable size and reconfigures the surface when one is present.
     /// The size is kept even without GPU resources so that recovery restores it.
     pub fn update_drawable_size(&mut self, size: Size<DevicePixels>) {
+        self.kept.reset(); // Exponential patch (#EXP-2629)
         let width = size.width.0 as u32;
         let height = size.height.0 as u32;
 
@@ -1151,6 +1165,7 @@ impl WgpuRenderer {
     }
 
     pub fn update_transparency(&mut self, transparent: bool) {
+        self.kept.reset(); // Exponential patch (#EXP-2629)
         let new_alpha_mode = if transparent {
             self.transparent_alpha_mode
         } else {
@@ -1252,6 +1267,7 @@ impl WgpuRenderer {
             } else if self.failed_frame_count > 5 {
                 core.resources.invalidate_intermediate_textures();
                 self.atlas.clear();
+                self.kept.reset(); // Exponential patch (#EXP-2629)
                 self.needs_redraw = true;
                 self.failed_frame_count = 0;
                 return false;
@@ -1292,7 +1308,92 @@ impl WgpuRenderer {
             .create_view(&wgpu::TextureViewDescriptor::default());
         let premultiplied_alpha =
             self.surface_config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied;
-        if let Err(error) = core.render_frame(
+        // Exponential patch (#EXP-2629): redraw the kept frame where the
+        // scene changed, then copy it to the surface (a surface that can't
+        // be copied to is drawn whole, as upstream).
+        if crate::damage::redraw_check_enabled() {
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                eprintln!(
+                    "EXP_REDRAW_CHECK: adapter {} ({:?}, {}), surface {:?} {:?}, partial redraw {}",
+                    core.adapter_info.name,
+                    core.adapter_info.backend,
+                    core.adapter_info.driver,
+                    self.surface_config.format,
+                    self.surface_config.usage,
+                    if self.surface_config.usage.contains(wgpu::TextureUsages::COPY_DST) { "on" } else { "off (no COPY_DST)" },
+                );
+            });
+        }
+        if self.surface_config.usage.contains(wgpu::TextureUsages::COPY_DST) {
+            let fits = self.kept_texture.as_ref().is_some_and(|texture| {
+                texture.size() == frame.texture.size() && texture.format() == frame.texture.format()
+            });
+            if !fits {
+                self.kept_texture = Some(core.resources.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("kept_frame"),
+                    size: frame.texture.size(),
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: frame.texture.format(),
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                }));
+            }
+            let kept_texture = self.kept_texture.as_ref().expect("just made");
+            // Under CPU load, whole frames (`damage::LoadSwitch`).
+            let kept = fits && !crate::damage::under_load();
+            let (damage, signature) = self.kept.plan(scene, size, self.atlas.epoch(), kept);
+            if let Some(damage) = damage {
+                let kept_view = kept_texture.create_view(&wgpu::TextureViewDescriptor::default());
+                let clear = self.kept.clear_pipeline(&core.resources.device, frame.texture.format());
+                if let Err(error) = core.render_frame_damaged(
+                    scene,
+                    &kept_view,
+                    size,
+                    premultiplied_alpha,
+                    wgpu::Color::TRANSPARENT,
+                    Some((&damage, clear)),
+                ) {
+                    log::error!("{error:#}");
+                    return false;
+                }
+            }
+            self.kept.drawn(signature);
+            // `EXP_REDRAW_CHECK=1`: compare the kept frame with a full redraw.
+            if crate::damage::redraw_check_enabled() {
+                let full = core.resources.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("redraw_check"),
+                    size: kept_texture.size(),
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: kept_texture.format(),
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                });
+                let full_view = full.create_view(&wgpu::TextureViewDescriptor::default());
+                if core
+                    .render_frame(scene, &full_view, size, premultiplied_alpha, wgpu::Color::TRANSPARENT)
+                    .is_ok()
+                {
+                    crate::damage::check_redraw(&core.resources.device, &core.resources.queue, kept_texture, &full);
+                }
+            }
+            let mut encoder = core
+                .resources
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("kept_frame_copy"),
+                });
+            encoder.copy_texture_to_texture(
+                kept_texture.as_image_copy(),
+                frame.texture.as_image_copy(),
+                frame.texture.size(),
+            );
+            core.resources.queue.submit(std::iter::once(encoder.finish()));
+        } else if let Err(error) = core.render_frame(
             scene,
             &frame_view,
             size,
@@ -1523,6 +1624,21 @@ impl WgpuRendererCore {
         premultiplied_alpha: bool,
         clear_color: wgpu::Color,
     ) -> Result<wgpu::SubmissionIndex> {
+        self.render_frame_damaged(scene, target_view, size, premultiplied_alpha, clear_color, None)
+    }
+
+    /// Exponential patch (#EXP-2629): `damage` = a target that holds the
+    /// previous frame, redrawn only inside the damage's rectangles (each
+    /// cleared first by the pipeline given); `None` = the whole target.
+    fn render_frame_damaged(
+        &mut self,
+        scene: &Scene,
+        target_view: &wgpu::TextureView,
+        size: Size<DevicePixels>,
+        premultiplied_alpha: bool,
+        clear_color: wgpu::Color,
+        damage: Option<(&Damage, &wgpu::RenderPipeline)>,
+    ) -> Result<wgpu::SubmissionIndex> {
         anyhow::ensure!(
             size.width.0 > 0 && size.height.0 > 0,
             "invalid render target size: {size:?}"
@@ -1569,7 +1685,7 @@ impl WgpuRendererCore {
             bytemuck::bytes_of(&gamma_params),
         );
 
-        self.record_frame(scene, target_view, clear_color)
+        self.record_frame(scene, target_view, clear_color, damage)
             .inspect_err(|_| {
                 // Queue writes are staged before encoding; flush them even if the frame fails.
                 self.resources.queue.submit(std::iter::empty());
@@ -1581,7 +1697,9 @@ impl WgpuRendererCore {
         scene: &Scene,
         frame_view: &wgpu::TextureView,
         clear_color: wgpu::Color,
+        damage: Option<(&Damage, &wgpu::RenderPipeline)>,
     ) -> Result<wgpu::SubmissionIndex> {
+        let rects = damage.map(|(damage, _)| damage.rects.as_slice());
         let mut instance_offset = 0;
         let instance_bindings = self
             .write_instances(scene, &mut instance_offset)
@@ -1613,7 +1731,11 @@ impl WgpuRendererCore {
                     view: frame_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear_color),
+                        load: if damage.is_some() {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(clear_color)
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                     depth_slice: None,
@@ -1621,21 +1743,37 @@ impl WgpuRendererCore {
                 depth_stencil_attachment: None,
                 ..Default::default()
             });
+            // Exponential patch (#EXP-2629): the damaged rectangles cleared
+            // the way `LoadOp::Clear` clears the whole target.
+            if let Some((_, clear)) = damage {
+                pass.set_blend_constant(clear_color);
+                scissored(&mut pass, rects, |pass| {
+                    pass.set_pipeline(clear);
+                    pass.draw(0..3, 0..1);
+                    Ok(())
+                })?;
+            }
 
             for batch in scene.batches() {
                 match batch {
-                    PrimitiveBatch::Quads(range) => self.draw_instances(
-                        &instance_bindings.quads,
-                        &self.resources().pipelines.quads,
-                        instance_range(range),
-                        &mut pass,
-                    ),
-                    PrimitiveBatch::Shadows(range) => self.draw_instances(
-                        &instance_bindings.shadows,
-                        &self.resources().pipelines.shadows,
-                        instance_range(range),
-                        &mut pass,
-                    ),
+                    PrimitiveBatch::Quads(range) => scissored(&mut pass, rects, |pass| {
+                        self.draw_instances(
+                            &instance_bindings.quads,
+                            &self.resources().pipelines.quads,
+                            instance_range(range.clone()),
+                            pass,
+                        );
+                        Ok(())
+                    })?,
+                    PrimitiveBatch::Shadows(range) => scissored(&mut pass, rects, |pass| {
+                        self.draw_instances(
+                            &instance_bindings.shadows,
+                            &self.resources().pipelines.shadows,
+                            instance_range(range.clone()),
+                            pass,
+                        );
+                        Ok(())
+                    })?,
                     PrimitiveBatch::Paths(range) => {
                         let paths = &scene.paths[range];
                         if paths.is_empty() {
@@ -1669,46 +1807,56 @@ impl WgpuRendererCore {
                                 paths,
                                 &mut instance_offset,
                                 &mut pass,
+                                rects,
                             )?;
                         }
                     }
-                    PrimitiveBatch::Underlines(range) => self.draw_instances(
-                        &instance_bindings.underlines,
-                        &self.resources().pipelines.underlines,
-                        instance_range(range),
-                        &mut pass,
-                    ),
+                    PrimitiveBatch::Underlines(range) => scissored(&mut pass, rects, |pass| {
+                        self.draw_instances(
+                            &instance_bindings.underlines,
+                            &self.resources().pipelines.underlines,
+                            instance_range(range.clone()),
+                            pass,
+                        );
+                        Ok(())
+                    })?,
                     PrimitiveBatch::MonochromeSprites { texture_id, range } => {
-                        self.draw_sprites(
-                            &instance_bindings.monochrome_sprites,
-                            texture_id,
-                            &self.resources().pipelines.mono_sprites,
-                            instance_range(range),
-                            &mut pass,
-                        )?;
+                        scissored(&mut pass, rects, |pass| {
+                            self.draw_sprites(
+                                &instance_bindings.monochrome_sprites,
+                                texture_id,
+                                &self.resources().pipelines.mono_sprites,
+                                instance_range(range.clone()),
+                                pass,
+                            )
+                        })?;
                     }
                     PrimitiveBatch::SubpixelSprites { texture_id, range } => {
-                        let resources = self.resources();
-                        self.draw_sprites(
-                            &instance_bindings.subpixel_sprites,
-                            texture_id,
-                            resources
-                                .pipelines
-                                .subpixel_sprites
-                                .as_ref()
-                                .unwrap_or(&resources.pipelines.mono_sprites),
-                            instance_range(range),
-                            &mut pass,
-                        )?;
+                        scissored(&mut pass, rects, |pass| {
+                            let resources = self.resources();
+                            self.draw_sprites(
+                                &instance_bindings.subpixel_sprites,
+                                texture_id,
+                                resources
+                                    .pipelines
+                                    .subpixel_sprites
+                                    .as_ref()
+                                    .unwrap_or(&resources.pipelines.mono_sprites),
+                                instance_range(range.clone()),
+                                pass,
+                            )
+                        })?;
                     }
                     PrimitiveBatch::PolychromeSprites { texture_id, range } => {
-                        self.draw_sprites(
-                            &instance_bindings.polychrome_sprites,
-                            texture_id,
-                            &self.resources().pipelines.poly_sprites,
-                            instance_range(range),
-                            &mut pass,
-                        )?;
+                        scissored(&mut pass, rects, |pass| {
+                            self.draw_sprites(
+                                &instance_bindings.polychrome_sprites,
+                                texture_id,
+                                &self.resources().pipelines.poly_sprites,
+                                instance_range(range.clone()),
+                                pass,
+                            )
+                        })?;
                     }
                     // Surfaces are macOS-only for video playback and are not
                     // implemented by the WGPU renderer.
@@ -1895,6 +2043,7 @@ impl WgpuRendererCore {
         paths: &[Path<ScaledPixels>],
         instance_offset: &mut u64,
         pass: &mut wgpu::RenderPass<'_>,
+        rects: Option<&[crate::damage::DamageRect]>,
     ) -> Result<()> {
         let first_path = &paths[0];
         let sprites: Vec<PathSprite> = if paths.last().map(|p| &p.order) == Some(&first_path.order)
@@ -1923,15 +2072,17 @@ impl WgpuRendererCore {
             &path_intermediate_view,
         );
         let resources = self.resources();
-        pass.set_pipeline(&resources.pipelines.paths);
-        pass.set_bind_group(0, &resources.globals_bind_group, &[]);
-        pass.set_bind_group(1, &instances.bind_group, &[]);
-        pass.set_bind_group(2, &texture, &[]);
-        pass.draw(
-            0..4,
-            instances.first_instance..instances.first_instance + sprites.len() as u32,
-        );
-        Ok(())
+        scissored(pass, rects, |pass| {
+            pass.set_pipeline(&resources.pipelines.paths);
+            pass.set_bind_group(0, &resources.globals_bind_group, &[]);
+            pass.set_bind_group(1, &instances.bind_group, &[]);
+            pass.set_bind_group(2, &texture, &[]);
+            pass.draw(
+                0..4,
+                instances.first_instance..instances.first_instance + sprites.len() as u32,
+            );
+            Ok(())
+        })
     }
 
     fn draw_paths_to_intermediate(
@@ -2313,6 +2464,7 @@ impl WgpuRenderer {
     where
         W: HasWindowHandle + HasDisplayHandle + std::fmt::Debug + Send + Sync + Clone + 'static,
     {
+        self.kept.reset(); // Exponential patch (#EXP-2629)
         let gpu_context = self.context.as_ref().expect("recover requires gpu_context");
 
         // Check if another window already recovered the context
@@ -2418,6 +2570,8 @@ pub struct WgpuHeadlessRenderer {
     core: WgpuRendererCore,
     render_target: Option<HeadlessRenderTarget>,
     observed_error_generation: u64,
+    /// Exponential patch (#EXP-2629): what `render_target` shows.
+    kept: KeptFrame,
 }
 
 #[cfg(all(
@@ -2437,16 +2591,22 @@ impl WgpuHeadlessRenderer {
             target_format,
             wgpu::CompositeAlphaMode::Opaque,
         );
+        if crate::damage::redraw_check_enabled() {
+            let info = context.adapter.get_info();
+            eprintln!("EXP_REDRAW_CHECK: headless adapter {} ({:?}, {})", info.name, info.backend, info.driver);
+        }
 
         Ok(Self {
             context,
             core,
             render_target: None,
             observed_error_generation,
+            kept: KeptFrame::default(),
         })
     }
 
-    fn ensure_render_target(&mut self, size: Size<DevicePixels>) -> anyhow::Result<()> {
+    /// Whether the target was kept (false = a new one).
+    fn ensure_render_target(&mut self, size: Size<DevicePixels>) -> anyhow::Result<bool> {
         anyhow::ensure!(
             size.width.0 > 0 && size.height.0 > 0,
             "invalid headless render target size: {size:?}"
@@ -2462,7 +2622,7 @@ impl WgpuHeadlessRenderer {
             .as_ref()
             .is_some_and(|target| target.size() == size)
         {
-            return Ok(());
+            return Ok(true);
         }
 
         let texture = self
@@ -2485,7 +2645,7 @@ impl WgpuHeadlessRenderer {
             });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.render_target = Some(HeadlessRenderTarget { texture, view });
-        Ok(())
+        Ok(false)
     }
 
     fn check_gpu_errors(&mut self) -> anyhow::Result<()> {
@@ -2505,15 +2665,33 @@ impl WgpuHeadlessRenderer {
 
     fn render(&mut self, scene: &Scene, size: Size<DevicePixels>) -> anyhow::Result<()> {
         self.check_gpu_errors()?;
-        self.ensure_render_target(size)?;
+        let kept = self.ensure_render_target(size)?;
         let view = self
             .render_target
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Headless render target was not created"))?
             .view
             .clone();
-        self.core
-            .render_frame(scene, &view, size, false, wgpu::Color::BLACK)?;
+        // Exponential patch (#EXP-2629): only what changed, as a window.
+        let (damage, signature) = self.kept.plan(scene, size, self.core.atlas.epoch(), kept);
+        if let Some(damage) = damage {
+            let clear = self
+                .kept
+                .clear_pipeline(&self.core.resources.device, self.core.target_format);
+            let rendered = self.core.render_frame_damaged(
+                scene,
+                &view,
+                size,
+                false,
+                wgpu::Color::BLACK,
+                Some((&damage, clear)),
+            );
+            if rendered.is_err() {
+                self.kept.reset();
+            }
+            rendered?;
+        }
+        self.kept.drawn(signature);
         Ok(())
     }
 
@@ -2649,6 +2827,25 @@ impl gpui::PlatformHeadlessRenderer for WgpuHeadlessRenderer {
 
     fn sprite_atlas(&self) -> Arc<dyn gpui::PlatformAtlas> {
         self.core.atlas.clone()
+    }
+}
+
+/// Exponential patch (#EXP-2629): `draw` once per damaged rectangle,
+/// scissored to it; once, unscissored, for a whole frame (`None`).
+fn scissored<'p>(
+    pass: &mut wgpu::RenderPass<'p>,
+    rects: Option<&[crate::damage::DamageRect]>,
+    mut draw: impl FnMut(&mut wgpu::RenderPass<'p>) -> Result<()>,
+) -> Result<()> {
+    match rects {
+        None => draw(pass),
+        Some(rects) => {
+            for rect in rects {
+                pass.set_scissor_rect(rect.x, rect.y, rect.width, rect.height);
+                draw(pass)?;
+            }
+            Ok(())
+        }
     }
 }
 

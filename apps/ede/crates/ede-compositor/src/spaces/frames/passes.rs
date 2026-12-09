@@ -34,10 +34,11 @@ use crate::{backend::OutputElements, desk::DeskId, state::Ede};
 /// Where the spaces' GPU renderer is.
 #[derive(Default)]
 pub(crate) enum Gpu {
-    /// Not opened: spaces draw in software (and why).
+    /// Not opened: spaces draw in software.
     #[default]
     Off,
-    Software(String),
+    /// In software for good (the reason went to the log).
+    Software,
     Opening,
     Ready(Box<SpacesGpu>),
 }
@@ -67,7 +68,7 @@ impl Ede {
     pub fn start_space_gpu(&mut self, safe_mode: bool) {
         let why = |reason: String| {
             tracing::info!("agent spaces render in software: {reason}");
-            Gpu::Software(reason)
+            Gpu::Software
         };
         if safe_mode {
             self.spaces.frames.gpu = why("safe mode".into());
@@ -93,7 +94,8 @@ impl Ede {
             ChannelEvent::Msg(context) => state.space_gpu_opened(&picked, context),
             ChannelEvent::Closed => {
                 if matches!(state.spaces.frames.gpu, Gpu::Opening) {
-                    state.spaces.frames.gpu = Gpu::Software("the GPU thread ended".into());
+                    tracing::warn!("agent spaces render in software: the GPU thread ended");
+                    state.spaces.frames.gpu = Gpu::Software;
                 }
             }
         });
@@ -121,7 +123,7 @@ impl Ede {
             }
             Err(reason) => {
                 tracing::warn!("agent spaces render in software: {reason}");
-                Gpu::Software(reason)
+                Gpu::Software
             }
         };
     }
@@ -238,16 +240,6 @@ impl Ede {
         if let Some(desk) = desk {
             let why = if over { format!("an app made more than {IMPORTS_PER_SECOND} GPU buffers a second") } else { format!("an app's GPU buffer ({:?}) cannot be drawn on the spaces' GPU", dmabuf.format()) };
             self.space_latch(desk, why);
-        }
-    }
-
-    /// What spaces render on: `Ok(GL_RENDERER)` or why they are in software.
-    pub fn space_rendering(&self) -> Result<String, String> {
-        match &self.spaces.frames.gpu {
-            Gpu::Ready(gpu) => Ok(gpu.name.clone()),
-            Gpu::Off => Err("not opened".into()),
-            Gpu::Opening => Err("opening".into()),
-            Gpu::Software(why) => Err(why.clone()),
         }
     }
 
@@ -393,7 +385,7 @@ impl Ede {
     fn space_gpu_failed(&mut self, what: &str, lost: bool) {
         tracing::warn!("agent spaces on the GPU: {what}");
         if lost {
-            self.spaces.frames.gpu = Gpu::Software(format!("the GPU context was lost ({what})"));
+            self.spaces.frames.gpu = Gpu::Software;
             let on_gpu: Vec<DeskId> = self.spaces.frames.on_gpu.iter().filter(|(_, on)| **on).map(|(desk, _)| *desk).collect();
             for desk in on_gpu {
                 self.space_latch(desk, "the GPU renderer's context was lost".into());

@@ -564,6 +564,8 @@ impl Surface {
                 out.extend(self.set_open(&owner_id, open));
             }
             ("Select", Some("item"), "press") => out.extend(self.select_option(&n, &owner_id)),
+            // #EXP-2625: the phone sheet's Done closes a multiple Select.
+            ("Select", Some("done"), "press") => out.extend(self.set_open(&owner_id, false)),
             // #EXP-1629: a host's PLATFORM picker (Compose's native menu)
             // opened outside the core's layers: its `open` fires all the same.
             ("Select", _, "open") => out.extend(self.fire(&owner_id, "open", None)),
@@ -1094,7 +1096,11 @@ impl Surface {
         let v = n.props.get("value").map(js).unwrap_or_default();
         let owner = self.node_by_id(owner_id).cloned();
         let multiple = owner.as_ref().and_then(|o| o.props.get("multiple")).and_then(Value::as_bool).unwrap_or(false);
-        let value = if multiple {
+        // #EXP-2625: a preset row sets its whole set (option order).
+        let preset = n.props.get("preset").and_then(Value::as_bool).unwrap_or(false);
+        let value = if multiple && preset {
+            v.clone()
+        } else if multiple {
             let current = self.current_prop(owner_id, "value").filter(|v| !v.is_null()).map(|v| js(&v)).unwrap_or_default();
             let mut set: Vec<String> = current.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect();
             if set.contains(&v) {

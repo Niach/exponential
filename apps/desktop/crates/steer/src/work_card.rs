@@ -30,6 +30,8 @@ pub mod geometry {
     pub const LANE_INDENT: f32 = 28.0;
     pub const SEGMENT_HEIGHT: f32 = 3.0;
     pub const SEGMENT_GAP: f32 = 4.0;
+    /// #EXP-2630: the most lanes a phase lists (the rest: `+N more`).
+    pub const LANES_SHOWN: usize = 6;
 }
 
 /// The fixture's `copy`.
@@ -47,6 +49,7 @@ mod copy {
     pub const RUNNING: &str = "running";
     pub const DONE: &str = "done";
     pub const FAILED: &str = "failed";
+    pub const MORE: &str = "more";
 }
 
 /// The fixture's `icons` (concept names, packages/icons/icons.json).
@@ -209,6 +212,9 @@ pub enum WorkCardRow {
         detail: Option<String>,
         duration: Option<String>,
         lanes: Vec<WorkCardLane>,
+        /// #EXP-2630: `+N more` under the lanes past
+        /// [`geometry::LANES_SHOWN`].
+        more: Option<String>,
     },
     Task {
         label: String,
@@ -240,6 +246,10 @@ pub struct WorkCard {
     pub running: bool,
     pub segments: Vec<WorkCardSegment>,
     pub rows: Vec<WorkCardRow>,
+    /// #EXP-2630: px of blank space under the rows while a workflow runs
+    /// (the card never shrinks mid-run); 0 once it settles, and for every
+    /// other kind.
+    pub reserve: f32,
 }
 
 /// Coarse: `42s`, `48m`, `1h 12m`, `2h`. Header + folded rows.
@@ -294,6 +304,38 @@ fn plural(count: usize, one: &str, many: &str) -> String {
 
 fn settled(state: &str) -> bool {
     state == "done" || state == "error"
+}
+
+/// #EXP-2630: which lanes a phase with more than [`geometry::LANES_SHOWN`]
+/// lists: the running ones first, then failed, queued, done (by index
+/// within each), drawn in index order.
+fn shown_agents<'a>(agents: &[&'a WorkCardWorkflowAgent]) -> Vec<&'a WorkCardWorkflowAgent> {
+    if agents.len() <= geometry::LANES_SHOWN {
+        return agents.to_vec();
+    }
+    let rank = |agent: &WorkCardWorkflowAgent| match agent.state.as_str() {
+        "running" => 0,
+        "error" => 1,
+        "done" => 3,
+        _ => 2,
+    };
+    let mut ranked: Vec<&WorkCardWorkflowAgent> = agents.to_vec();
+    ranked.sort_by_key(|agent| (rank(agent), agent.index));
+    let picked: Vec<u32> = ranked.iter().take(geometry::LANES_SHOWN).map(|agent| agent.index).collect();
+    agents.iter().copied().filter(|agent| picked.contains(&agent.index)).collect()
+}
+
+/// The lane lines a phase with `count` lanes draws while it runs.
+fn lane_lines(count: usize) -> usize {
+    if count > geometry::LANES_SHOWN {
+        geometry::LANES_SHOWN + 1
+    } else {
+        count
+    }
+}
+
+fn more_label(count: usize) -> Option<String> {
+    (count > geometry::LANES_SHOWN).then(|| format!("+{} {}", count - geometry::LANES_SHOWN, copy::MORE))
 }
 
 struct Phase<'a> {
@@ -451,6 +493,7 @@ fn workflow_card(
                 detail: None,
                 duration: None,
                 lanes: Vec::new(),
+                more: None,
             },
             WorkState::Done => WorkCardRow::Phase {
                 title: phase.title.clone(),
@@ -458,6 +501,7 @@ fn workflow_card(
                 detail: Some(plural(phase.agents.len(), copy::LANE, copy::LANES)),
                 duration: span.map(work_duration_short),
                 lanes: Vec::new(),
+                more: None,
             },
             WorkState::Running | WorkState::Failed => WorkCardRow::Phase {
                 title: phase.title.clone(),
@@ -468,10 +512,17 @@ fn workflow_card(
                 } else {
                     None
                 },
-                lanes: phase.agents.iter().map(|agent| lane(agent)).collect(),
+                lanes: shown_agents(&phase.agents).into_iter().map(lane).collect(),
+                more: more_label(phase.agents.len()),
             },
         });
     }
+
+    // #EXP-2630: the tallest the rows get this run (every phase a row, the
+    // phase with the most lanes listing them), held while it runs.
+    let peak = phases.len() as f32 * geometry::ROW
+        + phases.iter().map(|phase| lane_lines(phase.agents.len())).max().unwrap_or(0) as f32 * geometry::LANE;
+    let reserve = if status == "running" { (peak - rows_height_of(&rows)).max(0.0) } else { 0.0 };
 
     let done = agents.iter().filter(|agent| settled(&agent.state)).count();
     WorkCard {
@@ -484,6 +535,7 @@ fn workflow_card(
         running: status == "running",
         segments,
         rows,
+        reserve,
     }
 }
 
@@ -536,6 +588,7 @@ fn tasks_card(tasks: &[WorkCardTask]) -> WorkCard {
                 state: task_state(task),
             })
             .collect(),
+        reserve: 0.0,
     }
 }
 
@@ -564,13 +617,15 @@ fn subagent_card(
         rows: vec![WorkCardRow::Status {
             label: format!("{}{WORK_CARD_SEPARATOR}{word}", copy::SUBAGENT),
         }],
+        reserve: 0.0,
     }
 }
 
 /// The lanes behind every row of [`work_card`]'s output, ROW-ALIGNED with
 /// its `rows`, each with its agent's `index`: the folded row = every lane of
 /// the phases it folds (what its chevron opens in place), a phase row = its
-/// agents' lanes (the ones a running or failed phase lists), any other row
+/// agents' lanes (the ones a running or failed phase lists, capped at
+/// [`geometry::LANES_SHOWN`]), any other row
 /// none. A client maps the index to the lane's transcript.
 pub fn work_card_lanes(input: &WorkCardInput) -> Vec<Vec<(u32, WorkCardLane)>> {
     let WorkCardInput::Workflow { phases, agents, .. } = input else {
@@ -586,8 +641,40 @@ pub fn work_card_lanes(input: &WorkCardInput) -> Vec<Vec<(u32, WorkCardLane)>> {
     if cursor > 0 {
         rows.push(phases[..cursor].iter().flat_map(lanes).collect());
     }
-    rows.extend(phases[cursor..].iter().map(lanes));
+    // #EXP-2630: a phase row's lanes = the ones it lists (capped).
+    rows.extend(phases[cursor..].iter().map(|phase| {
+        shown_agents(&phase.agents).into_iter().map(|agent| (agent.index, lane(agent))).collect()
+    }));
     rows
+}
+
+fn rows_height_of(rows: &[WorkCardRow]) -> f32 {
+    rows.iter()
+        .map(|row| {
+            geometry::ROW
+                + match row {
+                    WorkCardRow::Phase { lanes, more, .. } => (lanes.len() + usize::from(more.is_some())) as f32 * geometry::LANE,
+                    _ => 0.0,
+                }
+        })
+        .sum()
+}
+
+/// #EXP-2630: px the card's rows (and their lane lines) take (the TS
+/// `workCardRowsHeight`).
+pub fn rows_height(card: &WorkCard) -> f32 {
+    rows_height_of(&card.rows)
+}
+
+/// #EXP-2630 HOLD (the TS `workCardHold`): the rows height a client keeps
+/// for a workflow (by its id) while it runs: the tallest `rows + reserve`
+/// it drew this run (phases running side by side); 0 once it settles. The
+/// blank under the rows = hold − [`rows_height`] (− lanes opened in place).
+pub fn hold(held: f32, card: &WorkCard) -> f32 {
+    if card.kind != WorkCardKind::Workflow || !card.running {
+        return 0.0;
+    }
+    held.max(rows_height(card) + card.reserve)
 }
 
 /// The TS `workCard(input)`.
@@ -663,6 +750,7 @@ mod tests {
             ("running", copy::RUNNING),
             ("done", copy::DONE),
             ("failed", copy::FAILED),
+            ("more", copy::MORE),
         ] {
             assert_eq!(strings[key], value, "copy.{key}");
         }
@@ -680,6 +768,7 @@ mod tests {
         ] {
             assert_eq!(geometry[key].as_f64(), Some(value as f64), "geometry.{key}");
         }
+        assert_eq!(geometry["lanesShown"].as_u64(), Some(geometry::LANES_SHOWN as u64), "geometry.lanesShown");
     }
 
     /// The lanes behind the rows line up with the rows, and a phase row's
@@ -709,6 +798,29 @@ mod tests {
         let lanes = work_card_lanes(&fixture.cases[0].input);
         assert_eq!(lanes[0].iter().map(|(index, _)| *index).collect::<Vec<_>>(), vec![1, 2, 3, 4, 5]);
         assert_eq!(lanes[1].iter().map(|(index, _)| *index).collect::<Vec<_>>(), vec![6, 7, 8, 9]);
+    }
+
+    /// #EXP-2630: the hold keeps the tallest rows of a run (two phases
+    /// side by side), 0 once settled (the TS test's twin).
+    #[test]
+    fn the_hold_keeps_the_tallest_rows_of_a_run() {
+        let agent = |index: u32, phase: u32, state: &str| WorkCardWorkflowAgent { index, phase_index: Some(phase), state: state.into(), ..Default::default() };
+        let input = |agents: Vec<WorkCardWorkflowAgent>, status: &str| WorkCardInput::Workflow {
+            name: "w".into(),
+            status: status.into(),
+            phases: Some(vec![WorkCardPhaseInput { index: 1, title: "A".into() }, WorkCardPhaseInput { index: 2, title: "B".into() }]),
+            agents: Some(agents),
+            elapsed_ms: None,
+        };
+        let both = work_card(&input(vec![agent(1, 1, "running"), agent(2, 1, "running"), agent(3, 2, "running")], "running"));
+        assert_eq!(rows_height(&both), 2.0 * 32.0 + 3.0 * 28.0);
+        let held = hold(0.0, &both);
+        assert_eq!(held, 2.0 * 32.0 + 3.0 * 28.0);
+        let folded = work_card(&input(vec![agent(1, 1, "done"), agent(2, 1, "done"), agent(3, 2, "running")], "running"));
+        assert_eq!(rows_height(&folded) + folded.reserve, 2.0 * 32.0 + 2.0 * 28.0);
+        assert_eq!(hold(held, &folded), held);
+        let done = work_card(&input(vec![agent(1, 1, "done"), agent(2, 1, "done"), agent(3, 2, "done")], "completed"));
+        assert_eq!(hold(held, &done), 0.0);
     }
 
     #[test]
