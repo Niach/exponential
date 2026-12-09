@@ -142,7 +142,6 @@ impl SteerSessionView {
             staging_started: None,
             join_pending: false,
             compaction_generation: 0,
-            last_activity: std::time::Instant::now(),
             input,
             mention,
             mcp: None,
@@ -263,7 +262,7 @@ impl SteerSessionView {
         };
         this.refresh_row(cx);
         this.refresh_replies(cx);
-        this.arm_stale_tick(cx);
+        this.arm_wall_tick(cx);
         this.arm_working_tick(cx);
         // Seed the wakeup edges from the world as it is right now, so the
         // first observer call is a comparison rather than a false edge.
