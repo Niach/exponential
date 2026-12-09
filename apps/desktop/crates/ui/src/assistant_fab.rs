@@ -313,6 +313,15 @@ struct SpeechBubble {
     stay: Duration,
 }
 
+/// DEV-ONLY `EXP_DEV_ASSISTANT_OPEN`; a bench thread can keep it closed.
+fn dev_open() -> bool {
+    #[cfg(test)]
+    if crate::lag_bench::widget_closed() {
+        return false;
+    }
+    std::env::var("EXP_DEV_ASSISTANT_OPEN").is_ok()
+}
+
 impl AssistantFab {
     pub(crate) fn new(nav: Entity<Navigation>, cx: &mut gpui::Context<Self>) -> Self {
         let mut subscriptions = vec![cx.observe(&nav, |this, _, cx| {
@@ -339,7 +348,7 @@ impl AssistantFab {
             open: false,
             chat: None,
             opened_on: None,
-            dev_open: std::env::var("EXP_DEV_ASSISTANT_OPEN").is_ok(),
+            dev_open: dev_open(),
             refresh_queued: false,
             memory: None,
             entrance: Entrance::Unknown,
