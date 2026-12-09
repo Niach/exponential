@@ -60,19 +60,16 @@ final class DomainCorePerfTests: XCTestCase {
         return input
     }
 
-    /// One CI page recompute as `CiPagePage` pays it: the tree and the tab counts.
+    /// One CI page recompute as `CiPagePage` pays it: the runs tree.
     private final class CiPageHost {
         #if EXP_PERF_SWIFT_PORT
         func recompute(_ input: CiPage.Input, _ state: CiPageView.State) {
-            _ = CiPageView.ciPageTree(input, state: state)
-            _ = CiPage.tabCounts(input)
+            _ = CiPageView.ciRunsTree(input, state: state)
         }
         #else
         let index = CiPage.Index()
         func recompute(_ input: CiPage.Input, _ state: CiPageView.State) {
-            let snapshot = CiPageView.snapshot(input, state: state, index: index)
-            _ = CiPageView.ciPageTree(input, state: state, snapshot: snapshot)
-            _ = snapshot.tabCounts
+            _ = CiPageView.ciRunsTree(input, state: state, index: index)
         }
         #endif
     }
@@ -88,15 +85,16 @@ final class DomainCorePerfTests: XCTestCase {
 
     func testCiPage() {
         let input = bigInput
-        for tab in CiPage.Tab.allCases {
-            let state = CiPageView.State(tab: tab, phone: true)
+        // #EXP-2665: the runs list, every run and the failed ones.
+        for (name, filter) in [("all", CiPage.RunsFilter.all), ("failed", CiPage.RunsFilter(status: .failed))] {
+            let state = CiPageView.State(filter: filter, phone: true)
             let host = CiPageHost()
             var step = 0
-            time("ci-page/\(tab.rawValue)/tick") {
+            time("ci-page/\(name)/tick") {
                 step += 1
                 host.recompute(clock(input, step), state)
             }
-            time("ci-page/\(tab.rawValue)/sync") {
+            time("ci-page/\(name)/sync") {
                 step += 1
                 var next = clock(input, step)
                 let j = next.jobs[step % next.jobs.count]

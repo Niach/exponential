@@ -2,65 +2,11 @@ import Foundation
 import os
 
 /// #EXP-2453 (as Android's #EXP-2452): the CI page's rows held by the domain
-/// core across recomputes. A recompute is ONE call (`DcCiPageIndex.snapshot`)
-/// carrying the tab, the filter, the clock and a patch of the rows that
-/// changed since the last call, so a clock tick or a tab switch crosses no
-/// rows and a sync crosses the rows it changed.
+/// core across recomputes. A recompute is ONE call (`DcCiPageIndex.runs`,
+/// #EXP-2665) carrying the filter, the clock and a patch of the rows that
+/// changed since the last call, so a clock tick or a picker change crosses
+/// no rows and a sync crosses the rows it changed.
 extension CiPage {
-    /// What ONE tab reads (`tab`), from one core call; the other tabs' parts
-    /// are empty. `repositoryId` narrows Running now.
-    public struct Snapshot: Equatable, Sendable {
-        public var tabCounts: [Tab: Int]
-        public var repoOptions: [Option]
-        public var runnerChip: RunnerChip?
-        public var runGroups: [RunGroup]
-        public var needsYou: [NeedsRow]
-        public var runningNow: [LiveRow]
-        public var queue: [QueueRepo]
-        public var runnerRows: [RunnerRow]
-
-        static let empty = Snapshot(
-            tabCounts: [.overview: 0, .train: 0, .runners: 0], repoOptions: [], runnerChip: nil, runGroups: [],
-            needsYou: [], runningNow: [], queue: [], runnerRows: []
-        )
-
-        init(_ dc: DcCiPageSnapshot) {
-            tabCounts = [.overview: Int(dc.tabCounts.overview), .train: Int(dc.tabCounts.train), .runners: Int(dc.tabCounts.runners)]
-            repoOptions = dc.repoOptions.map { Option(label: $0.label, value: $0.value) }
-            runnerChip = dc.runnerChip.map { RunnerChip(label: $0.label, online: $0.online) }
-            runGroups = dc.runGroups.map(RunGroup.init)
-            needsYou = dc.needsYou.map(NeedsRow.init)
-            runningNow = dc.runningNow.map(LiveRow.init)
-            queue = dc.queue.map(QueueRepo.init)
-            runnerRows = dc.runnerRows.map(RunnerRow.init)
-        }
-
-        init(
-            tabCounts: [Tab: Int], repoOptions: [Option], runnerChip: RunnerChip?, runGroups: [RunGroup],
-            needsYou: [NeedsRow], runningNow: [LiveRow], queue: [QueueRepo], runnerRows: [RunnerRow]
-        ) {
-            self.tabCounts = tabCounts
-            self.repoOptions = repoOptions
-            self.runnerChip = runnerChip
-            self.runGroups = runGroups
-            self.needsYou = needsYou
-            self.runningNow = runningNow
-            self.queue = queue
-            self.runnerRows = runnerRows
-        }
-    }
-
-    /// The one-shot form: every row crosses (a screen keeps an `Index`).
-    public static func snapshot(
-        _ input: Input, tab: Tab, filter: RunFilter, kinds: [RunKind]? = nil, repositoryId: String? = nil
-    ) -> Snapshot {
-        dc(.empty) {
-            Snapshot(try ciPageSnapshot(
-                input: input.dc, tab: tab.dc, filter: filter.dc, kinds: kinds?.map(\.dc), repositoryId: repositoryId
-            ))
-        }
-    }
-
     /// The rows the core holds for one screen (keep one per page).
     public final class Index: Sendable {
         private let core = DcCiPageIndex()
@@ -69,30 +15,25 @@ extension CiPage {
 
         public init() {}
 
-        /// `CiPage.snapshot` of `input`, over the rows the core holds.
-        public func snapshot(
-            _ input: Input, tab: Tab, filter: RunFilter, kinds: [RunKind]? = nil, repositoryId: String? = nil
-        ) -> Snapshot {
-            let query = DcCiPageQuery(
-                tab: tab.dc, filter: filter.dc, kinds: kinds?.map(\.dc), repositoryId: repositoryId, now: input.now,
-                utcOffsetMinutes: Int64(input.utcOffsetMinutes)
-            )
+        /// `CiPage.runsSnapshot` of `input`, over the rows the core holds.
+        public func runs(_ input: Input, filter: RunsFilter, repositoryId: String? = nil) -> RunsSnapshot {
+            let query = DcCiRunsQuery(filter: filter.dc, repositoryId: repositoryId, now: input.now)
             return last.withLock { last in
                 let was = last
                 // A failure leaves the core unknown: the next call sends every table whole.
                 last = nil
-                let made: DcCiPageSnapshot
+                let made: DcCiRunsSnapshot
                 do {
-                    made = try core.snapshot(query: query, patch: Self.patch(input, was))
+                    made = try core.runs(query: query, patch: Self.patch(input, was))
                 } catch DcError.Stale {
-                    guard let whole = try? core.snapshot(query: query, patch: Self.patch(input, nil)) else { return .empty }
+                    guard let whole = try? core.runs(query: query, patch: Self.patch(input, nil)) else { return .empty }
                     made = whole
                 } catch {
                     assertionFailure("domain core: \(error)")
                     return .empty
                 }
                 last = input
-                return Snapshot(made)
+                return RunsSnapshot(made)
             }
         }
 
@@ -200,13 +141,3 @@ extension CiPage.Runner: Identified {}
 extension CiPage.User: Identified {}
 extension CiPage.Train: Identified {}
 extension CiPage.TrainEvent: Identified {}
-
-extension CiPage.Tab {
-    var dc: DcCiTab {
-        switch self {
-        case .overview: .overview
-        case .train: .train
-        case .runners: .runners
-        }
-    }
-}

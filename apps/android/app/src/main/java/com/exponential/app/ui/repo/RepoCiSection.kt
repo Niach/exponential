@@ -62,7 +62,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 // #EXP-1617 E4 part 4 (fixtures/repo-ci.json): the repo page's Runs tab (since
-// #EXP-2169 the CI page's run Sections, [CiPageView.ciRepoRunsTree]) and the
+// #EXP-2665 THE CI page's runs list, [CiPageView.ciRunsTree]) and the
 // CI section of its Settings tab, phone layout, as the genUI trees web builds
 // (`apps/web/src/lib/repo-ci-view.ts` `repoCiSectionTree`), painted by
 // [CiSurface] like the run page and the runner section. The two overlays stay E3's: Delete's AlertDialog =
@@ -252,23 +252,23 @@ private fun secretsSection(secrets: List<com.exponential.app.data.api.RepoCiSecr
     ) { if (manager) onEvent("action", CiEvents.ADD_SECRET) }
 }
 
-/** RUNS (#EXP-2169 "one look", ci-page-view.json `repositoryId` cases):
- *  #EXP-2247 the CI page's Overview · Merge queue for this
- *  repository, its own Segmented inside the tree ([CiPageView.ciRepoRunsTree]).
- *  [input] = the CI page's data (now + clock offset set); every event goes
- *  to [onEvent]. */
+/** RUNS (#EXP-2169 "one look"; #EXP-2665 ci-page-view.json `runsCases`
+ *  with a `repositoryId`): THE CI page's runs list for this repository, its
+ *  Status / Branch / Event pickers ([CiPageView.ciRunsTree], no Repository
+ *  picker). [input] = the CI page's data (now set); every event goes to [onEvent]. */
 @Composable
 internal fun RepoRunsTab(
     input: CiPage.Input,
     repositoryId: String,
-    tab: String,
+    filter: CiPage.RunsFilter,
     onEvent: (name: String, context: JsonObject?, payload: JsonObject?) -> Unit,
 ) {
     // #EXP-2452: the rows stay in the core between recomputes (CiPage.Index).
     val index = remember { CiPage.Index() }
     DisposableEffect(index) { onDispose { index.close() } }
-    val tree = remember(input, repositoryId, tab) { CiPageView.ciRepoRunsTree(input, repositoryId, tab, phone = true, index = index) }
-    CiSurface(surfaceId = "repo-runs-$repositoryId-$tab", tree = tree, modifier = Modifier.fillMaxWidth().testTag(RepoCi.TestIds.RUNS), onAction = onEvent)
+    val state = CiPageView.State(filter = filter, phone = true, repositoryId = repositoryId)
+    val tree = remember(input, state) { CiPageView.ciRunsTree(state, CiPageView.snapshot(input, state, index)) }
+    CiSurface(surfaceId = "repo-runs-$repositoryId", tree = tree, modifier = Modifier.fillMaxWidth().testTag(RepoCi.TestIds.RUNS), onAction = onEvent)
 }
 
 /**

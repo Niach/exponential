@@ -1786,8 +1786,8 @@
         "file": "shots/ci/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 62158,
-        "sha256": "f933bf41e5754d01c9e3ba62bca438ad032b62e9352b492820cf0817105178a7"
+        "bytes": 83828,
+        "sha256": "6a247c6ceaddd3f50d239b2142adafbeba877989dfcfe87c7f75e9bafb9cf5c9"
       },
       "desktop": {
         "file": "shots/ci/desktop.webp",
@@ -1823,8 +1823,8 @@
         "file": "shots/ci-run/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 32970,
-        "sha256": "07a7068429fba87861c378838d4d820270c653c169f5fca3bd521adc3ee6c670"
+        "bytes": 34058,
+        "sha256": "4879db6847147a5721dfe9b8a6d6fdd046ce233f4576c860835c29e03416db92"
       },
       "desktop": {
         "file": "shots/ci-run/desktop.webp",
@@ -7187,8 +7187,8 @@
         "file": "shots/repo-runs/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 54484,
-        "sha256": "f54319306003335b9d62db9e1964c0e0ae6bd6336fb359e564376b42690f04cd"
+        "bytes": 67086,
+        "sha256": "81370ba1a4c651839fb04f9cfc3cd53311382e400c2e9b2e64a593c0266a9fc5"
       },
       "desktop": {
         "file": "shots/repo-runs/desktop.webp",

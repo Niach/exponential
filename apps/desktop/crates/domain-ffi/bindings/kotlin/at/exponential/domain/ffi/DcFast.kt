@@ -226,6 +226,21 @@ class DcFastCall private constructor() {
 
     @PublishedApi internal fun grow(size: Int) {
         val cap = maxOf(size, out.capacity() * 2)
+        resize(cap)
+    }
+
+    /**
+     * #ERR-45: a frame that grew past [KEEP] is let go after its call, so a
+     * thread never keeps one big call's buffers. Every Dispatchers.IO thread
+     * has its own frame; before this, each that once crossed a whole issue
+     * pool or session index kept tens of MB of heap until the 256 MB heap
+     * ran out.
+     */
+    @PublishedApi internal fun shrink() {
+        if (out.capacity() > KEEP) resize(INITIAL)
+    }
+
+    private fun resize(cap: Int) {
         out = java.nio.ByteBuffer.allocate(cap)
         wire = java.nio.ByteBuffer.allocateDirect(cap)
         addr = address(wire)
@@ -254,6 +269,8 @@ class DcFastCall private constructor() {
 
     companion object {
         const val INITIAL = 16 * 1024
+        /** The most a frame keeps between calls (#ERR-45). */
+        const val KEEP = 256 * 1024
         private val local = object : ThreadLocal<DcFastCall>() {
             override fun initialValue() = DcFastCall()
         }
@@ -265,19 +282,23 @@ class DcFastCall private constructor() {
 
         inline fun <R> call(id: Int, err: FfiConverterRustBuffer<out Exception>?, encode: (DcFastCall) -> Unit, decode: (DcFastCall) -> R): R {
             val c = current()
-            while (true) {
-                c.out.clear()
-                try {
-                    encode(c)
-                    break
-                } catch (_: java.nio.BufferOverflowException) {
-                    c.grow(c.out.capacity() * 2)
-                } catch (_: IndexOutOfBoundsException) {
-                    c.grow(c.out.capacity() * 2)
+            try {
+                while (true) {
+                    c.out.clear()
+                    try {
+                        encode(c)
+                        break
+                    } catch (_: java.nio.BufferOverflowException) {
+                        c.grow(c.out.capacity() * 2)
+                    } catch (_: IndexOutOfBoundsException) {
+                        c.grow(c.out.capacity() * 2)
+                    }
                 }
+                c.cross(id, err)
+                return decode(c)
+            } finally {
+                c.shrink()
             }
-            c.cross(id, err)
-            return decode(c)
         }
     }
 }

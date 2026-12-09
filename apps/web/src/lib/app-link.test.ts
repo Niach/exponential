@@ -134,14 +134,22 @@ describe(`#EXP-1674: a chat card's links`, () => {
   }
 
   it(`only refs that resolve become links, on the team's short route`, () => {
-    const known = (id: string) => id !== `VAPP-203`
+    const known = (id: string) => (id === `VAPP-203` ? null : `my team`)
     const subtitle = `#VAPP-202 #VAPP-203 merged · V1 #1758`
-    const segments = issueTextLinks(subtitle, `my team`, known)!
+    const segments = issueTextLinks(subtitle, known)!
     expect(segments.map((segment) => segment.text).join(``)).toBe(subtitle)
     expect(segments.filter((segment) => segment.href)).toEqual([{ text: `#VAPP-202`, href: `/t/my%20team/issues/VAPP-202` }])
-    expect(issueTextLinks(`#VAPP-203`, `acme`, known)).toBeNull()
-    expect(issueTextLinks(`no refs`, `acme`, known)).toBeNull()
-    expect(issueTextLinks(`#VAPP-202`, null, known)).toBeNull()
+    expect(issueTextLinks(`#VAPP-203`, known)).toBeNull()
+    expect(issueTextLinks(`no refs`, known)).toBeNull()
+  })
+
+  it(`#EXP-2664: a ref links through its issue's own team, not the surface's`, () => {
+    const teamOf = (id: string) => (id.startsWith(`EXP-`) ? `exponential` : `erechnung`)
+    const segments = issueTextLinks(`#EXP-2653 and #ER-4`, teamOf)!
+    expect(segments.filter((segment) => segment.href)).toEqual([
+      { text: `#EXP-2653`, href: `/t/exponential/issues/EXP-2653` },
+      { text: `#ER-4`, href: `/t/erechnung/issues/ER-4` },
+    ])
   })
 })
 

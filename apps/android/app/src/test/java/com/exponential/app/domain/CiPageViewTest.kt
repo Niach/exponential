@@ -18,8 +18,8 @@ import org.junit.Test
 /**
  * #EXP-2172: [CiPageView] builds the SAME genUI trees as web
  * `apps/web/src/lib/ci-page-view.ts`: `fixtures/ci-page-view.json` replayed
- * node for node (ids, props, slots, events, child order). #EXP-2247: the three
- * tabs, the `quiet` world and the repo page's Runs tab (Overview · Merge queue).
+ * node for node (ids, props, slots, events, child order). #EXP-2665:
+ * `runsCases`, THE runs list (and the repo page's CI tab with a `repositoryId`).
  */
 class CiPageViewTest {
 
@@ -37,45 +37,39 @@ class CiPageViewTest {
     }
 
     @Test
-    fun `the CI page tree is web's`() = replay(golden.getValue("cases").jsonArray.map { it.jsonObject })
-
-    /** #EXP-2580: `flakeCases`: the same worlds plus the flake registry
-     *  (the Merge queue's Flaky checks Section). */
-    @Test
-    fun `the flaky checks tree is web's`() = replay(golden.getValue("flakeCases").jsonArray.map { it.jsonObject })
-
-    private fun replay(cases: List<JsonObject>) {
+    fun `the runs list tree is web's`() {
+        val cases = golden.getValue("runsCases").jsonArray.map { it.jsonObject }
         assertTrue(cases.isNotEmpty())
-        assertTrue(cases.any { it.containsKey("repositoryId") })
+        assertTrue(cases.any { it.str("repositoryId") != null })
         for (case in cases) {
-            val flakes = (case["flakes"] as? JsonArray)?.map { CiPageTest.flake(it.jsonObject) }.orEmpty()
-            val base = when (case.str("world")) {
+            val world = when (case.str("world")) {
                 "empty" -> scenario.copy(runs = emptyList(), jobs = emptyList(), pullRequests = emptyList(), runners = emptyList(), trains = emptyList(), trainEvents = emptyList())
-                // #EXP-2247: nothing live in the merge queue.
-                "quiet" -> scenario.copy(
-                    trains = scenario.trains.filter { it.finishedAt != null },
-                    pullRequests = scenario.pullRequests.map { if (it.state == "open") it.copy(mergeState = null, mergeWait = null, mergeHold = null) else it },
-                    trainEvents = scenario.trainEvents.filter { it.kind == "landed" },
-                )
                 else -> scenario
-            }
-            val world = base.copy(flakes = flakes)
-            // A `repositoryId` case is the repo page's Runs tab (#EXP-2169;
-            // #EXP-2214: with its own `tab`).
-            if (case.containsKey("repositoryId") && case["repositoryId"] !is JsonNull) {
-                val phone = case.getValue("phone").jsonPrimitive.boolean
-                val tree = CiPageView.ciRepoRunsTree(world, case.str("repositoryId")!!, case.str("tab") ?: "overview", phone)
-                assertEquals(case.str("name"), normalize(case.getValue("tree")), normalize(tree))
-                continue
             }
             val f = case.getValue("filter").jsonObject
             val state = CiPageView.State(
-                tab = case.str("tab")!!,
-                filter = CiPage.RunFilter(f.str("status") ?: "all", f.str("repositoryId"), f.str("source")),
-                kind = case.str("kind") ?: "all",
+                filter = CiPage.RunsFilter(f.str("status") ?: "all", f.str("repositoryId"), f.str("branch"), f.str("event") ?: "all"),
                 phone = case.getValue("phone").jsonPrimitive.boolean,
+                repositoryId = case.str("repositoryId"),
             )
-            assertEquals(case.str("name"), normalize(case.getValue("tree")), normalize(CiPageView.ciPageTree(world, state)))
+            assertEquals(case.str("name"), normalize(case.getValue("tree")), normalize(CiPageView.ciRunsTree(world, state)))
+            // The screen's index answers what the one-shot call answers.
+            CiPage.Index().use { index ->
+                assertEquals(case.str("name"), CiPageView.snapshot(world, state), CiPageView.snapshot(world, state, index))
+            }
         }
+    }
+
+    /** The pickers' events move the filter as web's page does (a new
+     *  repository clears the branch; `all` = none). */
+    @Test
+    fun `picker events move the filter`() {
+        val f = CiPage.RunsFilter(branch = "main", repositoryId = "repo-engine")
+        assertEquals(f.copy(status = "failed"), CiPageView.filterAfter(f, CiPageView.Events.STATUS, "failed"))
+        assertEquals(f.copy(repositoryId = "repo-site", branch = null), CiPageView.filterAfter(f, CiPageView.Events.REPOSITORY, "repo-site"))
+        assertEquals(f.copy(branch = null), CiPageView.filterAfter(f, CiPageView.Events.BRANCH, "all"))
+        assertEquals(f.copy(event = "train"), CiPageView.filterAfter(f, CiPageView.Events.EVENT, "train"))
+        assertEquals(null, CiPageView.filterAfter(f, CiPageView.Events.EVENT, "nope"))
+        assertEquals(null, CiPageView.filterAfter(f, CiPageView.Events.OPEN_RUN, null))
     }
 }

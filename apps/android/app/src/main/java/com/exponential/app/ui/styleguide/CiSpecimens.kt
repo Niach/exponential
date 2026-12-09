@@ -52,10 +52,13 @@ import com.exponential.app.ui.theme.AppBackground
 const val CiRunSpecimenTestId = "ci-run-specimen"
 const val RunnerSettingsSpecimenTestId = "runner-settings-specimen"
 
-/** ci-run.json `specimen`: run #12 of `ci` on mint, `test (linux)` selected. */
+/** ci-run.json `specimen`: run #12 of `ci` on mint, `test (linux)` selected.
+ *  A job row drills into its log (#EXP-2665: ONE LogView), Back returns;
+ *  [openJob] = drilled into the selected job. */
 @Composable
-fun CiRunSpecimenScreen() {
+fun CiRunSpecimenScreen(openJob: Boolean = false) {
     var selected by remember { mutableStateOf(CiRun.SPECIMEN_SELECTED) }
+    var jobOpen by remember { mutableStateOf(openJob) }
     AppBackground {
         Box(Modifier.fillMaxSize().testTag(CiRunSpecimenTestId)) {
             CiRunPage(
@@ -65,10 +68,11 @@ fun CiRunSpecimenScreen() {
                 log = if (selected == CiRun.SPECIMEN_SELECTED) CiRun.SPECIMEN_LOG else null,
                 nowMs = WireTimestamps.parseEpochMs(CiRun.SPECIMEN_NOW) ?: 0L,
                 busy = null,
-                onSelectJob = { selected = it },
+                jobOpen = jobOpen,
+                onSelectJob = { selected = it; jobOpen = true },
                 onRerunFailed = {},
                 onCancel = {},
-                onBack = {},
+                onBack = { jobOpen = false },
                 repository = CiRun.SPECIMEN_REPOSITORY,
                 pullRequest = CiRun.SPECIMEN_PULL_REQUEST,
                 author = CiRun.SPECIMEN_AUTHOR,
@@ -80,29 +84,19 @@ fun CiRunSpecimenScreen() {
 const val CiPageSpecimenTestId = "ci-page-specimen"
 
 /** #EXP-2172 (ci-page.json `scenario`, shot sg_ci): THE CI page as a phone
- *  draws it, on [tab] (#EXP-2247: the Overview first); the tabs and
- *  filters work in place. */
+ *  draws it: #EXP-2665 the runs list; its pickers work in place. */
 @Composable
-fun CiPageSpecimenScreen(tab: String = CiPage.TAB_ORDER.first()) {
-    var state by remember { mutableStateOf(CiPageView.State(tab = tab)) }
+fun CiPageSpecimenScreen() {
+    var state by remember { mutableStateOf(CiPageView.State()) }
     AppBackground {
         Box(Modifier.fillMaxSize().testTag(CiPageSpecimenTestId)) {
             CiPageContent(
-                // #EXP-2580: the Merge queue draws `specimenFlakes`.
-                input = CiPageSpecimen.INPUT.copy(flakes = CiPageSpecimen.FLAKES),
+                input = CiPageSpecimen.INPUT,
                 state = state,
                 onBack = null,
                 onEvent = { name, _, payload ->
                     val value = (payload?.get("value") as? JsonPrimitive)?.contentOrNull
-                    val pick = value?.takeIf { it != "all" }
-                    state = when (name) {
-                        CiPageView.Events.TAB -> if (value != null) state.copy(tab = value) else state
-                        CiPageView.Events.RUNNERS -> state.copy(tab = "runners")
-                        CiPageView.Events.KIND -> if (value != null) state.copy(kind = value) else state
-                        CiPageView.Events.STATUS -> if (value != null) state.copy(filter = state.filter.copy(status = value)) else state
-                        CiPageView.Events.REPOSITORY -> state.copy(filter = state.filter.copy(repositoryId = pick))
-                        else -> state
-                    }
+                    CiPageView.filterAfter(state.filter, name, value)?.let { state = state.copy(filter = it) }
                 },
             )
         }
@@ -137,15 +131,15 @@ fun RunnerSettingsSpecimenScreen() {
 const val RepoRunsSpecimenTestId = "repo-runs-specimen"
 const val RepoCiSpecimenTestId = "repo-ci-specimen"
 
-/** #EXP-1617 / #EXP-2169 (ci-page-view.json `repositoryId` cases, shot
- *  sg_repo-runs): the repo page's Runs tab = #EXP-2247 THE CI page's
- *  Overview · Merge queue of `acme/engine` over ci-page.json `scenario`, as
- *  a phone draws it (its switch works in place). #EXP-2425: inside the repo
+/** #EXP-1617 / #EXP-2169 (ci-page-view.json `runsCases` with a
+ *  `repositoryId`, shot sg_repo-runs): the repo page's Runs tab = #EXP-2665
+ *  THE CI page's runs list of `acme/engine` over ci-page.json `scenario`, as
+ *  a phone draws it (its pickers work in place). #EXP-2425: inside the repo
  *  page's own frame (RepoPageScreen): the PageHeader (back + the repo's full
  *  name) and the repo tab strip on Runs, like iOS and web-mobile. */
 @Composable
 fun RepoRunsSpecimenScreen() {
-    var tab by remember { mutableStateOf(CiPageView.REPO_TABS.first()) }
+    var filter by remember { mutableStateOf(CiPage.RunsFilter()) }
     val repo = CiPageSpecimen.INPUT.repos.first { it.id == "repo-engine" }
     AppBackground {
         PinnedScaffold(
@@ -172,9 +166,9 @@ fun RepoRunsSpecimenScreen() {
                         hug = true,
                     )
                 }
-                RepoRunsTab(CiPageSpecimen.INPUT, repo.id, tab) { name, _, payload ->
+                RepoRunsTab(CiPageSpecimen.INPUT, repo.id, filter) { name, _, payload ->
                     val value = (payload?.get("value") as? JsonPrimitive)?.contentOrNull
-                    if (name == CiPageView.Events.TAB && value in CiPageView.REPO_TABS) tab = value!!
+                    CiPageView.filterAfter(filter, name, value)?.let { filter = it }
                 }
             }
         }

@@ -2,56 +2,33 @@ import Foundation
 
 /// #EXP-2172 (packages/domain-contract fixtures/ci-page.json is the spec):
 /// THE CI page (one root destination across every member team) and its
-/// badge. #EXP-2247: THREE tabs, OVERVIEW (Needs you, Running now, then every
-/// finished run by day under ONE filter bar with a Kind picker), MERGE QUEUE
-/// (`CiPageQueue.swift`) and RUNNERS; the CI badge = the Needs you rows.
+/// badge. #EXP-2665 (Danny 2026-12-09, "just like in github"): the page is
+/// ONE RUNS LIST (`ciRuns`): running, then queued, then finished newest
+/// first, under Status / Repository / Branch / Event pickers; nothing on it
+/// asks the viewer to act. The CI badge = the jobs running now (`muted`).
 /// #EXP-2453: the rules are the shared domain core's (`domain::ci_page`
 /// through `domain-ffi`, which replays the fixture): each list is ONE core
 /// call over the whole input; this file maps ExpCore's value types onto the
-/// binding and back. The genUI trees (`CiPageView`) stay Swift and are
+/// binding and back. The genUI tree (`CiPageView`) stays Swift and is
 /// replayed by `CiPageTests`.
 public enum CiPage {
     // MARK: - Copy and test ids (fixture `copy` / `testIds`), read once from the core
 
     public enum Copy {
         public static let title = text("title")
-        public static let tabs = map("tabs", Tab.allCases.map(\.rawValue))
-        /// Phones' tab labels.
-        public static let phoneTabs = map("phoneTabs", Tab.allCases.map(\.rawValue))
-        public static let filters = map("filters", Filter.allCases.map(\.rawValue))
-        public static let filterLabels = map("filterLabels", ["kind", "status", "repository"])
-        /// #EXP-2247: the overview's Kind picker.
-        public static let kindFilters = map("kindFilters", KindFilter.allCases.map(\.rawValue))
-        public static let needsYou = text("needsYou")
-        public static let runningNow = text("runningNow")
-        public static let waitingForRunner = text("waitingForRunner")
         public enum Queue {
-            public static let openRun = text("queue.openRun")
-            public static let upNext = text("queue.upNext")
-            public static let notReady = text("queue.notReady")
-            public static let sentBack = text("queue.sentBack")
-            public static let landed = text("queue.landed")
+            /// The run page's What happened Section and its Open log.
             public static let openLog = text("queue.openLog")
-            public static let resume = text("queue.resume")
-            public static let more = text("queue.more")
-            public static let menu = map("queue.menu", ["mergeNow", "hold"])
             public static let whatHappened = text("queue.whatHappened")
-            public static let quietTitle = text("queue.quietTitle")
         }
-        /// #EXP-2580 (fixture FLAKY CHECKS): the merge queue's flake registry.
-        public enum Flakes {
-            public static let title = text("flakes.title")
-            public static let one = text("flakes.one")
-            public static let other = text("flakes.other")
-        }
-        public enum Runners {
-            public static let offlineSince = text("runners.offlineSince")
-        }
-        public enum Empty {
-            public static let runs = text("empty.runs")
-            public static let filtered = text("empty.filtered")
-            public static let train = text("empty.train")
-            public static let runners = text("empty.runners")
+        /// #EXP-2665: the runs list (`copy.runs`).
+        public enum Runs {
+            public static let filterLabels = map("runs.filterLabels", ["status", "repository", "branch", "event"])
+            public static let statuses = map("runs.statuses", RunsStatus.allCases.map(\.rawValue))
+            public static let events = map("runs.events", KindFilter.allCases.map(\.rawValue))
+            public static let queued = text("runs.queued")
+            public static let empty = text("runs.empty")
+            public static let filtered = text("runs.filtered")
         }
 
         static func text(_ path: String) -> String { dc("") { try ciPageCopy(path: path) } }
@@ -63,28 +40,14 @@ public enum CiPage {
 
     public enum TestIds {
         public static let page = id("page")
-        public static let tabs = id("tabs")
-        public static let filters = id("filters")
         public static let statusFilter = id("statusFilter")
         public static let repoFilter = id("repoFilter")
-        public static let runs = id("runs")
-        public static let runRow = id("runRow")
-        public static let runners = id("runners")
-        public static let runnerRow = id("runnerRow")
-        public static let runnerChip = id("runnerChip")
-        public static let queue = id("queue")
-        public static let queueRepo = id("queueRepo")
-        public static let queueNow = id("queueNow")
-        public static let queueRow = id("queueRow")
-        public static let overview = id("overview")
-        public static let needs = id("needs")
-        public static let needsRow = id("needsRow")
-        public static let running = id("running")
-        public static let liveRow = id("liveRow")
-        public static let kindFilter = id("kindFilter")
-        public static let queueQuiet = id("queueQuiet")
-        public static let queueFlakes = id("queueFlakes")
-        public static let flakeRow = id("flakeRow")
+        /// #EXP-2665: the runs list.
+        public static let runsFilters = id("runsFilters")
+        public static let runsList = id("runsList")
+        public static let runsRow = id("runsRow")
+        public static let branchFilter = id("branchFilter")
+        public static let eventFilter = id("eventFilter")
 
         private static func id(_ key: String) -> String { dc("") { try ciPageTestId(key: key) } }
     }
@@ -92,17 +55,14 @@ public enum CiPage {
     // MARK: - Inputs
 
     public enum Source: String, Sendable, Equatable { case exponential, github }
-    public enum Filter: String, Sendable, Equatable, CaseIterable { case all, running, failed, mine }
-    /// The tab order (#EXP-2247: the overview opens first).
-    public enum Tab: String, Sendable, Equatable, CaseIterable { case overview, train, runners }
     /// #EXP-2214: what a run is for (`runKind`).
     public enum RunKind: String, Sendable, Equatable { case train, pullRequest = "pull_request", release, branch }
-    /// #EXP-2247: the overview's Kind picker (`all` = every kind), in order.
+    /// #EXP-2665: the Event picker (`all` = every kind), in order.
     public enum KindFilter: String, Sendable, Equatable, CaseIterable {
         case all, pullRequest = "pull_request", train, release, branch
 
-        /// The kinds it lets through; nil = every kind.
-        public var kinds: [RunKind]? { RunKind(rawValue: rawValue).map { [$0] } }
+        /// The kind it lets through; nil = every kind.
+        public var kind: RunKind? { RunKind(rawValue: rawValue) }
     }
 
     public struct Run: Equatable, Sendable {
@@ -360,22 +320,19 @@ public enum CiPage {
         public var sessions: [Session]
         public var runners: [Runner]
         public var users: [User]
-        /// #EXP-2214: the merge queue's runs and history.
+        /// #EXP-2214: the merge queue's runs and history (a run's batch title).
         public var trains: [Train]
         public var trainEvents: [TrainEvent]
         public var viewerId: String
         public var now: String
-        /// The viewer's clock offset from UTC in minutes (Today / Yesterday).
+        /// The viewer's clock offset from UTC in minutes.
         public var utcOffsetMinutes: Int
-        /// #EXP-2580: the flake registry (`ci.flakes`, read on open; empty = none).
-        public var flakes: [Flake]
 
         public init(
             runs: [Run], jobs: [Job], repos: [Repo], pullRequests: [Pr], sessions: [Session], runners: [Runner],
             users: [User] = [], trains: [Train] = [], trainEvents: [TrainEvent] = [], viewerId: String, now: String,
-            utcOffsetMinutes: Int = 0, flakes: [Flake] = []
+            utcOffsetMinutes: Int = 0
         ) {
-            self.flakes = flakes
             self.runs = runs
             self.jobs = jobs
             self.repos = repos
@@ -391,18 +348,28 @@ public enum CiPage {
         }
     }
 
-    public struct RunFilter: Equatable, Sendable {
-        public var status: Filter
-        public var repositoryId: String?
-        public var source: Source?
+    /// #EXP-2665: the runs list's Status picker (`CI_RUNS_STATUSES`, in order).
+    public enum RunsStatus: String, Sendable, Equatable, CaseIterable { case all, running, queued, passed, failed, cancelled }
 
-        public init(status: Filter = .all, repositoryId: String? = nil, source: Source? = nil) {
+    /// #EXP-2665 `CiRunsFilter`: nil / `all` = none.
+    public struct RunsFilter: Equatable, Sendable {
+        public var status: RunsStatus
+        public var repositoryId: String?
+        /// A run's ref.
+        public var branch: String?
+        public var event: KindFilter
+
+        public init(status: RunsStatus = .all, repositoryId: String? = nil, branch: String? = nil, event: KindFilter = .all) {
             self.status = status
             self.repositoryId = repositoryId
-            self.source = source
+            self.branch = branch
+            self.event = event
         }
 
-        public static let all = RunFilter()
+        public static let all = RunsFilter()
+
+        /// A picker narrows the list (the empty state says so).
+        public var narrowed: Bool { status != .all || repositoryId != nil || branch != nil || event != .all }
     }
 
     // MARK: - Rows
@@ -447,16 +414,16 @@ public enum CiPage {
         public let phoneSubtitle: String
     }
 
-    public struct RunGroup: Equatable, Sendable {
-        /// The local day `yyyy-mm-dd`.
-        public let id: String
-        public let title: String
-        public var rows: [RunListRow]
-    }
-
-    public struct RunnerChip: Equatable, Sendable {
-        public let label: String
-        public let online: Bool
+    /// #EXP-2665: one row of THE runs list: the list row plus its runs-list
+    /// strings.
+    public struct RunsRow: Equatable, Sendable {
+        public let row: RunListRow
+        /// Wide subtitle: `repo · ref · trigger · workflow`.
+        public let detail: String
+        /// Phones: `repo · ref` (the age follows, drawn relative).
+        public let phoneDetail: String
+        /// The duration, else copy.runs.queued.
+        public let meta: String
     }
 
     public struct Option: Equatable, Sendable {
@@ -464,18 +431,15 @@ public enum CiPage {
         public let value: String
     }
 
-    public struct RunnerRow: Equatable, Sendable {
-        public let id: String
-        public let title: String
-        /// The labels it takes jobs for, OS first.
-        public let subtitle: String
-        public let online: Bool
-        /// `{busy} of {slots} busy` online; nil offline.
-        public let busy: String?
-        /// Our queued jobs this runner could take; nil when none.
-        public let queue: String?
-        /// The last beat of an offline runner (ISO); nil online or never seen.
-        public let offlineSince: String?
+    /// #EXP-2665: the runs page's whole read (rows and pickers) in one call.
+    public struct RunsSnapshot: Equatable, Sendable {
+        public var rows: [RunsRow]
+        /// The Repository picker (empty on the repo page).
+        public var repoOptions: [Option]
+        /// The Branch picker (of the fixed or picked repository).
+        public var branchOptions: [Option]
+
+        static let empty = RunsSnapshot(rows: [], repoOptions: [], branchOptions: [])
     }
 
     // MARK: - The core's rules (one call per list)
@@ -499,12 +463,6 @@ public enum CiPage {
         Source(dc(.exponential) { try ciPageSource(provider: provider) })
     }
 
-    /// `mine`: the viewer started the run, or its pull request's chat is the
-    /// viewer's.
-    public static func isMine(_ run: Run, viewerId: String, pullRequests: [Pr], sessions: [Session]) -> Bool {
-        dc(false) { try ciPageIsMine(run: run.dc, viewerId: viewerId, pullRequests: pullRequests.map(\.dc), sessions: sessions.map(\.dc)) }
-    }
-
     /// #EXP-2214 (fixture `kindCases`): what a run is for.
     public static func runKind(_ run: Run, repos: [Repo]) -> RunKind {
         RunKind(dc(.branch) { try ciPageRunKind(run: run.dc, repos: repos.map(\.dc)) })
@@ -514,50 +472,18 @@ public enum CiPage {
         dc(id) { try ciPageRepoName(repos: repos.map(\.dc), id: id) }
     }
 
-    /// One row of the list (both form factors' strings).
-    public static func runRow(_ run: Run, _ input: Input) -> RunListRow {
-        RunListRow(dc(DcCiRunListRow.empty(run.id)) { try ciPageRunRow(run: run.dc, input: input.dc) })
+    /// #EXP-2665 (ci-page.json `runsCases`): THE runs list, its Repository
+    /// and Branch pickers, in one call (`repositoryId` = the repo page's one
+    /// repository: no Repository picker). A screen keeps an `Index`.
+    public static func runsSnapshot(_ input: Input, filter: RunsFilter, repositoryId: String? = nil) -> RunsSnapshot {
+        dc(.empty) { RunsSnapshot(try ciPageRunsSnapshot(input: input.dc, filter: filter.dc, repositoryId: repositoryId)) }
     }
 
-    /// The runs of the filter (#EXP-2214: of `kinds` when given), newest
-    /// first, at most `limits.runs`.
-    public static func runList(_ input: Input, filter: RunFilter, kinds: [RunKind]? = nil) -> [RunListRow] {
-        dc([]) { try ciPageRunList(input: input.dc, filter: filter.dc, kinds: kinds?.map(\.dc)) }.map(RunListRow.init)
-    }
-
-    /// A day's section title: Today, Yesterday, else `27 Nov` (+ the year
-    /// when it is not this year's).
-    public static func dayTitle(_ day: String, now: String, utcOffsetMinutes: Int) -> String {
-        dc(day) { try ciPageDayTitle(day: day, now: now, utcOffsetMinutes: Int64(utcOffsetMinutes)) }
-    }
-
-    /// #EXP-2247: the overview's history: the FINISHED runs of the filter,
-    /// one section per local day, newest first.
-    public static func runGroups(_ input: Input, filter: RunFilter, kinds: [RunKind]? = nil) -> [RunGroup] {
-        dc([]) { try ciPageRunGroups(input: input.dc, filter: filter.dc, kinds: kinds?.map(\.dc)) }.map(RunGroup.init)
-    }
-
-    /// The repository pick: `All repositories`, then every repository that
-    /// has a run, by name.
-    public static func repoOptions(_ input: Input) -> [Option] {
-        dc([]) { try ciPageRepoOptions(input: input.dc) }.map { Option(label: $0.label, value: $0.value) }
-    }
-
-    /// The toolbar's runner chip (it opens the Runners tab): `{online} of
-    /// {total} runners`, a green dot while one is online. nil without runners.
-    public static func runnerChip(_ input: Input) -> RunnerChip? {
-        dc(nil) { try ciPageRunnerChip(input: input.dc) }.map { RunnerChip(label: $0.label, online: $0.online) }
-    }
-
-    /// A runner's labels: its OS, then its own, lower-cased.
-    public static func runnerLabels(platform: String?, labels: [String]) -> [String] {
-        let runner = DcCiPageRunner(id: "", label: "", platform: platform, labels: labels, slots: 0, lastSeenAt: nil)
-        return dc(labels) { try ciPageRunnerLabels(runner: runner) }
-    }
-
-    /// The Runners tab: online first, then by name.
-    public static func runnerRows(_ input: Input) -> [RunnerRow] {
-        dc([]) { try ciPageRunnerRows(input: input.dc) }.map(RunnerRow.init)
+    /// #EXP-2665 (`runningJobsCases`, nav-badges.json destination `ci`): the
+    /// jobs `in_progress` of the runs still pending, `muted`; 0 = no badge.
+    public static func runningJobs(runs: [Run], jobs: [Job]) -> NavBadges.Value {
+        let badge = dc(DcCountBadge(count: 0, tone: "muted")) { try ciPageRunningJobs(runs: runs.map(\.dc), jobs: jobs.map(\.dc)) }
+        return NavBadges.Value(count: Int(badge.count), tone: NavBadges.Tone(rawValue: badge.tone) ?? .muted)
     }
 
     /// `/ci` (query + hash ignored): the CI page's path.
@@ -565,27 +491,42 @@ public enum CiPage {
         let bare = path.prefix { $0 != "#" && $0 != "?" }
         return bare.split(separator: "/").map(String.init) == ["ci"]
     }
-
-    /// #EXP-2247 tab counts (after each label, muted; 0 = none): the Needs
-    /// you rows, the merge queue's PRs (testing + up next), the runners.
-    public static func tabCounts(_ input: Input) -> [Tab: Int] {
-        let counts = dc(DcCiTabCounts(overview: 0, train: 0, runners: 0)) { try ciPageTabCounts(input: input.dc) }
-        return [.overview: Int(counts.overview), .train: Int(counts.train), .runners: Int(counts.runners)]
-    }
 }
 
 // MARK: - The binding's values as ExpCore's (and back)
 
-extension CiPage.RunGroup {
-    init(_ dc: DcCiRunGroup) { self.init(id: dc.id, title: dc.title, rows: dc.rows.map(CiPage.RunListRow.init)) }
+extension CiPage.RunsSnapshot {
+    init(_ dc: DcCiRunsSnapshot) {
+        self.init(
+            rows: dc.rows.map(CiPage.RunsRow.init),
+            repoOptions: dc.repoOptions.map { CiPage.Option(label: $0.label, value: $0.value) },
+            branchOptions: dc.branchOptions.map { CiPage.Option(label: $0.label, value: $0.value) }
+        )
+    }
 }
 
-extension CiPage.RunnerRow {
-    init(_ dc: DcCiRunnerRow) {
-        self.init(
-            id: dc.id, title: dc.title, subtitle: dc.subtitle, online: dc.online, busy: dc.busy, queue: dc.queue,
-            offlineSince: dc.offlineSince
-        )
+extension CiPage.RunsRow {
+    init(_ dc: DcCiRunsRow) {
+        self.init(row: CiPage.RunListRow(dc.row), detail: dc.detail, phoneDetail: dc.phoneDetail, meta: dc.meta)
+    }
+}
+
+extension CiPage.RunsStatus {
+    var dc: DcCiRunsStatus {
+        switch self {
+        case .all: .all
+        case .running: .running
+        case .queued: .queued
+        case .passed: .passed
+        case .failed: .failed
+        case .cancelled: .cancelled
+        }
+    }
+}
+
+extension CiPage.RunsFilter {
+    var dc: DcCiRunsFilter {
+        DcCiRunsFilter(status: status.dc, repositoryId: repositoryId, branch: branch, event: event.kind?.dc)
     }
 }
 
@@ -620,17 +561,6 @@ extension CiPage.Source {
     }
 }
 
-extension CiPage.Filter {
-    var dc: DcCiFilter {
-        switch self {
-        case .all: .all
-        case .running: .running
-        case .failed: .failed
-        case .mine: .mine
-        }
-    }
-}
-
 extension CiPage.RunKind {
     init(_ kind: DcCiRunKind) {
         switch kind {
@@ -649,10 +579,6 @@ extension CiPage.RunKind {
         case .branch: .branch
         }
     }
-}
-
-extension CiPage.RunFilter {
-    var dc: DcCiRunFilter { DcCiRunFilter(status: status.dc, repositoryId: repositoryId, source: source?.dc) }
 }
 
 extension CiPage.Run {
@@ -806,14 +732,3 @@ extension CiPage.RunListRow {
     }
 }
 
-extension DcCiRunListRow {
-    /// The fallback row of a failed call (never drawn in practice).
-    static func empty(_ id: String) -> DcCiRunListRow {
-        DcCiRunListRow(
-            id: id, status: "queued", statusLabel: "", glyph: "ci-queued", tone: "neutral", title: "", workflow: "",
-            repositoryId: "", repository: "", repo: "", refName: "", sha: "", trigger: "", source: "exponential", sourceLabel: "",
-            sourceIcon: "brand-exponential", duration: nil, at: "", author: nil, kind: .branch, identifier: nil, subtitle: "",
-            phoneSubtitle: ""
-        )
-    }
-}

@@ -864,7 +864,7 @@ export function createAppHost(options: AppHostOptions): AppHost {
       // #EXP-1674: a Row subtitle's `#IDENT` refs that resolve in the app's team.
       textLinks: (text) => {
         const team = teamCollection.toArray.find((t) => t.id === options.teamId)?.slug
-        return issueTextLinks(text, team, (identifier) => Boolean(issueHref(identifier.toUpperCase())?.startsWith(`/t/${team}/`)))
+        return issueTextLinks(text, (identifier) => (team && issueHref(identifier.toUpperCase())?.startsWith(`/t/${team}/`) ? team : null))
       },
     },
   }, origin, upstreamAnswers)

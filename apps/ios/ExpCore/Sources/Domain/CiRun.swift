@@ -146,11 +146,18 @@ public enum CiRun {
         public let startedAt: String?
         public let completedAt: String?
         public let steps: [Step]
+        /// #EXP-2665: the job's key in the pipeline file and the keys it
+        /// needs (the JobGraph's columns).
+        public let key: String?
+        public let needs: [String]
 
         public init(
             id: String, check: String, position: Int, status: String, conclusion: String?, reason: String? = nil,
-            runnerLabel: String? = nil, startedAt: String? = nil, completedAt: String? = nil, steps: [Step] = []
+            runnerLabel: String? = nil, startedAt: String? = nil, completedAt: String? = nil, steps: [Step] = [],
+            key: String? = nil, needs: [String] = []
         ) {
+            self.key = key
+            self.needs = needs
             self.id = id
             self.check = check
             self.position = position
@@ -334,6 +341,45 @@ public enum CiRun {
     public static func logView(_ text: String) -> LogView {
         let view = dc(DcCiLogView(code: text, highlight: [])) { try ciRunLogView(text: text) }
         return LogView(code: view.code, highlight: view.highlight.map { Int($0) })
+    }
+
+    /// #EXP-2665: one JobGraph job (`status` = the catalogue's ciStatus).
+    public struct GraphJob: Equatable, Sendable {
+        public let id: String
+        public let name: String
+        public let status: String
+        public let duration: String?
+        /// The ids of the jobs it waits for.
+        public let needs: [String]
+    }
+
+    /// #EXP-2665: one LogView section (a `##[group]` of the log).
+    public struct LogSection: Equatable, Sendable {
+        public let status: String
+        public let duration: String?
+    }
+
+    /// #EXP-2665 `ciJobGraph` (`jobGraphCases`): the run's jobs as the
+    /// JobGraph's, planner order, `needs` = job ids.
+    public static func jobGraph(_ jobs: [Job], now: Date) -> [GraphJob] {
+        let input = jobs.map { DcCiGraphJobInput(job: $0.dc, key: $0.key, needs: $0.needs) }
+        return dc([]) { try ciRunJobGraph(jobs: input, nowMs: nowMs(now)) }.map {
+            GraphJob(id: $0.id, name: $0.name, status: $0.status, duration: $0.duration, needs: $0.needs)
+        }
+    }
+
+    /// #EXP-2665 `ciLogLines`: the log's lines as LogView takes them (raw:
+    /// the runner's `##[group]` per step folds, `##[error]` marks the line).
+    public static func logLines(_ text: String) -> [String] {
+        dc([]) { try ciRunLogLines(text: text) }
+    }
+
+    /// #EXP-2665 `ciLogSections` (`logSectionsCases`): per `##[group]` its
+    /// step's status and duration.
+    public static func logSections(_ text: String, steps: [Step], running: Bool, now: Date) -> [LogSection] {
+        dc([]) { try ciRunLogSections(text: text, steps: steps.map(\.dc), jobRunning: running, nowMs: nowMs(now)) }.map {
+            LogSection(status: $0.status, duration: $0.duration)
+        }
     }
 
     /// #EXP-2453: everything ONE draw of the run page reads (`CiRunView`),
@@ -765,7 +811,7 @@ extension CiRun {
     public static let specimenPullRequest = PullRequest(number: 213, base: "main")
     public static let specimenAuthor = "Mara Lind"
     public static let specimenJobs: [Job] = [
-        Job(id: "j1", check: "build", position: 0, status: "completed", conclusion: "success", runnerLabel: "mint", startedAt: "2026-11-13T10:00:00.000Z", completedAt: "2026-11-13T10:04:10.000Z"),
+        Job(id: "j1", check: "build", position: 0, status: "completed", conclusion: "success", runnerLabel: "mint", startedAt: "2026-11-13T10:00:00.000Z", completedAt: "2026-11-13T10:04:10.000Z", key: "build"),
         Job(
             id: "j2", check: "test (linux)", position: 1, status: "completed", conclusion: "failure", runnerLabel: "mint",
             startedAt: "2026-11-13T10:04:15.000Z", completedAt: "2026-11-13T10:12:40.000Z",
@@ -774,9 +820,10 @@ extension CiRun {
                 Step(name: "Install", status: "completed", conclusion: "success", startedAt: 1794564259000, completedAt: 1794564301000),
                 Step(name: "Unit tests", status: "completed", conclusion: "failure", startedAt: 1794564301000, completedAt: 1794564760000),
                 Step(name: "Upload report", status: "completed", conclusion: "skipped", startedAt: nil, completedAt: nil),
-            ]
+            ],
+            key: "test", needs: ["build"]
         ),
-        Job(id: "j3", check: "deploy", position: 2, status: "completed", conclusion: "skipped", reason: "needs", completedAt: "2026-11-13T10:12:40.000Z"),
+        Job(id: "j3", check: "deploy", position: 2, status: "completed", conclusion: "skipped", reason: "needs", completedAt: "2026-11-13T10:12:40.000Z", key: "deploy", needs: ["test"]),
     ]
     public static let specimenLog = "##[group]Checkout 8f3c2a9d1e7b\n##[endgroup]\n##[group]Install\nbun install v1.3.14\n1652 packages installed [611.00ms]\n##[endgroup]\n##[group]Unit tests\n\u{1b}[32m✓\u{1b}[0m src/lib/ci/state.test.ts (6 tests) 12ms\n\u{1b}[32m✓\u{1b}[0m src/lib/ci/logs.test.ts (3 tests) 9ms\n\u{1b}[31m×\u{1b}[0m src/lib/ci/train.test.ts > squashes each PR in order\n  AssertionError: expected 'conflict' to be 'composed'\n Test Files  1 failed | 2 passed (3)\n##[error]exited with code 1\n##[endgroup]\n"
 }
