@@ -20,7 +20,7 @@ use gpui::{
     px, App, ClickEvent, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement, Render,
     ScrollHandle, SharedString, Styled, Subscription, Window,
 };
-use gpui_component::{v_flex, ActiveTheme as _, Icon, Sizable as _};
+use gpui_component::{v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _};
 
 use domain::chats::{chat_selection_range, chat_sections, ChatListView, ChatRow, CHATS};
 use domain::rows::{PullRequestRow, SessionRow};
@@ -192,6 +192,8 @@ pub struct ChatsView {
     measured_width: std::rc::Rc<std::cell::Cell<gpui::Pixels>>,
     /// #LOGS-3: a held list re-renders when it re-derives.
     held_wake: bool,
+    /// #EXP-2666: Mark all read is in flight (its button disabled).
+    marking_all: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -210,6 +212,7 @@ impl ChatsView {
             focus_handle: cx.focus_handle(),
             measured_width: std::rc::Rc::new(std::cell::Cell::new(px(0.))),
             held_wake: false,
+            marking_all: false,
             _subscriptions: subscriptions,
         }
     }
@@ -475,6 +478,47 @@ impl Render for ChatsView {
                 .ok();
             })
         };
+        // #EXP-2666 (chats.json MARK ALL READ, header-actions.json
+        // `pages.chats` wide = [page]): THE page heading (the device page's,
+        // web `PageHeading`), title `copy.title`, no glyph; on its right the
+        // round header button Mark all read while a listed conversation
+        // (chat rows, then agent and app rows) holds an unread reply. The
+        // Archived page keeps its back link instead.
+        let heading = (view_kind == ChatListView::List).then(|| {
+            let listed: Vec<domain::chats::ChatMarkAllRow<'_>> = rows
+                .iter()
+                .map(|row| domain::chats::ChatMarkAllRow { session_id: Some(row.session_id.as_str()), unread_count: row.unread_count })
+                .chain(model.agent_rows.iter().map(|row| domain::chats::ChatMarkAllRow { session_id: row.session_id.as_deref(), unread_count: row.unread_count }))
+                .chain(model.app_rows.iter().map(|row| domain::chats::ChatMarkAllRow { session_id: row.session_id.as_deref(), unread_count: row.unread_count }))
+                .collect();
+            let unread_ids = if ready { domain::chats::chats_mark_all_read(&listed, view_kind) } else { Vec::new() };
+            let mark_all = (!unread_ids.is_empty()).then(|| {
+                let view = entity.clone();
+                crate::controls::header_button("chats-mark-all-read", registry::NOTIFICATION_MARK_READ, CHATS.copy.selection.mark_all_read.clone(), cx)
+                    .disabled(self.marking_all)
+                    .on_click(move |_: &ClickEvent, _window: &mut Window, cx: &mut App| {
+                        let task = crate::chat_actions::mark_all_read(unread_ids.clone(), cx);
+                        view.update(cx, |view, cx| {
+                            view.marking_all = true;
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                task.await;
+                                let _ = this.update(cx, |view, cx| {
+                                    view.marking_all = false;
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        })
+                        .ok();
+                    })
+            });
+            crate::controls::web_rem(
+                crate::scroll_pane::page_heading(None::<Icon>, CHATS.copy.title.clone().into(), cx)
+                    .child(gpui::div().flex_1())
+                    .children(mark_all),
+            )
+        });
         let column = if !ready {
             // Skeletons, never "Loading…" (feedback-states.json).
             v_flex().min_w_0().child(crate::feedback::skeleton_rows(
@@ -711,7 +755,14 @@ impl Render for ChatsView {
                 }
                 this.clear_selection(cx);
             }))
-            .child(page_scaffold_with("chats-screen-scroll", &self.scroll, column, CHATS_COLUMN_W, window, cx))
+            .child(page_scaffold_with(
+                "chats-screen-scroll",
+                &self.scroll,
+                v_flex().min_w_0().gap_4().children(heading).child(column),
+                CHATS_COLUMN_W,
+                window,
+                cx,
+            ))
             .children(bar.map(|bar| crate::issue_list::bulk_bar_dock("chats-bulk-bar", bar, window, cx)))
     }
 }

@@ -292,6 +292,18 @@ class ChatsTest {
             )
             assertEquals(case.str("name"), case.getValue("expected"), actual)
         }
+        for (case in cases("markAllCases")) {
+            val input = case.getValue("input").jsonObject
+            val rows = input.list("rows").map {
+                Chats.MarkAllRow(it.str("sessionId"), it.getValue("unreadCount").jsonPrimitive.int)
+            }
+            val view = Chats.ChatListView.entries.first { it.wire == (input.str("view") ?: "list") }
+            assertEquals(
+                case.str("name"),
+                case.getValue("expected").jsonArray.map { it.jsonPrimitive.content },
+                Chats.chatsMarkAllRead(rows, view),
+            )
+        }
         for (case in cases("rangeCases")) {
             assertEquals(
                 case.str("name"),
@@ -545,7 +557,8 @@ class ChatsTest {
         assertEquals(selection.str("count"), Chats.Copy.SELECTION_COUNT)
         assertEquals(selection.str("confirmDeleteMany"), Chats.Copy.SELECTION_CONFIRM_DELETE_MANY)
         for (action in Chats.ChatSelectionAction.entries) assertEquals(selection.str(action.wire), Chats.chatSelectionLabel(action))
-        assertEquals(8, selection.size)
+        assertEquals(selection.str("markAllRead"), Chats.Copy.SELECTION_MARK_ALL_READ)
+        assertEquals(9, selection.size)
         val archived = copy.getValue("archived").jsonObject
         assertEquals(archived.str("entry"), Chats.Copy.ARCHIVED_ENTRY)
         assertEquals(archived.str("title"), Chats.Copy.ARCHIVED_TITLE)

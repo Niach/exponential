@@ -94,6 +94,8 @@ object Chats {
         const val SELECTION_COUNT = "{n}"
         const val SELECTION_MARK_READ = "Mark read"
         const val SELECTION_MARK_UNREAD = "Mark unread"
+        /** #EXP-2666: the Chats page header's Mark all read. */
+        const val SELECTION_MARK_ALL_READ = "Mark all read"
         const val SELECTION_ARCHIVE = "Archive"
         const val SELECTION_UNARCHIVE = "Unarchive"
         const val SELECTION_DELETE = "Delete"
@@ -1048,6 +1050,20 @@ object Chats {
         if (rows.all { it.canSteer && it.canDelete }) out += ChatSelectionEntry(ChatSelectionAction.Delete, ids)
         return out
     }
+
+    /** #EXP-2666 (`markAllCases`): the Chats page's Mark all read = the
+     *  conversations of every listed row (chat rows, then agent and app
+     *  rows; a null [sessionId] skipped) with unreadCount > 0, each once, in
+     *  list order; none on the Archived page. Empty = no header button. */
+    fun chatsMarkAllRead(rows: List<MarkAllRow>, view: ChatListView = ChatListView.List): List<String> {
+        if (view == ChatListView.Archived) return emptyList()
+        val ids = LinkedHashSet<String>()
+        for (row in rows) if (row.sessionId != null && row.unreadCount > 0) ids += row.sessionId
+        return ids.toList()
+    }
+
+    /** One listed row as [chatsMarkAllRead] reads it. */
+    data class MarkAllRow(val sessionId: String?, val unreadCount: Int)
 
     /** #EXP-1388 (`rangeCases`): a pointer's range select: the ids between
      *  [anchor] and [target] in list order, both included; no anchor = the

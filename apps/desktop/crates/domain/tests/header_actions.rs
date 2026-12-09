@@ -49,6 +49,9 @@ fn every_pages_lists_are_in_the_one_order() {
         assert_eq!(json!(header_actions_phone(page)), forms["phone"], "{page} phone");
         assert_eq!(json!(header_actions_wide(page)), forms["wide"], "{page} wide");
     }
+    // #EXP-2666: the Chats page's Mark all read is its `page` action.
+    assert_eq!(header_actions_wide("chats"), Some(vec![HeaderAction::Page]));
+    assert_eq!(header_actions_phone("chats"), Some(vec![HeaderAction::Page, HeaderAction::Search, HeaderAction::Inbox]));
 }
 
 #[test]
