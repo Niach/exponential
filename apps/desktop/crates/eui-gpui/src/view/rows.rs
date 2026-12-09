@@ -61,6 +61,8 @@ struct Slot {
     /// The wrapper's extra pixel (flipped to repaint).
     wide: bool,
     used: bool,
+    /// The view holds the row's place (false after a frame built it in place).
+    synced: bool,
 }
 
 #[derive(Default)]
@@ -222,37 +224,49 @@ impl SurfaceView {
 
     /// Row `index` of the List whose element box is `list` (w, h), at
     /// `place`: its cached view, repainted when it changed. `inline` (most
-    /// of the List's rows paint anew anyway: a scroll, a notify) embeds the
-    /// same view uncached: the same element ids (its hover and press carry
-    /// on) and the same current view (an easing row still asks for its own
-    /// frames), without a cache's cost per row.
-    pub(crate) fn cached_row(&self, index: u32, place: Place, list: (f32, f32), inline: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// of the List's rows paint anew anyway: a scroll, a notify) builds it
+    /// in place under its view's element id (its hover and press carry on),
+    /// without a view's cost per row; an easing row then asks the view for
+    /// its frames (every row repaints in them, as without the cache).
+    pub(crate) fn cached_row(&self, index: u32, place: Place, list: (f32, f32), inline: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let id = self.cache.ids.get(index as usize)?.clone();
         let surface = self.this.clone();
         let rows = self.rows.as_ref()?;
         let mut slots = rows.slots.borrow_mut();
         let fresh = !slots.contains_key(&id);
-        let slot = slots.entry(id).or_insert_with(|| Slot { view: cx.new(|_| RowView { surface, index, place, list }), index, place, wide: false, used: false });
+        let slot = slots.entry(id).or_insert_with(|| Slot { view: cx.new(|_| RowView { surface, index, place, list }), index, place, wide: false, used: false, synced: true });
         let moved = slot.index != index || !same_place(&slot.place, &place);
-        let stale = fresh || rows.all || moved || rows.repaint.contains(&index);
+        let stale = fresh || rows.all || moved || rows.repaint.contains(&index) || !slot.synced;
         slot.used = true;
         if stale || inline {
+            rows.built.borrow_mut().push(index);
+            slot.index = index;
+            slot.place = place;
+        }
+        if inline {
+            // Built in place under the view's element id; the view takes
+            // the row's place the next time it paints cached.
+            slot.synced = false;
+            let id = gpui::ElementId::View(slot.view.entity_id());
+            drop(slots);
+            let el = self.paint_node(index, place, window, cx);
+            if rows.animating.contains(&index) {
+                window.request_animation_frame();
+            }
+            return Some(div().id(id).absolute().top_0().left_0().w(px(list.0)).h(px(list.1)).children(el).into_any_element());
+        }
+        if stale {
             if !fresh {
                 slot.wide = !slot.wide;
             }
-            slot.index = index;
-            slot.place = place;
+            slot.synced = true;
             slot.view.update(cx, |row, _| {
                 row.index = index;
                 row.place = place;
                 row.list = list;
             });
-            rows.built.borrow_mut().push(index);
         }
         let view = AnyView::from(slot.view.clone());
-        if inline {
-            return Some(view.into_any_element());
-        }
         let w = list.0 + if slot.wide { 1.0 } else { 0.0 };
         let style = StyleRefinement::default().absolute().top_0().left_0().w(px(w)).h(px(list.1));
         Some(view.cached(style).into_any_element())

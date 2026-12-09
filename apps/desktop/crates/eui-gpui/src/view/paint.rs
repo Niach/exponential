@@ -748,7 +748,7 @@ impl SurfaceView {
             let stale = rows.iter().filter(|&&c| self.row_stale(c, &place)).count();
             let inline = stale * 2 > rows.len();
             for c in rows {
-                out.extend(self.cached_row(c, place, list_box, inline, cx));
+                out.extend(self.cached_row(c, place, list_box, inline, window, cx));
             }
         }
         if !members.is_empty() {
