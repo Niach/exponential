@@ -125,9 +125,17 @@ object DecisionCard {
     private fun fill(template: String, values: Map<String, Any>): String =
         Regex("""\{(\w+)\}""").replace(template) { values[it.groupValues[1]]?.toString() ?: "" }
 
-    /** A step's label: the page's title, else its question's prompt, else `Page n`. */
+    private val ownOrdinal = Regex("""^(\d+)\s*[·.):-]\s+(\S.*)$""", RegexOption.DOT_MATCHES_ALL)
+
+    /** #EXP-2627: a title opening with its own step number (`1 · Idee` on step 1) reads without it. */
+    private fun withoutOwnOrdinal(title: String, index: Int): String {
+        val match = ownOrdinal.find(title) ?: return title
+        return if (match.groupValues[1].toIntOrNull() == index + 1) match.groupValues[2] else title
+    }
+
+    /** A step's label: the page's title (without its own ordinal), else its question's prompt, else `Page n`. */
     fun pageLabel(page: Page, index: Int): String {
-        page.title?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        page.title?.trim()?.takeIf { it.isNotEmpty() }?.let { return withoutOwnOrdinal(it, index) }
         page.question?.prompt?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         return fill(Copy.PAGE_N, mapOf("n" to index + 1))
     }

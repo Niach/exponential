@@ -96,6 +96,7 @@
     "./app-records": "./src/app-records.ts",
     "./settings-mcp": "./src/settings-mcp.ts",
     "./skills": "./src/skills.ts",
+    "./agent-memory": "./src/agent-memory.ts",
     "./design-systems": "./src/design-systems.ts",
     "./design-system-pages": "./src/design-system-pages.ts",
     "./design-system-imports": "./src/design-system-imports.ts",

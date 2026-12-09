@@ -356,6 +356,13 @@ pub struct PickupInput<'a> {
     /// #EXP-1990: the team agents' group chats and the members' names
     /// ([`input_text`] words a person's message there).
     pub member_inputs: &'a MemberInputs,
+    /// #FEED-359: the `sessions` shape is caught up (live, no refetch in
+    /// flight). Only then is a live engine's row MISSING from `sessions`
+    /// gone (a deleted chat) and killed. A refetch replaces the table with
+    /// its first page and fills the rest page by page: a row missing then is
+    /// unknown, and its engine keeps running (killing it reported an end the
+    /// server never decided, and ended working children for real).
+    pub sessions_complete: bool,
 }
 
 /// #EXP-1990 (transcript-grouping.json MEMBER INPUTS): what words a
@@ -730,9 +737,10 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
             actions.push(PickupAction::Release { session_id: session_id.to_string() });
             continue;
         }
+        // #FEED-359: a missing row is gone only once the shape is caught up.
         let gone = rows
             .get(session_id)
-            .map_or(true, |row| row.status_is(SESSION_STATUS_ENDED));
+            .map_or(input.sessions_complete, |row| row.status_is(SESSION_STATUS_ENDED));
         if gone {
             killed.insert(session_id);
             actions.push(PickupAction::Kill { session_id: session_id.to_string() });
@@ -1043,13 +1051,60 @@ static MEMORY_HOLD: std::sync::Mutex<Option<crate::memory_guard::MemoryHold>> = 
 
 /// [`hold_for_memory`] against this machine's `MemAvailable` and floor,
 /// with this process's hold.
+/// #EXP-2582: also holds them while the device is saturated (the last
+/// doctor run's [`crate::lane_queue::last_saturated`]: [`hold_for_saturated`]).
 pub fn drop_memory_held(actions: &mut Vec<PickupAction>) -> Vec<(String, String)> {
+    let saturated = crate::lane_queue::last_saturated().map(|reading| saturated_reason(&reading));
+    let mut tell = {
+        let mut told = locked(&SATURATED_TOLD);
+        hold_for_saturated(told.get_or_insert_with(HashSet::new), actions, saturated.as_deref())
+    };
     if !actions.iter().any(PickupAction::starts_engine) && !memory_held() {
-        return Vec::new();
+        return tell;
     }
     let mut hold = locked(&MEMORY_HOLD);
     let hold = hold.get_or_insert_with(Default::default);
-    hold_for_memory(hold, actions, crate::memory_guard::read_available(), crate::memory_guard::floor())
+    tell.extend(hold_for_memory(hold, actions, crate::memory_guard::read_available(), crate::memory_guard::floor()));
+    tell
+}
+
+/// The sessions told during this saturation (each once; a new one tells again).
+static SATURATED_TOLD: std::sync::Mutex<Option<HashSet<String>>> = std::sync::Mutex::new(None);
+
+/// #EXP-2582 (device-doctor.json `saturated`): while `reason` is set the
+/// device is saturated: drop every action that starts an engine (the row
+/// stays queued, its messages pending; the next pass starts it once the
+/// device has room) and return the sessions to tell, each once per
+/// saturation. `None` = not saturated: forget whom it told.
+pub fn hold_for_saturated(told: &mut HashSet<String>, actions: &mut Vec<PickupAction>, reason: Option<&str>) -> Vec<(String, String)> {
+    let Some(reason) = reason else {
+        told.clear();
+        return Vec::new();
+    };
+    let mut tell = Vec::new();
+    actions.retain(|action| {
+        if !action.starts_engine() {
+            return true;
+        }
+        let session = action.session_id();
+        if told.insert(session.to_string()) {
+            log::info!("pickup: session {session} waits: the device is saturated");
+            tell.push((session.to_string(), reason.to_string()));
+        }
+        false
+    });
+    tell
+}
+
+/// What a session held for saturation reads.
+pub fn saturated_reason(reading: &crate::lane_queue::SaturatedReading) -> String {
+    let detail = match reading.why {
+        crate::lane_queue::lanes::Saturated::Disk => crate::device_doctor::saturated_disk(reading.free_gb, reading.floor_gb),
+        crate::lane_queue::lanes::Saturated::Memory => {
+            crate::device_doctor::saturated_memory(reading.slice.as_deref().unwrap_or("memory"))
+        }
+    };
+    format!("This device is saturated ({detail}): this session starts by itself once there is room.")
 }
 
 // --- #EXP-2589: bus bursts coalesce (eagent coalesce.json) ------------------
@@ -1143,7 +1198,7 @@ pub fn drop_bus_bursts(actions: &mut Vec<PickupAction>, rows: &[SessionRow]) -> 
 /// Whether the last pass held starts for memory (hosts run a pass on their
 /// beat meanwhile: memory coming back moves no row).
 pub fn memory_held() -> bool {
-    locked(&MEMORY_HOLD).as_ref().is_some_and(|hold| hold.short)
+    locked(&MEMORY_HOLD).as_ref().is_some_and(|hold| hold.short) || crate::lane_queue::last_saturated().is_some()
 }
 
 /// Post [`hold_for_memory`]'s reasons into their sessions, off the caller's

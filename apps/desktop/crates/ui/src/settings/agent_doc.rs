@@ -218,3 +218,33 @@ fn clip_row(ink: &Ink, chrome: &Chrome) -> Value {
     json!({"id": "voice_clip", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": ink.r(0.5), "paddingHorizontal": ink.r(1.)},
         "children": [body("voice_clip_pick", true), body("voice_clip_read", false), remove]})
 }
+
+/// #FEED-365 (agent-settings.json `repository`): the Repository row's action
+/// and its `None` option's value (never a repository id: those are UUIDs).
+pub(super) const REPOSITORY: &str = "repository";
+pub(super) const REPOSITORY_NONE: &str = "__none__";
+
+/// #FEED-365: THE Repository row (the board form's `row` Select), bound to
+/// `/pane/repository`; an unset or unknown pick reads `None` muted (the
+/// placeholder).
+pub(super) fn repository_row() -> Value {
+    let copy = &domain::agent_settings::AGENT_REPOSITORY.copy;
+    select_row("repository", &copy.label, "repository", REPOSITORY, json!({"placeholder": copy.none.clone()}))
+}
+
+/// #FEED-365: the Repository row's `{value, options}`: `None` first, then
+/// the team's synced repositories by full name (case-insensitive); the value
+/// reads `agentRepositoryValue` (empty = the muted `None` placeholder).
+pub(super) fn repository_projection(team_id: &str, picked: Option<&str>, cx: &App) -> Value {
+    let mut repositories = sync::Store::try_global(cx).map(|store| store.collections().repositories_in_team(team_id, cx)).unwrap_or_default();
+    repositories.sort_by(|a, b| a.full_name.to_lowercase().cmp(&b.full_name.to_lowercase()).then_with(|| a.id.cmp(&b.id)));
+    let (_, muted) = domain::agent_settings::agent_repository_value(picked, repositories.iter().map(|repo| (repo.id.as_str(), repo.full_name.as_str())));
+    let mut options = vec![json!({"label": domain::agent_settings::AGENT_REPOSITORY.copy.none, "value": REPOSITORY_NONE})];
+    options.extend(repositories.iter().map(|repo| json!({"label": repo.full_name, "value": repo.id, "icon": "ui-github"})));
+    json!({"value": if muted { "" } else { picked.unwrap_or_default() }, "options": options})
+}
+
+/// #FEED-365: a Repository pick's id (`None` = the `None` option).
+pub(super) fn picked_repository(value: &str) -> Option<String> {
+    (value != REPOSITORY_NONE && !value.is_empty()).then(|| value.to_string())
+}

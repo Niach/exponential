@@ -268,7 +268,7 @@
         "slots": {
           "leading": { "part": "status", "component": "StatusGlyph", "props": { "status": "{props.status}" } },
           "trailing": {
-            "part": "trailing", "component": "Stack", "props": { "direction": "horizontal", "gap": "xs", "align": "center" },
+            "part": "meta", "component": "Stack", "props": { "direction": "horizontal", "gap": "xs", "align": "center" },
             "$any": ["props.labels", "props.assigneeName", "props.blocked", { "$not": { "$eq": ["{props.priority|none}", "none"] } }],
             "children": [
               { "part": "blocked", "component": "Icon", "$if": "props.blocked", "props": { "name": "relation-blocked-by", "size": "sm", "tone": "danger" } },

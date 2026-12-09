@@ -270,7 +270,7 @@ pub struct LayerSpec {
     /// LTR, left in RTL.
     pub mirror: bool,
     /// #EXP-2549: a `panel` Dialog: `Some(false)` = the centred
-    /// `PANEL_WIDTH` × `PANEL_HEIGHT` frame, `Some(true)` = the full-screen
+    /// `panel_frame` (it grows with the view), `Some(true)` = the full-screen
     /// sheet below `sm` (its content inset by the safe area).
     pub panel: Option<bool>,
 }

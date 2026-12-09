@@ -24,8 +24,6 @@ public enum SettingsDialogTables {
         public let description: String?
     }
 
-    public static let frameWidth = 860
-    public static let frameHeight = 600
     public static let sidebarWidth = 256
 
     public static let pages: [Page] = [

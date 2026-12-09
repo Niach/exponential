@@ -1,26 +1,25 @@
 //! #EXP-2268 (issue-move.json, #EXP-2255): moving an issue to another board,
 //! the Board chip's and the row menu's one flow. THE ScopePicker
-//! ([`crate::scope_pill`], team › board) over every team's boards, then the
+//! ([`crate::scope_pill`], team › board; #EXP-2628 the genUI Select under the
+//! chip, or at the pointer from the row menu) over every team's boards, then the
 //! confirm: a same-team pick keeps the plain prompt, a CROSS-TEAM pick opens
 //! the move dialog fed by `issues.movePreview`: To = Team › Board, the "What
 //! changes" rows, the server's refusal inline with the submit disabled.
 //! Copy and row order are iOS `IssueMove.swift`'s.
 
-use std::cell::Cell;
 use std::rc::Rc;
 
 use api::issues::IssueMovePreview;
 use domain::rows::Issue;
 use domain::scope_picker::ScopeValue;
 use gpui::prelude::*;
-use gpui::{div, px, size, AnyElement, App, Context, Render, SharedString, Window};
+use gpui::{anchored, deferred, div, px, AnyElement, App, Context, EntityId, Global, Pixels, Point, Render, SharedString, Window, WindowId};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _};
 use sync::Store;
 
-use crate::native_dialog::{self, AlertSpec, DialogContent, DialogSpec};
-use crate::picker::Picker;
+use crate::native_dialog::{self, AlertSpec};
 use crate::queries;
-use crate::scope_pill::{OnScopePick, ScopePill, Surface};
+use crate::scope_pill::{Hosted, OnScopePick, ScopePill, Surface};
 
 pub(crate) const PICKER_TITLE: &str = "Move to board";
 const ARROW: &str = "→";
@@ -56,12 +55,17 @@ pub(crate) fn can_move(board_id: &str, cx: &App) -> bool {
         && crate::scope_pill::world(only(board_id, cx).as_deref(), cx).boards.iter().any(|board| board.id != board_id)
 }
 
-/// THE ScopePicker on the host's trigger, the issue's board checked; picking
-/// that board is a no-op.
-pub(crate) fn picker(id: impl Into<SharedString>, board_id: &str, trigger: impl IntoElement, on_pick: OnScopePick, cx: &mut App) -> Picker<String> {
+/// THE ScopePicker (#EXP-2628: the genUI Select) under the host's trigger
+/// (the issue header's board chip), the issue's board checked; picking that
+/// board is a no-op.
+pub(crate) fn chip(id: impl Into<SharedString>, board_id: &str, trigger: AnyElement, on_pick: OnScopePick, cx: &App) -> AnyElement {
+    pill(id.into(), board_id, on_pick, cx).hosted(Hosted::Trigger(trigger))
+}
+
+fn pill(id: SharedString, board_id: &str, on_pick: OnScopePick, cx: &App) -> ScopePill {
     let current = board_id.to_string();
     ScopePill {
-        id: id.into(),
+        id,
         surface: Surface::Move,
         multi: false,
         value: ScopeValue { board_id: Some(current.clone()), ..Default::default() },
@@ -77,49 +81,54 @@ pub(crate) fn picker(id: impl Into<SharedString>, board_id: &str, trigger: impl 
             }
         }),
     }
-    .picker(trigger.into_any_element(), cx)
 }
 
-/// The picker in a dialog, for the row menu's "Move to board".
-pub(crate) fn open_picker(issue: &Issue, window: &mut Window, cx: &mut App) {
-    let issue = issue.clone();
-    let spec = DialogSpec::new(PICKER_TITLE, size(px(416.), px(0.))).hug();
-    native_dialog::open_dialog_window(window, cx, spec, move |_, cx| {
-        DialogContent::new(cx.new(|_| MovePicker { issue, answered: Rc::default() })).padless()
-    });
-}
-
-struct MovePicker {
+/// #EXP-2628: the row menu's "Move to board" in flight: THE Select opens at
+/// the pointer, over the list that asked (`host` repaints it).
+struct PendingMove {
     issue: Issue,
-    /// A pick closes the dialog itself (the confirm follows it); the rows'
-    /// own dismiss (Escape, the current board) closes it otherwise.
-    answered: Rc<Cell<bool>>,
+    at: Point<Pixels>,
+    window: WindowId,
+    host: EntityId,
 }
 
-impl Render for MovePicker {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _span = tracing::trace_span!("render", view = "MovePicker").entered();
-        let (issue, answered, closed) = (self.issue.clone(), self.answered.clone(), self.answered.clone());
-        let picker = picker(
-            "move-issue",
-            &self.issue.board_id,
-            gpui::Empty,
-            Rc::new(move |board_id, window, cx| {
-                if !answered.replace(true) {
-                    let issue = issue.clone();
-                    native_dialog::close_then(window, cx, move |window, cx| confirm(&issue, board_id, window, cx));
-                }
-            }),
-            cx,
-        )
-        .inline()
-        .open(Rc::new(move |window, cx| {
-            if !closed.replace(true) {
-                native_dialog::close_dialog_window(window, cx);
-            }
-        }));
-        div().w_full().px_2().pb_2().child(picker.render(window, cx))
+#[derive(Default)]
+struct Pending(Option<PendingMove>);
+
+impl Global for Pending {}
+
+/// The row menu's "Move to board": the picker opens where the menu was.
+pub(crate) fn open_picker(issue: &Issue, host: EntityId, window: &mut Window, cx: &mut App) {
+    let at = window.mouse_position();
+    cx.default_global::<Pending>().0 = Some(PendingMove { issue: issue.clone(), at, window: window.window_handle().window_id(), host });
+    cx.notify(host);
+}
+
+/// The pending move's popup, for the list that opened it (`host`).
+pub(crate) fn pending_select(host: EntityId, window: &Window, cx: &App) -> Option<AnyElement> {
+    let pending = cx.try_global::<Pending>()?.0.as_ref()?;
+    if pending.host != host || pending.window != window.window_handle().window_id() {
+        return None;
     }
+    let issue = pending.issue.clone();
+    let id = SharedString::from(format!("move-issue-{}", issue.id));
+    let board_id = issue.board_id.clone();
+    let select = pill(
+        id,
+        &board_id,
+        Rc::new(move |board_id, window, cx| {
+            let issue = issue.clone();
+            window.defer(cx, move |window, cx| confirm(&issue, board_id, window, cx));
+        }),
+        cx,
+    )
+    .hosted(Hosted::Hidden {
+        on_close: Rc::new(move |_, cx| {
+            cx.default_global::<Pending>().0 = None;
+            cx.notify(host);
+        }),
+    });
+    Some(deferred(anchored().position(pending.at).child(select)).with_priority(gpui_base::POPUP_PRIORITY).into_any_element())
 }
 
 // ---------------------------------------------------------------------------

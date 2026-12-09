@@ -17,6 +17,8 @@ import { causingSessionId, inAutomation } from "@/lib/apps/automation-scope"
 import { insertMessage } from "@/lib/sessions/messages"
 import type { Tx } from "@/lib/sessions/tx"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
+import { triggerCardHint } from "@exp/domain-contract/agent-settings"
+import { firedEntry, noteTriggerFailure, noteWakeFired } from "@/lib/agents/trigger-failures"
 
 // NEW-2: the SERVER fires an agent's triggers (the device armed nothing
 // since migration 0182). A firing = a message into the agent OWNER's
@@ -125,6 +127,8 @@ export async function emitTriggerFailures(failures: readonly TriggerFailure[]): 
   if (failures.length === 0) return
   const { emitEventInTx } = await import(`@/lib/events`)
   for (const f of failures) {
+    // #FEED-365: identical failures in a row pause the trigger.
+    await noteTriggerFailure(f.agentId, f.triggerId, f.reason)
     await db
       .transaction((tx) =>
         emitEventInTx(tx, {
@@ -155,6 +159,7 @@ export async function postAgentInputInTx(
   // #EXP-2161: a space's write wakes no agent in its member's name.
   if (deviceRestrictedUser() === userId) throw new TRPCError({ code: `FORBIDDEN`, message: SPACE_KEY_MESSAGE })
   const { session, created } = await conversationInTx(tx, agent, userId)
+  await noteAgentRun(tx, agent.id)
   const text = typeof body === `function` ? body(session) : body
   // #EXP-1849: a fresh app root opens with the app brief, like the editor's.
   const brief = created && session.appId ? await appBriefOf(tx, session.appId) : null
@@ -174,6 +179,15 @@ export async function postAgentInputInTx(
   })
   // #EXP-1849: the row's own device (an app agent's slot may be empty).
   return created ?? { ownerId: agent.ownerId, deviceId: session.deviceId ?? agent.deviceId }
+}
+
+/** #EXP-2583: a wake the server posts into an agent counts as its run
+ *  (`agents.last_run_at`, `run_count`; server-only). */
+export async function noteAgentRun(tx: Tx, agentId: string, at: Date = new Date()): Promise<void> {
+  await tx
+    .update(agents)
+    .set({ lastRunAt: at, runCount: sql`${agents.runCount} + 1` })
+    .where(eq(agents.id, agentId))
 }
 
 /** The app brief of a fresh app root (`editorBrief`). */
@@ -319,7 +333,8 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
       if (due.length > 0 && (prompted || !lastFired || (await moved(lastFired)))) {
         const body = due
           .map((d) => {
-            const line = TRIGGER_COPY.schedule(d.cron, d.tz, d.caughtUp)
+            // #FEED-365: the woken agent's way to say the run failed.
+            const line = `${TRIGGER_COPY.schedule(d.cron, d.tz, d.caughtUp)} ${triggerCardHint(d.trigger.id)}`
             return d.trigger.prompt ? `${fillPrompt(d.trigger.prompt, { firedAt: d.at.toISOString() })}\n\n${line}` : line
           })
           .join(`\n`)
@@ -332,6 +347,8 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
               .where(eq(messages.id, tick.id))
             if (!tick.pending) {
               hosts.push({ ownerId: agent.ownerId, deviceId: agent.deviceId })
+              // #EXP-2583: a re-armed tick is a run (an unread one is the same run).
+              await noteAgentRun(tx, agent.id, now)
               // #EXP-2583: a re-armed card is a firing (an unread one taking
               // new text is the same firing).
               await emitTriggerFiredInTx(tx, agent, due[0]!.trigger, tick.sessionId, null)
@@ -339,7 +356,8 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
           } else {
             hosts.push(await postFiring(tx, agent, due[0]!.trigger, body, null))
           }
-          for (const d of due) state[d.trigger.id] = { ...state[d.trigger.id], firedAt: d.at.toISOString() }
+          // #FEED-365: a firing after one that reported nothing resets its count.
+          for (const d of due) state[d.trigger.id] = firedEntry(state[d.trigger.id] ?? {}, d.at.toISOString())
           count += due.length
         } catch (error) {
           // The agent's device is gone for its owner: nothing can run the
@@ -418,6 +436,7 @@ export async function fireEventTriggersInTx(
   // #EXP-2583: a `trigger.*` event never fires the agent it is about.
   const aboutAgent = isTriggerEvent(event.name) ? ((event.payload as { agentId?: unknown } | null)?.agentId ?? null) : null
   const failures: TriggerFailure[] = []
+  const fired: Array<{ agentId: string; triggerId: string }> = []
   for (const agent of rows) {
     if (agent.id === aboutAgent) continue
     if (assistantWithoutDevice(agent)) continue
@@ -434,13 +453,14 @@ export async function fireEventTriggersInTx(
             agent,
             trigger,
             (conversation) => {
-              const line = body(conversation)
+              const line = `${body(conversation)}\n\n${triggerCardHint(trigger.id)}`
               return trigger.prompt ? `${fillPrompt(trigger.prompt, { event: { ...(event.payload ?? {}), name: event.name }, firedAt: event.createdAt.toISOString() })}\n\n${line}` : line
             },
             event
           )
         )
         count += 1
+        fired.push({ agentId: agent.id, triggerId: trigger.id })
       } catch (error) {
         console.warn(`[agent-triggers] event trigger ${trigger.id} of agent ${agent.id} not fired:`, error)
         if (!isTriggerEvent(event.name)) {
@@ -452,6 +472,12 @@ export async function fireEventTriggersInTx(
   for (const host of hosts) nudge(host)
   // After the emitting transaction: a failed post may have aborted it.
   if (failures.length > 0) setImmediate(() => void emitTriggerFailures(failures))
+  // #FEED-365: after the commit too (the post may hold the agent's row).
+  if (fired.length > 0) {
+    setImmediate(() => {
+      for (const f of fired) void noteWakeFired(f.agentId, f.triggerId).catch((err) => console.warn(`[agent-triggers] firing not noted:`, err))
+    })
+  }
   // The loop guard: what an automation run emits runs nothing.
   if (runAgents.length > 0 && !inAutomation()) {
     const causing = causingSessionId()

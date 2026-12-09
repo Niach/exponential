@@ -118,6 +118,8 @@ describe.skipIf(!ready.ok)(`agent schedules (NEW-2)`, () => {
     expect(fired[0]!.card).toMatchObject({ kind: `event`, event: `trigger_fired`, agentId: bot.id, triggerId: trigger.id })
     const state = (await db.select().from(agents).where(eq(agents.id, bot.id)))[0]!.triggerState[trigger.id]!
     expect(state.firedAt).toBe(`2020-01-01T09:30:00.000Z`)
+    // #EXP-2583: the firing is the agent's run.
+    expect((await db.select().from(agents).where(eq(agents.id, bot.id)))[0]).toMatchObject({ runCount: 1 })
 
     // The next day, the server slept over 09:30: the 13:00 tick catches it
     // up once; the unread firing of yesterday is still there, so it SKIPS.
@@ -131,6 +133,8 @@ describe.skipIf(!ready.ok)(`agent schedules (NEW-2)`, () => {
     expect(fired).toHaveLength(1)
     expect(fired[0]!.body).toContain(`caught up`)
     expect(fired[0]!.consumedAt).toBeNull()
+    // The skipped tick was no run; the re-armed card is the second.
+    expect((await db.select().from(agents).where(eq(agents.id, bot.id)))[0]).toMatchObject({ runCount: 2 })
     // A paused trigger never fires (its bookkeeping waits for a resume); a
     // removed one loses its entry on the next tick.
     await db.update(agents).set({ triggers: [{ ...trigger, enabled: false }] as never }).where(eq(agents.id, bot.id))

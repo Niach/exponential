@@ -68,7 +68,7 @@ import com.exponential.app.domain.IssueStatusResolver
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.picker.AssigneePicker
 import com.exponential.app.domain.ScopePicker
-import com.exponential.app.ui.scope.ScopePickerSheet
+import com.exponential.app.ui.scope.ScopeSelect
 import com.exponential.app.ui.components.picker.PriorityPicker
 import com.exponential.app.ui.components.picker.StatusPicker
 import com.exponential.app.ui.components.issuePriorityPickerOptions
@@ -1028,15 +1028,16 @@ fun IssueFace(
     // the issue (new identifier), so it's consequential. #EXP-2274: THE
     // ScopePicker over every team's boards.
     if (activeSheet == IssueSheet.MoveBoard && issue != null && isModerator) {
-        ScopePickerSheet(
+        ScopeSelect(
             source = moveScope,
             mode = ScopePicker.Mode.TEAM_BOARD,
             value = ScopePicker.Value(teamId = state.board?.teamId, boardId = issue.boardId),
-            onPick = { option ->
-                if (option.board != issue.boardId) moveTarget = option.board?.let { moveScope.boards[it] }
+            onChange = { next ->
+                if (next.boardId != issue.boardId) moveTarget = next.boardId?.let { moveScope.boards[it] }
             },
-            onDismiss = { controller.activeSheet = null },
-            title = "Move to board",
+            open = true,
+            hidden = true,
+            onOpenChange = { if (!it) controller.activeSheet = null },
         )
     }
 

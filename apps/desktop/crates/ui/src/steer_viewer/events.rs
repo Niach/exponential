@@ -260,7 +260,6 @@ impl SteerSessionView {
     }
 
     pub(super) fn apply_events(&mut self, events: impl IntoIterator<Item = ViewerEvent>, cx: &mut gpui::Context<Self>) {
-        let pulse = feed_pulse(&self.feed);
         let events: Vec<ViewerEvent> = events.into_iter().collect();
         self.record_feed(&events, cx);
         for event in events {
@@ -270,7 +269,6 @@ impl SteerSessionView {
             self.note_compaction(was_compacting, cx);
         }
         self.refresh_derived();
-        self.note_feed_moved(pulse);
         self.keep_stream_slots(cx);
         cx.notify();
     }
@@ -396,70 +394,24 @@ impl SteerSessionView {
         }
     }
 
-    /// FEED-26 — every phase assignment that is not an END goes through here.
-    /// The edge INTO `Live` starts the stale-activity clock: a run that has
-    /// only just connected has not been quiet for anything yet, and its feed
-    /// may not move for a while after the handshake.
+    /// Every phase assignment that is not an END goes through here.
     pub(super) fn note_phase(&mut self, phase: ViewerPhase) {
-        if phase == ViewerPhase::Live && self.phase != ViewerPhase::Live {
-            self.last_activity = std::time::Instant::now();
-        }
         self.phase = phase;
     }
 
-    /// Stamp the stale-activity clock when the feed actually moved between
-    /// `before` and now (a latest-wins state kind — config, usage, the
-    /// published diff — appends nothing and is not activity the reader can
-    /// see).
-    pub(super) fn note_feed_moved(&mut self, before: FeedPulse) {
-        if feed_pulse(&self.feed) != before {
-            self.last_activity = std::time::Instant::now();
-        }
-    }
-
-    /// FEED-26: whole minutes of quiet, or `None` while the header must keep
-    /// saying "Live" — see [`STALE_ACTIVITY_AFTER`]. Paused, awaiting an
-    /// answer and compacting are all deliberate quiet: the header already
-    /// says what is happening, and none of them is a stalled run.
-    pub(super) fn stale_minutes(&self, paused: bool, awaiting: bool) -> Option<u64> {
-        if paused || awaiting || self.phase != ViewerPhase::Live {
-            return None;
-        }
-        if self.feed.compacting().is_some() {
-            return None;
-        }
-        // EXP-848: "No activity for N min" under a pulsing "Working…" was a
-        // contradiction — the header and the spinner disagreed because one
-        // read the clock and the other nothing at all. With the turn slot the
-        // answer is unambiguous: a run whose agent is mid-turn is thinking or
-        // inside a long tool, which is not a stall. Quiet + NO turn in flight
-        // is the real FEED-26 case, and that is what the caption now names.
-        if self.working_now() {
-            return None;
-        }
-        let quiet = self.last_activity.elapsed();
-        (quiet >= STALE_ACTIVITY_AFTER).then(|| quiet.as_secs() / 60)
-    }
-
-    /// FEED-26 — the header's own beat. The feed is clock-free and a stalled
-    /// run produces no events by definition, so the minute count needs a
-    /// wakeup of its own; it only repaints once a live run is ACTUALLY quiet
-    /// past the window (or, EXP-831, while a rate-limit wall counts down),
-    /// so an ordinary session pays a timer and nothing else.
-    pub(super) fn arm_stale_tick(&self, cx: &mut gpui::Context<Self>) {
+    /// EXP-831 — the rate-limit wall's own beat: its countdown is clock
+    /// driven, so it repaints every [`WALL_TICK`] while a wall shows and
+    /// once past its expiry (that repaint takes the banner down). #EXP-2555:
+    /// nothing else repaints here; the desktop header has no "No activity
+    /// for N min" caption (FEED-26) since EXP-1245 (#1017), and an idle open session
+    /// drew a frame per tick for it.
+    pub(super) fn arm_wall_tick(&self, cx: &mut gpui::Context<Self>) {
         cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(STALE_TICK).await;
+            cx.background_executor().timer(WALL_TICK).await;
             if this
                 .update(cx, |this, cx| {
-                    let paused = this.paused(cx);
-                    let awaiting = !this.active.is_empty();
-                    // The wall check runs one tick PAST the expiry too: the
-                    // last repaint is the one that takes the banner down.
                     let now_ms = chrono::Utc::now().timestamp_millis();
-                    let wall = this.rate_limit_wall_showing(
-                        now_ms - STALE_TICK.as_millis() as i64,
-                    );
-                    if wall || this.stale_minutes(paused, awaiting).is_some() {
+                    if this.rate_limit_wall_showing(now_ms - WALL_TICK.as_millis() as i64) {
                         cx.notify();
                     }
                 })
@@ -492,7 +444,6 @@ impl SteerSessionView {
                 tool_call_id,
             } => {
                 let was_compacting = self.feed.compacting().is_some();
-                let pulse = feed_pulse(&self.feed);
                 let before = self.feed.items().last().map(|item| item.id);
                 self.note_duplicate_agent(&event, cx);
                 self.feed.apply(event);
@@ -511,7 +462,6 @@ impl SteerSessionView {
                     }
                 }
                 self.refresh_derived();
-                self.note_feed_moved(pulse);
                 self.note_compaction(was_compacting, cx);
                 self.keep_stream_slots(cx);
             }
@@ -659,13 +609,11 @@ impl SteerSessionView {
                 let trigger = trigger.filter(|&trigger| kind.is_some_and(|kind| steer::enet_steer::replay_commits(kind, trigger)));
                 if let Some(trigger) = trigger {
                     let was_compacting = this.feed.compacting().is_some();
-                    let pulse = feed_pulse(&this.feed);
                     // Re-minted ids: see the `ViewerEvent::Synced` arm.
                     this.edit_memo.clear();
                     this.feed.commit_on(trigger);
                     this.replayed = true;
                     this.refresh_derived();
-                    this.note_feed_moved(pulse);
                     this.note_compaction(was_compacting, cx);
                     this.staging_started = None;
                     this.staging_armed = false;

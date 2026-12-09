@@ -50,7 +50,6 @@ use crate::pickers::{
 
 pub(crate) mod account_picker;
 pub(crate) mod assignee_picker;
-pub(crate) mod board_picker;
 pub(crate) mod device_picker;
 pub(crate) mod icon_picker;
 pub(crate) mod issue_picker;
@@ -2418,7 +2417,7 @@ mod tests {
     async fn every_typed_picker_renders_through_the_primitive(cx: &mut gpui::TestAppContext) {
         use std::cell::Cell;
 
-        use domain::rows::{Board, Issue, Label, User};
+        use domain::rows::{Issue, Label, User};
         use domain::statuses::default_resolved_statuses;
         use gpui::{IntoElement as _, ParentElement as _, Styled as _};
 
@@ -2459,7 +2458,7 @@ mod tests {
 
         struct Pickers {
             seen: Rc<Cell<u32>>,
-            surfaces: Rc<Cell<[Option<PickerSurface>; 9]>>,
+            surfaces: Rc<Cell<[Option<PickerSurface>; 8]>>,
         }
 
         impl gpui::Render for Pickers {
@@ -2470,10 +2469,9 @@ mod tests {
             ) -> impl IntoElement {
                 let seen = self.seen.clone();
                 let surfaces = self.surfaces.clone();
-                let mut mounted: [Option<PickerSurface>; 9] = [None; 9];
+                let mut mounted: [Option<PickerSurface>; 8] = [None; 8];
                 let noop: OnPickerChange<String> = Rc::new(|_, _, _| {});
 
-                let boards = vec![Board::seeded("board-1", "team-1", "Mobile Bugs")];
                 let issues = vec![issue_row("issue-1", "EXP-1")];
                 let labels: Vec<Label> = vec![serde_json::from_value(serde_json::json!({
                     "id": "label-1",
@@ -2510,58 +2508,54 @@ mod tests {
                 // Each constructor is bound to a `Picker<_>` FIRST — that
                 // binding is the type assertion the contract asks for — and
                 // only then rendered through the primitive.
-                let board: Picker<String> =
-                    board_picker::board_picker(&boards, None, probe(&seen, 0), noop.clone());
-                mounted[0] = Some(board.surface());
                 let issue: Picker<String> =
-                    issue_picker::issue_multi_picker(&issues, vec![], probe(&seen, 1), noop.clone());
-                mounted[1] = Some(issue.surface());
+                    issue_picker::issue_multi_picker(&issues, vec![], probe(&seen, 0), noop.clone());
+                mounted[0] = Some(issue.surface());
                 let account: Picker<String> =
-                    account_picker::account_picker(&accounts, None, probe(&seen, 2), noop.clone());
-                mounted[2] = Some(account.surface());
+                    account_picker::account_picker(&accounts, None, probe(&seen, 1), noop.clone());
+                mounted[1] = Some(account.surface());
                 let device: Picker<String> =
-                    device_picker::device_picker(&devices, None, probe(&seen, 3), noop.clone());
-                mounted[3] = Some(device.surface());
+                    device_picker::device_picker(&devices, None, probe(&seen, 2), noop.clone());
+                mounted[2] = Some(device.surface());
                 let assignee: Picker<String> = assignee_picker::assignee_picker(
                     &members,
                     &[],
                     PickerMode::Single,
                     vec![],
                     true,
-                    probe(&seen, 4),
+                    probe(&seen, 3),
                     noop.clone(),
                 );
-                mounted[4] = Some(assignee.surface());
+                mounted[3] = Some(assignee.surface());
                 let icon: Picker<String> = icon_picker::icon_picker(
                     icon_picker::IconSet::Device,
                     None,
-                    probe(&seen, 5),
+                    probe(&seen, 4),
                     noop.clone(),
                 );
-                mounted[5] = Some(icon.surface());
+                mounted[4] = Some(icon.surface());
                 let status: Picker<String> = status_picker::status_picker(
                     &statuses,
                     PickerMode::Single,
                     vec![],
-                    probe(&seen, 6),
+                    probe(&seen, 5),
                     noop.clone(),
                 );
-                mounted[6] = Some(status.surface());
+                mounted[5] = Some(status.surface());
                 let priority: Picker<domain::IssuePriority> = priority_picker::priority_picker(
                     PickerMode::Single,
                     vec![],
-                    probe(&seen, 7),
+                    probe(&seen, 6),
                     Rc::new(|_, _, _| {}),
                 );
-                mounted[7] = Some(priority.surface());
+                mounted[6] = Some(priority.surface());
                 let label: Picker<String> =
-                    label_picker::label_picker(&labels, vec![], probe(&seen, 8), noop.clone());
-                mounted[8] = Some(label.surface());
+                    label_picker::label_picker(&labels, vec![], probe(&seen, 7), noop.clone());
+                mounted[7] = Some(label.surface());
 
                 surfaces.set(mounted);
                 v_flex()
                     .w(px(400.))
-                    .child(board.render(window, cx))
                     .child(issue.render(window, cx))
                     .child(account.render(window, cx))
                     .child(device.render(window, cx))
@@ -2574,7 +2568,7 @@ mod tests {
         }
 
         let seen = Rc::new(Cell::new(0u32));
-        let surfaces = Rc::new(Cell::new([None; 9]));
+        let surfaces = Rc::new(Cell::new([None; 8]));
         let (seen_out, surfaces_out) = (seen.clone(), surfaces.clone());
         cx.update(|cx| {
             gpui_component::init(cx);
@@ -2604,12 +2598,11 @@ mod tests {
 
         assert_eq!(
             seen_out.get(),
-            (1 << 9) - 1,
-            "all nine typed pickers mounted their trigger through Picker::render"
+            (1 << 8) - 1,
+            "all eight typed pickers mounted their trigger through Picker::render"
         );
         let mounted = surfaces_out.get();
         let expected = [
-            PickerSurface::Search, // board   — searchable
             PickerSurface::Search, // issue   — searchable, multi
             PickerSurface::Menu,   // account — a short single pick
             PickerSurface::Menu,   // device  — a short single pick

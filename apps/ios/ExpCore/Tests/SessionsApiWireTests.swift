@@ -319,6 +319,14 @@ final class SessionsApiWireTests: XCTestCase {
         XCTAssertEqual(moved["account"] as? String, "p-2")
         XCTAssertEqual(moved["sortOrder"] as? Double, 3)
 
+        // #FEED-365: the repository, an explicit null clears it.
+        let repository = try json(UpdateAgentInput(id: "ag-1", patch: AgentPatch(repositoryId: .some("r-1"))))
+        XCTAssertEqual(repository.keys.sorted(), ["id", "repositoryId"])
+        XCTAssertEqual(repository["repositoryId"] as? String, "r-1")
+        let noRepository = try json(UpdateAgentInput(id: "ag-1", patch: AgentPatch(repositoryId: .some(nil))))
+        XCTAssertTrue(noRepository["repositoryId"] is NSNull)
+        XCTAssertFalse(AgentPatch(repositoryId: .some(nil)).isEmpty)
+
         // #EXP-1661: the whole skill list, an EMPTY one included ("none").
         let skills = try json(UpdateAgentInput(id: "ag-1", patch: AgentPatch(skillIds: ["s-1", "s-2"])))
         XCTAssertEqual(skills.keys.sorted(), ["id", "skillIds"])

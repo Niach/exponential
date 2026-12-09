@@ -41,7 +41,7 @@ data class ScopeSource(
                 // The issue lists' order (sortOrder, ties by id), kept by the
                 // model's stable sort.
                 boards = boards.sortedBy { it.id }
-                    .map { ScopePicker.Board(it.id, it.teamId, it.name, it.prefix, it.sortOrder, it.icon, it.repositoryId) },
+                    .map { ScopePicker.Board(it.id, it.teamId, it.name, it.prefix, it.sortOrder, it.icon, it.repositoryId, it.color) },
                 repositories = repositories.map { ScopePicker.Repository(it.id, it.teamId, it.fullName) },
             ),
             teamIcons = teams.associate { it.id to it.iconUrl },

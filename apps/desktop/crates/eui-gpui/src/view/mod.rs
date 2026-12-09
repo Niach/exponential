@@ -61,7 +61,7 @@ use state::NodeCache;
 
 pub(crate) use input::Field;
 pub use composer_paste::{clipboard_has_files, clipboard_images, PastedImage};
-pub use events::ListExternalPhase;
+pub use events::{ListExternalPhase, HOVER_GRACE, TOOLTIP_DELAY};
 pub use motion::NodeEntrance;
 pub use state::{focus_order, is_focusable, next_focus, NodeFlags};
 pub use tree_filter::{current_tree_filter, with_tree_filter, TreeFilter};
@@ -185,6 +185,12 @@ pub(crate) struct Interaction {
     /// Focus that arrived from the keyboard (`:focus-visible`).
     pub focus_visible: bool,
     pub dragover: bool,
+    /// #EXP-2555: a hover trigger's open delay runs (`hover-pending`: it
+    /// looks hovered at once, its overlay waits).
+    pub hover_pending: bool,
+    /// #EXP-2555: the pointer left an open hover trigger; its overlay holds
+    /// through the grace (`hover-hold`, never styled).
+    pub hover_hold: bool,
 }
 
 impl Interaction {
@@ -192,6 +198,12 @@ impl Interaction {
         let mut out = Vec::new();
         if self.hover {
             out.push("hover".to_string());
+        }
+        if self.hover_pending {
+            out.push("hover-pending".to_string());
+        }
+        if self.hover_hold {
+            out.push("hover-hold".to_string());
         }
         if self.pressed {
             out.push("pressed".to_string());
@@ -431,7 +443,10 @@ pub struct SurfaceView {
     /// EXP-1604: Motions show their posters while the window is inactive.
     motion_background_pause: bool,
     revisions: HashMap<String, u64>,
-    hover_timer: Option<(String, Task<()>)>,
+    /// #EXP-2555: a hover trigger's open delay or leave grace, per
+    /// trigger (moving from one trigger onto the next never cancels the
+    /// other's).
+    hover_timers: HashMap<String, Task<()>>,
     /// The core's hover-overlay close delays (`OutEvent::HoverTimer`).
     hover_close_timers: HashMap<String, Task<()>>,
     open_layers: Vec<String>,
@@ -730,7 +745,7 @@ impl SurfaceView {
             ci_leaves: Default::default(),
             motion_background_pause: true,
             revisions: HashMap::new(),
-            hover_timer: None,
+            hover_timers: HashMap::new(),
             hover_close_timers: HashMap::new(),
             open_layers: Vec::new(),
             layer_return: HashMap::new(),
@@ -906,9 +921,14 @@ impl SurfaceView {
     /// Write `value` at `path` of the data model (`None` removes); a
     /// refused write (VAPP-103: pointer limits, an index past the end of an
     /// array) changes nothing and returns the reason.
+    /// #EXP-2555: the value already there is no write: no notify, and the
+    /// measure memo keeps its answer (a host re-sending an unchanged
+    /// document cost a frame and a whole layout pass).
     pub fn set_data(&mut self, path: &str, value: Option<serde_json::Value>, cx: &mut Context<Self>) -> Result<(), String> {
+        if !self.note_data(path, value.as_ref()) {
+            return Ok(());
+        }
         self.changed = true;
-        self.note_data(path, value.as_ref());
         self.surface.set_data(path, value)?;
         cx.notify();
         Ok(())
@@ -920,8 +940,10 @@ impl SurfaceView {
     /// draws is kept for the NEXT frame, which re-rendered and re-prepainted
     /// the parent's whole subtree a second time for nothing.
     pub fn set_data_in_render(&mut self, path: &str, value: Option<serde_json::Value>) -> Result<(), String> {
+        if !self.note_data(path, value.as_ref()) {
+            return Ok(());
+        }
         self.changed = true;
-        self.note_data(path, value.as_ref());
         self.surface.set_data(path, value)
     }
 
@@ -1112,11 +1134,13 @@ impl SurfaceView {
     }
 
     /// A host write at `path`: a changed value moves the data generation
-    /// (a filtered view re-derives its tree).
-    fn note_data(&mut self, path: &str, value: Option<&serde_json::Value>) {
-        if self.surface.data().pointer(path) != value {
+    /// (a filtered view re-derives its tree). Whether it changed anything.
+    fn note_data(&mut self, path: &str, value: Option<&serde_json::Value>) -> bool {
+        let changed = self.surface.data().pointer(path) != value;
+        if changed {
             self.data_gen += 1;
         }
+        changed
     }
 
     /// #EXP-2549: inside a [`TreeFilter`] scope show the filter's view of
@@ -1414,7 +1438,7 @@ impl SurfaceView {
         self.stats.wall_ns = wall_ns;
         self.stats.passes += 1;
         self.stats.width = self.width;
-        if std::env::var_os("EXP_UI_TRACE").is_some() {
+        if crate::trace_on() {
             eprintln!(
                 "[exponential-ui gpui] {} pass {} width {:.0}: {} nodes · {} measure calls · {} upcalls · {} restyled · {} built · core {} µs · wall {} µs · layers {}",
                 self.surface.id,
@@ -2138,7 +2162,7 @@ impl Element for SurfaceElement {
         style.size.width = gpui::relative(1.0).into();
         let view = self.view.clone();
         let id = window.request_measured_layout(style, move |known, available, window, cx| {
-            if std::env::var_os("EXP_UI_TRACE").is_some() {
+            if crate::trace_on() {
                 eprintln!("[exponential-ui gpui] measure known {known:?} available {available:?}");
             }
             let width = known.width.map(f32::from).or(match available.width {

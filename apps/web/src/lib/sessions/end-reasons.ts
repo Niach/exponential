@@ -32,6 +32,8 @@ export const KILL_REASONS = {
   groupChatMove: `group-chat-move`,
   /** #EXP-2161: the Assistant's conversation, detached as its member picked a space. */
   assistantDetached: `assistant-detached`,
+  /** #FEED-365: a team agent's conversation, ended as its repository changed. */
+  agentRepository: `agent-repository`,
 } as const
 
 /** `sessions.report` ended the row (its process is gone): why its device said, else `gone`. */
@@ -60,6 +62,7 @@ export const END_LINES = {
   groupChatMove: `Ended: this agent now talks in its team's group chat. This conversation stays readable.`,
   spaceEnded: (device: string) => `Ended: your Assistant no longer runs on ${device}.`,
   assistantDetached: (device: string) => `Ended: your Assistant now runs on ${device}, where a new conversation starts.`,
+  agentRepository: `Ended: this agent's repository changed. Its next conversation starts there; this one stays readable.`,
 } as const
 
 /** Posts `line` (pre-consumed, server-authored) into each of these ended

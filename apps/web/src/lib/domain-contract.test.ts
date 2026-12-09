@@ -19,6 +19,7 @@ import {
   commentKindValues,
   commentSourceValues,
   commentAudienceValues,
+  agentMemoryTypeValues,
   notificationTypeValues,
   prStateValues,
   DEVICE_AGENT_DEFAULTS,
@@ -191,6 +192,10 @@ describe(`domain-contract parity`, () => {
     expect([...commentSourceValues]).toEqual([
       ...contract.commentSource.values,
     ])
+  })
+
+  it(`agent memory types match the contract (part of #EXP-2584)`, () => {
+    expect([...agentMemoryTypeValues]).toEqual([...contract.agentMemoryType.values])
   })
 
   it(`comment audience values match the contract (SLOP-4)`, () => {
