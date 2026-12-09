@@ -57,6 +57,18 @@ impl Cursor {
         }
     }
 
+    /// #EXP-2555: whether `icon` at `buffer_scale` animates (several frames
+    /// with a delay): an output showing it keeps its frame clock running.
+    pub fn animates(&mut self, icon: smithay::input::pointer::CursorIcon, buffer_scale: i32) -> bool {
+        let size = self.size;
+        if icon != smithay::input::pointer::CursorIcon::Default {
+            if let Some(Some(icons)) = self.named.get(icon.name()) {
+                return animated(icons, size, buffer_scale);
+            }
+        }
+        animated(&self.icons, size, buffer_scale)
+    }
+
     /// The frame to show at `time` (themes may animate) on an output whose
     /// cursor buffers have `buffer_scale`: the theme's size nearest
     /// `$XCURSOR_SIZE` times that, so a 200% output gets the 48 px image,
@@ -71,6 +83,14 @@ impl Cursor {
     pub fn buffer_scale(&self, image: &Image) -> i32 {
         ((image.size as f64 / self.size.max(1) as f64).round() as i32).max(1)
     }
+}
+
+/// Whether `icons` at the size [`frame`] picks has more than one frame.
+fn animated(icons: &[Image], size: u32, buffer_scale: i32) -> bool {
+    let want = size as i32 * buffer_scale;
+    let Some(nearest) = icons.iter().min_by_key(|i| (want - i.size as i32).abs()) else { return false };
+    let frames: Vec<&Image> = icons.iter().filter(|i| i.width == nearest.width && i.height == nearest.height).collect();
+    frames.len() > 1 && frames.iter().map(|i| i.delay).sum::<u32>() > 0
 }
 
 /// The frame of `icons` (one icon's images, every size) for `buffer_scale`
