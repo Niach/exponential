@@ -434,7 +434,14 @@ impl Render for ChatsView {
             .detach();
         }
         let view_kind = self.view;
-        let rows = self.visible_rows(&model);
+        // #EXP-2555: the sections once per render (the list below paints
+        // them; the rows in displayed order follow from them): each pass
+        // clones every chat row.
+        let sections = (view_kind == ChatListView::List).then(|| chat_sections(&model.list.rows)).unwrap_or_default();
+        let rows: Vec<ChatRow> = match view_kind {
+            ChatListView::List => sections.iter().flat_map(|section| section.rows.iter().cloned()).collect(),
+            ChatListView::Archived => model.archived.rows.clone(),
+        };
         // #EXP-2027: each team's mark, loaded once per render.
         let marks = team_marks(cx);
         // The selection keeps only rows still in the list, in list order.
@@ -572,7 +579,6 @@ impl Render for ChatsView {
                 // #FEED-191: Agents, then the sections under their headers;
                 // the Archived entry leads Chats (its header shows while the
                 // entry does).
-                let sections = chat_sections(&model.list.rows);
                 let mut archived_entry = archived_entry;
                 let mut bands: Vec<gpui::AnyElement> = Vec::new();
                 for key in domain::chats::ChatSectionKey::ALL {
