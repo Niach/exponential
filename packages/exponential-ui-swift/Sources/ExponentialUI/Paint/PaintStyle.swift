@@ -403,7 +403,13 @@ public struct BoxShape: InsettableShape, Equatable {
         guard r.width > 0, r.height > 0 else { return Path(r) }
         let k = radii.map { max(0, $0 - insetAmount) }
         if k.allSatisfy({ $0 == 0 }) { return Path(r) }
-        return UnevenRoundedRectangle(topLeadingRadius: k[0], bottomLeadingRadius: k[3], bottomTrailingRadius: k[2], topTrailingRadius: k[1], style: .continuous).path(in: r)
+        // #EXP-2623: a continuous corner needs more than its radius of edge;
+        // at half the short side (a pill: `$radius.full`) SwiftUI leaves the
+        // ends' straight edges standing beside the curves, so a capsule end
+        // takes the circular arc (what CSS draws).
+        let half = min(r.width, r.height) / 2
+        let style: RoundedCornerStyle = k.contains { $0 >= half - 0.01 } ? .circular : .continuous
+        return UnevenRoundedRectangle(topLeadingRadius: k[0], bottomLeadingRadius: k[3], bottomTrailingRadius: k[2], topTrailingRadius: k[1], style: style).path(in: r)
     }
 
     public func inset(by amount: CGFloat) -> BoxShape { BoxShape(radii: radii, insetAmount: insetAmount + amount) }
