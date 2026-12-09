@@ -36,6 +36,7 @@ export function scopeWorld(
       sortOrder: board.sortOrder ?? Number.MAX_SAFE_INTEGER,
       icon: board.icon ?? null,
       repositoryId: board.repositoryId ?? null,
+      color: board.color ?? null,
     })),
   }
 }

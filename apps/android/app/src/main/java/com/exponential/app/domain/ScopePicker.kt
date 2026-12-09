@@ -59,6 +59,8 @@ object ScopePicker {
         val sortOrder: Double,
         val icon: String? = null,
         val repositoryId: String? = null,
+        /** #EXP-2628: the board's colour (hex), its glyph's tint in the Select. */
+        val color: String? = null,
     )
     data class Repository(val id: String, val teamId: String, val fullName: String)
     data class Issue(val identifier: String, val boardId: String)
@@ -403,7 +405,7 @@ object ScopePicker {
         if (mode == Mode.TEAM_BOARD) {
             val options = ix.teams.flatMap { team ->
                 ix.boardsOf(team.id).map { board ->
-                    option(board.name, board.id, team.name, listOfNotNull("selectedLabel" to COPY_PAIR.replace("{team}", team.name).replace("{board}", board.name), board.icon?.takeIf { it.isNotEmpty() }?.let { "icon" to it }, "hint" to board.prefix).toMap())
+                    option(board.name, board.id, team.name, listOfNotNull("selectedLabel" to COPY_PAIR.replace("{team}", team.name).replace("{board}", board.name), "icon" to (board.icon?.takeIf { it.isNotEmpty() } ?: if (board.repositoryId != null) "code" else "square-kanban"), board.color?.takeIf { it.isNotEmpty() }?.let { "iconColor" to it }, "hint" to board.prefix).toMap())
                 }
             }
             return buildJsonObject {

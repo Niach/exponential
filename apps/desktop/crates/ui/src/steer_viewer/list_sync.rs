@@ -560,16 +560,6 @@ impl SteerSessionView {
             let _span = tracing::trace_span!("steer.derive").entered();
             self.refresh_derived();
         }
-        // #EXP-2074 (DEV-ONLY): `EXP_DEV_SUBAGENT` opens that subagent's tab
-        // once the feed holds it (the subagent-lane capture).
-        if self.dev_subagent_pending {
-            if let Some(id) = dev_subagent().filter(|id| self.subagents.iter().any(|agent| agent.subagent_id == *id)) {
-                self.dev_subagent_pending = false;
-                self.focused_subagent = Some(id.to_string());
-                self.window_from = None;
-                self.chat.scroll_to_end();
-            }
-        }
         self.reanchor_window();
         if std::mem::take(&mut self.extend_window) {
             self.grow_window();
@@ -1195,10 +1185,6 @@ impl SteerSessionView {
             }
             self.refresh_slash(cx);
             cx.notify();
-        }
-        if let Some(path) = crate::screens::take_dev_composer_image() {
-            let picked = composer_images::read_pick(&path).into_iter().collect();
-            self.stage_images(picked, window, cx);
         }
     }
 

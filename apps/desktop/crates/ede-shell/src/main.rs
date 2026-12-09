@@ -4501,7 +4501,7 @@ fn main() {
         feed.set("/connecting", connect.feed());
         feed.set("/accounts", workspaces.accounts_json());
         feed.set("/account", json!({"signingOut": false}));
-        let installs = if demo { session_account::Installs::demo() } else { session_account::Installs::default() };
+        let installs = session_account::Installs::default();
         feed.set("/installs", installs.feed());
         feed.set("/sharing", settings_pages::demo_sharing().unwrap_or_else(|| share.feed()));
         if demo {
@@ -4533,8 +4533,8 @@ fn main() {
         for app in saved.get("pinned").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
             model = reduce(&model, &ShellEvent::TaskbarPin { app: pinned_as(app, &standalone) });
         }
-        // #EDE-276: Group windows by application (on unless the file says off; the demo: EDE_SHELL_DEMO_UNGROUPED).
-        let grouped = if demo { std::env::var_os("EDE_SHELL_DEMO_UNGROUPED").is_none() } else { saved.get("grouped").and_then(Value::as_bool).unwrap_or(true) };
+        // #EDE-276: Group windows by application (on unless the file says off; on in the demo).
+        let grouped = if demo { true } else { saved.get("grouped").and_then(Value::as_bool).unwrap_or(true) };
         model = reduce(&model, &ShellEvent::TaskbarGrouped { grouped });
         // The switcher: the Local desktops and the accounts' teams, the
         // index's current desktop selected.
