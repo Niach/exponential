@@ -344,8 +344,7 @@ private fun SpecimenDock(selected: String, modifier: Modifier = Modifier, newOpe
         newOpen = newOpen,
         moreOpen = moreOpen,
         badges = mapOf(
-            "chats" to NavBadges.Badge(2, NavBadges.Tone.Attention),
-            "teams" to NavBadges.Badge(1, NavBadges.Tone.Attention),
+            "chats" to NavBadges.Badge(2, NavBadges.Tone.Muted),
             "assistant" to NavBadges.Badge(3, NavBadges.Tone.Muted),
         ),
         onSelect = {},

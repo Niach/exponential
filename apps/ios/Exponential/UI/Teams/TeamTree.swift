@@ -104,7 +104,6 @@ struct TeamTreeList: View {
     @State private var creatingDraft = false
     @State private var draftName = ""
     @FocusState private var naming: Bool
-    @State private var now = Date()
 
     private struct TeamTarget: Identifiable, Hashable { let id: String }
 
@@ -167,7 +166,6 @@ struct TeamTreeList: View {
                 ]
             )
         }
-        .onAppear { now = Date() }
     }
 
     // MARK: - Rows
@@ -223,11 +221,9 @@ struct TeamTreeList: View {
         }
     }
 
-    /// The fold state, then the row's count.
+    /// The fold state (#EXP-2666: the Teams tree never badges).
     private func value(_ row: SidebarTree.PhoneRow) -> String {
-        let fold = row.kind == .team || row.kind == .folder ? (row.open ? "Expanded" : "Collapsed") : nil
-        let count = badge(row).count
-        return [fold, count > 0 ? "\(count)" : nil].compactMap { $0 }.joined(separator: ", ")
+        row.kind == .team || row.kind == .folder ? (row.open ? "Expanded" : "Collapsed") : ""
     }
 
     @ViewBuilder
@@ -243,11 +239,8 @@ struct TeamTreeList: View {
     @ViewBuilder
     private func trailing(_ row: SidebarTree.PhoneRow) -> some View {
         switch row.kind {
-        case .team:
-            CountBadge(badge(row))
         case .folder:
             if !row.open {
-                CountBadge(badge(row))
                 Text("\(row.count)")
                     .font(.expSubheadline)
                     .monospacedDigit()
@@ -265,8 +258,8 @@ struct TeamTreeList: View {
                     .accessibilityHidden(true)
             case nil: EmptyView()
             }
-        case .item:
-            CountBadge(badge(row))
+        case .team, .item:
+            EmptyView()
         }
     }
 
@@ -334,17 +327,6 @@ struct TeamTreeList: View {
         row.kind == .team
             ? teamState.team(row.id)?.name ?? ""
             : TeamTreeRowValues.title(row, teamState: teamState, lists: lists, tree: tree)
-    }
-
-    private func badge(_ row: SidebarTree.PhoneRow) -> NavBadges.Value {
-        switch row.kind {
-        case .team:
-            tree.teamBadge(row.id, open: row.open, teamState: teamState, lists: lists, me: deps.auth.userId, now: now)
-        case .folder:
-            row.open ? .none : tree.folderBadge(row.id, teamId: row.teamId, teamState: teamState, lists: lists)
-        case let .item(kind):
-            tree.itemBadge(row.id, kind: kind, lists: lists)
-        }
     }
 
     private func tap(_ row: SidebarTree.PhoneRow) {

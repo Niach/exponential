@@ -63,7 +63,11 @@ struct ChatsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
-        .pageHeader(view == .archived ? Chats.Copy.Archived.title : Chats.Copy.Headers.chats, pushed: view == .archived)
+        .pageHeader(
+            view == .archived ? Chats.Copy.Archived.title : Chats.Copy.Headers.chats,
+            pushed: view == .archived,
+            page: markAllButton
+        )
         // #EXP-1388 THE BAR: the issue list's bulk bar in the tab bar's slot
         // (the tab bar stands down while it is up).
         .overlay(alignment: .bottom) {
@@ -417,6 +421,32 @@ struct ChatsView: View {
             )
         }
         return Chats.chatSelectionActions(rows: selection, view: view)
+    }
+
+    /// #EXP-2666 (chats.json MARK ALL READ): the conversations of every
+    /// listed row (chats, then agent and app rows) holding unread replies;
+    /// none on Archived.
+    private var markAllIds: [String] {
+        let rows = list.rows.map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
+            + agentRows.map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
+            + appRows.map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
+        return Chats.chatsMarkAllRead(rows: rows, view: view)
+    }
+
+    /// The header's `page` circle: the selection's Mark read over
+    /// `markAllIds` (sessions.setRead, 200-id batches; its failure toast).
+    private var markAllButton: AnyView? {
+        let ids = markAllIds
+        guard !ids.isEmpty else { return nil }
+        return AnyView(
+            HeaderCircleButton(
+                icon: AppIcons.notificationMarkRead,
+                label: Chats.Copy.Selection.markAllRead,
+                identifier: "chats-mark-all-read"
+            ) {
+                actions.run(Chats.ChatSelectionItem(action: .markRead, sessionIds: ids))
+            }
+        )
     }
 
     /// Every action leaves the selection; Delete asks first.
