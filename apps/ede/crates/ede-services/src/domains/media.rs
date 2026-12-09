@@ -90,6 +90,14 @@ fn player_row(conn: &Connection, name: &str) -> Value {
 }
 
 impl Service for Media {
+    /// #EXP-2555: a player's properties or a player coming and going nudge
+    /// the poll (no 2 s look).
+    fn watches(&self) -> Vec<crate::Watch> {
+        vec![
+            crate::Watch { session_bus: true, rule: "type='signal',interface='org.freedesktop.DBus.Properties',path='/org/mpris/MediaPlayer2'".into() },
+            crate::Watch { session_bus: true, rule: "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'".into() },
+        ]
+    }
     fn name(&self) -> &'static str {
         "media"
     }

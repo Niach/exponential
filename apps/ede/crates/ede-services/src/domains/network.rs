@@ -115,6 +115,10 @@ pub fn nm_state(s: u32) -> &'static str {
 }
 
 impl Service for Network {
+    /// #EXP-2555: its daemon's signals nudge the poll (no 2 s look).
+    fn watches(&self) -> Vec<crate::Watch> {
+        crate::Watch::system_daemon("org.freedesktop.NetworkManager")
+    }
     fn name(&self) -> &'static str {
         "network"
     }
