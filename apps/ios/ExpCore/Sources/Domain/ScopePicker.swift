@@ -69,7 +69,9 @@ public enum ScopePicker {
         public let sortOrder: Double
         public let icon: String?
         public let repositoryId: String?
-        public init(id: String, teamId: String, name: String, prefix: String, sortOrder: Double, icon: String? = nil, repositoryId: String? = nil) {
+        /// #EXP-2628: the board's colour (hex), its glyph's tint in the Select.
+        public let color: String?
+        public init(id: String, teamId: String, name: String, prefix: String, sortOrder: Double, icon: String? = nil, repositoryId: String? = nil, color: String? = nil) {
             self.id = id
             self.teamId = teamId
             self.name = name
@@ -77,6 +79,7 @@ public enum ScopePicker {
             self.sortOrder = sortOrder
             self.icon = icon
             self.repositoryId = repositoryId
+            self.color = color
         }
     }
 

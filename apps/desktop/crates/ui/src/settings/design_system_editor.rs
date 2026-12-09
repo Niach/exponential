@@ -57,12 +57,6 @@ pub(crate) fn request_tab(system_id: String, tab: EditorTab, first: Option<(Stag
     cx.default_global::<EditorRequests>().0.insert(system_id, (tab, first));
 }
 
-/// DEV-ONLY: `EXP_DEV_DS_TAB=tokens|details|preview` opens the editor drive
-/// on that tab (`EXP_DEV_SETTINGS=design-system-editor:<id>`).
-fn dev_tab() -> Option<EditorTab> {
-    std::env::var("EXP_DEV_DS_TAB").ok().as_deref().map(str::trim).and_then(EditorTab::parse)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Load {
     Loading,
@@ -111,7 +105,7 @@ impl DesignSystemEditor {
     pub(crate) fn new(system_id: String, team_id: String, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
         let request = cx.try_global::<EditorRequests>().and_then(|requests| requests.0.get(&system_id).map(|(tab, _)| *tab));
         let first = if cx.has_global::<EditorRequests>() { cx.global_mut::<EditorRequests>().0.remove(&system_id).and_then(|(_, first)| first) } else { None };
-        let tab = spec::editor_tab(false, request.or_else(dev_tab).map(EditorTab::id));
+        let tab = spec::editor_tab(false, request.map(EditorTab::id));
         let mut subscriptions = Vec::new();
         let watched = sync::Store::try_global(cx).map(|store| {
             let collections = store.collections();

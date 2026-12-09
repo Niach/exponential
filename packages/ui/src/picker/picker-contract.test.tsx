@@ -12,17 +12,6 @@ const noop = vi.fn()
 
 const TYPED: ReadonlyArray<[string, () => React.ReactElement]> = [
   [
-    `BoardPicker`,
-    () => (
-      <pickers.BoardPicker
-        boards={[{ id: `b1`, name: `Web`, icon: `flag`, color: `#3B82F6` }]}
-        value={null}
-        onChange={noop}
-        trigger={trigger}
-      />
-    ),
-  ],
-  [
     `IssuePicker`,
     () => (
       <pickers.IssuePicker

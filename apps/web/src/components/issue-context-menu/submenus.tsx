@@ -1,4 +1,4 @@
-import type { Issue, Label, Board, Team, User } from "@/db/schema"
+import type { Issue, Label, User } from "@/db/schema"
 import { getIssuePriorityConfig, issuePriorityOptions } from "@/lib/domain"
 import type { StatusRowOption } from "@/lib/team-statuses"
 import {
@@ -19,7 +19,6 @@ import {
   UserAvatar,
   type IssueMenuSlot,
 } from "@exp/ui"
-import { ScopePickerList } from "@/components/scope-picker"
 import { displayUserName } from "@/lib/user-display"
 import type { IssueAssignee } from "@/lib/issue-assignee"
 import type { SyncedAgent } from "@/components/team/agents-section"
@@ -176,37 +175,10 @@ export function prioritySlot({
 }
 
 // EXP-57: move the issue to another board; it is renumbered there server-side.
-// THE ScopePicker's rows over every member team's boards (#EXP-2269).
-export function boardSlot({
-  issue,
-  teams,
-  boards,
-  onSelect,
-  close,
-}: {
-  issue: Pick<Issue, `boardId` | `teamId`>
-  teams: Team[]
-  boards: Board[]
-  onSelect: (board: Board) => void
-  close: () => void
-}): IssueMenuSlot {
-  return {
-    value: boards.find((board) => board.id === issue.boardId)?.name ?? `Board`,
-    contentClassName: `w-[20rem]`,
-    body: (
-      <ScopePickerList
-        mode="teamBoard"
-        teams={teams}
-        boards={boards}
-        value={{ teamId: issue.teamId, boardId: issue.boardId, teamIds: null }}
-        onPick={(option) => {
-          const board = boards.find((row) => row.id === option.board)
-          if (board && board.id !== issue.boardId) onSelect(board)
-        }}
-        onPicked={close}
-      />
-    ),
-  }
+// #EXP-2628: an item opening THE ScopePicker (the genUI Select) at the menu's
+// anchor (`IssueMenuSession` mounts it).
+export function boardSlot({ onOpen }: { onOpen: () => void }): IssueMenuSlot {
+  return { onSelect: onOpen }
 }
 
 export function labelsSlot({
