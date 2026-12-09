@@ -298,6 +298,13 @@ pub struct RepoBranchRow {
 
 /// The default branch first, then by name (code points = `str` order).
 pub fn repo_branches(branches: &[RepoBranch], default_branch: &str, prs: &[RepoPr]) -> Vec<RepoBranchRow> {
+    // #EXP-2652: each head's lowest live PR, once (not a scan of every PR
+    // per branch).
+    let mut by_head: HashMap<&str, i64> = HashMap::new();
+    for pr in prs.iter().filter(|pr| live(pr)) {
+        let number = by_head.entry(pr.head.as_str()).or_insert(pr.number);
+        *number = (*number).min(pr.number);
+    }
     let mut sorted: Vec<&RepoBranch> = branches.iter().collect();
     sorted.sort_by(|a, b| {
         let (ad, bd) = (a.name == default_branch, b.name == default_branch);
@@ -309,7 +316,7 @@ pub fn repo_branches(branches: &[RepoBranch], default_branch: &str, prs: &[RepoP
             name: branch.name.clone(),
             sha: branch.sha.chars().take(7).collect(),
             is_default: branch.name == default_branch,
-            pr_number: prs.iter().filter(|pr| live(pr) && pr.head == branch.name).map(|pr| pr.number).min(),
+            pr_number: by_head.get(branch.name.as_str()).copied(),
         })
         .collect()
 }
