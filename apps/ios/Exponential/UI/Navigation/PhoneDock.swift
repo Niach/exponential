@@ -22,8 +22,7 @@ struct PhoneDock: View {
     var selected: Chats.Shell.Tab?
     /// #FEED-232: the Chats tab's count badge, over every team.
     var chatsBadge: NavBadges.Value = .none
-    /// nav-badges.json `teams-tab`, `assistant`.
-    var teamsBadge: NavBadges.Value = .none
+    /// nav-badges.json `assistant` (#EXP-2666: `teams-tab` never badges).
     var assistantBadge: NavBadges.Value = .none
     /// The viewer has a board: the popup's Issue row.
     var issueEnabled = true
@@ -157,7 +156,6 @@ struct PhoneDock: View {
     private func badge(_ tab: Chats.Shell.Tab) -> NavBadges.Value {
         switch tab {
         case .chats: chatsBadge
-        case .teams: teamsBadge
         case .assistant: assistantBadge
         case .more: NavBadges.sumBadges(moreItems.map { moreBadges[$0] ?? .none })
         default: .none

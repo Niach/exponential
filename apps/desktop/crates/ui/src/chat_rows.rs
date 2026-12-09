@@ -434,62 +434,6 @@ mod agent_unread_tests {
         });
     }
 
-    /// #PERF-10: the rail's agent counts equal the Chats model's agent
-    /// rows (the model it no longer derives per write), as read marks move.
-    #[gpui::test]
-    fn agent_unread_counts_equal_the_chats_model(cx: &mut gpui::TestAppContext) {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("accounts.json"),
-            json!({"accounts": [{"id": "acc", "instanceUrl": "https://example.test", "userId": "u1", "email": "me@example.test", "name": "Me"}]}).to_string(),
-        )
-        .unwrap();
-        let db = dir.path().join("local.sqlite");
-        let (_changes, rx) = flume::unbounded::<(String, Vec<String>)>();
-        let data = dir.path().to_path_buf();
-        cx.update(|cx| {
-            cx.set_global(crate::AuthContext { auth: api::AuthStore::load(data.clone()), client: std::sync::Arc::new(api::AuthClient::new()), data_dir: data });
-            let store = Store::open(cx, None, None);
-            cx.set_global(store);
-            Store::global(cx).clone().connect_local("acc", &db, rx, cx).unwrap();
-        });
-        cx.run_until_parked();
-        assert_eq!(cx.update(|cx| crate::queries::active_account(cx).map(|a| a.user_id)).as_deref(), Some("u1"));
-        let replies = |times: &[&str]| json!({"first": {"id": "p", "authorKind": "user", "body": "Hi", "createdAt": "2026-11-10T09:00:00.000Z"}, "agentAt": times.last(), "agentTimes": times});
-        cx.update(|cx| {
-            let c = Store::global(cx).collections().clone();
-            seed(&c.teams, json!([{"id": "t1", "name": "One", "slug": "one"}]), cx);
-            seed(&c.agents, json!([{"id": "a1", "team_id": "t1", "name": "Reviewer"}, {"id": "a2", "team_id": "t1", "name": "Planner"}, {"id": "a3", "team_id": "t1", "name": "Quiet"}]), cx);
-            seed(&c.sessions, json!([
-                {"id": "v1", "team_id": "t1", "root_id": "v1", "agent_id": "a1", "user_id": "u1", "status": "idle", "created_at": "2026-11-10T09:00:00.000Z",
-                 "digest": replies(&["2026-11-11T09:00:00.000Z", "2026-11-11T10:00:00.000Z", "2026-11-11T11:00:00.000Z"])},
-                {"id": "v2", "team_id": "t1", "root_id": "v2", "agent_id": "a2", "user_id": "u1", "status": "idle", "created_at": "2026-11-10T09:00:00.000Z",
-                 "digest": replies(&["2026-11-11T09:00:00.000Z"])},
-                {"id": "w1", "team_id": "t1", "root_id": "w1", "agent_id": "a1", "user_id": "u2", "status": "idle", "created_at": "2026-11-10T09:00:00.000Z",
-                 "digest": replies(&["2026-11-12T09:00:00.000Z"])}
-            ]), cx);
-            seed(&c.session_reads, json!([{"id": "rd1", "session_id": "v1", "user_id": "u1", "read_at": "2026-11-11T09:30:00.000Z"}]), cx);
-        });
-        let both = |cx: &mut gpui::TestAppContext| {
-            cx.update(|cx| {
-                let counts = crate::session_data::agent_unread_counts("t1", cx);
-                let model: HashMap<String, usize> =
-                    crate::session_data::chats_model("t1", cx).agent_rows.iter().map(|row| (row.agent_id.clone(), row.unread_count)).collect();
-                (counts, model)
-            })
-        };
-        let (counts, model) = both(cx);
-        assert_eq!(counts, model);
-        assert!(counts.values().any(|n| *n > 0), "{counts:?}");
-        cx.update(|cx| {
-            let c = Store::global(cx).collections().clone();
-            seed(&c.session_reads, json!([{"id": "rd1", "session_id": "v1", "user_id": "u1", "read_at": "2026-11-12T00:00:00.000Z"}, {"id": "rd2", "session_id": "v2", "user_id": "u1", "read_at": "2026-11-01T00:00:00.000Z"}]), cx);
-        });
-        let (counts, model) = both(cx);
-        assert_eq!(counts, model, "after the marks moved");
-        drop(dir);
-    }
-
     /// #EXP-1990 (agent-settings.json `groupChat`): every lookup of the
     /// viewer's chat with an agent reads THE agent's chat (`agent_chat_of`):
     /// a group chat a teammate started is the viewer's (the agent page, the
@@ -548,18 +492,16 @@ mod agent_unread_tests {
             let release = rail.iter().find(|row| row.agent_id == "a1").unwrap();
             assert!(release.busy);
             assert_eq!(release.group_chat_id.as_deref(), Some("g1"));
-            // The Chats rows and the rail's unread counts read the same chat.
+            // The Chats rows and their unread counts read the same chat.
             let model = crate::session_data::chats_model("t1", cx);
             let rows: HashMap<String, Option<String>> =
                 model.agent_rows.iter().map(|row| (row.agent_id.clone(), row.session_id.clone())).collect();
             assert_eq!(rows["a1"].as_deref(), Some("g1"));
             assert_eq!(rows["a2"], None);
             assert_eq!(rows["a3"].as_deref(), Some("v3"));
-            let counts = crate::session_data::agent_unread_counts("t1", cx);
             let unread: HashMap<String, usize> = model.agent_rows.iter().map(|row| (row.agent_id.clone(), row.unread_count)).collect();
-            assert_eq!(counts, unread);
-            assert_eq!(counts["a1"], 2, "the group chat's two replies");
-            assert_eq!(counts["a2"], 0);
+            assert_eq!(unread["a1"], 2, "the group chat's two replies");
+            assert_eq!(unread["a2"], 0);
             // A send to the agent seals for its group chat; an unsynced one
             // asks the server (`sessions.sendTarget`), never the old root.
             let plan = |agent: &str| {

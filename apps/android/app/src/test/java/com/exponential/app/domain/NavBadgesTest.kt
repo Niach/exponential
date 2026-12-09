@@ -75,18 +75,6 @@ class NavBadgesTest {
     }
 
     @Test
-    fun `every team case matches the fixture`() {
-        for (case in cases("teamCases")) {
-            val input = case.getValue("input").jsonObject
-            assertEquals(
-                case.str("name"),
-                expected(case),
-                NavBadges.teamBadge(input.int("needsYou"), input.bool("open"), badges(input.list("rows"))),
-            )
-        }
-    }
-
-    @Test
     fun `every needs you case matches the fixture`() {
         for (case in cases("needsYouCases")) {
             val input = case.getValue("input").jsonObject
@@ -134,13 +122,16 @@ class NavBadgesTest {
         val rows = cases("destinations")
         assertEquals(
             listOf(
-                "assistant", "needs-you", "team", "folder", "agent", "session", "teams-tab",
+                "assistant", "needs-you",
                 "chats", "chat-row", "inbox", "drafts", "ci", "app-icon", "more",
             ),
             rows.filter { it.bool("badge") }.map { it.str("id") },
         )
         assertEquals(
-            listOf("home", "devices", "device", "board", "repository", "app", "new", "settings", "search", "work-tab", "active-row"),
+            listOf(
+                "team", "folder", "agent", "session", "teams-tab",
+                "home", "devices", "device", "board", "repository", "app", "new", "settings", "search", "work-tab", "active-row",
+            ),
             rows.filter { !it.bool("badge") }.map { it.str("id") },
         )
     }

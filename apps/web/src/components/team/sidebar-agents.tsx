@@ -14,13 +14,11 @@ import type { AgentRow } from "@/lib/session-tree"
 import { cn } from "@/lib/utils"
 import { useTeamAgentRows } from "@/hooks/use-agent-row"
 import { useSidebarTreeDensity, type SidebarRowItemProps } from "@/components/team/sidebar-folders"
-import { NavCountBadge } from "@/components/team/sidebar-shared"
 import { useDigestMessages, useSessionReads, useTeamSessions } from "@/hooks/use-session-tree"
 
 // EXP-1293 / #EXP-2027: an AGENT's row, drawn like a board's inside its
-// team's list: its icon in its color + its name, and (#FEED-232) THE count
-// badge `rowBadge` of the viewer's conversation with it (unread agent
-// messages, yellow while it needs you; busy alone = no badge). A row opens the
+// team's list: its icon in its color + its name, no count badge (#EXP-2666:
+// the Teams tree never badges; `useAgentBadges` feeds the Assistant). A row opens the
 // agent's channel; its right-click / long-press is THE sidebar table's
 // `agent` menu (#EXP-2124, sidebar-menus.json; #FEED-239: no gear). #FEED-239 / #EXP-1837: the host lists
 // `railAgents(agents, apps)`: an app's agent is listed as its app only, and
@@ -72,28 +70,14 @@ export function useAgentBadges(
   }, [agents, tree, messages, reads, me])
 }
 
-/** The trailing count badge: the nav rows' NavCountBadge, inset on a
- *  touch-density row (EXP-1477). */
-function AgentBadge({ badge }: { badge: CountBadgeValue | undefined }) {
-  const density = useSidebarTreeDensity()
-  return (
-    <NavCountBadge
-      value={badge}
-      trailingClassName={density === `touch` ? `right-4` : undefined}
-      data-testid={badge?.tone === `attention` ? `agent-needs-you` : `agent-unread`}
-    />
-  )
-}
-
 /** #EXP-2027: an agent's row in its team's list (sidebar-tree.json `teamItems`):
  *  its icon in its color + its name opening its channel, THE table's agent
- *  menu on right-click, its count badge trailing. */
+ *  menu on right-click. */
 export function SidebarAgentRow({
   agent,
   teamSlug,
   menu,
   active,
-  badge,
   itemProps,
   guides,
 }: {
@@ -102,8 +86,6 @@ export function SidebarAgentRow({
   /** #EXP-2124: the row's context-menu target (`menuProps`). */
   menu: MenuTargetProps
   active: boolean
-  /** #FEED-232: `useAgentBadges`'s value for this agent. */
-  badge: CountBadgeValue | undefined
   itemProps: SidebarRowItemProps
   guides: ReactNode
 }) {
@@ -122,7 +104,6 @@ export function SidebarAgentRow({
           <span className="min-w-0 flex-1 truncate">{agent.name}</span>
         </Link>
       </SidebarMenuButton>
-      <AgentBadge badge={badge} />
     </SidebarMenuItem>
   )
 }

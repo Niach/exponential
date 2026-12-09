@@ -1749,15 +1749,15 @@
         "file": "shots/chats/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 52294,
-        "sha256": "74a218ebca9457cc939d7be2ea0360173a75dbbad60128c28a3461e78a2d80bf"
+        "bytes": 51770,
+        "sha256": "a071fdcc7f7a39be4fe6317cc86cd0d009b47126ce0b76afb4d3c49f108ae399"
       },
       "desktop": {
         "file": "shots/chats/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 60060,
-        "sha256": "2a0e2f38db9cb4be763048792084e93f0c288bffad28480fe8728e311aebef2b"
+        "bytes": 52476,
+        "sha256": "2cc08acc4ec724cf577c0f066ac7b6b54be2f7feeee86c60d07cc3dec7d6b590"
       },
       "ios": {
         "file": "shots/chats/ios.webp",
@@ -1770,15 +1770,15 @@
         "file": "shots/chats/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 66236,
-        "sha256": "25dacd286db11e9fa9bfa98409984ae21d8cbe45a14028538d48aec0d1b3013d"
+        "bytes": 63952,
+        "sha256": "71284d926202a5bdecac21b4ec2bf2abbb217524a9368b93e7c6437887b70cb1"
       },
       "web-mobile": {
         "file": "shots/chats/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 52218,
-        "sha256": "ea883dd1b39c613c757e5ef61e64d54a4461a08e4cc1cfdd6ab0395d0fc819eb"
+        "bytes": 51692,
+        "sha256": "dfb40966f28f3c910637c04286c8a6aa4572036d0f4bfa500b2cb039dd4d4f24"
       }
     },
     "ci": {
@@ -6797,8 +6797,8 @@
         "file": "shots/phone-tab-bar/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 39192,
-        "sha256": "69f6265e1d7929495aec85d002f92c0bdbacb9b96f9ec16f01a2f53ffced09d1"
+        "bytes": 35810,
+        "sha256": "0de8b29da606e681ca686e47f4c7877a866c7b8de7f5791c10f3049bac95a13c"
       },
       "desktop": {
         "file": "shots/phone-tab-bar/desktop.webp",
@@ -6818,15 +6818,15 @@
         "file": "shots/phone-tab-bar/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 48842,
-        "sha256": "187ca1fc5ce2cf634363e430c93685e9ffa279ba6d2a975ddfcbaf68d57be3d9"
+        "bytes": 45378,
+        "sha256": "0b6488a1db00587469ee73269fadc585cdb1dd3f0886facce0baff958f64ad49"
       },
       "web-mobile": {
         "file": "shots/phone-tab-bar/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 26314,
-        "sha256": "119405f18b609262983531754ec42763721a976281f35974aec45a1d1e77ecd0"
+        "bytes": 24810,
+        "sha256": "d07a3b3dbc17033d30db5c983a6c40fbc28c1aab7f2c6149a5f16821331cca72"
       }
     },
     "plan-card": {
@@ -8631,15 +8631,15 @@
         "file": "shots/sidebar-tree/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 25974,
-        "sha256": "ca4ca8ebec5236d0993ffe49142d2caac567d34a8e0fe2c87e1bc273d70ba626"
+        "bytes": 36474,
+        "sha256": "7d2652de8976a535e19b7d02a6390e18ec1d368bb24616e17d1f4002f695daae"
       },
       "web": {
         "file": "shots/sidebar-tree/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 37504,
-        "sha256": "0d3bbb4e8b36e959d78d1cabcb0fddf1e08f8cd74c66ae269827cb04fb1a21a2"
+        "bytes": 37332,
+        "sha256": "fb9933cd721439d3763cde3dd2c8cf9fdbf95873342cbe764dbc9eb47949bce3"
       }
     },
     "sign-in": {
@@ -8762,8 +8762,8 @@
         "file": "shots/teams/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 38258,
-        "sha256": "db03e7c4dd1a145d7bbea514da31eccfc69d78f82384b9b40a2490932a128382"
+        "bytes": 37300,
+        "sha256": "0b051279215538092e9c474236feb1eafee045dd52a454db026c740fa1b89405"
       },
       "ios": {
         "file": "shots/teams/ios.webp",
@@ -8776,8 +8776,8 @@
         "file": "shots/teams/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 38040,
-        "sha256": "cce36fe539a59d7d1e09a78bb8f93e265f6552734ec6033c4507c55ebf73f9e9"
+        "bytes": 36510,
+        "sha256": "e11cc4d6e0d3a951c1d3c7393887594e4d21e5c28f235d5aa88e4d770a7c68d7"
       }
     },
     "teams-menu": {

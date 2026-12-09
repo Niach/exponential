@@ -260,13 +260,14 @@ export function crossTeamRows(input: {
 
 const notOwner = () => false
 
-/** #FEED-232 (nav-badges.json `needsYouCases`): each member team's share of
- *  Needs you and the total (the entry, the OS app icon), off the shapes every
- *  member team already syncs: the page's own rows. */
+/** #FEED-232 (nav-badges.json `needsYouCases`): the Needs you total (the
+ *  entry, the OS app icon), off the shapes every member team already syncs:
+ *  the page's own rows. #EXP-2666: no per-team share (the Teams tree never
+ *  badges). */
 export function useNeedsYouCounts(
   teamIds: readonly string[],
   me: string | null | undefined
-): { byTeam: ReadonlyMap<string, number>; total: number } {
+): { total: number } {
   const agentRows = useTeamAgentRows(teamIds, me)
   const personal = agentRows.find((agent) => !teamIds.includes(agent.teamId))?.teamId ?? null
   const scope = useMemo(
@@ -301,7 +302,7 @@ export function useNeedsYouCounts(
       ownerOf: notOwner,
     })
     const counts = needsYouCounts({ rows, teams: teamIds, installs })
-    return { byTeam: new Map(Object.entries(counts.teams)), total: counts.total }
+    return { total: counts.total }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessions, inputs, prRows, teamRows, deviceRows, now, me, teamIds.join(`,`), groupChatIds, installs])
 }

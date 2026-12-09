@@ -433,11 +433,10 @@ mod tests {
                 mark: "ide:team:t1".into(),
                 open: true,
                 owner: true,
-                needs_you: 0,
                 items: vec![
                     IdeItemInput { kind: "board".into(), id: "b1".into(), name: "Core".into(), icon: "ide:board:b1".into(), ..Default::default() },
-                    IdeItemInput { kind: "agent".into(), id: "g1".into(), name: "Reviewer".into(), icon: "ide:agent:g1".into(), unread: 1, ..Default::default() },
-                    IdeItemInput { kind: "session".into(), id: "s1".into(), name: "Fix it".into(), icon: "ide:run:s1".into(), needs_you: true, ..Default::default() },
+                    IdeItemInput { kind: "agent".into(), id: "g1".into(), name: "Reviewer".into(), icon: "ide:agent:g1".into(), ..Default::default() },
+                    IdeItemInput { kind: "session".into(), id: "s1".into(), name: "Fix it".into(), icon: "ide:run:s1".into(), ..Default::default() },
                 ],
                 layout: vec![
                     IdeLayoutEntry { id: "f1".into(), kind: "folder".into(), target_id: None, parent_id: None, name: Some("Work".into()), sort_order: 0.0 },
@@ -493,7 +492,8 @@ mod tests {
             ]
         );
         let session = &team["items"][1];
-        assert_eq!((session["count"].as_u64(), session["tone"].as_str(), session["icon"].as_str()), (Some(1), Some("attention"), Some("action-chat")));
+        // #EXP-2666: the Teams tree never badges.
+        assert_eq!((session["count"].as_u64(), session["tone"].clone(), session["icon"].as_str()), (Some(0), Value::Null, Some("action-chat")));
         let board = &team["items"][2];
         assert_eq!((board["count"].as_u64(), board["tone"].clone(), board["icon"].as_str()), (Some(0), Value::Null, Some("nav-boards")));
         // Every key reopens a page.

@@ -921,10 +921,6 @@ struct MainNavigator: View {
                 PhoneDock(
                     selected: litTab,
                     chatsBadge: sessionLists.chatsBadge,
-                    teamsBadge: sidebarTree.teamsBadge(
-                        teams: teamState.teams, teamState: teamState, lists: sessionLists,
-                        me: deps.auth.userId, now: badgeNow
-                    ),
                     assistantBadge: sessionLists.assistantBadge,
                     issueEnabled: composeTarget != nil,
                     newOpen: $newMenuOpen,
