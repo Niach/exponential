@@ -940,6 +940,9 @@ fn a_streamed_message_renders_no_dock_or_band() {
         display_tick(window, &mut cx);
         ms.push(started.elapsed().as_secs_f64() * 1e3);
         renders.push((spans.entries("render(ScreensPanel)"), spans.entries("render(TabBarRegion)")));
+        if std::env::var_os("EXP_LAG_DEBUG").is_some() {
+            println!("[lag] message {k}: {}", spans.watched(&["render("]));
+        }
     }
     summary("streamed message", &ms);
     println!("[lag] (ScreensPanel, TabBarRegion) renders per streamed message: {renders:?}");
