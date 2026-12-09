@@ -745,9 +745,6 @@ pub(crate) struct SteerSessionView {
     /// EXP-789: the subagent tab in focus (`None` = Main). Only honoured
     /// while that subagent's tab is visible ([`Self::active_subagent`]).
     focused_subagent: Option<String>,
-    /// #EXP-2074 (DEV-ONLY, `EXP_DEV_SUBAGENT=<subagentId>`): that
-    /// subagent's tab still waits to be focused once the feed holds it.
-    dev_subagent_pending: bool,
     /// EXP-788: the option the keyboard has highlighted on the pending card
     /// (↑/↓), and which card it was highlighted on — a new card starts with
     /// nothing highlighted.

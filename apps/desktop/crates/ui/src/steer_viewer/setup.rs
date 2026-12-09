@@ -161,7 +161,6 @@ impl SteerSessionView {
             // the keyboard on its first frame (the hide edge fires once).
             composer_shown: true,
             focused_subagent: None,
-            dev_subagent_pending: dev_subagent().is_some(),
             answer_cursor: None,
             answer_cursor_for: None,
             slash: None,

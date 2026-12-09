@@ -200,7 +200,7 @@ impl ChatsView {
         let nav = nav_for_window(window, cx);
         let mut subscriptions = vec![cx.observe(&nav, |_, _, cx| cx.notify())];
         subscriptions.extend(session_data::observe_session_collections(cx));
-        let mut view = Self {
+        Self {
             nav,
             scroll: ScrollHandle::new(),
             view: ChatListView::List,
@@ -210,17 +210,6 @@ impl ChatsView {
             measured_width: std::rc::Rc::new(std::cell::Cell::new(px(0.))),
             held_wake: false,
             _subscriptions: subscriptions,
-        };
-        view.apply_dev_selection();
-        view
-    }
-
-    /// DEV-ONLY (the EXP_DEV_* family, never documented for users):
-    /// `EXP_DEV_CHAT_SELECT=<id>,<id>` pre-selects those chats so a capture
-    /// lands on the selection bar without synthetic input.
-    fn apply_dev_selection(&mut self) {
-        if let Ok(spec) = std::env::var("EXP_DEV_CHAT_SELECT") {
-            self.selected = spec.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_string).collect();
         }
     }
 
