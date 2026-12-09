@@ -4957,15 +4957,15 @@
         "file": "shots/exponential-ui-select/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 41670,
-        "sha256": "b6d38a0c2322cf63c5d425ac488801073d3f1304b68052644efa6645a0e7f282"
+        "bytes": 42290,
+        "sha256": "918b09d2ecda5520fea560e055c3d9b615d07e3ec67b3abd17e85c9d54b7c147"
       },
       "desktop": {
         "file": "shots/exponential-ui-select/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 52106,
-        "sha256": "d3987b5432442ba059820eb6be9222ae19dd31ea53fa5a761e1abfc33164ac5d"
+        "bytes": 50766,
+        "sha256": "e843cb0a67c93ba997e4df63f186a0ec149cc21821085203cf690e979b7d35d4"
       },
       "ios": {
         "file": "shots/exponential-ui-select/ios.webp",

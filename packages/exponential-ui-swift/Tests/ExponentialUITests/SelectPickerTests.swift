@@ -78,7 +78,7 @@ final class SelectPickerTests: XCTestCase {
         o.mode = .dark
         o.settings = SurfaceSettings(hover: false)
         let host = Round1Host()
-        let m = try SurfaceModel(id: "picker", options: o, host: host)
+        let m = try SurfaceModel(id: "picker", options: o, host: host ?? NoHost())
         let options: [JSONValue] = [
             .object(["label": .string("Fix login"), "value": .string("i1"), "identifier": .string("EXP-12")]),
             .object(["label": .string("Ship the picker"), "value": .string("i2"), "identifier": .string("EXP-13"), "hint": .string("Todo")]),
@@ -223,7 +223,7 @@ final class SelectPickerTests: XCTestCase {
     }
 
     /// A Select `sel` in a Stack, laid out at 390 wide (dark, exponential).
-    private func readOnlySurface(_ props: [String: JSONValue], host: HostPlugin = NoHost()) throws -> SurfaceModel {
+    private func readOnlySurface(_ props: [String: JSONValue], host: HostPlugin? = nil) throws -> SurfaceModel {
         var o = SurfaceOptions()
         o.theme = ThemeHandle.builtin("exponential")
         o.mode = .dark
