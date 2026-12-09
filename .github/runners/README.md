@@ -382,7 +382,11 @@ repo's `<repo>.cargo-target` (the hosted repo's too), whole profile dirs of
 those targets untouched for 12 hours (Android triples a Mac build left), shut-down
 iPad simulators untouched for two days, the idle runners' checkout targets and
 `_diag` logs older than three days (only while no `Runner.Worker` runs), and
-last the sccache, oldest first, down to `DISK_KEEPER_SCCACHE_GB` (8). A worktree is live, never touched, when it is locked,
+last the sccache, oldest first, down to `DISK_KEEPER_SCCACHE_GB` (8).
+Still low after all that (2026-12-09: the hosted repo's new shared target filled
+20 GB in hours, nothing was old enough), it removes whole profile dirs of the
+shared targets, least recently built first, skipping any a build holds or wrote
+to in the last `DISK_KEEPER_BUILD_MINUTES` (60). A worktree is live, never touched, when it is locked,
 holds an `index.lock`, is a process's cwd, had a file or git write in the last
 day, or has anything uncommitted; in an idle one only git-ignored paths go.
 Still below 30 GB after cleaning = a `WARN` line in the log and one

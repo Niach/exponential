@@ -42,8 +42,16 @@ extension CiJobEntity {
     public func job(runnerLabel: String?) -> CiRun.Job {
         CiRun.Job(
             id: id, check: check, position: position, status: status, conclusion: conclusion, reason: reason,
-            runnerLabel: runnerLabel, startedAt: startedAt, completedAt: completedAt, steps: parsedSteps
+            runnerLabel: runnerLabel, startedAt: startedAt, completedAt: completedAt, steps: parsedSteps,
+            key: key.isEmpty ? nil : key, needs: needsKeys
         )
+    }
+
+    /// #EXP-2665: `needs` (JSON text) as the keys it waits for; anything
+    /// unreadable = none.
+    public var needsKeys: [String] {
+        guard let needs, let data = needs.data(using: .utf8) else { return [] }
+        return ((try? JSONSerialization.jsonObject(with: data)) as? [String]) ?? []
     }
 }
 
@@ -173,8 +181,13 @@ extension CiJobEntity {
 
 extension CiPage {
     /// nav-badges.json destination `ci` live (the iPad sidebar's CI row, the
-    /// phones' More entry): `ciBadge` over the synced rows.
-    public static func badgeObservation(viewerId: String) -> ValueObservation<ValueReducers.Fetch<NavBadges.Value>> {
-        ValueObservation.tracking { db in ciBadge(try fetchRows(db, viewerId: viewerId)) }
+    /// phones' More entry): #EXP-2665 the running jobs (`ciRunningJobs`)
+    /// over the synced pending runs and their jobs.
+    public static func badgeObservation() -> ValueObservation<ValueReducers.Fetch<NavBadges.Value>> {
+        ValueObservation.tracking { db in
+            let runs = try CiRunEntity.filter(Column("state") == "pending").fetchAll(db)
+            let jobs = runs.isEmpty ? [] : try CiJobEntity.filter(runs.map(\.id).contains(Column("run_id"))).fetchAll(db)
+            return runningJobs(runs: runs.map(\.pageRun), jobs: jobs.map(\.pageJob))
+        }
     }
 }

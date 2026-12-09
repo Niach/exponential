@@ -239,8 +239,12 @@ struct PhoneTabBarSpecimens: View {
         .accessibilityIdentifier("phone-tab-bar-specimen")
     }
 
-    /// The rows this app has a page for (no CI page yet: #EXP-2172).
+    /// The rows this app has a page for.
     static let moreItems = Chats.Shell.MoreMenu.items(available: MainNavigator.morePages)
+    /// #EXP-2665: CI's row = the scenario's running jobs (muted).
+    static let moreBadges: [Chats.Shell.MoreMenu.Item: NavBadges.Value] = [
+        .ci: CiPage.runningJobs(runs: CiPage.specimen.runs, jobs: CiPage.specimen.jobs),
+    ]
 
     private func bar(_ selected: Chats.Shell.Tab, newOpen: Bool = false, moreOpen: Bool = false) -> some View {
         PhoneDock(
@@ -251,6 +255,7 @@ struct PhoneTabBarSpecimens: View {
             newOpen: .constant(newOpen),
             moreOpen: .constant(moreOpen),
             moreItems: Self.moreItems,
+            moreBadges: Self.moreBadges,
             specimen: true
         )
         .padding(.top, PhoneDockMetrics.raise + PhoneDockMetrics.ring)

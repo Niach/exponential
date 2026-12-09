@@ -32,9 +32,9 @@ public enum NavBadges {
         return count > max ? "\(max)+" : String(count)
     }
 
-    /// #EXP-2172: the CI destination = ci-page.json `ciBadge` (#EXP-2247:
-    /// the CI page's Needs you rows, attention; live runs never badge).
-    public static func ciBadge(_ input: CiPage.Input) -> Value { CiPage.ciBadge(input) }
+    /// #EXP-2665: the CI destination = ci-page.json `ciRunningJobs`: the
+    /// jobs running now, `muted` (never the attention tone); 0 = no badge.
+    public static func ciBadge(runs: [CiPage.Run], jobs: [CiPage.Job]) -> Value { CiPage.runningJobs(runs: runs, jobs: jobs) }
 
     // #EXP-2553: the Chats destination (`chatsCases`) and every row's badge
     // are the shared core's: `ChatsIndex.badges`.
