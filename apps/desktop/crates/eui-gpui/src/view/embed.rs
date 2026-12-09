@@ -124,7 +124,7 @@ impl EmbedSpawn {
             // its pass on every frame's measure.
             v.set_measure_memo(true, cx);
             let outcome = v.set_nested(tree, cx);
-            if !outcome.issues.is_empty() && std::env::var_os("EXP_UI_TRACE").is_some() {
+            if !outcome.issues.is_empty() && crate::trace_on() {
                 eprintln!("[exponential-ui gpui] embed {id}: {:?}", outcome.issues);
             }
             for (key, value) in data {
@@ -322,7 +322,7 @@ impl HostPlugin for EmbedHost {
 
     /// DENIED: an inner host function never reaches the host.
     fn on_function_call(&self, event: &FunctionCallEvent, _cx: &mut App) {
-        if std::env::var_os("EXP_UI_TRACE").is_some() {
+        if crate::trace_on() {
             eprintln!("[exponential-ui gpui] embed {}: host function {} denied", event.surface_id, event.name);
         }
     }
