@@ -22,13 +22,13 @@ export function setAppIconBadge(count: number, nav: BadgingNavigator | undefined
   done.catch(() => {})
 }
 
-type MemberNeedsYouCounts = { byTeam: ReadonlyMap<string, number>; total: number }
+type MemberNeedsYouCounts = { total: number }
 
-const NONE: MemberNeedsYouCounts = { byTeam: new Map(), total: 0 }
+const NONE: MemberNeedsYouCounts = { total: 0 }
 
 const MemberNeedsYouContext = createContext<MemberNeedsYouCounts>(NONE)
 
-/** Every member team's Needs you counts, read once for everything under it;
+/** The member teams' Needs you total, read once for everything under it;
  *  also paints the app icon. Its children are the caller's elements, so a
  *  count change re-renders only the readers. */
 export function MemberNeedsYouProvider({ userId, children }: { userId: string | undefined; children: ReactNode }) {
@@ -41,7 +41,7 @@ export function MemberNeedsYouProvider({ userId, children }: { userId: string | 
   return <MemberNeedsYouContext.Provider value={counts}>{children}</MemberNeedsYouContext.Provider>
 }
 
-/** The member teams' Needs you counts (`MemberNeedsYouProvider`'s). */
+/** The member teams' Needs you total (`MemberNeedsYouProvider`'s). */
 export function useMemberNeedsYouCounts(): MemberNeedsYouCounts {
   return useContext(MemberNeedsYouContext)
 }

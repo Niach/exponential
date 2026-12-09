@@ -338,16 +338,15 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
         }
     });
     drop(assistant_span);
-    let mut chats_attention = false;
     let chats_span = tracing::trace_span!("rail.chats").entered();
     for team in &all_teams {
         input.drafts += crate::drafts::drafts_in_team(&team.id, cx).iter().filter(|d| Some(&d.id) != open_draft.as_ref()).count();
         let badge = crate::session_data::rail_chats_count(&team.id, cx);
         input.chats.count += badge.count;
-        chats_attention |= badge.count > 0 && badge.tone == domain::nav_badges::CountBadgeTone::Attention;
     }
     drop(chats_span);
-    input.chats.tone = if chats_attention { IdeTone::Attention } else { IdeTone::Muted };
+    // #EXP-2666: the Chats badge is always muted (nav-badges.json chatsBadge).
+    input.chats.tone = IdeTone::Muted;
     let needs_you = {
         let _span = tracing::trace_span!("rail.needs_you").entered();
         crate::needs_you::counts(cx)
@@ -429,12 +428,10 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
             let name = domain::sidebar_tree::repository_name(&repo.full_name).to_string();
             items.push(IdeItemInput { kind: "repository".into(), id: repo.id.clone(), name, icon: domain::sidebar_tree::SIDEBAR_REPOSITORY_GLYPH.into(), ..Default::default() });
         }
-        // #FEED-232: an agent row counts its conversation's unread replies.
-        let unread: HashMap<String, usize> = tracing::trace_span!("rail.agent_unread").in_scope(|| crate::session_data::agent_unread_counts(team_id, cx));
+        // #EXP-2666: the Teams tree never badges (nav-badges.json).
         for agent in tracing::trace_span!("rail.agents").in_scope(|| crate::session_data::rail_agents_in_team(team_id, cx)) {
             let icon = format!("ide:agent:{}", agent.agent_id);
-            let unread = unread.get(&agent.agent_id).copied().unwrap_or(0);
-            items.push(IdeItemInput { kind: "agent".into(), id: agent.agent_id.clone(), name: agent.name.clone(), icon: icon.clone(), needs_you: agent.needs_you, unread, ..Default::default() });
+            items.push(IdeItemInput { kind: "agent".into(), id: agent.agent_id.clone(), name: agent.name.clone(), icon: icon.clone(), ..Default::default() });
             glyphs.insert(icon, Glyph::Agent(agent));
         }
         for app in crate::apps_view::app_entries(team_id, cx) {
@@ -463,10 +460,7 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
             glyphs.insert(icon.clone(), Glyph::Run(agent, state));
             let tree: Vec<String> = trees.get(session.id.as_str()).into_iter().flatten().map(|id| id.to_string()).collect();
             let name = crate::session_data::session_title_of(&session.id, cx).unwrap_or_else(|| domain::session_tree::SESSION_CHAT.copy.untitled.clone());
-            // A placed session wears its chat row's badge.
-            let badge = tracing::trace_span!("rail.root_badge").in_scope(|| crate::session_data::root_badge(session, &tree, cx));
-            let needs_you = badge.tone == domain::nav_badges::CountBadgeTone::Attention;
-            items.push(IdeItemInput { kind: "session".into(), id: session.id.clone(), name, icon, session_ids: tree, needs_you, unread: badge.count, ..Default::default() });
+            items.push(IdeItemInput { kind: "session".into(), id: session.id.clone(), name, icon, session_ids: tree, ..Default::default() });
         }
         input.closed.extend(entries.iter().filter(|e| e.kind == SidebarEntryKind::Folder && !crate::ui_prefs::sidebar_folder_open(&sidebar_folder_open_key(team_id, &e.id))).map(|e| e.id.clone()));
         input.teams.push(IdeTeamInput {
@@ -475,7 +469,6 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
             mark,
             open: crate::ui_prefs::sidebar_folder_open(&domain::sidebar_tree::sidebar_team_open_key(team_id)),
             owner: crate::settings::is_owner(cx, team_id),
-            needs_you: needs_you.teams.get(team_id).copied().unwrap_or(0),
             items,
             layout: entries.into_iter().map(layout_entry).collect(),
         });
@@ -2724,7 +2717,7 @@ mod tests {
             screen: "home".into(),
             chats: IdeCount { count: 2, tone: IdeTone::Attention },
             devices_open: true,
-            teams: vec![IdeTeamInput { id: "t1".into(), name: "Acme".into(), mark: "ide:team:t1".into(), open: true, owner: true, needs_you: 0, items: vec![IdeItemInput { kind: "board".into(), id: "b1".into(), name: "Web".into(), icon: "ide:board:b1".into(), ..Default::default() }], layout: Vec::new() }],
+            teams: vec![IdeTeamInput { id: "t1".into(), name: "Acme".into(), mark: "ide:team:t1".into(), open: true, owner: true, items: vec![IdeItemInput { kind: "board".into(), id: "b1".into(), name: "Web".into(), icon: "ide:board:b1".into(), ..Default::default() }], layout: Vec::new() }],
             ..Default::default()
         };
         let value = shaped(&input, &HashMap::new(), Some("b1"), &RowExtras::default());
@@ -2757,7 +2750,7 @@ mod tests {
     #[test]
     fn a_tree_drop_stays_in_its_team() {
         let item = |kind: &str, id: &str| IdeItemInput { kind: kind.into(), id: id.into(), name: id.into(), icon: String::new(), ..Default::default() };
-        let team = |id: &str, items: Vec<IdeItemInput>| IdeTeamInput { id: id.into(), name: id.into(), mark: String::new(), open: true, owner: true, needs_you: 0, items, layout: Vec::new() };
+        let team = |id: &str, items: Vec<IdeItemInput>| IdeTeamInput { id: id.into(), name: id.into(), mark: String::new(), open: true, owner: true, items, layout: Vec::new() };
         let input = IdeSidebarInput { teams: vec![team("t1", vec![item("board", "b1"), item("agent", "a1")]), team("t2", vec![item("board", "b9")])], ..Default::default() };
         let session = |id: &str| -> Option<domain::rows::SessionRow> {
             let team = if id == "s9" { "t2" } else { "t1" };
@@ -2898,7 +2891,7 @@ mod tests {
             IdeLayoutEntry { id: "f1".into(), kind: "folder".into(), target_id: None, parent_id: None, name: Some("Work".into()), sort_order: 1. },
             IdeLayoutEntry { id: "e1".into(), kind: "item".into(), target_id: Some("b2".into()), parent_id: Some("f1".into()), name: None, sort_order: 2. },
         ];
-        let team = |id: &str, owner: bool| IdeTeamInput { id: id.into(), name: id.into(), mark: String::new(), open: true, owner, needs_you: 0, items: vec![item("board", "b1"), item("board", "b2"), item("agent", "a1"), item("app", "p1")], layout: layout.clone() };
+        let team = |id: &str, owner: bool| IdeTeamInput { id: id.into(), name: id.into(), mark: String::new(), open: true, owner, items: vec![item("board", "b1"), item("board", "b2"), item("agent", "a1"), item("app", "p1")], layout: layout.clone() };
         let input = IdeSidebarInput {
             devices: vec![IdeDeviceInput { id: "d1".into(), name: "Mint".into(), icon: String::new(), online: true, team_mark: None }, IdeDeviceInput { id: "d2".into(), name: "Box".into(), icon: String::new(), online: false, team_mark: Some("ide:team:t1".into()) }],
             devices_open: true,
@@ -2942,7 +2935,7 @@ mod tests {
         use domain::sidebar_tree::{RepositoryChecks, RepositoryTrailing, RepositoryTrailingKind};
         let item = |id: &str| IdeItemInput { kind: "repository".into(), id: id.into(), name: id.into(), icon: "action-repository".into(), ..Default::default() };
         let input = IdeSidebarInput {
-            teams: vec![IdeTeamInput { id: "t1".into(), name: "t1".into(), mark: String::new(), open: true, owner: false, needs_you: 0, items: vec![item("r1"), item("r2"), item("r3")], layout: Vec::new() }],
+            teams: vec![IdeTeamInput { id: "t1".into(), name: "t1".into(), mark: String::new(), open: true, owner: false, items: vec![item("r1"), item("r2"), item("r3")], layout: Vec::new() }],
             screen: "repo:r2".into(),
             ..Default::default()
         };

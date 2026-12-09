@@ -66,18 +66,6 @@ final class NavBadgesTests: XCTestCase {
         }
     }
 
-    func testTeamCases() throws {
-        for c in try cases("teamCases") {
-            let input = try XCTUnwrap(c["input"] as? [String: Any])
-            let got = NavBadges.teamBadge(
-                needsYou: try XCTUnwrap(input["needsYou"] as? Int),
-                open: try XCTUnwrap(input["open"] as? Bool),
-                rows: try values(input["rows"])
-            )
-            XCTAssertEqual(got, try value(c["expected"]), c["name"] as? String ?? "")
-        }
-    }
-
     func testNeedsYouCases() throws {
         for c in try cases("needsYouCases") {
             let input = try XCTUnwrap(c["input"] as? [String: Any])
@@ -95,12 +83,13 @@ final class NavBadgesTests: XCTestCase {
     func testDestinations() throws {
         let ids = try cases("destinations").filter { $0["badge"] as? Bool == true }.compactMap { $0["id"] as? String }
         XCTAssertEqual(ids, [
-            "assistant", "needs-you", "team", "folder", "agent", "session", "teams-tab", "chats", "chat-row",
+            "assistant", "needs-you", "chats", "chat-row",
             "inbox", "drafts", "ci", "app-icon", "more",
         ])
-        // #EXP-2171: a repository row never badges.
+        // #EXP-2171: a repository row never badges; #EXP-2666: nor the Teams tree.
         let quiet = try cases("destinations").filter { $0["badge"] as? Bool == false }.compactMap { $0["id"] as? String }
-        XCTAssertTrue(quiet.contains("repository"))
+        for id in ["repository", "team", "folder", "agent", "session", "teams-tab"] { XCTAssertTrue(quiet.contains(id), id) }
+        XCTAssertNil(try fixture()["teamCases"])
     }
 
     // #EXP-2172: the CI destination's badge is ci-page.json `ciBadge`.

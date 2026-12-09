@@ -754,7 +754,7 @@ type BarTab = `chats` | `teams` | `assistant` | `new` | `more`
 function Dock({ selected }: { selected: BarTab }) {
   return (
     <PhoneDock>
-      <PhoneDockTab label={COPY.tabs.chats} icon={<ChatsIcon />} selected={selected === `chats`} badge={{ count: 2, tone: `attention` }} />
+      <PhoneDockTab label={COPY.tabs.chats} icon={<ChatsIcon />} selected={selected === `chats`} badge={{ count: 2, tone: `muted` }} />
       <PhoneDockTab label={COPY.tabs.teams} icon={<TeamsIcon />} selected={selected === `teams`} />
       <PhoneDockAssistant selected={selected === `assistant`} />
       <PhoneDockTab label={COPY.tabs.new} icon={selected === `new` ? <NewOpenIcon /> : <NewIcon />} selected={selected === `new`} />

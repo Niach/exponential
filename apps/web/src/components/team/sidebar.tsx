@@ -306,7 +306,6 @@ export function TeamSidebar({
                     <SidebarTeamsGroup
                       teams={orderedTeams}
                       owners={owners}
-                      needsYou={needsYou.byTeam}
                       chatRows={chatRows}
                       me={me}
                       active={active}

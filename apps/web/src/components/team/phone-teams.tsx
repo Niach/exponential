@@ -13,7 +13,6 @@ import { PAGE_END_CLEARANCE } from "@/components/team/mobile-tab-bar"
 import { SidebarTreeDensityContext } from "@/components/team/sidebar-folders"
 import { sidebarMenuEntries } from "@/components/team/sidebar-menus"
 import { sidebarActive, SidebarTeamSections } from "@/components/team/sidebar-tree"
-import { useMemberNeedsYouCounts } from "@/hooks/use-app-icon-badge"
 import { useChatsList } from "@/hooks/use-session-tree"
 import { setSidebarOpenFlag } from "@/hooks/use-sidebar-tree"
 import { useTeamMemberships } from "@/hooks/use-team-data"
@@ -35,7 +34,6 @@ export function PhoneTeams({ me, teamSlug }: { me: string; teamSlug?: string }) 
   const { teams, teamIds } = useMemberTeams(me)
   const { memberships } = useTeamMemberships(me)
   const owners = useMemo(() => new Set(memberships.filter((m) => m.role === `owner`).map((m) => m.teamId)), [memberships])
-  const needsYou = useMemberNeedsYouCounts()
   const { groups } = useChatsList(teamIds)
   const chatRows = useMemo(() => {
     const map = new Map<string, ChatsListRow>()
@@ -99,7 +97,6 @@ export function PhoneTeams({ me, teamSlug }: { me: string; teamSlug?: string }) 
               <SidebarTeamSections
                 teams={teams}
                 owners={owners}
-                needsYou={needsYou.byTeam}
                 chatRows={chatRows}
                 me={me}
                 active={NO_ACTIVE}
