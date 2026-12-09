@@ -72,17 +72,12 @@ import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.PillMode
 import androidx.compose.ui.draw.alpha
 import com.exponential.app.ui.components.detailHazeSource
-import com.exponential.app.ui.components.issuePriorityPickerOptions
-import com.exponential.app.ui.components.pickedPriority
 import com.exponential.app.ui.components.picker.AssigneePicker
-import com.exponential.app.ui.components.picker.PriorityPicker
-import com.exponential.app.ui.components.picker.StatusPicker
 import com.exponential.app.ui.components.toPickerMember
 import com.exponential.app.ui.components.toPickerAgent
 import com.exponential.app.ui.components.actorRow
 import com.exponential.app.ui.components.picker.assigneeFromPickerValue
 import com.exponential.app.ui.components.picker.assigneePickerValue
-import com.exponential.app.ui.components.toPickerRow
 import com.exponential.app.ui.markdown.IssueRefHandler
 import com.exponential.app.ui.markdown.LocalIssueRefs
 import com.exponential.app.ui.markdown.LocalMentions
@@ -435,6 +430,7 @@ fun IssueDraftScreen(
                                     modifier = Modifier.weight(1f, fill = false),
                                     flash = scopeFlash,
                                     reason = scopeReason(scopeDefault, scopeValue),
+                                    title = ScopePicker.SELECT_COPY_CREATE_TITLE,
                                 )
                                 nextIdentifier?.let { next ->
                                     Text(
@@ -623,22 +619,17 @@ fun IssueDraftScreen(
         DraftSheet.Status -> {
             // A new issue cannot be a duplicate (nothing to link yet).
             val creatable = statuses.filter { it.category != IssueStatusCategory.Duplicate }
-            StatusPicker(
-                statuses = creatable.map { it.toPickerRow() },
-                value = setOf(state.status.id),
-                onChange = { picked ->
-                    picked.firstOrNull()?.let { id -> creatable.firstOrNull { it.id == id } }?.let(viewModel::setStatus)
-                },
-                open = true,
-                onOpenChange = { open -> if (!open) sheet = null },
+            StatusSelect(
+                statuses = creatable,
+                value = state.status.id,
+                onPick = viewModel::setStatus,
+                onDismiss = { if (sheet == DraftSheet.Status) sheet = null },
             )
         }
-        DraftSheet.Priority -> PriorityPicker(
-            options = issuePriorityPickerOptions(),
-            value = setOf(state.priority.wire),
-            onChange = { picked -> pickedPriority(picked)?.let { p -> viewModel.onChipChange { it.copy(priority = p) } } },
-            open = true,
-            onOpenChange = { open -> if (!open) sheet = null },
+        DraftSheet.Priority -> PrioritySelect(
+            value = state.priority,
+            onPick = { p -> viewModel.onChipChange { it.copy(priority = p) } },
+            onDismiss = { if (sheet == DraftSheet.Priority) sheet = null },
         )
         DraftSheet.Assignee -> AssigneePicker(
             members = teamUsers.map { it.toPickerMember() },

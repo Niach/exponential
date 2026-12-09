@@ -6,10 +6,11 @@
 //!
 //! - the shared chip [`chip_button`] / [`chip_label`] every picker triggers
 //!   through, and the row shell [`picker_row`] both surfaces draw;
-//! - the menu ROW builders (`option_item`, `status_menu`, `user_menu_item`)
-//!   — a context-menu SUBMENU composes rows into a menu the host owns, which
-//!   a trigger-based picker cannot express, so the issue list's row and
-//!   context menus still build through them;
+//! - the menu ROW builders (`option_item`, `user_menu_item`) — a
+//!   context-menu SUBMENU composes rows into a menu the host owns, which a
+//!   trigger-based picker cannot express (#EXP-2628: status, priority and
+//!   estimate are THE genUI Select, `crate::property_select`, the offered
+//!   statuses [`status_menu_options`]);
 //! - the due date, which is not one of the ten: a single-card popover whose
 //!   `Calendar` is de-carded (EXP-282 — it paints its own
 //!   border/radius/padding inside the popover's card otherwise, the "double
@@ -31,12 +32,10 @@ use gpui_component::{
 };
 use theme::tokens as t;
 
-use domain::issue_estimate::{estimate_label, estimate_picker_values, NO_ESTIMATE};
 use domain::statuses::{IssueStatusCategory, ResolvedStatus};
 use domain::IssueStatus;
 
-use crate::icons::{registry, resolved_status_icon};
-use crate::issue_header::spawn_issue_update;
+use crate::icons::registry;
 
 /// A pick callback (the host owns the mutation — tRPC write vs local draft).
 pub(crate) type OnPick<V> = Rc<dyn Fn(V, &mut Window, &mut App)>;
@@ -240,8 +239,8 @@ impl StatusMenuScope {
     }
 }
 
-/// The rows a status menu of `scope` offers — the pure half of
-/// [`status_menu`], so the duplicate-visibility contract is unit-testable.
+/// The rows a Status Select of `scope` offers (`crate::property_select`),
+/// so the duplicate-visibility contract is unit-testable.
 ///
 /// EXP-448: no picker-only re-sort — `statuses` already arrives in the ONE
 /// order (Backlog leads) that the settings pane and the list groups
@@ -254,70 +253,6 @@ pub(crate) fn status_menu_options<'a>(
         .iter()
         .filter(|status| scope.allows(status))
         .collect()
-}
-
-/// The team's statuses as menu items (EXP-314). The caller pre-configures the
-/// menu (min_w etc.) and owns the trigger; `current_key` is the picked
-/// issue's resolved group key, and `scope` decides whether the
-/// `duplicate`-category row is offered (see [`StatusMenuScope`]).
-pub(crate) fn status_menu(
-    menu: PopupMenu,
-    statuses: &[ResolvedStatus],
-    current_key: &str,
-    scope: StatusMenuScope,
-    on_pick: OnPick<StatusPick>,
-    cx: &App,
-) -> PopupMenu {
-    let mut menu = single_select_menu(menu);
-    for status in status_menu_options(statuses, scope) {
-        let on_pick = on_pick.clone();
-        let pick = StatusPick::from_resolved(status);
-        menu = menu.item(option_item(
-            SharedString::from(status.name.clone()),
-            resolved_status_icon(status, cx),
-            status.group_key == current_key,
-            move |window, cx| on_pick(pick.clone(), window, cx),
-        ));
-    }
-    menu
-}
-
-/// The estimate rows (EXP-630/EXP-1077, web `EstimateSubmenu`): "No
-/// estimate" first, then the team scale's ladder (plus an off-ladder current
-/// value) labelled in full, each a §4.1 un-gated `issues.update`. Shared by
-/// the detail header's chip menu and the issue list's row context menu; the
-/// caller decides the scale is not `none` (estimates OFF = no menu at all)
-/// and pre-sizes the menu.
-pub(crate) fn estimate_menu(
-    menu: PopupMenu,
-    issue_id: String,
-    current: Option<i64>,
-    scale: &str,
-) -> PopupMenu {
-    let mut menu = single_select_menu(menu);
-    let clear_id = issue_id.clone();
-    menu = menu.item(
-        crate::controls::pointer_label_item(SharedString::from(NO_ESTIMATE), false)
-            .checked(current.is_none())
-            .on_click(move |_, _window, cx| {
-                let mut input = api::issues::IssuesUpdateInput::new(clear_id.clone());
-                input.estimate = api::Patch::Null;
-                spawn_issue_update(cx, input);
-            }),
-    );
-    for value in estimate_picker_values(current, scale) {
-        let issue_id = issue_id.clone();
-        menu = menu.item(
-            crate::controls::pointer_label_item(estimate_label(Some(value), scale), false)
-                .checked(current == Some(value))
-                .on_click(move |_, _window, cx| {
-                    let mut input = api::issues::IssuesUpdateInput::new(issue_id.clone());
-                    input.estimate = api::Patch::Set(value);
-                    spawn_issue_update(cx, input);
-                }),
-        );
-    }
-    menu
 }
 
 /// One member row for an assignee menu (EXP-426): the REAL avatar + name via

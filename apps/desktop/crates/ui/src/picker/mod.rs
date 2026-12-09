@@ -14,14 +14,14 @@
 //!
 //! This module is the CONTRACT *and* (EXP-1045) its implementation: the
 //! types, the two surfaces, and the typed pickers beside it that every IDE
-//! call site now goes through. The EXP-288 pickers in `pickers.rs` (status /
-//! priority / assignee / labels) moved onto it here; the due date is not one
+//! call site now goes through. The EXP-288 pickers in `pickers.rs` (assignee
+//! / labels) moved onto it here (#EXP-2628: status and priority are THE
+//! genUI Select now, `crate::property_select`); the due date is not one
 //! of the ten and keeps its calendar popover. `pickers::searchable_picker`,
 //! the HOST-state predecessor, is GONE with its last caller — what is left
 //! in `pickers.rs` is the shared vocabulary the primitive itself rides
 //! (`picker_row`, `selection_glyph`, the cursor arithmetic, the chip
-//! trigger, `StatusPick` + `status_menu` for the row CONTEXT submenus a
-//! trigger-based picker cannot express).
+//! trigger, `StatusPick`).
 //! EXP-1030 finished the sweep: the composer's `#` and ▶ tools, the launch
 //! pins, device settings and the trigger form's runner all mount their
 //! surface here now.
@@ -56,9 +56,7 @@ pub(crate) mod issue_picker;
 pub(crate) mod label_picker;
 pub(crate) mod mcp_server_picker;
 pub(crate) mod skill_picker;
-pub(crate) mod priority_picker;
 pub(crate) mod search_list;
-pub(crate) mod status_picker;
 
 /// One row of a picker.
 #[derive(Clone)]
@@ -2418,7 +2416,6 @@ mod tests {
         use std::cell::Cell;
 
         use domain::rows::{Issue, Label, User};
-        use domain::statuses::default_resolved_statuses;
         use gpui::{IntoElement as _, ParentElement as _, Styled as _};
 
         /// One picker's trigger: a fixed box that reports, as it paints,
@@ -2458,7 +2455,7 @@ mod tests {
 
         struct Pickers {
             seen: Rc<Cell<u32>>,
-            surfaces: Rc<Cell<[Option<PickerSurface>; 8]>>,
+            surfaces: Rc<Cell<[Option<PickerSurface>; 6]>>,
         }
 
         impl gpui::Render for Pickers {
@@ -2469,7 +2466,7 @@ mod tests {
             ) -> impl IntoElement {
                 let seen = self.seen.clone();
                 let surfaces = self.surfaces.clone();
-                let mut mounted: [Option<PickerSurface>; 8] = [None; 8];
+                let mut mounted: [Option<PickerSurface>; 6] = [None; 6];
                 let noop: OnPickerChange<String> = Rc::new(|_, _, _| {});
 
                 let issues = vec![issue_row("issue-1", "EXP-1")];
@@ -2486,7 +2483,6 @@ mod tests {
                     "email": "ada@example.com",
                 }))
                 .expect("user row")];
-                let statuses = default_resolved_statuses();
                 let devices = vec![device_picker::DevicePickerDevice {
                     id: "device-1".to_string(),
                     name: "studio".to_string(),
@@ -2534,24 +2530,9 @@ mod tests {
                     noop.clone(),
                 );
                 mounted[4] = Some(icon.surface());
-                let status: Picker<String> = status_picker::status_picker(
-                    &statuses,
-                    PickerMode::Single,
-                    vec![],
-                    probe(&seen, 5),
-                    noop.clone(),
-                );
-                mounted[5] = Some(status.surface());
-                let priority: Picker<domain::IssuePriority> = priority_picker::priority_picker(
-                    PickerMode::Single,
-                    vec![],
-                    probe(&seen, 6),
-                    Rc::new(|_, _, _| {}),
-                );
-                mounted[6] = Some(priority.surface());
                 let label: Picker<String> =
-                    label_picker::label_picker(&labels, vec![], probe(&seen, 7), noop.clone());
-                mounted[7] = Some(label.surface());
+                    label_picker::label_picker(&labels, vec![], probe(&seen, 5), noop.clone());
+                mounted[5] = Some(label.surface());
 
                 surfaces.set(mounted);
                 v_flex()
@@ -2561,14 +2542,12 @@ mod tests {
                     .child(device.render(window, cx))
                     .child(assignee.render(window, cx))
                     .child(icon.render(window, cx))
-                    .child(status.render(window, cx))
-                    .child(priority.render(window, cx))
                     .child(label.render(window, cx))
             }
         }
 
         let seen = Rc::new(Cell::new(0u32));
-        let surfaces = Rc::new(Cell::new([None; 8]));
+        let surfaces = Rc::new(Cell::new([None; 6]));
         let (seen_out, surfaces_out) = (seen.clone(), surfaces.clone());
         cx.update(|cx| {
             gpui_component::init(cx);
@@ -2598,8 +2577,8 @@ mod tests {
 
         assert_eq!(
             seen_out.get(),
-            (1 << 8) - 1,
-            "all eight typed pickers mounted their trigger through Picker::render"
+            (1 << 6) - 1,
+            "all six typed pickers mounted their trigger through Picker::render"
         );
         let mounted = surfaces_out.get();
         let expected = [
@@ -2608,8 +2587,6 @@ mod tests {
             PickerSurface::Menu,   // device  — a short single pick
             PickerSurface::Search, // assignee— searchable
             PickerSurface::Search, // icon    — the swatch grid panel
-            PickerSurface::Menu,   // status  — a short single pick
-            PickerSurface::Menu,   // priority— a short single pick
             PickerSurface::Search, // label   — searchable, multi
         ];
         for (ix, want) in expected.into_iter().enumerate() {

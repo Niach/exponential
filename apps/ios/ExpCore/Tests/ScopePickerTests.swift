@@ -319,6 +319,7 @@ final class ScopePickerTests: XCTestCase {
             [
                 "onlyTeam": ScopePicker.SelectCopy.onlyTeam, "onlyThis": ScopePicker.SelectCopy.onlyThis,
                 "count": ScopePicker.SelectCopy.count, "board": ScopePicker.SelectCopy.board,
+                "moveTitle": ScopePicker.SelectCopy.moveTitle, "createTitle": ScopePicker.SelectCopy.createTitle,
             ]
         )
     }
@@ -332,7 +333,7 @@ final class ScopePickerTests: XCTestCase {
             let got = ScopePicker.selectProps(
                 world: try world(input), mode: mode(input), multi: multi(input), value: scopeValue(input["value"]),
                 current: str(input, "current"), images: (input["images"] as? [String: String]) ?? [:],
-                reason: str(input, "reason")
+                reason: str(input, "reason"), title: str(input, "title")
             )
             if let expected = testCase["expected"] {
                 XCTAssertEqual(got, CardJSON(any: expected), name)

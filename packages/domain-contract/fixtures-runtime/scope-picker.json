@@ -165,7 +165,9 @@
       "onlyTeam": "Only {team}",
       "onlyThis": "Only this team",
       "count": "{count} teams",
-      "board": "Board"
+      "board": "Board",
+      "moveTitle": "Move to board",
+      "createTitle": "Create in"
     }
   }
 }

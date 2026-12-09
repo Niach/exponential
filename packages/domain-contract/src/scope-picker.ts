@@ -494,6 +494,8 @@ export interface ScopeSelectInput extends ScopeWorld {
   images?: Record<string, string | null | undefined>
   /** The resolved default's reason: its hint is the picked option's description. */
   reason?: ScopeReason | null
+  /** #EXP-2628: the phone sheet's title (`select.copy.moveTitle` / `createTitle`). */
+  title?: string | null
 }
 
 type SelectOption = { label: string; selectedLabel?: string; value: string; description?: string; image?: string; icon?: string; iconColor?: string; hint?: string; section: string }
@@ -503,6 +505,7 @@ export interface ScopeSelectProps {
   name: `scope`
   label: string
   placeholder: string
+  title?: string
   value: string
   options: SelectOption[]
   multiple?: true
@@ -519,6 +522,11 @@ function described(options: SelectOption[], picked: string | null, reason: Scope
 
 /** The genUI Select node's props every surface mounts for the scope pick. */
 export function scopeSelectProps(input: ScopeSelectInput): ScopeSelectProps {
+  const props = scopeSelectBody(input)
+  return input.title ? { ...props, title: input.title } : props
+}
+
+function scopeSelectBody(input: ScopeSelectInput): ScopeSelectProps {
   const ix = index(input)
   const copy = SCOPE_PICKER_COPY
   if (input.mode === `teamBoard`) {

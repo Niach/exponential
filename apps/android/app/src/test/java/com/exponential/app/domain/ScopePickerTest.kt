@@ -307,6 +307,7 @@ class ScopePickerTest {
                 world(input), mode(input),
                 ScopePicker.Value(v.str("teamId"), v.str("boardId"), v.strings("teamIds")),
                 multi = multi(input), current = input.str("current"), images = images, reason = input.str("reason"),
+                title = input.str("title"),
             )
             // `expected_value` = only the node's value is pinned.
             case["expected"]?.let { assertEquals(case.str("name"), it, got) }

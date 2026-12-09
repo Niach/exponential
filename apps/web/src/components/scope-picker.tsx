@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { createPortal } from "react-dom"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   SCOPE_FLASH_MS,
   SCOPE_PICKER_TEST_IDS,
@@ -14,9 +13,7 @@ import {
   type ScopeValue,
 } from "@exp/domain-contract/scope-picker"
 import { cn, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, useIsMobile, type MenuAnchor } from "@exp/ui"
-import { DEFAULT_THEME_ID, type NestedNode } from "@exponential_app/eui"
-import { ExponentialSurface, useSurface, type HostPlugin } from "@exponential_app/eui-react"
-import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
+import { GenuiSelect } from "@/components/genui-select"
 import { registerScopeShortcut } from "@/lib/scope-shortcut"
 import { scopeWorld, type ScopeBoardRow, type ScopeTeamRow } from "@/lib/scope-world"
 
@@ -65,6 +62,8 @@ export interface ScopePickerProps {
   anchor?: MenuAnchor
   /** The popup closed (picked or dismissed). */
   onClose?: () => void
+  /** The phone sheet's title (`select.copy.moveTitle` / `createTitle`). */
+  title?: string
 }
 
 /** The pill's hint (a tooltip on a pointer, the sheet's caption on phones). */
@@ -92,6 +91,7 @@ export function ScopePicker({
   hideTrigger,
   anchor,
   onClose,
+  title,
 }: ScopePickerProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const open = controlledOpen ?? uncontrolledOpen
@@ -123,52 +123,29 @@ export function ScopePicker({
     })
   }, [shortcut])
 
+  const world = scopeWorld(teams, boards)
+  const images = Object.fromEntries(teams.map((team) => [team.id, team.iconUrl ?? null]))
   const select = (
-    <ScopeSelect
-      mode={mode}
-      multi={multi}
-      teams={teams}
-      boards={boards}
-      value={value}
-      current={current}
-      locked={locked}
+    <GenuiSelect
+      surfaceId={`scope-${mode}-${multi ? `multi` : `one`}`}
+      props={scopeSelectProps({ ...world, mode, multi, value, current, images, reason, title }) as unknown as Record<string, unknown>}
       disabled={disabled}
-      reason={reason}
-      hidden={hosted}
+      trigger={trigger}
+      hideTrigger={hideTrigger}
+      anchor={anchor}
+      className={hosted ? className : undefined}
       // #EXP-2273 / #EXP-2625: the chord (or the host's item) OPENS the popup.
-      requestOpen={open && !disabled}
-      onOpened={() => changeOpen(false)}
-      onClosed={onClose}
-      onPick={(next) => {
+      open={open}
+      onOpenChange={changeOpen}
+      onClose={onClose}
+      onChange={(raw) => {
+        const next = scopeSelectChange({ ...world, mode, multi, value: Array.isArray(raw) ? raw.join(`,`) : raw, locked })
         if (multi) onToggle?.(next.teamIds)
         else onPick?.(scopeOptionOf(next, mode))
       }}
     />
   )
-
-  // A host trigger: a press on it opens the Select whose invisible trigger
-  // covers it (the popup anchors to the host's row, chip or pill).
-  if (trigger) {
-    return (
-      <div
-        className={cn(`relative min-w-0`, className)}
-        onClick={() => {
-          if (!disabled) changeOpen(true)
-        }}
-      >
-        {trigger}
-        <div className="pointer-events-none absolute inset-0">
-          {select}
-        </div>
-      </div>
-    )
-  }
-  // No trigger at all: the popup anchors at the host's point (a menu's
-  // pointer anchor), else where the picker sits in the tree. Portaled: a
-  // blurred header would trap the popup's fixed layer in its own box.
-  if (hideTrigger) {
-    return <HiddenScopeSelect anchor={anchor}>{select}</HiddenScopeSelect>
-  }
+  if (hosted) return select
 
   const hint = scopeReasonHint(reason)
   return (
@@ -185,142 +162,8 @@ export function ScopePicker({
   )
 }
 
-/** A hosted Select with no trigger of its own, fixed at `anchor` (else at
- *  the spot it is mounted) on the document's top layer. */
-function HiddenScopeSelect({ anchor, children }: { anchor?: MenuAnchor; children: ReactNode }) {
-  const spot = useRef<HTMLSpanElement>(null)
-  const [at, setAt] = useState<MenuAnchor | null>(null)
-  useLayoutEffect(() => {
-    if (anchor) return
-    const rect = spot.current?.getBoundingClientRect()
-    if (!rect) return
-    if (at && at.x === rect.left && at.y === rect.top) return
-    setAt({ x: rect.left, y: rect.top, width: 0, height: 0 })
-  })
-  const box = anchor ?? at
-  return (
-    <>
-      {anchor ? null : <span ref={spot} className="inline-block size-0" />}
-      {box && typeof document !== `undefined`
-        ? createPortal(
-            <div
-              className="pointer-events-none fixed z-50"
-              style={{ left: box.x, top: box.y, width: Math.max(box.width, 1), height: Math.max(box.height, 1) }}
-            >
-              {children}
-            </div>,
-            document.body
-          )
-        : null}
-    </>
-  )
-}
-
 /** The picked value as the option the single-pick callers take. */
 function scopeOptionOf(value: ScopeValue, mode: ScopeMode): ScopeOption {
   const id = (mode === `teamBoard` ? value.boardId : value.teamId) ?? ``
   return { id, team: value.teamId ?? ``, board: value.boardId, label: ``, prefix: null, icon: null, hint: null }
-}
-
-/** #EXP-2625: the scope pick as ONE genUI Select in its own surface. */
-function ScopeSelect({
-  mode,
-  multi,
-  teams,
-  boards,
-  value,
-  current,
-  locked,
-  disabled,
-  requestOpen,
-  onOpened,
-  onClosed,
-  onPick,
-  reason,
-  hidden,
-}: {
-  reason: ScopeReason | null
-  requestOpen: boolean
-  onOpened: () => void
-  onClosed?: () => void
-  /** The host draws the trigger: this one fills its box, invisible. */
-  hidden: boolean
-  mode: ScopeMode
-  multi: boolean
-  teams: readonly ScopeTeamRow[]
-  boards: readonly ScopeBoardRow[]
-  value: ScopeValue
-  current: string | null
-  locked: string | null
-  disabled?: boolean
-  onPick: (next: ScopeValue) => void
-}) {
-  const world = scopeWorld(teams, boards)
-  const images = Object.fromEntries(teams.map((team) => [team.id, team.iconUrl ?? null]))
-  const props = scopeSelectProps({ ...world, mode, multi, value, current, images, reason })
-  const tree = useMemo<NestedNode>(
-    () => ({
-      id: `scope-root`,
-      component: `Box`,
-      style: hidden ? { display: `flex`, width: `100%`, height: `100%` } : { display: `flex`, flexDirection: `row`, minWidth: 0 },
-      children: [
-        {
-          id: `scope`,
-          component: `Select`,
-          props: { ...props, open: { "@path": `/open` }, ...(disabled ? { disabled: true } : {}) },
-          // Hidden: the trigger only anchors the popup (the host's covers it).
-          ...(hidden ? { style: { opacity: 0, width: `100%`, height: `100%`, overflow: `hidden` } } : {}),
-          on: { change: { event: { name: `scope-change` } } },
-        },
-      ],
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [JSON.stringify(props), disabled, hidden]
-  )
-  const surface = useSurface({ surfaceId: `scope-${mode}-${multi ? `multi` : `one`}`, initial: tree, data: { open: false } })
-  const { setNested, setData } = surface
-  useEffect(() => {
-    if (!requestOpen) return
-    setData(`/open`, true)
-    onOpened()
-  }, [requestOpen, setData, onOpened])
-  const painted = useRef(tree)
-  useEffect(() => {
-    if (painted.current === tree) return
-    painted.current = tree
-    setNested(tree)
-  }, [setNested, tree])
-  const pickRef = useRef(onPick)
-  pickRef.current = onPick
-  const closedRef = useRef(onClosed)
-  closedRef.current = onClosed
-  const worldRef = useRef({ world, mode, multi, locked })
-  worldRef.current = { world, mode, multi, locked }
-  const host = useMemo<HostPlugin>(
-    () => ({
-      icons: exponentialUiIcons,
-      onAction: (event) => {
-        if (event.name !== `scope-change`) return
-        // The popup's open / close fires `change {open}` with no value.
-        const payload = event.payload as { value?: unknown; open?: unknown } | undefined
-        if (payload?.open === false) closedRef.current?.()
-        if (!payload || !(`value` in payload)) return
-        const raw = payload.value
-        const next = Array.isArray(raw) ? raw.join(`,`) : typeof raw === `string` ? raw : ``
-        const { world, mode, multi, locked } = worldRef.current
-        pickRef.current(scopeSelectChange({ ...world, mode, multi, value: next, locked }))
-      },
-    }),
-    []
-  )
-  return (
-    <ExponentialSurface
-      surface={surface}
-      host={host}
-      theme={DEFAULT_THEME_ID}
-      mode="dark"
-      width="auto"
-      {...(hidden ? { style: { width: `100%`, height: `100%` } } : {})}
-    />
-  )
 }

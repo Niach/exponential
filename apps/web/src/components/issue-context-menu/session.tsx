@@ -21,6 +21,12 @@ import { useIssueRefs } from "@/components/issue-ref-provider"
 import { MoveBoardConfirmDialog } from "@/components/issue-properties/move-board-confirm"
 import { ScopePicker } from "@/components/scope-picker"
 import {
+  EstimateSelect,
+  PrioritySelect,
+  StatusSelect,
+} from "@/components/issue-properties/property-select"
+import { SCOPE_SELECT_COPY } from "@exp/domain-contract/scope-picker"
+import {
   RELATION_SIDES,
   pickLabel,
   useAddRelation,
@@ -52,6 +58,8 @@ const ListTodo = conceptIcon(`ui-move-to-backlog`)
 // on a pointer device, as a bottom sheet on a phone.
 
 const NO_ISSUE_LABELS: IssueLabel[] = []
+
+type MenuPicker = `status` | `priority` | `estimate` | `move`
 
 export function IssueMenuSession({
   target,
@@ -133,10 +141,23 @@ export function IssueMenuSession({
   // server renumbers the issue in the target board (EXP-428 — same flow as
   // the detail sidebar's BoardPicker).
   const [pendingBoard, setPendingBoard] = useState<Board | null>(null)
-  // #EXP-2628: "Move to board" opens THE ScopePicker at the menu's anchor.
-  const [moveOpen, setMoveOpen] = useState(false)
+  // #EXP-2628: Status, Priority, Estimate and "Move to board" open THE genUI
+  // Select at the menu's anchor (the ScopePicker for the move).
+  const [picker, setPicker] = useState<MenuPicker | null>(null)
   // The closing menu leaves the focus to the picker (a restore dismisses it).
-  const [moveHandoff, setMoveHandoff] = useState(false)
+  const [handoff, setHandoff] = useState(false)
+  // Deferred past the menu close + focus restore so the popup's focus does
+  // not fight Radix.
+  const openPicker = (kind: MenuPicker) => () => {
+    setHandoff(true)
+    setTimeout(() => setPicker(kind), 0)
+  }
+  const pickerOpen = (kind: MenuPicker) => ({
+    open: picker === kind,
+    onOpenChange: (next: boolean) => {
+      if (!next) setPicker((current) => (current === kind ? null : current))
+    },
+  })
   // EXP-1215: Delete confirms in the shared `delete-issue` prompt, the card
   // the header's `…` menu and the phone menu raise too.
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -216,11 +237,7 @@ export function IssueMenuSession({
             "unmark-duplicate": {
               onSelect: () => void updateIssue({ duplicateOfId: null }),
             },
-            status: statusSlot({
-              status: statusOption,
-              options: statusOptions,
-              onSelect: handleStatusChange,
-            }),
+            status: statusSlot({ status: statusOption, onOpen: openPicker(`status`) }),
             assignee: assigneeSlot({
               assigneeId: issue.assigneeId,
               assigneeAgentId: issue.assigneeAgentId,
@@ -230,10 +247,7 @@ export function IssueMenuSession({
               selectedAssignee,
               onSelect: (next) => void updateIssue(assigneeWrite(next)),
             }),
-            priority: prioritySlot({
-              priority: issue.priority,
-              onSelect: (priority) => void updateIssue({ priority }),
-            }),
+            priority: prioritySlot({ priority: issue.priority, onOpen: openPicker(`priority`) }),
             labels: labelsSlot({
               labels,
               selectedLabelIds: new Set(issueLabels.map((label) => label.id)),
@@ -242,21 +256,14 @@ export function IssueMenuSession({
             estimate: estimateSlot({
               estimate: issue.estimate,
               estimation,
-              onSelect: (estimate) => void updateIssue({ estimate }),
+              onOpen: openPicker(`estimate`),
             }),
             "due-date": dueDateSlot({
               dueDate: issue.dueDate,
               onApplyDueDate: (date) =>
                 void updateIssue({ dueDate: formatDateForMutation(date) }),
             }),
-            // Deferred past the menu close + focus restore so the popup's
-            // focus does not fight Radix.
-            "move-board": boardSlot({
-              onOpen: () => {
-                setMoveHandoff(true)
-                setTimeout(() => setMoveOpen(true), 0)
-              },
-            }),
+            "move-board": boardSlot({ onOpen: openPicker(`move`) }),
             // EXP-760: the same six sides the issue header's `…` offers.
             "add-relation": {
               contentClassName: `w-[12rem]`,
@@ -288,12 +295,36 @@ export function IssueMenuSession({
         aria-label="Issue actions"
         title={issue?.identifier}
         contentClassName="w-(--menu-max-width)"
-        returnFocus={moveHandoff ? null : target.origin}
+        returnFocus={handoff ? null : target.origin}
         data-testid="issue-context-menu"
       />
 
       {duplicatePicker}
 
+      {issue && statusOption && (
+        <>
+          <StatusSelect
+            statuses={statusOptions}
+            value={statusOption.id}
+            onPick={handleStatusChange}
+            anchor={target.anchor}
+            {...pickerOpen(`status`)}
+          />
+          <PrioritySelect
+            value={issue.priority}
+            onPick={(priority) => void updateIssue({ priority })}
+            anchor={target.anchor}
+            {...pickerOpen(`priority`)}
+          />
+          <EstimateSelect
+            value={issue.estimate}
+            estimation={estimation}
+            onPick={(estimate) => void updateIssue({ estimate })}
+            anchor={target.anchor}
+            {...pickerOpen(`estimate`)}
+          />
+        </>
+      )}
       {issue && (
         <ScopePicker
           mode="teamBoard"
@@ -307,8 +338,8 @@ export function IssueMenuSession({
           }}
           hideTrigger
           anchor={target.anchor}
-          open={moveOpen}
-          onOpenChange={setMoveOpen}
+          title={SCOPE_SELECT_COPY.moveTitle}
+          {...pickerOpen(`move`)}
         />
       )}
       {addRelation.dialog}

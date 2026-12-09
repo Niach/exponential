@@ -25,33 +25,6 @@ public extension BoardPickerBoard {
     }
 }
 
-public extension StatusPickerStatus {
-    /// A status row (EXP-314): the resolved glyph in the resolved colour —
-    /// a builtin's design token, a custom row's hex.
-    init(_ status: ResolvedIssueStatus) {
-        self.init(
-            id: status.id,
-            name: status.name,
-            category: status.category.rawValue,
-            icon: status.iconName,
-            color: status.color
-        )
-    }
-}
-
-public extension PriorityPickerOption {
-    /// A priority row, in the contract's own display order (the caller maps
-    /// `IssuePriority.displayOrder`).
-    init(_ priority: IssuePriority) {
-        self.init(
-            value: priority.id,
-            label: priority.label,
-            icon: priority.iconName,
-            color: priority.color
-        )
-    }
-}
-
 public extension LabelPickerLabel {
     /// A label row: name + its own colour, which the picker draws as the dot.
     init(_ label: LabelEntity) {

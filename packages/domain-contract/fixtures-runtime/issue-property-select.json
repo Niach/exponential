@@ -1,0 +1,56 @@
+{
+  "copy": {
+    "status": "Status",
+    "priority": "Priority",
+    "estimate": "Estimate",
+    "noEstimate": "No estimate",
+    "doNothing": "Do nothing"
+  },
+  "colors": {
+    "neutral": "#A1A1AA"
+  },
+  "builtinColors": {
+    "status": {
+      "backlog": "#A1A1AA",
+      "in_progress": "#FACC15",
+      "in_review": "#22C55E",
+      "done": "#3B82F6",
+      "cancelled": "#A1A1AA",
+      "duplicate": "#A1A1AA"
+    },
+    "priority": {
+      "urgent": "#EF4444",
+      "high": "#F97316",
+      "medium": "#FACC15",
+      "low": "#3B82F6",
+      "none": "#A1A1AA"
+    }
+  },
+  "priorities": [
+    {
+      "value": "urgent",
+      "label": "Urgent",
+      "icon": "triangle-alert"
+    },
+    {
+      "value": "high",
+      "label": "High",
+      "icon": "signal-high"
+    },
+    {
+      "value": "medium",
+      "label": "Medium",
+      "icon": "signal-medium"
+    },
+    {
+      "value": "low",
+      "label": "Low",
+      "icon": "signal-low"
+    },
+    {
+      "value": "none",
+      "label": "No priority",
+      "icon": "minus"
+    }
+  ]
+}

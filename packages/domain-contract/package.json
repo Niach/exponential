@@ -128,6 +128,7 @@
     "./issue-draft": "./src/issue-draft.ts",
     "./sidebar-menus": "./src/sidebar-menus.ts",
     "./image-actions": "./src/image-actions.ts",
-    "./scope-picker": "./src/scope-picker.ts"
+    "./scope-picker": "./src/scope-picker.ts",
+    "./issue-property-select": "./src/issue-property-select.ts"
   }
 }

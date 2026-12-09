@@ -1,10 +1,5 @@
-import {
-  Button,
-  ICON_COMPONENTS,
-  StatusGlyph,
-  StatusPicker,
-  type StatusPickerStatus,
-} from "@exp/ui"
+import { Button, ICON_COMPONENTS, StatusGlyph } from "@exp/ui"
+import { StatusSelect } from "@/components/issue-properties/property-select"
 import { trpc } from "@/lib/trpc-client"
 import { useDuplicateInterception } from "@/hooks/use-duplicate-interception"
 import { useTeamStatusesContext } from "@/hooks/use-team-statuses"
@@ -106,28 +101,17 @@ export function toStatusMenuOptions(
   return options.map(toStatusMenuOption)
 }
 
-/**
- * The same row as the shared `StatusPicker` speaks it (EXP-1021). Its
- * `colorHex` slot carries the RESOLVED colour either way — a builtin's
- * Tailwind token class or a custom row's hex — which is what the picker's
- * item body already distinguishes, so neither side needs a second table.
- */
-export function toStatusPickerStatus(
-  option: StatusRowOption
-): StatusPickerStatus {
+/** A status row's glyph and its RESOLVED colour (a builtin's Tailwind token
+ *  class or a custom row's hex) for a row that draws it beside other content
+ *  (the issue search list's issue rows). */
+export function statusRowGlyph(option: StatusRowOption): {
+  icon: (typeof ICON_COMPONENTS)[keyof typeof ICON_COMPONENTS]
+  colorHex: string
+} {
   return {
-    id: option.id,
-    name: option.name,
-    category: option.category,
     icon: ICON_COMPONENTS[option.icon],
     colorHex: option.builtinKey ? statusColorClass(option) : option.colorHex,
   }
-}
-
-export function toStatusPickerStatuses(
-  options: readonly StatusRowOption[]
-): StatusPickerStatus[] {
-  return options.map(toStatusPickerStatus)
 }
 
 export function StatusDropdown({
@@ -141,7 +125,7 @@ export function StatusDropdown({
   statusId: string | null
   disabled?: boolean
 }) {
-  const { options, byId, resolve } = useTeamStatusesContext()
+  const { options, resolve } = useTeamStatusesContext()
   const current = resolve({ status, statusId })
 
   const { handleStatusChange, duplicatePicker } = useDuplicateInterception({
@@ -154,7 +138,6 @@ export function StatusDropdown({
     },
   })
 
-  const statuses = toStatusPickerStatuses(options)
   // EXP-958: the trigger draws the issue's RESOLVED row, never the picker's
   // matched option — the resolver already falls back for an unknown value
   // (REV2-85), and some menus leave the current row out entirely (a duplicate
@@ -164,16 +147,11 @@ export function StatusDropdown({
 
   return (
     <>
-      <StatusPicker
-        statuses={statuses}
+      <StatusSelect
+        statuses={options}
         value={current.id}
         disabled={disabled}
-        mobileTitle="Status"
-        width="sm"
-        onChange={(id) => {
-          const picked = byId.get(id)
-          if (picked) handleStatusChange(picked)
-        }}
+        onPick={handleStatusChange}
         trigger={
           <Button
             variant="ghost"
