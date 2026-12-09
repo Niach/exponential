@@ -1,3 +1,0 @@
-- Move to board and sharing use the same picker as the other apps
-- Board choices keep their glyph and colour
-- Pills in rows are properly round
