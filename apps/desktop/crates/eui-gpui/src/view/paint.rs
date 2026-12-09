@@ -700,6 +700,7 @@ impl SurfaceView {
         // (`view/rows.rs`), each in a wrapper as big as the List's box.
         let cached = !pins && self.lists.contains_key(&index) && self.caches_rows(window);
         let list_box = self.frames.get(index as usize).map_or((0.0, 0.0), |f| (f.w, f.h));
+        let mut rows: Vec<u32> = Vec::new();
         for &c in &n.children {
             let Some(child) = self.cache.node(c) else { continue };
             if child.hidden || child.layer != layer {
@@ -725,7 +726,7 @@ impl SurfaceView {
             }
             if cached {
                 if self.cache.node(c).is_some_and(|n| !n.hidden) {
-                    out.extend(self.cached_row(c, place, list_box, cx));
+                    rows.push(c);
                 }
                 continue;
             }
@@ -739,6 +740,15 @@ impl SurfaceView {
                 members.push(super::pinned::Member { element: el, rect, pinned: self.sticky.contains_key(&c) });
             } else {
                 out.push(el);
+            }
+        }
+        if !rows.is_empty() {
+            // Most rows paint anew anyway (a scroll moved them all): built
+            // in place, without a cached view's cost per row.
+            let stale = rows.iter().filter(|&&c| self.row_stale(c, &place)).count();
+            let inline = stale * 2 > rows.len();
+            for c in rows {
+                out.extend(self.cached_row(c, place, list_box, inline, window, cx));
             }
         }
         if !members.is_empty() {

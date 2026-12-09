@@ -184,12 +184,13 @@ impl SurfaceView {
         self.rows = Some(rows);
     }
 
-    /// Every node easing at `now` sits in a row that repainted through its
-    /// view this frame (that row asks for the next frame itself).
+    /// Every node easing at `now` sits in a row that repainted this frame
+    /// (that row asked for the next frame itself) or paints nothing (a
+    /// removed slot's ease runs out unseen).
     pub(crate) fn rows_cover_motion(&self, now: std::time::Instant) -> bool {
         let Some(rows) = self.rows.as_ref() else { return false };
         let built = rows.built.borrow();
-        !self.motion.layers_active(now) && self.motion.animating(now).into_iter().all(|i| self.row_of(i).is_some_and(|r| built.contains(&r)))
+        !self.motion.layers_active(now) && self.motion.animating(now).into_iter().all(|i| self.cache.node(i).is_none_or(|n| n.hidden) || self.row_of(i).is_some_and(|r| built.contains(&r)))
     }
 
     /// After the element tree is built: the rows no List painted leave.
@@ -209,10 +210,43 @@ impl SurfaceView {
 
     /// Row `index` of the List whose element box is `list` (w, h), at
     /// `place`: its cached view, repainted when it changed.
-    pub(crate) fn cached_row(&self, index: u32, place: Place, list: (f32, f32), cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Does row `index` paint anew at `place` this frame?
+    pub(crate) fn row_stale(&self, index: u32, place: &Place) -> bool {
+        let Some(rows) = self.rows.as_ref() else { return true };
+        let Some(id) = self.cache.ids.get(index as usize) else { return true };
+        rows.all || rows.repaint.contains(&index) || rows.slots.borrow().get(id).is_none_or(|s| s.index != index || !same_place(&s.place, place))
+    }
+
+    /// Row `index` of the List whose element box is `list` (w, h), at
+    /// `place`: its cached view, repainted when it changed. `inline` (most
+    /// of the List's rows paint anew anyway: a scroll, a resize) builds it
+    /// in place under its view's element id, so its element state (hover,
+    /// press) carries on, without a view's cost per row.
+    pub(crate) fn cached_row(&self, index: u32, place: Place, list: (f32, f32), inline: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let id = self.cache.ids.get(index as usize)?.clone();
         let surface = self.this.clone();
         let rows = self.rows.as_ref()?;
+        if inline {
+            let view = {
+                let mut slots = rows.slots.borrow_mut();
+                let slot = slots.entry(id).or_insert_with(|| Slot { view: cx.new(|_| RowView { surface, index, place }), index, place, wide: false, used: false });
+                slot.used = true;
+                slot.index = index;
+                slot.place = place;
+                slot.view.clone()
+            };
+            view.update(cx, |row, _| {
+                row.index = index;
+                row.place = place;
+            });
+            rows.built.borrow_mut().push(index);
+            let el = self.paint_node(index, place, window, cx);
+            if rows.animating.contains(&index) {
+                window.request_animation_frame();
+            }
+            let wrapper = div().id(gpui::ElementId::View(view.entity_id())).absolute().top_0().left_0().w(px(list.0)).h(px(list.1));
+            return Some(wrapper.child(div().relative().size_full().children(el)).into_any_element());
+        }
         let mut slots = rows.slots.borrow_mut();
         let fresh = !slots.contains_key(&id);
         let slot = slots.entry(id).or_insert_with(|| Slot { view: cx.new(|_| RowView { surface, index, place }), index, place, wide: false, used: false });

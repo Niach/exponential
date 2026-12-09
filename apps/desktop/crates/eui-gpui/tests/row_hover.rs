@@ -230,3 +230,31 @@ fn row_hover_bench(cx: &mut TestAppContext) {
     let nodes = view.read_with(cx, |v, _| v.stats().nodes);
     println!("[row-hover] {n} rows, {nodes} nodes: hover frame p50 {f50:.2} / p95 {f95:.2} ms; transition frames p50 {r50:.2} / p95 {r95:.2} ms; {frames_per:.1} frames per hover");
 }
+
+/// A scroll moves every row: they build in place (no view per row) under
+/// their views' element ids, so the hover the pointer holds carries on and
+/// the next hover repaints only its rows again (the row the hover left at
+/// rest, the row whose data still said `hover`, the row entered).
+#[gpui::test]
+fn after_a_scroll_the_hover_moves_on_and_repaints_only_its_rows(cx: &mut TestAppContext) {
+    let n = 200;
+    let (view, heard, cx) = mount(cx, n);
+    view.update(cx, |v, _| v.trace_paint(true));
+    hover(&view, &heard, cx, n, 3);
+    let at = view.read_with(cx, |v, _| v.painted_bounds("row.k3")).unwrap().center();
+    cx.simulate_event(gpui::ScrollEvent { position: at, delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-56.0))), ..Default::default() });
+    cx.run_until_parked();
+    let built = view.read_with(cx, |v, _| v.rows_built().len());
+    assert_eq!(view.read_with(cx, |v, _| v.surface().scroll_offset("tree").1), 56.0, "the wheel moved the rows");
+    assert!(built > 2, "a scroll paints every row it moved ({built})");
+    cx.executor().advance_clock(eui_gpui::view::WHEEL_HOVER_REST);
+    cx.run_until_parked();
+    draw(cx);
+    // A scrolled surface keeps asking for frames a while (with the cache
+    // off too); the hover's own frames are the first two.
+    let frames = hover(&view, &heard, cx, n, 9);
+    for (i, f) in frames.iter().take(2).enumerate() {
+        assert!(f.painted <= 3, "frame {i}: {} rows painted: {frames:?}", f.painted);
+    }
+    assert!(view.read_with(cx, |v, _| v.painted_bounds("gear.k9")).is_some(), "k9 shows its gear");
+}
