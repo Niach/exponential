@@ -36,49 +36,29 @@
     },
     {
       "id": "team",
-      "badge": true,
-      "counts": "teamBadge",
-      "tone": "attention while a row needs the viewer, else muted",
-      "parent": "teams-tab",
-      "clears": "its rows clear"
+      "badge": false
     },
     {
       "id": "folder",
-      "badge": true,
-      "counts": "sumBadges",
-      "tone": "attention while a row needs the viewer, else muted",
-      "parent": "team",
-      "clears": "its rows clear, or it unfolds"
+      "badge": false
     },
     {
       "id": "agent",
-      "badge": true,
-      "counts": "rowBadge",
-      "tone": "rowBadge",
-      "parent": "folder",
-      "clears": "the conversation is read, its question answered"
+      "badge": false
     },
     {
       "id": "session",
-      "badge": true,
-      "counts": "rowBadge",
-      "tone": "rowBadge",
-      "parent": "folder",
-      "clears": "the chat is read, its question answered"
+      "badge": false
     },
     {
       "id": "teams-tab",
-      "badge": true,
-      "counts": "sumBadges",
-      "tone": "attention while a row needs the viewer, else muted",
-      "parent": null,
-      "clears": "its team rows clear"
+      "badge": false
     },
     {
       "id": "chats",
       "badge": true,
       "counts": "chatsBadge",
-      "tone": "chatsBadge",
+      "tone": "muted",
       "parent": null,
       "clears": "every chat is read and answered"
     },

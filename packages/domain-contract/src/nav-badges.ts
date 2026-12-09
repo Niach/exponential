@@ -26,22 +26,20 @@ export function countBadgeLabel(count: number, max: number = COUNT_BADGE_MAX): s
 
 /** The Chats destination (`chatsCases`): distinct depth-0 chats that need
  *  the viewer or hold an unread reply; an archived root counts only while
- *  it needs the viewer. Attention when one of them needs the viewer. */
+ *  it needs the viewer. Always muted (#EXP-2666: never the yellow tone). */
 export function chatsBadge(groups: readonly ChatsListGroup[], reads: readonly TreeSessionRead[] = []): CountBadgeValue {
   const archived = new Set(reads.filter((r) => r.archivedAt).map((r) => r.sessionId))
   const counted = new Set<string>()
-  let attention = false
   for (const group of groups) {
     for (const row of group.rows) {
       if (row.depth !== 0) continue
       const lit = row.needsYou || (row.unread && !archived.has(row.sessionId))
       if (!lit) continue
       counted.add(row.sessionId)
-      if (row.needsYou) attention = true
     }
   }
   if (counted.size === 0) return NONE
-  return { count: counted.size, tone: attention ? `attention` : `muted` }
+  return { count: counted.size, tone: `muted` }
 }
 
 /** An agent row, an app row or a chat-list row (`rowCases`): its unread
@@ -52,8 +50,8 @@ export function rowBadge(row: { unreadCount: number; needsYou: boolean }): Count
   return unread > 0 ? { count: unread, tone: `muted` } : NONE
 }
 
-/** A parent's badge over the rows it hides (`sumCases`): a folded folder, the
- *  phones' Teams tab. Attention while a counted row needs the viewer. */
+/** A parent's badge over the rows it hides (`sumCases`): the phones' More
+ *  cell. Attention while a counted row needs the viewer. */
 export function sumBadges(rows: readonly CountBadgeValue[]): CountBadgeValue {
   const lit = rows.filter((row) => row.count > 0)
   if (lit.length === 0) return NONE
@@ -61,13 +59,6 @@ export function sumBadges(rows: readonly CountBadgeValue[]): CountBadgeValue {
     count: lit.reduce((sum, row) => sum + row.count, 0),
     tone: lit.some((row) => row.tone === `attention`) ? `attention` : `muted`,
   }
-}
-
-/** A team row (`teamCases`): its share of Needs you, and while folded its
- *  hidden rows' muted counts (the attention ones are in the share). */
-export function teamBadge(team: { needsYou: number; open: boolean; rows: readonly CountBadgeValue[] }): CountBadgeValue {
-  const hidden = team.open ? [] : team.rows.filter((row) => row.tone === `muted`)
-  return sumBadges([{ count: team.needsYou, tone: `attention` }, ...hidden])
 }
 
 /** Needs you (`needsYouCases`): `rows` = THE list over every member team and
