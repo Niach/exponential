@@ -299,8 +299,9 @@ describe(`registerNounTools`, () => {
       `skills_update`,
       `skills_delete`,
     ])
-    // #EXP-2579: the Work group is always loaded, and so is session_self.
-    expect([...(contract.expToolDisplay.groups.find((group) => group.id === `work`)?.tools ?? []), `session_self`]).toEqual(
+    // #EXP-2579: the Work group is always loaded, and so is session_self;
+    // #EXP-2631: and sessions' read half, while comments are searched for.
+    expect([...(contract.expToolDisplay.groups.find((group) => group.id === `work`)?.tools ?? []).filter((tool) => tool !== `comments`), `sessions`, `session_self`]).toEqual(
       NOUN_TOOLS.filter((spec) => spec.alwaysLoad).map((spec) => spec.name)
     )
   })

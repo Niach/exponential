@@ -21,7 +21,9 @@ fn etagere_point_to_device(point: etagere::Point) -> Point<DevicePixels> {
     }
 }
 
-pub struct WgpuAtlas(Mutex<AtlasState<WgpuAtlasTextures>>);
+/// Exponential patch (#EXP-2629): the second field counts the removals and
+/// clears, after which a tile id can name other pixels (`epoch`).
+pub struct WgpuAtlas(Mutex<AtlasState<WgpuAtlasTextures>>, std::sync::atomic::AtomicU64);
 
 struct PendingUpload {
     id: AtlasTextureId,
@@ -60,7 +62,7 @@ impl WgpuAtlas {
             storage: WgpuAtlasStorage::default(),
             pending_uploads: Vec::new(),
             next_texture_generation: 0,
-        })))
+        })), std::sync::atomic::AtomicU64::new(0))
     }
 
     pub fn from_context(context: &WgpuContext) -> Self {
@@ -69,6 +71,16 @@ impl WgpuAtlas {
             context.queue.clone(),
             context.color_texture_format(),
         )
+    }
+
+    /// Exponential patch (#EXP-2629): bumped whenever a tile may have been
+    /// freed, so a frame cannot trust the pixels a reused tile id drew before.
+    pub fn epoch(&self) -> u64 {
+        self.1.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn bump_epoch(&self) {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn before_frame(&self) {
@@ -92,6 +104,7 @@ impl WgpuAtlas {
     /// Clears all cached textures and tiles, forcing them to be recreated.
     /// Use this for incremental recovery when the device is still valid.
     pub fn clear(&self) {
+        self.bump_epoch();
         self.0.lock().clear(|textures| {
             textures.storage = WgpuAtlasStorage::default();
             textures.pending_uploads.clear();
@@ -101,6 +114,7 @@ impl WgpuAtlas {
     /// Handles device lost by clearing all textures and cached tiles.
     /// The atlas will lazily recreate textures as needed on subsequent frames.
     pub fn handle_device_lost(&self, context: &WgpuContext) {
+        self.bump_epoch();
         self.0.lock().clear(|textures| {
             textures.device = context.device.clone();
             textures.queue = context.queue.clone();
@@ -121,6 +135,7 @@ impl PlatformAtlas for WgpuAtlas {
     }
 
     fn remove(&self, key: &AtlasKey) {
+        self.bump_epoch();
         self.0.lock().remove(key);
     }
 }

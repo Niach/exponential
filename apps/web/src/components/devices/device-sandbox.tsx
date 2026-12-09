@@ -73,29 +73,30 @@ export const DEVICE_TAG_CLASS = `inline-flex h-5 shrink-0 items-center gap-1 whi
  *  step, #EXP-2349): the catalog Badge, `outline`, no colour of its own,
  *  its icon the shield when sandboxed and the `ui-warning` concept else;
  *  one line that never shrinks. */
-export function sandboxBadgeNode(id: string, text: string, icon: `shield-check` | `ui-warning`): NestedNode {
+export function sandboxBadgeNode(id: string, text: string, icon: string, variant = `outline`): NestedNode {
   // A horizontal Stack, so the Badge hugs its text (a block surface would
   // stretch it); it never shrinks.
   return {
     id,
     component: `Stack`,
     props: { direction: `horizontal`, gap: `none` },
-    children: [{ id: `${id}-badge`, component: `Badge`, props: { text, variant: `outline`, icon }, style: { flexShrink: 0 } }],
+    children: [{ id: `${id}-badge`, component: `Badge`, props: { text, variant, icon }, style: { flexShrink: 0 } }],
   }
 }
 
 /** The catalog Badge painted by the core catalog, its wrapper hugging it
  *  (a surface is an inline-size container with no intrinsic width: lifted
  *  here; `!`: the surface's own unlayered sheet outranks the utilities). */
-function CatalogBadge({
+export function CatalogBadge({
   text,
   icon,
+  variant = `outline`,
   className,
   ...rest
-}: { text: string; icon: `shield-check` | `ui-warning`; className?: string } & Record<`data-${string}`, string | undefined> &
+}: { text: string; icon: string; variant?: string; className?: string } & Record<`data-${string}`, string | undefined> &
   Pick<HTMLAttributes<HTMLSpanElement>, `title` | `aria-label`>) {
   const surfaceId = `sandbox_badge_${useId().replace(/[^A-Za-z0-9_]/g, `_`)}`
-  const tree = useMemo(() => sandboxBadgeNode(surfaceId, text, icon), [surfaceId, text, icon])
+  const tree = useMemo(() => sandboxBadgeNode(surfaceId, text, icon, variant), [surfaceId, text, icon, variant])
   return (
     <span
       {...rest}

@@ -58,6 +58,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.exponential.app.domain.AgentRepository
+import com.exponential.app.ui.components.RepositoryPickerRow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import at.exponential.ui.primitives.EmptyStateSize
 import com.exponential.app.data.api.UpdateAgentPatch
@@ -473,6 +475,9 @@ fun AgentSettingsBody(
     val teamMcpServers by viewModel.mcpServers.collectAsStateWithLifecycle()
     val teamPicks by viewModel.teamPicks.collectAsStateWithLifecycle()
     val clipBusy by viewModel.clipBusy.collectAsStateWithLifecycle()
+    val repositoryId by viewModel.repositoryId.collectAsStateWithLifecycle()
+    val repositoryKnown by viewModel.repositoryKnown.collectAsStateWithLifecycle()
+    val teamRepositories by viewModel.repositories.collectAsStateWithLifecycle()
     FailedActionToast(failure, onShown = viewModel::clearFailure)
     // #EXP-1847 (`voice.clipUpload`): the system file picker over WAV.
     val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -493,6 +498,7 @@ fun AgentSettingsBody(
     // A new agent's triggers (and Model pick) live here until Create sends it.
     var draftTriggers by remember { mutableStateOf<List<AgentTrigger>>(emptyList()) }
     var draftModel by remember { mutableStateOf<String?>(null) }
+    var draftRepositoryId by remember { mutableStateOf<String?>(null) }
     var showErrors by remember { mutableStateOf(false) }
 
     LaunchedEffect(agent) {
@@ -691,6 +697,7 @@ fun AgentSettingsBody(
                             account = parsed?.id?.takeIf { it.isNotEmpty() },
                             cli = parsed?.agent,
                             model = draftModel,
+                            repositoryId = draftRepositoryId,
                             instructions = instructions,
                             triggers = draftTriggers,
                             onCreated = onCreated,
@@ -710,6 +717,22 @@ fun AgentSettingsBody(
             onModelChange = {
                 if (isNew) draftModel = it else patch(UpdateAgentPatch(model = it))
             },
+            // #FEED-365 (agent-settings.json `repository`): a TEAM agent's
+            // repository (never the Assistant's), the board form's row; owners
+            // pick (written at once), members read.
+            repositoryRow = if (assistant) null else ({
+                val picked = if (isNew) draftRepositoryId else repositoryId
+                RepositoryPickerRow(
+                    label = AgentRepository.LABEL,
+                    noneLabel = AgentRepository.NONE,
+                    repos = teamRepositories,
+                    // `agentRepositoryValue`: a repository the team no longer has reads None.
+                    value = picked?.takeIf { id -> teamRepositories.any { it.id == id } },
+                    onSelect = { next -> if (isNew) draftRepositoryId = next else viewModel.setRepository(next) },
+                    enabled = editable && repositoryKnown,
+                    modifier = Modifier.testTag(AgentRepository.TEST_ID),
+                )
+            }),
             // #EXP-1847 (agent-settings.json `voice`): EVERY agent's own Voice
             // section (an existing agent: the clip uploads against its id);
             // the Assistant's member rows follow it for its member.
@@ -818,6 +841,9 @@ internal fun AgentSettingsContent(
     onModelChange: (String) -> Unit = {},
     /** #EXP-1847: the Voice section (its header + rows), after Triggers. */
     voice: (@Composable () -> Unit)? = null,
+    /** #FEED-365 (agent-settings.json `repository`): a team agent's
+     *  Repository row, right after Model. */
+    repositoryRow: (@Composable () -> Unit)? = null,
     /** #EXP-1661 (skills.json `agentRow`): the Skills row, after Model. */
     skillsRow: (@Composable () -> Unit)? = null,
     /** #EXP-1793 (agent-settings.json `mcpRow`): the MCP servers row, right
@@ -883,7 +909,7 @@ internal fun AgentSettingsContent(
         if (!filtering) Spacer(Modifier.height(12.dp))
         }
 
-        // ── Runs on: Device, Account, Model, Skills, MCP servers ─────────
+        // ── Runs on: Device, Account, Model, Repository, Skills, MCP servers
         SettingsBand {
         SectionHeader(AgentSettings.Copy.RUNS_ON, modifier = Modifier.padding(horizontal = 16.dp))
         OptionGroup {
@@ -900,6 +926,7 @@ internal fun AgentSettingsContent(
                 modelOptions = modelOptions,
                 modelCli = modelCli,
                 onModelChange = onModelChange,
+                repositoryRow = repositoryRow,
                 skillsRow = skillsRow,
                 mcpRow = mcpRow,
                 deviceRow = deviceRow,
@@ -996,6 +1023,8 @@ internal fun AgentRunsOnRows(
     runner: Boolean = true,
     /** #EXP-2161: replaces the Device row (the Assistant's [AssistantDeviceRow]). */
     deviceRow: (@Composable () -> Unit)? = null,
+    /** #FEED-365: a team agent's Repository row, right after Model. */
+    repositoryRow: (@Composable () -> Unit)? = null,
 ) {
     val account = accountValueKey?.let { key -> accounts.firstOrNull { it.key == key } }
     if (deviceRow != null) deviceRow() else DevicePicker(
@@ -1052,6 +1081,10 @@ internal fun AgentRunsOnRows(
                 )
             },
         )
+    }
+    if (repositoryRow != null) {
+        GroupDivider()
+        repositoryRow()
     }
     if (skillsRow != null) {
         GroupDivider()

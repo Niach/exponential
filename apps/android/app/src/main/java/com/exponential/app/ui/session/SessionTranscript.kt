@@ -1344,9 +1344,11 @@ internal fun WorkingIndicatorRow(
         )
         Text(
             workingCaption(startedAt, tokens, nowMs, workflowCaption, writing),
-            style = transcriptToolStyle(),
+            // #EXP-2630: one line with tabular figures, so the second tick
+            // never flips the row between one and two lines (web/iOS/desktop).
+            style = transcriptToolStyle().copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }

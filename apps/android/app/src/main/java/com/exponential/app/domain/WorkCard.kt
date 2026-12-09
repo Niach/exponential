@@ -25,6 +25,7 @@ object WorkCardSpec {
     const val RUNNING = "running"
     const val DONE = "done"
     const val FAILED = "failed"
+    const val MORE = "more"
 
     // fixture `icons` (concept names, packages/icons/icons.json)
     const val ICON_WORKFLOW = "session-tree"
@@ -35,6 +36,7 @@ object WorkCardSpec {
     const val TEST_ID_CARD = "work-card"
     const val TEST_ID_LANE = "work-card-lane"
     const val TEST_ID_FOLDED = "work-card-folded"
+    const val TEST_ID_MORE = "work-card-more"
 
     // fixture `geometry` (dp)
     const val HEADER = 40
@@ -43,6 +45,8 @@ object WorkCardSpec {
     const val LANE_INDENT = 28
     const val SEGMENT_HEIGHT = 3
     const val SEGMENT_GAP = 4
+    /** #EXP-2630: the most lanes a phase lists; the rest fold into `+N more`. */
+    const val LANES_SHOWN = 6
 }
 
 data class WorkCardWorkflowAgent(
@@ -119,6 +123,8 @@ sealed interface WorkCardRow {
         val detail: String?,
         val duration: String?,
         val lanes: List<WorkCardLane>,
+        /** #EXP-2630: `+N more` under the lanes past [WorkCardSpec.LANES_SHOWN]. */
+        val more: String? = null,
     ) : WorkCardRow
 
     data class Task(val label: String, val state: WorkState) : WorkCardRow
@@ -139,6 +145,9 @@ data class WorkCard(
     val running: Boolean,
     val segments: List<WorkCardSegment>,
     val rows: List<WorkCardRow>,
+    /** #EXP-2630: dp of blank space under the rows while a workflow runs, so
+     *  the card never shrinks mid-run; 0 once it settles and for every other kind. */
+    val reserve: Int = 0,
 )
 
 object WorkCards {
@@ -247,6 +256,29 @@ object WorkCards {
         )
     }
 
+    private val LANE_RANK = mapOf("running" to 0, "error" to 1, "queued" to 2, "done" to 3)
+
+    /** #EXP-2630: the lanes a phase lists: all of them up to the cap, else the
+     *  running ones first, then failed, queued, done (by index within each),
+     *  drawn in index order. Generic so the client maps a lane press back to
+     *  its agent by the SAME pick. */
+    fun <T> shownLanes(agents: List<T>, index: (T) -> Int, state: (T) -> String): List<T> {
+        val cap = WorkCardSpec.LANES_SHOWN
+        if (agents.size <= cap) return agents
+        val picked = agents.indices
+            .sortedWith(compareBy<Int>({ LANE_RANK[state(agents[it])] ?: 2 }, { index(agents[it]) }))
+            .take(cap)
+            .toSet()
+        return agents.filterIndexed { i, _ -> i in picked }
+    }
+
+    /** The lane lines a phase with [count] lanes draws while it runs. */
+    private fun laneLines(count: Int): Int =
+        if (count > WorkCardSpec.LANES_SHOWN) WorkCardSpec.LANES_SHOWN + 1 else count
+
+    fun moreLabel(count: Int): String? =
+        if (count > WorkCardSpec.LANES_SHOWN) "+${count - WorkCardSpec.LANES_SHOWN} ${WorkCardSpec.MORE}" else null
+
     private fun workflowCard(input: WorkCardInput.Workflow): WorkCard {
         val agents = input.agents.sortedBy { it.index }
         val phases = phaseGroups(input.phases, input.agents, { it.index }, { it.phaseIndex })
@@ -289,10 +321,17 @@ object WorkCards {
                     state = state,
                     detail = phaseDetail(phase),
                     duration = if (state == WorkState.Failed && span != null) durationShort(span) else null,
-                    lanes = phase.agents.map(::lane),
+                    lanes = shownLanes(phase.agents, { it.index }, { it.state }).map(::lane),
+                    more = moreLabel(phase.agents.size),
                 )
             }
         }
+
+        // #EXP-2630: the tallest the card gets this run (every phase a row, the
+        // phase with the most lanes listing them), held while it runs.
+        val peak = phases.size * WorkCardSpec.ROW +
+            (phases.maxOfOrNull { laneLines(it.agents.size) } ?: 0).coerceAtLeast(0) * WorkCardSpec.LANE_ROW
+        val now = rowsHeight(rows)
 
         val settled = agents.count { it.state in SETTLED }
         return WorkCard(
@@ -305,6 +344,7 @@ object WorkCards {
             running = input.status == "running",
             segments = segments,
             rows = rows,
+            reserve = if (input.status == "running") maxOf(0, peak - now) else 0,
         )
     }
 
@@ -362,6 +402,28 @@ object WorkCards {
         )
     }
 
+    private fun rowsHeight(rows: List<WorkCardRow>): Int = rows.sumOf { row ->
+        WorkCardSpec.ROW + if (row is WorkCardRow.Phase) {
+            (row.lanes.size + if (row.more == null) 0 else 1) * WorkCardSpec.LANE_ROW
+        } else {
+            0
+        }
+    }
+
+    /** #EXP-2630: the dp the card's rows take (each phase row with its lane
+     *  lines and its `more` line). TS `workCardRowsHeight`. */
+    fun rowsHeight(card: WorkCard): Int = rowsHeight(card.rows)
+
+    /** #EXP-2630 HOLD: the rows height a client keeps for a workflow (by its
+     *  id) while it runs: the tallest `rows + reserve` it drew this run (phases
+     *  running side by side); 0 once it settles and for every other kind. The
+     *  blank under the rows = hold − rows height (− lines opened in place),
+     *  never below 0. TS `workCardHold`. */
+    fun hold(held: Int, card: WorkCard): Int {
+        if (card.kind != WorkCardKind.Workflow || !card.running) return 0
+        return maxOf(held, rowsHeight(card) + card.reserve)
+    }
+
     fun of(input: WorkCardInput): WorkCard = when (input) {
         is WorkCardInput.Workflow -> workflowCard(input)
         is WorkCardInput.Tasks -> tasksCard(input)
@@ -376,8 +438,10 @@ object WorkCards {
 data class WorkCardFoldedPhase(val title: String, val duration: String?, val lanes: List<WorkCardLane>)
 
 /** Which lane a row names: [phase] = the phase POSITION in card order (the
- *  segments' order), [lane] = the lane's position inside that phase. */
-data class WorkCardLaneTarget(val phase: Int, val lane: Int)
+ *  segments' order), [lane] = the lane's position among the lanes the row
+ *  lists: a phase row's SHOWN lanes (#EXP-2630 cap, index order), or every
+ *  lane of a phase the [folded] row spells out in place. */
+data class WorkCardLaneTarget(val phase: Int, val lane: Int, val folded: Boolean = false)
 
 private fun WorkflowAgent.cardAgent() = WorkCardWorkflowAgent(
     index = index,
@@ -432,8 +496,11 @@ fun WorkflowState.foldedPhases(card: WorkCard): List<WorkCardFoldedPhase> {
 }
 
 /** The agent behind a lane the card named, or null. */
-fun WorkflowState.laneAgent(target: WorkCardLaneTarget): WorkflowAgent? =
-    groups().getOrNull(target.phase)?.agents?.getOrNull(target.lane)
+fun WorkflowState.laneAgent(target: WorkCardLaneTarget): WorkflowAgent? {
+    val agents = groups().getOrNull(target.phase)?.agents ?: return null
+    val listed = if (target.folded) agents else WorkCards.shownLanes(agents, { it.index }, { it.state })
+    return listed.getOrNull(target.lane)
+}
 
 /** The agent's own task list as a Work card. */
 fun taskListWorkCard(entries: List<TaskListEntry>): WorkCard =

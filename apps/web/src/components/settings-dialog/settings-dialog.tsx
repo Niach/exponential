@@ -552,5 +552,7 @@ function SettingsSurface({ tree, query, onAction }: { tree: NestedNode; query: s
     }),
     []
   )
-  return <ExponentialSurface surface={surface} host={host} theme={DEFAULT_THEME_ID} mode="dark" extensions={EXTENSIONS} width={width} />
+  // `settings-dialog-surface` (styles.css): the overlay layer at z-50, under
+  // the pages' own <body> portals.
+  return <ExponentialSurface surface={surface} host={host} theme={DEFAULT_THEME_ID} mode="dark" extensions={EXTENSIONS} width={width} className="settings-dialog-surface" />
 }

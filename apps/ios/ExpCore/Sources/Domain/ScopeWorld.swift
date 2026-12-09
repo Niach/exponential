@@ -18,7 +18,7 @@ public enum ScopeWorld {
             BoardOrder.sorted(boards.filter { $0.teamId == team.id }).enumerated().map { index, board in
                 ScopePicker.Board(
                     id: board.id, teamId: board.teamId, name: board.name, prefix: board.prefix,
-                    sortOrder: Double(index), icon: board.icon, repositoryId: board.repositoryId
+                    sortOrder: Double(index), icon: board.icon, repositoryId: board.repositoryId, color: board.color
                 )
             }
         }

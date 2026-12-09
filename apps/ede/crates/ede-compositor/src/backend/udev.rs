@@ -833,6 +833,7 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
     let pointer = state.desk.seat.get_pointer().unwrap().current_location();
     let scale = output.current_scale().fractional_scale();
     let mut elements: Vec<OutputElements<UdevRenderer<'_>>> = Vec::new();
+    let mut cursor_animates = false;
     if output_geo.to_f64().contains(pointer) {
         // A named icon the compositor shows itself (the screen pick's
         // crosshair), else the arrow.
@@ -841,6 +842,7 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
             _ => smithay::input::pointer::CursorIcon::Default,
         };
         let image = u.cursor.named_image(icon, super::cursor_buffer_scale(scale), state.start_time.elapsed());
+        cursor_animates = u.cursor.animates(icon, super::cursor_buffer_scale(scale));
         let buffer_scale = u.cursor.buffer_scale(&image);
         let buffer = match u.cursor_buffers.iter().find(|(i, _)| *i == image) {
             Some((_, b)) => b.clone(),
@@ -932,8 +934,16 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
             }
         }
         // Nothing changed. Clients still waiting on a frame callback get
-        // one a refresh later, so they never stall.
-        Ok(_) => idle_refresh(udev, state, surface, &output, node, crtc),
+        // one a refresh later, so they never stall. #EXP-2555: with none
+        // waiting (and no animated cursor), the output parks: it renders
+        // again on the loop's next event (a commit, input, IPC, a timer),
+        // not every refresh (~60 empty render attempts a second per output
+        // on an idle desktop).
+        Ok(_) => {
+            if !super::park_when_idle(super::frame_callbacks_pending(state, &output), cursor_animates) {
+                idle_refresh(udev, state, surface, &output, node, crtc);
+            }
+        }
         Err(e) => frame_failed(u, state, &output, format!("{}: render failed: {e:?}", output.name())),
     }
 }
@@ -1008,6 +1018,21 @@ fn on_failure(state: &mut Ede, output: &Output, failure: super::Failure, error: 
 #[cfg(test)]
 mod tests {
     use super::wants_render;
+    use crate::backend::park_when_idle;
+
+    /// #EXP-2555: an output whose frame came out empty keeps its frame
+    /// clock only while a client waits for a frame callback or the cursor
+    /// animates; otherwise it parks until the next event.
+    #[test]
+    fn an_idle_output_parks_without_waiting_clients() {
+        assert!(park_when_idle(false, false), "nothing waits: park");
+        assert!(!park_when_idle(true, false), "a client waits for its frame callback: a refresh later");
+        assert!(!park_when_idle(false, true), "an animated cursor: keep drawing it");
+        // A parked output (no idle timer, no flip) renders on the loop's
+        // next turn, hint or not: input on an idle output renders at once.
+        assert!(wants_render(false, false, false));
+        assert!(wants_render(false, false, true));
+    }
 
     /// #EDE-65: an output renders once per refresh while idle, never per
     /// empty client commit, and never over a pending flip. #EXP-2567: a

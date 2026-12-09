@@ -20,28 +20,44 @@ function unionArray(base: Json[], ours: Json[], theirs: Json[]): Json[] {
 
 /** A three-way JSON union: a key only one side changed takes that side; a
  *  key both changed recurses into objects, unions arrays, else the later
- *  unit (theirs) wins. `undefined` = absent. */
-export function mergeJson(base: Json | undefined, ours: Json | undefined, theirs: Json | undefined): Json | undefined {
+ *  unit (theirs) wins. `undefined` = absent. `sum` (#EXP-2580, json-sum): a
+ *  number both changed from a number = base + both deltas; a string both
+ *  extended from the base = ours + theirs' extension. */
+export function mergeJson(base: Json | undefined, ours: Json | undefined, theirs: Json | undefined, sum = false): Json | undefined {
   if (same(theirs, base)) return ours
   if (same(ours, base)) return theirs
   if (isObject(ours) && isObject(theirs)) {
     const b = isObject(base) ? base : {}
     const out: Record<string, Json> = {}
     for (const k of new Set([...Object.keys(ours), ...Object.keys(theirs)])) {
-      const v = mergeJson(b[k], ours[k], theirs[k])
+      const v = mergeJson(b[k], ours[k], theirs[k], sum)
       if (v !== undefined) out[k] = v
     }
     return out
   }
   if (Array.isArray(ours) && Array.isArray(theirs)) return unionArray(Array.isArray(base) ? base : [], ours, theirs)
+  if (sum && typeof base === `number` && typeof ours === `number` && typeof theirs === `number`) return ours + theirs - base
+  if (sum && typeof base === `string` && typeof ours === `string` && typeof theirs === `string` && ours.startsWith(base) && theirs.startsWith(base))
+    return ours + theirs.slice(base.length)
   return theirs
+}
+
+function jsonText(base: string | null, ours: string, theirs: string, sum: boolean): string {
+  const indent = /\n([ \t]+)\S/.exec(ours)?.[1] ?? `  `
+  const merged = mergeJson(base === null ? undefined : JSON.parse(base), JSON.parse(ours), JSON.parse(theirs), sum)
+  return JSON.stringify(merged, null, indent) + (ours.endsWith(`\n`) ? `\n` : ``)
 }
 
 /** The text form: the train tip's indentation and final newline. */
 export function jsonUnion(base: string | null, ours: string, theirs: string): string {
-  const indent = /\n([ \t]+)\S/.exec(ours)?.[1] ?? `  `
-  const merged = mergeJson(base === null ? undefined : JSON.parse(base), JSON.parse(ours), JSON.parse(theirs))
-  return JSON.stringify(merged, null, indent) + (ours.endsWith(`\n`) ? `\n` : ``)
+  return jsonText(base, ours, theirs, false)
+}
+
+/** #EXP-2580 (merge-train.json `jsonSum`): json-union whose numbers both
+ *  sides changed add up (two PRs' budget raises) and whose strings both
+ *  sides extended keep both extensions; the tip's indentation. */
+export function jsonSum(base: string | null, ours: string, theirs: string): string {
+  return jsonText(base, ours, theirs, true)
 }
 
 /** The leading number of a numbered file (`0042_brave_owl.sql` → 42). */

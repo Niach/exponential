@@ -1,8 +1,9 @@
 //! #EXP-2249 (`scope-picker.json`, `domain::scope_picker`): THE ScopePicker
 //! on the desktop, for every place a team or a team › board is chosen: the
 //! composers' pill (controls row) and the New issue page's first line. A pill
-//! that always shows its value over THE searchable [`Picker`] in sections
-//! (Suggested, then the teams, or one section per team of its boards).
+//! that always shows its value: #EXP-2625 / #EXP-2628 THE genUI Select
+//! (sections: the teams, or one section per team of its boards), also under
+//! a host's own trigger or at the row menu's pointer ([`Hosted`]).
 //!
 //! This module is the glue: the viewer's world off the synced store, the
 //! per-account recents in `settings.json`, the default, and the element.
@@ -11,22 +12,15 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use domain::scope_picker::{
-    record_scope_use, resolve_scope_default, scope_multi_names, scope_multi_shortcuts, ScopeMultiShortcut, ScopeMultiShortcutId, scope_options, scope_pill_label, scope_recent_key, scope_text_cues, ScopeBoard, ScopeContext, ScopeCues, ScopeDefault,
-    ScopeEntry, ScopeIssue, ScopeMode, ScopeOptionsInput, ScopePillInput, ScopeReason, ScopeRepository, ScopeResolveInput, ScopeTeam, ScopeValue,
-    ScopeWorld, SCOPE_PICKER,
+    record_scope_use, resolve_scope_default, scope_recent_key, scope_text_cues, ScopeBoard, ScopeContext, ScopeCues, ScopeDefault,
+    ScopeEntry, ScopeIssue, ScopeMode, ScopeReason, ScopeRepository, ScopeResolveInput, ScopeTeam, ScopeValue,
+    ScopeWorld, SCOPE_PICKER, scope_select_change, scope_select_props, ScopeSelectInput,
 };
 use gpui::prelude::*;
-use gpui::{actions, anchored, deferred, div, point, px, AnyElement, App, FocusHandle, Global, KeyBinding, SharedString, Task, WeakEntity, Window, WindowId};
-use gpui_component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, ElementExt as _, Icon};
-
-use crate::picker::{Picker, PickerItem};
+use gpui::{actions, div, px, AnyElement, App, FocusHandle, Global, KeyBinding, SharedString, Task, WeakEntity, Window, WindowId};
 
 /// `testIds.pill`.
 pub(crate) const TEST_ID_PILL: &str = "scope-pill";
-/// The popup's width: a team's or a board's line with its prefix.
-const POPUP_W: f32 = 288.;
-/// The popup's height where it has the room (the field + eight rows).
-const POPUP_WANTED_H: f32 = 360.;
 /// The pill in a composer's controls row ellipsizes past this.
 pub(crate) const PILL_LABEL_MAX_W: f32 = 180.;
 
@@ -78,6 +72,7 @@ pub(crate) fn world(only: Option<&str>, cx: &App) -> ScopeWorld {
             sort_order: at as f64,
             icon: board.icon,
             repository_id: board.repository_id,
+            color: board.color,
         })
         .collect();
     ScopeWorld { teams, boards, repositories: Vec::new(), issues: Vec::new() }
@@ -396,19 +391,36 @@ impl ScopePill {
         }
     }
 
-    /// What the pill reads (`scopePillLabel`).
+    /// What the pill reads: #EXP-2625 the genUI Select's trigger (a picked
+    /// option's name, a checked preset, `{count} teams`, else the placeholder).
     pub(crate) fn label(&self, cx: &App) -> String {
-        scope_pill_label(&ScopePillInput { world: world(self.only.as_deref(), cx), mode: self.mode(), multi: self.multi, value: self.value.clone() })
+        let props = self.select_props(None, cx);
+        select_trigger_text(&props)
     }
 
-    /// The pill's width in a controls row, for a host that must give it one.
+    /// #EXP-2625 (scope-picker.json `select`): the genUI Select's props.
+    fn select_props(&self, current: Option<String>, cx: &App) -> serde_json::Value {
+        let world = world(self.only.as_deref(), cx);
+        let images: HashMap<String, Option<String>> = sync::Store::try_global(cx)
+            .map(|store| {
+                let teams = store.collections().teams.read(cx);
+                world.teams.iter().map(|t| (t.id.clone(), teams.get(&t.id).and_then(|row| row.icon_url.clone()))).collect()
+            })
+            .unwrap_or_default();
+        let current = current.or_else(|| self.multi_pick.as_ref().and_then(|m| m.current.clone()));
+        let reason = self.resolved.as_ref().and_then(|resolved| resolved.reason);
+        scope_select_props(&ScopeSelectInput { world, mode: self.mode(), multi: self.multi, value: self.value.clone(), current, images, reason })
+    }
+
+    /// The pill's width in a controls row, for a host that must give it one:
+    /// #EXP-2625 the genUI Select's `button` trigger (14 px text, 12 px
+    /// insets, the hairline, a 4 gap and the 16 px chevron).
     pub(crate) fn width(label: &str, window: &Window) -> f32 {
         let font = window.text_style().font();
         let run = gpui::TextRun { len: label.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-        let size = px(12.);
+        let size = px(14.);
         let text = window.text_system().shape_line(SharedString::from(label.to_string()), size, &[run], None);
-        // The pill's insets, its border, the gap and the caret.
-        f32::from(text.width).min(PILL_LABEL_MAX_W).ceil() + 38.
+        f32::from(text.width).min(PILL_LABEL_MAX_W).ceil() + 46.
     }
 
     pub(crate) fn render(self, _cx: &App) -> AnyElement {
@@ -416,80 +428,143 @@ impl ScopePill {
     }
 
     fn build(self, window: &mut Window, cx: &mut App) -> AnyElement {
-        let label = self.label(cx);
-        // #EXP-2321: a multi pill's tooltip names its checked teams.
-        let names = self.multi.then(|| SharedString::from(self.names(cx).join(", ")));
-        let chosen = self.multi || self.value.board_id.is_some() || (self.surface == Surface::Chat && self.value.team_id.is_some());
-        let hint = reason_hint(self.resolved.as_ref().and_then(|resolved| resolved.reason));
-        let flash = self.flash;
-        let state = window.use_keyed_state(SharedString::from(format!("{}-scope-state", self.id)), cx, |_, _| PillState { flashed: flash, flashing: false, open: false, return_focus: None, host: None, enabled: true, _flash: None });
-        let (flashing, shortcut_open) = state.update(cx, |state, cx| {
-            state.host = self.host.clone();
-            state.enabled = !self.disabled && self.surface != Surface::Move;
-            state.sync_flash(flash, cx);
-            (state.flashing, state.open)
-        });
-        register(window.window_handle().window_id(), &state, cx);
-        let trigger = crate::pickers::chip_button(SharedString::from(format!("{}-{TEST_ID_PILL}", self.id)), cx)
-            .accessibility_label(SharedString::from(label.clone()))
-            .when(flashing, |trigger| trigger.bg(cx.theme().primary).text_color(cx.theme().primary_foreground))
-            .child(crate::pickers::chip_label(SharedString::from(label), !chosen && !flashing, cx).max_w(px(match self.surface {
-                Surface::Chat => PILL_LABEL_MAX_W,
-                Surface::Issue | Surface::Move => crate::pickers::CHIP_LABEL_MAX_W,
-            })))
-            .child(Icon::new(crate::icons::registry::UI_CHEVRON_DOWN).size(px(12.)).text_color(cx.theme().muted_foreground))
-            .disabled(self.disabled)
-            .when_some(names.or(hint.clone()), |trigger, tip| trigger.tooltip(tip));
-        // Where the pill painted: the popup opens to the side with the room.
-        let slot = window
-            .use_keyed_state(SharedString::from(format!("{}-scope-bounds", self.id)), cx, |_, _| {
-                Rc::new(std::cell::Cell::new(gpui::Bounds::<gpui::Pixels>::default()))
-            })
-            .read(cx)
-            .clone();
-        let fit = crate::picker::issue_picker::popover_fit(slot.get(), window.viewport_size(), POPUP_WANTED_H);
-        let view = window.current_view();
-        let measured = slot.get().size.height > px(0.);
-        let current = self.multi_current(window, cx);
-        let mut picker = self.picker_at(trigger.into_any_element(), current, cx).fit(fit);
-        if measured && self.surface != Surface::Move && crate::screens::dev_scope_picker(self.surface == Surface::Chat) {
-            picker = picker.open(Rc::new(|_, _| {}));
-        } else if measured && shortcut_open {
-            let state = state.clone();
-            picker = picker.open(Rc::new(move |window, cx| {
-                let back = state.update(cx, |state, cx| {
-                    state.open = false;
-                    cx.notify();
-                    state.return_focus.take()
-                });
-                if let Some(back) = back {
-                    window.defer(cx, move |window, cx| back.focus(window, cx));
-                }
-            }));
-        }
-        let why = hint.filter(|_| flashing && measured && !shortcut_open).map(|hint| {
-            let tooltip = gpui_component::tooltip::Tooltip::new(hint).build(window, cx);
-            let at = slot.get();
-            // The tooltip brings its own margin.
-            deferred(anchored().position(point(at.origin.x, at.origin.y + px(8.))).anchor(gpui::Anchor::BottomLeft).child(tooltip))
-                .with_priority(gpui_base::POPUP_PRIORITY)
-        });
-        let picker = picker.render(window, cx);
-        div()
-            .child(picker)
-            .children(why)
-            .on_prepaint(move |bounds, _, cx| {
-                if slot.get() != bounds {
-                    slot.set(bounds);
-                    cx.notify(view);
-                }
-            })
-            .into_any_element()
+        self.build_select(None, window, cx)
     }
 
-    /// #EXP-2321 `scopeMultiNames`: the checked teams' names, sidebar order.
-    pub(crate) fn names(&self, cx: &App) -> Vec<String> {
-        scope_multi_names(&world(self.only.as_deref(), cx).teams, self.value.team_ids.as_deref())
+    /// #EXP-2628: THE Select under a host's own trigger (the issue header's
+    /// board chip) or with none at all (the row menu's "Move to board", at
+    /// the pointer): its own trigger lies invisible under the host's, so the
+    /// popup anchors there, exactly like the web's and the natives'.
+    pub(crate) fn hosted(self, host: Hosted) -> AnyElement {
+        crate::picker::deferred(move |window, cx| self.build_select(Some(host), window, cx)).into_any_element()
+    }
+
+    /// #EXP-2625: the pill + popup ARE one genUI Select in its own surface
+    /// (presets, `{count} teams`, avatars, search past 8, the phone sheet);
+    /// its `change` maps through `scopeSelectChange` to the host's callbacks.
+    fn build_select(self, hosted: Option<Hosted>, window: &mut Window, cx: &mut App) -> AnyElement {
+        let current = self.multi_current(window, cx);
+        let mut props = self.select_props(current, cx);
+        if self.disabled {
+            props["disabled"] = serde_json::json!(true);
+        }
+        // The chord (⌘⇧E) OPENS the popup: `open` is bound to `/open`.
+        props["open"] = serde_json::json!({"@path": "/open"});
+        let flash = self.flash;
+        let state = window.use_keyed_state(SharedString::from(format!("{}-scope-state", self.id)), cx, |_, _| PillState { flashed: flash, flashing: false, open: false, return_focus: None, host: None, enabled: true, _flash: None });
+        let (shortcut_open, flashing) = state.update(cx, |state, cx| {
+            state.host = self.host.clone();
+            // A hosted Select is the host's: the chord never opens it.
+            state.enabled = !self.disabled && hosted.is_none();
+            // #EXP-2273: a cue moved the pick: the pill wears the accent.
+            state.sync_flash(flash, cx);
+            (std::mem::take(&mut state.open), state.flashing)
+        });
+        let tree = match hosted.is_some() {
+            false => {
+                let mut select = serde_json::json!({"id": "scope", "component": "Select", "props": props, "on": {"change": {"event": {"name": SCOPE_CHANGE}}}});
+                if flashing {
+                    select["style"] = serde_json::json!({"backgroundColor": "$color.primary", "color": "$color.primaryForeground"});
+                }
+                serde_json::json!({"id": "scope-root", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "minWidth": 0}, "children": [select]})
+            }
+            // Hosted: the trigger only anchors the popup (the host's covers it).
+            true => serde_json::json!({"id": "scope-root", "component": "Box", "style": {"display": "flex", "width": "100%", "height": "100%"},
+                "children": [{"id": "scope", "component": "Select", "props": props, "style": {"opacity": 0, "width": "100%", "height": "100%", "overflow": "hidden"}, "on": {"change": {"event": {"name": SCOPE_CHANGE}}}}]}),
+        };
+        register(window.window_handle().window_id(), &state, cx);
+        let calls = SelectCalls {
+            world: world(self.only.as_deref(), cx),
+            mode: self.mode(),
+            multi: self.multi,
+            locked: self.multi_pick.as_ref().and_then(|m| m.locked.clone()),
+            before: self.value.team_ids.clone(),
+            on_pick: self.on_pick.clone(),
+            on_set: self.multi_pick.as_ref().map(|m| m.on_set.clone()),
+            on_close: match &hosted {
+                Some(Hosted::Hidden { on_close, .. }) => Some(on_close.clone()),
+                _ => None,
+            },
+            window: window.window_handle(),
+        };
+        let slot = window.use_keyed_state(SharedString::from(format!("{}-scope-select", self.id)), cx, |window, cx| {
+            let calls: Rc<std::cell::RefCell<Option<SelectCalls>>> = Rc::new(std::cell::RefCell::new(None));
+            let plugin = Rc::new(ScopeSelectPlugin { inner: Rc::new(crate::exponential_ui_host::IdePlugin { media_origin: String::new(), uploads: None }), calls: calls.clone() });
+            let view = cx.new(|cx| {
+                let options = eui_gpui::view::SurfaceViewOptions {
+                    surface_id: "scope-select".into(),
+                    theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
+                    mode: eui_core::theme::Mode::Dark,
+                    host: plugin,
+                    lift_layers: true,
+                    layer_priority: gpui_base::POPUP_PRIORITY,
+                    ..Default::default()
+                };
+                eui_gpui::view::SurfaceView::new(options, window, cx)
+            });
+            SelectSlot { view, calls, shown: serde_json::Value::Null }
+        });
+        let hosted_now = hosted.is_some();
+        let view = slot.update(cx, |slot, cx| {
+            *slot.calls.borrow_mut() = Some(calls);
+            // DEV-ONLY captures: the popup starts open (`dev_scope_picker`).
+            let first = slot.shown.is_null();
+            let dev = first && !hosted_now && self.surface != Surface::Move && crate::screens::dev_scope_picker(self.surface == Surface::Chat);
+            if slot.shown != tree {
+                slot.shown = tree.clone();
+                if let Ok(nested) = serde_json::from_value::<eui_core::types::NestedNode>(tree) {
+                    slot.view.update(cx, |view, cx| {
+                        view.set_nested(nested, cx);
+                    });
+                }
+            }
+            if shortcut_open || dev {
+                slot.view.update(cx, |view, cx| {
+                    let _ = view.set_data("/open", Some(serde_json::json!(true)), cx);
+                });
+            }
+            slot.view.clone()
+        });
+        let id = SharedString::from(format!("{}-{TEST_ID_PILL}", self.id));
+        match hosted {
+            None => div().id(id).flex().min_w_0().child(view).into_any_element(),
+            // The invisible Select paints FIRST, under the host's trigger:
+            // the trigger takes the pointer and opens the popup.
+            Some(Hosted::Trigger(trigger)) => {
+                let opener = view.clone();
+                div()
+                    .relative()
+                    .min_w_0()
+                    .child(div().absolute().top_0().left_0().size_full().child(view))
+                    .child(
+                        // The host's trigger inside is the control (its own role + name).
+                        // a11y: a click guard, not a control
+                        div()
+                            .id(id)
+                            .on_click(move |_, _, cx| {
+                                opener.update(cx, |view, cx| {
+                                    let _ = view.set_data("/open", Some(serde_json::json!(true)), cx);
+                                });
+                            })
+                            .child(trigger),
+                    )
+                    .into_any_element()
+            }
+            // Opened once, as it mounts.
+            Some(Hosted::Hidden { .. }) => {
+                let opened = window.use_keyed_state(SharedString::from(format!("{}-scope-opened", self.id)), cx, |_, _| false);
+                if !*opened.read(cx) {
+                    opened.update(cx, |opened, _| *opened = true);
+                    let opener = view.clone();
+                    window.defer(cx, move |_, cx| {
+                        opener.update(cx, |view, cx| {
+                            let _ = view.set_data("/open", Some(serde_json::json!(true)), cx);
+                        });
+                    });
+                }
+                div().id(id).w(px(1.)).h(px(1.)).child(view).into_any_element()
+            }
+        }
     }
 
     /// The multi arm's `current` team: its own, else the window's.
@@ -500,124 +575,6 @@ impl ScopePill {
             crate::navigation::screen_team_id(&nav, cx)
         })
     }
-
-    /// THE popup on a trigger of the host's own ([`crate::issue_move`]).
-    pub(crate) fn picker(&self, trigger: AnyElement, cx: &mut App) -> Picker<String> {
-        self.picker_at(trigger, None, cx)
-    }
-
-    /// [`Self::picker`] with the multi arm's `current` team resolved.
-    fn picker_at(&self, trigger: AnyElement, current: Option<String>, cx: &mut App) -> Picker<String> {
-        let mode = self.mode();
-        let world = world(self.only.as_deref(), cx);
-        let recents = if self.multi { Vec::new() } else { recents(self.surface, cx) };
-        let input = ScopeOptionsInput { world, mode, multi: self.multi, recents, resolved: self.resolved.clone(), query: String::new() };
-        let sections = scope_options(&input);
-        let keys: Vec<(String, String)> =
-            sections.iter().flat_map(|section| section.options.iter().map(|option| (section.id.clone(), option.id.clone()))).collect();
-        let items: Vec<PickerItem<String>> = sections
-            .iter()
-            .flat_map(|section| section.options.iter().map(|option| (section.title.clone(), option)))
-            .map(|(title, option)| {
-                let item = PickerItem::new(option.id.clone(), option.label.clone()).section(title);
-                match &option.hint {
-                    Some(hint) => item.description(hint.clone()),
-                    None => item,
-                }
-            })
-            .collect();
-        let prefixes: HashMap<String, SharedString> = sections
-            .iter()
-            .flat_map(|section| &section.options)
-            .filter_map(|option| Some((option.id.clone(), SharedString::from(option.prefix.clone()?))))
-            .collect();
-        let checked: Vec<String> = match (self.multi, &self.value) {
-            (true, value) => {
-                let all = || input.world.teams.iter().map(|team| team.id.clone()).collect();
-                value.team_ids.clone().unwrap_or_else(all)
-            }
-            (false, value) => value.board_id.iter().chain(value.team_id.iter().filter(|_| mode == ScopeMode::Team)).cloned().collect(),
-        };
-        let on_pick = self.on_pick.clone();
-        let before = checked.clone();
-        let multi = self.multi;
-        let on_change: crate::picker::OnPickerChange<String> = Rc::new(move |next, window, cx| {
-            // A set's one difference is the toggled row.
-            let picked = match multi {
-                true => next.iter().find(|id| !before.contains(id)).or_else(|| before.iter().find(|id| !next.contains(id))).cloned(),
-                false => next.into_iter().next(),
-            };
-            if let Some(picked) = picked {
-                on_pick(picked, window, cx);
-            }
-        });
-        let mut picker = match multi {
-            true => Picker::multi(items, checked.clone(), trigger, on_change).toggle_keys(),
-            false => Picker::single(items, checked.first().cloned(), trigger, on_change).search(true),
-        };
-        // #EXP-2321: All teams / Only this team under the search field.
-        if let Some(pick) = self.multi_pick.clone().filter(|_| multi) {
-            let teams = input.world.teams.clone();
-            let team_ids = self.value.team_ids.clone();
-            let id = self.id.clone();
-            let disabled = self.disabled;
-            picker = picker.header(move |_, cx| {
-                let chips = scope_multi_shortcuts(&teams, team_ids.as_deref(), current.as_deref());
-                Some(shortcut_chips(&id, chips, disabled, &pick.on_set, cx))
-            });
-        }
-        let marks = checked;
-        picker
-            .id(SharedString::from(format!("{}-scope-picker", self.id)))
-            .width(px(POPUP_W))
-            .empty_text("No results")
-            .shortcuts()
-            .disabled(self.disabled)
-            .rank(move |items, query, _| {
-                if query.is_empty() {
-                    return (0..items.len()).collect();
-                }
-                let hits = scope_options(&ScopeOptionsInput { query: query.to_string(), ..input.clone() });
-                let wanted: Vec<(&str, &str)> =
-                    hits.iter().flat_map(|section| section.options.iter().map(|option| (section.id.as_str(), option.id.as_str()))).collect();
-                (0..items.len()).filter(|ix| keys.get(*ix).is_some_and(|(section, id)| wanted.contains(&(section.as_str(), id.as_str())))).collect()
-            })
-            .render_item(move |item, cx| row_body(mode, item, prefixes.get(&item.value).cloned(), multi && marks.contains(&item.value), cx))
-    }
-}
-
-/// #EXP-2321: the multi arm's two shortcut chips (THE select pill), over
-/// the rows.
-fn shortcut_chips(id: &SharedString, chips: Vec<ScopeMultiShortcut>, disabled: bool, on_set: &OnScopeSet, cx: &App) -> AnyElement {
-    let test_ids = &SCOPE_PICKER.multi_pick.test_ids;
-    h_flex()
-        .w_full()
-        .px_2()
-        .pb_1()
-        .gap_1p5()
-        .children(chips.into_iter().map(|chip| {
-            let test_id = match chip.id {
-                ScopeMultiShortcutId::All => &test_ids.all,
-                ScopeMultiShortcutId::Only => &test_ids.only,
-            };
-            let enabled = chip.enabled && !disabled;
-            let on_set = on_set.clone();
-            let team_ids = chip.team_ids.clone();
-            crate::surface::glass_pill(
-                SharedString::from(format!("{id}-{test_id}")),
-                crate::surface::PillSize::Sm,
-                match enabled {
-                    true => crate::surface::PillMode::Select { selected: chip.active },
-                    false => crate::surface::PillMode::Readonly,
-                },
-                cx,
-            )
-            .aria_label(SharedString::from(chip.label.clone()))
-            .child(SharedString::from(chip.label))
-            .when(!enabled, |pill| pill.opacity(0.5))
-            .when(enabled, |pill| pill.on_click(move |_, window, cx| on_set(team_ids.clone(), window, cx)))
-        }))
-        .into_any_element()
 }
 
 /// The pill painted: the shortcut finds it, the last painted last.
@@ -630,39 +587,124 @@ fn register(window: WindowId, pill: &gpui::Entity<PillState>, cx: &mut App) {
     }
 }
 
-/// A row: THE team avatar or the board's icon in its colour, the name over
-/// its muted hint, the prefix (multi: the check) trailing.
-fn row_body(mode: ScopeMode, item: &PickerItem<String>, prefix: Option<SharedString>, check: bool, cx: &mut App) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    let store = sync::Store::try_global(cx).map(|store| store.collections().clone());
-    let lead = match (mode, store) {
-        (ScopeMode::Team, Some(store)) => {
-            let url = store.teams.read(cx).get(&item.value).and_then(|team| team.icon_url.clone());
-            Some(crate::user_avatar::team_avatar(url.as_deref(), 16., cx))
+/// #EXP-2625: the Select's change event name.
+const SCOPE_CHANGE: &str = "scope-change";
+
+/// The pill's genUI surface, kept across frames.
+struct SelectSlot {
+    view: gpui::Entity<eui_gpui::view::SurfaceView>,
+    calls: Rc<std::cell::RefCell<Option<SelectCalls>>>,
+    shown: serde_json::Value,
+}
+
+/// What a `change` lands on (the latest frame's).
+struct SelectCalls {
+    world: ScopeWorld,
+    mode: ScopeMode,
+    multi: bool,
+    locked: Option<String>,
+    before: Option<Vec<String>>,
+    on_pick: OnScopePick,
+    on_set: Option<OnScopeSet>,
+    /// [`Hosted::Hidden`]: the popup closed.
+    on_close: Option<OnScopeClose>,
+    window: gpui::AnyWindowHandle,
+}
+
+/// The hosted popup closed (picked or dismissed).
+pub(crate) type OnScopeClose = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// #EXP-2628: a Select whose trigger is the host's.
+pub(crate) enum Hosted {
+    /// The host's own trigger (a chip): a press opens the popup under it.
+    Trigger(AnyElement),
+    /// No trigger: the popup opens as it mounts, where the host placed it
+    /// (the row menu's pointer); `on_close` fires as it closes.
+    Hidden { on_close: OnScopeClose },
+}
+
+struct ScopeSelectPlugin {
+    inner: Rc<dyn eui_gpui::host::HostPlugin>,
+    calls: Rc<std::cell::RefCell<Option<SelectCalls>>>,
+}
+
+impl eui_gpui::host::HostPlugin for ScopeSelectPlugin {
+    fn icon(&self, name: &str) -> Option<SharedString> {
+        self.inner.icon(name)
+    }
+
+    fn on_unknown(&self, node: &eui_core::surface::PlacedNode) {
+        self.inner.on_unknown(node)
+    }
+
+    fn on_action(&self, event: &eui_gpui::host::ActionEvent, cx: &mut App) {
+        if event.name != SCOPE_CHANGE {
+            return;
         }
-        (ScopeMode::TeamBoard, Some(store)) => store.boards.read(cx).get(&item.value).cloned().map(|board| {
-            let tint = board.color.as_deref().and_then(crate::settings::parse_hex_color).unwrap_or_else(crate::issue_header::board_fallback_color);
-            crate::icons::board_icon(&board).size(px(14.)).text_color(tint).into_any_element()
-        }),
-        _ => None,
-    };
-    let line = |text: SharedString| div().w_full().truncate().child(text);
-    h_flex()
-        .flex_1()
-        .min_w_0()
-        .items_center()
-        .gap_2()
-        .children(lead.map(|lead| div().flex_shrink_0().child(lead)))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(line(item.label.clone()))
-                .children(item.description.clone().map(|hint| line(hint).text_xs().text_color(muted))),
-        )
-        .children(prefix.map(|prefix| div().flex_shrink_0().text_xs().text_color(muted).child(prefix)))
-        .when(check, |row| row.child(crate::picker::search_list::row_check(cx)))
-        .into_any_element()
+        // The popup's open / close fires `change {open}` with no value.
+        if event.payload.as_ref().and_then(|p| p.get("open")).and_then(serde_json::Value::as_bool) == Some(false) {
+            let closed = self.calls.borrow().as_ref().and_then(|c| c.on_close.clone().map(|f| (f, c.window)));
+            if let Some((on_close, window)) = closed {
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, window, cx| on_close(window, cx));
+                });
+            }
+        }
+        let Some(payload) = event.payload.as_ref().filter(|p| p.get("value").is_some()) else { return };
+        let raw = match &payload["value"] {
+            serde_json::Value::Array(values) => values.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>().join(","),
+            value => value.as_str().unwrap_or_default().to_string(),
+        };
+        let Some(calls) = self.calls.borrow().as_ref().map(|c| (c.world.clone(), c.mode, c.multi, c.locked.clone(), c.before.clone(), c.on_pick.clone(), c.on_set.clone(), c.window)) else { return };
+        let (world, mode, multi, locked, before, on_pick, on_set, window) = calls;
+        let next = scope_select_change(&world, mode, multi, &raw, locked.as_deref());
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                if !multi {
+                    let picked = match mode {
+                        ScopeMode::TeamBoard => next.board_id,
+                        ScopeMode::Team => next.team_id,
+                    };
+                    if let Some(id) = picked {
+                        on_pick(id, window, cx);
+                    }
+                    return;
+                }
+                match on_set {
+                    Some(on_set) => on_set(next.team_ids, window, cx),
+                    None => {
+                        // No set callback: the one toggled team, as a row press.
+                        let all: Vec<String> = world.teams.iter().map(|t| t.id.clone()).collect();
+                        let was = before.unwrap_or_else(|| all.clone());
+                        let now = next.team_ids.unwrap_or(all);
+                        if let Some(id) = now.iter().find(|id| !was.contains(id)).or_else(|| was.iter().find(|id| !now.contains(id))) {
+                            on_pick(id.clone(), window, cx);
+                        }
+                    }
+                }
+            });
+        });
+    }
+}
+
+/// The Select's trigger text for `props` (eui-core's rule).
+fn select_trigger_text(props: &serde_json::Value) -> String {
+    use eui_core::select_picker::{trigger_text, PickerOption, SelectPreset};
+    let options: Vec<PickerOption> = props["options"]
+        .as_array()
+        .map(|a| a.iter().map(|o| PickerOption { value: o["value"].as_str().unwrap_or_default().into(), label: o["label"].as_str().map(str::to_string), selected_label: o["selectedLabel"].as_str().map(str::to_string), disabled: false, image: None }).collect())
+        .unwrap_or_default();
+    let value = props["value"].as_str().unwrap_or_default();
+    let placeholder = props["placeholder"].as_str().unwrap_or_default().to_string();
+    if props["multiple"].as_bool() != Some(true) {
+        return options.iter().find(|o| o.value == value).and_then(|o| o.label.clone()).unwrap_or(placeholder);
+    }
+    let presets: Vec<SelectPreset> = props["presets"]
+        .as_array()
+        .map(|a| a.iter().map(|p| SelectPreset { label: p["label"].as_str().unwrap_or_default().into(), values: p["values"].as_array().map(|v| v.iter().filter_map(serde_json::Value::as_str).map(str::to_string).collect()), disabled: p["disabled"].as_bool().unwrap_or(false) }).collect())
+        .unwrap_or_default();
+    let chosen: Vec<String> = value.split(',').filter(|v| !v.is_empty()).map(str::to_string).collect();
+    trigger_text(&presets, &options, &chosen, props["countLabel"].as_str()).unwrap_or(placeholder)
 }
 
 // ---------------------------------------------------------------------------

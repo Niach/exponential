@@ -74,6 +74,9 @@ export function IssueActionsMenu({
   const closePr = useClosePr(issue, { readOnly })
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
+  // #EXP-2628: "Move to board" hands the focus to the picker's popup: the
+  // closing menu must not pull it back to the `…` (that dismisses the popup).
+  const [moveHandoff, setMoveHandoff] = useState(false)
   const deleteCopy = deleteIssuePrompt(issue.identifier)
   const [canShare] = useState(
     () =>
@@ -147,9 +150,11 @@ export function IssueActionsMenu({
             id: `move-board`,
             label: `Move to board`,
             icon: NavBoardsIcon,
-            // Deferred past the menu close + focus restore so the picker's
-            // focus trap does not fight Radix.
-            onSelect: () => setTimeout(() => setMoveOpen(true), 0),
+            // Deferred past the menu close; the menu gives up its focus restore.
+            onSelect: () => {
+              setMoveHandoff(true)
+              setTimeout(() => setMoveOpen(true), 0)
+            },
           },
         ]
       : []),
@@ -211,6 +216,10 @@ export function IssueActionsMenu({
           title={issue.identifier}
           contentClassName="w-[14rem]"
           entries={entries}
+          returnFocus={moveHandoff ? null : undefined}
+          onOpenChange={(next) => {
+            if (next) setMoveHandoff(false)
+          }}
           trigger={
             <HeaderAction aria-label="Issue actions">
               <UiMoreIcon />

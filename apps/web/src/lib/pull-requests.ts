@@ -23,9 +23,9 @@ import { logicalSessionIds } from "@/lib/sessions/guide-entries"
 import { prDefaultIssueIds } from "@/lib/sessions/pr-issues"
 import {
   compareChangedPaths,
-  missingPicturesMessage,
   missingPlatformPictures,
   uiPlatformsOfPaths,
+  type UiPlatform,
 } from "@/lib/pr-ui-guard"
 import { ForgeError, forgeFor, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
 import {
@@ -112,26 +112,24 @@ async function repoToken(repo: Repo): Promise<string> {
   return token
 }
 
-/** EXP-1315 → S-3: a chat's PR that changes UI needs a labelled
- *  picture per touched platform, or `notRun` naming it. A failed compare
- *  never blocks the PR: it is logged and the guard skipped. */
-async function assertUiPictures(args: {
+/** EXP-1315 → #EXP-2631: the UI platforms a chat's PR changes without a
+ *  labelled picture. `pr open` only warns with them; the merge train holds
+ *  the PR (`pictures`). A failed compare warns of nothing: it is logged. */
+async function missingUiPictures(args: {
   repo: string
   base: string
   head: string
   token: string
   pictures: { label: string; attachmentId: string }[]
-  notRun: string | null
-}): Promise<void> {
+}): Promise<UiPlatform[]> {
   let paths: string[]
   try {
     paths = await compareChangedPaths(args)
   } catch (err) {
-    console.warn(`[pr_open] UI picture guard skipped for ${args.repo} ${args.base}...${args.head}:`, err)
-    return
+    console.warn(`[pr_open] UI picture check skipped for ${args.repo} ${args.base}...${args.head}:`, err)
+    return []
   }
-  const missing = missingPlatformPictures(uiPlatformsOfPaths(paths), args.pictures, args.notRun)
-  if (missing.length > 0) fail(`BAD_REQUEST`, missingPicturesMessage(missing))
+  return missingPlatformPictures(uiPlatformsOfPaths(paths), args.pictures)
 }
 
 async function loadRoot(rootId: string): Promise<{ id: string; teamId: string } | null> {
@@ -293,6 +291,9 @@ export async function openPullRequest(args: {
   issues: string[]
   /** #EXP-2580: the live PR whose branch this one is based on (a stack). */
   stackedOn?: { number: number; defaultBranch: string }
+  /** #EXP-2631: the UI platforms it changes without a result picture (the
+   *  merge train holds it until each has one). */
+  missingPictures?: UiPlatform[]
 }> {
   const caller = args.callerSessionId
     ? await loadSessionForUser(args.userId, args.callerSessionId)
@@ -457,8 +458,10 @@ export async function openPullRequest(args: {
         stopBranches: stackStopBranches(defaults),
       })
     ).base
-  // The UI guard compares on GitHub; a hosted repo skips it (no compare API yet, #EXP-2173).
-  if (root && repo.provider !== `ecode`) await assertUiPictures({ repo: repo.fullName, base, head: head!, token, pictures, notRun })
+  // The UI warning compares on GitHub; a hosted repo skips it (no compare
+  // API yet, #EXP-2173): the merge train's own check reads its files.
+  const missingPictures =
+    root && repo.provider !== `ecode` ? await missingUiPictures({ repo: repo.fullName, base, head: head!, token, pictures }) : []
   const body = await withAbsoluteLinks(repo.teamId, args.body ?? (root ? await pictureBody(base) : ``))
 
   // EXP-494: the initiator is claimed BEFORE the GitHub call, so the
@@ -491,6 +494,7 @@ export async function openPullRequest(args: {
     head: head!,
     issues: linkedIdentifiers,
     ...(below && defaultBranch ? { stackedOn: { number: below.number, defaultBranch } } : {}),
+    ...(missingPictures.length > 0 ? { missingPictures } : {}),
   }
 }
 

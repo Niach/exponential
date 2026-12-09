@@ -53,7 +53,7 @@ export interface SettingsIndexRow {
 }
 
 const DIALOG = fixture.dialog as unknown as {
-  frame: { width: number; height: number; sidebar: number }
+  frame: { sidebar: number }
   pages: Record<string, SettingsDialogPage>
   groups: SettingsDialogGroupSpec[]
   phone: { title: string; groups: SettingsDialogGroupSpec[]; webOnly: string[] }

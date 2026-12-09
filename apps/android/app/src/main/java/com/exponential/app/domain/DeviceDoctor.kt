@@ -36,7 +36,27 @@ data class DeviceDoctor(
     val displays: List<WorkScreenDisplay>? = null,
     /** NEW-57: `doctor.desktopAudio` (`meeting.json`); absent = capability none, no apps. */
     val desktopAudio: DesktopAudioDoctor = DesktopAudioDoctor(),
+    /** #EXP-2582: `doctor.lanes`, the device's job queue; null = no queue
+     *  (or unreadable), which draws no Lanes section. */
+    val lanes: List<DeviceLaneEntry>? = null,
 )
+
+/** One `doctor.lanes` entry (device-doctor.json, devices-list.json `lanes`). */
+data class DeviceLaneEntry(
+    val laneClass: String,
+    /** `running` | `waiting` | `free`, raw. */
+    val state: String,
+    val owner: String? = null,
+    val sessionId: String? = null,
+    val since: String? = null,
+    val place: Int? = null,
+) {
+    companion object {
+        const val RUNNING = "running"
+        const val WAITING = "waiting"
+        const val FREE = "free"
+    }
+}
 
 private val doctorJson = Json { ignoreUnknownKeys = true }
 
@@ -64,7 +84,7 @@ fun parseDeviceDoctor(raw: String?): DeviceDoctor? {
             action = item.str("action"),
         )
     }
-    return DeviceDoctor(checkedAt = obj.str("checkedAt"), items = items, displays = parseDisplays(obj), desktopAudio = parseDesktopAudio(obj))
+    return DeviceDoctor(checkedAt = obj.str("checkedAt"), items = items, displays = parseDisplays(obj), desktopAudio = parseDesktopAudio(obj), lanes = parseLanes(obj))
 }
 
 /** `doctor.desktopAudio`, leniently: absent/bad = none + no apps, a malformed app drops alone. */
@@ -92,6 +112,23 @@ private fun parseDisplays(obj: JsonObject): List<WorkScreenDisplay>? {
             width = display.int("width") ?: return@mapNotNull null,
             height = display.int("height") ?: return@mapNotNull null,
             primary = (display["primary"] as? JsonPrimitive)?.content == "true",
+        )
+    }
+}
+
+/** `doctor.lanes`, leniently like `displays`: absent/not an array = null,
+ *  a malformed entry (no class or state) drops alone. */
+internal fun parseLanes(obj: JsonObject): List<DeviceLaneEntry>? {
+    val array = runCatching { obj["lanes"]?.jsonArray }.getOrNull() ?: return null
+    return array.mapNotNull { el ->
+        val entry = el as? JsonObject ?: return@mapNotNull null
+        DeviceLaneEntry(
+            laneClass = entry.str("class")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null,
+            state = entry.str("state")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null,
+            owner = entry.str("owner"),
+            sessionId = entry.str("sessionId"),
+            since = entry.str("since"),
+            place = entry.int("place"),
         )
     }
 }

@@ -84,7 +84,8 @@ final class WorkCardTests: XCTestCase {
                 state: try XCTUnwrap(WorkState(rawValue: raw["state"] as? String ?? "")),
                 detail: raw["detail"] as? String,
                 duration: raw["duration"] as? String,
-                lanes: try lanes(raw["lanes"])
+                lanes: try lanes(raw["lanes"]),
+                more: raw["more"] as? String
             )
         case "task":
             return .task(
@@ -122,10 +123,16 @@ final class WorkCardTests: XCTestCase {
 
             let rows = try (want["rows"] as? [[String: Any]] ?? []).map(row)
             XCTAssertEqual(got.rows, rows, name)
+            // #EXP-2630: every card carries its reserve, every phase row its `more`.
+            let reserve = try XCTUnwrap((want["reserve"] as? NSNumber)?.doubleValue, name)
+            XCTAssertEqual(got.reserve, reserve, accuracy: 1e-9, name)
+            for raw in want["rows"] as? [[String: Any]] ?? [] where raw["type"] as? String == "phase" {
+                XCTAssertTrue(raw.keys.contains("more"), name)
+            }
             // Nothing the fixture does not name.
             XCTAssertEqual(
                 Set(want.keys),
-                ["kind", "icon", "name", "kindWord", "progress", "elapsed", "running", "segments", "rows"],
+                ["kind", "icon", "name", "kindWord", "progress", "elapsed", "running", "segments", "rows", "reserve"],
                 name
             )
         }
@@ -148,6 +155,7 @@ final class WorkCardTests: XCTestCase {
             "running": WorkCards.Copy.running,
             "done": WorkCards.Copy.done,
             "failed": WorkCards.Copy.failed,
+            "more": WorkCards.Copy.more,
         ])
         XCTAssertEqual(try XCTUnwrap(fixture["icons"] as? [String: String]), [
             "workflow": WorkCards.Icons.workflow,
@@ -158,6 +166,7 @@ final class WorkCardTests: XCTestCase {
             "card": WorkCards.TestIds.card,
             "lane": WorkCards.TestIds.lane,
             "folded": WorkCards.TestIds.folded,
+            "more": WorkCards.TestIds.more,
         ])
         let geometry = try XCTUnwrap(fixture["geometry"] as? [String: NSNumber])
         XCTAssertEqual(geometry["header"]?.doubleValue, WorkCards.Geometry.header)
@@ -166,6 +175,10 @@ final class WorkCardTests: XCTestCase {
         XCTAssertEqual(geometry["laneIndent"]?.doubleValue, WorkCards.Geometry.laneIndent)
         XCTAssertEqual(geometry["segmentHeight"]?.doubleValue, WorkCards.Geometry.segmentHeight)
         XCTAssertEqual(geometry["segmentGap"]?.doubleValue, WorkCards.Geometry.segmentGap)
+        XCTAssertEqual(geometry["lanesShown"]?.intValue, WorkCards.Geometry.lanesShown)
+        XCTAssertEqual(Set(geometry.keys), [
+            "header", "row", "lane", "laneIndent", "segmentHeight", "segmentGap", "lanesShown",
+        ])
     }
 
     /// The folded row expands into the phases it stands for, and a lane names
@@ -194,5 +207,61 @@ final class WorkCardTests: XCTestCase {
         XCTAssertEqual(folded[1].lanes.first?.duration, "30s")
         XCTAssertEqual(WorkCards.laneAgent(phases: phases, agents: agents, phase: 2, lane: 0)?.label, "c")
         XCTAssertNil(WorkCards.laneAgent(phases: phases, agents: agents, phase: 3, lane: 0))
+    }
+
+    /// #EXP-2630: the hold keeps the tallest rows of a run, side by side
+    /// phases too (TS `work-card.test.ts`).
+    func testTheHoldKeepsTheTallestRowsOfARun() {
+        func agent(_ index: Int, _ phaseIndex: Int, _ state: String) -> WorkCardWorkflowAgent {
+            WorkCardWorkflowAgent(index: index, phaseIndex: phaseIndex, state: state)
+        }
+        func card(_ agents: [WorkCardWorkflowAgent], status: String = "running") -> WorkCard {
+            WorkCards.card(.workflow(
+                name: "w", status: status,
+                phases: [WorkflowCaptionPhase(index: 1, title: "A"), WorkflowCaptionPhase(index: 2, title: "B")],
+                agents: agents, elapsedMs: nil
+            ))
+        }
+        // A and B running side by side: 2 rows + 3 lanes.
+        let both = card([agent(1, 1, "running"), agent(2, 1, "running"), agent(3, 2, "running")])
+        XCTAssertEqual(WorkCards.rowsHeight(both), 2 * 32 + 3 * 28)
+        let held = WorkCards.hold(0, both)
+        XCTAssertEqual(held, 2 * 32 + 3 * 28)
+        // A done (folded): the model keeps the bigger phase's lanes only, the
+        // hold keeps both.
+        let folded = card([agent(1, 1, "done"), agent(2, 1, "done"), agent(3, 2, "running")])
+        XCTAssertEqual(WorkCards.rowsHeight(folded) + folded.reserve, 2 * 32 + 2 * 28)
+        XCTAssertEqual(WorkCards.hold(held, folded), held)
+        // Settled: nothing held.
+        XCTAssertEqual(
+            WorkCards.hold(held, card([agent(1, 1, "done"), agent(2, 1, "done"), agent(3, 2, "done")], status: "completed")),
+            0
+        )
+        XCTAssertEqual(WorkCards.hold(50, WorkCards.card(.tasks([]))), 0)
+    }
+
+    /// #EXP-2630: a capped phase's lane N is its Nth SHOWN lane (running
+    /// first, then failed, queued, done; drawn in index order).
+    func testLaneTargetsFollowTheShownLanesOfACappedPhase() {
+        let phases = [WorkflowCaptionPhase(index: 1, title: "Wide")]
+        let states = ["done", "done", "done", "queued", "running", "error", "queued", "done", "running"]
+        let agents = states.enumerated().map { i, state in
+            WorkCardWorkflowAgent(index: i + 1, label: "a\(i + 1)", phaseIndex: 1, state: state)
+        }
+        let card = WorkCards.card(.workflow(
+            name: "wide", status: "running", phases: phases, agents: agents, elapsedMs: nil
+        ))
+        guard case let .phase(_, _, _, _, lanes, more) = card.rows.first else {
+            return XCTFail("a phase row")
+        }
+        XCTAssertEqual(lanes.map(\.label), ["a1", "a4", "a5", "a6", "a7", "a9"])
+        XCTAssertEqual(more, "+3 more")
+        XCTAssertEqual(card.reserve, 0)
+        for (position, label) in lanes.map(\.label).enumerated() {
+            XCTAssertEqual(
+                WorkCards.laneAgent(phases: phases, agents: agents, phase: 0, lane: position)?.label, label
+            )
+        }
+        XCTAssertNil(WorkCards.laneAgent(phases: phases, agents: agents, phase: 0, lane: 6))
     }
 }

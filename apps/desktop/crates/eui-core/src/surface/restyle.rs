@@ -82,7 +82,7 @@ impl Surface {
             reduced_motion: self.settings.reduced_motion,
             states: Vec::new(),
             breakpoints: self.breakpoints(),
-            form_factor: self.settings.form_factor,
+            form_factor: self.settings.form_factor.or_else(crate::conditions::default_form_factor),
             container_width: None,
         }
     }

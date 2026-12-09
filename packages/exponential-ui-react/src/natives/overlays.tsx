@@ -193,7 +193,7 @@ export function DrawerNative(p: NativeProps) {
 
 /** Drawer drag-to-dismiss: a drag toward the drawer's edge past 80 px (or a
  *  flick) closes it; anything less springs back. */
-function useDragToDismiss(side: string, enabled: boolean, onDismiss: () => void, reducedMotion: boolean) {
+export function useDragToDismiss(side: string, enabled: boolean, onDismiss: () => void, reducedMotion: boolean) {
   const panel = useRef<HTMLDivElement | null>(null)
   const drag = useRef<{ id: number; x: number; y: number; at: number } | null>(null)
   const sign = side === `bottom` || side === `right` ? 1 : -1
@@ -724,7 +724,7 @@ const MENU_SHEET_PROPS = { side: `bottom`, dismissible: true }
  *  painted in place, presents as THE bottom action sheet: the Drawer's
  *  overlay, content and handle parts (a drag down dismisses), its rows the
  *  Menu's. Returns the Drawer parts while it does, else null. */
-function useMenuSheet(node: UiNode): PartFn | null {
+export function useMenuSheet(node: UiNode): PartFn | null {
   const ctx = useSurfaceContext()
   const md = Number(ctx.theme.tokens.breakpoint?.md) || MENU_SHEET_BREAKPOINT
   const compact = useMediaQuery(menuSheetMedia(md))

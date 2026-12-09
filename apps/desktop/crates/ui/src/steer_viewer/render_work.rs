@@ -62,6 +62,17 @@ impl SteerSessionView {
         .or_else(|| workflow_span_ms(workflow));
         let input = steer::work_card::WorkCardInput::from_workflow(workflow, elapsed_ms);
         let card = steer::work_card::work_card(&input);
+        // #EXP-2630 HOLD: the tallest rows this run, kept by the workflow's id.
+        let hold = {
+            let mut holds = self.work_holds.borrow_mut();
+            let hold = steer::work_card::hold(holds.get(&workflow.id).copied().unwrap_or(0.0), &card);
+            if hold > 0.0 {
+                holds.insert(workflow.id.clone(), hold);
+            } else {
+                holds.remove(&workflow.id);
+            }
+            hold
+        };
         let behind = steer::work_card::work_card_lanes(&input);
         // The agent id behind every lane, row-aligned like the lanes.
         let agent_ids: Vec<Vec<Option<String>>> = behind
@@ -123,6 +134,7 @@ impl SteerSessionView {
                 card: &card,
                 lanes,
                 folded_open: self.open_work_folds.contains(&workflow.id),
+                hold,
                 on_toggle_folded: Some(on_toggle_folded),
                 on_lane,
                 on_card: None,

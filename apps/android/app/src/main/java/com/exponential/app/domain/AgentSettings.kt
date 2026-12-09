@@ -156,7 +156,7 @@ object AgentSettings {
         SECTION_IDENTITY, SECTION_RUNS_ON, SECTION_TEAM_PICKS, SECTION_TRIGGERS, SECTION_VOICE, SECTION_INSTRUCTIONS, SECTION_DELETE,
     )
     /** The Runs on rows, in order. */
-    val RUNS_ON_ROWS = listOf("device", "account", "model", "skills", McpRow.ID)
+    val RUNS_ON_ROWS = listOf("device", "account", "model", "repository", "skills", McpRow.ID)
     /** #EXP-1988: a team section's rows (the Assistant's Runs on drops them). */
     val TEAM_PICKS_ROWS = listOf("skills", McpRow.ID)
 
@@ -731,6 +731,24 @@ fun agentMcpServersValue(names: List<String>): String = when {
     names.isEmpty() -> AgentSettings.McpRow.NONE
     names.size <= 2 -> names.joinToString(", ")
     else -> "${names.take(2).joinToString(", ")} +${names.size - 2}"
+}
+
+/** #FEED-365 (agent-settings.json `repository`): a team agent's Repository
+ *  row (runs-on, right after Model; the board form's BoardRepoField). */
+object AgentRepository {
+    const val LABEL = "Repository"
+    const val NONE = "None"
+    const val TEST_ID = "agent-repository"
+}
+
+/** #FEED-365 (`repository.valueCases`, TS `agentRepositoryValue`): the
+ *  picked repository's `owner/name`, else `None` muted (unset or no longer
+ *  the team's). */
+data class AgentRepositoryValue(val label: String, val muted: Boolean)
+
+fun agentRepositoryValue(repositoryId: String?, repositories: List<Pair<String, String>>): AgentRepositoryValue {
+    val picked = if (repositoryId.isNullOrEmpty()) null else repositories.firstOrNull { it.first == repositoryId }
+    return picked?.let { AgentRepositoryValue(it.second, false) } ?: AgentRepositoryValue(AgentRepository.NONE, true)
 }
 
 /**

@@ -397,6 +397,17 @@ impl LocalSessions {
         self.by_session.keys().cloned().collect()
     }
 
+    /// #FEED-363: the row ids whose engine is still running — the login
+    /// guard's input (the CLI daemon filters the same way): a finished
+    /// engine whose exit edge has not landed holds no login.
+    pub(crate) fn running_session_ids(&self) -> Vec<String> {
+        self.by_session
+            .iter()
+            .filter(|(_, session)| !session.host.session.is_done())
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     /// EXP-746: every in-process ACP engine this app hosts — the app-quit
     /// sweep's kill list.
     pub(crate) fn acp_hosts(&self) -> Vec<engine::EngineSession> {

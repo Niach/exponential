@@ -43,7 +43,7 @@ class ScopePickerTest {
             val b = it.jsonObject
             ScopePicker.Board(
                 b.str("id")!!, b.str("teamId")!!, b.str("name")!!, b.str("prefix")!!,
-                b.getValue("sortOrder").jsonPrimitive.double, b.str("icon"), b.str("repositoryId"),
+                b.getValue("sortOrder").jsonPrimitive.double, b.str("icon"), b.str("repositoryId"), b.str("color"),
             )
         },
         repositories = input["repositories"]?.jsonArray.orEmpty().map {
@@ -280,6 +280,47 @@ class ScopePickerTest {
         for (case in multiCases("namesCases")) {
             val (teams, input) = mergedTeams(case)
             assertEquals(case.str("name"), case.getValue("expected"), json(ScopePicker.multiNames(teams, input.strings("teamIds"))))
+        }
+    }
+
+    // ── #EXP-2625 `select` ───────────────────────────────────────────────────
+
+    private fun selectCases(key: String): List<JsonObject> =
+        fixture.getValue("select").jsonObject.getValue(key).jsonArray.map { it.jsonObject }.also { assertTrue(key, it.isNotEmpty()) }
+
+    @Test
+    fun `select copy is the fixture's`() {
+        val copy = fixture.getValue("select").jsonObject.getValue("copy").jsonObject
+        assertEquals(copy.str("onlyTeam"), ScopePicker.SELECT_COPY_ONLY_TEAM)
+        assertEquals(copy.str("onlyThis"), ScopePicker.SELECT_COPY_ONLY_THIS)
+        assertEquals(copy.str("count"), ScopePicker.SELECT_COPY_COUNT)
+        assertEquals(copy.str("board"), ScopePicker.SELECT_COPY_BOARD)
+    }
+
+    @Test
+    fun `select nodeCases match the fixture`() {
+        for (case in selectCases("nodeCases")) {
+            val input = merged(case)
+            val v = input.getValue("value").jsonObject
+            val images = (input["images"] as? JsonObject).orEmpty().mapValues { (_, it) -> (it as? JsonPrimitive)?.takeUnless { p -> p is JsonNull }?.content }
+            val got = ScopePicker.selectProps(
+                world(input), mode(input),
+                ScopePicker.Value(v.str("teamId"), v.str("boardId"), v.strings("teamIds")),
+                multi = multi(input), current = input.str("current"), images = images, reason = input.str("reason"),
+            )
+            // `expected_value` = only the node's value is pinned.
+            case["expected"]?.let { assertEquals(case.str("name"), it, got) }
+            case["expected_value"]?.let { assertEquals(case.str("name"), it, got.getValue("value")) }
+        }
+    }
+
+    @Test
+    fun `select changeCases match the fixture`() {
+        for (case in selectCases("changeCases")) {
+            val input = merged(case)
+            val got = ScopePicker.selectChange(world(input), mode(input), input.str("value")!!, multi(input), input.str("locked"))
+            val expected = JsonObject(mapOf("teamId" to json(got.teamId), "boardId" to json(got.boardId), "teamIds" to json(got.teamIds)))
+            assertEquals(case.str("name"), case.getValue("expected"), expected)
         }
     }
 }
