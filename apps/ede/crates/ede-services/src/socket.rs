@@ -147,6 +147,7 @@ fn serve_client(mut stream: UnixStream, registry: &Registry, subscribers: &Subsc
             }
         };
         let id = call["id"].clone();
+        let mut subscribed = false;
         let reply = match handle(&call, registry, held) {
             Ok(Some(result)) => json!({"id": id, "result": result}),
             Ok(None) => {
@@ -154,14 +155,19 @@ fn serve_client(mut stream: UnixStream, registry: &Registry, subscribers: &Subsc
                 if let Ok(clone) = stream.try_clone() {
                     subscribers.0.lock().unwrap_or_else(|p| p.into_inner()).push(clone);
                 }
-                // The poll threads sleep while nobody listens (#EXP-2555).
-                registry.wake_polls();
+                subscribed = true;
                 json!({"id": id, "result": null})
             }
             Err(e) => json!({"id": id, "error": e}),
         };
         if write_frame(&mut stream, &serde_json::to_vec(&reply).unwrap()).is_err() {
             return;
+        }
+        // The poll threads sleep while nobody listens (#EXP-2555): wake them
+        // once the subscribe's reply is out, so their first broadcast never
+        // writes into the middle of it.
+        if subscribed {
+            registry.wake_polls();
         }
     }
 }
