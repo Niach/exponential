@@ -85,6 +85,87 @@ pub struct CodingHub {
     pub agent_status: Option<coding::agent_usage::AgentStatusPayload>,
 }
 
+/// #EXP-2659: the ONE writer of the hub's settings.json saves. A save sets
+/// the hub's settings at once and queues the file write here: the
+/// `settings-writer` thread takes `settings.json.lock` (shared with the CLI
+/// daemon, whose holders rewrite and fsync it) and fsyncs, off the main
+/// thread. Saves coalesce to the newest.
+///
+/// The generations keep the disk readers honest: while a save is queued
+/// ([`Self::is_current`] = false) the file is OLDER than the hub, so the
+/// beat never takes it for another writer's change and never adopts it
+/// back over the hub (that would undo the edit).
+#[derive(Clone)]
+pub(crate) struct SettingsWriter {
+    inner: Arc<SettingsWriterInner>,
+}
+
+struct SettingsWriterInner {
+    /// The newest save queued (0 = none).
+    queued: std::sync::atomic::AtomicU64,
+    /// The newest save on disk (or failed: it stays the hub's copy).
+    written: std::sync::atomic::AtomicU64,
+    tx: std::sync::Mutex<std::sync::mpsc::Sender<(u64, PathBuf, Settings)>>,
+}
+
+impl SettingsWriter {
+    pub(crate) fn new() -> Self {
+        let (tx, rx) = std::sync::mpsc::channel::<(u64, PathBuf, Settings)>();
+        let inner = Arc::new(SettingsWriterInner {
+            queued: std::sync::atomic::AtomicU64::new(0),
+            written: std::sync::atomic::AtomicU64::new(0),
+            tx: std::sync::Mutex::new(tx),
+        });
+        let weak = Arc::downgrade(&inner);
+        let _ = std::thread::Builder::new().name("settings-writer".into()).spawn(move || {
+            while let Ok(mut next) = rx.recv() {
+                // Coalesce: only the newest queued save is written.
+                while let Ok(newer) = rx.try_recv() {
+                    next = newer;
+                }
+                let (generation, path, mut settings) = next;
+                keep_last_used_agent(&mut settings, &path);
+                if let Err(err) = settings.save(&path) {
+                    log::warn!("[ui] saving the settings failed: {err}");
+                }
+                let Some(inner) = weak.upgrade() else { return };
+                inner.written.fetch_max(generation, Ordering::SeqCst);
+            }
+        });
+        Self { inner }
+    }
+
+    /// Queue `settings` for `path`; never waits on the file.
+    pub(crate) fn save(&self, path: &Path, settings: Settings) {
+        let generation = self.inner.queued.fetch_add(1, Ordering::SeqCst) + 1;
+        let sent = self.inner.tx.lock().unwrap_or_else(|e| e.into_inner()).send((generation, path.to_path_buf(), settings));
+        if sent.is_err() {
+            // No writer thread: nothing is pending.
+            self.inner.written.fetch_max(generation, Ordering::SeqCst);
+        }
+    }
+
+    /// Every queued save has landed: settings.json is at least as new as
+    /// the hub's copy.
+    pub(crate) fn is_current(&self) -> bool {
+        self.inner.written.load(Ordering::SeqCst) >= self.inner.queued.load(Ordering::SeqCst)
+    }
+
+    /// The process's writer.
+    pub(crate) fn global() -> Self {
+        static WRITER: std::sync::OnceLock<SettingsWriter> = std::sync::OnceLock::new();
+        WRITER.get_or_init(SettingsWriter::new).clone()
+    }
+}
+
+/// #EXP-2659: whether settings.json moved under the hub (another writer:
+/// the launcher's last used stamp, the CLI daemon), so the hub adopts it.
+/// Never while one of the hub's own saves is still queued: the file is then
+/// simply older than the hub.
+pub(crate) fn settings_moved_on_disk(writer: &SettingsWriter, path: &Path, hub: &Settings) -> bool {
+    writer.is_current() && Settings::load(path) != *hub
+}
+
 struct CodingHubGlobal(Entity<CodingHub>);
 
 impl gpui::Global for CodingHubGlobal {}
@@ -198,9 +279,11 @@ impl CodingHub {
         cx: &mut App,
     ) -> Result<(), String> {
         let (result, settings_path) = hub.update(cx, |this, cx| {
-            keep_last_used_agent(&mut settings, &this.settings_path);
-            let result = main_wait::waited("settings.save", || settings.save(&this.settings_path))
-                .map_err(|err| format!("Could not save settings: {err}"));
+            // #EXP-2659: the file write is the settings writer's (off the
+            // main thread); the hub's copy is the truth at once.
+            settings.default_agent = this.settings.default_agent;
+            SettingsWriter::global().save(&this.settings_path, settings.clone());
+            let result: Result<(), String> = Ok(());
             coding::computer::set_work_display(settings.computer_use_display_id.clone());
             this.settings = settings.clone();
             cx.notify();
@@ -238,16 +321,13 @@ impl CodingHub {
     ///
     /// [`save_settings`]: Self::save_settings
     pub fn save_ui_prefs(hub: &Entity<CodingHub>, mut settings: Settings, cx: &mut App) {
-        let result = hub.update(cx, |this, cx| {
-            keep_last_used_agent(&mut settings, &this.settings_path);
-            let result = main_wait::waited("settings.save", || settings.save(&this.settings_path));
+        hub.update(cx, |this, cx| {
+            // #EXP-2659: written by the settings writer, off the main thread.
+            settings.default_agent = this.settings.default_agent;
+            SettingsWriter::global().save(&this.settings_path, settings.clone());
             this.settings = settings;
             cx.notify();
-            result
         });
-        if let Err(err) = result {
-            log::warn!("[ui] persisting the ui prefs failed: {err}");
-        }
     }
 
     /// EXP-484: re-collect this machine's agent status (who each CLI is
@@ -1789,6 +1869,65 @@ impl Render for StartCodingControl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2659: the race the settings writer's generations close. A save
+    /// lands in the hub at once and on disk later (the writer waits on
+    /// `settings.json.lock`, here held by the test as another holder would).
+    /// Meanwhile the file is OLDER than the hub: the beat must not read it
+    /// as another writer's change, or adopting it undoes the edit. Once the
+    /// write landed, a real change by another writer is adopted again.
+    #[test]
+    fn the_beat_never_adopts_a_file_older_than_the_hub() {
+        let dir = std::env::temp_dir().join(format!("exp-settings-writer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let with_model = |root: &str| Settings { repos_root: format!("~/{root}"), ..Settings::default() };
+        with_model("old").save(&path).unwrap();
+
+        let writer = SettingsWriter::new();
+        let held = api::settings_lock::locked(&dir);
+        let hub = with_model("new");
+        writer.save(&path, hub.clone());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(Settings::load(&path).repos_root, "~/old", "the write waits on the lock");
+        assert!(!writer.is_current());
+        assert!(!settings_moved_on_disk(&writer, &path, &hub), "a file older than the hub is no move");
+
+        drop(held);
+        wait_current(&writer);
+        assert_eq!(Settings::load(&path).repos_root, "~/new");
+        assert!(!settings_moved_on_disk(&writer, &path, &hub));
+
+        // Another writer (the launcher, the CLI daemon) moves the file.
+        with_model("theirs").save(&path).unwrap();
+        assert!(settings_moved_on_disk(&writer, &path, &hub));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Saves coalesce: the newest queued one is what lands.
+    #[test]
+    fn queued_saves_land_the_newest() {
+        let dir = std::env::temp_dir().join(format!("exp-settings-coalesce-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let writer = SettingsWriter::new();
+        let held = api::settings_lock::locked(&dir);
+        for model in ["a", "b", "c"] {
+            writer.save(&path, Settings { repos_root: format!("~/{model}"), ..Settings::default() });
+        }
+        drop(held);
+        wait_current(&writer);
+        assert_eq!(Settings::load(&path).repos_root, "~/c");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn wait_current(writer: &SettingsWriter) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !writer.is_current() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(writer.is_current(), "the queued save landed");
+    }
 
     /// EXP-758: ⌘Q waits for the ACP engines it just killed, on ONE shared
     /// budget, and never skips a wait outright, or the codex children the
