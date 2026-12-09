@@ -159,6 +159,21 @@ class AppViewModel @Inject constructor(
         syncHealthTracker.activeHealth(auth.activeAccountId)
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncHealth.Ok)
 
+    // #EXP-2555 (`fixtures/sync-indicator.json`): the offline banner's Retry
+    // says `Retrying…` for at most 15 s after a kick, offline only. Its
+    // 1 s ticker runs only while the banner collects it.
+    val retryLabel: StateFlow<String> = combine(
+        syncHealthTracker.activeHealth(auth.activeAccountId),
+        syncManager.lastKickAt,
+        com.exponential.app.data.electric.elapsedTicker(),
+    ) { health, kick, now ->
+        com.exponential.app.data.electric.syncIndicator(
+            offline = health == SyncHealth.Offline,
+            inFlight = kick > 0L,
+            sinceMs = kick.takeIf { it > 0L }?.let { now - it },
+        ).retryLabel
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), com.exponential.app.data.electric.SYNC_RETRY_LABEL)
+
     // Unread notifications of every team on the active account — the inbox
     // circle's count, exactly the inbox page's rows. Re-scopes reactively on
     // an account switch.

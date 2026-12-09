@@ -1,3 +1,4 @@
+import { SYNC_INDICATOR, syncIndicator } from "@exp/domain-contract/sync-indicator"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import {
   getConnectivitySnapshot,
@@ -22,6 +23,7 @@ export function useConnectivity(): {
   health: SyncHealth
   retry: () => void
   retrying: boolean
+  retryLabel: string
 } {
   const health = useSyncExternalStore(
     subscribeConnectivity,
@@ -29,10 +31,19 @@ export function useConnectivity(): {
     getServerConnectivitySnapshot
   )
   const [retrying, setRetrying] = useState(false)
+  const [retryStartedAt, setRetryStartedAt] = useState<number | null>(null)
+  // #EXP-2555 (fixtures/sync-indicator.json): `Retrying…` for at most
+  // windowMs, then the label rests whether or not the probe came back.
+  const [, setTick] = useState(0)
 
   const retry = useCallback(() => {
     setRetrying(true)
-    void probeServerHealth().finally(() => setRetrying(false))
+    setRetryStartedAt(Date.now())
+    const rest = setTimeout(() => setTick((n) => n + 1), SYNC_INDICATOR.windowMs)
+    void probeServerHealth().finally(() => {
+      clearTimeout(rest)
+      setRetrying(false)
+    })
   }, [])
 
   const offline = health === `offline`
@@ -65,5 +76,10 @@ export function useConnectivity(): {
     }
   }, [])
 
-  return { health, retry, retrying }
+  const indicator = syncIndicator({
+    health: health === `offline` ? `offline` : `online`,
+    inFlight: retrying,
+    sinceMs: retryStartedAt === null ? null : Date.now() - retryStartedAt,
+  })
+  return { health, retry, retrying: indicator.spinning, retryLabel: indicator.retryLabel }
 }
