@@ -47,7 +47,13 @@
 #   10. the runners' shared sccache (`~/Library/Caches/sccache-ci`, capped at
 #      15 GB by `install.sh`), oldest entries first, down to
 #      DISK_KEEPER_SCCACHE_GB (8)
-# Steps 1b, 9 and 10 exist because everything older than a day was already gone
+#   11. last resort, still low: whole profile dirs of the shared targets, least
+#      recently built first, none a build holds or wrote to in the last
+#      DISK_KEEPER_BUILD_MINUTES (60). On 2026-12-09 the hosted repo's new shared
+#      target grew to 20 GB within hours beside the old Niach/exponential one
+#      (12 GB): nothing was 12 hours old, so steps 1-10 freed nothing and free disk
+#      fell from 47 to 22 GB. A rebuild costs minutes; a full disk stops every lane.
+# Steps 1b, 9, 10 and 11 exist because everything older than a day was already gone
 # on 2026-12-09 and free disk still sat at 27-29 GB: the keeper must hold
 # DISK_KEEPER_TARGET_GB by itself, without a person's cleanup.
 # A worktree is LIVE (never touched) when it is locked (`git worktree lock`, a
@@ -63,7 +69,7 @@
 # several times a day, 2026-12-09), DISK_KEEPER_MIN_GB
 # (30: warn below it after cleaning), DISK_KEEPER_REPOS (~/Exponential/repos:
 # where the repos and their worktrees live), CARGO_TARGET_DIR, DISK_KEEPER_SESSION_DAYS
-# (7), DISK_KEEPER_SCCACHE_GB (8), EXP_SESSION_MANIFEST_DIR (the session manifests).
+# (7), DISK_KEEPER_SCCACHE_GB (8), DISK_KEEPER_BUILD_MINUTES (60), EXP_SESSION_MANIFEST_DIR (the session manifests).
 set -uo pipefail
 
 TARGET_GB="${DISK_KEEPER_TARGET_GB:-45}"
@@ -397,6 +403,30 @@ if low && [ -d "$sc" ]; then
     if [ "$MODE" = "dry-run" ]; then log "would delete $(human "$kb") of the oldest sccache entries ($n files) in $sc"
     else tr '\n' '\0' < "$list" | xargs -0 rm -f && log "deleted $(human "$kb") of the oldest sccache entries ($n files) in $sc"; fi
   fi
+  rm -f "$list"
+fi
+
+# 11. Last resort: least recently built profile dirs of the shared targets.
+if low && [ ${#SHARED_TARGETS[@]} -gt 0 ]; then
+  mins="${DISK_KEEPER_BUILD_MINUTES:-60}"
+  list="$(mktemp -t disk-keeper-lru)"
+  for t in "${SHARED_TARGETS[@]}"; do
+    [ -d "$t" ] || continue
+    while IFS= read -r -d '' lock; do
+      p="$(dirname "$lock")"
+      [ -n "$(lsof -t "$lock" 2>/dev/null)" ] && continue
+      # A build touches the profile's bookkeeping dirs; their newest mtime is its last build.
+      last="$(stat -f %m "$p" "$p"/deps "$p"/.fingerprint "$p"/build "$lock" 2>/dev/null | sort -n | tail -1)"
+      [ -n "$last" ] || continue
+      [ "$last" -gt "$(( $(date +%s) - mins * 60 ))" ] && continue
+      printf '%s\t%s\n' "$last" "$p" >> "$list"
+    done < <(find "$t" -mindepth 2 -maxdepth 3 -name .cargo-lock -print0 2>/dev/null)
+  done
+  while IFS="$(printf '\t')" read -r _ p; do
+    low || break
+    [ -n "$(lsof -t "$p/.cargo-lock" 2>/dev/null)" ] && continue
+    remove "$p"
+  done < <(sort -n "$list")
   rm -f "$list"
 fi
 
