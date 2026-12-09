@@ -378,13 +378,14 @@ impl LoopWatch {
             .name("ede-loop-watchdog".into())
             .spawn(move || {
                 let mut dog = Watchdog::default();
+                let syscall = Blocked::syscall_file(tid);
                 loop {
                     std::thread::sleep(WATCH_EVERY);
                     // One file while idle; the whole read when it is not.
-                    let seen = match Blocked::polling(tid) {
-                        Some(true) => Seen::Idle,
-                        Some(false) => seen(Blocked::of(tid)),
-                        None => Seen::Gone,
+                    let seen = match syscall.as_ref().map(Blocked::polling) {
+                        Some(Some(true)) => Seen::Idle,
+                        Some(None) => Seen::Gone,
+                        Some(Some(false)) | None => seen(Blocked::of(tid)),
                     };
                     let gone = seen == Seen::Gone;
                     if let Some(report) = dog.step(Instant::now(), seen) {

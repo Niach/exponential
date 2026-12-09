@@ -40,12 +40,20 @@ impl Blocked {
         Some(Self { state, call, on, wchan })
     }
 
-    /// #EXP-2555: whether thread `tid` sits in its loop's `epoll_wait` now
-    /// (one read of its `syscall`; `None` when it is gone). The watchdog's
-    /// every-50 ms look: the whole [`Blocked::of`] only when it is not.
-    pub fn polling(tid: u32) -> Option<bool> {
-        let line = std::fs::read_to_string(format!("/proc/self/task/{tid}/syscall")).ok()?;
-        Some(call(&line).0.starts_with("epoll"))
+    /// #EXP-2555: whether the thread whose `/proc/self/task/<tid>/syscall`
+    /// is `file` sits in its loop's `epoll_wait` now (`None` when it is
+    /// gone). The watchdog's every-50 ms look keeps the file open and reads
+    /// it again in place (no path walk per look); the whole [`Blocked::of`]
+    /// only when the loop is out of its poll.
+    pub fn polling(file: &std::fs::File) -> Option<bool> {
+        let mut buf = [0u8; 256];
+        let n = file.read_at(&mut buf, 0).ok().filter(|n| *n > 0)?;
+        Some(call(std::str::from_utf8(&buf[..n]).ok()?).0.starts_with("epoll"))
+    }
+
+    /// The file [`Blocked::polling`] reads for thread `tid`.
+    pub fn syscall_file(tid: u32) -> Option<std::fs::File> {
+        std::fs::File::open(format!("/proc/self/task/{tid}/syscall")).ok()
     }
 
     /// One line: `recvfrom on socket:[42] to Xwayland (pid 812), state S, in unix_stream_read_generic`.
