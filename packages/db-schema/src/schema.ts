@@ -3058,6 +3058,8 @@ export const agents = pgTable(
 // (`lib/events.ts`); an agent never fires on its own emit. Rows older than
 // contract `events.retentionDays` are pruned by the watchdog.
 export const eventEmitterEnum = pgEnum(`event_emitter`, eventEmitterValues)
+// #EXP-2677: a transaction id (`xid8`), read as a decimal string.
+const xid8 = customType<{ data: string; driverData: string }>({ dataType: () => `xid8` })
 export const events = pgTable(
   `events`,
   {
@@ -3073,10 +3075,39 @@ export const events = pgTable(
     }),
     userId: text(`user_id`).references(() => users.id, { onDelete: `set null` }),
     createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+    // #EXP-2677 (event core P1, @exp/emcp fixtures/events.json): the
+    // resumable ORDER (`id` is a uuid and one tx's rows share created_at):
+    // the cursor of MCP `events/poll` and the `events_seq` NOTIFY payload.
+    // Rows written before migration 0340 got theirs in table order (no
+    // backfill). The four columns below are SERVER-ONLY (not in the shape's
+    // allowlist: no client floor).
+    seq: bigserial({ mode: `number` }).notNull(),
+    // The writing transaction (pg_current_xact_id()). seq is taken at
+    // INSERT, not at commit, so two writers can commit out of seq order: a
+    // reader returns only rows whose transaction is older than every one
+    // still running (pg_snapshot_xmin) and orders by (tx_id, seq), so a
+    // cursor never steps over a row that commits later.
+    txId: xid8(`tx_id`).notNull().default(sql`pg_current_xact_id()`),
+    // The resource the event is about, a URI (`exp://issues/<id>`).
+    subject: varchar({ length: 512 }),
+    // The board of an issue/comment/label event: a board filter never scans payload.
+    boardId: uuid(`board_id`),
+    // Who caused the write when it was not a person or session acting
+    // directly: `app:<appId>` | `upstream:<serverId>` (echo suppression).
+    origin: varchar({ length: 160 }),
+    // One event per key and team: a second emit with the key is a no-op.
+    idempotencyKey: varchar(`idempotency_key`, { length: 255 }),
   },
   (table) => [
     index(`idx_events_team_created`).on(table.teamId, table.createdAt),
     index(`idx_events_team_name`).on(table.teamId, table.name),
+    uniqueIndex(`uniq_events_seq`).on(table.seq),
+    index(`idx_events_team_tx_seq`).on(table.teamId, table.txId, table.seq),
+    index(`idx_events_tx_seq`).on(table.txId, table.seq),
+    index(`idx_events_board_tx_seq`).on(table.boardId, table.txId, table.seq).where(sql`board_id IS NOT NULL`),
+    uniqueIndex(`uniq_events_idempotency`)
+      .on(table.teamId, table.idempotencyKey)
+      .where(sql`idempotency_key IS NOT NULL`),
   ]
 )
 

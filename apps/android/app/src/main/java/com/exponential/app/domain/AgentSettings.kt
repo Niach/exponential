@@ -107,11 +107,17 @@ object AgentSettings {
         /** Event summaries by contract `eventBuiltinNames`. */
         val EVENTS: Map<String, String> = mapOf(
             "issue.created" to "When an issue is created",
+            "issue.updated" to "When an issue changes",
             "issue.status_changed" to "When an issue's status changes",
             "issue.assigned" to "When an issue is assigned",
             "issue.deleted" to "When an issue is deleted",
             "issue.restored" to "When an issue is restored",
             "issue.purged" to "When a deleted issue is purged",
+            "comment.created" to "When a comment is posted",
+            "comment.updated" to "When a comment is edited",
+            "comment.deleted" to "When a comment is deleted",
+            "label.added" to "When a label is added to an issue",
+            "label.removed" to "When a label is removed from an issue",
             "pr.opened" to "When a pull request opens",
             "pr.merged" to "When a pull request merges",
             "session.ended" to "When a session ends",

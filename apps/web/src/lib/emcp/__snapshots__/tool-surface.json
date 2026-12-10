@@ -5765,7 +5765,7 @@
     {
       "name": "exponential_events_emit",
       "title": null,
-      "description": "Emit a team event: name (free text, e.g. ui-changed; builtins are issue.created, issue.status_changed, issue.assigned, pr.opened, pr.merged, session.ended) plus a JSON payload. Every agent with an event trigger on that name is woken with it; never your own agent. teamId defaults to your session's.",
+      "description": "Emit a team event: name (free text, e.g. ui-changed; builtins are issue.created, issue.updated, issue.status_changed, issue.assigned, issue.deleted, issue.restored, issue.purged, comment.created, comment.updated, comment.deleted, label.added, label.removed, pr.opened, pr.merged, session.ended) plus a JSON payload. Every agent with an event trigger on that name is woken with it; never your own agent. teamId defaults to your session's.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {

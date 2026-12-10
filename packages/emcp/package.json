@@ -26,6 +26,7 @@
     "./deletes": "./src/deletes.ts",
     "./duplicates": "./src/duplicates.ts",
     "./issue-origin": "./src/issue-origin.ts",
+    "./events": "./src/events.ts",
     "./protocol": "./src/protocol.ts",
     "./skills": "./src/skills.ts",
     "./elicitation": "./src/elicitation.ts",

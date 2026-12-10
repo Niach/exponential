@@ -1,4 +1,5 @@
-import { eq, lt } from "drizzle-orm"
+import { and, eq, lt, sql } from "drizzle-orm"
+import { eventAbout, issueUpdatedDiff } from "@exp/emcp/events"
 import type { EventEmitter } from "@exp/db-schema/domain"
 import { contract } from "@exp/domain-contract"
 import { db } from "@/db/connection"
@@ -6,6 +7,7 @@ import { events, issues, type Event } from "@/db/schema"
 import { fireEventTriggersInTx, type EventPrivateDetail } from "@/lib/agents/triggers"
 import type { Tx } from "@/lib/sessions/tx"
 import { fireWatches, WATCH_COPY } from "@/lib/sessions/watches"
+import { currentEventOrigin } from "@/lib/event-origin-scope"
 
 // NEW-2: EVENTS, the team's event stream (synced `events` shape). A row =
 // a name + a payload + who emitted it. The server builtins (`issue.created`, `issue.assigned`,
@@ -19,6 +21,16 @@ import { fireWatches, WATCH_COPY } from "@/lib/sessions/watches"
 // (`session.ended`); `pr.*` and `issue.*` carry team-visible rows (the
 // `pull_requests` / `issues` shapes sync them to every member anyway), and
 // an `events_emit` payload is what its emitter chose to publish.
+//
+// #EXP-2677 (event log v2, @exp/emcp fixtures/events.json): every row also
+// gets `seq` (the resumable order), `subject` + `board_id` (derived from the
+// name and payload unless the writer names them), `origin` (the ambient
+// `lib/event-origin-scope.ts` unless given) and an optional
+// `idempotency_key` (a repeat is a no-op), and NOTIFYs `events_seq` with its
+// seq (delivered at commit).
+
+/** The NOTIFY channel a committed event's seq is sent on (P2's dispatcher). */
+export const EVENTS_SEQ_CHANNEL = `events_seq`
 
 export interface EmitEventArgs {
   teamId: string
@@ -31,25 +43,55 @@ export interface EmitEventArgs {
    *  conversation whose readers may see the origin (`askHidden` false)
    *  carries this payload instead. Never stored. */
   privateDetail?: EventPrivateDetail
+  /** #EXP-2677: the resource URI it is about (default: derived, `eventAbout`). */
+  subject?: string | null
+  /** #EXP-2677: its board (default: the payload's `boardId`). */
+  boardId?: string | null
+  /** #EXP-2677: `app:<id>` | `upstream:<id>` (default: the ambient origin). */
+  origin?: string | null
+  /** #EXP-2677: one event per key and team; a repeat emits nothing. */
+  idempotencyKey?: string
 }
 
+/** Emits one event: the row, its NOTIFY, the agent triggers and session
+ *  watches listening on it. A repeated `idempotencyKey` returns the first
+ *  row and fires nothing. */
 export async function emitEventInTx(tx: Tx, args: EmitEventArgs): Promise<Event> {
   const by: EventEmitter =
     `sessionId` in args.emittedBy ? `session` : `userId` in args.emittedBy ? `user` : `server`
+  const payload = args.payload ?? {}
+  const about = eventAbout(args.name, payload)
   const [row] = await tx
     .insert(events)
     .values({
       teamId: args.teamId,
       name: args.name,
-      payload: args.payload ?? {},
+      payload,
       emittedBy: by,
       sessionId: `sessionId` in args.emittedBy ? args.emittedBy.sessionId : null,
       userId: `userId` in args.emittedBy ? args.emittedBy.userId : null,
+      subject: args.subject !== undefined ? args.subject : about.subject,
+      boardId: args.boardId !== undefined ? args.boardId : about.boardId,
+      origin: args.origin !== undefined ? args.origin : currentEventOrigin(),
+      idempotencyKey: args.idempotencyKey ?? null,
+    })
+    .onConflictDoNothing({
+      target: [events.teamId, events.idempotencyKey],
+      where: sql`idempotency_key IS NOT NULL`,
     })
     .returning()
-  await fireEventTriggersInTx(tx, row!, args.privateDetail)
-  await fireWatchesOnEvent(tx, row!)
-  return row!
+  if (!row) {
+    const [first] = await tx
+      .select()
+      .from(events)
+      .where(and(eq(events.teamId, args.teamId), eq(events.idempotencyKey, args.idempotencyKey!)))
+      .limit(1)
+    return first!
+  }
+  await tx.execute(sql`SELECT pg_notify(${EVENTS_SEQ_CHANNEL}, ${String(row.seq)})`)
+  await fireEventTriggersInTx(tx, row, args.privateDetail)
+  await fireWatchesOnEvent(tx, row)
+  return row
 }
 
 const text = (value: unknown): string | null => (typeof value === `string` && value.trim() ? value : null)
@@ -99,7 +141,7 @@ export async function emitIssueEventInTx(
   args: {
     issueId: string
     teamId: string
-    name: `issue.created` | `issue.status_changed` | `issue.assigned`
+    name: `issue.created` | `issue.status_changed` | `issue.assigned` | `issue.updated` | `label.added` | `label.removed`
     payload: Record<string, unknown>
     emittedBy: EmitEventArgs[`emittedBy`]
   }
@@ -120,6 +162,61 @@ export async function emitIssueEventInTx(
     teamId: args.teamId,
     name: args.name,
     payload: { issueId: args.issueId, ...issue, ...args.payload },
+    emittedBy: args.emittedBy,
+  })
+}
+
+/** #EXP-2677: the ONE `issue.updated` of a write (fixtures/events.json):
+ *  the changed tracked fields between `before` and `after`; nothing changed
+ *  = no event. */
+export async function emitIssueUpdatedInTx(
+  tx: Tx,
+  args: {
+    issueId: string
+    teamId: string
+    before: Record<string, unknown>
+    after: Record<string, unknown>
+    emittedBy: EmitEventArgs[`emittedBy`]
+  }
+): Promise<Event | null> {
+  const diff = issueUpdatedDiff(args.before, args.after)
+  if (!diff) return null
+  return emitIssueEventInTx(tx, {
+    issueId: args.issueId,
+    teamId: args.teamId,
+    name: `issue.updated`,
+    payload: { fields: diff.fields, changes: diff.changes },
+    emittedBy: args.emittedBy,
+  })
+}
+
+/** #EXP-2677: `comment.created|updated|deleted` (ids only, never the body). */
+export async function emitCommentEventInTx(
+  tx: Tx,
+  args: {
+    name: `comment.created` | `comment.updated` | `comment.deleted`
+    teamId: string
+    comment: { id: string; issueId: string; boardId: string | null; parentId: string | null; authorId: string | null; audience: string | null }
+    emittedBy: EmitEventArgs[`emittedBy`]
+  }
+): Promise<Event | null> {
+  const [issue] = await tx
+    .select({ identifier: issues.identifier, boardId: issues.boardId })
+    .from(issues)
+    .where(eq(issues.id, args.comment.issueId))
+    .limit(1)
+  return emitEventInTx(tx, {
+    teamId: args.teamId,
+    name: args.name,
+    payload: {
+      commentId: args.comment.id,
+      issueId: args.comment.issueId,
+      identifier: issue?.identifier ?? null,
+      boardId: issue?.boardId ?? args.comment.boardId,
+      parentId: args.comment.parentId,
+      authorId: args.comment.authorId,
+      audience: args.comment.audience,
+    },
     emittedBy: args.emittedBy,
   })
 }

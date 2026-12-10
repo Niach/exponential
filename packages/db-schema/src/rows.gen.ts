@@ -405,6 +405,12 @@ export const eventsColumns = {
   sessionId: z.string().uuid().nullable(),
   userId: z.string().nullable(),
   createdAt: z.date(),
+  seq: z.number().min(-9007199254740991).max(9007199254740991).int(),
+  txId: z.any(),
+  subject: z.string().max(512).nullable(),
+  boardId: z.string().uuid().nullable(),
+  origin: z.string().max(160).nullable(),
+  idempotencyKey: z.string().max(255).nullable(),
 }
 
 /** `issue_drafts` */

@@ -52,6 +52,8 @@ vi.mock(`@/lib/integrations/activity`, () => ({
 vi.mock(`@/lib/integrations/notifications`, () => ({
   fireAndForgetReporterReplyNotify: h.notify,
 }))
+// #EXP-2677: the reply's comment.created (events.real-db.test.ts covers emits).
+vi.mock(`@/lib/events`, () => ({ emitCommentEventInTx: vi.fn(async () => null) }))
 
 import { issues, widgetSubmissions } from "@/db/schema"
 import { postReporterReply, validateReporterReplyText } from "./reply"

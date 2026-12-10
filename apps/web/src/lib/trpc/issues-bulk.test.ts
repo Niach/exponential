@@ -93,6 +93,8 @@ vi.mock(`@/lib/issue-relations`, () => ({
   syncReferenceRelations: vi.fn(async () => undefined),
   loadIssueRelations: vi.fn(async () => []),
 }))
+// #EXP-2677: the write's issue.updated (events.real-db.test.ts covers emits).
+vi.mock(`@/lib/events`, () => ({ emitIssueUpdatedInTx: vi.fn(async () => null) }))
 vi.mock(`@/lib/integrations/activity`, () => ({
   recordIssueEvent: h.recordIssueEvent,
 }))

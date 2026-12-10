@@ -212,6 +212,16 @@ export const selectEventSchema = row(eventsColumns, {
   payload: z.custom<Record<string, unknown>>((value) => value !== null && typeof value === `object`),
 })
 
+// #EXP-2677: the event log v2 columns stay server-side (outside the shape's columns).
+export const selectSyncedEventSchema = selectEventSchema.omit({
+  seq: true,
+  txId: true,
+  subject: true,
+  boardId: true,
+  origin: true,
+  idempotencyKey: true,
+})
+
 export const selectPromptSchema = row(promptsColumns)
 
 export const selectSyncedPromptSchema = selectPromptSchema.omit({ body: true })

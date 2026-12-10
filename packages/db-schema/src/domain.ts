@@ -811,11 +811,17 @@ export type AgentTriggerKind = (typeof agentTriggerKindValues)[number]
 /** The server-emitted event names (contract `events.builtinNames`). */
 export const builtinEventNames = [
   `issue.created`,
+  `issue.updated`,
   `issue.status_changed`,
   `issue.assigned`,
   `issue.deleted`,
   `issue.restored`,
   `issue.purged`,
+  `comment.created`,
+  `comment.updated`,
+  `comment.deleted`,
+  `label.added`,
+  `label.removed`,
   `pr.opened`,
   `pr.merged`,
   `session.ended`,

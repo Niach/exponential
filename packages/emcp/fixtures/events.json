@@ -1,0 +1,126 @@
+{
+  "$comment": "#EXP-2677 (event core P1, plan #VAPP-346): THE EVENT LOG v2, the one event core every listener reads (agent triggers, session watches, and from P2 on MCP `io.modelcontextprotocol/events` (SEP-3415) events/poll + events/stream). A row of the team `events` table = name + payload + emitter (synced columns, unchanged) plus SERVER-ONLY columns (not in the shape allowlist, so no client floor): `seq` (bigserial: the resumable order and the poll cursor; `id` is a uuid and one transaction's rows share created_at), `tx_id` (xid8, the writing transaction: seq is taken at INSERT, not at commit, so two writers can commit out of seq order; a reader returns only rows whose transaction is older than every one still running (`pg_snapshot_xmin(pg_current_snapshot())`) and orders by (tx_id, seq), so a cursor never steps over a row that commits later), `subject` (the resource URI the event is about, derived below unless the writer names one), `board_id` (the payload's `boardId` when it is a uuid: an issue/comment/label event's board, or an app event's, so a board filter never scans payload), `origin` (`app:<appId>` or `upstream:<serverId>`: what caused the write when an app binding or an upstream MCP server drove it, for echo suppression; null = a person or session acting directly) and `idempotency_key` (a second emit with the same key in the same team is a no-op: no row, no trigger, no watch; upstream events key on `upstream:<serverId>:<eventId>`). Every insert NOTIFYs `events_seq` with its seq; Postgres delivers it at commit, so a listener never reads an uncommitted row. BUILTIN PAYLOADS (ids first; #EXP-1409: a payload syncs to the whole team): `issue.updated` = the issue identity {issueId, identifier, title, boardId, status, statusId} + `fields` (the changed field names, sorted) + `changes` {field: {from, to}} for every changed field except `description` (named in fields only: read the issue). One write = one `issue.updated`, whatever its fields; a write that changes nothing emits nothing. `comment.created|updated|deleted` = {commentId, issueId, identifier, boardId, parentId, authorId, audience}: never the body (read it with comments get). `label.added|removed` = the issue identity + {labelId}. `session.ended` is emitted once per END OF A SESSION A PERSON OR AGENT RUNS: a mirrored subagent row (sessions.subagent_key set, the CLI's own Task subagents) emits none (#EXP-2671: such rows revive whenever their CLI resumes the subagent and end again, so each flap emitted another session.ended and woke every listener 2-3x).",
+  "subjectCases": [
+    {
+      "name": "an issue event is about the issue and carries its board",
+      "input": { "name": "issue.updated", "payload": { "issueId": "11111111-1111-4111-8111-111111111111", "boardId": "22222222-2222-4222-8222-222222222222" } },
+      "expected": { "subject": "exp://issues/11111111-1111-4111-8111-111111111111", "boardId": "22222222-2222-4222-8222-222222222222" }
+    },
+    {
+      "name": "a label event is about its issue",
+      "input": { "name": "label.added", "payload": { "issueId": "11111111-1111-4111-8111-111111111111", "boardId": "22222222-2222-4222-8222-222222222222", "labelId": "33333333-3333-4333-8333-333333333333" } },
+      "expected": { "subject": "exp://issues/11111111-1111-4111-8111-111111111111", "boardId": "22222222-2222-4222-8222-222222222222" }
+    },
+    {
+      "name": "a comment event is about the comment",
+      "input": { "name": "comment.created", "payload": { "commentId": "44444444-4444-4444-8444-444444444444", "issueId": "11111111-1111-4111-8111-111111111111", "boardId": "22222222-2222-4222-8222-222222222222" } },
+      "expected": { "subject": "exp://comments/44444444-4444-4444-8444-444444444444", "boardId": "22222222-2222-4222-8222-222222222222" }
+    },
+    {
+      "name": "session.ended is about the session and has no board",
+      "input": { "name": "session.ended", "payload": { "rootId": "55555555-5555-4555-8555-555555555555", "sessionId": "66666666-6666-4666-8666-666666666666" } },
+      "expected": { "subject": "exp://sessions/66666666-6666-4666-8666-666666666666", "boardId": null }
+    },
+    {
+      "name": "a PR event is about the pull request",
+      "input": { "name": "pr.merged", "payload": { "pullRequestId": "77777777-7777-4777-8777-777777777777", "number": 12 } },
+      "expected": { "subject": "exp://pull-requests/77777777-7777-4777-8777-777777777777", "boardId": null }
+    },
+    {
+      "name": "a custom event that names an issue is about it",
+      "input": { "name": "ui-changed", "payload": { "issueId": "11111111-1111-4111-8111-111111111111" } },
+      "expected": { "subject": "exp://issues/11111111-1111-4111-8111-111111111111", "boardId": null }
+    },
+    {
+      "name": "a custom event naming a board is filterable by it (an app's own events)",
+      "input": { "name": "app.kanban.card_moved", "payload": { "boardId": "22222222-2222-4222-8222-222222222222" } },
+      "expected": { "subject": null, "boardId": "22222222-2222-4222-8222-222222222222" }
+    },
+    {
+      "name": "a custom event without ids has no subject",
+      "input": { "name": "ui-changed", "payload": { "screen": "home" } },
+      "expected": { "subject": null, "boardId": null }
+    },
+    {
+      "name": "a board id that is not a uuid is ignored",
+      "input": { "name": "issue.created", "payload": { "issueId": "11111111-1111-4111-8111-111111111111", "boardId": "not-a-board" } },
+      "expected": { "subject": "exp://issues/11111111-1111-4111-8111-111111111111", "boardId": null }
+    },
+    {
+      "name": "an id that is not a uuid makes no subject",
+      "input": { "name": "issue.created", "payload": { "issueId": "EXP-12" } },
+      "expected": { "subject": null, "boardId": null }
+    }
+  ],
+  "issueUpdatedCases": [
+    {
+      "name": "a rename and a reprioritisation are ONE event with both fields",
+      "input": {
+        "before": { "title": "Old", "priority": "low", "estimate": 3 },
+        "after": { "title": "New", "priority": "high", "estimate": 3 }
+      },
+      "expected": {
+        "fields": ["priority", "title"],
+        "changes": { "priority": { "from": "low", "to": "high" }, "title": { "from": "Old", "to": "New" } }
+      }
+    },
+    {
+      "name": "a description edit names the field but never carries the text",
+      "input": {
+        "before": { "description": "a", "dueDate": null },
+        "after": { "description": "b", "dueDate": "2026-12-24" }
+      },
+      "expected": {
+        "fields": ["description", "dueDate"],
+        "changes": { "dueDate": { "from": null, "to": "2026-12-24" } }
+      }
+    },
+    {
+      "name": "a status move carries both the anchor and the per-team status",
+      "input": {
+        "before": { "status": "backlog", "statusId": "s1" },
+        "after": { "status": "in_progress", "statusId": "s2" }
+      },
+      "expected": {
+        "fields": ["status", "statusId"],
+        "changes": { "status": { "from": "backlog", "to": "in_progress" }, "statusId": { "from": "s1", "to": "s2" } }
+      }
+    },
+    {
+      "name": "an untracked column (updatedAt) is never a change",
+      "input": {
+        "before": { "title": "Same", "updatedAt": "2026-12-08T00:00:00.000Z" },
+        "after": { "title": "Same", "updatedAt": "2026-12-09T00:00:00.000Z" }
+      },
+      "expected": null
+    },
+    {
+      "name": "a write that changes nothing emits nothing",
+      "input": { "before": { "priority": "low" }, "after": { "priority": "low" } },
+      "expected": null
+    },
+    {
+      "name": "a field missing on one side counts as null",
+      "input": { "before": { "assigneeId": "u1" }, "after": { "assigneeId": null } },
+      "expected": { "fields": ["assigneeId"], "changes": { "assigneeId": { "from": "u1", "to": null } } }
+    },
+    {
+      "name": "dates compare by instant",
+      "input": { "before": { "dueDate": "2026-12-24" }, "after": { "dueDate": "2026-12-24" } },
+      "expected": null
+    },
+    {
+      "name": "a board move and a reorder are changes (a kanban re-sorts on them)",
+      "input": { "before": { "boardId": "b1", "sortOrder": 1 }, "after": { "boardId": "b2", "sortOrder": 2.5 } },
+      "expected": {
+        "fields": ["boardId", "sortOrder"],
+        "changes": { "boardId": { "from": "b1", "to": "b2" }, "sortOrder": { "from": 1, "to": 2.5 } }
+      }
+    }
+  ],
+  "sessionEndedCases": [
+    { "name": "a root ends", "input": { "subagentKey": null }, "expected": true },
+    { "name": "a child ends", "input": { "subagentKey": null }, "expected": true },
+    { "name": "a mirrored subagent row ends: no event (#EXP-2671)", "input": { "subagentKey": "toolu_01" }, "expected": false }
+  ]
+}

@@ -2388,6 +2388,13 @@
       "when": 1796823118347,
       "tag": "0340_exp2302_device_models_private",
       "breakpoints": true
+    },
+    {
+      "idx": 341,
+      "version": "7",
+      "when": 1796902354969,
+      "tag": "0341_exp2677_event_log_v2",
+      "breakpoints": true
     }
   ]
 }

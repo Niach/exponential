@@ -54,11 +54,17 @@ public enum AgentSettings {
         /// Contract `eventBuiltinNames` → the Triggers row's sentence.
         public static let events: [String: String] = [
             "issue.created": "When an issue is created",
+            "issue.updated": "When an issue changes",
             "issue.status_changed": "When an issue's status changes",
             "issue.assigned": "When an issue is assigned",
             "issue.deleted": "When an issue is deleted",
             "issue.restored": "When an issue is restored",
             "issue.purged": "When a deleted issue is purged",
+            "comment.created": "When a comment is posted",
+            "comment.updated": "When a comment is edited",
+            "comment.deleted": "When a comment is deleted",
+            "label.added": "When a label is added to an issue",
+            "label.removed": "When a label is removed from an issue",
             "pr.opened": "When a pull request opens",
             "pr.merged": "When a pull request merges",
             "session.ended": "When a session ends",
