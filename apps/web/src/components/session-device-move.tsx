@@ -20,6 +20,7 @@ import {
 } from "@/lib/session-device-move"
 import type { SessionRow } from "@/lib/session-tree"
 import { trpc } from "@/lib/trpc-client"
+import type { ContextPick } from "@/components/composer-context-row"
 
 const MoveIcon = conceptIcon(`ui-swap`)
 
@@ -42,6 +43,43 @@ const sandboxHint = (device: SandboxDeviceInput | undefined) =>
 
 const wakeLabelOf = (devices: ReadonlyArray<{ deviceId: string; wakeLabel?: string }> | null, id: string) =>
   devices?.find((device) => device.deviceId === id)?.wakeLabel ?? null
+
+/** #EXP-2668: the session's device as the context row's pick: the
+ *  same rows as Move (a refused one says why); read-only when it cannot
+ *  move (ended, not yours to steer). */
+export function useSessionDevicePick(session: MoveSession | null): ContextPick | null {
+  const { data: auth } = useSession()
+  const viewerId = auth?.user.id ?? null
+  const ownDevices = useSessionOwnDevices(session ?? undefined, viewerId)
+  const { devices: steer } = useSteerDevices({
+    currentUserId: viewerId ?? undefined,
+    ...(ownDevices || !session ? {} : { teamId: session.teamId }),
+  })
+  const devices = useWakeableDevices(steer)
+  if (!session) return null
+  const rows = sessionDeviceMoveRows(devices ?? [], session, viewerId)
+  const blocked = deviceMoveBlockedReason({
+    canSteer: canSteerSession(session, viewerId ?? undefined),
+    ended: session.status === `ended`,
+  })
+  const readOnly = Boolean(blocked) || !deviceMoveVisible(session)
+  return {
+    id: `device`,
+    title: PICKER_TITLE,
+    placeholder: `No device`,
+    value: session.deviceId,
+    readOnly,
+    options: rows.map((row) => ({
+      value: row.id,
+      label: row.name,
+      icon: row.kind === `server` ? `ui-server` : `ui-device`,
+      ...(row.reason ? { description: row.reason, disabled: true } : {}),
+    })),
+    onChange: (deviceId) => {
+      if (deviceMovePick(deviceId, session) === `move`) void requestDeviceMove(session.id, deviceId)
+    },
+  }
+}
 
 export function SessionDeviceMoveButton({ session, label }: { session: MoveSession; label: string }) {
   const { data: auth } = useSession()

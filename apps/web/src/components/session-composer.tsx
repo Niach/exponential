@@ -100,6 +100,9 @@ import { trpc } from "@/lib/trpc-client"
 import { CHATS_COPY } from "@exp/domain-contract/chats"
 import { onStopRetraction, stopSessionTurn } from "@/lib/session-stop"
 import { cn } from "@/lib/utils"
+import { accountPickOf, CONTEXT_COPY, ComposerContextRow, devicePickOf, type ContextPick } from "@/components/composer-context-row"
+import { contextRow } from "@exp/domain-contract/composer-context-row"
+import { useSessionDevicePick } from "@/components/session-device-move"
 
 // EXP-1293: THE reply box ×4 = the home's composer box (the
 // Composer primitive), never a new box. It posts ONE message to a session
@@ -500,6 +503,8 @@ export function SessionComposer({
 
   const { store, row, config, usage, contextLayout, fallback } = useComposerSession(sessionId)
   const accountSwitch = useSessionAccountSwitch(row)
+  // #EXP-2668 (composer-context-row.json): team · device · account under the card.
+  const devicePick = useSessionDevicePick(row && !deviceMenu ? row : null)
   // #EXP-2370 (weekly-usage.json): the Exponential AI account's week; the
   // overlay opening refetches it.
   const weekly = useWeeklyUsage(sessionId, usageOpen)
@@ -554,6 +559,45 @@ export function SessionComposer({
   // #EXP-1715 (composer-menu.json `teamsPick`): the viewer's Assistant's
   // Teams pick, seeded from its conversation root (null = every team).
   const { pick: teamsPick, scope: teamsScope } = useTeamsPick(row, agentId, teamId)
+  // #EXP-2668 (composer-context-row.json): which values the row can change.
+  const context = contextRow({
+    surface,
+    editor: deviceMenu !== undefined,
+    live: !ended,
+    canSteer: accountSwitch.canSteer,
+    deviceOnline: accountSwitch.deviceOnline,
+    teamsPick: teamsPick !== null && teamsPick !== undefined,
+    multiTeam: true,
+  })
+  const contextPicks: ContextPick[] = [
+    ...(deviceMenu
+      ? [{ ...devicePickOf(deviceMenu), readOnly: context.device === `read` }]
+      : devicePick
+        ? [{ ...devicePick, readOnly: devicePick.readOnly || context.device === `read` }]
+        : []),
+    ...(ended && heldRunner?.account
+      ? [accountPickOf(heldRunner.account, row?.cli ?? null)]
+      : row && accountSwitch.options.length > 0
+        ? [
+            {
+              id: `account`,
+              title: CONTEXT_COPY.accountTitle,
+              placeholder: row.cli === `codex` ? `Codex` : `Claude`,
+              value: accountSwitch.value ?? null,
+              readOnly: context.account === `read`,
+              options: accountSwitch.options.map((option) => ({
+                value: option.key,
+                label: option.email,
+                icon: `settings-account`,
+                hint: option.agent === `codex` ? `Codex` : `Claude`,
+                ...(option.disabled ? { disabled: true } : {}),
+                ...(option.hint ? { description: option.hint } : {}),
+              })),
+              onChange: (key: string) => void accountSwitch.switchTo(key),
+            } satisfies ContextPick,
+          ]
+        : []),
+  ]
   // #EXP-2082: the lists follow the pick being edited at once (removing the
   // Teams chip widens them before the next send), not the stored one.
   const chatTeams = useSessionChatTeams(row, teamId, teamsPick ? teamsPick.picked : undefined)
@@ -799,28 +843,9 @@ export function SessionComposer({
               surface={surface}
               agent={agent}
               runner={{
-                ...(deviceMenu ? { device: deviceMenu } : {}),
-                // #EXP-1729: an app editor's root not running yet = the held picks.
-                ...(ended && heldRunner
-                  ? {
-                      ...(heldRunner.account ? { account: heldRunner.account } : {}),
-                      ...(heldRunner.model ? { model: heldRunner.model } : {}),
-                    }
-                  : {}),
-                ...(row &&
-                !ended &&
-                // #EXP-1729: an app editor's composer always carries it (the
-                // switch's own rules disable the rows it refuses).
-                (appId !== undefined || (accountSwitch.canSteer && accountSwitch.deviceOnline)) &&
-                accountSwitch.options.length > 0
-                  ? {
-                      account: {
-                        value: accountSwitch.value,
-                        options: accountSwitch.options,
-                        onChange: (key: string) => void accountSwitch.switchTo(key),
-                      },
-                    }
-                  : {}),
+                // #EXP-1729: an app editor's root not running yet = the held
+                // model (#EXP-2668: Device and Account sit in the context row).
+                ...(ended && heldRunner?.model ? { model: heldRunner.model } : {}),
                 ...(row && !(ended && heldRunner) && MODEL_SWITCHING_AGENTS.has(agent)
                   ? {
                       model: {
@@ -846,7 +871,6 @@ export function SessionComposer({
               rowsDisabled={row !== null && ended && appId === undefined}
               highlighted={files.length > 0}
             />
-            {teamsPick && <TeamScopePill pick={teamsPick} disabled={sending || (row !== null && ended && appId === undefined)} />}
             <ComposerInlineTools ref={toolsRef} onFiles={addFiles} />
           </>
         }
@@ -931,6 +955,10 @@ export function SessionComposer({
         </div>
       </Composer>
       </InlinePickerRow>
+      <ComposerContextRow
+        start={teamsPick ? <TeamScopePill pick={teamsPick} subtle disabled={sending || (row !== null && ended && appId === undefined)} /> : null}
+        picks={contextPicks}
+      />
       <Prompt
         open={confirming !== null}
         onOpenChange={(next) => {

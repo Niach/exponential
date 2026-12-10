@@ -321,21 +321,24 @@ describe(`LaunchComposer`, () => {
     expect(model.setText).toHaveBeenCalledWith(`Fix #`)
   })
 
-  // S-3 (composer-menu.json): NO options line; the runner picks are "+"
-  // submenus over THE pickers' rows.
-  it(`draws no options line under the card`, () => {
+  // #EXP-2668 (composer-context-row.json): Device and Account sit in the
+  // context row under the card, not in the "+".
+  it(`draws the context row under the card: device and account, editable`, () => {
     render(<LaunchComposer model={fakeModel()} users={[]} />)
     expect(screen.queryByTestId(`agent-options-row`)).toBeNull()
-    expect(screen.queryByLabelText(`Device`)).toBeNull()
-    expect(screen.queryByLabelText(`Account`)).toBeNull()
+    const device = screen.getByTestId(`composer-context-device`)
+    expect(device.textContent).toContain(`buildbox`)
+    expect(device.querySelector(`[data-readonly]`)).toBeNull()
+    expect(screen.getByTestId(`composer-context-account`)).toBeTruthy()
+    openPlus()
+    expect(screen.queryByTestId(`agent-composer-menu-device`)).toBeNull()
+    expect(screen.queryByTestId(`agent-composer-menu-account`)).toBeNull()
   })
 
-  it(`picks the login in the Account submenu`, () => {
-    const setAccountKey = vi.fn()
+  it(`names the picked login in the context row`, () => {
     const model = fakeModel({
       launch: {
         ...fakeLaunch(),
-        setAccountKey,
         accountKey: `claude:p1`,
         accountOptions: [
           { id: `p1`, agent: `claude`, email: `work@example.com`, isLastUsed: true, health: `ok` },
@@ -344,65 +347,7 @@ describe(`LaunchComposer`, () => {
       },
     })
     render(<LaunchComposer model={model} users={[]} />)
-    openPlus()
-    const row = screen.getByTestId(`agent-composer-menu-account`)
-    expect(row.textContent).toContain(`work@example.com`)
-    fireEvent.click(row)
-    expect(screen.getByText(`Needs re-login`)).toBeTruthy()
-    fireEvent.click(screen.getByText(`codex@example.com`))
-    expect(setAccountKey).toHaveBeenCalledWith(`codex:only`)
-  })
-
-  // #EXP-1434: THE EXP-992 usage preview rides the Account › rows too.
-  it(`previews a login's limits on hover in the Account submenu`, () => {
-    vi.useFakeTimers()
-    try {
-      const model = fakeModel({
-        launch: {
-          ...fakeLaunch(),
-          accountKey: `claude:p1`,
-          accountOptions: [
-            {
-              id: `p1`,
-              agent: `claude`,
-              email: `work@example.com`,
-              isLastUsed: true,
-              health: `ok`,
-              limits: { fiveHour: 0.4, week: 0.8, model: { label: `Fable`, used: 0.97 } },
-            },
-            { id: `p2`, agent: `claude`, email: `home@example.com`, isLastUsed: false, health: `ok` },
-          ],
-        },
-      })
-      render(<LaunchComposer model={model} users={[]} />)
-      openPlus()
-      fireEvent.click(screen.getByTestId(`agent-composer-menu-account`))
-      const trigger = screen
-        .getAllByText(`work@example.com`)
-        .map((node) => node.closest(`[cmdk-item]`))
-        .find(Boolean)!
-        .querySelector(`[data-slot=hover-card-trigger]`)!
-      act(() => {
-        fireEvent.pointerEnter(trigger, { pointerType: `mouse` })
-      })
-      act(() => {
-        vi.advanceTimersByTime(300)
-      })
-      const preview = document.querySelector(`[data-slot=account-limits-preview]`)
-      expect(preview).toBeTruthy()
-      expect(preview!.querySelectorAll(`[data-slot=meter]`)).toHaveLength(3)
-      expect(preview!.textContent).toContain(`5h`)
-      expect(preview!.textContent).toContain(`week`)
-      expect(preview!.textContent).toContain(`fable`)
-      // A login without a report has no preview to hover.
-      expect(
-        screen
-          .getAllByText(`home@example.com`)
-          .some((node) => node.closest(`[data-slot=hover-card-trigger]`))
-      ).toBe(false)
-    } finally {
-      vi.useRealTimers()
-    }
+    expect(screen.getByTestId(`composer-context-account`).textContent).toContain(`work@example.com`)
   })
 
   // #EXP-1434: Prompts › = THE `/` menu's prompts; a pick = the `/` pick.
@@ -432,30 +377,9 @@ describe(`LaunchComposer`, () => {
     expect(screen.queryByTestId(`agent-composer-menu-prompts`)).toBeNull()
   })
 
-  it(`picks the machine in the Device submenu`, () => {
-    const second: SteerDevice = {
-      deviceId: `dev-2`,
-      deviceLabel: `the mini`,
-      agents: [`claude`],
-      online: true,
-      kind: `server`,
-    }
-    const setDeviceId = vi.fn()
-    render(
-      <LaunchComposer
-        model={fakeModel({
-          candidateDevices: [device, second],
-          launch: { ...fakeLaunch(), setDeviceId },
-        })}
-        users={[]}
-      />
-    )
-    openPlus()
-    const row = screen.getByTestId(`agent-composer-menu-device`)
-    expect(row.textContent).toContain(`buildbox`)
-    fireEvent.click(row)
-    fireEvent.click(screen.getByText(`the mini`))
-    expect(setDeviceId).toHaveBeenCalledWith(`dev-2`)
+  it(`lists the candidate machines in the context row's device`, () => {
+    render(<LaunchComposer model={fakeModel()} users={[]} />)
+    expect(screen.getByTestId(`composer-context-device`).textContent).toContain(`buildbox`)
   })
 
   // EXP-993: the repository is a choice only with several repos.
@@ -524,8 +448,6 @@ describe(`LaunchComposer + menu`, () => {
       `implement-issue`,
       `prompts`,
       `-`,
-      `device`,
-      `account`,
       `model`,
       `-`,
       `effort`,
@@ -583,8 +505,6 @@ describe(`LaunchComposer + menu`, () => {
       `implement-issue`,
       `prompts`,
       `-`,
-      `device`,
-      `account`,
       `model`,
       `-`,
       `effort`,

@@ -1,4 +1,7 @@
 import { TeamScopePill } from "@/components/launch-dialog/team-pick"
+import { CONTEXT_COPY, ComposerContextRow, type ContextPick } from "@/components/composer-context-row"
+import { contextRow } from "@exp/domain-contract/composer-context-row"
+import { accountOptionKey, flattenAccounts } from "@/lib/accounts/account-option"
 import { useRef, useState } from "react"
 import { SESSIONS_SEND_TEXT_MAX } from "@exp/db-schema/domain"
 import type { User } from "@/db/schema"
@@ -174,7 +177,12 @@ export function LaunchComposer({
       className={cn(`gap-2`, className)}
       // S-3: a message to an agent runs on the agent's own device and
       // login: no launch notes.
-      options={model.recipient ? undefined : <LaunchNotes model={model} />}
+      options={
+        <>
+          <ComposerContextRow start={contextStart(model, busy)} picks={contextPicks(model)} />
+          {model.recipient ? undefined : <LaunchNotes model={model} />}
+        </>
+      }
     >
       {/* EXP-1019: the SUBJECT leads — a prompt / "Implement <issues>" —
           and the field under it is the optional half. The chips are the
@@ -209,8 +217,6 @@ export function LaunchComposer({
               disabled={busy}
               onAttach={(choice) => toolsRef.current?.attach(choice)}
             />
-            {/* #EXP-2249 (composer-menu.json `teamsPick.scopePill`). */}
-            {model.teams && <TeamScopePill pick={model.teams} disabled={busy} />}
             <ComposerInlineTools ref={toolsRef} onFiles={addFiles} />
           </>
         }
@@ -317,6 +323,89 @@ export function LaunchComposer({
       </Composer>
     </ComposerFrame>
   )
+}
+
+/** #EXP-2668 (composer-context-row.json `launch`): the recipient as the
+ *  contract names it. */
+function launchContext(model: LaunchComposerModel) {
+  const recipient = model.recipient
+  return contextRow({
+    surface: `launch`,
+    recipient: recipient === null ? `temporary` : recipient.role === `assistant` ? `assistant` : `agent`,
+    multiTeam: model.teams !== null && model.teams !== undefined,
+  })
+}
+
+/** The row's left half: the team the message goes to (an agent's own
+ *  team read-only). */
+function contextStart(model: LaunchComposerModel, busy: boolean) {
+  const start = launchContext(model).start
+  if (start === `teams` && model.teams) return <TeamScopePill pick={model.teams} disabled={busy} subtle />
+  if (start !== `team-read`) return null
+  const team = model.recipient?.teamId ? model.teamOf(model.recipient.teamId) : null
+  if (!team) return null
+  return <TeamScopePill pick={{ teams: [team, { id: `_`, name: ``, iconUrl: null }], picked: [team.id], onChange: () => {}, owner: { kind: `home` }, single: { resolved: null, recents: [], reason: null, flash: 0 } }} subtle readOnly />
+}
+
+/** The row's right half: where it runs. A picked agent runs on its own
+ *  device and login: the same values, read-only. */
+function contextPicks(model: LaunchComposerModel): ContextPick[] {
+  const recipient = model.recipient
+  if (recipient && launchContext(model).device === `read`) {
+    const device = model.recipientDevice
+    const logins = device ? flattenAccounts(device) : []
+    const login = logins.find((option) => option.id === recipient.account) ?? logins.find((option) => option.isLastUsed)
+    const agentName = recipient.cli === `codex` ? `Codex` : `Claude`
+    return [
+      {
+        id: `device`,
+        readOnly: true,
+        title: CONTEXT_COPY.deviceTitle,
+        placeholder: CONTEXT_COPY.noDevice,
+        value: device?.deviceId ?? null,
+        options: device ? [{ value: device.deviceId, label: device.deviceLabel, icon: device.kind === `server` ? `ui-server` : `ui-device` }] : [],
+      },
+      {
+        id: `account`,
+        readOnly: true,
+        title: CONTEXT_COPY.accountTitle,
+        placeholder: agentName,
+        value: login ? `login` : null,
+        options: login ? [{ value: `login`, label: login.email, icon: `settings-account` }] : [],
+      },
+    ]
+  }
+  const { launch, candidateDevices } = model
+  if (candidateDevices.length === 0) return [{ id: `device`, title: CONTEXT_COPY.deviceTitle, placeholder: CONTEXT_COPY.noDevice, value: null, options: [], disabled: true }]
+  return [
+    {
+      id: `device`,
+      title: CONTEXT_COPY.deviceTitle,
+      placeholder: CONTEXT_COPY.chooseDevice,
+      value: launch.device?.deviceId ?? null,
+      options: candidateDevices.map((device) => ({
+        value: device.deviceId,
+        label: device.deviceLabel || device.deviceId,
+        icon: device.kind === `server` ? `ui-server` : `ui-device`,
+        section: device.kind === `server` ? `Team servers` : `Your devices`,
+      })),
+      onChange: launch.setDeviceId,
+    },
+    {
+      id: `account`,
+      title: CONTEXT_COPY.accountTitle,
+      placeholder: CONTEXT_COPY.chooseAccount,
+      value: launch.accountKey ?? null,
+      options: launch.accountOptions.map((option) => ({
+        value: accountOptionKey(option),
+        label: option.email,
+        icon: `settings-account`,
+        hint: option.agent === `codex` ? `Codex` : `Claude`,
+        ...(option.health === `needs_relogin` ? { description: `Sign in again`, disabled: true } : {}),
+      })),
+      onChange: launch.setAccountKey,
+    },
+  ]
 }
 
 /** The launch composer's `/` menu offers no builtins (no session yet). */

@@ -100,6 +100,9 @@ export interface ComposerAgent {
   teamId?: string
   /** #FEED-316: the device its conversation runs on (the Computer use row). */
   deviceId?: string | null
+  /** #EXP-2668: its login (a profile id) and CLI, shown read-only. */
+  account?: string | null
+  cli?: string | null
 }
 
 export type LaunchSubject =
@@ -336,6 +339,8 @@ export interface LaunchComposerModel {
   agentComputerUse: ComposerComputerUseBinding | null
   /** Online machines with a runnable agent. */
   candidateDevices: SteerDevice[]
+  /** #EXP-2668: the picked agent's own device (the context row, read-only). */
+  recipientDevice?: SteerDevice | null
   /** EXP-836: why the machine a play button named is NOT the selected one. */
   deviceRequestNote: string | null
   mcpServers: McpServerList | null
@@ -945,6 +950,7 @@ export function useLaunchComposer({
       ? { on: agentComputerUse, available: agentComputerUseAvailable, onChange: setAgentComputerUse }
       : null,
     candidateDevices,
+    recipientDevice: recipientDevice ?? null,
     deviceRequestNote,
     mcpServers: mcp.servers,
     mcpConnectHref,
@@ -971,6 +977,8 @@ interface ComposerAgentSource {
   ownerId: string
   teamId?: string
   deviceId?: string | null
+  account?: string | null
+  cli?: string | null
 }
 
 function toComposerAgent(row: ComposerAgentSource): ComposerAgent {
@@ -984,5 +992,7 @@ function toComposerAgent(row: ComposerAgentSource): ComposerAgent {
     ownerId: row.ownerId,
     ...(row.teamId ? { teamId: row.teamId } : {}),
     ...(row.deviceId ? { deviceId: row.deviceId } : {}),
+    ...(row.account ? { account: row.account } : {}),
+    ...(row.cli ? { cli: row.cli } : {}),
   }
 }

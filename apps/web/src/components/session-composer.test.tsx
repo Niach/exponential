@@ -58,6 +58,7 @@ vi.mock(`@/lib/trpc-client`, () => ({
     prompts: { get: { query: mocks.promptGet } },
   },
 }))
+vi.mock(`@/hooks/use-steer-devices`, () => ({ useSteerDevices: () => ({ devices: [] }) }))
 vi.mock(`@/hooks/use-prompts`, () => ({
   usePrompts: () => ({ prompts: mocks.prompts, isReady: true }),
   usePromptsForTeams: () => ({ prompts: mocks.prompts, isReady: true }),
@@ -69,6 +70,7 @@ vi.mock(`@/hooks/use-chat-teams`, () => ({
     teams: teamId ? [{ id: teamId, slug: `acme`, name: `Acme` }] : [],
     ownSynced: true,
   }),
+  useSessionOwnDevices: () => false,
 }))
 vi.mock(`@/components/chat/chat-teams-scope`, () => ({ ChatTeamsScope: ({ children }: { children: unknown }) => children }))
 vi.mock(`@tanstack/react-db`, async (importOriginal) => {
@@ -361,15 +363,16 @@ describe(`SessionComposer app editor runner (#EXP-1729)`, () => {
     return mocks.send.mock.calls[0]![0]
   }
 
-  it(`the "+" carries Device, Account and Model`, () => {
+  it(`the "+" carries Model; Device and Account sit in the context row (#EXP-2668)`, () => {
     mocks.row = null
     editor(null)
+    expect(screen.getByTestId(`composer-context-device`)).toBeTruthy()
+    expect(screen.getByTestId(`composer-context-account`)).toBeTruthy()
     pointerOpen(screen.getByTestId(`agent-composer-plus-button`))
     const ids = [...screen.getByTestId(`agent-composer-menu`).querySelectorAll(`[data-testid^="agent-composer-menu-"]`)].map(
       (row) => row.getAttribute(`data-testid`)!.replace(`agent-composer-menu-`, ``)
     )
-    expect(ids).toEqual([`add-file`, `implement-issue`, `device`, `account`, `model`])
-    expect(screen.getByTestId(`agent-composer-menu-account`).textContent).toContain(`a@example.com`)
+    expect(ids).toEqual([`add-file`, `implement-issue`, `model`])
   })
 
   it(`no root: the first send carries the picks`, async () => {
@@ -510,7 +513,7 @@ describe(`SessionComposer, the one composer (EXP-1334)`, () => {
 
   // #EXP-1535: Account › while the device is online and the viewer steers
   // the session; a pick = THE session account switch.
-  it(`Account › offers the session's logins and a pick runs the account switch`, () => {
+  it(`the context row's Account shows the session's login, editable; the + has no Account (#EXP-2668)`, () => {
     mocks.accountSwitch = {
       canSteer: true,
       deviceOnline: true,
@@ -525,16 +528,11 @@ describe(`SessionComposer, the one composer (EXP-1334)`, () => {
     }
     try {
       renderComposer()
+      const account = screen.getByTestId(`composer-context-account`)
+      expect(account.textContent).toContain(`a@example.com`)
       openPlus()
-      expect(rowIds()).toEqual([`add-file`, `implement-issue`, `account`, `model`])
-      expect(screen.getByTestId(`agent-composer-menu-account`).textContent).toContain(`a@example.com`)
-      act(() => {
-        fireEvent.click(screen.getByTestId(`agent-composer-menu-account`))
-      })
-      act(() => {
-        fireEvent.click(screen.getByText(`b@example.com`))
-      })
-      expect(mocks.switchTo).toHaveBeenCalledWith(`claude:b`)
+      expect(rowIds()).toEqual([`add-file`, `implement-issue`, `model`])
+      expect(account.querySelector(`[data-readonly]`)).toBeNull()
     } finally {
       mocks.accountSwitch = null
     }

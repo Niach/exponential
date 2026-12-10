@@ -64,6 +64,10 @@ export interface ScopePickerProps {
   onClose?: () => void
   /** The phone sheet's title (`select.copy.moveTitle` / `createTitle`). */
   title?: string
+  /** #EXP-2668: the composer context row's quiet trigger. */
+  subtle?: boolean
+  /** #EXP-2668: shown, never opened (an agent's team). */
+  readOnly?: boolean
 }
 
 /** The pill's hint (a tooltip on a pointer, the sheet's caption on phones). */
@@ -92,6 +96,8 @@ export function ScopePicker({
   anchor,
   onClose,
   title,
+  subtle = false,
+  readOnly = false,
 }: ScopePickerProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const open = controlledOpen ?? uncontrolledOpen
@@ -128,7 +134,11 @@ export function ScopePicker({
   const select = (
     <GenuiSelect
       surfaceId={`scope-${mode}-${multi ? `multi` : `one`}`}
-      props={scopeSelectProps({ ...world, mode, multi, value, current, images, reason, title }) as unknown as Record<string, unknown>}
+      props={{
+        ...(scopeSelectProps({ ...world, mode, multi, value, current, images, reason, title }) as unknown as Record<string, unknown>),
+        ...(subtle ? { triggerVariant: `subtle` } : {}),
+        ...(readOnly ? { readOnly: true } : {}),
+      }}
       disabled={disabled}
       trigger={trigger}
       hideTrigger={hideTrigger}

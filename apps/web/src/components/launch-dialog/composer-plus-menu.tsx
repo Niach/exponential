@@ -50,7 +50,6 @@ import {
   type ComposerMenuRow,
   type ComposerMenuSurface,
 } from "@/components/launch-dialog/composer-menu"
-import { DeviceSandboxBadge } from "@/components/devices/device-sandbox"
 
 // EXP-1249 / S-3: EVERY composer's ONE "+" (composer-menu.json, the launch
 // composer, a session's and an agent chat's: `surface`), its only tool: Photo
@@ -687,31 +686,8 @@ export function ComposerPlusMenu({
   const runner = useMemo<ComposerRunnerBinding>(() => {
     if (!temporary || candidateDevices.length === 0) return {}
     return {
-      // EXP-1030: the machines as THE device picker's rows (kind glyph +
-      // name, EXP-432's owner suffix on a teammate's shared server).
-      device: {
-        value: launch.device?.deviceId ?? null,
-        devices: candidateDevices.map((candidate) => ({
-          id: candidate.deviceId,
-          name: `${candidate.deviceLabel || candidate.deviceId}${
-            candidate.owner ? ` — ${candidate.owner.name}` : ``
-          }`,
-          icon: candidate.icon,
-          kind: candidate.kind,
-          // #EXP-2231: THE sandbox badge of a shared device.
-          hint: <DeviceSandboxBadge device={candidate} />,
-          // #EXP-2473: a suspended cloud device says so (a send wakes it).
-          ...(`wakeLabel` in candidate && candidate.wakeLabel ? { description: candidate.wakeLabel as string } : {}),
-        })),
-        onChange: launch.setDeviceId,
-      },
-      // EXP-872: THE account picker's rows: brand mark + email, the agent
-      // implied by the pick.
-      account: {
-        value: launch.accountKey ?? null,
-        options: accountPickerOptions(launch.accountOptions),
-        onChange: launch.setAccountKey,
-      },
+      // #EXP-2668: Device and Account moved to the context row
+      // under the card.
       // Every model is explicit (owner 2026-10-15): THE contract list.
       model: {
         value: launch.model || null,
