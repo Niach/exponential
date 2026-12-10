@@ -18,6 +18,7 @@ use wayland_protocols::{
     ext::idle_notify::v1::client::{ext_idle_notification_v1, ext_idle_notifier_v1},
     ext::session_lock::v1::client::{ext_session_lock_manager_v1, ext_session_lock_surface_v1, ext_session_lock_v1},
     wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1},
+    wp::presentation_time::client::{wp_presentation, wp_presentation_feedback},
     wp::idle_inhibit::zv1::client::{zwp_idle_inhibit_manager_v1, zwp_idle_inhibitor_v1},
     xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base},
 };
@@ -135,7 +136,24 @@ pub struct Client {
     /// The callback [`Session::count_frames`] waits on (another surface's
     /// earlier one is not counted).
     pub frame_pending: Option<wl_callback::WlCallback>,
+    /// #EXP-2568: wp_presentation, and what [`Session::draw_paced`] heard,
+    /// in the order it arrived.
+    pub presentation: Option<wp_presentation::WpPresentation>,
+    pub paced: Vec<Paced>,
 }
+
+/// One event of a [`Session::draw_paced`] frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Paced {
+    /// wp_presentation_feedback `presented`: CLOCK_MONOTONIC ns, refresh ns, seq.
+    Presented { at_ns: u64, refresh_ns: u32, seq: u64 },
+    Discarded,
+    /// The frame callback.
+    Done,
+}
+
+/// A frame callback [`Session::draw_paced`] asked for.
+pub struct PacedFrame;
 
 #[derive(Default, Debug, Clone)]
 pub struct ToplevelState {
@@ -527,6 +545,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "wl_data_device_manager" => state.data_device_manager = Some(registry.bind(name, version.min(3), qh, ())),
                 "zxdg_decoration_manager_v1" => state.decoration_manager = Some(registry.bind(name, 1, qh, ())),
                 "wp_fractional_scale_manager_v1" => state.fractional_scale_manager = Some(registry.bind(name, 1, qh, ())),
+                "wp_presentation" => state.presentation = Some(registry.bind(name, 1, qh, ())),
                 _ => {}
             }
         }
@@ -840,6 +859,28 @@ impl Dispatch<wl_callback::WlCallback, ()> for Client {
     }
 }
 
+impl Dispatch<wl_callback::WlCallback, PacedFrame> for Client {
+    fn event(state: &mut Self, _: &wl_callback::WlCallback, event: wl_callback::Event, _: &PacedFrame, _: &Connection, _: &QueueHandle<Self>) {
+        if matches!(event, wl_callback::Event::Done { .. }) {
+            state.paced.push(Paced::Done);
+        }
+    }
+}
+
+impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, ()> for Client {
+    fn event(state: &mut Self, _: &wp_presentation_feedback::WpPresentationFeedback, event: wp_presentation_feedback::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            wp_presentation_feedback::Event::Presented { tv_sec_hi, tv_sec_lo, tv_nsec, refresh, seq_hi, seq_lo, .. } => {
+                let secs = ((tv_sec_hi as u64) << 32) | tv_sec_lo as u64;
+                state.paced.push(Paced::Presented { at_ns: secs * 1_000_000_000 + tv_nsec as u64, refresh_ns: refresh, seq: ((seq_hi as u64) << 32) | seq_lo as u64 });
+            }
+            wp_presentation_feedback::Event::Discarded => state.paced.push(Paced::Discarded),
+            _ => {}
+        }
+    }
+}
+
+delegate_noop!(Client: ignore wp_presentation::WpPresentation);
 delegate_noop!(Client: ignore wl_data_device_manager::WlDataDeviceManager);
 delegate_noop!(Client: ignore ExponentialPopupNamespaceV1);
 delegate_noop!(Client: ignore ext_idle_notifier_v1::ExtIdleNotifierV1);
@@ -934,6 +975,30 @@ impl Session {
             t.surface.commit();
         }
         self.roundtrip();
+    }
+
+    /// #EXP-2568: commits a new `w`×`h` buffer of `argb` asking for a frame
+    /// callback and presentation feedback, and returns what the two
+    /// answered, in order, once both did (5 s at most).
+    pub fn draw_paced(&mut self, t: &Toplevel, w: i32, h: i32, argb: u32) -> Vec<Paced> {
+        if let Some(serial) = self.state.toplevels[t.index].pending_serial.take() {
+            t.xdg_surface.ack_configure(serial);
+        }
+        let buffer = self.buffer(w, h, argb);
+        t.surface.attach(Some(&buffer), 0, 0);
+        t.surface.damage_buffer(0, 0, w, h);
+        self.state.presentation.as_ref().expect("wp_presentation advertised").feedback(&t.surface, &self.qh, ());
+        t.surface.frame(&self.qh, PacedFrame);
+        self.state.paced.clear();
+        t.surface.commit();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let answered = |p: &[Paced]| p.contains(&Paced::Done) && p.iter().any(|e| !matches!(e, Paced::Done));
+        while !answered(&self.state.paced) {
+            assert!(std::time::Instant::now() < deadline, "no frame callback and feedback: {:?}", self.state.paced);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            self.roundtrip();
+        }
+        std::mem::take(&mut self.state.paced)
     }
 
     /// A drawn `w`x`h` subsurface of `parent` at `at` (synchronized: it

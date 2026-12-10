@@ -86,7 +86,7 @@ pub fn init(event_loop: &mut EventLoop<'static, Ede>, state: &mut Ede) -> Result
                     }
                 };
                 match super::render(state, &output, renderer, &mut framebuffer, age, &mut damage_tracker) {
-                    Ok(r) => r.damage.cloned(),
+                    Ok(r) => r.damage.cloned().map(|d| (d, r.states)),
                     Err(e) => {
                         tracing::error!("render failed: {e:?}");
                         None
@@ -99,11 +99,18 @@ pub fn init(event_loop: &mut EventLoop<'static, Ede>, state: &mut Ede) -> Result
             // starves winit's input).
             let presented = damage.is_some();
             match damage {
-                Some(damage) => {
+                Some((damage, states)) => {
                     if let Err(e) = backend_mut.submit(Some(&damage)) {
                         tracing::warn!("submit failed: {e}");
                     }
                     ede_observability::record_frame(&output.name(), frame_started.elapsed());
+                    // #EXP-2568: shown at the swap (development only).
+                    super::take_presentation_feedback(state, &output, &states).presented(
+                        super::presentation_now(),
+                        smithay::wayland::presentation::Refresh::Unknown,
+                        0,
+                        smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind::empty(),
+                    );
                     backend_mut.window().request_redraw();
                 }
                 None => {

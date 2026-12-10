@@ -124,20 +124,35 @@ pub const REFRESH: Duration = Duration::from_nanos(16_666_667);
 /// frame callbacks; between vblanks a render hint ([`Ede::render_hint`])
 /// renders an output with no frame on the way at once (udev: queues its
 /// flip), so new content never waits for the clock's phase. One frame per
-/// output per refresh; a clean render shows nothing.
+/// output per refresh; a clean render shows nothing. #EXP-2568: a frame's
+/// presentation feedback is marked presented at the vblank that shows it.
 #[derive(Default)]
 pub struct Pacing {
-    /// Outputs whose frame waits for the next vblank.
-    queued: std::collections::HashSet<String>,
+    /// Outputs whose frame waits for the next vblank, with the feedback of
+    /// the surfaces it drew.
+    queued: std::collections::HashMap<String, smithay::desktop::utils::OutputPresentationFeedback>,
+    /// Virtual vblanks so far (wp_presentation's `seq`).
+    seq: u64,
 }
 
+/// One output's render: `Some` = a frame with new content, with its
+/// surfaces' presentation feedback ([`super::take_presentation_feedback`]).
+pub type Rendered = Option<smithay::desktop::utils::OutputPresentationFeedback>;
+
 impl Pacing {
-    pub fn vblank(&mut self, state: &mut Ede, outputs: &[Output], mut render: impl FnMut(&mut Ede, &Output) -> bool) {
-        self.queued.clear();
+    pub fn vblank(&mut self, state: &mut Ede, outputs: &[Output], mut render: impl FnMut(&mut Ede, &Output) -> Rendered) {
+        use smithay::{reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind, wayland::presentation::Refresh};
+        self.seq += 1;
+        let now = super::presentation_now();
+        // Dropped feedback (an output gone) is discarded.
+        for (_, mut feedback) in std::mem::take(&mut self.queued) {
+            feedback.presented(now, Refresh::fixed(REFRESH), self.seq, Kind::Vsync);
+        }
         for output in outputs {
-            let presented = render(state, output);
-            if presented {
-                self.queued.insert(output.name());
+            let rendered = render(state, output);
+            let presented = rendered.is_some();
+            if let Some(feedback) = rendered {
+                self.queued.insert(output.name(), feedback);
             }
             super::frame_done(state, output, presented);
         }
@@ -145,16 +160,16 @@ impl Pacing {
 
     /// The loop turn's end: on a render hint, each output with no frame
     /// queued renders now; a clean render waits for the next vblank.
-    pub fn hinted(&mut self, state: &mut Ede, outputs: &[Output], mut render: impl FnMut(&mut Ede, &Output) -> bool) {
+    pub fn hinted(&mut self, state: &mut Ede, outputs: &[Output], mut render: impl FnMut(&mut Ede, &Output) -> Rendered) {
         if !state.take_render_hint() {
             return;
         }
         for output in outputs {
-            if self.queued.contains(&output.name()) {
+            if self.queued.contains_key(&output.name()) {
                 continue;
             }
-            if render(state, output) {
-                self.queued.insert(output.name());
+            if let Some(feedback) = render(state, output) {
+                self.queued.insert(output.name(), feedback);
                 super::frame_done(state, output, true);
             }
         }
@@ -211,10 +226,13 @@ impl FrameClock {
         pacing.hinted(state, outputs, |state, output| Self::render(renderer, trackers, state, output));
     }
 
-    fn render(renderer: &mut PixmanRenderer, trackers: &mut std::collections::HashMap<String, smithay::backend::renderer::damage::OutputDamageTracker>, state: &mut Ede, output: &Output) -> bool {
+    fn render(renderer: &mut PixmanRenderer, trackers: &mut std::collections::HashMap<String, smithay::backend::renderer::damage::OutputDamageTracker>, state: &mut Ede, output: &Output) -> Rendered {
         let tracker = trackers.entry(output.name()).or_insert_with(|| smithay::backend::renderer::damage::OutputDamageTracker::from_output(output));
         let elements = super::output_elements(state, output, renderer);
-        matches!(tracker.damage_output(1, &elements), Ok((Some(damage), _)) if !damage.is_empty())
+        match tracker.damage_output(1, &elements) {
+            Ok((Some(damage), states)) if !damage.is_empty() => Some(super::take_presentation_feedback(state, output, &states)),
+            _ => None,
+        }
     }
 }
 
@@ -436,21 +454,21 @@ impl GlesClock {
         targets: &mut std::collections::HashMap<String, (smithay::backend::renderer::gles::GlesRenderbuffer, smithay::backend::renderer::damage::OutputDamageTracker, usize, (i32, i32))>,
         state: &mut Ede,
         output: &Output,
-    ) -> bool {
+    ) -> Rendered {
         use smithay::backend::{
             allocator::Fourcc,
             renderer::{damage::OutputDamageTracker, gles::GlesRenderbuffer, Bind, Offscreen},
         };
-        let Some(mode) = output.current_mode() else { return false };
+        let Some(mode) = output.current_mode() else { return None };
         let started = std::time::Instant::now();
         let elements = super::output_elements(state, output, renderer);
         let size = (mode.size.w, mode.size.h);
         if targets.get(&output.name()).is_none_or(|t| t.3 != size) {
-            let Ok(buffer) = Offscreen::<GlesRenderbuffer>::create_buffer(renderer, Fourcc::Abgr8888, size.into()) else { return false };
+            let Ok(buffer) = Offscreen::<GlesRenderbuffer>::create_buffer(renderer, Fourcc::Abgr8888, size.into()) else { return None };
             targets.insert(output.name(), (buffer, OutputDamageTracker::from_output(output), 0, size));
         }
         let (buffer, tracker, age, _) = targets.get_mut(&output.name()).expect("just made");
-        let Ok(mut fb) = renderer.bind(buffer) else { return false };
+        let Ok(mut fb) = renderer.bind(buffer) else { return None };
         let presented = match tracker.render_output(renderer, &mut fb, *age, &elements, state.clear_color()) {
             Ok(result) => {
                 // As udev: the frame is shown once the GPU finished it.
@@ -459,19 +477,18 @@ impl GlesClock {
                 if waited.elapsed() > std::time::Duration::from_millis(50) {
                     tracing::warn!("EDE_HEADLESS_GLES: {} waited {:?} for the GPU", output.name(), waited.elapsed());
                 }
-                result.damage.is_some()
+                result.damage.is_some().then(|| result.states)
             }
             Err(e) => {
                 tracing::warn!("EDE_HEADLESS_GLES: {e:?}");
-                false
+                None
             }
         };
         *age = 1;
         drop(fb);
-        if presented {
-            ede_observability::record_frame(&output.name(), started.elapsed());
-        }
-        presented
+        let states = presented?;
+        ede_observability::record_frame(&output.name(), started.elapsed());
+        Some(super::take_presentation_feedback(state, output, &states))
     }
 }
 
