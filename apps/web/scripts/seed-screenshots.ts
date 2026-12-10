@@ -149,6 +149,8 @@ import {
   DEMO_DEVICE_LABEL,
   DEMO_DEVICE_VERSION,
   DEMO_DEVICE_MODELS,
+  DEMO_DEVICE_MODELS_PRIVATE,
+  DEMO_PEER_DEVICES,
   DEMO_EMAIL,
   DEMO_INVITE_TOKEN,
   DEMO_PENDING_INVITE_EXPIRY,
@@ -3160,8 +3162,10 @@ async function main() {
     version: DEMO_DEVICE_VERSION,
     isDefault: true,
     agents: [`claude`, `codex`],
-    // #EXP-2248: its models report (the device settings' Models section).
+    // #EXP-2248: its models report (the device settings' Models section);
+    // #EXP-2302: its imported `ui` model kept server-only.
     models: DEMO_DEVICE_MODELS,
+    modelsPrivate: DEMO_DEVICE_MODELS_PRIVATE,
     lastSeenAt: hoursAgo(1),
     createdAt: daysAgo(58),
   })
@@ -3179,11 +3183,31 @@ async function main() {
         isDefault: true,
         agents: [`claude`, `codex`],
         models: DEMO_DEVICE_MODELS,
+        modelsPrivate: DEMO_DEVICE_MODELS_PRIVATE,
         lastSeenAt: hoursAgo(1),
         createdAt: daysAgo(58),
       },
     })
     .returning({ id: devices.id })
+  // #EXP-2302: the demo user's other own devices holding private `ui` models
+  // (the owner's peer rows). screenshots:desktop keeps the online one fresh.
+  for (const peer of DEMO_PEER_DEVICES) {
+    const row = {
+      label: peer.label,
+      kind: `desktop` as const,
+      platform: peer.platform,
+      version: DEMO_DEVICE_VERSION,
+      agents: [`claude`],
+      models: peer.models,
+      modelsPrivate: peer.modelsPrivate,
+      lastSeenAt: peer.online ? new Date() : daysAgo(12),
+      createdAt: daysAgo(peer.online ? 30 : 200),
+    }
+    await db
+      .insert(devices)
+      .values({ userId: demoId, deviceId: peer.deviceId, ...row })
+      .onConflictDoUpdate({ target: [devices.userId, devices.deviceId], set: row })
+  }
   // #EXP-1534: a login the demo desktop held healthy signed out (team-less,
   // device-routed: notifyAgentSignOuts), unread, under the newest rows.
   await db.insert(notifications).values({

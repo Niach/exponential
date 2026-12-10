@@ -491,13 +491,13 @@ fn entry(id: &str, kind: &str, target: Option<&str>, parent: Option<&str>, name:
     IdeLayoutEntry { id: id.into(), kind: kind.into(), target_id: target.map(Into::into), parent_id: parent.map(Into::into), name: name.map(Into::into), sort_order }
 }
 
-/// #EXP-2441: a hover while the wheel turns the rows waits until it rests
-/// (each hover rebuilt the sidebar's whole List; landing with a wheel
-/// tick's window move it cost ~50 ms a tick at 800 roots); without a wheel
-/// it shows at once.
+/// #EXP-2685 (the gate): a hover on a sidebar row shows its gear with no
+/// data write (the host never pushes `/shell/ide` for it) and no build (no
+/// row rebuilds in the core); leaving hides it the same way. While the
+/// wheel turns, gpui holds the hover (`WHEEL_HOVER_REST`, #EXP-2569).
 #[test]
-fn a_hover_during_the_wheel_shows_once_it_rests() {
-    if !gpu_or_skip("a_hover_during_the_wheel_shows_once_it_rests") {
+fn a_rows_hover_writes_no_data_and_builds_nothing() {
+    if !gpu_or_skip("a_rows_hover_writes_no_data_and_builds_nothing") {
         return;
     }
     let mut cx = headless();
@@ -506,25 +506,33 @@ fn a_hover_during_the_wheel_shows_once_it_rests() {
     let window: gpui::AnyWindowHandle = handle.into();
     let region = cx.update(|cx| handle.entity(cx).expect("the rail").read(cx).region());
     cx.update(|cx| region.update(cx, |region, cx| region.show(sample(), None, cx)));
+    let view = cx.update(|cx| region.read(cx).surface());
+    cx.update(|cx| view.update(cx, |view, _| view.record_bounds(true)));
     for _ in 0..3 {
         draw(window, &mut cx);
         cx.run_until_parked();
     }
-    let drain = |cx: &mut HeadlessAppContext| while cx.background_executor().tick() {};
-    let at = gpui::point(px(120.), px(300.));
-    cx.update_window(window, |_, window, cx| {
-        window.dispatch_event(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position: at, delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-40.))), ..Default::default() }), cx);
-    })
-    .unwrap();
-    cx.update(|cx| region.update(cx, |region, cx| region.hover_for_test("b2", cx)));
-    drain(&mut cx);
-    assert_eq!(cx.update(|cx| region.read(cx).hover_shown()), None, "the wheel turns: the hover waits");
-    cx.advance_clock(crate::shell_regions::HOVER_AFTER_SCROLL);
-    cx.run_until_parked();
-    // The row under the pointer once the rows stopped (the wheel moved them).
-    assert!(cx.update(|cx| region.read(cx).hover_shown()).is_some(), "the wheel rested: the hover shows");
-    cx.update(|cx| region.update(cx, |region, cx| region.hover_for_test("b1", cx)));
-    assert_eq!(cx.update(|cx| region.read(cx).hover_shown()).as_deref(), Some("b1"), "no wheel: at once");
+    let (row, gear) = ("ide_board_owner_row.b2", "ide_board_owner_gear.b2");
+    let shown = |cx: &mut HeadlessAppContext| cx.update(|cx| view.read(cx).painted_style(gear).is_some_and(|s| !s.display_none));
+    assert!(!shown(&mut cx), "at rest the gear hides");
+    let writes = cx.update(|cx| region.read(cx).data_writes);
+    let at = cx.update(|cx| view.read(cx).painted_bounds(row)).expect("the row painted").center();
+    let mut hover = |at: gpui::Point<gpui::Pixels>, cx: &mut HeadlessAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, ..Default::default() }), cx);
+        })
+        .unwrap();
+        for _ in 0..2 {
+            draw(window, cx);
+            cx.run_until_parked();
+        }
+    };
+    hover(at, &mut cx);
+    assert!(shown(&mut cx), "the hover shows the gear");
+    assert_eq!(cx.update(|cx| view.read(cx).stats().built_nodes), 0, "a hover builds nothing");
+    hover(gpui::point(px(SIDEBAR.0 - 2.), px(SIDEBAR.1 - 2.)), &mut cx);
+    assert!(!shown(&mut cx), "leaving hides it");
+    assert_eq!(cx.update(|cx| region.read(cx).data_writes), writes, "a hover writes no data");
     std::mem::forget(cx);
 }
 
@@ -1284,4 +1292,37 @@ fn shell_member_spaces() {
     std::env::remove_var("EXP_DEV_INSTALL_TRUST");
     std::mem::forget(cx);
     std::mem::forget(root);
+}
+
+/// #EXP-2685: the sidebar's rows at rest, hovered (a board, a team, this
+/// device) and keyboard-focused, one PNG each in `EXP_REVEAL_SHOTS` (the
+/// before/after pictures: the same test on both trees).
+#[test]
+#[ignore]
+fn reveal_pictures() {
+    let Some(dir) = std::env::var_os("EXP_REVEAL_SHOTS") else { return };
+    let mut cx = headless();
+    cx.update(seeded);
+    let handle = open(&mut cx, size(px(SIDEBAR.0), px(SIDEBAR.1)));
+    let window: gpui::AnyWindowHandle = handle.into();
+    let region = cx.update(|cx| handle.entity(cx).expect("the rail").read(cx).region());
+    let shots: [(&str, Option<&str>, Option<&str>); 5] = [("rest", None, None), ("hover-board", Some("b2"), None), ("hover-team", Some("t1"), None), ("hover-device", Some("d1"), None), ("focus-board", None, Some("ide_board_owner_row.b2"))];
+    // The pointer on a row: its own hover look too (the host's data alone never had it).
+    let rows = ["ide_board_owner_row", "ide_team_row", "ide_device_mine_row", "ide_device_other_row"];
+    for (name, hover, focus) in shots {
+        cx.update(|cx| region.update(cx, |region, cx| region.show(sample(), hover, cx)));
+        let view = cx.update(|cx| region.read(cx).surface());
+        let mut forced: Vec<(String, Vec<String>)> = hover.map(|key| rows.iter().map(|row| (format!("{row}.{key}"), vec!["hover".to_string()])).collect()).unwrap_or_default();
+        forced.extend(focus.map(|id| (id.to_string(), vec!["focus".to_string()])));
+        cx.update(|cx| view.update(cx, |view, cx| {
+            view.set_forced_states(forced, cx);
+        }));
+        for _ in 0..4 {
+            draw(window, &mut cx);
+            cx.run_until_parked();
+        }
+        let shot = cx.capture_screenshot(window).expect("the frame");
+        shot.save(std::path::Path::new(&dir).join(format!("{name}.png"))).expect("the PNG");
+    }
+    std::mem::forget(cx);
 }

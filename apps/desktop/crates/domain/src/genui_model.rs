@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::device_models::DeviceModels;
+use crate::device_models::{device_model_items, DeviceModels, Peer};
 
 const GENUI_MODEL_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/genui-model.json");
 
@@ -89,6 +89,11 @@ pub struct GenuiSettings {
     pub genui_fallback: Option<String>,
 }
 
+/// #EXP-2302: the local model `local` / `local:` alone means (`localDefault`).
+pub fn local_default() -> &'static str {
+    str_at(&GENUI_MODEL["localDefault"])
+}
+
 fn is_local(model: &str) -> bool {
     model.strip_prefix(local_prefix()).is_some_and(|id| LOCAL_ID.is_match(id))
 }
@@ -97,8 +102,17 @@ fn is_local(model: &str) -> bool {
 /// dropped (= Off), a fallback that is not Off or hosted is dropped (= the
 /// default).
 pub fn clamp(input: &GenuiSettings) -> GenuiSettings {
+    // #EXP-2302: `local` / `local:` alone = the default local model.
+    let bare = local_prefix().strip_suffix(':').unwrap_or(local_prefix());
+    let model = input.genui_model.as_deref().map(|m| {
+        if m == bare || m == local_prefix() {
+            format!("{}{}", local_prefix(), local_default())
+        } else {
+            m.to_string()
+        }
+    });
     GenuiSettings {
-        genui_model: input.genui_model.clone().filter(|m| is_hosted(m) || is_local(m)),
+        genui_model: model.filter(|m| is_hosted(m) || is_local(m)),
         genui_fallback: input.genui_fallback.clone().filter(|f| f == off() || is_hosted(f)),
     }
 }
@@ -131,6 +145,9 @@ pub struct Context {
     pub settings: GenuiSettings,
     #[serde(default, deserialize_with = "models_or_null")]
     pub models: Option<DeviceModels>,
+    /// #EXP-2302: the owner's other devices (device-models.json ctx.peers).
+    #[serde(default)]
+    pub peers: Option<Vec<Peer>>,
     #[serde(default)]
     pub claude_signed_in: bool,
     /// The client IS this device (its own IDE).
@@ -231,7 +248,8 @@ fn notice(ctx: &Context) -> Option<Notice> {
 pub fn genui_model_view(ctx: &Context) -> View {
     let disabled = !ctx.local && (!ctx.owner || !ctx.capable);
     let mut options = vec![off_choice()];
-    for item in ctx.models.iter().flat_map(|m| m.items.iter()).filter(|item| item.kind == "ui") {
+    let entries = device_model_items(ctx.models.as_ref(), ctx.owner, ctx.local, ctx.peers.as_deref());
+    for item in entries.iter().map(|entry| &entry.item).filter(|item| item.kind == "ui") {
         let ready = item.state == "installed" || item.state == "bundled";
         options.push(Choice {
             value: format!("{}{}", local_prefix(), item.id),
@@ -266,7 +284,7 @@ pub struct Availability {
     /// The ids of the `ui` models the device holds (installed or bundled).
     #[serde(default)]
     pub installed: Vec<String>,
-    /// This build runs local genUI models (phase 1: false).
+    /// This build carries the UI runtime and `runtime.genui` is installed.
     #[serde(default)]
     pub local_runtime: bool,
 }

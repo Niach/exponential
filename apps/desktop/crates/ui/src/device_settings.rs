@@ -1045,7 +1045,20 @@ impl DeviceSettingsView {
                 genui_model: self.genui_model.clone(),
                 genui_fallback: self.genui_fallback.clone(),
             },
-            models: domain::device_models::DeviceModels::parse(row.and_then(|row| row.models.as_ref())),
+            // #EXP-2302: the owner sees the device's private `ui` models
+            // (its own report on this machine) and the peer rows.
+            models: if self.own {
+                crate::device_models::ModelsSection::own_report(cx)
+                    .or_else(|| domain::device_models::DeviceModels::parse(row.and_then(|row| row.models.as_ref())))
+            } else if mine {
+                row.and_then(|row| crate::private_models::merged(row, true, cx))
+            } else {
+                domain::device_models::DeviceModels::parse(row.and_then(|row| row.models.as_ref()))
+            },
+            peers: mine.then(|| {
+                crate::private_models::refresh(cx);
+                crate::private_models::peers(row.and_then(|row| row.device_id.as_deref()), cx)
+            }),
             claude_signed_in,
             local: self.own,
             owner: mine,

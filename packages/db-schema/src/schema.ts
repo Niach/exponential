@@ -1398,12 +1398,27 @@ export interface DeviceModelItem {
   error?: string
   active?: boolean
   needs?: { vramMb?: number; ramMb?: number }
+  /** #EXP-2302: an imported `ui` model's manifest hash (lowercase hex). */
+  sha256?: string
 }
 export interface DeviceModels {
   dir: string
   freeBytes?: number
   hardware?: { gpu?: string; vramMb?: number; ramMb?: number }
   items: DeviceModelItem[]
+}
+/** #EXP-2302 (device-models.json STORAGE): the `ui` items the report ingest
+ *  moved out of `devices.models`; server-only, read by the owner alone. */
+export interface DeviceModelsPrivate {
+  items: DeviceModelItem[]
+}
+/** #EXP-2302: a report as stored: every `ui` item moves to the server-only
+ *  `models_private`, the rest stays in the synced `models`. */
+export function splitDeviceModels(report: DeviceModels): { models: DeviceModels; modelsPrivate: DeviceModelsPrivate } {
+  return {
+    models: { ...report, items: report.items.filter((item) => item.kind !== `ui`) },
+    modelsPrivate: { items: report.items.filter((item) => item.kind === `ui`) },
+  }
 }
 export const MAX_DEVICE_MODEL_ITEMS = 32
 const modelCut = (max: number) => z.string().max(4096).transform((v) => v.slice(0, max))
@@ -1431,6 +1446,12 @@ export const deviceModelItemSchema = z.object({
     .object({ vramMb: modelOptCount, ramMb: modelOptCount })
     .nullish()
     .transform((v) => (v && (v.vramMb !== undefined || v.ramMb !== undefined) ? v : undefined)),
+  // #EXP-2302: dropped, never refused, unless it is a sha256 in hex.
+  sha256: z
+    .string()
+    .max(128)
+    .nullish()
+    .transform((v) => (v && /^[0-9a-fA-F]{64}$/.test(v) ? v.toLowerCase() : undefined)),
 })
 export const deviceModelsSchema = z.object({
   dir: modelCut(512),
@@ -1687,6 +1708,10 @@ export const devices = pgTable(
     // register and on a heartbeat whose report changed. NULL = never
     // reported: no Models block anywhere (device-models.json).
     models: jsonb().$type<DeviceModels>(),
+    // #EXP-2302: the report's `ui` items (private local genUI models), moved
+    // here by the ingest (`splitDeviceModels`). Server-only, outside the
+    // shape allowlist: the owner reads it via tRPC `devices.privateModels`.
+    modelsPrivate: jsonb(`models_private`).$type<DeviceModelsPrivate>(),
     // FEED-154: the machine's ed25519 public key (64 hex chars) the LAST
     // register PROVED it holds (a fresh signature over user + device id).
     // Server-only, outside the shape allowlist. A share needs it to equal

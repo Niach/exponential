@@ -62,6 +62,7 @@ object DeviceModels {
         "ui" to "layout-grid",
         "llm" to "cpu",
         "voice" to "audio-lines",
+        "uiRuntime" to "package",
     )
 
     data class ActionCopy(val label: String, val icon: String, val destructive: Boolean)
@@ -89,6 +90,8 @@ object DeviceModels {
         const val FAILED = "Download failed"
         const val FAILED_UNKNOWN = "The download stopped. Retry starts it again."
         const val REMOVE_CONFIRM = "Remove {name}? It downloads again when you need it."
+        /** #EXP-2302: a peer row's subtitle tail ({device} = the source's label). */
+        const val ON_PEER = "on {device}"
         val GROUPS: Map<String, String> = mapOf(
             "voice" to "Voice",
             "ui" to "UI generation",
@@ -101,6 +104,7 @@ object DeviceModels {
             "tts" to "Speech",
             "wake" to "Wake word",
             "runtime" to "Speech runtime",
+            "uiRuntime" to "UI generation runtime",
         )
         val BADGES: Map<String, String> = mapOf(
             "active" to "Active",
@@ -141,7 +145,18 @@ object DeviceModels {
         val error: String? = null,
         val active: Boolean? = null,
         val needs: Needs? = null,
+        /** #EXP-2302: an imported `ui` model's manifest hash (peer rows need it). */
+        val sha256: String? = null,
     )
+
+    /** #EXP-2302: where a peer row pulls from (one of the owner's other devices). */
+    data class Source(val deviceId: String, val device: String)
+
+    /** #EXP-2302: one of the viewer's OTHER devices of the same owner. */
+    data class Peer(val deviceId: String, val device: String, val online: Boolean, val models: Report?)
+
+    /** A report item, or a peer row (state `absent` + its [source]). */
+    data class Entry(val item: Item, val source: Source?, val sourceOnline: Boolean = false)
 
     data class Hardware(val gpu: String? = null, val vramMb: Long? = null, val ramMb: Long? = null)
 
@@ -159,6 +174,8 @@ object DeviceModels {
         val online: Boolean,
         val capable: Boolean,
         val device: String,
+        /** #EXP-2302: the owner's other devices (used only when [owner]). */
+        val peers: List<Peer>? = null,
     )
 
     // ── the view ────────────────────────────────────────────────────────
@@ -179,6 +196,8 @@ object DeviceModels {
         val progress: Progress?,
         val alert: RowAlert?,
         val menu: List<MenuItem>,
+        /** #EXP-2302: a peer row's source (Download sends `fromDeviceId`), else null. */
+        val source: Source? = null,
     )
 
     data class Group(val kind: String, val title: String, val icon: String, val rows: List<Row>)
@@ -225,10 +244,12 @@ object DeviceModels {
         return MenuItem(name, a.label, a.icon, a.destructive)
     }
 
-    private fun row(item: Item, kind: Kind, ctx: Context): Row {
+    private fun row(entry: Entry, kind: Kind, ctx: Context): Row {
+        val item = entry.item
         val roleTitle = Copy.ROLES[item.role]
         val title = roleTitle ?: item.name
-        val subtitle = listOf(if (roleTitle != null) item.name else null, item.version, item.quant, modelSize(item.bytes), needsText(item))
+        val onPeer = entry.source?.let { Copy.ON_PEER.replace("{device}", it.device) }
+        val subtitle = listOf(onPeer, if (roleTitle != null) item.name else null, item.version, item.quant, modelSize(item.bytes), needsText(item))
             .filter { !it.isNullOrEmpty() }
             .joinToString(" · ")
         // Remote actions need the owner, an online device and a capable
@@ -262,7 +283,7 @@ object DeviceModels {
             }
             "absent" -> when {
                 kind.managed -> badge = Badge(Copy.BADGES.getValue("absent"), "ghost")
-                act -> button = ACTIONS.getValue("download").let { Button("download", it.label, it.icon) }
+                act && (entry.source == null || entry.sourceOnline) -> button = ACTIONS.getValue("download").let { Button("download", it.label, it.icon) }
                 else -> badge = Badge(Copy.BADGES.getValue("absent"), "ghost")
             }
             "unsupported" -> {
@@ -281,6 +302,7 @@ object DeviceModels {
             progress = progress,
             alert = alert,
             menu = menu,
+            source = entry.source,
         )
     }
 
@@ -300,12 +322,44 @@ object DeviceModels {
         return null
     }
 
+    /** #EXP-2302: the report's items, then (owner only) the peer rows: every
+     *  installed `ui` item with a sha256 on the owner's other devices whose id
+     *  the report lacks, as `absent` with its source (the first online peer
+     *  holding it, else the first). A non-owner (not local) gets no `ui` item
+     *  at all, not even its name. */
+    fun items(models: Report?, owner: Boolean, local: Boolean, peers: List<Peer>?): List<Entry> {
+        val own = models?.items.orEmpty()
+            .filter { owner || local || it.kind != "ui" }
+            .map { Entry(it, null) }
+        if (!owner || peers == null) return own
+        val seen = own.mapTo(mutableSetOf()) { it.item.id }
+        fun holds(peer: Peer, id: String) =
+            peer.models?.items.orEmpty().any { it.id == id && it.kind == "ui" && it.state == "installed" && !it.sha256.isNullOrEmpty() }
+        val out = own.toMutableList()
+        for (peer in peers) {
+            for (item in peer.models?.items.orEmpty()) {
+                if (item.kind != "ui" || item.state != "installed" || item.sha256.isNullOrEmpty() || item.id in seen) continue
+                seen += item.id
+                val source = peers.firstOrNull { it.online && holds(it, item.id) } ?: peer
+                out += Entry(
+                    item.copy(state = "absent", active = false, received = null, error = null),
+                    Source(source.deviceId, source.device),
+                    source.online,
+                )
+            }
+        }
+        return out
+    }
+
+    fun items(models: Report?, ctx: Context): List<Entry> = items(models, ctx.owner, ctx.local, ctx.peers)
+
     /** The Models block for one device report; a null report (never
      *  reported) = no block at all. */
     fun view(models: Report?, ctx: Context): View? {
         if (models == null) return null
+        val all = items(models, ctx)
         val groups = KINDS.mapNotNull { kind ->
-            val items = models.items.filter { it.kind == kind.kind }
+            val items = all.filter { it.item.kind == kind.kind }
             if (items.isEmpty()) {
                 null
             } else {
@@ -316,7 +370,7 @@ object DeviceModels {
             Segment(
                 kind = kind.kind,
                 label = Copy.GROUPS.getValue(kind.kind),
-                value = models.items.filter { it.kind == kind.kind && it.state == "installed" }.sumOf { it.bytes },
+                value = all.filter { it.item.kind == kind.kind && it.item.state == "installed" }.sumOf { it.item.bytes },
                 tone = kind.tone,
             )
         }.filter { it.value > 0 }
@@ -380,6 +434,7 @@ object DeviceModels {
                 add(buildJsonObject { put("action", m.action); put("label", m.label); put("icon", m.icon); put("destructive", m.destructive) })
             }
         }
+        put("source", source?.let { s -> buildJsonObject { put("deviceId", s.deviceId); put("device", s.device) } } ?: JsonNull)
     }
 
     // ── parsing the synced jsonb ────────────────────────────────────────
@@ -391,27 +446,45 @@ object DeviceModels {
         (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.let { p -> p.longOrNull ?: p.doubleOrNull?.toLong() }
     private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
 
+    /** One report item; null without id/kind/role/name/bytes/state. */
+    fun itemFromJson(i: JsonObject): Item? = Item(
+        id = i.str("id") ?: return null,
+        kind = i.str("kind") ?: return null,
+        role = i.str("role") ?: return null,
+        name = i.str("name") ?: return null,
+        version = i.str("version"),
+        quant = i.str("quant"),
+        bytes = i.long("bytes") ?: return null,
+        state = i.str("state") ?: return null,
+        received = i.long("received"),
+        error = i.str("error"),
+        active = (i["active"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.booleanOrNull,
+        needs = i.obj("needs")?.let { n -> Needs(n.long("vramMb"), n.long("ramMb")) },
+        sha256 = i.str("sha256"),
+    )
+
+    /** #EXP-2302 (STORAGE): the owner-only `devices.privateModels` answer
+     *  ({devices: [{deviceId, items}]}) as deviceId → its `ui` items. */
+    fun privateItems(answer: JsonObject): Map<String, List<Item>> =
+        (answer["devices"] as? JsonArray).orEmpty().mapNotNull { e ->
+            val d = e as? JsonObject ?: return@mapNotNull null
+            val id = d.str("deviceId") ?: return@mapNotNull null
+            id to (d["items"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::itemFromJson) }
+        }.toMap()
+
+    /** #EXP-2302: an OWN device's report with its private `ui` items put
+     *  back (after the synced items; a synced id wins). Null stays null. */
+    fun withPrivate(models: Report?, items: List<Item>?): Report? {
+        if (models == null || items.isNullOrEmpty()) return models
+        val seen = models.items.mapTo(mutableSetOf()) { it.id }
+        return models.copy(items = models.items + items.filter { it.id !in seen })
+    }
+
     /** One report object; null when it lacks `dir` or `items`. Items without
      *  id/kind/role/name/bytes/state are dropped. */
     fun fromJson(o: JsonObject): Report? {
         val dir = o.str("dir") ?: return null
-        val items = (o["items"] as? JsonArray ?: return null).mapNotNull { e ->
-            val i = e as? JsonObject ?: return@mapNotNull null
-            Item(
-                id = i.str("id") ?: return@mapNotNull null,
-                kind = i.str("kind") ?: return@mapNotNull null,
-                role = i.str("role") ?: return@mapNotNull null,
-                name = i.str("name") ?: return@mapNotNull null,
-                version = i.str("version"),
-                quant = i.str("quant"),
-                bytes = i.long("bytes") ?: return@mapNotNull null,
-                state = i.str("state") ?: return@mapNotNull null,
-                received = i.long("received"),
-                error = i.str("error"),
-                active = (i["active"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.booleanOrNull,
-                needs = i.obj("needs")?.let { n -> Needs(n.long("vramMb"), n.long("ramMb")) },
-            )
-        }
+        val items = (o["items"] as? JsonArray ?: return null).mapNotNull { it as? JsonObject }.mapNotNull(::itemFromJson)
         return Report(
             dir = dir,
             freeBytes = o.long("freeBytes"),

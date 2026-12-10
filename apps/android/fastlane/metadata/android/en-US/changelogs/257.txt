@@ -1,0 +1,4 @@
+- CI is one runs list with a job graph and logs
+- Issue links open the issue in its own team
+- No crash when the chats index closes
+- Plan pages keep their question in a centred footer

@@ -62,6 +62,20 @@ export function transferPathError(path: string): string | null {
 
 export { formatBytes }
 
+/** #EXP-2302: a model-mode transfer's manifest (from the source's stored
+ *  `models_private`). */
+export interface ModelTransferManifest {
+  id: string
+  sha256: string
+  name: string
+  version?: string | null
+  quant?: string | null
+  bytes: number
+}
+
+/** #EXP-2302: the log path of a model-mode transfer (both sides). */
+export const modelTransferPath = (modelId: string) => `model:${modelId}`
+
 /** The line the asking session wakes on when its transfer ends. */
 export function transferEndText(
   row: Pick<DeviceTransfer, `id` | `status` | `files` | `bytes` | `skipped` | `error` | `srcPath` | `destPath`>,
@@ -146,14 +160,21 @@ export async function startTransfer(
     toDeviceId: string
     srcPath: string
     destPath: string
+    /** #EXP-2302 MODEL MODE (device-models.json): pull one private `ui`
+     *  model, resolved by id on both machines, never a path. The manifest is
+     *  the server's copy of the source's STORED report; srcPath/destPath are
+     *  then `model:<id>` for the log only. */
+    model?: ModelTransferManifest
     now?: Date
   },
   nudge: (userId: string, deviceId: string) => void = () => {}
 ) {
   if (args.fromDeviceId === args.toDeviceId) throw new TRPCError({ code: `BAD_REQUEST`, message: TRANSFER_COPY.sameDevice })
-  for (const [name, path] of [[`srcPath`, args.srcPath], [`destPath`, args.destPath]] as const) {
-    const error = transferPathError(path)
-    if (error) throw new TRPCError({ code: `BAD_REQUEST`, message: `${name}: ${error}` })
+  if (!args.model) {
+    for (const [name, path] of [[`srcPath`, args.srcPath], [`destPath`, args.destPath]] as const) {
+      const error = transferPathError(path)
+      if (error) throw new TRPCError({ code: `BAD_REQUEST`, message: `${name}: ${error}` })
+    }
   }
   // The same-person rule: both rows are the CALLER's own machines. A
   // teammate's shared server is never a side (its row is the teammate's).
@@ -209,19 +230,27 @@ export async function startTransfer(
   // `peers` is the one list in a command payload (the column is typed for
   // the string-only kinds; the machine reads it as a JSON array).
   const payload = (value: Record<string, string | string[]>) => value as unknown as Record<string, string>
+  const model = args.model
+  const send: Record<string, string | string[]> = model
+    ? { transferId: row.id, modelId: model.id, peerDeviceId: to.deviceId, peers: toPeers }
+    : { transferId: row.id, srcPath: args.srcPath, peerDeviceId: to.deviceId, peers: toPeers }
+  // Payload values are strings: the byte count travels as one.
+  const receive: Record<string, string | string[]> = model
+    ? {
+        transferId: row.id,
+        modelId: model.id,
+        sha256: model.sha256,
+        name: model.name,
+        version: model.version ?? ``,
+        quant: model.quant ?? ``,
+        bytes: String(model.bytes),
+        peerDeviceId: from.deviceId,
+        peers: fromPeers,
+      }
+    : { transferId: row.id, destPath: args.destPath, peerDeviceId: from.deviceId, peers: fromPeers }
   await db.insert(deviceCommands).values([
-    {
-      deviceRowId: from.id,
-      userId: args.userId,
-      kind: FILE_SEND_KIND,
-      payload: payload({ transferId: row.id, srcPath: args.srcPath, peerDeviceId: to.deviceId, peers: toPeers }),
-    },
-    {
-      deviceRowId: to.id,
-      userId: args.userId,
-      kind: FILE_RECEIVE_KIND,
-      payload: payload({ transferId: row.id, destPath: args.destPath, peerDeviceId: from.deviceId, peers: fromPeers }),
-    },
+    { deviceRowId: from.id, userId: args.userId, kind: FILE_SEND_KIND, payload: payload(send) },
+    { deviceRowId: to.id, userId: args.userId, kind: FILE_RECEIVE_KIND, payload: payload(receive) },
   ])
   nudge(args.userId, from.deviceId)
   nudge(args.userId, to.deviceId)

@@ -78,7 +78,7 @@ describe(`recipe contract`, () => {
     expect(parts.Badge.parts).toEqual([`root`, `icon`, `label`])
     expect(parts.Badge.props).toEqual([`variant`])
     expect(parts.Meter.props).toEqual([`tone`])
-    expect(parts.Row.props).toEqual([`selected`, `density`, `surface`, `depth`, `open`]) // #VAPP-284: the foldIcon's `open`
+    expect(parts.Row.props).toEqual([`selected`, `density`, `surface`, `depth`, `revealTrailing`, `open`]) // #VAPP-284: the foldIcon's `open`; #EXP-2685: + revealTrailing
     expect(parts.Section.props).toEqual([`tint`, `tree`, `open`, `collapsible`])
     expect(parts.Switch.parts).toContain(`track`)
     expect(parts.Button.props).toEqual([`variant`, `size`, `disabled`, `loading`, `tone`, `hasIcon`]) // #EXP-1629: + tone; #EXP-2421: + the derived hasIcon

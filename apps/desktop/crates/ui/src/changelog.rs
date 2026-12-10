@@ -50,14 +50,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-09-quicker-frames",
-    date: "2026-12-09",
-    title: "Quicker frames on the desktop, a quieter idle eDE, and one picker",
-    summary: "Desktop and CLI 0.14.201 and Android 0.14.172: the desktop redraws only what changed and answers typing at once, an idle desktop and eDE stop drawing, and Move to board and sharing use the same picker everywhere.",
-    body: r##"- **Quicker desktop**: a frame redraws only what changed, and a keystroke's frame draws at once on Wayland.
-- **Quiet when idle**: an idle desktop app stops drawing, and an idle eDE screen parks instead of re-rendering every refresh.
-- **One picker**: Move to board and the share page open the same Select on every platform, with board glyphs and colours.
-- **Fixes**: the CI page no longer rebuilds its tree on every session update, and pills in rows are properly round."##,
+    id: "2026-12-10-ci-runs-list",
+    date: "2026-12-10",
+    title: "CI as one runs list, issue links that open the right team, and steadier apps",
+    summary: "Desktop and CLI 0.14.202, Android 0.14.174 and iOS 0.14.156 (after App Store review): CI is one runs list with a job graph and logs on every platform, issue links open the issue's own team, and the apps no longer crash on too many open files or a closed chats index.",
+    body: r##"- **CI runs list**: the CI page is one list of runs; a run shows its job graph and logs, and the CI badge counts running jobs.
+- **Issue links**: chat issue chips and #IDENT links open the issue in its own team.
+- **Plan pages**: the page's question sits in a centred footer, clear of the floating button.
+- **Quieter badges**: the Chats badge is always muted, and the Teams tree never shows a badge.
+- **Fixes**: the desktop and CLI fail softly when out of file descriptors, Android survives a closed chats index, and eDE services react to their daemons instead of polling."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

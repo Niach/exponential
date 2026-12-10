@@ -8270,6 +8270,14 @@
           "bindable": true,
           "responsive": false,
           "description": "Marks a search term in title and subtitle."
+        },
+        {
+          "name": "revealTrailing",
+          "type": "hover | swap",
+          "required": false,
+          "bindable": false,
+          "responsive": false,
+          "description": "Trailing controls (Buttons, Menus) show only while the row is hovered, has keyboard focus on or in it, or has an open Menu; `swap` also hides the other trailing items then. Unset = always shown; no effect with children."
         }
       ],
       "accessibility": {

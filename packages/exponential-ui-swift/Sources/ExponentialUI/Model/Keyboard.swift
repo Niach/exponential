@@ -21,7 +21,20 @@ extension SurfaceModel {
     /// else the main tree's.
     public func focusOrder() -> [Int] {
         if let top = layers.last(where: takesFocus) { return focusOrder(in: top) }
-        return Self.focusOrder(nodes: nodes, paintOrder: order, layer: 0)
+        return Self.focusOrder(nodes: nodes, paintOrder: order, layer: 0).filter { !inDisplayNone($0) }
+    }
+
+    /// #EXP-2685: a `display: none` node (a reveal Row's hidden control) or
+    /// one inside it is no Tab stop, as on the web and gpui.
+    func inDisplayNone(_ index: Int) -> Bool {
+        var cur: Int? = index
+        var guardCount = 0
+        while let i = cur, let n = node(i), guardCount < 4096 {
+            if style(i).invisible { return true }
+            cur = n.parent
+            guardCount += 1
+        }
+        return false
     }
 
     /// An interactive layer that takes the focus, the Tab order and Escape:
@@ -52,7 +65,7 @@ extension SurfaceModel {
     }
 
     func focusOrder(in layer: LayerInfo) -> [Int] {
-        Self.focusOrder(nodes: nodes, paintOrder: layer.order, layer: layer.layer)
+        Self.focusOrder(nodes: nodes, paintOrder: layer.order, layer: layer.layer).filter { !inDisplayNone($0) }
     }
 
     /// The Tab order of one layer (0 = the main tree) from the PAINT order:

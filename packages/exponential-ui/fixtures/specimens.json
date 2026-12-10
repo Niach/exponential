@@ -19078,6 +19078,128 @@
             ]
           },
           {
+            "id": "specimen_row_case_12",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_row_case_12_label",
+                "component": "Text",
+                "props": {
+                  "text": "revealTrailing · hover (at rest)",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c12_reveal",
+                "component": "Row",
+                "props": {
+                  "title": "Launch Marketing",
+                  "icon": "nav-boards",
+                  "density": "compact",
+                  "pressable": true,
+                  "revealTrailing": "hover"
+                },
+                "slots": {
+                  "trailing": {
+                    "id": "c12_reveal_trailing",
+                    "component": "Stack",
+                    "props": {
+                      "direction": "horizontal",
+                      "gap": "xs",
+                      "align": "center"
+                    },
+                    "children": [
+                      {
+                        "id": "c12_reveal_count",
+                        "component": "Text",
+                        "props": {
+                          "text": "3",
+                          "variant": "muted"
+                        }
+                      },
+                      {
+                        "id": "c12_reveal_gear",
+                        "component": "Button",
+                        "props": {
+                          "label": "Settings",
+                          "icon": "nav-settings",
+                          "variant": "ghost",
+                          "size": "icon-xs"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "specimen_row_case_13",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_row_case_13_label",
+                "component": "Text",
+                "props": {
+                  "text": "revealTrailing · swap (at rest)",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c13_reveal",
+                "component": "Row",
+                "props": {
+                  "title": "Launch Marketing",
+                  "icon": "nav-boards",
+                  "density": "compact",
+                  "pressable": true,
+                  "revealTrailing": "swap"
+                },
+                "slots": {
+                  "trailing": {
+                    "id": "c13_reveal_trailing",
+                    "component": "Stack",
+                    "props": {
+                      "direction": "horizontal",
+                      "gap": "xs",
+                      "align": "center"
+                    },
+                    "children": [
+                      {
+                        "id": "c13_reveal_mark",
+                        "component": "Icon",
+                        "props": {
+                          "name": "ui-check",
+                          "size": "sm"
+                        }
+                      },
+                      {
+                        "id": "c13_reveal_gear",
+                        "component": "Button",
+                        "props": {
+                          "label": "Settings",
+                          "icon": "nav-settings",
+                          "variant": "ghost",
+                          "size": "icon-xs"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
             "id": "specimen_row_state_0",
             "component": "Stack",
             "props": {
@@ -19104,12 +19226,204 @@
                 }
               }
             ]
+          },
+          {
+            "id": "specimen_row_state_1",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_row_state_1_label",
+                "component": "Text",
+                "props": {
+                  "text": "hover · revealTrailing hover",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "s1_reveal",
+                "component": "Row",
+                "props": {
+                  "title": "Launch Marketing",
+                  "icon": "nav-boards",
+                  "density": "compact",
+                  "pressable": true,
+                  "revealTrailing": "hover"
+                },
+                "slots": {
+                  "trailing": {
+                    "id": "s1_reveal_trailing",
+                    "component": "Stack",
+                    "props": {
+                      "direction": "horizontal",
+                      "gap": "xs",
+                      "align": "center"
+                    },
+                    "children": [
+                      {
+                        "id": "s1_reveal_count",
+                        "component": "Text",
+                        "props": {
+                          "text": "3",
+                          "variant": "muted"
+                        }
+                      },
+                      {
+                        "id": "s1_reveal_gear",
+                        "component": "Button",
+                        "props": {
+                          "label": "Settings",
+                          "icon": "nav-settings",
+                          "variant": "ghost",
+                          "size": "icon-xs"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "specimen_row_state_2",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_row_state_2_label",
+                "component": "Text",
+                "props": {
+                  "text": "hover · revealTrailing swap",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "s2_reveal",
+                "component": "Row",
+                "props": {
+                  "title": "Launch Marketing",
+                  "icon": "nav-boards",
+                  "density": "compact",
+                  "pressable": true,
+                  "revealTrailing": "swap"
+                },
+                "slots": {
+                  "trailing": {
+                    "id": "s2_reveal_trailing",
+                    "component": "Stack",
+                    "props": {
+                      "direction": "horizontal",
+                      "gap": "xs",
+                      "align": "center"
+                    },
+                    "children": [
+                      {
+                        "id": "s2_reveal_mark",
+                        "component": "Icon",
+                        "props": {
+                          "name": "ui-check",
+                          "size": "sm"
+                        }
+                      },
+                      {
+                        "id": "s2_reveal_gear",
+                        "component": "Button",
+                        "props": {
+                          "label": "Settings",
+                          "icon": "nav-settings",
+                          "variant": "ghost",
+                          "size": "icon-xs"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "specimen_row_state_3",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_row_state_3_label",
+                "component": "Text",
+                "props": {
+                  "text": "focus · revealTrailing hover",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "s3_reveal",
+                "component": "Row",
+                "props": {
+                  "title": "Launch Marketing",
+                  "icon": "nav-boards",
+                  "density": "compact",
+                  "pressable": true,
+                  "revealTrailing": "hover"
+                },
+                "slots": {
+                  "trailing": {
+                    "id": "s3_reveal_trailing",
+                    "component": "Stack",
+                    "props": {
+                      "direction": "horizontal",
+                      "gap": "xs",
+                      "align": "center"
+                    },
+                    "children": [
+                      {
+                        "id": "s3_reveal_count",
+                        "component": "Text",
+                        "props": {
+                          "text": "3",
+                          "variant": "muted"
+                        }
+                      },
+                      {
+                        "id": "s3_reveal_gear",
+                        "component": "Button",
+                        "props": {
+                          "label": "Settings",
+                          "icon": "nav-settings",
+                          "variant": "ghost",
+                          "size": "icon-xs"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
           }
         ]
       },
       "states": {
         "s0_row": [
           "hover"
+        ],
+        "s1_reveal": [
+          "hover"
+        ],
+        "s2_reveal": [
+          "hover"
+        ],
+        "s3_reveal": [
+          "focus"
         ]
       }
     },

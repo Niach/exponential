@@ -1611,6 +1611,10 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
         slots: { trailing: { id: `waiting_menu`, component: `Menu`, props: { items: [{ label: `Open session`, value: `open`, icon: `ui-external-link` }, { label: `Stop waiting`, value: `stop`, icon: `ui-stop` }] }, children: [{ id: `waiting_more`, component: `Button`, props: { icon: `ui-more`, label: `More`, variant: `ghost`, size: `icon-xs` } }] } },
       },
     },
+    // #EXP-2685: at rest a reveal row hides its trailing gear (its count
+    // stays); the state row below shows it hovered.
+    { label: `revealTrailing · hover (at rest)`, node: revealRow(`hover`) },
+    { label: `revealTrailing · swap (at rest)`, node: revealRow(`swap`) },
   ],
   // VAPP-276: a bottom panel's buttons open popovers ABOVE them by `anchor`
   // (no trigger of their own): top-start at the start button, top-end at
@@ -2160,7 +2164,16 @@ interface SpecimenState {
   state: `hover` | `pressed` | `focus`
   target?: string
   props?: Record<string, unknown>
+  /** The case's own node instead of the example (#EXP-2685). */
+  node?: NestedNode
   label?: string
+}
+
+/** #EXP-2685: a sidebar row whose trailing gear shows only while it is
+ *  revealed; `swap` trades its mark for the gear then. */
+function revealRow(mode: `hover` | `swap`): NestedNode {
+  const mark = mode === `swap` ? { id: `reveal_mark`, component: `Icon`, props: { name: `ui-check`, size: `sm` } } : { id: `reveal_count`, component: `Text`, props: { text: `3`, variant: `muted` } }
+  return { id: `reveal`, component: `Row`, props: { title: `Launch Marketing`, icon: `nav-boards`, density: `compact`, pressable: true, revealTrailing: mode }, slots: { trailing: { id: `reveal_trailing`, component: `Stack`, props: { direction: `horizontal`, gap: `xs`, align: `center` }, children: [mark, { id: `reveal_gear`, component: `Button`, props: { label: `Settings`, icon: `nav-settings`, variant: `ghost`, size: `icon-xs` } }] } } } as unknown as NestedNode
 }
 const node = (states: SpecimenState[`state`][], extra: Omit<SpecimenState, `state`> = {}): SpecimenState[] => states.map((state) => ({ state, ...extra }))
 const SPECIMEN_STATES: Record<string, SpecimenState[]> = {
@@ -2168,7 +2181,7 @@ const SPECIMEN_STATES: Record<string, SpecimenState[]> = {
   Toggle: node([`hover`]),
   Link: node([`hover`]),
   Chip: node([`hover`], { props: { selected: false } }),
-  Row: node([`hover`]),
+  Row: [...node([`hover`]), { state: `hover`, node: revealRow(`hover`), label: `hover · revealTrailing hover` }, { state: `hover`, node: revealRow(`swap`), label: `hover · revealTrailing swap` }, { state: `focus`, node: revealRow(`hover`), label: `focus · revealTrailing hover` }],
   Card: node([`hover`, `pressed`], { props: { pressable: true } }),
   Input: node([`focus`]),
   Textarea: node([`focus`]),
@@ -2203,7 +2216,7 @@ function specimenStateCases(name: string, all: ComponentCase[]): { label: string
   const example = generatedCases(name, all)[0]
   if (!example) throw new Error(`specimen states: ${name} has no example`)
   return rows.map((r) => {
-    const base = specimenContent(example.node)
+    const base = r.node ?? specimenContent(example.node)
     const n: NestedNode = r.props ? { ...base, props: { ...(base.props ?? {}), ...r.props } } : base
     return { label: r.label ?? r.state, node: n, forced: { target: r.target ?? ``, states: [r.state] } }
   })

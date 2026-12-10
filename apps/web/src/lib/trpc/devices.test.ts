@@ -547,6 +547,179 @@ describe(`devices.modelCommand`, () => {
   })
 })
 
+// #EXP-2302 (device-models.json PRIVATE UI MODELS + STORAGE).
+describe(`private ui models (#EXP-2302)`, () => {
+  const SHA = `9f2c`.padEnd(64, `0`)
+  const voice = { id: `voice.stt`, kind: `voice`, role: `stt`, name: `Whisper`, bytes: 600, state: `installed`, active: true }
+  const ui = { id: `r6-2b`, kind: `ui`, role: `ui`, name: `Express 2B`, version: `r6`, quant: `Q4_K_M`, bytes: 1310000000, state: `installed`, sha256: SHA.toUpperCase() }
+  const report = { dir: `~/models`, freeBytes: 5, items: [ui, voice] }
+
+  it(`register moves every ui item into models_private (insert and upsert alike), the rest stays synced`, async () => {
+    await caller.register({ doctor: DOCTOR, deviceId: `dev-1`, label: `mac`, kind: `desktop`, models: report })
+    const expected = {
+      models: { dir: `~/models`, freeBytes: 5, items: [voice] },
+      modelsPrivate: { items: [{ ...ui, sha256: SHA }] },
+    }
+    expect(h.state.inserted[0]).toMatchObject(expected)
+    expect((h.state.upserts[0] as { set: Record<string, unknown> }).set).toMatchObject(expected)
+  })
+
+  it(`a heartbeat with a changed report splits it; without one both columns stay`, async () => {
+    await caller.heartbeat({ deviceId: `dev-1`, activeSessions: 0, defaultsSyncedAt: null, models: { dir: `d`, items: [voice] } })
+    expect(h.state.updates[0]?.set).toMatchObject({ models: { dir: `d`, items: [voice] }, modelsPrivate: { items: [] } })
+    h.state.updates = []
+    h.state.updateReturning = [[{ id: `row-1` }]]
+    await caller.heartbeat({ deviceId: `dev-1`, activeSessions: 0, defaultsSyncedAt: null })
+    const set = h.state.updates[0]?.set as Record<string, unknown>
+    expect(set).not.toHaveProperty(`models`)
+    expect(set).not.toHaveProperty(`modelsPrivate`)
+  })
+
+  it(`a malformed sha256 is dropped, never a refused report`, async () => {
+    await caller.register({ doctor: DOCTOR, deviceId: `dev-1`, label: `mac`, kind: `desktop`, models: { dir: `d`, items: [{ ...ui, sha256: `nope` }] } })
+    expect((h.state.inserted[0] as { modelsPrivate: { items: Record<string, unknown>[] } }).modelsPrivate.items[0]?.sha256).toBeUndefined()
+  })
+
+  it(`privateModels answers the caller's own devices that hold private items`, async () => {
+    h.state.selectQueue = [[{ deviceId: `dev-1`, modelsPrivate: { items: [ui] } }, { deviceId: `dev-2`, modelsPrivate: null }, { deviceId: `dev-3`, modelsPrivate: { items: [] } }]]
+    expect(await caller.privateModels()).toEqual({ devices: [{ deviceId: `dev-1`, items: [ui] }] })
+  })
+
+  it(`the devices shape never carries models_private`, async () => {
+    const { DEVICE_COLUMNS } = await import(`@/lib/shape-columns`)
+    expect(DEVICE_COLUMNS).toContain(`models`)
+    expect(DEVICE_COLUMNS).not.toContain(`models_private`)
+  })
+
+  it(`a device list (MCP devices_list, elicit) strips models_private and a teammate's ui items`, async () => {
+    const { withoutPrivateModels } = await import(`@/lib/trpc/devices`)
+    const own = { userId: `actor`, models: { dir: `d`, items: [voice, ui] }, modelsPrivate: { items: [ui] } }
+    expect(withoutPrivateModels(own, `actor`)).toEqual({ ...own, modelsPrivate: null })
+    expect(withoutPrivateModels({ ...own, userId: `mate` }, `actor`)).toEqual({
+      userId: `mate`,
+      models: { dir: `d`, items: [voice] },
+      modelsPrivate: null,
+    })
+  })
+
+  it(`remove reaches an imported model listed only in models_private`, async () => {
+    h.state.selectQueue = [[{ id: `row-1`, caps: [`models`], models: { dir: `d`, items: [voice] }, modelsPrivate: { items: [ui] } }], []]
+    h.state.insertReturning = [[{ id: `cmd-a` }]]
+    expect(await caller.modelCommand({ deviceId: `dev-1`, action: `remove`, modelId: `r6-2b` })).toEqual({ commandId: `cmd-a` })
+    expect(h.state.inserted[0]).toMatchObject({ kind: `model_remove`, payload: { modelId: `r6-2b` } })
+  })
+
+  it(`Make active on an installed ui model = the device's genUI pick: launch defaults saved (fallback kept, stamp bumped), no command`, async () => {
+    const stored = { computerUse: true, genuiModel: `haiku`, genuiFallback: `sonnet` }
+    h.state.selectQueue = [[{ id: `row-1`, caps: [`models`], models: { dir: `d`, items: [voice] }, modelsPrivate: { items: [ui] }, launchDefaults: stored }]]
+    expect(await caller.modelCommand({ deviceId: `dev-1`, action: `activate`, modelId: `r6-2b` })).toEqual({ commandId: null })
+    expect(h.state.inserted).toHaveLength(0)
+    expect(h.state.updates[0]?.set).toEqual({
+      launchDefaults: { computerUse: true, genuiModel: `local:r6-2b`, genuiFallback: `sonnet` },
+      launchDefaultsUpdatedAt: expect.any(Date),
+      updatedAt: expect.any(Date),
+    })
+    expect(h.relayPostNudge).toHaveBeenCalled()
+  })
+
+  it(`Make active on a ui model that is not installed is refused; a voice activate still queues its command`, async () => {
+    h.state.selectQueue = [[{ id: `row-1`, caps: [`models`], models: { dir: `d`, items: [voice] }, modelsPrivate: { items: [{ ...ui, state: `downloading` }] }, launchDefaults: null }]]
+    await expect(caller.modelCommand({ deviceId: `dev-1`, action: `activate`, modelId: `r6-2b` })).rejects.toMatchObject({ code: `PRECONDITION_FAILED` })
+    expect(h.state.updates).toHaveLength(0)
+    h.state.selectQueue = [[{ id: `row-1`, caps: [`models`], models: { dir: `d`, items: [voice] }, modelsPrivate: null, launchDefaults: null }], []]
+    h.state.insertReturning = [[{ id: `cmd-v` }]]
+    expect(await caller.modelCommand({ deviceId: `dev-1`, action: `activate`, modelId: `voice.stt` })).toEqual({ commandId: `cmd-v` })
+    expect(h.state.inserted[0]).toMatchObject({ kind: `model_activate`, payload: { modelId: `voice.stt` } })
+  })
+
+  describe(`modelCommand with fromDeviceId (a peer download, MODEL MODE)`, () => {
+    const caps = [`models`, `file-transfer`]
+    const target = { deviceId: `dev-mac`, caps, models: { dir: `d`, items: [voice] }, modelsPrivate: null }
+    const source = { deviceId: `dev-mint`, caps, models: { dir: `d`, items: [voice] }, modelsPrivate: { items: [{ ...ui, sha256: SHA }] } }
+    const transferRows = [
+      { id: `row-mint`, deviceId: `dev-mint`, label: `mint`, caps, lastSeenAt: new Date(), sharedTeamIds: [] },
+      { id: `row-mac`, deviceId: `dev-mac`, label: `mac`, caps, lastSeenAt: new Date(), sharedTeamIds: [] },
+    ]
+    const peer = { deviceId: `dev-mac`, action: `download` as const, modelId: `r6-2b`, fromDeviceId: `dev-mint` }
+
+    it(`logs a device_transfers row and queues file_send + file_receive with the server-recorded manifest`, async () => {
+      h.state.selectQueue = [
+        [target, source],
+        transferRows,
+        [
+          { deviceId: `row-mint`, endpointId: `ep-mint` },
+          { deviceId: `row-mac`, endpointId: `ep-mac` },
+        ],
+        [{ n: 0 }],
+      ]
+      h.state.insertReturning = [[{ id: `tr-1`, status: `queued`, fromDeviceId: `dev-mint`, toDeviceId: `dev-mac`, srcPath: `model:r6-2b`, destPath: `model:r6-2b` }]]
+      expect(await caller.modelCommand(peer)).toEqual({ transferId: `tr-1` })
+      expect(h.state.inserted[0]).toMatchObject({ userId: `actor`, fromDeviceId: `dev-mint`, toDeviceId: `dev-mac`, srcPath: `model:r6-2b`, destPath: `model:r6-2b` })
+      expect(h.state.inserted[1]).toEqual([
+        {
+          deviceRowId: `row-mint`,
+          userId: `actor`,
+          kind: `file_send`,
+          payload: { transferId: `tr-1`, modelId: `r6-2b`, peerDeviceId: `dev-mac`, peers: [`ep-mac`] },
+        },
+        {
+          deviceRowId: `row-mac`,
+          userId: `actor`,
+          kind: `file_receive`,
+          payload: {
+            transferId: `tr-1`,
+            modelId: `r6-2b`,
+            sha256: SHA,
+            name: `Express 2B`,
+            version: `r6`,
+            quant: `Q4_K_M`,
+            bytes: `1310000000`,
+            peerDeviceId: `dev-mint`,
+            peers: [`ep-mint`],
+          },
+        },
+      ])
+    })
+
+    it(`refuses: not a download, the same device, a device not the caller's, a build without models, a model the target holds, a source without it installed, no file-transfer`, async () => {
+      await expect(caller.modelCommand({ ...peer, action: `remove` })).rejects.toMatchObject({ code: `BAD_REQUEST` })
+      await expect(caller.modelCommand({ ...peer, fromDeviceId: `dev-mac` })).rejects.toMatchObject({ code: `BAD_REQUEST` })
+      h.state.selectQueue = [[target]]
+      await expect(caller.modelCommand(peer)).rejects.toMatchObject({ code: `NOT_FOUND` })
+      h.state.selectQueue = [[{ ...target, caps: [`file-transfer`] }, source]]
+      await expect(caller.modelCommand(peer)).rejects.toMatchObject({ code: `PRECONDITION_FAILED` })
+      h.state.selectQueue = [[{ ...target, modelsPrivate: { items: [{ ...ui, state: `downloading` }] } }, source]]
+      await expect(caller.modelCommand(peer)).rejects.toMatchObject({ code: `CONFLICT` })
+      for (const item of [{ ...ui, state: `downloading`, sha256: SHA }, { ...ui, sha256: undefined }, { ...ui, kind: `llm`, sha256: SHA }]) {
+        h.state.selectQueue = [[target, { ...source, modelsPrivate: { items: [item] } }]]
+        await expect(caller.modelCommand(peer)).rejects.toMatchObject({ code: `NOT_FOUND` })
+      }
+      // The ui item only in the synced column (never written so) is not a source.
+      h.state.selectQueue = [[target, { ...source, models: { dir: `d`, items: [{ ...ui, sha256: SHA }] }, modelsPrivate: null }]]
+      await expect(caller.modelCommand(peer)).rejects.toMatchObject({ code: `NOT_FOUND` })
+      h.state.selectQueue = [[target, source], transferRows.map((row) => (row.deviceId === `dev-mint` ? { ...row, caps: [`models`] } : row))]
+      await expect(caller.modelCommand(peer)).rejects.toMatchObject({ code: `PRECONDITION_FAILED` })
+      h.state.selectQueue = [[target, source], transferRows, [{ deviceId: `row-mint`, endpointId: `ep-mint` }]]
+      await expect(caller.modelCommand(peer)).rejects.toMatchObject({ code: `PRECONDITION_FAILED` })
+      expect(h.state.inserted).toHaveLength(0)
+    })
+
+    it(`a failed earlier pull may be pulled again`, async () => {
+      h.state.selectQueue = [
+        [{ ...target, modelsPrivate: { items: [{ ...ui, state: `failed`, error: `checksum` }] } }, source],
+        transferRows,
+        [
+          { deviceId: `row-mint`, endpointId: `ep-mint` },
+          { deviceId: `row-mac`, endpointId: `ep-mac` },
+        ],
+        [{ n: 0 }],
+      ]
+      h.state.insertReturning = [[{ id: `tr-2`, status: `queued` }]]
+      expect(await caller.modelCommand(peer)).toEqual({ transferId: `tr-2` })
+    })
+  })
+})
+
 describe(`devices.heartbeat`, () => {
   it(`reports ok: false when the row was removed, so the daemon re-registers`, async () => {
     h.state.updateReturning = [[]]

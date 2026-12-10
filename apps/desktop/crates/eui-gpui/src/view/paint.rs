@@ -252,8 +252,17 @@ impl SurfaceView {
             // `visibility: hidden`: the box keeps its place, nothing paints.
             return None;
         }
+        // #EXP-2685: a `display: none` box (a reveal Row's hidden gear and
+        // Menus, one per sidebar row) builds no element at all: its zero
+        // frame painted nothing, but every redraw paid for its subtree.
+        if style.display_none {
+            return None;
+        }
         let target = self.frames.get(i).copied().unwrap_or_default();
-        let f = if self.ghosting.get() { target } else { self.motion.frame(index, target, self.now()) };
+        // #EXP-2685: a box going `display: none` (a reveal Row's control
+        // the pointer left) snaps to its zero frame, as on the web: its
+        // shrink would draw the glyph sliding out of the row.
+        let f = if self.ghosting.get() { target } else { Some(self.motion.frame(index, target, self.now())).filter(|f| *f == target || !self.in_display_none(index)).unwrap_or(target) };
         // Round 2 §2: a keyframe animation composes OUTSIDE the node's own
         // transform; opacity multiplies; a leaf scales about its centre; a
         // rotation turns an Icon's glyph (gpui rotates no other box).

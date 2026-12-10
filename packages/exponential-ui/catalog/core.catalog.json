@@ -154,6 +154,10 @@
       "right",
       "selector"
     ],
+    "rowReveal": [
+      "hover",
+      "swap"
+    ],
     "rowSurface": [
       "flat",
       "card"
@@ -6863,6 +6867,11 @@
           "shape": "highlight",
           "bindable": true,
           "description": "Marks a search term in title and subtitle."
+        },
+        "revealTrailing": {
+          "type": "enum",
+          "enum": "rowReveal",
+          "description": "Trailing controls (Buttons, Menus) show only while the row is hovered, has keyboard focus on or in it, or has an open Menu; `swap` also hides the other trailing items then. Unset = always shown; no effect with children."
         }
       },
       "events": [

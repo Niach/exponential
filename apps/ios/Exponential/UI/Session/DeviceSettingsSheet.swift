@@ -163,6 +163,9 @@ struct DeviceSettingsSheet: View {
     @State private var loginTarget: AgentLoginTarget?
     /// EXP-1196: agents whose `agent_update` is on the wire.
     @State private var updatingAgents: Set<String> = []
+    /// #EXP-2302: `devices.privateModels` (deviceId → the private `ui` items
+    /// of the viewer's own devices); empty until read, kept on a failed read.
+    @State private var privateModels: [String: [DeviceModels.Item]] = [:]
 
     /// The live row off the devices shape. Own machines only — the sheet is an
     /// owner surface, so a row that stops being ours reads as gone.
@@ -178,6 +181,26 @@ struct DeviceSettingsSheet: View {
             // nothing left to edit, so the sheet closes itself.
             Color.clear.onAppear { dismiss() }
         }
+    }
+
+    /// #EXP-2302: the viewer's own devices (the peers) + the private models.
+    private func owned(_ device: SteerDevice) -> OwnerModels {
+        OwnerModels(device: device, ownDevices: (viewModel.devices ?? []).filter(\.isMine), privateModels: privateModels)
+    }
+
+    /// Re-read `devices.privateModels` whenever one of the viewer's own
+    /// reports or presences moves (an own device only: the query is the
+    /// owner's).
+    private struct OwnReportKey: Equatable {
+        let deviceId: String
+        let online: Bool
+        let models: DeviceModels.Report?
+    }
+
+    private func privateModelsKey(_ device: SteerDevice) -> [OwnReportKey] {
+        guard device.isMine else { return [] }
+        return (viewModel.devices ?? []).filter(\.isMine)
+            .map { OwnReportKey(deviceId: $0.deviceId, online: $0.isOnline, models: $0.models) }
     }
 
     @ViewBuilder
@@ -243,7 +266,7 @@ struct DeviceSettingsSheet: View {
                     // genUI surface; none until the device reports `models`.
                     if device.models != nil {
                         Section {
-                            DeviceModelsSection(device: device)
+                            DeviceModelsSection(device: device, owned: owned(device))
                                 .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                                 .listRowBackground(Color.clear)
                         }
@@ -272,6 +295,12 @@ struct DeviceSettingsSheet: View {
         .task(id: "\(device.rowId ?? "")/\(device.assistantTeamIds.joined(separator: ","))") {
             guard device.isServer else { return }
             await spaceMembers.run(deps: deps, accountId: accountId, rowId: device.rowId)
+        }
+        // #EXP-2302 (device-models.json STORAGE): the owner-only private
+        // `ui` models of the viewer's devices; a failed read keeps the last.
+        .task(id: privateModelsKey(device)) {
+            guard device.isMine else { return }
+            if let answer = try? await deps.devicesApi.privateModels(accountId: accountId) { privateModels = answer }
         }
         // EXP-909: only a daemon server has an Update section to gate.
         .task {
@@ -751,13 +780,14 @@ struct DeviceSettingsSheet: View {
     private func genuiView(_ device: SteerDevice) -> GenuiModel.View {
         GenuiModel.view(GenuiModel.Context(
             settings: GenuiModel.Settings(genuiModel: genuiModel, genuiFallback: genuiFallback),
-            models: device.models,
+            models: owned(device).models,
             claudeSignedIn: GenuiModel.claudeSignedIn(device.agentAccounts),
             local: false,
             owner: device.isMine,
             online: device.isOnline,
             capable: (device.caps ?? []).contains(GenuiModel.cap),
-            device: deviceName(device)
+            device: deviceName(device),
+            peers: owned(device).peers
         ))
     }
 

@@ -14,7 +14,7 @@
 // with teams (`shared_team_ids`, owner-toggled via `setShared`; FEED-33 made
 // it a set) so their members can remote-start on it.
 import { DEVICE_MODEL_COMMANDS, DEVICE_MODELS_CAP } from "@exp/domain-contract/device-models"
-import { clampGenuiSettings } from "@exp/domain-contract/genui-model"
+import { clampGenuiSettings, GENUI_MODEL_LOCAL_PREFIX } from "@exp/domain-contract/genui-model"
 import {
   cleanLiveSessionIds,
   clearLiveStuckInTx,
@@ -43,6 +43,7 @@ import {
   asc,
   desc,
   eq,
+  inArray,
   isNull,
   ne,
   sql,
@@ -65,6 +66,7 @@ import {
   deviceCommands,
   deviceDoctorSchema,
   deviceModelsSchema,
+  splitDeviceModels,
   deviceKeys,
   deviceFirstSeen,
   deviceRemovals,
@@ -84,6 +86,7 @@ import {
   type DeviceAgentUsage,
   type DeviceAgentUsageMap,
   type DeviceLaunchDefaults,
+  type DeviceModels,
   type DeviceUsageWindow,
 } from "@/db/schema"
 import { deviceClientName } from "@/lib/auth/device-clients"
@@ -91,6 +94,7 @@ import {
   cancelTransfer,
   getTransfer,
   listTransfers,
+  modelTransferPath,
   reportTransfer,
   startTransfer,
   transferView,
@@ -655,6 +659,89 @@ function stampOf(value: Date | null): string | null {
   return value ? value.toISOString() : null
 }
 
+// #EXP-2302 (device-models.json STORAGE): a models report as written. Every
+// `ui` item moves to the server-only `models_private`, the rest stays in the
+// synced `models`; stored as split, never re-derived on read. Absent = the
+// report did not change: both columns stay.
+export function modelsColumns(report: DeviceModels | null | undefined) {
+  if (!report) return {}
+  return splitDeviceModels(report)
+}
+
+/** #EXP-2302: a device row as any list may hand out. `models_private` never
+ *  leaves the server this way (the owner reads it through
+ *  `devices.privateModels`), and a teammate's row carries no `ui` item. */
+export function withoutPrivateModels<T extends { userId: string; models: DeviceModels | null; modelsPrivate?: unknown }>(
+  row: T,
+  viewerId: string
+): T {
+  const models =
+    row.userId === viewerId || !row.models
+      ? row.models
+      : { ...row.models, items: (row.models.items ?? []).filter((item) => item.kind !== `ui`) }
+  return { ...row, models, modelsPrivate: null }
+}
+
+/** #EXP-2302: a peer row's Download (device-models.json PRIVATE UI MODELS):
+ *  both devices the caller's own, the target capable and without the model,
+ *  the source still reporting it installed with a sha256 in its STORED
+ *  `models_private`. The manifest comes from that stored copy, never from a
+ *  hash a device sends; `startTransfer` then checks `file-transfer` + live
+ *  installs on both and queues `file_send` / `file_receive` in model mode. */
+export const PEER_MODEL_COPY = {
+  downloadOnly: `Only a download pulls a model from another device.`,
+  sameDevice: `The model is already on this device.`,
+  notFound: `Device not found`,
+  noCap: `Update the device to manage its models`,
+  present: `The device already has this model.`,
+  notOnSource: `The other device no longer has this model installed.`,
+} as const
+
+async function peerModelDownload(
+  db: Context[`db`],
+  userId: string,
+  input: { deviceId: string; fromDeviceId: string; action: string; modelId: string }
+) {
+  if (input.action !== `download`) throw new TRPCError({ code: `BAD_REQUEST`, message: PEER_MODEL_COPY.downloadOnly })
+  if (input.fromDeviceId === input.deviceId) throw new TRPCError({ code: `BAD_REQUEST`, message: PEER_MODEL_COPY.sameDevice })
+  const rows = await db
+    .select({ deviceId: devices.deviceId, caps: devices.caps, models: devices.models, modelsPrivate: devices.modelsPrivate })
+    .from(devices)
+    .where(and(eq(devices.userId, userId), inArray(devices.deviceId, [input.deviceId, input.fromDeviceId])))
+  const target = rows.find((row) => row.deviceId === input.deviceId)
+  const source = rows.find((row) => row.deviceId === input.fromDeviceId)
+  if (!target || !source) throw new TRPCError({ code: `NOT_FOUND`, message: PEER_MODEL_COPY.notFound })
+  if (!(target.caps ?? []).includes(DEVICE_MODELS_CAP)) {
+    throw new TRPCError({ code: `PRECONDITION_FAILED`, message: PEER_MODEL_COPY.noCap })
+  }
+  // Absent on the target: a failed (or absent) row may pull again, anything
+  // it holds or is already fetching may not.
+  const held = [...(target.models?.items ?? []), ...(target.modelsPrivate?.items ?? [])].find(
+    (item) => item.id === input.modelId
+  )
+  if (held && held.state !== `absent` && held.state !== `failed`) {
+    throw new TRPCError({ code: `CONFLICT`, message: PEER_MODEL_COPY.present })
+  }
+  const item = (source.modelsPrivate?.items ?? []).find(
+    (entry) => entry.id === input.modelId && entry.kind === `ui` && entry.state === `installed` && !!entry.sha256
+  )
+  if (!item?.sha256) throw new TRPCError({ code: `NOT_FOUND`, message: PEER_MODEL_COPY.notOnSource })
+  const path = modelTransferPath(item.id)
+  const transfer = await startTransfer(
+    db,
+    {
+      userId,
+      fromDeviceId: input.fromDeviceId,
+      toDeviceId: input.deviceId,
+      srcPath: path,
+      destPath: path,
+      model: { id: item.id, sha256: item.sha256, name: item.name, version: item.version, quant: item.quant, bytes: item.bytes },
+    },
+    nudgeDevice
+  )
+  return { transferId: transfer.transferId }
+}
+
 // EXP-639: the ONE "which device rows may this user see" read — their own
 // registrations (any kind), plus the SERVER devices teammates shared with
 // `teamId` (EXP-432). The team_members join drops ghost shares whose owner has
@@ -674,7 +761,7 @@ export async function visibleDeviceRows(
   const own = spaceOf(userId)
     ? []
     : await db.select().from(devices).where(and(eq(devices.userId, userId), isNull(devices.spaceHostId)))
-  if (!teamId) return { rows: own, ownerNames: new Map() }
+  if (!teamId) return { rows: own.map((row) => withoutPrivateModels(row, userId)), ownerNames: new Map() }
   const shared = await db
     .select({ device: devices, ownerName: users.name })
     .from(devices)
@@ -693,7 +780,7 @@ export async function visibleDeviceRows(
       )
     )
   return {
-    rows: [...own, ...shared.map((row) => row.device)],
+    rows: [...own, ...shared.map((row) => row.device)].map((row) => withoutPrivateModels(row, userId)),
     ownerNames: new Map(
       shared.map((row) => [
         row.device.userId,
@@ -1033,7 +1120,7 @@ export const devicesRouter = router({
             acpAgents: input.acpAgents ? clampAgentIds(input.acpAgents) : null,
             ...(accounts ? { agentAccounts: accounts } : {}),
             doctor: clampDoctor(input.doctor),
-            ...(input.models ? { models: input.models } : {}),
+            ...modelsColumns(input.models),
             version: input.version ?? null,
             updateRequestedAt: null,
             lastSeenAt: now,
@@ -1105,7 +1192,7 @@ export const devicesRouter = router({
           agentAccounts: shared?.agentAccounts ?? accounts,
           version: input.version ?? null,
           doctor: clampDoctor(input.doctor),
-          ...(input.models ? { models: input.models } : {}),
+          ...modelsColumns(input.models),
           publicKey,
           lastSeenAt: now,
         })
@@ -1131,7 +1218,7 @@ export const devicesRouter = router({
             ...(accounts ? { agentAccounts: shared?.agentAccounts ?? accounts } : {}),
             ...(shared?.agentUsage ? { agentUsage: shared.agentUsage } : {}),
             doctor: clampDoctor(input.doctor),
-            ...(input.models ? { models: input.models } : {}),
+            ...modelsColumns(input.models),
             version: input.version ?? null,
             // FEED-154: the key THIS register proved; no proof = NULL, so a
             // stale proof never outlives the build that made it.
@@ -1317,7 +1404,7 @@ export const devicesRouter = router({
           // "When the device last reported": moved by its own report alone.
           ...(usage ? { agentUsageAt: now } : {}),
           ...(input.doctor ? { doctor: clampDoctor(input.doctor) } : {}),
-          ...(input.models ? { models: input.models } : {}),
+          ...modelsColumns(input.models),
         })
         .where(
           and(
@@ -1415,14 +1502,28 @@ export const devicesRouter = router({
         deviceId: deviceIdInput,
         action: z.enum([`download`, `retry`, `remove`, `activate`]),
         modelId: z.string().min(1).max(64),
+        // #EXP-2302: a peer row's Download: pull the private `ui` model from
+        // this other device of the caller's (a transfer in MODEL MODE).
+        fromDeviceId: deviceIdInput.optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
       assertNotSpace(input.deviceId)
+      const userId = ctx.session.user.id
+      if (input.fromDeviceId !== undefined) {
+        assertNotSpace(input.fromDeviceId)
+        return peerModelDownload(ctx.db, userId, { ...input, fromDeviceId: input.fromDeviceId })
+      }
       const [row] = await ctx.db
-        .select({ id: devices.id, caps: devices.caps, models: devices.models })
+        .select({
+          id: devices.id,
+          caps: devices.caps,
+          models: devices.models,
+          modelsPrivate: devices.modelsPrivate,
+          launchDefaults: devices.launchDefaults,
+        })
         .from(devices)
-        .where(and(eq(devices.userId, ctx.session.user.id), eq(devices.deviceId, input.deviceId)))
+        .where(and(eq(devices.userId, userId), eq(devices.deviceId, input.deviceId)))
         .limit(1)
       if (!row) {
         throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })
@@ -1430,12 +1531,47 @@ export const devicesRouter = router({
       if (!(row.caps ?? []).includes(DEVICE_MODELS_CAP)) {
         throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `Update the device to manage its models` })
       }
-      if (!row.models?.items.some((item) => item.id === input.modelId)) {
+      // #EXP-2302: an imported `ui` model lives in `models_private`.
+      const items = [...(row.models?.items ?? []), ...(row.modelsPrivate?.items ?? [])]
+      if (!items.some((item) => item.id === input.modelId)) {
         throw new TRPCError({ code: `NOT_FOUND`, message: `The device has no such model` })
+      }
+      // #EXP-2302: Make active on a `ui` row = pick it as the device's genUI
+      // model (device-models.json THE UI RUNTIME: `active` = that pick). No
+      // device command: the same save + convergence as the genUI picker
+      // (clamped, the stored fallback kept, the stamp the device converges on).
+      const uiItem = items.find((item) => item.id === input.modelId && item.kind === `ui`)
+      if (input.action === `activate` && uiItem) {
+        const installed = (row.modelsPrivate?.items ?? []).some(
+          (item) => item.id === input.modelId && item.kind === `ui` && item.state === `installed`
+        )
+        if (!installed) {
+          throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `The model is not installed on the device` })
+        }
+        const stored = row.launchDefaults ?? {}
+        const genui = clampGenuiSettings({
+          genuiModel: `${GENUI_MODEL_LOCAL_PREFIX}${input.modelId}`,
+          genuiFallback: stored.genuiFallback,
+        })
+        if (!genui.genuiModel) {
+          throw new TRPCError({ code: `BAD_REQUEST`, message: `This model id cannot be the genUI model` })
+        }
+        const { genuiModel: _model, genuiFallback: _fallback, ...rest } = stored
+        const next: DeviceLaunchDefaults = { ...rest, ...genui }
+        const now = new Date()
+        await ctx.db.transaction(async (tx) => {
+          await generateTxId(tx)
+          await tx
+            .update(devices)
+            .set({ launchDefaults: next, launchDefaultsUpdatedAt: now, updatedAt: now })
+            .where(eq(devices.id, row.id))
+        })
+        nudgeDevice(userId, input.deviceId)
+        return { commandId: null }
       }
       const command = await queueDeviceCommand(ctx.db, {
         deviceRowId: row.id,
-        userId: ctx.session.user.id,
+        userId,
         deviceId: input.deviceId,
         kind: DEVICE_MODEL_COMMANDS[input.action],
         payload: { modelId: input.modelId },
@@ -1443,6 +1579,22 @@ export const devicesRouter = router({
       })
       return { commandId: command.id }
     }),
+
+  // #EXP-2302 (device-models.json STORAGE): the owner's private `ui` models,
+  // the CALLER's own devices only (a teammate's never: `models_private` is
+  // server-only and outside the devices shape). Owner clients merge each
+  // device's items back into its report and build the peer rows from it.
+  privateModels: authedProcedure.query(async ({ ctx }) => {
+    const rows = await ctx.db
+      .select({ deviceId: devices.deviceId, modelsPrivate: devices.modelsPrivate })
+      .from(devices)
+      .where(and(eq(devices.userId, ctx.session.user.id), isNull(devices.spaceHostId)))
+    return {
+      devices: rows
+        .filter((row) => (row.modelsPrivate?.items ?? []).length > 0)
+        .map((row) => ({ deviceId: row.deviceId, items: row.modelsPrivate?.items ?? [] })),
+    }
+  }),
 
   requestUpdate: authedProcedure
     .input(

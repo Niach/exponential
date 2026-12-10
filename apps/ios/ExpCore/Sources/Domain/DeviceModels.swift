@@ -40,6 +40,7 @@ public enum DeviceModels {
     public static let roleIcons: [String: String] = [
         "stt": "mic", "vad": "voice-level", "tts": "volume-2", "wake": "ear",
         "runtime": "package", "ui": "layout-grid", "llm": "cpu", "voice": "audio-lines",
+        "uiRuntime": "package",
     ]
 
     public struct ActionCopy: Equatable, Sendable {
@@ -69,11 +70,14 @@ public enum DeviceModels {
         public static let failed = "Download failed"
         public static let failedUnknown = "The download stopped. Retry starts it again."
         public static let removeConfirm = "Remove {name}? It downloads again when you need it."
+        /// #EXP-2302: a peer row's subtitle tail ({device} = the source's label).
+        public static let onPeer = "on {device}"
         public static let groups: [String: String] = [
             "voice": "Voice", "ui": "UI generation", "llm": "Local LLM", "runtime": "Runtimes",
         ]
         public static let roles: [String: String] = [
             "stt": "Speech to text", "vad": "Voice activity", "tts": "Speech", "wake": "Wake word", "runtime": "Speech runtime",
+            "uiRuntime": "UI generation runtime",
         ]
         public static let badges: [String: String] = [
             "active": "Active", "installed": "Installed", "bundled": "Bundled", "queued": "Waiting",
@@ -123,10 +127,13 @@ public enum DeviceModels {
         public var error: String?
         public var active: Bool?
         public var needs: Needs?
+        /// #EXP-2302: an imported `ui` model's manifest hash (peer rows need it).
+        public var sha256: String?
 
         public init(
             id: String, kind: String, role: String, name: String, version: String? = nil, quant: String? = nil,
-            bytes: Int, state: String, received: Int? = nil, error: String? = nil, active: Bool? = nil, needs: Needs? = nil
+            bytes: Int, state: String, received: Int? = nil, error: String? = nil, active: Bool? = nil, needs: Needs? = nil,
+            sha256: String? = nil
         ) {
             self.id = id
             self.kind = kind
@@ -140,7 +147,39 @@ public enum DeviceModels {
             self.error = error
             self.active = active
             self.needs = needs
+            self.sha256 = sha256
         }
+    }
+
+    /// #EXP-2302: where a peer row pulls from (one of the owner's other devices).
+    public struct Source: Equatable, Sendable {
+        public let deviceId: String
+        public let device: String
+        public init(deviceId: String, device: String) {
+            self.deviceId = deviceId
+            self.device = device
+        }
+    }
+
+    /// #EXP-2302: one of the viewer's OTHER devices of the same owner.
+    public struct Peer: Equatable, Sendable {
+        public var deviceId: String
+        public var device: String
+        public var online: Bool
+        public var models: Report?
+        public init(deviceId: String, device: String, online: Bool, models: Report?) {
+            self.deviceId = deviceId
+            self.device = device
+            self.online = online
+            self.models = models
+        }
+    }
+
+    /// A report item, or a peer row (state `absent` + its `source`).
+    public struct Entry: Equatable, Sendable {
+        public var item: Item
+        public var source: Source?
+        public var sourceOnline: Bool = false
     }
 
     public struct Hardware: Codable, Equatable, Sendable {
@@ -186,13 +225,16 @@ public enum DeviceModels {
         public var capable: Bool
         /// The device's label, for the notices.
         public var device: String
+        /// #EXP-2302: the owner's other devices (used only when `owner`).
+        public var peers: [Peer]?
 
-        public init(local: Bool, owner: Bool, online: Bool, capable: Bool, device: String) {
+        public init(local: Bool, owner: Bool, online: Bool, capable: Bool, device: String, peers: [Peer]? = nil) {
             self.local = local
             self.owner = owner
             self.online = online
             self.capable = capable
             self.device = device
+            self.peers = peers
         }
     }
 
@@ -242,6 +284,8 @@ public enum DeviceModels {
         public var progress: Progress?
         public var alert: Alert?
         public var menu: [MenuItem]
+        /// #EXP-2302: a peer row's source (Download sends `fromDeviceId`), else nil.
+        public var source: Source?
     }
 
     public struct Group: Equatable, Sendable {
@@ -307,9 +351,11 @@ public enum DeviceModels {
         return Button(action: action, label: copy.label, icon: copy.icon)
     }
 
-    private static func row(_ item: Item, _ kind: Kind, _ ctx: Context) -> Row {
+    private static func row(_ entry: Entry, _ kind: Kind, _ ctx: Context) -> Row {
+        let item = entry.item
         let roleTitle = Copy.roles[item.role]
-        let subtitle = [roleTitle != nil ? item.name : nil, item.version, item.quant, size(item.bytes), needsText(item)]
+        let onPeer = entry.source.map { Copy.onPeer.replacingOccurrences(of: "{device}", with: $0.device) }
+        let subtitle = [onPeer, roleTitle != nil ? item.name : nil, item.version, item.quant, size(item.bytes), needsText(item)]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
@@ -319,7 +365,7 @@ public enum DeviceModels {
         var out = Row(
             id: item.id, title: roleTitle ?? item.name, subtitle: subtitle,
             icon: roleIcons[item.role] ?? roleIcons[kind.kind] ?? kind.icon,
-            badge: nil, button: nil, progress: nil, alert: nil, menu: []
+            badge: nil, button: nil, progress: nil, alert: nil, menu: [], source: entry.source
         )
         let badges = Copy.badges
         switch item.state {
@@ -346,7 +392,7 @@ public enum DeviceModels {
             out.alert = Alert(title: Copy.failed, message: error.isEmpty ? Copy.failedUnknown : error)
             if act { out.button = button("retry") }
         case "absent":
-            if kind.managed || !act {
+            if kind.managed || !act || (entry.source != nil && !entry.sourceOnline) {
                 out.badge = Badge(text: badges["absent"]!, variant: "ghost")
             } else {
                 out.button = button("download")
@@ -381,13 +427,59 @@ public enum DeviceModels {
         )
     }
 
+    /// #EXP-2302: the report's items, then (owner only) the peer rows: every
+    /// installed `ui` item with a sha256 on the owner's other devices whose id
+    /// the report lacks, as `absent` with its source (the first online peer
+    /// holding it, else the first). A non-owner (not local) gets no `ui` item
+    /// at all, not even its name.
+    public static func items(_ report: Report?, owner: Bool, local: Bool, peers: [Peer]?) -> [Entry] {
+        let own = (report?.items ?? [])
+            .filter { owner || local || $0.kind != "ui" }
+            .map { Entry(item: $0, source: nil) }
+        guard owner, let peers else { return own }
+        var seen = Set(own.map(\.item.id))
+        func holds(_ peer: Peer, _ id: String) -> Bool {
+            (peer.models?.items ?? []).contains { $0.id == id && $0.kind == "ui" && $0.state == "installed" && !($0.sha256 ?? "").isEmpty }
+        }
+        var out = own
+        for peer in peers {
+            for item in peer.models?.items ?? [] {
+                if item.kind != "ui" || item.state != "installed" || (item.sha256 ?? "").isEmpty || seen.contains(item.id) { continue }
+                seen.insert(item.id)
+                let source = peers.first { $0.online && holds($0, item.id) } ?? peer
+                var absent = item
+                absent.state = "absent"
+                absent.active = false
+                absent.received = nil
+                absent.error = nil
+                out.append(Entry(item: absent, source: Source(deviceId: source.deviceId, device: source.device), sourceOnline: source.online))
+            }
+        }
+        return out
+    }
+
+    public static func items(_ report: Report?, _ ctx: Context) -> [Entry] {
+        items(report, owner: ctx.owner, local: ctx.local, peers: ctx.peers)
+    }
+
+    /// #EXP-2302 (STORAGE): an OWN device's report with its private `ui`
+    /// items (`devices.privateModels`) put back after the synced items (a
+    /// synced id wins). Nil stays nil.
+    public static func withPrivate(_ report: Report?, _ privateItems: [Item]?) -> Report? {
+        guard var report, let privateItems, !privateItems.isEmpty else { return report }
+        let seen = Set(report.items.map(\.id))
+        report.items += privateItems.filter { !seen.contains($0.id) }
+        return report
+    }
+
     /// The Models block for one device report; nil `report` (never
     /// reported) = no block at all.
     public static func view(_ report: Report?, _ ctx: Context) -> View? {
         guard let report else { return nil }
+        let all = items(report, ctx)
         var groups: [Group] = []
         for kind in kinds {
-            let items = report.items.filter { $0.kind == kind.kind }
+            let items = all.filter { $0.item.kind == kind.kind }
             if items.isEmpty { continue }
             groups.append(Group(kind: kind.kind, title: Copy.groups[kind.kind]!, icon: kind.icon, rows: items.map { row($0, kind, ctx) }))
         }
@@ -395,7 +487,7 @@ public enum DeviceModels {
             Segment(
                 kind: kind.kind,
                 label: Copy.groups[kind.kind]!,
-                value: report.items.filter { $0.kind == kind.kind && $0.state == "installed" }.reduce(0) { $0 + $1.bytes },
+                value: all.filter { $0.item.kind == kind.kind && $0.item.state == "installed" }.reduce(0) { $0 + $1.item.bytes },
                 tone: kind.tone
             )
         }.filter { $0.value > 0 }

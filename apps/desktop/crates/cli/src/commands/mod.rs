@@ -8,6 +8,7 @@ pub mod doctor;
 pub mod login;
 pub mod mcp;
 pub mod members;
+pub mod models;
 pub mod motion;
 pub mod remote;
 pub mod repo;

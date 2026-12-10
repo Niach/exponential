@@ -1767,7 +1767,7 @@ pub(crate) fn run_model_command(data_dir: &std::path::Path, action: &str, payloa
         return (false, "Malformed command payload.".into());
     };
     let report = etalk_engine::device_models::report(data_dir);
-    match etalk::device_models::run(action, model_id, &report) {
+    match etalk_engine::device_models::run(data_dir, action, model_id, &report) {
         Ok(done) => (true, done),
         Err(refused) => (false, refused),
     }

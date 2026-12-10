@@ -51,6 +51,8 @@ enet-core = { path = "../enet-core", default-features = false }
 # per-block streams, the failure note); `descriptions` = the agent prompt
 # (eui-core `express::express_prompt`).
 eui-core = { path = "../eui-core", default-features = false, features = ["express", "descriptions"] }
+# #EXP-2302: the local genUI models (imported GGUFs, the pinned llama-server).
+genui-local = { path = "../genui-local" }
 # NEW-58: the voice device's screen memory (`get_screenshots`): the
 # launcher mints the voice conversation's grant while the IDE captures.
 epilot-screen = { path = "../epilot-screen" }

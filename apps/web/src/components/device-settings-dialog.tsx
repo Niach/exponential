@@ -79,7 +79,8 @@ import {
 import { requestAgentLogin } from "@/components/agent-login-dialog"
 import { MemberSpaceMembers, MemberSpaceOptInRow } from "@/components/devices/member-spaces"
 import { RunnerSection } from "@/components/ci/runner-section"
-import { DeviceModelsSection } from "@/components/devices/device-models-section"
+import { DeviceModelsSection, useOwnerModels } from "@/components/devices/device-models-section"
+import { useSession } from "@/hooks/use-session"
 import { GenuiModelSection, genuiSavePayload } from "@/components/devices/genui-model-section"
 import { DeviceLanesSection } from "@/components/devices/device-lanes"
 import {
@@ -766,15 +767,28 @@ export function DeviceSettingsBody({
     setComputerUseDisplayId(workScreenPickedId(value))
     scheduleDefaults()
   }
+  // #EXP-2302: the owner's private `ui` models put back into this device's
+  // report, and the owner's other devices as peers (a teammate's: neither).
+  const { data: authSession } = useSession()
+  const viewerId = authSession?.user?.id
+  const modelsDevice = useMemo(
+    () => (row ? { deviceId: row.deviceId, userId: row.userId, models: row.models ?? null } : null),
+    [row?.deviceId, row?.userId, row?.models]
+  )
+  const ownerModels = useOwnerModels({ active: open, device: modelsDevice, viewerId })
+  // Owner as the rest of the dialog reads it (a SteerDevice's `owner` = a
+  // teammate's); never once the session says the row is someone else's.
+  const modelsOwner = !!row && !device?.owner && (!viewerId || row.userId === viewerId)
   // #EXP-2524: the genUI block (the web is never the device; this dialog
   // only opens on the viewer's own devices).
   const genuiView = row
     ? genuiModelView({
         settings: { genuiModel, genuiFallback },
-        models: row.models ?? null,
+        models: ownerModels.models,
+        peers: modelsOwner ? ownerModels.peers : null,
         claudeSignedIn: claudeSignedIn(row.agentAccounts),
         local: false,
-        owner: true,
+        owner: modelsOwner,
         online,
         capable: (row.caps ?? []).includes(GENUI_MODEL_CAP),
         device: label,
@@ -1099,9 +1113,10 @@ export function DeviceSettingsBody({
                 while it never reported. */}
             {row && (
               <DeviceModelsSection
-                device={{ deviceId: row.deviceId, label, caps: row.caps ?? null, models: row.models ?? null }}
-                owner
+                device={{ deviceId: row.deviceId, label, caps: row.caps ?? null, models: ownerModels.models }}
+                owner={modelsOwner}
                 online={online}
+                peers={modelsOwner ? ownerModels.peers : undefined}
               />
             )}
             {/* ── Update: the daemon row (server devices only — desktop apps

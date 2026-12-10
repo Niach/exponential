@@ -31,7 +31,7 @@ import {
   normalizeForcedStates,
 } from "@exponential_app/eui"
 import type { FormFactor, ModeName, ResolvedTheme, ScrollAlign, ThemeIssue, ThemeSource, UiNode, SurfaceCommand } from "@exponential_app/eui"
-import { BASE_CSS, CLIENT_FUNCTIONS, attachRowLongPress, compileNodeSheet, compiledTheme, memoFormatter, nodeSheetBatches, layoutSize, openAllowed, queryToken, setPointer, share, surfaceClass, walkNodes, type DataModel, type NodeSheetBatch } from "@exponential_app/eui/web"
+import { BASE_CSS, CLIENT_FUNCTIONS, attachRowLongPress, attachRowRevealTab, compileNodeSheet, compiledTheme, memoFormatter, nodeSheetBatches, layoutSize, openAllowed, queryToken, setPointer, share, surfaceClass, walkNodes, type DataModel, type NodeSheetBatch } from "@exponential_app/eui/web"
 import { SurfaceContext, type SurfaceContextValue } from "./context"
 import { extensionCatalogs, extensionMacroNames, registeredExtensions, type SolidExtension } from "./extensions"
 import type { HostPlugin } from "./host"
@@ -434,6 +434,10 @@ export function ExponentialSurface(input: ExponentialSurfaceProps): JSX.Element 
   // #EXP-2460: a long-press on a Row opens its trailing press Menu.
   onMount(() => {
     if (rootEl) onCleanup(attachRowLongPress(rootEl))
+  })
+  // #EXP-2685: Tab inside a reveal Row reaches its controls.
+  onMount(() => {
+    if (rootEl) onCleanup(attachRowRevealTab(rootEl))
   })
   onMount(() => {
     const el = rootEl

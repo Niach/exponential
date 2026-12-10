@@ -224,14 +224,17 @@ impl Painter<'_> {
 }
 
 /// Every node the painter must have painted: not hidden, no hidden
-/// ancestor, in the main tree or an open layer.
+/// ancestor, in the main tree or an open layer. #EXP-2685: the subtree of
+/// a `display: none` box paints nothing (SwiftUI and Compose leave it out
+/// too); the box itself is still traced.
 fn visible(v: &SurfaceView) -> Vec<u32> {
     let nodes = v.placed_nodes();
     let open: Vec<u32> = v.layers().iter().map(|l| l.layer).collect();
     let mut shown = vec![false; nodes.len()];
+    let none = |i: u32| v.painted_style(&nodes[i as usize].id).is_some_and(|s| s.display_none);
     for n in nodes {
         let parent_ok = match n.parent {
-            Some(p) => shown[p as usize] || nodes[p as usize].layer != n.layer,
+            Some(p) => (shown[p as usize] && !none(p)) || nodes[p as usize].layer != n.layer,
             None => true,
         };
         shown[n.index as usize] = !n.hidden && parent_ok && (n.layer == 0 || open.contains(&n.layer));

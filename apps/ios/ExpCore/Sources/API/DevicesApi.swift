@@ -20,6 +20,17 @@ private struct ModelCommandInput: Encodable {
     let deviceId: String
     let action: String
     let modelId: String
+    /// #EXP-2302: a peer row's Download pulls from this own device (nil = omitted).
+    let fromDeviceId: String?
+}
+
+/// #EXP-2302: `devices.privateModels`' answer (device-models.json STORAGE).
+private struct PrivateModelsAnswer: Decodable {
+    struct Device: Decodable {
+        let deviceId: String
+        let items: [DeviceModels.Item]
+    }
+    let devices: [Device]
 }
 
 private struct RenameDeviceInput: Encodable {
@@ -414,12 +425,25 @@ public final class DevicesApi: Sendable {
     /// #EXP-2248: queue a model action (`download | retry | remove |
     /// activate`) on one of the caller's own devices; the device runs it and
     /// re-reports `models` through the devices shape.
-    public func modelCommand(accountId: String, deviceId: String, action: String, modelId: String) async throws {
+    /// #EXP-2302: `fromDeviceId` = a peer row's source (another own device).
+    public func modelCommand(
+        accountId: String, deviceId: String, action: String, modelId: String, fromDeviceId: String? = nil
+    ) async throws {
         try await trpc.mutationVoid(
             accountId: accountId,
             path: "devices.modelCommand",
-            input: ModelCommandInput(deviceId: deviceId, action: action, modelId: modelId)
+            input: ModelCommandInput(deviceId: deviceId, action: action, modelId: modelId, fromDeviceId: fromDeviceId)
         )
+    }
+
+    /// #EXP-2302 (device-models.json STORAGE): owner-only, input-less: the
+    /// private `ui` items of the CALLER's devices, which `devices.models` no
+    /// longer syncs; deviceId → items.
+    public func privateModels(accountId: String) async throws -> [String: [DeviceModels.Item]] {
+        let answer: PrivateModelsAnswer = try await trpc.query(accountId: accountId, path: "devices.privateModels")
+        var out: [String: [DeviceModels.Item]] = [:]
+        for device in answer.devices { out[device.deviceId] = device.items }
+        return out
     }
 
     /// Forget a machine — drops the registry row only. A still-running daemon

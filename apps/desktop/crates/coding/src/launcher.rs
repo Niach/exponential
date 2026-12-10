@@ -1924,7 +1924,7 @@ fn attach_genui(
     label: &str,
 ) -> bool {
     let login = crate::genui_tool::resolve_login(report, &deps.settings, &deps.data_dir);
-    crate::genui_tool::attach(&deps.settings.genui_settings(), login, team_mcp, session_id, label)
+    crate::genui_tool::attach(&deps.settings.genui_settings(), login, &deps.data_dir, team_mcp, session_id, label)
 }
 
 /// EXP-1196/EXP-1236: what this launch carries beyond the playbook, for

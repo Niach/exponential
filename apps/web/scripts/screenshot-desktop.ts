@@ -40,7 +40,7 @@
  * Runs until Ctrl-C. Keep it running for the whole fastlane capture.
  */
 import { resolve } from "node:path"
-import { and, eq, ne } from "drizzle-orm"
+import { and, eq, inArray, ne } from "drizzle-orm"
 import { contract } from "@exp/domain-contract"
 import { elicitationCard, type ElicitationRequest } from "@exp/domain-contract/elicitation-card"
 import { db } from "@/db/connection"
@@ -68,8 +68,10 @@ import {
   DEMO_AGENT_CONVERSATION_ID,
   DEMO_DEVICE_ID,
   DEMO_DEVICE_LABEL,
+  DEMO_DEVICE_GENUI_MODEL,
   DEMO_DEVICE_VERSION,
   DEMO_EMAIL,
+  DEMO_PEER_DEVICES,
   DEMO_FEED_QUESTION,
   DEMO_STEERED_SESSION_ID,
   DEMO_CHAT_ID,
@@ -101,6 +103,9 @@ const CAPS = [
   // #EXP-2248: it runs the model commands (device-models.json `cap`), so the
   // device settings' Models section offers its actions.
   `models`,
+  // #EXP-2302: its genUI model is picked per device (genui-model.json `cap`),
+  // so the device settings' genUI picker is live and lists the local models.
+  `genui-model`,
 ]
 
 const RECONNECT_MS = 2_000
@@ -924,7 +929,7 @@ async function main() {
         caps: CAPS,
         // #EXP-1899: its Computer use switch is on, so the composer "+" menu
         // offers the Computer use row (composer-menu.json `computerUse.offered`).
-        launchDefaults: { computerUse: true },
+        launchDefaults: { computerUse: true, genuiModel: DEMO_DEVICE_GENUI_MODEL },
         agentAccounts: report.agentAccounts,
         agentUsage: report.agentUsage,
         agentUsageAt: now,
@@ -941,12 +946,28 @@ async function main() {
           agents: AGENTS,
           acpAgents: AGENTS,
           caps: CAPS,
-          launchDefaults: { computerUse: true },
+          launchDefaults: { computerUse: true, genuiModel: DEMO_DEVICE_GENUI_MODEL },
           agentAccounts: report.agentAccounts,
           agentUsage: report.agentUsage,
           agentUsageAt: now,
         },
       })
+      .then(() =>
+        // #EXP-2302: the demo user's other ONLINE own device (a peer row's
+        // Download source) beats with it.
+        db
+          .update(devices)
+          .set({ lastSeenAt: now })
+          .where(
+            and(
+              eq(devices.userId, userId),
+              inArray(
+                devices.deviceId,
+                DEMO_PEER_DEVICES.filter((peer) => peer.online).map((peer) => peer.deviceId)
+              )
+            )
+          )
+      )
       .catch((err) => console.error(`[device heartbeat]`, err))
   }
   await touchDevice()
