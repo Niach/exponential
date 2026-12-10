@@ -261,7 +261,9 @@ impl SurfaceView {
         if let Some(i) = self.cache.index_of(id) {
             self.surface.mark_dirty(i);
             self.changed = true;
-            cx.notify();
+            // #PERF-18: its unit repaints (the host's content moved).
+            self.row_dirty(i);
+            self.notify_tracked(cx);
         }
     }
 
@@ -280,10 +282,11 @@ impl SurfaceView {
             if let Some(i) = self.cache.index_of(&id) {
                 self.surface.mark_dirty(i);
                 self.changed = true;
+                self.row_dirty(i);
             }
         }
         if self.changed {
-            cx.notify();
+            self.notify_tracked(cx);
         }
     }
 
