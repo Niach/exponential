@@ -3029,7 +3029,7 @@ fn run_device_command(
                 None => (false, "Malformed command payload.".to_string()),
                 Some(model_id) => {
                     let report = etalk_engine::device_models::report(&ctx.data_dir);
-                    match etalk::device_models::run(action, model_id, &report) {
+                    match etalk_engine::device_models::run(&ctx.data_dir, action, model_id, &report) {
                         Ok(done) => (true, done),
                         Err(refused) => (false, refused),
                     }

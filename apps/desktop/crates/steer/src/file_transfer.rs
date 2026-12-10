@@ -18,6 +18,16 @@
 //!   resolved through its existing parent and must not exist yet;
 //! - every transfer is logged (here and in the server's `device_transfers`).
 //!
+//! #EXP-2302 MODEL MODE (device-models.json STORAGE): a payload with
+//! `modelId` moves one of the owner's private `ui` models. No path comes
+//! from the server: the source serves ONLY the GGUF of a model it holds an
+//! installed manifest for (`genui_local::store`), the destination pulls it
+//! into a fresh staging dir under its models dir and installs it only when
+//! its sha256 equals the one the SERVER recorded from the source's report
+//! (in the command, never a hash the source sends); a mismatch discards the
+//! staging dir and the transfer fails with the checksum sentence. The peer
+//! rules above are the same (the queued same-owner installs only).
+//!
 //! Reports (`devices.reportTransfer`): the destination's counters about
 //! every 5 s, the source's check about every 30 s; `ok: false` = the
 //! transfer already ended (the person cancelled it) and the machine stops.
@@ -410,12 +420,21 @@ async fn send(inner: &Arc<Inner>, command: &PendingCommand, transfer_id: &str) -
         Ok(p) => p,
         Err(e) => return fail(inner, transfer_id, role, e).await,
     };
-    let root = match inner.policy.source(&field(command, "srcPath")) {
-        Ok(r) => r,
-        Err(e) => return fail(inner, transfer_id, role, format!("source: {e}")).await,
+    let model_id = field(command, "modelId");
+    let (root, refuse) = if model_id.is_empty() {
+        match inner.policy.source(&field(command, "srcPath")) {
+            Ok(r) => (r, inner.policy.read_filter()),
+            Err(e) => return fail(inner, transfer_id, role, format!("source: {e}")).await,
+        }
+    } else {
+        // #EXP-2302: only the GGUF of an installed model, resolved by id.
+        match genui_local::store::installed(&inner.data_dir, &model_id).map(|_| genui_local::store::model_file(&inner.data_dir, &model_id)) {
+            Some(Ok(file)) => (file, Arc::new(|_: &Path| false) as PathFilter),
+            _ => return fail(inner, transfer_id, role, format!("This device has no model {model_id}.")).await,
+        }
     };
     log::info!("file transfer {transfer_id}: serving {} to {} install(s)", root.display(), peers.len());
-    let mut end = node.xfer_offer(XferOffer { id: transfer_id.to_string(), peers, root, refuse: inner.policy.read_filter() });
+    let mut end = node.xfer_offer(XferOffer { id: transfer_id.to_string(), peers, root, refuse });
     if let Some(answer) = report(inner, base(transfer_id, role, "running")).await.filter(|a| !a.ok) {
         node.xfer_withdraw(transfer_id);
         return (answer.status == "done", format!("Transfer {}.", answer.status));
@@ -463,12 +482,100 @@ async fn receive(inner: &Arc<Inner>, command: &PendingCommand, transfer_id: &str
         Err(e) => return fail(inner, transfer_id, role, e).await,
     };
     let journal = journal_path(&inner.data_dir, transfer_id);
+    let model = model_manifest(command);
+    if !field(command, "modelId").is_empty() && model.is_none() {
+        return fail(inner, transfer_id, role, "Malformed command payload (model).".into()).await;
+    }
     // A resumed transfer's destination exists already: resolve it as is
     // (enet-core refuses an existing one only on a fresh transfer).
-    let dest = match inner.policy.destination(&field(command, "destPath")) {
-        Ok(d) => d,
-        Err(e) => return fail(inner, transfer_id, role, format!("destination: {e}")).await,
+    let dest = match &model {
+        Some(manifest) => match model_destination(&inner.data_dir, manifest, journal.exists()) {
+            Ok(d) => d,
+            Err(e) => return fail(inner, transfer_id, role, e).await,
+        },
+        None => match inner.policy.destination(&field(command, "destPath")) {
+            Ok(d) => d,
+            Err(e) => return fail(inner, transfer_id, role, format!("destination: {e}")).await,
+        },
     };
+    if let Some(manifest) = &model {
+        genui_local::local::pull_started(manifest);
+    }
+    let outcome = receive_into(inner, &node, &peers, transfer_id, &dest, &journal, model.as_ref()).await;
+    if let Some(manifest) = &model {
+        let result = if outcome.0 {
+            let staging = dest.parent().map(Path::to_path_buf).unwrap_or_default();
+            let installed = genui_local::store::install_pulled(&inner.data_dir, &staging, manifest);
+            match &installed {
+                Ok(()) => {
+                    report(
+                        inner,
+                        TransferReport {
+                            files: Some(1),
+                            files_done: Some(1),
+                            bytes: Some(manifest.bytes),
+                            bytes_done: Some(manifest.bytes),
+                            ..base(transfer_id, role, "done")
+                        },
+                    )
+                    .await;
+                }
+                Err(err) => {
+                    report(inner, TransferReport { error: Some(err.clone()), ..base(transfer_id, role, "failed") }).await;
+                }
+            }
+            installed
+        } else {
+            Err(outcome.1.clone())
+        };
+        genui_local::local::pull_ended(&inner.data_dir, &manifest.id, result.clone());
+        return match result {
+            Ok(()) => (true, format!("{} installed, its sha256 verified.", manifest.name)),
+            Err(err) => (false, err),
+        };
+    }
+    outcome
+}
+
+/// #EXP-2302: the manifest the server recorded (strings in the payload).
+fn model_manifest(command: &PendingCommand) -> Option<genui_local::store::Manifest> {
+    let id = field(command, "modelId");
+    let sha256 = field(command, "sha256").to_ascii_lowercase();
+    let bytes = command.payload["bytes"].as_str().and_then(|b| b.parse().ok()).or_else(|| command.payload["bytes"].as_u64())?;
+    let valid = genui_local::store::valid_id(&id) && sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit());
+    let some = |key: &str| Some(field(command, key)).filter(|v| !v.trim().is_empty());
+    valid.then(|| genui_local::store::Manifest {
+        name: some("name").unwrap_or_else(|| id.clone()),
+        id,
+        version: some("version"),
+        quant: some("quant"),
+        bytes,
+        sha256,
+    })
+}
+
+/// #EXP-2302: where a pulled model lands: `<staging>/model.gguf` (a fresh
+/// staging dir, kept as is when the journal says the pull resumes).
+fn model_destination(data_dir: &Path, manifest: &genui_local::store::Manifest, resume: bool) -> Result<PathBuf, String> {
+    if genui_local::store::installed(data_dir, &manifest.id).is_some() {
+        return Err(format!("{} is already on this device.", manifest.name));
+    }
+    let staging = genui_local::store::ui_dir(data_dir).join(format!("{}{}", genui_local::store::STAGING_PREFIX, manifest.id));
+    let staging = if resume && staging.is_dir() { staging } else { genui_local::store::staging_dir(data_dir, &manifest.id)? };
+    Ok(staging.join(genui_local::store::MODEL_FILE))
+}
+
+async fn receive_into(
+    inner: &Arc<Inner>,
+    node: &Arc<enet_core::Node>,
+    peers: &[EndpointId],
+    transfer_id: &str,
+    dest: &Path,
+    journal: &Path,
+    model: Option<&genui_local::store::Manifest>,
+) -> (bool, String) {
+    let role = "receive";
+    let (node, peers, dest, journal) = (Arc::clone(node), peers.to_vec(), dest.to_path_buf(), journal.to_path_buf());
     log::info!("file transfer {transfer_id}: receiving into {} ({} peer install(s))", dest.display(), peers.len());
     let progress = Arc::new(XferProgress::default());
     let mut backoff = BACKOFF_MIN;
@@ -490,6 +597,11 @@ async fn receive(inner: &Arc<Inner>, command: &PendingCommand, transfer_id: &str
                 _ = tokio::time::sleep(PROGRESS_EVERY) => {
                     let done = progress.bytes_done.load(Ordering::Relaxed);
                     if done > last_progress.1 { last_progress = (Instant::now(), done); }
+                    if let Some(manifest) = model {
+                        // Whole percent steps: the Models report moves at most 100 times.
+                        let total = manifest.bytes.max(1);
+                        genui_local::local::pull_progress(&manifest.id, done * 100 / total * total / 100);
+                    }
                     let answer = report(inner, TransferReport {
                         files: Some(progress.files.load(Ordering::Relaxed)),
                         files_done: Some(progress.files_done.load(Ordering::Relaxed)),
@@ -513,7 +625,8 @@ async fn receive(inner: &Arc<Inner>, command: &PendingCommand, transfer_id: &str
         match result {
             Ok(summary) => {
                 let _ = tokio::fs::remove_file(&journal).await;
-                report(
+                // A model is done only once its sha256 is checked (the caller).
+                if model.is_none() { report(
                     inner,
                     TransferReport {
                         files: Some(summary.files),
@@ -524,7 +637,7 @@ async fn receive(inner: &Arc<Inner>, command: &PendingCommand, transfer_id: &str
                         ..base(transfer_id, role, "done")
                     },
                 )
-                .await;
+                .await; }
                 let resumed = if summary.resumed_files > 0 { format!(" ({} already there from an earlier attempt)", summary.resumed_files) } else { String::new() };
                 let skipped = if summary.skipped.is_empty() { String::new() } else { format!(", {} skipped", summary.skipped.len()) };
                 return (true, format!("Received {} files, {} bytes{resumed}{skipped}, every checksum verified.", summary.files, summary.bytes));

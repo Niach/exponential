@@ -1,0 +1,26 @@
+[package]
+name = "genui-local"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "#EXP-2302: private local genUI (Express) models: the owner's imported GGUFs, the pinned llama-server runtime, the Express GBNF from the eui catalog."
+repository = "https://github.com/Niach/exponential"
+
+[dependencies]
+eui-core = { path = "../eui-core", default-features = false, features = ["express"] }
+serde = { workspace = true }
+# `preserve_order`: the grammar walks the catalog in source order (rule
+# numbering = the Python generator's).
+serde_json = { workspace = true, features = ["preserve_order"] }
+log = "0.4"
+# #EXP-2302 device half: the wire types of `devices.models`, the pinned
+# artifact machinery (download, sha256 before unpack, re-hash before use),
+# the HTTP client every crate builds through.
+etalk = { path = "../etalk", default-features = false }
+etalk-crispasr = { path = "../etalk-crispasr" }
+exp-http = { path = "../exp-http" }
+reqwest = { workspace = true }
+sha2 = { workspace = true }
+uuid = { workspace = true }
+libc = { workspace = true }

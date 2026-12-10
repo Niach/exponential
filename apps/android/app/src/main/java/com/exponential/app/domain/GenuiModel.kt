@@ -29,6 +29,8 @@ object GenuiModel {
     const val LOCAL_PREFIX = "local:"
     const val LOCAL_ID_PATTERN = "^[a-z0-9][a-z0-9._-]{0,63}$"
     const val FALLBACK_DEFAULT = "haiku"
+    /** #EXP-2302: the local model `local` / `local:` alone means. */
+    const val LOCAL_DEFAULT = "r6-2b"
 
     data class Hosted(val value: String, val label: String)
 
@@ -76,10 +78,14 @@ object GenuiModel {
 
     /** The clamp every reader applies: an unknown model is dropped (= Off,
      *  never stored as `off`), an unknown fallback is dropped (= the default). */
-    fun clamp(input: Settings): Settings = Settings(
-        genuiModel = input.genuiModel?.takeIf { it in HOSTED_VALUES || isLocal(it) },
-        genuiFallback = input.genuiFallback?.takeIf { it == OFF || it in HOSTED_VALUES },
-    )
+    fun clamp(input: Settings): Settings {
+        // #EXP-2302: `local` or `local:` alone = the default local model.
+        val model = input.genuiModel?.let { if (it == LOCAL_PREFIX.dropLast(1) || it == LOCAL_PREFIX) "$LOCAL_PREFIX$LOCAL_DEFAULT" else it }
+        return Settings(
+            genuiModel = model?.takeIf { it in HOSTED_VALUES || isLocal(it) },
+            genuiFallback = input.genuiFallback?.takeIf { it == OFF || it in HOSTED_VALUES },
+        )
+    }
 
     /** The stored model, [OFF] when absent or unknown. */
     fun modelValue(settings: Settings): String = clamp(settings).genuiModel ?: OFF
@@ -115,6 +121,8 @@ object GenuiModel {
         val online: Boolean,
         val capable: Boolean,
         val device: String,
+        /** #EXP-2302: the owner's other devices (device-models.json ctx.peers). */
+        val peers: List<DeviceModels.Peer>? = null,
     )
 
     data class Choice(val value: String, val label: String, val disabled: Boolean, val description: String?)
@@ -163,7 +171,7 @@ object GenuiModel {
     fun view(ctx: Context): View {
         val disabled = !ctx.local && (!ctx.owner || !ctx.capable)
         val off = Choice(OFF, Copy.OFF, disabled = false, description = null)
-        val locals = ctx.models?.items.orEmpty().filter { it.kind == "ui" }.map { item ->
+        val locals = DeviceModels.items(ctx.models, ctx.owner, ctx.local, ctx.peers).map { it.item }.filter { it.kind == "ui" }.map { item ->
             val ready = localInstalled(item.state)
             Choice(
                 value = "$LOCAL_PREFIX${item.id}",

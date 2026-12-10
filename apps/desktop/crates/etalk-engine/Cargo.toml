@@ -19,6 +19,8 @@ readme = "../etalk/README.md"
 # dependency keeps it on there (one feature set per build).
 etalk = { path = "../etalk", default-features = false }
 etalk-crispasr = { path = "../etalk-crispasr" }
+# #EXP-2302: the local UI generation models join the Models report.
+genui-local = { path = "../genui-local" }
 # EXP-1424: the wake word's model detector (tract, pure Rust) for phrases
 # with a published model; the files are pinned downloads like the others.
 etalk-wakeword = { path = "../etalk-wakeword" }

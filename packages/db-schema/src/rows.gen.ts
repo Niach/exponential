@@ -388,6 +388,7 @@ export const devicesColumns = {
   agentUsageAt: z.date().nullable(),
   doctor: json.nullable() as unknown as z.ZodType<Row<typeof S.devices>["doctor"]>,
   models: json.nullable() as unknown as z.ZodType<Row<typeof S.devices>["models"]>,
+  modelsPrivate: json.nullable() as unknown as z.ZodType<Row<typeof S.devices>["modelsPrivate"]>,
   publicKey: z.string().max(64).nullable(),
   runner: json.nullable() as unknown as z.ZodType<Row<typeof S.devices>["runner"]>,
   createdAt: z.date(),

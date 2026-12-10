@@ -80,6 +80,10 @@ pub struct ModelItem {
     pub active: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs: Option<Needs>,
+    /// #EXP-2302: an imported `ui` model's manifest hash (the server moves
+    /// `ui` items into the owner-only `models_private`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 /// The kinds Voice manages (device-models.json `kinds[].managed`): it
@@ -164,7 +168,8 @@ pub fn plan(action: &str, model_id: &str, report: &DeviceModels) -> Result<Plan,
             _ => Err(format!("Unknown model action {action}.")),
         };
     }
-    // UI generation and local LLMs: no such model ships in this build yet.
+    // UI generation (#EXP-2302) runs through `genui_local::local::run` on
+    // the hosts; anything else ships in no build yet.
     Err(format!("{} cannot be managed by this version of the app.", item.name))
 }
 

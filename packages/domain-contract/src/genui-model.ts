@@ -7,7 +7,7 @@
 // The fixture's `$comment` holds the rules; this is the reference.
 
 import fixture from "../fixtures-runtime/genui-model.json" with { type: "json" }
-import type { DeviceModels } from "./device-models"
+import { deviceModelItems, type DeviceModelPeer, type DeviceModels } from "./device-models"
 
 export const GENUI_MODEL_COPY = fixture.copy
 export const GENUI_MODEL_TEST_IDS = fixture.testIds
@@ -17,6 +17,8 @@ export const GENUI_MODEL_CAP = fixture.cap
 export const GENUI_MODEL_OFF = fixture.off
 export const GENUI_MODEL_LOCAL_PREFIX = fixture.localPrefix
 export const GENUI_FALLBACK_DEFAULT = fixture.fallbackDefault
+/** #EXP-2302: the local model `local` / `local:` alone means. */
+export const GENUI_LOCAL_DEFAULT = fixture.localDefault
 export const GENUI_HOSTED = fixture.hosted as { value: string; label: string }[]
 /** The `generate_ui` tool the device serves while the setting is on. */
 export const GENUI_TOOL = fixture.tool
@@ -33,6 +35,8 @@ export interface GenuiModelContext {
   settings: GenuiSettings
   /** `devices.models` (device-models.json), null = never reported. */
   models: DeviceModels | null
+  /** #EXP-2302: the owner's other devices (device-models.json ctx.peers). */
+  peers?: DeviceModelPeer[] | null
   /** `claudeSignedIn(devices.agent_accounts)`. */
   claudeSignedIn: boolean
   /** The client IS this device (its own IDE). */
@@ -63,7 +67,7 @@ export interface GenuiAvailability {
   claudeSignedIn: boolean
   /** The ids of the `ui` models the device holds (`installed` or `bundled`). */
   installed: string[]
-  /** This build runs local genUI models (phase 1: false). */
+  /** This build carries the UI runtime and `runtime.genui` is installed. */
   localRuntime: boolean
 }
 
@@ -91,7 +95,8 @@ function isLocal(value: string): boolean {
  *  fallback that is not Off or hosted is dropped (= the default). */
 export function clampGenuiSettings(input: GenuiSettings): GenuiSettings {
   const out: GenuiSettings = {}
-  const model = input.genuiModel
+  let model = input.genuiModel
+  if (model === GENUI_MODEL_LOCAL_PREFIX.slice(0, -1) || model === GENUI_MODEL_LOCAL_PREFIX) model = `${GENUI_MODEL_LOCAL_PREFIX}${GENUI_LOCAL_DEFAULT}`
   if (typeof model === `string` && (HOSTED_VALUES.includes(model) || isLocal(model))) out.genuiModel = model
   const fallback = input.genuiFallback
   if (typeof fallback === `string` && (fallback === GENUI_MODEL_OFF || HOSTED_VALUES.includes(fallback))) {
@@ -154,7 +159,7 @@ function notice(ctx: GenuiModelContext): GenuiModelView[`notice`] {
 export function genuiModelView(ctx: GenuiModelContext): GenuiModelView {
   const disabled = !ctx.local && (!ctx.owner || !ctx.capable)
   const off: GenuiChoice = { value: GENUI_MODEL_OFF, label: COPY.off, disabled: false, description: null }
-  const locals: GenuiChoice[] = (ctx.models?.items ?? [])
+  const locals: GenuiChoice[] = deviceModelItems(ctx.models, ctx)
     .filter((item) => item.kind === `ui`)
     .map((item) => {
       const ready = localInstalled(item.state)

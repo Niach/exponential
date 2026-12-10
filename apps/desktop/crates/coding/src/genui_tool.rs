@@ -93,6 +93,11 @@ pub fn tools() -> Vec<Value> {
 /// is none.
 pub type Ask = Arc<dyn Fn(&str, &str) -> Result<String, String> + Send + Sync>;
 
+/// #EXP-2302: one LOCAL completion: (model id, the tool's arguments, the
+/// attempt, 0 = first) → the raw answer (the training prompt format and the
+/// grammar are the callee's: `genui_local::local::complete`).
+pub type LocalAsk = Arc<dyn Fn(&str, &Value, u32) -> Result<String, String> + Send + Sync>;
+
 /// What a run reaches the endpoint with.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Grant {
@@ -110,6 +115,7 @@ impl std::fmt::Debug for Grant {
 struct Run {
     effective: Effective,
     ask: Ask,
+    local: LocalAsk,
 }
 
 static RUNS: Mutex<Option<HashMap<String, Arc<Run>>>> = Mutex::new(None);
@@ -127,7 +133,7 @@ impl emcp::ToolProvider for Provider {
 
     fn call(&self, caller: &emcp::Caller, name: &str, arguments: Value) -> Value {
         match run_of(caller.session_id.as_str()) {
-            Some(run) => call(&run.effective, run.ask.as_ref(), name, &arguments),
+            Some(run) => call(&run.effective, run.ask.as_ref(), run.local.as_ref(), name, &arguments),
             // Revoked between the token check and here.
             None => error_result(model::unavailable_message(&[])),
         }
@@ -151,13 +157,13 @@ fn live() -> Result<&'static emcp::Server, String> {
 
 /// Admit `session_id` to `generate_ui`, its calls walking `effective` with
 /// `ask`. A second grant replaces the first (a resume).
-pub fn grant(session_id: &str, label: &str, effective: Effective, ask: Ask) -> Result<Grant, String> {
+pub fn grant(session_id: &str, label: &str, effective: Effective, ask: Ask, local: LocalAsk) -> Result<Grant, String> {
     let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
     let server = live()?;
     RUNS.lock()
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(HashMap::new)
-        .insert(session_id.to_string(), Arc::new(Run { effective, ask }));
+        .insert(session_id.to_string(), Arc::new(Run { effective, ask, local }));
     Ok(Grant { url: server.url().to_string(), token: server.grant(&id, label).into() })
 }
 
@@ -172,10 +178,46 @@ pub fn revoke(session_id: &str) {
     }
 }
 
-/// What this device can run, phase 1: the claude login (the one a fresh
-/// launch would run on, [`Translator::resolve`]); no local models yet.
-pub fn availability(translator: Option<&Translator>) -> Availability {
-    Availability { claude_signed_in: translator.is_some(), installed: Vec::new(), local_runtime: false }
+/// What this device can run: the claude login (the one a fresh launch would
+/// run on, [`Translator::resolve`]) and (#EXP-2302) the imported `ui` models
+/// with the UI runtime downloaded.
+pub fn availability(translator: Option<&Translator>, data_dir: &Path) -> Availability {
+    let (installed, local_runtime) = genui_local::local::availability(data_dir);
+    Availability { claude_signed_in: translator.is_some(), installed, local_runtime }
+}
+
+/// #EXP-2302: how long a local model stays loaded after its last answer.
+pub fn local_warm() -> Duration {
+    Duration::from_secs(model::tool()["localWarmMinutes"].as_u64().unwrap_or(10) * 60)
+}
+
+/// #EXP-2302: the real local call: the machine's llama-server.
+pub fn local_ask(data_dir: &Path) -> LocalAsk {
+    let data_dir = data_dir.to_path_buf();
+    Arc::new(move |id: &str, arguments: &Value, attempt: u32| {
+        genui_local::local::complete(&data_dir, id, arguments, attempt, timeout(), local_warm())
+    })
+}
+
+/// #EXP-2302: one `generate_ui` call outside a run (`exponential models
+/// generate`, the hand check): the device's settings, its doctor's login,
+/// its local models, the same chain and checks a run's tool walks.
+pub fn generate_here(settings: &Settings, data_dir: &Path, arguments: &Value) -> (Effective, Result<(String, String), String>) {
+    let genui = settings.genui_settings();
+    genui_local::local::set_genui_model(model::clamp(&genui).genui_model.as_deref());
+    let report = crate::doctor::run_doctor(settings, data_dir);
+    let login = resolve_login(&report, settings, data_dir);
+    let effective = model::effective_genui_model(&genui, &availability(login.as_ref(), data_dir));
+    if !effective.on {
+        return (effective, Err("The genUI model is Off on this device.".into()));
+    }
+    let ask: Ask = match login {
+        Some(login) => claude_ask(login),
+        None => Arc::new(|_: &str, _: &str| -> Result<String, String> { Err(model::copy("errors.reasons.noLogin").to_string()) }),
+    };
+    let local = local_ask(data_dir);
+    let result = generate_by(&effective, ask.as_ref(), local.as_ref(), arguments);
+    (effective, result)
 }
 
 /// The doctor's claude login as the calls' runner (its own scratch dir).
@@ -213,11 +255,13 @@ pub fn claude_ask(login: Translator) -> Ask {
 pub fn attach(
     settings: &GenuiSettings,
     login: Option<Translator>,
+    data_dir: &Path,
     team_mcp: &mut ResolvedMcp,
     session_id: &str,
     label: &str,
 ) -> bool {
-    let effective = model::effective_genui_model(settings, &availability(login.as_ref()));
+    genui_local::local::set_genui_model(model::clamp(settings).genui_model.as_deref());
+    let effective = model::effective_genui_model(settings, &availability(login.as_ref(), data_dir));
     if !effective.on {
         return false;
     }
@@ -226,11 +270,11 @@ pub fn attach(
         // The chain holds no hosted model then; never called.
         None => Arc::new(|_: &str, _: &str| -> Result<String, String> { Err(model::copy("errors.reasons.noLogin").to_string()) }),
     };
-    attach_with(effective, ask, team_mcp, session_id, label)
+    attach_with(effective, ask, local_ask(data_dir), team_mcp, session_id, label)
 }
 
-pub(crate) fn attach_with(effective: Effective, ask: Ask, team_mcp: &mut ResolvedMcp, session_id: &str, label: &str) -> bool {
-    match grant(session_id, label, effective, ask) {
+pub(crate) fn attach_with(effective: Effective, ask: Ask, local: LocalAsk, team_mcp: &mut ResolvedMcp, session_id: &str, label: &str) -> bool {
+    match grant(session_id, label, effective, ask, local) {
         Ok(grant) => {
             crate::mcp_servers::attach_genui(team_mcp, &grant);
             true
@@ -247,11 +291,11 @@ fn error_result(text: String) -> Value {
 }
 
 /// One `tools/call` as an MCP call result.
-pub fn call(effective: &Effective, ask: &dyn Fn(&str, &str) -> Result<String, String>, name: &str, arguments: &Value) -> Value {
+pub fn call(effective: &Effective, ask: &dyn Fn(&str, &str) -> Result<String, String>, local: &dyn Fn(&str, &Value, u32) -> Result<String, String>, name: &str, arguments: &Value) -> Value {
     if name != tool_name() {
         return error_result(format!("Unknown tool: {name}"));
     }
-    match generate(effective, ask, arguments) {
+    match generate(effective, ask, local, arguments) {
         Ok(block) => json!({ "content": [{ "type": "text", "text": block }] }),
         Err(message) => error_result(message),
     }
@@ -299,7 +343,22 @@ pub fn check(answer: &str) -> Result<String, String> {
 
 /// Walk the chain: `Ok` = the checked block wrapped in `<a2ui>` tags, `Err`
 /// = the tool's error text.
-pub fn generate(effective: &Effective, ask: &dyn Fn(&str, &str) -> Result<String, String>, arguments: &Value) -> Result<String, String> {
+pub fn generate(
+    effective: &Effective,
+    ask: &dyn Fn(&str, &str) -> Result<String, String>,
+    local: &dyn Fn(&str, &Value, u32) -> Result<String, String>,
+    arguments: &Value,
+) -> Result<String, String> {
+    generate_by(effective, ask, local, arguments).map(|(block, _)| block)
+}
+
+/// [`generate`] plus the model that answered (the chain entry).
+pub fn generate_by(
+    effective: &Effective,
+    ask: &dyn Fn(&str, &str) -> Result<String, String>,
+    local: &dyn Fn(&str, &Value, u32) -> Result<String, String>,
+    arguments: &Value,
+) -> Result<(String, String), String> {
     let prompt = request_prompt(arguments)?;
     let mut parts: Vec<Failure> = effective
         .skipped
@@ -309,6 +368,25 @@ pub fn generate(effective: &Effective, ask: &dyn Fn(&str, &str) -> Result<String
     for alias in &effective.chain {
         let mut last: Option<(String, String)> = None;
         let mut failure = None;
+        // #EXP-2302: a local model answers in its training format under the
+        // grammar; a retry is the same prompt hotter (as it was benched), and
+        // its stage-A flavour is normalised before the core compile.
+        if let Some(id) = alias.strip_prefix(model::local_prefix()) {
+            for attempt in 0..=retries() as u32 {
+                match local(id, arguments, attempt) {
+                    Ok(answer) => match check(&genui_local::flavour::normalize(&answer)) {
+                        Ok(block) => return Ok((format!("<a2ui>\n{block}\n</a2ui>"), alias.clone())),
+                        Err(message) => failure = Some(Failure { model: alias.clone(), reason: "failedChecks".into(), message: Some(message) }),
+                    },
+                    Err(message) => {
+                        failure = Some(Failure { model: alias.clone(), reason: "failedCall".into(), message: Some(message) });
+                        break;
+                    }
+                }
+            }
+            parts.extend(failure);
+            continue;
+        }
         for _ in 0..=retries() {
             let asked = match &last {
                 None => prompt.clone(),
@@ -325,7 +403,7 @@ pub fn generate(effective: &Effective, ask: &dyn Fn(&str, &str) -> Result<String
                 }
             };
             match check(&answer) {
-                Ok(block) => return Ok(format!("<a2ui>\n{block}\n</a2ui>")),
+                Ok(block) => return Ok((format!("<a2ui>\n{block}\n</a2ui>"), alias.clone())),
                 Err(message) => {
                     failure = Some(Failure { model: alias.clone(), reason: "failedChecks".into(), message: Some(message.clone()) });
                     last = Some((answer, message));
@@ -398,7 +476,7 @@ mod tests {
     #[test]
     fn a_bad_block_retries_with_the_compiler_message_then_succeeds() {
         let (ask, seen) = scripted(vec![Ok(BAD), Ok(GOOD)]);
-        let got = generate(&on("sonnet", "haiku"), &ask, &json!({ "request": "Hi" })).unwrap();
+        let got = generate(&on("sonnet", "haiku"), &ask, &no_local, &json!({ "request": "Hi" })).unwrap();
         assert_eq!(got, GOOD);
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 2);
@@ -411,7 +489,7 @@ mod tests {
     #[test]
     fn three_bad_blocks_fall_back_to_the_next_model() {
         let (ask, seen) = scripted(vec![Ok(BAD), Ok(BAD), Ok(BAD), Ok(GOOD)]);
-        assert!(generate(&on("sonnet", "haiku"), &ask, &json!({ "request": "Hi" })).is_ok());
+        assert!(generate(&on("sonnet", "haiku"), &ask, &no_local, &json!({ "request": "Hi" })).is_ok());
         let models: Vec<String> = seen.lock().unwrap().iter().map(|(m, _)| m.clone()).collect();
         assert_eq!(models, ["sonnet", "sonnet", "sonnet", "haiku"]);
     }
@@ -419,7 +497,7 @@ mod tests {
     #[test]
     fn a_failed_call_goes_straight_to_the_next_model() {
         let (ask, seen) = scripted(vec![Err("no answer within 120 s"), Ok(GOOD)]);
-        assert!(generate(&on("sonnet", "haiku"), &ask, &json!({ "request": "Hi" })).is_ok());
+        assert!(generate(&on("sonnet", "haiku"), &ask, &no_local, &json!({ "request": "Hi" })).is_ok());
         let models: Vec<String> = seen.lock().unwrap().iter().map(|(m, _)| m.clone()).collect();
         assert_eq!(models, ["sonnet", "haiku"]);
     }
@@ -428,14 +506,47 @@ mod tests {
     fn nothing_left_is_the_unavailable_message() {
         let (ask, _) = scripted(vec![Ok(BAD), Ok(BAD), Ok(BAD), Err("claude exited with exit status: 1")]);
         let effective = on("sonnet", "haiku");
-        let err = generate(&effective, &ask, &json!({ "request": "Hi" })).unwrap_err();
+        let err = generate(&effective, &ask, &no_local, &json!({ "request": "Hi" })).unwrap_err();
         let expect = model::unavailable_message(&[
             Failure { model: "sonnet".into(), reason: "failedChecks".into(), message: Some(check(BAD).unwrap_err()) },
             Failure { model: "haiku".into(), reason: "failedCall".into(), message: Some("claude exited with exit status: 1".into()) },
         ]);
         assert_eq!(err, expect);
-        let result = call(&effective, &ask_never(), "generate_ui", &json!({}));
+        let result = call(&effective, &ask_never(), &no_local, "generate_ui", &json!({}));
         assert_eq!(result["isError"], true);
+    }
+
+    fn no_local(_: &str, _: &Value, _: u32) -> Result<String, String> {
+        panic!("no local model in this chain")
+    }
+
+    /// #EXP-2302: a local model answers in its own format, retries hotter,
+    /// then falls back to the hosted model.
+    #[test]
+    fn a_local_model_retries_then_falls_back_to_the_hosted_one() {
+        let effective = Effective {
+            on: true,
+            model: "local:r6-2b".into(),
+            chain: vec!["local:r6-2b".into(), "haiku".into()],
+            skipped: vec![],
+        };
+        let attempts = Mutex::new(Vec::new());
+        let local = |id: &str, arguments: &Value, attempt: u32| -> Result<String, String> {
+            attempts.lock().unwrap().push((id.to_string(), arguments["request"].as_str().unwrap_or_default().to_string(), attempt));
+            Ok(BAD.to_string())
+        };
+        let (ask, calls) = scripted(vec![Ok(GOOD)]);
+        let got = generate(&effective, &ask, &local, &json!({ "request": "Hi" })).unwrap();
+        assert_eq!(got, format!("<a2ui>\n{}\n</a2ui>", check(GOOD).unwrap()));
+        assert_eq!(*attempts.lock().unwrap(), vec![("r6-2b".to_string(), "Hi".to_string(), 0), ("r6-2b".into(), "Hi".into(), 1), ("r6-2b".into(), "Hi".into(), 2)]);
+        assert_eq!(calls.lock().unwrap().len(), 1);
+        // A failed local CALL (the runtime killed) goes straight to the fallback.
+        let dead = |_: &str, _: &Value, _: u32| -> Result<String, String> { Err("llama-server exited".into()) };
+        let (ask, _) = scripted(vec![Ok(GOOD)]);
+        assert!(generate(&effective, &ask, &dead, &json!({ "request": "Hi" })).is_ok());
+        let (ask, _) = scripted(vec![Ok(BAD), Ok(BAD), Ok(BAD)]);
+        let err = generate(&effective, &ask, &dead, &json!({ "request": "Hi" })).unwrap_err();
+        assert!(err.starts_with("genUI model unavailable: r6-2b: the call failed (llama-server exited); Claude Haiku: failed the checks"), "{err}");
     }
 
     fn ask_never() -> impl Fn(&str, &str) -> Result<String, String> {
@@ -449,7 +560,7 @@ mod tests {
             &Availability::default(),
         );
         assert!(effective.on && effective.chain.is_empty());
-        let result = call(&effective, &ask_never(), "generate_ui", &json!({ "request": "Hi" }));
+        let result = call(&effective, &ask_never(), &no_local, "generate_ui", &json!({ "request": "Hi" }));
         assert_eq!(result["isError"], true);
         let expect = model::unavailable_message(&[Failure { model: "haiku".into(), reason: "noLogin".into(), message: None }]);
         assert_eq!(result["content"][0]["text"], expect);
@@ -458,7 +569,7 @@ mod tests {
     #[test]
     fn off_attaches_nothing() {
         let mut resolved = ResolvedMcp::default();
-        assert!(!attach(&GenuiSettings::default(), None, &mut resolved, "genui-off", "off"));
+        assert!(!attach(&GenuiSettings::default(), None, &std::env::temp_dir().join("genui-off-none"), &mut resolved, "genui-off", "off"));
         assert_eq!(resolved, ResolvedMcp::default());
     }
 
@@ -467,7 +578,7 @@ mod tests {
         let mut resolved = ResolvedMcp::default();
         let settings = GenuiSettings { genui_model: Some("haiku".into()), genui_fallback: None };
         // No login: still wired, the tool says why.
-        assert!(attach(&settings, None, &mut resolved, "genui-on", "on"));
+        assert!(attach(&settings, None, &std::env::temp_dir().join("genui-on-none"), &mut resolved, "genui-on", "on"));
         let wire = &resolved.servers[0];
         assert_eq!(wire.name, "genui");
         assert_eq!(wire.headers, vec![("Authorization".to_string(), "Bearer ${EXP_GENUI_TOKEN}".to_string())]);
@@ -490,7 +601,7 @@ mod tests {
         // A fake runner on a second run answers through the same endpoint.
         let mut second = ResolvedMcp::default();
         let ask: Ask = Arc::new(|_: &str, _: &str| -> Result<String, String> { Ok(GOOD.to_string()) });
-        assert!(attach_with(on("sonnet", "haiku"), ask, &mut second, "genui-on-2", "on"));
+        assert!(attach_with(on("sonnet", "haiku"), ask, Arc::new(no_local), &mut second, "genui-on-2", "on"));
         let upstream = emcp::Upstream {
             headers: vec![("Authorization".into(), emcp::ecore::bearer_header(&second.env[0].1))],
             ..upstream
@@ -522,7 +633,7 @@ mod tests {
         };
         let ask = claude_ask(login);
         let started = std::time::Instant::now();
-        let out = generate(&on("haiku", "off"), &|m, p| ask(m, p), &serde_json::json!({"request": "A login card with email, password and a sign-in button"}));
+        let out = generate(&on("haiku", "off"), &|m, p| ask(m, p), &no_local, &serde_json::json!({"request": "A login card with email, password and a sign-in button"}));
         eprintln!("live generate_ui took {:?}: {}", started.elapsed(), out.as_ref().map(|s| s.len().to_string()).unwrap_or_else(|e| e.clone()));
         let _ = std::fs::remove_dir_all(&scratch);
         let block = out.expect("a checked block");

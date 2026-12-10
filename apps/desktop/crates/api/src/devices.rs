@@ -450,22 +450,53 @@ pub fn request_update(trpc: &TrpcClient, device_id: &str, end_sessions: bool) ->
 /// one of the caller's OWN machines (`device_id` = its steer id). The
 /// device runs it on its next beat, re-reports and completes the row.
 /// Returns the queued command's id.
-pub fn model_command(trpc: &TrpcClient, device_id: &str, action: &str, model_id: &str) -> Result<String, ApiError> {
+///
+/// #EXP-2302: `from_device_id` = a peer row's source (the owner's other
+/// device the model is pulled from; `download` only).
+pub fn model_command(
+    trpc: &TrpcClient,
+    device_id: &str,
+    action: &str,
+    model_id: &str,
+    from_device_id: Option<&str>,
+) -> Result<String, ApiError> {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct Input<'a> {
         device_id: &'a str,
         action: &'a str,
         model_id: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from_device_id: Option<&'a str>,
     }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Queued {
         #[serde(default)]
-        command_id: String,
+        command_id: Option<String>,
     }
-    let queued: Queued = trpc.mutation("devices.modelCommand", &Input { device_id, action, model_id })?;
-    Ok(queued.command_id)
+    let queued: Queued = trpc.mutation("devices.modelCommand", &Input { device_id, action, model_id, from_device_id })?;
+    Ok(queued.command_id.unwrap_or_default())
+}
+
+/// #EXP-2302 `devices.privateModels`: the `ui` items of the caller's OWN
+/// devices (the server keeps them out of the synced `devices.models`):
+/// (deviceId, items).
+pub fn private_models(trpc: &TrpcClient) -> Result<Vec<(String, Vec<serde_json::Value>)>, ApiError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Device {
+        device_id: String,
+        #[serde(default)]
+        items: Vec<serde_json::Value>,
+    }
+    #[derive(Deserialize)]
+    struct Answer {
+        #[serde(default)]
+        devices: Vec<Device>,
+    }
+    let answer: Answer = trpc.query("devices.privateModels")?;
+    Ok(answer.devices.into_iter().map(|d| (d.device_id, d.items)).collect())
 }
 
 /// `devices.setShared` (EXP-432, FEED-33): toggle ONE team in or out of a

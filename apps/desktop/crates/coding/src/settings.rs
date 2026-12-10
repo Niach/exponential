@@ -367,6 +367,8 @@ impl Settings {
         let genui = domain::genui_model::clamp(&settings.genui_settings());
         settings.genui_model = genui.genui_model;
         settings.genui_fallback = genui.genui_fallback;
+        // #EXP-2302: the Models report's `active` ui model = this pick.
+        genui_local::local::set_genui_model(settings.genui_model.as_deref());
         // A blank or overlong hand-edited display id reads as Auto.
         settings.computer_use_display_id = settings
             .computer_use_display_id

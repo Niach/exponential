@@ -37,6 +37,7 @@ class DeviceModelsTest {
         online = o.getValue("online").jsonPrimitive.boolean,
         capable = o.getValue("capable").jsonPrimitive.boolean,
         device = o.str("device"),
+        peers = fixturePeers(o),
     )
 
     @Test
@@ -101,6 +102,7 @@ class DeviceModelsTest {
         assertEquals(copy.str("failed"), c.FAILED)
         assertEquals(copy.str("failedUnknown"), c.FAILED_UNKNOWN)
         assertEquals(copy.str("removeConfirm"), c.REMOVE_CONFIRM)
+        assertEquals(copy.str("onPeer"), c.ON_PEER)
         assertEquals(copy.obj("groups").strings(), c.GROUPS)
         assertEquals(copy.obj("roles").strings(), c.ROLES)
         assertEquals(copy.obj("badges").strings(), c.BADGES)

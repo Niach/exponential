@@ -34,7 +34,26 @@ export interface DeviceModelItem {
   error?: string | null
   active?: boolean | null
   needs?: { vramMb?: number | null; ramMb?: number | null } | null
+  /** #EXP-2302: an imported `ui` model's manifest hash (peer rows need it). */
+  sha256?: string | null
 }
+
+/** #EXP-2302: where a peer row pulls from (one of the owner's other devices). */
+export interface DeviceModelSource {
+  deviceId: string
+  device: string
+}
+
+/** #EXP-2302: one of the viewer's OTHER devices of the same owner. */
+export interface DeviceModelPeer {
+  deviceId: string
+  device: string
+  online: boolean
+  models: DeviceModels | null
+}
+
+/** A report item, or a peer row (state `absent` + its source). */
+export type DeviceModelEntry = DeviceModelItem & { source: DeviceModelSource | null; sourceOnline?: boolean }
 
 /** `devices.models`: the device's report (register + heartbeat). */
 export interface DeviceModels {
@@ -54,6 +73,8 @@ export interface DeviceModelsContext {
   capable: boolean
   /** The device's label, for the notices. */
   device: string
+  /** #EXP-2302: the owner's other devices (used only when `owner`). */
+  peers?: DeviceModelPeer[] | null
 }
 
 export interface DeviceModelMenuItem {
@@ -73,6 +94,8 @@ export interface DeviceModelRow {
   progress: { value: number; text: string } | null
   alert: { title: string; message: string } | null
   menu: DeviceModelMenuItem[]
+  /** #EXP-2302: a peer row's source (Download sends `fromDeviceId`), else null. */
+  source: DeviceModelSource | null
 }
 
 export interface DeviceModelGroup {
@@ -127,10 +150,11 @@ function action(name: DeviceModelAction): DeviceModelMenuItem {
   return { action: name, ...ACTIONS[name] }
 }
 
-function row(item: DeviceModelItem, kind: (typeof KINDS)[number], ctx: DeviceModelsContext): DeviceModelRow {
+function row(item: DeviceModelEntry, kind: (typeof KINDS)[number], ctx: DeviceModelsContext): DeviceModelRow {
   const roleTitle = (COPY.roles as Record<string, string>)[item.role]
   const title = roleTitle ?? item.name
-  const subtitle = [roleTitle ? item.name : null, item.version, item.quant, modelSize(item.bytes), needsText(item)]
+  const onPeer = item.source ? COPY.onPeer.replace(`{device}`, item.source.device) : null
+  const subtitle = [onPeer, roleTitle ? item.name : null, item.version, item.quant, modelSize(item.bytes), needsText(item)]
     .filter((part): part is string => typeof part === `string` && part.length > 0)
     .join(` · `)
   // Remote actions need the owner, an online device and a capable build;
@@ -146,6 +170,7 @@ function row(item: DeviceModelItem, kind: (typeof KINDS)[number], ctx: DeviceMod
     progress: null,
     alert: null,
     menu: [],
+    source: item.source,
   }
   switch (item.state) {
     case `installed`:
@@ -174,7 +199,7 @@ function row(item: DeviceModelItem, kind: (typeof KINDS)[number], ctx: DeviceMod
       break
     case `absent`:
       if (kind.managed) out.badge = { text: COPY.badges.absent, variant: `ghost` }
-      else if (act) out.button = { action: `download`, label: ACTIONS.download.label, icon: ACTIONS.download.icon }
+      else if (act && (!item.source || item.sourceOnline)) out.button = { action: `download`, label: ACTIONS.download.label, icon: ACTIONS.download.icon }
       else out.badge = { text: COPY.badges.absent, variant: `ghost` }
       break
     case `unsupported`:
@@ -207,13 +232,47 @@ function notice(ctx: DeviceModelsContext): DeviceModelsView[`notice`] {
   return null
 }
 
+/** #EXP-2302: the report's items, then (owner only) the peer rows: every
+ *  installed `ui` item with a sha256 on the owner's other devices whose id the
+ *  report lacks, as `absent` with its source (the first online peer holding
+ *  it, else the first). */
+export function deviceModelItems(models: DeviceModels | null, ctx: Pick<DeviceModelsContext, `owner` | `peers`> & { local?: boolean }): DeviceModelEntry[] {
+  // Private: a non-owner gets no `ui` item at all, not even its name.
+  const own: DeviceModelEntry[] = (models?.items ?? [])
+    .filter((item) => ctx.owner || ctx.local || item.kind !== `ui`)
+    .map((item) => ({ ...item, source: null }))
+  if (!ctx.owner || !ctx.peers) return own
+  const seen = new Set(own.map((item) => item.id))
+  const holds = (peer: DeviceModelPeer, id: string) =>
+    (peer.models?.items ?? []).some((i) => i.id === id && i.kind === `ui` && i.state === `installed` && !!i.sha256)
+  const out = [...own]
+  for (const peer of ctx.peers) {
+    for (const item of peer.models?.items ?? []) {
+      if (item.kind !== `ui` || item.state !== `installed` || !item.sha256 || seen.has(item.id)) continue
+      seen.add(item.id)
+      const source = ctx.peers.find((p) => p.online && holds(p, item.id)) ?? peer
+      out.push({
+        ...item,
+        state: `absent`,
+        active: false,
+        received: null,
+        error: null,
+        source: { deviceId: source.deviceId, device: source.device },
+        sourceOnline: source.online,
+      })
+    }
+  }
+  return out
+}
+
 /** #EXP-2248: the Models block for one device report; null `models` (never
  *  reported) = no block at all. */
 export function deviceModelsView(models: DeviceModels | null, ctx: DeviceModelsContext): DeviceModelsView | null {
   if (!models) return null
+  const all = deviceModelItems(models, ctx)
   const groups: DeviceModelGroup[] = []
   for (const kind of KINDS) {
-    const items = models.items.filter((item) => item.kind === kind.kind)
+    const items = all.filter((item) => item.kind === kind.kind)
     if (items.length === 0) continue
     groups.push({
       kind: kind.kind,
@@ -225,7 +284,7 @@ export function deviceModelsView(models: DeviceModels | null, ctx: DeviceModelsC
   const segments = KINDS.map((kind) => ({
     kind: kind.kind,
     label: (COPY.groups as Record<string, string>)[kind.kind],
-    value: models.items.filter((item) => item.kind === kind.kind && item.state === `installed`).reduce((sum, item) => sum + item.bytes, 0),
+    value: all.filter((item) => item.kind === kind.kind && item.state === `installed`).reduce((sum, item) => sum + item.bytes, 0),
     tone: kind.tone,
   })).filter((segment) => segment.value > 0)
   const used = segments.reduce((sum, segment) => sum + segment.value, 0)

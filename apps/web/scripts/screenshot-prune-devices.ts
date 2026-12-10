@@ -24,6 +24,7 @@ import { devices, users } from "@/db/schema"
 import {
   DEMO_DEVICE_ID,
   DEMO_EMAIL,
+  DEMO_PEER_DEVICES,
   DEMO_SERVER_DEVICE_ID,
   NEWCOMER_EMAIL,
   STARTER_EMAIL,
@@ -33,7 +34,7 @@ import { assertLocalDatabase, assertNotSharedDevDatabase } from "./lib/local-db-
 const PRUNE_CONSEQUENCE = `screenshots:prune-devices DELETES the capture identities' device rows the seed did not create.`
 
 /** The machines the SEED owns. Everything else on either user is debris. */
-const SEEDED = [DEMO_DEVICE_ID, DEMO_SERVER_DEVICE_ID]
+const SEEDED = [DEMO_DEVICE_ID, DEMO_SERVER_DEVICE_ID, ...DEMO_PEER_DEVICES.map((peer) => peer.deviceId)]
 
 /**
  * BOTH capture identities, because both launch the desktop app: the demo user

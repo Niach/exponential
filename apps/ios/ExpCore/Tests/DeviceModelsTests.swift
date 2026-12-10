@@ -7,6 +7,23 @@ import XCTest
 // `device-models.test.ts`, desktop `ui::device_models`, Android
 // `DeviceModelsTest`); the Swift copy is locked to the fixture's.
 
+/// #EXP-2302: a fixture ctx's optional `peers` (device-models.json ctx.peers).
+func fixturePeers(_ ctx: [String: Any]) throws -> [DeviceModels.Peer]? {
+    guard let raw = ctx["peers"] as? [[String: Any]] else { return nil }
+    return try raw.map { peer in
+        var models: DeviceModels.Report?
+        if let m = peer["models"], !(m is NSNull) {
+            models = try JSONDecoder().decode(DeviceModels.Report.self, from: JSONSerialization.data(withJSONObject: m))
+        }
+        return DeviceModels.Peer(
+            deviceId: peer["deviceId"] as? String ?? "",
+            device: peer["device"] as? String ?? "",
+            online: peer["online"] as? Bool ?? false,
+            models: models
+        )
+    }
+}
+
 final class DeviceModelsTests: XCTestCase {
     private func any(_ value: String?) -> Any { value ?? NSNull() }
 
@@ -30,6 +47,7 @@ final class DeviceModelsTests: XCTestCase {
                         "progress": row.progress.map { ["value": $0.value, "text": $0.text] as Any } ?? NSNull(),
                         "alert": row.alert.map { ["title": $0.title, "message": $0.message] as Any } ?? NSNull(),
                         "menu": row.menu.map { ["action": $0.action, "label": $0.label, "icon": $0.icon, "destructive": $0.destructive] },
+                        "source": row.source.map { ["deviceId": $0.deviceId, "device": $0.device] as Any } ?? NSNull(),
                     ]
                 },
             ]
@@ -57,12 +75,14 @@ final class DeviceModelsTests: XCTestCase {
                 XCTAssertEqual(DeviceModels.Report.decode(json: String(decoding: data, as: UTF8.self)), report, name)
             }
             let ctxRaw = try XCTUnwrap(testCase["ctx"] as? [String: Any])
+            let peers = try fixturePeers(ctxRaw)
             let ctx = DeviceModels.Context(
                 local: ctxRaw["local"] as? Bool ?? false,
                 owner: ctxRaw["owner"] as? Bool ?? false,
                 online: ctxRaw["online"] as? Bool ?? false,
                 capable: ctxRaw["capable"] as? Bool ?? false,
-                device: ctxRaw["device"] as? String ?? ""
+                device: ctxRaw["device"] as? String ?? "",
+                peers: peers
             )
             let got = try canonical(json(DeviceModels.view(report, ctx)))
             let want = try canonical(testCase["expect"] ?? NSNull())
@@ -93,7 +113,7 @@ final class DeviceModelsTests: XCTestCase {
         let flat: [String: String] = [
             "title": C.title, "reveal": C.reveal, "used": C.used, "ram": C.ram, "needsGpu": C.needsGpu,
             "needsRam": C.needsRam, "progress": C.progress, "failed": C.failed, "failedUnknown": C.failedUnknown,
-            "removeConfirm": C.removeConfirm,
+            "removeConfirm": C.removeConfirm, "onPeer": C.onPeer,
         ]
         for (key, value) in flat { XCTAssertEqual(copy[key] as? String, value, key) }
         XCTAssertEqual(copy["groups"] as? [String: String], C.groups)

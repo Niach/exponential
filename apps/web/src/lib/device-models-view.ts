@@ -1,9 +1,13 @@
 import type { NestedNode } from "@exponential_app/eui"
+import { deviceRowIsOnline } from "./steer-devices"
 import {
   DEVICE_MODELS_COPY,
   DEVICE_MODELS_TEST_IDS,
   type DeviceModelAction,
+  type DeviceModelItem,
+  type DeviceModelPeer,
   type DeviceModelRemoteAction,
+  type DeviceModels,
   type DeviceModelRow,
   type DeviceModelsView,
 } from "@exp/domain-contract/device-models"
@@ -34,7 +38,15 @@ function rowNode(row: DeviceModelRow): NestedNode {
       id: testId(ids.button, row.id),
       component: `Button`,
       props: { label: row.button.label, icon: row.button.icon, variant: `outline`, size: `sm` },
-      on: { press: { event: { name: DEVICE_MODELS_EVENT, context: { modelId: row.id, action: row.button.action } } } },
+      on: {
+        press: {
+          event: {
+            name: DEVICE_MODELS_EVENT,
+            // #EXP-2302: a peer row's Download pulls from its source device.
+            context: { modelId: row.id, action: row.button.action, ...(row.source ? { fromDeviceId: row.source.deviceId } : {}) },
+          },
+        },
+      },
     })
   }
   if (row.menu.length > 0) {
@@ -122,10 +134,61 @@ export function deviceModelsEventAction(event: {
   name: string
   context?: Record<string, unknown>
   payload?: Record<string, unknown>
-}): { action: DeviceModelRemoteAction; modelId: string } | null {
+}): { action: DeviceModelRemoteAction; modelId: string; fromDeviceId?: string } | null {
   if (event.name !== DEVICE_MODELS_EVENT) return null
   const modelId = event.context?.modelId
   const raw = (event.context?.action ?? event.payload?.value) as DeviceModelAction | undefined
   if (typeof modelId !== `string` || !raw || !(REMOTE as readonly string[]).includes(raw)) return null
-  return { action: raw as DeviceModelRemoteAction, modelId }
+  const from = event.context?.fromDeviceId
+  return { action: raw as DeviceModelRemoteAction, modelId, ...(typeof from === `string` ? { fromDeviceId: from } : {}) }
+}
+
+// #EXP-2302 (device-models.json STORAGE + PEERS): the owner's private `ui`
+// models never sync; the owner's client reads them through
+// `devices.privateModels` and puts them back into its OWN devices' reports.
+
+/** `devices.privateModels`' answer: the caller's devices → their `ui` items. */
+export interface PrivateModelsAnswer {
+  devices: { deviceId: string; items: DeviceModelItem[] }[]
+}
+
+/** A report with its private `ui` items put back (after the synced ones; a
+ *  never-reported device stays null: no block). */
+export function withPrivateModels(models: DeviceModels | null, items: DeviceModelItem[] | null | undefined): DeviceModels | null {
+  if (!models || !items || items.length === 0) return models
+  const seen = new Set(models.items.map((item) => item.id))
+  return { ...models, items: [...models.items, ...items.filter((item) => !seen.has(item.id))] }
+}
+
+/** One synced devices row as the peers read it. */
+export interface PeerSourceRow {
+  deviceId: string
+  label: string
+  userId: string
+  lastSeenAt: Date | string
+  models: DeviceModels | null
+  spaceHostId?: string | null
+}
+
+/** ctx.peers for `self`: the viewer's OTHER own devices (no member space),
+ *  each with its private items merged, by label. A device the viewer does
+ *  not own gets none. */
+export function ownModelPeers(
+  rows: readonly PeerSourceRow[],
+  self: { deviceId: string; userId: string },
+  viewerId: string,
+  privateModels: PrivateModelsAnswer | null,
+  now: Date
+): DeviceModelPeer[] {
+  if (self.userId !== viewerId) return []
+  const itemsOf = (deviceId: string) => privateModels?.devices.find((d) => d.deviceId === deviceId)?.items
+  return rows
+    .filter((row) => row.userId === viewerId && row.deviceId !== self.deviceId && !row.spaceHostId)
+    .map((row) => ({
+      deviceId: row.deviceId,
+      device: row.label || row.deviceId,
+      online: deviceRowIsOnline(row.lastSeenAt, now),
+      models: withPrivateModels(row.models, itemsOf(row.deviceId)),
+    }))
+    .sort((a, b) => a.device.localeCompare(b.device) || a.deviceId.localeCompare(b.deviceId))
 }

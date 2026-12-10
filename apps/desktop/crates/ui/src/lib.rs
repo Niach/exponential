@@ -238,6 +238,8 @@ mod ci_run;
 // `domain::device_models`).
 pub mod device_lanes;
 pub mod device_models;
+// #EXP-2302: the owner's private `ui` models + the peer list.
+mod private_models;
 // EXP-1248: THE pull-request row + the stack rail (web pr-row.tsx).
 mod pr_rows;
 mod queries;

@@ -62,6 +62,20 @@ describe(`GenuiModelSection`, () => {
   })
 })
 
+describe(`private local models (#EXP-2302, ctx.peers)`, () => {
+  it(`the owner's peer models are listed, disabled until pulled, with the reason`, () => {
+    const items = genuiPickerItems(viewOf(`the owner's other devices' private models: listed, Download in Models until pulled`).model.options)
+    const peer = items.find((item) => item.value === `local:r6-2b`)
+    expect(peer?.disabled).toBe(true)
+    expect(peer?.description).toBe(fixture.copy.reasons.notDownloaded)
+    expect(items.find((item) => item.value === `local:r6-4b`)?.disabled).toBe(false)
+  })
+  it(`a teammate's device lists no local model at all`, () => {
+    const items = genuiPickerItems(viewOf(`a teammate sees no peer models; a peer pick reads Off`).model.options)
+    expect(items.some((item) => item.value.startsWith(`local:`))).toBe(false)
+  })
+})
+
 describe(`genuiSavePayload`, () => {
   it(`Off clears the model and still sends the fallback`, () => {
     expect(genuiSavePayload(`off`, `sonnet`)).toEqual({ genuiModel: null, genuiFallback: `sonnet` })

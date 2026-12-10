@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2524 THE genUI MODEL of a device (phase 1: Off + hosted Claude; local Express models join with #EXP-2302), one spec ×4 (desktop ui::device_settings + the device side in crates/coding; web device-settings-dialog GenuiModelSection; iOS DeviceGenuiSection; Android DeviceGenuiSection), genUI catalog components only. STORAGE: two keys of `devices.launch_defaults` (server-authoritative, the same save and CAS/convergence path as `computerUseModel`): `genuiModel` = a hosted alias from `hosted` or `local:<id>` (`localPrefix` + an id matching `localIdPattern`, a `devices.models` item of kind `ui`); ABSENT = Off (Off is never stored: `off` is dropped); `genuiFallback` = `off` or a hosted alias; ABSENT = `fallbackDefault`. A save REPLACES both like `computerUseModel` (every client sends both keys it shows; the fallback is sent even while the model is Off so the pick survives). CLAMP `clampGenuiSettings` (server + every reader): anything else is dropped, never an error (`clampCases`). LOGIN `claudeSignedIn(agent_accounts)` = `claude.signedIn` true or any `claude.profiles[].signedIn` true (`signedInCases`). VIEW `genuiModelView(ctx)` (ctx {settings, models (devices.models or null), claudeSignedIn, local (the client IS the device), owner, online, capable (caps carry `cap`), device (its label)}) → {title, icon, notice, model, fallback}. model = {label copy.model, value, disabled, options}: options = Off (copy.off), then one per `models.items` of kind `ui` in report order (value `local:<id>`, label copy.local with {name}; enabled when its state is `installed` or `bundled`, else disabled with description copy.reasons.notDownloaded), then `hosted` in order (disabled with description copy.reasons.noLogin ({device} filled) when not claudeSignedIn); value = the stored model when it is one of the options, else `off` (a disabled option can still be the value: the device then falls back). fallback = null while the value is `off`; else {title copy.fallback, subtitle copy.fallbackSubtitle, value (the stored fallback else fallbackDefault), disabled, options = Off + hosted (the same login rule)}. disabled (both controls) = not local AND (not owner OR not capable); offline still edits (it applies when the device comes online). notice: null on the device itself; else copy.notices.readOnly when not owner, else copy.notices.update when not capable, else copy.notices.offline when offline, else null ({device} filled). LAYOUT ×4: in the device's settings directly after the Computer use block, a group headed `title` with `icon`: the notice as an Alert, the model as ONE row picker (the same component as the Computer use model row: label copy.model, the options with their disabled + description), then the fallback as one more row picker (title, subtitle, options); test ids `testIds`. EFFECTIVE `effectiveGenuiModel(settings, availability {claudeSignedIn, installed (ids of `ui` items installed or bundled), localRuntime (this build runs local models; phase 1: false)})` → {on, model, chain, skipped}: on = the stored model is not Off; chain = [the chosen model, then the fallback] keeping only usable ones (hosted needs the login: reason noLogin; local needs installed: notDownloaded, then localRuntime: noRuntime), Off and repeats left out; model = chain[0] else `off`; skipped = each passed-over model with its reason, in order (`effectiveCases`). THE DEVICE (desktop app + CLI daemon): Off = no tool and no prompt change. On = every run on the device gets a local MCP server `tool.server` with ONE tool `tool.name` (`tool.description`, `tool.inputSchema`) and one more line in its prompt (`tool.promptLine`). A call walks the chain: per model ONE print-mode call of the device's own claude CLI (`--model <alias>`, no tools, no MCP, no session) with the eui Express prompt as the system prompt and the request (+ data as JSON, + the current block to change) as the prompt; the answer's first `<a2ui>` block (or the whole answer) must compile with eui-core's Express compiler over the core catalog; on a failure it retries up to `tool.retries` more times with the compiler's message appended; then the next model of the chain. A success returns the validated block, wrapped in `<a2ui>` tags, as the tool's text. When nothing is left the tool returns an error result `genuiUnavailableMessage(parts)`: copy.errors.unavailable with {reasons} = `{label}: {why}` per skipped or failed model joined by `; ` (label `genuiModelLabel`: the hosted label, a local model's id, why = copy.errors.reasons[reason] or copy.errors.reasons.failedChecks / .failedCall with {message}), copy.errors.none when empty (`messageCases`). Never silent.",
+  "$comment": "#EXP-2524 THE genUI MODEL of a device (phase 1: Off + hosted Claude; phase 2 #EXP-2302: private local Express models, desktop app + CLI daemon), one spec ×4 (desktop ui::device_settings + the device side in crates/coding; web device-settings-dialog GenuiModelSection; iOS DeviceGenuiSection; Android DeviceGenuiSection), genUI catalog components only. STORAGE: two keys of `devices.launch_defaults` (server-authoritative, the same save and CAS/convergence path as `computerUseModel`): `genuiModel` = a hosted alias from `hosted` or `local:<id>` (`localPrefix` + an id matching `localIdPattern`, a `devices.models` item of kind `ui`; `local` or `local:` alone = `localPrefix` + `localDefault`); ABSENT = Off (Off is never stored: `off` is dropped); `genuiFallback` = `off` or a hosted alias; ABSENT = `fallbackDefault`. A save REPLACES both like `computerUseModel` (every client sends both keys it shows; the fallback is sent even while the model is Off so the pick survives). CLAMP `clampGenuiSettings` (server + every reader): anything else is dropped, never an error (`clampCases`). LOGIN `claudeSignedIn(agent_accounts)` = `claude.signedIn` true or any `claude.profiles[].signedIn` true (`signedInCases`). VIEW `genuiModelView(ctx)` (ctx {settings, models (devices.models or null), peers (device-models.json ctx.peers), claudeSignedIn, local (the client IS the device), owner, online, capable (caps carry `cap`), device (its label)}) → {title, icon, notice, model, fallback}. model = {label copy.model, value, disabled, options}: options = Off (copy.off), then one per `ui` item of `deviceModelItems(models, ctx)` (device-models.json: the report's items, then the peer rows of the owner's other devices from ctx.peers, only when owner) in that order (value `local:<id>`, label copy.local with {name}; enabled when its state is `installed` or `bundled`, else disabled with description copy.reasons.notDownloaded), then `hosted` in order (disabled with description copy.reasons.noLogin ({device} filled) when not claudeSignedIn); value = the stored model when it is one of the options, else `off` (a disabled option can still be the value: the device then falls back). fallback = null while the value is `off`; else {title copy.fallback, subtitle copy.fallbackSubtitle, value (the stored fallback else fallbackDefault), disabled, options = Off + hosted (the same login rule)}. disabled (both controls) = not local AND (not owner OR not capable); offline still edits (it applies when the device comes online). notice: null on the device itself; else copy.notices.readOnly when not owner, else copy.notices.update when not capable, else copy.notices.offline when offline, else null ({device} filled). LAYOUT ×4: in the device's settings directly after the Computer use block, a group headed `title` with `icon`: the notice as an Alert, the model as ONE row picker (the same component as the Computer use model row: label copy.model, the options with their disabled + description), then the fallback as one more row picker (title, subtitle, options); test ids `testIds`. EFFECTIVE `effectiveGenuiModel(settings, availability {claudeSignedIn, installed (ids of `ui` items installed or bundled), localRuntime (this build carries the UI runtime for its platform AND `runtime.genui` is installed)})` → {on, model, chain, skipped}: on = the stored model is not Off; chain = [the chosen model, then the fallback] keeping only usable ones (hosted needs the login: reason noLogin; local needs installed: notDownloaded, then localRuntime: noRuntime), Off and repeats left out; model = chain[0] else `off`; skipped = each passed-over model with its reason, in order (`effectiveCases`). THE DEVICE (desktop app + CLI daemon): Off = no tool and no prompt change. On = every run on the device gets a local MCP server `tool.server` with ONE tool `tool.name` (`tool.description`, `tool.inputSchema`) and one more line in its prompt (`tool.promptLine`). A call walks the chain: per LOCAL model (`local:<id>`) ONE completion of the device's `llama-server` (device-models.json's `runtime.genui`; started lazily on 127.0.0.1 on a random port with a per-start token, the GGUF mmapped, GPU layers when a GPU is there else CPU, kept warm `tool.localWarmMinutes` then stopped; only its own PID is ever killed) in the training prompt format (`tool.localPrompt`: the system prompt, then the request + data + current as the user turn) with the Express GBNF ALWAYS on (generated from the eui catalog the build carries; a stage-A answer (theme line, `s=` shorthand) is normalised before the compile); per HOSTED model ONE print-mode call of the device's own claude CLI (`--model <alias>`, no tools, no MCP, no session) with the eui Express prompt as the system prompt and the request (+ data as JSON, + the current block to change) as the prompt; the answer's first `<a2ui>` block (or the whole answer) must compile with eui-core's Express compiler over the core catalog; on a failure it retries up to `tool.retries` more times with the compiler's message appended; then the next model of the chain. A success returns the validated block, wrapped in `<a2ui>` tags, as the tool's text. When nothing is left the tool returns an error result `genuiUnavailableMessage(parts)`: copy.errors.unavailable with {reasons} = `{label}: {why}` per skipped or failed model joined by `; ` (label `genuiModelLabel`: the hosted label, a local model's id, why = copy.errors.reasons[reason] or copy.errors.reasons.failedChecks / .failedCall with {message}), copy.errors.none when empty (`messageCases`). Never silent.",
   "cap": "genui-model",
   "icon": "sparkles",
   "off": "off",
@@ -41,7 +41,8 @@
         "request"
       ]
     },
-    "promptLine": "For cards and views in your replies, call generate_ui with what to show and put the <a2ui> block it returns in your reply as it is."
+    "promptLine": "For cards and views in your replies, call generate_ui with what to show and put the <a2ui> block it returns in your reply as it is.",
+    "localWarmMinutes": 10
   },
   "copy": {
     "title": "genUI",
@@ -77,7 +78,7 @@
       "reasons": {
         "noLogin": "no signed-in Claude login on this device",
         "notDownloaded": "not downloaded",
-        "noRuntime": "this build runs no local models yet",
+        "noRuntime": "no local runtime on this device yet",
         "failedChecks": "failed the checks ({message})",
         "failedCall": "the call failed ({message})"
       }
@@ -1012,6 +1013,397 @@
           ]
         }
       }
+    },
+    {
+      "name": "the owner's other devices' private models: listed, Download in Models until pulled",
+      "ctx": {
+        "local": false,
+        "online": true,
+        "capable": true,
+        "device": "macbook",
+        "claudeSignedIn": true,
+        "models": {
+          "dir": "~/Library/Application Support/Exponential/models",
+          "freeBytes": 200000000000,
+          "items": [
+            {
+              "id": "runtime.genui",
+              "kind": "runtime",
+              "role": "uiRuntime",
+              "name": "llama.cpp",
+              "version": "b7000",
+              "quant": "Metal",
+              "bytes": 60000000,
+              "state": "installed"
+            },
+            {
+              "id": "r6-4b",
+              "kind": "ui",
+              "role": "ui",
+              "name": "Express 4B",
+              "version": "r6",
+              "quant": "Q4_K_M",
+              "bytes": 2710000000,
+              "state": "installed",
+              "active": false,
+              "needs": {
+                "ramMb": 6144
+              },
+              "sha256": "4b1e000000000000000000000000000000000000000000000000000000000000"
+            }
+          ]
+        },
+        "owner": true,
+        "peers": [
+          {
+            "deviceId": "dev-old",
+            "device": "old-laptop",
+            "online": false,
+            "models": {
+              "dir": "~/.local/share/exponential/models",
+              "items": [
+                {
+                  "id": "r6-2b",
+                  "kind": "ui",
+                  "role": "ui",
+                  "name": "Express 2B",
+                  "version": "r6",
+                  "quant": "Q4_K_M",
+                  "bytes": 1310000000,
+                  "state": "installed",
+                  "active": false,
+                  "needs": {
+                    "ramMb": 3072
+                  },
+                  "sha256": "9f2c000000000000000000000000000000000000000000000000000000000000"
+                },
+                {
+                  "id": "r5-2b",
+                  "kind": "ui",
+                  "role": "ui",
+                  "name": "Express 2B r5",
+                  "version": "r5",
+                  "quant": "Q4_K_M",
+                  "bytes": 1300000000,
+                  "state": "installed",
+                  "active": false,
+                  "needs": {
+                    "ramMb": 3072
+                  },
+                  "sha256": "5555000000000000000000000000000000000000000000000000000000000000"
+                }
+              ]
+            }
+          },
+          {
+            "deviceId": "dev-mint",
+            "device": "mint",
+            "online": true,
+            "models": {
+              "dir": "~/.local/share/exponential/models",
+              "freeBytes": 90000000000,
+              "items": [
+                {
+                  "id": "voice.stt",
+                  "kind": "voice",
+                  "role": "stt",
+                  "name": "Whisper",
+                  "bytes": 600000000,
+                  "state": "installed",
+                  "active": true
+                },
+                {
+                  "id": "r6-2b",
+                  "kind": "ui",
+                  "role": "ui",
+                  "name": "Express 2B",
+                  "version": "r6",
+                  "quant": "Q4_K_M",
+                  "bytes": 1310000000,
+                  "state": "installed",
+                  "active": true,
+                  "needs": {
+                    "ramMb": 3072
+                  },
+                  "sha256": "9f2c000000000000000000000000000000000000000000000000000000000000"
+                },
+                {
+                  "id": "r6-4b",
+                  "kind": "ui",
+                  "role": "ui",
+                  "name": "Express 4B",
+                  "version": "r6",
+                  "quant": "Q4_K_M",
+                  "bytes": 2710000000,
+                  "state": "installed",
+                  "active": false,
+                  "needs": {
+                    "ramMb": 6144
+                  },
+                  "sha256": "4b1e000000000000000000000000000000000000000000000000000000000000"
+                },
+                {
+                  "id": "r6-08",
+                  "kind": "ui",
+                  "role": "ui",
+                  "name": "Express 0.8B",
+                  "version": "r6",
+                  "quant": "Q4_K_M",
+                  "bytes": 530000000,
+                  "state": "installed",
+                  "active": false,
+                  "needs": {
+                    "ramMb": 1024
+                  }
+                },
+                {
+                  "id": "runtime.genui",
+                  "kind": "runtime",
+                  "role": "uiRuntime",
+                  "name": "llama.cpp",
+                  "version": "b7000",
+                  "quant": "CUDA",
+                  "bytes": 210000000,
+                  "state": "installed"
+                }
+              ]
+            }
+          }
+        ],
+        "settings": {
+          "genuiModel": "local:r6-2b"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": null,
+        "model": {
+          "label": "genUI model",
+          "value": "local:r6-2b",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "local:r6-4b",
+              "label": "Express 4B · on this device",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "local:r6-2b",
+              "label": "Express 2B · on this device",
+              "disabled": true,
+              "description": "Download in Models"
+            },
+            {
+              "value": "local:r5-2b",
+              "label": "Express 2B r5 · on this device",
+              "disabled": true,
+              "description": "Download in Models"
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": {
+          "title": "If it's unavailable",
+          "subtitle": "Model busy, not loaded, or a screen fails the checks twice",
+          "value": "haiku",
+          "disabled": false,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a teammate sees no peer models; a peer pick reads Off",
+      "ctx": {
+        "local": false,
+        "online": true,
+        "capable": true,
+        "device": "macbook",
+        "claudeSignedIn": true,
+        "models": {
+          "dir": "~/Library/Application Support/Exponential/models",
+          "freeBytes": 200000000000,
+          "items": [
+            {
+              "id": "runtime.genui",
+              "kind": "runtime",
+              "role": "uiRuntime",
+              "name": "llama.cpp",
+              "version": "b7000",
+              "quant": "Metal",
+              "bytes": 60000000,
+              "state": "installed"
+            },
+            {
+              "id": "r6-4b",
+              "kind": "ui",
+              "role": "ui",
+              "name": "Express 4B",
+              "version": "r6",
+              "quant": "Q4_K_M",
+              "bytes": 2710000000,
+              "state": "installed",
+              "active": false,
+              "needs": {
+                "ramMb": 6144
+              },
+              "sha256": "4b1e000000000000000000000000000000000000000000000000000000000000"
+            }
+          ]
+        },
+        "owner": false,
+        "peers": [
+          {
+            "deviceId": "dev-mint",
+            "device": "mint",
+            "online": true,
+            "models": {
+              "dir": "~/.local/share/exponential/models",
+              "freeBytes": 90000000000,
+              "items": [
+                {
+                  "id": "voice.stt",
+                  "kind": "voice",
+                  "role": "stt",
+                  "name": "Whisper",
+                  "bytes": 600000000,
+                  "state": "installed",
+                  "active": true
+                },
+                {
+                  "id": "r6-2b",
+                  "kind": "ui",
+                  "role": "ui",
+                  "name": "Express 2B",
+                  "version": "r6",
+                  "quant": "Q4_K_M",
+                  "bytes": 1310000000,
+                  "state": "installed",
+                  "active": true,
+                  "needs": {
+                    "ramMb": 3072
+                  },
+                  "sha256": "9f2c000000000000000000000000000000000000000000000000000000000000"
+                },
+                {
+                  "id": "r6-4b",
+                  "kind": "ui",
+                  "role": "ui",
+                  "name": "Express 4B",
+                  "version": "r6",
+                  "quant": "Q4_K_M",
+                  "bytes": 2710000000,
+                  "state": "installed",
+                  "active": false,
+                  "needs": {
+                    "ramMb": 6144
+                  },
+                  "sha256": "4b1e000000000000000000000000000000000000000000000000000000000000"
+                },
+                {
+                  "id": "r6-08",
+                  "kind": "ui",
+                  "role": "ui",
+                  "name": "Express 0.8B",
+                  "version": "r6",
+                  "quant": "Q4_K_M",
+                  "bytes": 530000000,
+                  "state": "installed",
+                  "active": false,
+                  "needs": {
+                    "ramMb": 1024
+                  }
+                },
+                {
+                  "id": "runtime.genui",
+                  "kind": "runtime",
+                  "role": "uiRuntime",
+                  "name": "llama.cpp",
+                  "version": "b7000",
+                  "quant": "CUDA",
+                  "bytes": 210000000,
+                  "state": "installed"
+                }
+              ]
+            }
+          }
+        ],
+        "settings": {
+          "genuiModel": "local:r6-2b"
+        }
+      },
+      "expect": {
+        "title": "genUI",
+        "icon": "sparkles",
+        "notice": {
+          "type": "info",
+          "title": "Only the owner of macbook changes this",
+          "message": "This is what it uses now."
+        },
+        "model": {
+          "label": "genUI model",
+          "value": "off",
+          "disabled": true,
+          "options": [
+            {
+              "value": "off",
+              "label": "Off",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "haiku",
+              "label": "Claude Haiku",
+              "disabled": false,
+              "description": null
+            },
+            {
+              "value": "sonnet",
+              "label": "Claude Sonnet",
+              "disabled": false,
+              "description": null
+            }
+          ]
+        },
+        "fallback": null
+      }
     }
   ],
   "effectiveCases": [
@@ -1222,6 +1614,28 @@
         "chain": [],
         "skipped": []
       }
+    },
+    {
+      "name": "the default local model with its runtime installed, then Haiku",
+      "settings": {
+        "genuiModel": "local"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [
+          "r6-2b"
+        ],
+        "localRuntime": true
+      },
+      "expect": {
+        "on": true,
+        "model": "local:r6-2b",
+        "chain": [
+          "local:r6-2b",
+          "haiku"
+        ],
+        "skipped": []
+      }
     }
   ],
   "clampCases": [
@@ -1271,11 +1685,24 @@
       "expect": {}
     },
     {
-      "name": "an empty local id dropped",
+      "name": "an empty local id picks the default model",
       "input": {
         "genuiModel": "local:"
       },
-      "expect": {}
+      "expect": {
+        "genuiModel": "local:r6-2b"
+      }
+    },
+    {
+      "name": "a bare local picks the default model",
+      "input": {
+        "genuiModel": "local",
+        "genuiFallback": "haiku"
+      },
+      "expect": {
+        "genuiModel": "local:r6-2b",
+        "genuiFallback": "haiku"
+      }
     }
   ],
   "signedInCases": [
@@ -1370,7 +1797,7 @@
           "message": "Unknown component 'Cardd' at line 2"
         }
       ],
-      "expect": "genUI model unavailable: ui.2b: this build runs no local models yet; Claude Haiku: failed the checks (Unknown component 'Cardd' at line 2)"
+      "expect": "genUI model unavailable: ui.2b: no local runtime on this device yet; Claude Haiku: failed the checks (Unknown component 'Cardd' at line 2)"
     },
     {
       "name": "a failed call",
@@ -1393,5 +1820,6 @@
       ],
       "expect": "genUI model unavailable: ui.0.8b: not downloaded"
     }
-  ]
+  ],
+  "localDefault": "r6-2b"
 }

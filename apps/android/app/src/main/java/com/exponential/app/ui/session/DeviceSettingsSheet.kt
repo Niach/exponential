@@ -121,6 +121,8 @@ fun DeviceSettingsSheet(
      * flight disables both surfaces at once.
      */
     agentsViewModel: AgentsViewModel = hiltViewModel(),
+    /** #EXP-2302: the viewer's own devices + their private `ui` models. */
+    modelsViewModel: DeviceModelsViewModel = hiltViewModel(),
     /** #EXP-2549: the device's settings as a PAGE of the settings list (the
      *  device's name in the top bar, its description first, [onDismiss] =
      *  back) instead of the sheet. */
@@ -128,6 +130,15 @@ fun DeviceSettingsSheet(
 ) {
 
     LaunchedEffect(device.rowId) { viewModel.bind(device.rowId) }
+    // #EXP-2302 (device-models.json STORAGE + PEERS): only an OWN device
+    // reads the private `ui` models (owner-only `devices.privateModels`).
+    DisposableEffect(device.isMine) {
+        if (device.isMine) modelsViewModel.follow()
+        onDispose { modelsViewModel.unfollow() }
+    }
+    val ownDevices by modelsViewModel.ownDevices.collectAsStateWithLifecycle()
+    val privateModels by modelsViewModel.privateModels.collectAsStateWithLifecycle()
+    val owned = remember(device, ownDevices, privateModels) { ownerModels(device, ownDevices, privateModels) }
 
     val teams by viewModel.teams.collectAsStateWithLifecycle()
     val nameBusy by viewModel.nameBusy.collectAsStateWithLifecycle()
@@ -641,13 +652,14 @@ fun DeviceSettingsSheet(
                     view = GenuiModel.view(
                         GenuiModel.Context(
                             settings = GenuiModel.Settings(genuiModel, genuiFallback),
-                            models = device.models,
+                            models = owned.models,
                             claudeSignedIn = GenuiModel.claudeSignedIn(device.agentAccounts),
                             local = false,
                             owner = device.isMine,
                             online = device.online,
                             capable = device.caps.orEmpty().contains(GenuiModel.CAP),
                             device = device.deviceLabel.ifBlank { device.deviceId },
+                            peers = owned.peers,
                         ),
                     ),
                     onModelChange = { next ->
@@ -711,7 +723,12 @@ fun DeviceSettingsSheet(
                 // Nothing while the device never reported its models.
                 if (device.models != null) {
                     Spacer(Modifier.height(16.dp))
-                    DeviceModelsSection(device = device, modifier = Modifier.padding(horizontal = 16.dp))
+                    DeviceModelsSection(
+                        device = device,
+                        owned = owned,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        viewModel = modelsViewModel,
+                    )
                 }
                 // Whatever follows (Update, else Remove) opens with its own
                 // 8dp gap — the section needs no second one.

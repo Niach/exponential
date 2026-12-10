@@ -138,6 +138,8 @@ private data class ModelCommandInput(
     @SerialName("deviceId") val deviceId: String,
     @SerialName("action") val action: String,
     @SerialName("modelId") val modelId: String,
+    /** #EXP-2302: a peer row's Download pulls from this own device (null = omitted). */
+    @SerialName("fromDeviceId") val fromDeviceId: String? = null,
 )
 
 /** `devices.setSandboxHosts` (#EXP-2231): the owner's allowed `host:port` entries. */
@@ -347,13 +349,35 @@ class DevicesApi @Inject constructor(private val trpc: TrpcClient) {
      * command ([action] = download | retry | remove | activate) on a capable
      * device; the device runs it and re-reports through the synced row.
      */
-    suspend fun modelCommand(accountId: String, deviceId: String, action: String, modelId: String) {
+    suspend fun modelCommand(
+        accountId: String,
+        deviceId: String,
+        action: String,
+        modelId: String,
+        fromDeviceId: String? = null,
+    ) {
         trpc.mutationUnit(
             accountId,
             path = "devices.modelCommand",
-            input = ModelCommandInput(deviceId, action, modelId),
+            input = ModelCommandInput(deviceId, action, modelId, fromDeviceId),
             inputSerializer = ModelCommandInput.serializer(),
         )
+    }
+
+    /**
+     * #EXP-2302 (device-models.json STORAGE): owner-only, input-less: the
+     * private `ui` items of the CALLER's devices, which `devices.models` no
+     * longer syncs; deviceId → items.
+     */
+    suspend fun privateModels(accountId: String): Map<String, List<com.exponential.app.domain.DeviceModels.Item>> {
+        val answer = trpc.query(
+            accountId,
+            path = "devices.privateModels",
+            input = buildJsonObject { },
+            inputSerializer = JsonObject.serializer(),
+            outputSerializer = JsonObject.serializer(),
+        )
+        return com.exponential.app.domain.DeviceModels.privateItems(answer)
     }
 
     /** #EXP-2161: a team OWNER switches members' Assistants off on a

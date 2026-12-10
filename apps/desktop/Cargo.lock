@@ -1863,6 +1863,7 @@ dependencies = [
  "etalk",
  "eui-core",
  "exp-http",
+ "genui-local",
  "git-remote-exp",
  "history-index",
  "libc",
@@ -3686,6 +3687,7 @@ dependencies = [
  "etalk-codec",
  "etalk-crispasr",
  "etalk-wakeword",
+ "genui-local",
  "libc",
  "log",
  "serde_json",
@@ -3894,6 +3896,7 @@ dependencies = [
  "etalk-engine",
  "eui-motion",
  "flume 0.11.1",
+ "genui-local",
  "gif 0.13.3",
  "git-remote-exp",
  "history-index",
@@ -4486,6 +4489,23 @@ checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
 dependencies = [
  "typenum",
  "version_check",
+]
+
+[[package]]
+name = "genui-local"
+version = "0.1.0"
+dependencies = [
+ "etalk",
+ "etalk-crispasr",
+ "eui-core",
+ "exp-http",
+ "libc",
+ "log",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "uuid",
 ]
 
 [[package]]
@@ -12483,6 +12503,7 @@ dependencies = [
  "etalk-codec",
  "flume 0.11.1",
  "futures-util",
+ "genui-local",
  "log",
  "regex",
  "ring",
