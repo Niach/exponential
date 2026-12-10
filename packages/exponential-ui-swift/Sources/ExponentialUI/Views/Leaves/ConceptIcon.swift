@@ -20,7 +20,7 @@ enum BuiltinIcons {
         "Composer.attachment": "ui-attach", "Composer.send": "ui-submit", "Composer.stop": "ui-stop",
         "DatePicker.trigger": "calendar", "DatePicker.previousMonth": "ui-chevron-left", "DatePicker.nextMonth": "ui-chevron-right",
         "DateRangePicker.trigger": "calendar", "Dialog.close": "ui-close",
-        "Menu.check": "ui-check", "Menu.submenuIndicator": "ui-chevron-right",
+        "Menu.check": "ui-check", "Menu.submenuIndicator": "ui-chevron-right", "Menu.back": "ui-chevron-left",
         "FileUpload.icon": "upload", "FileUpload.file": "ui-file", "FileUpload.remove": "ui-close",
         "Image.fallback": "ui-icon-placeholder", "NumberField.decrement": "ui-minus", "NumberField.increment": "ui-add",
         "Select.trigger": "ui-selector", "Select.search": "search", "Select.check": "ui-check", "Select.chevron": "ui-chevron-right",

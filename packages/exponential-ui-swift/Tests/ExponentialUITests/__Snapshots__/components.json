@@ -44272,7 +44272,7 @@
         "radius" : 9999
       },
       {
-        "bg" : "#ffffff1c",
+        "bg" : "#00000000",
         "border" : 1,
         "component" : "Text",
         "frame" : [
@@ -44322,6 +44322,23 @@
           20
         ],
         "id" : "tabs_child"
+      },
+      {
+        "bg" : "#ffffff1c",
+        "border" : 1,
+        "component" : "Box",
+        "frame" : [
+          4,
+          4,
+          40,
+          28
+        ],
+        "id" : "tabs.indicator",
+        "part" : "indicator",
+        "radius" : 9999,
+        "states" : [
+          "selected"
+        ]
       }
     ]
   },
@@ -44353,7 +44370,7 @@
         "radius" : 9999
       },
       {
-        "bg" : "#ffffff1c",
+        "bg" : "#00000000",
         "border" : 1,
         "component" : "Text",
         "frame" : [
@@ -44416,6 +44433,23 @@
           20
         ],
         "id" : "tabs_child"
+      },
+      {
+        "bg" : "#ffffff1c",
+        "border" : 1,
+        "component" : "Box",
+        "frame" : [
+          4,
+          4,
+          40,
+          28
+        ],
+        "id" : "tabs.indicator",
+        "part" : "indicator",
+        "radius" : 9999,
+        "states" : [
+          "selected"
+        ]
       }
     ]
   },
@@ -44447,7 +44481,7 @@
         "radius" : 9999
       },
       {
-        "bg" : "#ffffff1c",
+        "bg" : "#00000000",
         "border" : 1,
         "component" : "Text",
         "frame" : [
@@ -44523,6 +44557,23 @@
           20
         ],
         "id" : "tabs_child"
+      },
+      {
+        "bg" : "#ffffff1c",
+        "border" : 1,
+        "component" : "Box",
+        "frame" : [
+          4,
+          4,
+          40,
+          28
+        ],
+        "id" : "tabs.indicator",
+        "part" : "indicator",
+        "radius" : 9999,
+        "states" : [
+          "selected"
+        ]
       }
     ]
   },
@@ -44554,7 +44605,7 @@
         "radius" : 9999
       },
       {
-        "bg" : "#ffffff1c",
+        "bg" : "#00000000",
         "border" : 1,
         "component" : "Text",
         "frame" : [
@@ -44632,6 +44683,23 @@
           20
         ],
         "id" : "tabs_child"
+      },
+      {
+        "bg" : "#ffffff1c",
+        "border" : 1,
+        "component" : "Box",
+        "frame" : [
+          4,
+          4,
+          40,
+          28
+        ],
+        "id" : "tabs.indicator",
+        "part" : "indicator",
+        "radius" : 9999,
+        "states" : [
+          "selected"
+        ]
       }
     ]
   },
@@ -44663,7 +44731,7 @@
         "radius" : 9999
       },
       {
-        "bg" : "#ffffff1c",
+        "bg" : "#00000000",
         "border" : 1,
         "component" : "Text",
         "frame" : [
@@ -44713,6 +44781,23 @@
           20
         ],
         "id" : "tabs_child"
+      },
+      {
+        "bg" : "#ffffff1c",
+        "border" : 1,
+        "component" : "Box",
+        "frame" : [
+          4,
+          4,
+          40,
+          28
+        ],
+        "id" : "tabs.indicator",
+        "part" : "indicator",
+        "radius" : 9999,
+        "states" : [
+          "selected"
+        ]
       }
     ]
   },
@@ -44744,7 +44829,7 @@
         "radius" : 9999
       },
       {
-        "bg" : "#ffffff1c",
+        "bg" : "#00000000",
         "border" : 1,
         "component" : "Text",
         "frame" : [
@@ -44794,6 +44879,23 @@
           20
         ],
         "id" : "tabs_child"
+      },
+      {
+        "bg" : "#ffffff1c",
+        "border" : 1,
+        "component" : "Box",
+        "frame" : [
+          4,
+          4,
+          40,
+          28
+        ],
+        "id" : "tabs.indicator",
+        "part" : "indicator",
+        "radius" : 9999,
+        "states" : [
+          "selected"
+        ]
       }
     ]
   },
@@ -44825,7 +44927,7 @@
         "radius" : 9999
       },
       {
-        "bg" : "#ffffff1c",
+        "bg" : "#00000000",
         "border" : 1,
         "component" : "Text",
         "frame" : [
@@ -44875,6 +44977,23 @@
           20
         ],
         "id" : "tabs_child"
+      },
+      {
+        "bg" : "#ffffff1c",
+        "border" : 1,
+        "component" : "Box",
+        "frame" : [
+          4,
+          4,
+          40,
+          28
+        ],
+        "id" : "tabs.indicator",
+        "part" : "indicator",
+        "radius" : 9999,
+        "states" : [
+          "selected"
+        ]
       }
     ]
   },
@@ -44906,7 +45025,7 @@
         "radius" : 9999
       },
       {
-        "bg" : "#ffffff1c",
+        "bg" : "#00000000",
         "border" : 1,
         "component" : "Text",
         "frame" : [
@@ -44956,6 +45075,23 @@
           20
         ],
         "id" : "tabs_child"
+      },
+      {
+        "bg" : "#ffffff1c",
+        "border" : 1,
+        "component" : "Box",
+        "frame" : [
+          4,
+          4,
+          191,
+          28
+        ],
+        "id" : "tabs.indicator",
+        "part" : "indicator",
+        "radius" : 9999,
+        "states" : [
+          "selected"
+        ]
       }
     ]
   },
@@ -44987,7 +45123,7 @@
         "radius" : 9999
       },
       {
-        "bg" : "#ffffff1c",
+        "bg" : "#00000000",
         "border" : 1,
         "component" : "Text",
         "frame" : [
@@ -45037,6 +45173,23 @@
           20
         ],
         "id" : "tabs_child"
+      },
+      {
+        "bg" : "#ffffff1c",
+        "border" : 1,
+        "component" : "Box",
+        "frame" : [
+          4,
+          4,
+          40,
+          28
+        ],
+        "id" : "tabs.indicator",
+        "part" : "indicator",
+        "radius" : 9999,
+        "states" : [
+          "selected"
+        ]
       }
     ]
   },
@@ -45124,13 +45277,13 @@
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          1,
-          5,
+          4,
+          4,
           40,
           28
         ],
-        "id" : "tabs.thumb",
-        "part" : "thumb",
+        "id" : "tabs.indicator",
+        "part" : "indicator",
         "radius" : 9999,
         "states" : [
           "selected"
@@ -45166,7 +45319,7 @@
         "radius" : 9999
       },
       {
-        "bg" : "#ffffff1c",
+        "bg" : "#00000000",
         "border" : 1,
         "component" : "Text",
         "frame" : [
@@ -45216,6 +45369,116 @@
           20
         ],
         "id" : "tabs_child"
+      },
+      {
+        "bg" : "#ffffff1c",
+        "border" : 1,
+        "component" : "Box",
+        "frame" : [
+          4,
+          4,
+          40,
+          28
+        ],
+        "id" : "tabs.indicator",
+        "part" : "indicator",
+        "radius" : 9999,
+        "states" : [
+          "selected"
+        ]
+      }
+    ]
+  },
+  "Tabs\/variant=quiet" : {
+    "height" : 72,
+    "nodes" : [
+      {
+        "component" : "Tabs",
+        "frame" : [
+          0,
+          0,
+          390,
+          72
+        ],
+        "id" : "tabs"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          98,
+          28
+        ],
+        "id" : "tabs.list",
+        "part" : "list"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Text",
+        "frame" : [
+          0,
+          0,
+          40,
+          28
+        ],
+        "id" : "tabs.tab.0",
+        "part" : "tab",
+        "radius" : 9,
+        "states" : [
+          "selected"
+        ]
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Text",
+        "frame" : [
+          42,
+          0,
+          56,
+          28
+        ],
+        "id" : "tabs.tab.1",
+        "part" : "tab",
+        "radius" : 9
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          28,
+          390,
+          44
+        ],
+        "id" : "tabs.content",
+        "part" : "content"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          0,
+          40,
+          390,
+          20
+        ],
+        "id" : "tabs_child"
+      },
+      {
+        "bg" : "#ffffff0e",
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          40,
+          28
+        ],
+        "id" : "tabs.indicator",
+        "part" : "indicator",
+        "radius" : 9,
+        "states" : [
+          "selected"
+        ]
       }
     ]
   },
@@ -45245,7 +45508,7 @@
         "part" : "list"
       },
       {
-        "bg" : "#ffffff1c",
+        "bg" : "#00000000",
         "border" : 1,
         "component" : "Box",
         "frame" : [
@@ -45338,6 +45601,23 @@
           20
         ],
         "id" : "tabs_child"
+      },
+      {
+        "bg" : "#ffffff1c",
+        "border" : 1,
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          46,
+          32
+        ],
+        "id" : "tabs.indicator",
+        "part" : "indicator",
+        "radius" : 8,
+        "states" : [
+          "selected"
+        ]
       }
     ]
   },

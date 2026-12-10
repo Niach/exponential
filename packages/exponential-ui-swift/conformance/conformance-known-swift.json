@@ -4,451 +4,451 @@
   "cases": {
     "kitchen-sink/exponential/dark/390/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/dark/390/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/dark/600/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/dark/600/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/dark/900/ltr": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/dark/900/rtl": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/dark/1280/ltr": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/dark/1280/rtl": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/light/390/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/light/390/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/light/600/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/light/600/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/light/900/ltr": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/light/900/rtl": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/light/1280/ltr": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/exponential/light/1280/rtl": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/dark/390/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/dark/390/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/dark/600/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/dark/600/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/dark/900/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/dark/900/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/dark/1280/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/dark/1280/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/light/390/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/light/390/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/light/600/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/light/600/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/light/900/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/light/900/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/light/1280/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/neutral/light/1280/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/dark/390/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/dark/390/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/dark/600/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/dark/600/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/dark/900/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/dark/900/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/dark/1280/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/dark/1280/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/light/390/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/light/390/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/light/600/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/light/600/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/light/900/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/light/900/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/light/1280/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/playful/light/1280/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/dark/390/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/dark/390/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/dark/600/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/dark/600/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/dark/900/ltr": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/dark/900/rtl": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/dark/1280/ltr": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/dark/1280/rtl": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/light/390/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/light/390/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/light/600/ltr": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/light/600/rtl": {
       "size": 0,
-      "position": 10,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/light/900/ltr": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/light/900/rtl": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/light/1280/ltr": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "kitchen-sink/orange/light/1280/rtl": {
-      "size": 3,
-      "position": 218,
+      "size": 0,
+      "position": 0,
       "wrap": 0,
       "onlyRef": 5,
-      "onlyCand": 2
+      "onlyCand": 3
     },
     "responsive/exponential/dark/390/ltr": {
       "size": 0,
@@ -479,28 +479,28 @@
       "onlyCand": 0
     },
     "responsive/exponential/dark/900/ltr": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
       "onlyCand": 0
     },
     "responsive/exponential/dark/900/rtl": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
       "onlyCand": 0
     },
     "responsive/exponential/dark/1280/ltr": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
       "onlyCand": 0
     },
     "responsive/exponential/dark/1280/rtl": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
@@ -535,28 +535,28 @@
       "onlyCand": 0
     },
     "responsive/exponential/light/900/ltr": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
       "onlyCand": 0
     },
     "responsive/exponential/light/900/rtl": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
       "onlyCand": 0
     },
     "responsive/exponential/light/1280/ltr": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
       "onlyCand": 0
     },
     "responsive/exponential/light/1280/rtl": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
@@ -815,28 +815,28 @@
       "onlyCand": 0
     },
     "responsive/orange/dark/900/ltr": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
       "onlyCand": 0
     },
     "responsive/orange/dark/900/rtl": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
       "onlyCand": 0
     },
     "responsive/orange/dark/1280/ltr": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
       "onlyCand": 0
     },
     "responsive/orange/dark/1280/rtl": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
@@ -871,28 +871,28 @@
       "onlyCand": 0
     },
     "responsive/orange/light/900/ltr": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
       "onlyCand": 0
     },
     "responsive/orange/light/900/rtl": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
       "onlyCand": 0
     },
     "responsive/orange/light/1280/ltr": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
       "onlyCand": 0
     },
     "responsive/orange/light/1280/rtl": {
-      "size": 3,
+      "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
@@ -903,448 +903,448 @@
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/dark/390/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/dark/600/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/dark/600/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/dark/900/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/dark/900/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/dark/1280/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/dark/1280/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/light/390/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/light/390/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/light/600/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/light/600/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/light/900/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/light/900/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/light/1280/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/exponential/light/1280/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/dark/390/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/dark/390/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/dark/600/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/dark/600/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/dark/900/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/dark/900/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/dark/1280/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/dark/1280/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/light/390/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/light/390/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/light/600/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/light/600/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/light/900/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/light/900/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/light/1280/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/neutral/light/1280/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/dark/390/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/dark/390/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/dark/600/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/dark/600/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/dark/900/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/dark/900/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/dark/1280/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/dark/1280/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/light/390/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/light/390/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/light/600/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/light/600/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/light/900/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/light/900/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/light/1280/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/playful/light/1280/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/dark/390/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/dark/390/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/dark/600/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/dark/600/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/dark/900/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/dark/900/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/dark/1280/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/dark/1280/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/light/390/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/light/390/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/light/600/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/light/600/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/light/900/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/light/900/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/light/1280/ltr": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     },
     "dashboard/orange/light/1280/rtl": {
       "size": 0,
       "position": 0,
       "wrap": 0,
       "onlyRef": 0,
-      "onlyCand": 0
+      "onlyCand": 1
     }
   }
 }

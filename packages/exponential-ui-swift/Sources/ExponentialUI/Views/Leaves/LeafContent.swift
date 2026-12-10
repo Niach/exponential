@@ -86,7 +86,8 @@ struct LeafContent: View {
             TreeGuidesLeaf(cx: cx)
         case ("Unknown", _):
             UnknownLeaf(cx: cx)
-        case ("Box", "indicator"):
+        // #EXP-2696: only a Carousel's dots (a Tabs' sliding indicator is a box).
+        case ("Box", "indicator") where n.ownerComponent == "Carousel":
             CarouselIndicatorLeaf(cx: cx)
         case ("Input", "field"), ("Textarea", "field"):
             TextFieldLeaf(cx: cx, multiline: n.component == "Textarea")
@@ -308,7 +309,8 @@ struct TabLeaf: View {
             // the count in the label's style, muted.
             HStack(spacing: cx.spacing("xs")) {
                 if let icon = cx.props["icon"]?.string {
-                    ConceptIcon(name: icon, size: 16, color: cx.ink, model: cx.model)
+                    // #EXP-2696: `iconColor` tints the icon only.
+                    ConceptIcon(name: icon, size: 16, color: cx.props["iconColor"]?.string.flatMap(cx.propColor) ?? cx.ink, model: cx.model)
                 }
                 MeasuredLabel(text: cx.props.text("text"), ts: cx.textStyle, color: cx.ink)
                 if let count = cx.props["count"] {
