@@ -357,7 +357,8 @@ private fun DrawerLayer(model: SurfaceModel, layer: LayerInfo) {
         (LocalView.current.parent as? DialogWindowProvider)?.window?.let { w ->
             SideEffect { w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND); w.setDimAmount(0f) }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        // #EXP-2697: a fling the layer's list leaves over never moves the sheet.
+        BoxWithConstraints(Modifier.sheetListScroll().fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             val windowWidth = maxWidth.value
             val windowHeight = maxHeight.value
             DisposableEffect(model, windowWidth, windowHeight) {

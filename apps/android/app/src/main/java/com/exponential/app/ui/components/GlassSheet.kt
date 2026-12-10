@@ -15,7 +15,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import at.exponential.ui.compose.sheetListScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -154,6 +159,13 @@ fun GlassSheet(
         // light 32% wash.
         scrimColor = ScrimColor,
         dragHandle = { BottomSheetDefaults.DragHandle(color = GlassSheetDefaults.DragHandleColor) },
+        // #EXP-2697: the bottom inset only. material3's default pads the top by
+        // the status bar inset the sheet's OFFSET leaves unconsumed, so a sheet
+        // nudged up past its anchor (a fling's bounce) grew taller, moved its
+        // own anchor up and chased it under the status bar without ever
+        // settling. A fitted sheet stops below the status bar anyway and a
+        // full one pads it outside ([Modifier.statusBarsPadding] above).
+        contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
     ) {
         OverlayWindowBlur()
         // The sheet's own back, the same hide-then-dismiss the swipe takes.
@@ -166,6 +178,8 @@ fun GlassSheet(
         }
         Column(
             modifier = modifier
+                // #EXP-2697: a fling the list leaves over never moves the sheet.
+                .sheetListScroll()
                 .fillMaxWidth()
                 .then(if (full) Modifier.fillMaxHeight() else Modifier.heightIn(max = maxFittedHeight)),
         ) {
