@@ -58,10 +58,9 @@ struct CiPageScreen: View {
 }
 
 extension CiPage {
-    /// The input at the viewer's clock (`now`, the UTC offset).
+    /// The input at the viewer's clock (`now`).
     static func withClock(_ input: Input, _ now: Date) -> Input {
         var next = input
-        next.utcOffsetMinutes = TimeZone.current.secondsFromGMT(for: now) / 60
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         next.now = iso.string(from: now)
@@ -72,10 +71,9 @@ extension CiPage {
     /// merge queue's batches) as they change; an unreadable store = an empty page.
     @MainActor
     static func observeRows(deps: AppDependencies, accountId: String, onChange: (Input) -> Void) async -> Input? {
-        let viewer = deps.auth.userId ?? ""
-        let empty = Input(runs: [], jobs: [], repos: [], pullRequests: [], sessions: [], runners: [], viewerId: viewer, now: "")
+        let empty = Input(runs: [], jobs: [], repos: [], pullRequests: [], now: "")
         guard let pool = try? deps.db.pool(forAccountId: accountId) else { return empty }
-        let values = ValueObservation.tracking { db in try fetchRows(db, viewerId: viewer) }
+        let values = ValueObservation.tracking { db in try fetchRows(db) }
         var last: Input?
         do {
             for try await next in values.values(in: pool) {

@@ -19,7 +19,6 @@ final class DomainFfiSmokeTests: XCTestCase {
 
     lazy var scenario: DcCiPageInput = try! ciPageScenario()
     func run(_ id: String) -> DcCiPageRun { scenario.runs.first { $0.id == id }! }
-    let anyFilter = DcCiRunFilter(status: nil, repositoryId: nil, source: nil)
 
     let job = DcCiJob(
         id: "j1", check: "test (linux)", position: 0, status: "completed", conclusion: "failure", reason: nil,
@@ -51,19 +50,12 @@ final class DomainFfiSmokeTests: XCTestCase {
 
     // #EXP-2452: the index (rows patched in, one call per recompute) answers what the one-shot snapshot
     // answers over the same rows.
-    func query(_ tab: DcCiTab, _ input: DcCiPageInput) -> DcCiPageQuery {
-        DcCiPageQuery(tab: tab, filter: anyFilter, kinds: nil, repositoryId: nil, now: input.now, utcOffsetMinutes: input.utcOffsetMinutes)
-    }
-
     func whole(_ i: DcCiPageInput) -> DcCiPagePatch {
         DcCiPagePatch(
-            viewerId: i.viewerId,
             runs: DcCiRunsPatch(order: i.runs.map(\.id), removed: [], rows: i.runs, at: []),
             jobs: DcCiJobsPatch(order: i.jobs.map(\.id), removed: [], rows: i.jobs, at: []),
             repos: DcCiReposPatch(order: i.repos.map(\.id), removed: [], rows: i.repos, at: []),
             pullRequests: DcCiPullRequestsPatch(order: i.pullRequests.map(\.id), removed: [], rows: i.pullRequests, at: []),
-            sessions: DcCiSessionsPatch(order: i.sessions.map(\.id), removed: [], rows: i.sessions, at: []),
-            runners: DcCiRunnersPatch(order: i.runners.map(\.id), removed: [], rows: i.runners, at: []),
             users: DcCiUsersPatch(order: i.users.map(\.id), removed: [], rows: i.users, at: []),
             trains: DcCiTrainsPatch(order: i.trains.map(\.id), removed: [], rows: i.trains, at: []),
             trainEvents: DcCiTrainEventsPatch(order: i.trainEvents.map(\.id), removed: [], rows: i.trainEvents, at: [])
@@ -72,9 +64,7 @@ final class DomainFfiSmokeTests: XCTestCase {
 
     let allRuns = DcCiRunsFilter(status: .all, repositoryId: nil, branch: nil, event: nil)
 
-    let noPatch = DcCiPagePatch(
-        viewerId: nil, runs: nil, jobs: nil, repos: nil, pullRequests: nil, sessions: nil, runners: nil, users: nil, trains: nil, trainEvents: nil
-    )
+    let noPatch = DcCiPagePatch(runs: nil, jobs: nil, repos: nil, pullRequests: nil, users: nil, trains: nil, trainEvents: nil)
 
     // #EXP-2493 (P5a): the settings group.
     let schedule = DcAgentTrigger(id: "t1", enabled: true, kind: .schedule, cron: "0 9 * * *", tz: nil, name: nil, record: nil, op: nil, preset: nil, run: nil)
@@ -111,16 +101,8 @@ final class DomainFfiSmokeTests: XCTestCase {
             // ── ci_page ──
             "ci_page_copy": { XCTAssertEqual(try ciPageCopy(path: "title"), "CI") },
             "ci_page_test_id": { XCTAssertEqual(try ciPageTestId(key: "page"), "ci-page") },
-            "ci_page_tab_label": { XCTAssertEqual(try ciPageTabLabel(tab: .train, phone: true), "Queue") },
-            "ci_page_kind_filter_label": {
-                XCTAssertEqual(try ciPageKindFilterLabel(kind: nil), "All kinds")
-                XCTAssertEqual(try ciPageKindFilterLabel(kind: .pullRequest), "Pull requests")
-            },
             "ci_page_source": { XCTAssertEqual(try ciPageSource(provider: "github"), .github) },
             "ci_page_status_tone": { XCTAssertEqual(try ciPageStatusTone(status: .running), DcCiStatusTone(glyph: "ci-running", tone: "info")) },
-            "ci_page_is_mine": {
-                XCTAssertFalse(try ciPageIsMine(run: self.run("r483"), viewerId: "nobody", pullRequests: self.scenario.pullRequests, sessions: self.scenario.sessions))
-            },
             "ci_page_run_kind": { XCTAssertEqual(try ciPageRunKind(run: self.run("r483"), repos: self.scenario.repos), .pullRequest) },
             "ci_page_repo_name": { XCTAssertEqual(try ciPageRepoName(repos: self.scenario.repos, id: "repo-engine"), "acme/engine") },
             "ci_page_run_row": {
@@ -129,42 +111,12 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(row.refName, "exp/APP-32")
                 XCTAssertEqual(row.kind, .pullRequest)
             },
-            "ci_page_run_list": {
-                XCTAssertEqual(try ciPageRunList(input: self.scenario, filter: self.anyFilter, kinds: nil).count, self.scenario.runs.count)
-                let failed = try ciPageRunList(input: self.scenario, filter: DcCiRunFilter(status: .failed, repositoryId: nil, source: nil), kinds: nil)
-                XCTAssertTrue(!failed.isEmpty && failed.allSatisfy { $0.status == "failed" })
-            },
-            "ci_page_day_title": { XCTAssertEqual(try ciPageDayTitle(day: "2026-11-27", now: self.now, utcOffsetMinutes: 60), "Today") },
-            "ci_page_run_groups": {
-                let groups = try ciPageRunGroups(input: self.scenario, filter: self.anyFilter, kinds: [.release])
-                XCTAssertTrue(!groups.isEmpty && groups.allSatisfy { $0.rows.allSatisfy { $0.kind == .release } })
-            },
-            "ci_page_repo_options": { XCTAssertEqual(try ciPageRepoOptions(input: self.scenario).first, DcOption(label: "All repositories", value: "all")) },
-            "ci_page_runner_chip": { XCTAssertEqual(try ciPageRunnerChip(input: self.scenario), DcCiRunnerChip(label: "2 of 3 runners", online: true)) },
-            "ci_page_runner_labels": { XCTAssertTrue(try ciPageRunnerLabels(runner: self.scenario.runners[0]).contains("linux")) },
-            "ci_page_runner_rows": { XCTAssertEqual(try ciPageRunnerRows(input: self.scenario).count, self.scenario.runners.count) },
-            "ci_page_tab_counts": { XCTAssertEqual(try ciPageTabCounts(input: self.scenario), DcCiTabCounts(overview: 2, train: 5, runners: 3)) },
-            "ci_page_needs_you": { XCTAssertEqual(try ciPageNeedsYou(input: self.scenario).count, 2) },
-            "ci_page_badge": { XCTAssertEqual(try ciPageBadge(input: self.scenario), DcCountBadge(count: 2, tone: "attention")) },
-            "ci_page_running_now": { XCTAssertEqual(try ciPageRunningNow(input: self.scenario, repositoryId: nil).first?.id, "train.train-91") },
-            "ci_page_typical_train_ms": {
-                XCTAssertEqual(try ciPageTypicalTrainMs(input: self.scenario, repositoryId: "repo-engine"), 420_000)
-                XCTAssertNil(try ciPageTypicalTrainMs(input: self.scenario, repositoryId: "repo-mobile"))
-            },
-            "ci_page_train_eta": { XCTAssertEqual(try ciPageTrainEta(typicalMs: 420_000, elapsedMs: 100_000), DcCiTrainEta(eta: "about 6 min left", progress: 23)) },
-            "ci_page_queue": { XCTAssertTrue(try ciPageQueue(input: self.scenario).contains { $0.repositoryId == "repo-engine" }) },
             "ci_page_run_context": {
                 let context = try ciPageRunContext(run: self.run("r91"), input: self.scenario)
                 XCTAssertEqual(context.kind, .train)
                 XCTAssertEqual(context.title, "Testing #211, #212, #213 together")
             },
-            "ci_page_scenario": { XCTAssertEqual(self.scenario.viewerId, "u-me") },
-            "ci_page_snapshot": {
-                let snap = try ciPageSnapshot(input: self.scenario, tab: .runners, filter: DcCiRunFilter(status: nil, repositoryId: nil, source: nil), kinds: nil, repositoryId: nil)
-                XCTAssertEqual(snap.runnerRows.count, self.scenario.runners.count)
-                XCTAssertEqual(snap.tabCounts, try ciPageTabCounts(input: self.scenario))
-                XCTAssertTrue(snap.queue.isEmpty && snap.needsYou.isEmpty)
-            },
+            "ci_page_scenario": { XCTAssertEqual(self.scenario.now, self.now) },
             // #EXP-2665: THE runs list, its pickers, the running-jobs badge.
             "ci_page_runs": {
                 let rows = try ciPageRuns(input: self.scenario, filter: self.allRuns)
@@ -182,37 +134,34 @@ final class DomainFfiSmokeTests: XCTestCase {
             "ci_page_running_jobs": {
                 XCTAssertEqual(try ciPageRunningJobs(runs: self.scenario.runs, jobs: self.scenario.jobs), DcCountBadge(count: 2, tone: "muted"))
             },
-            "DcCiPageIndex.runs": {
-                XCTAssertEqual(
-                    try DcCiPageIndex().runs(query: DcCiRunsQuery(filter: self.allRuns, repositoryId: nil, now: self.scenario.now), patch: self.whole(self.scenario)),
-                    try ciPageRunsSnapshot(input: self.scenario, filter: self.allRuns, repositoryId: nil)
-                )
-            },
             "DcCiPageIndex.new": {
-                XCTAssertEqual(try DcCiPageIndex().snapshot(query: self.query(.runners, self.scenario), patch: self.noPatch).tabCounts.runners, 0)
+                XCTAssertTrue(try DcCiPageIndex().runs(query: DcCiRunsQuery(filter: self.allRuns, repositoryId: nil, now: self.now), patch: self.noPatch).rows.isEmpty)
             },
-            "DcCiPageIndex.snapshot": {
+            "DcCiPageIndex.runs": {
                 let index = DcCiPageIndex()
                 // Whole, then a clock tick with no rows, then one run changed in place.
-                for tab in [DcCiTab.overview, .train, .runners] {
-                    XCTAssertEqual(
-                        try index.snapshot(query: self.query(tab, self.scenario), patch: tab == .overview ? self.whole(self.scenario) : self.noPatch),
-                        try ciPageSnapshot(input: self.scenario, tab: tab, filter: self.anyFilter, kinds: nil, repositoryId: nil)
-                    )
-                }
+                let query = { (input: DcCiPageInput) in DcCiRunsQuery(filter: self.allRuns, repositoryId: nil, now: input.now) }
+                XCTAssertEqual(
+                    try index.runs(query: query(self.scenario), patch: self.whole(self.scenario)),
+                    try ciPageRunsSnapshot(input: self.scenario, filter: self.allRuns, repositoryId: nil)
+                )
+                XCTAssertEqual(
+                    try index.runs(query: query(self.scenario), patch: self.noPatch),
+                    try ciPageRunsSnapshot(input: self.scenario, filter: self.allRuns, repositoryId: nil)
+                )
                 var later = self.scenario
                 later.now = "2026-11-27T10:31:00.000Z"
                 later.runs[0].state = "failure"
                 var flip = self.noPatch
                 flip.runs = DcCiRunsPatch(order: nil, removed: [], rows: [later.runs[0]], at: [-1])
                 XCTAssertEqual(
-                    try index.snapshot(query: self.query(.overview, later), patch: flip),
-                    try ciPageSnapshot(input: later, tab: .overview, filter: self.anyFilter, kinds: nil, repositoryId: nil)
+                    try index.runs(query: query(later), patch: flip),
+                    try ciPageRunsSnapshot(input: later, filter: self.allRuns, repositoryId: nil)
                 )
                 // A row it does not hold: Stale, nothing applied.
                 var stale = self.noPatch
                 stale.runs = DcCiRunsPatch(order: nil, removed: ["nope"], rows: [], at: [])
-                XCTAssertThrowsError(try index.snapshot(query: self.query(.overview, later), patch: stale)) { error in
+                XCTAssertThrowsError(try index.runs(query: query(later), patch: stale)) { error in
                     guard let error = error as? DcError, case .Stale = error else { return XCTFail("not stale") }
                 }
             },
@@ -280,10 +229,7 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(page.selectedSummary, "Failed after 8m 25s on mint")
                 XCTAssertEqual(page.failureSummary, DcCiFailureSummary(title: "Failed in test (linux)", message: "Error: boom"))
             },
-            "ci_run_actions": { XCTAssertEqual(try ciRunActions(run: self.ciRun), DcCiRunActions(primary: .rerunFailed, fix: true, menu: ["rerunAll"])) },
-            "ci_run_fix_prompt": {
-                XCTAssertTrue(try ciRunFixPrompt(run: self.ciRun, repository: "acme/engine", job: "test (linux)", log: "boom").hasPrefix("CI run #12 (ci) failed on acme/engine"))
-            },
+            "ci_run_actions": { XCTAssertEqual(try ciRunActions(run: self.ciRun), DcCiRunActions(primary: .rerunFailed, menu: ["rerunAll"])) },
             "ci_run_link": {
                 XCTAssertEqual(try ciRunLink(path: "/t/acme/ci/r1?job=j2"), DcCiRunLink(teamSlug: "acme", runId: "r1", jobId: "j2"))
                 XCTAssertNil(try ciRunLink(path: "/t/acme/issues"))

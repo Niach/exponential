@@ -153,7 +153,6 @@ pub enum DcCiPrimary {
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct DcCiRunActions {
     pub primary: Option<DcCiPrimary>,
-    pub fix: bool,
     /// `rerunAll` | `openExternal`.
     pub menu: Vec<String>,
 }
@@ -171,7 +170,6 @@ pub struct DcCiRunLimits {
     pub live_tail_ms: i64,
     pub log_max_lines_wide: i64,
     pub log_max_lines_phone: i64,
-    pub fix_log_lines: i64,
     /// #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
     pub job_filter_above: i64,
 }
@@ -399,7 +397,7 @@ pub fn ci_run_test_id(key: String) -> DcResult<String> {
     guard(|| Ok(d::test_id(&key).to_string()))
 }
 
-/// `liveTailMs`, `logMaxLines`, `fixLogLines`, `jobFilterAbove`.
+/// `liveTailMs`, `logMaxLines`, `jobFilterAbove`.
 #[uniffi::export]
 pub fn ci_run_limits() -> DcResult<DcCiRunLimits> {
     guard(|| {
@@ -408,7 +406,6 @@ pub fn ci_run_limits() -> DcResult<DcCiRunLimits> {
             live_tail_ms: d::live_tail_ms() as i64,
             log_max_lines_wide: lines["wide"].as_i64().unwrap_or(32),
             log_max_lines_phone: lines["phone"].as_i64().unwrap_or(20),
-            fix_log_lines: int(d::fix_log_lines()),
             job_filter_above: int(d::job_filter_above()),
         })
     })
@@ -514,12 +511,12 @@ pub fn ci_run_log_view(text: String) -> DcResult<DcCiLogView> {
     })
 }
 
-/// `actions`: the primary button, Fix, the ⋯ menu.
+/// `actions`: the primary button, the ⋯ menu.
 #[uniffi::export]
 pub fn ci_run_actions(run: DcCiRun) -> DcResult<DcCiRunActions> {
     guard(|| {
-        let d::CiRunActions { primary, fix, menu } = d::ci_run_actions(&run_row(run)?);
-        Ok(DcCiRunActions { primary: primary.map(Into::into), fix, menu: menu.into_iter().map(Into::into).collect() })
+        let d::CiRunActions { primary, menu } = d::ci_run_actions(&run_row(run)?);
+        Ok(DcCiRunActions { primary: primary.map(Into::into), menu: menu.into_iter().map(Into::into).collect() })
     })
 }
 
@@ -580,12 +577,12 @@ pub fn ci_run_page(
         let runner_label = |job: &CiJobRow| labels.get(job.id.as_str()).map(|label| label.to_string());
         let pull_request = pull_request.as_ref().map(|pr| (pr.number, pr.base.as_str()));
         let pairs: Vec<(&str, Option<&str>)> = jobs.iter().map(|job| (job.status.as_str(), job.conclusion.as_deref())).collect();
-        let d::CiRunActions { primary, fix, menu } = d::ci_run_actions(&run);
+        let d::CiRunActions { primary, menu } = d::ci_run_actions(&run);
         let steps: Vec<d::CiStep> = selected_steps.into_iter().map(Into::into).collect();
         let d::CiLogView { code, highlight } = d::ci_log_view(log.as_deref().unwrap_or_default());
         Ok(DcCiRunPage {
             chips: d::ci_run_chips(&run, &rows, &runner_label, pull_request, author.as_deref(), now_ms).into_iter().map(Into::into).collect(),
-            actions: DcCiRunActions { primary: primary.map(Into::into), fix, menu: menu.into_iter().map(Into::into).collect() },
+            actions: DcCiRunActions { primary: primary.map(Into::into), menu: menu.into_iter().map(Into::into).collect() },
             job_rows: d::ci_job_rows(&rows, now_ms).into_iter().map(Into::into).collect(),
             jobs_caption: d::ci_jobs_caption(&pairs),
             selected_summary: job.map(|at| d::ci_job_summary(&rows[at], jobs[at].runner_label.as_deref(), now_ms)),
@@ -600,12 +597,6 @@ pub fn ci_run_page(
             selected: shown,
         })
     })
-}
-
-/// `fixPrompt`: Fix with an agent's prompt.
-#[uniffi::export]
-pub fn ci_run_fix_prompt(run: DcCiRun, repository: String, job: Option<String>, log: Option<String>) -> DcResult<String> {
-    guard(|| Ok(d::ci_fix_prompt(&run_row(run)?, &repository, job.as_deref(), log.as_deref())))
 }
 
 /// An instance PATH (`/t/<team>/ci/<run>?job=<id>`) as the run page's link.

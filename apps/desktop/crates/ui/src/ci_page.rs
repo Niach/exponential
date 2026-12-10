@@ -366,9 +366,7 @@ pub(crate) fn synced_input(repos: Vec<CiPageRepo>, only: Option<&str>, cx: &App)
         })
         .collect();
     let now = crate::exponential_ui_host::now_iso();
-    let utc_offset_minutes = i64::from(chrono::Local::now().offset().local_minus_utc() / 60);
-    let viewer_id = crate::session_data::signed_in_user(cx).unwrap_or_default();
-    Some(CiPageInput { runs, jobs, repos, pull_requests, users, trains, viewer_id, now, utc_offset_minutes, ..Default::default() })
+    Some(CiPageInput { runs, jobs, repos, pull_requests, users, trains, now, ..Default::default() })
 }
 
 #[cfg(test)]
@@ -591,7 +589,6 @@ mod tests {
             input.runs.clear();
             input.jobs.clear();
             input.pull_requests.clear();
-            input.runners.clear();
             input.trains.clear();
             input.train_events.clear();
         }

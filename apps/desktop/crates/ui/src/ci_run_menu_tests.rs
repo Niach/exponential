@@ -1,8 +1,8 @@
 //! #EXP-2439: the run page's `…` Menu opens from a press in the real page
 //! (`Root`, the centred page scaffold: gpui measures the surface at the
 //! unclamped width, then lays it out at the column's, every frame), stays
-//! open while frames come, and a pick closes it. The specimen is GitHub's
-//! run (Open on GitHub in the menu).
+//! open while frames come, and a pick closes it. The specimen is ci-run.json's
+//! failed run (Re-run all in the menu).
 
 use gpui::{div, AppContext as _, Context, Entity, IntoElement, Modifiers, MouseButton, ParentElement as _, Render, Styled as _, VisualTestContext, Window};
 
@@ -37,8 +37,6 @@ fn click(at: gpui::Point<gpui::Pixels>, cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn the_run_pages_more_menu_opens_from_a_press(cx: &mut gpui::TestAppContext) {
-    // SAFETY: tests in this binary read EXP_DEV_CI_RUN_SOURCE only here.
-    unsafe { std::env::set_var("EXP_DEV_CI_RUN_SOURCE", "github") };
     cx.update(|cx| {
         gpui_component::init(cx);
         theme::init(cx);

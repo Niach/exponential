@@ -52,7 +52,7 @@ export interface IdeSidebarInput {
   /** #EXP-2027: the Devices row's children in `sidebarDeviceRows` order, and whether it is open. */
   devices?: { id: string; name: string; icon: string; online: boolean; teamMark?: string | null }[]
   devicesOpen?: boolean
-  /** #EXP-2172: the CI row's badge (nav-badges.json `ci`, ci-page.json `ciBadge`). */
+  /** #EXP-2665: the CI row's badge (nav-badges.json `ci`, ci-page.json `ciRunningJobs`). */
   ci?: IdeCount
   /** #EXP-2027: one entry per team (`sidebarTeams`). */
   teams?: IdeTeamInput[]

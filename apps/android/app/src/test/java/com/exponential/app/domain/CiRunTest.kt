@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -101,7 +100,6 @@ class CiRunTest {
             val actual = CiRun.actions(case.str("state")!!, case.str("error"), case.str("provider"), case.str("externalAccess"), case.str("externalUrl"))
             val expectedActions = CiRun.Actions(
                 primary = expected.str("primary"),
-                fix = expected.getValue("fix").jsonPrimitive.boolean,
                 menu = expected.getValue("menu").jsonArray.map { it.jsonPrimitive.content },
             )
             assertEquals(case.str("name"), expectedActions, actual)

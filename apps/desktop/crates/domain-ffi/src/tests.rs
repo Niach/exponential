@@ -541,12 +541,7 @@ fn ci_run_cases_replay_through_the_binding() {
             DcCiPrimary::RerunAll => "rerunAll",
             DcCiPrimary::Cancel => "cancel",
         });
-        assert_eq!(json!({"primary": primary, "fix": actions.fix, "menu": actions.menu}), case["expected"], "{}", case["name"]);
-    }
-    for case in f["fixPrompt"].as_array().unwrap() {
-        let input = &case["input"];
-        let prompt = ci_run_fix_prompt(ci_run_of(&input["run"]), text(&input["repository"]), s(&input["job"]), s(&input["log"])).unwrap();
-        assert_eq!(prompt, text(&case["expected"]), "{}", case["name"]);
+        assert_eq!(json!({"primary": primary, "menu": actions.menu}), case["expected"], "{}", case["name"]);
     }
     for case in f["steps"].as_array().unwrap() {
         let steps = ci_run_steps_of(Some(case["steps"].to_string())).unwrap();
@@ -570,7 +565,6 @@ fn ci_run_cases_replay_through_the_binding() {
     assert_eq!(limits.live_tail_ms, f["liveTailMs"].as_i64().unwrap());
     assert_eq!(limits.log_max_lines_wide, f["logMaxLines"]["wide"].as_i64().unwrap());
     assert_eq!(limits.log_max_lines_phone, f["logMaxLines"]["phone"].as_i64().unwrap());
-    assert_eq!(limits.fix_log_lines, f["fixLogLines"].as_i64().unwrap());
     assert_eq!(limits.job_filter_above, f["jobFilterAbove"].as_i64().unwrap());
 }
 
@@ -593,55 +587,12 @@ fn page_input(value: &Value) -> DcCiPageInput {
     serde_json::from_value::<domain::ci_page::CiPageInput>(value.clone()).expect("the input hydrates").into()
 }
 
-fn filter_of(value: &Value) -> DcCiRunFilter {
-    let domain::ci_page::CiRunFilter { status, repository_id, source } = serde_json::from_value(value.clone()).unwrap_or_default();
-    DcCiRunFilter {
-        status: Some(match status {
-            domain::ci_page::CiFilter::All => DcCiFilter::All,
-            domain::ci_page::CiFilter::Running => DcCiFilter::Running,
-            domain::ci_page::CiFilter::Failed => DcCiFilter::Failed,
-            domain::ci_page::CiFilter::Mine => DcCiFilter::Mine,
-        }),
-        repository_id,
-        source: source.map(Into::into),
-    }
-}
-
-fn kinds_of(value: &Value) -> Option<Vec<DcCiRunKind>> {
-    value.as_array().map(|kinds| {
-        kinds.iter().map(|kind| domain::ci_page::CiRunKind::parse(kind.as_str().unwrap()).expect("a kind").into()).collect()
-    })
-}
-
 #[test]
 fn ci_page_fixture_replays_through_the_binding() {
     let f = fixture("ci-page.json");
     let scenario = ci_page_scenario().unwrap();
     // The scenario round-trips (every record field survives both ways).
     assert_eq!(scenario, page_input(&f["scenario"]));
-    let chip = ci_page_runner_chip(scenario.clone()).unwrap().unwrap();
-    assert_eq!(json!({"label": chip.label, "online": chip.online}), f["runnerChip"]);
-    let options: Vec<Value> = ci_page_repo_options(scenario.clone()).unwrap().into_iter().map(|o| json!({"label": o.label, "value": o.value})).collect();
-    assert_eq!(Value::Array(options), f["repoOptions"]);
-    let counts = ci_page_tab_counts(scenario.clone()).unwrap();
-    assert_eq!(json!({"overview": counts.overview, "train": counts.train, "runners": counts.runners}), f["tabCounts"]);
-    let runners: Vec<Value> = ci_page_runner_rows(scenario.clone())
-        .unwrap()
-        .into_iter()
-        .map(|r| json!({"id": r.id, "title": r.title, "subtitle": r.subtitle, "online": r.online, "busy": r.busy, "queue": r.queue, "offlineSince": r.offline_since}))
-        .collect();
-    assert_eq!(Value::Array(runners), f["runners"]);
-    for (repo, want) in f["typicalTrainMs"].as_object().unwrap() {
-        assert_eq!(ci_page_typical_train_ms(scenario.clone(), repo.clone()).unwrap(), want.as_i64(), "{repo}");
-    }
-    for case in f["dayTitleCases"].as_array().unwrap() {
-        let title = ci_page_day_title(text(&case["day"]), text(&case["now"]), case["utcOffsetMinutes"].as_i64().unwrap()).unwrap();
-        assert_eq!(title, text(&case["expected"]));
-    }
-    for case in f["etaCases"].as_array().unwrap() {
-        let eta = ci_page_train_eta(case["typicalMs"].as_i64(), case["elapsedMs"].as_i64().unwrap()).unwrap();
-        assert_eq!(eta.map(|e| json!({"eta": e.eta, "progress": e.progress})).unwrap_or(Value::Null), case["expected"]);
-    }
     for case in f["kindCases"].as_array().unwrap() {
         let run: domain::ci_page::CiPageRun = serde_json::from_value(json!({"id": "r", "repositoryId": "", "number": 1, "name": "ci", "state": "pending"}))
             .map(|mut run: domain::ci_page::CiPageRun| {
@@ -669,21 +620,6 @@ fn ci_page_views_match_the_domain_through_the_binding() {
     let f = fixture("ci-page.json");
     let scenario: d::CiPageInput = serde_json::from_value(f["scenario"].clone()).unwrap();
     let dc = DcCiPageInput::from(scenario.clone());
-    for case in f["runGroupsCases"].as_array().unwrap() {
-        let filter = filter_of(&case["filter"]);
-        let kinds = kinds_of(&case["kinds"]);
-        let domain_kinds: Option<Vec<d::CiRunKind>> = kinds.clone().map(|k| k.into_iter().map(Into::into).collect());
-        let want: Vec<DcCiRunGroup> = d::ci_run_groups(&scenario, &filter.clone().into(), domain_kinds.as_deref()).into_iter().map(Into::into).collect();
-        assert_eq!(ci_page_run_groups(dc.clone(), filter.clone(), kinds.clone()).unwrap(), want, "{}", case["name"]);
-        let list: Vec<DcCiRunListRow> = d::ci_run_list(&scenario, &filter.clone().into(), domain_kinds.as_deref()).into_iter().map(Into::into).collect();
-        assert_eq!(ci_page_run_list(dc.clone(), filter, kinds).unwrap(), list, "{}", case["name"]);
-    }
-    for case in f["runningCases"].as_array().unwrap() {
-        let repo = s(&case["repositoryId"]);
-        let want: Vec<DcCiLiveRow> = d::ci_running_now(&scenario, repo.as_deref()).into_iter().map(Into::into).collect();
-        assert!(!want.is_empty() || case["expected"].as_array().unwrap().is_empty());
-        assert_eq!(ci_page_running_now(dc.clone(), repo).unwrap(), want, "{}", case["name"]);
-    }
     for case in f["runContextCases"].as_array().unwrap() {
         let run = scenario.runs.iter().find(|run| run.id == text(&case["run"])).unwrap().clone();
         let want: DcCiRunContext = d::ci_run_context(&run, &scenario).into();
@@ -691,67 +627,12 @@ fn ci_page_views_match_the_domain_through_the_binding() {
         let row: DcCiRunListRow = d::ci_run_row(&run, &scenario).into();
         assert_eq!(ci_page_run_row(run.into(), dc.clone()).unwrap(), row);
     }
-    for (key, run) in [("needsCases", "needs"), ("queueCases", "queue"), ("badgeCases", "badge")] {
-        for case in f[key].as_array().unwrap() {
-            // A queue case's `input` overrides the scenario's keys.
-            let input = if run == "queue" {
-                let mut world = f["scenario"].clone();
-                if let Some(over) = case["input"].as_object() {
-                    for (key, value) in over {
-                        world[key] = value.clone();
-                    }
-                }
-                world
-            } else {
-                case["input"].clone()
-            };
-            let input: d::CiPageInput = serde_json::from_value(input).unwrap();
-            let dc = DcCiPageInput::from(input.clone());
-            match run {
-                "needs" => {
-                    let want: Vec<DcCiNeedsRow> = d::ci_needs_you(&input).into_iter().map(Into::into).collect();
-                    assert_eq!(ci_page_needs_you(dc).unwrap(), want, "{}", case["name"]);
-                }
-                "queue" => {
-                    let want: Vec<DcCiQueueRepo> = d::ci_queue(&input).into_iter().map(Into::into).collect();
-                    assert_eq!(ci_page_queue(dc).unwrap(), want, "{}", case["name"]);
-                }
-                _ => {
-                    let badge = ci_page_badge(dc).unwrap();
-                    assert_eq!(badge.count as usize, d::ci_badge(&input).count, "{}", case["name"]);
-                    assert_eq!(badge.tone, "attention");
-                }
-            }
-        }
-    }
 }
 
-/// #EXP-2452: a tab's snapshot = the per-section exports over the same input.
-#[test]
-fn ci_page_snapshot_is_the_sections_in_one_call() {
-    let input = ci_page_scenario().unwrap();
-    let filter = DcCiRunFilter { status: Some(DcCiFilter::Failed), repository_id: None, source: None };
-    let kinds = Some(vec![DcCiRunKind::PullRequest]);
-    let overview = ci_page_snapshot(input.clone(), DcCiTab::Overview, filter.clone(), kinds.clone(), Some("repo-engine".into())).unwrap();
-    assert_eq!(overview.tab_counts, ci_page_tab_counts(input.clone()).unwrap());
-    assert_eq!(overview.repo_options, ci_page_repo_options(input.clone()).unwrap());
-    assert_eq!(overview.runner_chip, ci_page_runner_chip(input.clone()).unwrap());
-    assert_eq!(overview.run_groups, ci_page_run_groups(input.clone(), filter.clone(), kinds.clone()).unwrap());
-    assert_eq!(overview.needs_you, ci_page_needs_you(input.clone()).unwrap());
-    assert_eq!(overview.running_now, ci_page_running_now(input.clone(), Some("repo-engine".into())).unwrap());
-    assert!(overview.queue.is_empty() && overview.runner_rows.is_empty());
-    let train = ci_page_snapshot(input.clone(), DcCiTab::Train, filter.clone(), None, None).unwrap();
-    assert_eq!(train.queue, ci_page_queue(input.clone()).unwrap());
-    assert!(train.needs_you.is_empty() && train.run_groups.is_empty() && train.runner_rows.is_empty());
-    let runners = ci_page_snapshot(input.clone(), DcCiTab::Runners, filter, None, None).unwrap();
-    assert_eq!(runners.runner_rows, ci_page_runner_rows(input).unwrap());
-    assert!(runners.queue.is_empty() && runners.repo_options.is_empty());
-}
-
-/// #EXP-2452: the index answers what the one-shot snapshot answers over the
-/// same rows: after every table was sent whole, after a row changed in place,
-/// after a run arrived and one left (edits), after a reorder (an order), and a
-/// stale patch fails whole, applying nothing.
+/// #EXP-2452: the index answers what the one-shot runs snapshot answers
+/// over the same rows: after every table was sent whole, after a row changed
+/// in place, after a run arrived and one left (edits), after a reorder (an
+/// order), and a stale patch fails whole, applying nothing.
 #[test]
 fn ci_page_index_is_the_snapshot_over_the_rows_it_holds() {
     fn order<T>(rows: &[T], id: impl Fn(&T) -> &String) -> Option<Vec<String>> {
@@ -759,31 +640,25 @@ fn ci_page_index_is_the_snapshot_over_the_rows_it_holds() {
     }
     let input = ci_page_scenario().unwrap();
     let whole = |i: &DcCiPageInput| DcCiPagePatch {
-        viewer_id: Some(i.viewer_id.clone()),
         runs: Some(DcCiRunsPatch { order: order(&i.runs, |r| &r.id), rows: i.runs.clone(), ..Default::default() }),
         jobs: Some(DcCiJobsPatch { order: order(&i.jobs, |r| &r.id), rows: i.jobs.clone(), ..Default::default() }),
         repos: Some(DcCiReposPatch { order: order(&i.repos, |r| &r.id), rows: i.repos.clone(), ..Default::default() }),
         pull_requests: Some(DcCiPullRequestsPatch { order: order(&i.pull_requests, |r| &r.id), rows: i.pull_requests.clone(), ..Default::default() }),
-        sessions: Some(DcCiSessionsPatch { order: order(&i.sessions, |r| &r.id), rows: i.sessions.clone(), ..Default::default() }),
-        runners: Some(DcCiRunnersPatch { order: order(&i.runners, |r| &r.id), rows: i.runners.clone(), ..Default::default() }),
         users: Some(DcCiUsersPatch { order: order(&i.users, |r| &r.id), rows: i.users.clone(), ..Default::default() }),
         trains: Some(DcCiTrainsPatch { order: order(&i.trains, |r| &r.id), rows: i.trains.clone(), ..Default::default() }),
         train_events: Some(DcCiTrainEventsPatch { order: order(&i.train_events, |r| &r.id), rows: i.train_events.clone(), ..Default::default() }),
     };
-    let query = |i: &DcCiPageInput, tab, filter: &DcCiRunFilter, repository_id: Option<&str>| DcCiPageQuery {
-        tab,
+    let query = |i: &DcCiPageInput, filter: &DcCiRunsFilter, repository_id: Option<&str>| DcCiRunsQuery {
         filter: filter.clone(),
-        kinds: None,
         repository_id: repository_id.map(Into::into),
         now: i.now.clone(),
-        utc_offset_minutes: i.utc_offset_minutes,
     };
-    let any = DcCiRunFilter { status: None, repository_id: None, source: None };
+    let any = DcCiRunsFilter::default();
     let same = |index: &DcCiPageIndex, i: &DcCiPageInput, patch: DcCiPagePatch| {
         let mut patch = Some(patch);
-        for tab in [DcCiTab::Overview, DcCiTab::Train, DcCiTab::Runners] {
-            let got = index.snapshot(query(i, tab, &any, None), patch.take().unwrap_or_default()).unwrap();
-            assert_eq!(got, ci_page_snapshot(i.clone(), tab, any.clone(), None, None).unwrap(), "{tab:?}");
+        for repository_id in [None, Some("repo-engine")] {
+            let got = index.runs(query(i, &any, repository_id), patch.take().unwrap_or_default()).unwrap();
+            assert_eq!(got, ci_page_runs_snapshot(i.clone(), any.clone(), repository_id.map(Into::into)).unwrap(), "{repository_id:?}");
         }
     };
     let index = DcCiPageIndex::new();
@@ -795,10 +670,10 @@ fn ci_page_index_is_the_snapshot_over_the_rows_it_holds() {
     next.jobs[0].conclusion = Some("failure".into());
     next.now = "2026-11-27T10:31:00.000Z".into();
     let flip = DcCiJobsPatch { rows: vec![next.jobs[0].clone()], at: vec![-1], ..Default::default() };
-    let failed = DcCiRunFilter { status: Some(DcCiFilter::Failed), repository_id: None, source: None };
+    let failed = DcCiRunsFilter { status: DcCiRunsStatus::Failed, ..Default::default() };
     assert_eq!(
-        index.snapshot(query(&next, DcCiTab::Overview, &failed, Some("repo-engine")), DcCiPagePatch { jobs: Some(flip), ..Default::default() }).unwrap(),
-        ci_page_snapshot(next.clone(), DcCiTab::Overview, failed, None, Some("repo-engine".into())).unwrap()
+        index.runs(query(&next, &failed, Some("repo-engine")), DcCiPagePatch { jobs: Some(flip), ..Default::default() }).unwrap(),
+        ci_page_runs_snapshot(next.clone(), failed, Some("repo-engine".into())).unwrap()
     );
 
     // A run arrives first and one in the middle, the last leaves, one changes: edits.
@@ -831,8 +706,8 @@ fn ci_page_index_is_the_snapshot_over_the_rows_it_holds() {
         DcCiRunsPatch { order: Some(vec![next.runs[0].id.clone(), next.runs[0].id.clone()]), ..Default::default() },
     ];
     for runs in stale {
-        let patch = DcCiPagePatch { viewer_id: Some("u-other".into()), runs: Some(runs.clone()), jobs: valid_jobs.clone(), ..Default::default() };
-        assert!(matches!(index.snapshot(query(&next, DcCiTab::Overview, &any, None), patch), Err(crate::DcError::Stale { .. })), "{runs:?}");
+        let patch = DcCiPagePatch { runs: Some(runs.clone()), jobs: valid_jobs.clone(), ..Default::default() };
+        assert!(matches!(index.runs(query(&next, &any, None), patch), Err(crate::DcError::Stale { .. })), "{runs:?}");
     }
     same(&index, &next, DcCiPagePatch::default());
 }

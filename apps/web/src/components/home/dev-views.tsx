@@ -74,8 +74,6 @@ export function HomeDevView({ dev }: { dev: DevView }) {
         <PrChecksSpecimen />
       ) : dev === `ci` ? (
         <CiPageSpecimen />
-      ) : dev === `ci-queue` ? (
-        <CiPageSpecimen initialEvent="train" />
       ) : dev === `ci-run` ? (
         <CiRunSpecimen />
       ) : dev === `ci-run-queue` ? (

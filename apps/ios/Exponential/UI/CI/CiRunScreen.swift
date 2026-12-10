@@ -170,8 +170,7 @@ struct CiRunScreen: View {
                 let repos = try RepositoryEntity.filter(key: run.repositoryId).fetchAll(db)
                 let input = CiPage.Input(
                     runs: [], jobs: jobs.map(\.pageJob), repos: repos.map(\.pageRepo), pullRequests: prs.map(\.pagePr),
-                    sessions: [], runners: [], trains: trains.map(\.pageTrain), trainEvents: events.map(\.pageEvent),
-                    viewerId: "", now: ""
+                    trains: trains.map(\.pageTrain), trainEvents: events.map(\.pageEvent), now: ""
                 )
                 return CiPage.runContext(run.pageRun, input)
             }

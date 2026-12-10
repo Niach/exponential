@@ -20,8 +20,8 @@ use std::{env, fs, path::Path};
 /// (fixture, the top-level keys the runtime reads). Every module that reads
 /// a fixture at runtime through `runtime_fixture!` is listed here.
 const RUNTIME_KEYS: &[(&str, &[&str])] = &[
-    ("ci-page.json", &["copy", "limits", "testIds", "statusTones", "scenario", "specimenFlakes"]),
-    ("ci-run.json", &["copy", "liveTailMs", "logMaxLines", "testIds", "fixLogLines", "jobFilterAbove"]),
+    ("ci-page.json", &["copy", "limits", "testIds", "statusTones", "scenario"]),
+    ("ci-run.json", &["copy", "liveTailMs", "logMaxLines", "testIds", "jobFilterAbove"]),
     ("runner-settings.json", &["copy", "defaults", "limits", "testIds", "timeoutOptions", "memoryOptions", "onboarding"]),
     ("code-view.json", &["copy"]),
     ("merge-train.json", &["limits", "copy", "testIds"]),

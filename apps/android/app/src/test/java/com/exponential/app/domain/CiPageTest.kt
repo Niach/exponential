@@ -23,9 +23,9 @@ import org.junit.Test
 /**
  * #EXP-2172: `packages/domain-contract/fixtures/ci-page.json` replayed against
  * [CiPage]. #EXP-2452: [CiPage] wraps the Rust domain core (which replays the
- * whole fixture in `domain` and `domain-ffi`); this keeps ONE replay through the
- * wrapper (the run groups: statuses, glyphs, kinds, authors cross back), the
- * specimen, and (#EXP-2665) THE runs list, its pickers and the running-jobs badge.
+ * whole fixture in `domain` and `domain-ffi`); this keeps the replays through
+ * the wrapper of (#EXP-2665) THE runs list (statuses, glyphs, kinds, authors
+ * cross back), its pickers and the running-jobs badge, and the specimen.
  */
 class CiPageTest {
 
@@ -63,12 +63,6 @@ class CiPageTest {
             mergeTrainId = o.str("mergeTrainId"),
         )
 
-        fun runner(o: JsonObject) = CiPage.Runner(
-            id = o.str("id")!!, label = o.str("label")!!, platform = o.str("platform"),
-            labels = o.strings("labels"),
-            slots = o.getValue("slots").jsonPrimitive.int, lastSeenAt = o.str("lastSeenAt"),
-        )
-
         fun train(o: JsonObject) = CiPage.Train(
             id = o.str("id")!!, repositoryId = o.str("repositoryId")!!, base = o.str("base")!!, baseSha = o.str("baseSha"),
             units = o.getValue("units").jsonArray.map { u -> u.jsonArray.map { it.jsonPrimitive.content } },
@@ -93,14 +87,10 @@ class CiPageTest {
             jobs = o.list("jobs").map(::job),
             repos = o.list("repos").map(::repo),
             pullRequests = o.list("pullRequests").map(::pr),
-            sessions = o.list("sessions").map { CiPage.Session(it.str("id")!!, it.str("userId")!!) },
-            runners = o.list("runners").map(::runner),
             users = o.list("users").map { CiPage.User(it.str("id")!!, it.str("name")!!, it.str("image")) },
             trains = o.list("trains").map(::train),
             trainEvents = o.list("trainEvents").map(::trainEvent),
-            viewerId = o.str("viewerId") ?: "",
             now = o.str("now") ?: "",
-            utcOffsetMinutes = (o["utcOffsetMinutes"] as? JsonPrimitive)?.intOrNull ?: 0,
         )
     }
 
@@ -120,34 +110,7 @@ class CiPageTest {
         put("subtitle", r.subtitle); put("phoneSubtitle", r.phoneSubtitle)
     }
 
-    private fun json(g: CiPage.RunGroup) = buildJsonObject {
-        put("id", g.id); put("title", g.title)
-        put("rows", JsonArray(g.rows.map(::json)))
-    }
-
-    private fun filter(o: JsonObject): CiPage.RunFilter {
-        val f = o.getValue("filter").jsonObject
-        return CiPage.RunFilter(f.str("status")!!, f.str("repositoryId"), f.str("source"))
-    }
-
     private val scenario by lazy { input(fixture.getValue("scenario").jsonObject) }
-
-    @Test
-    fun `every run list case matches the fixture`() {
-        val cases = fixture.list("runGroupsCases")
-        assertTrue(cases.isNotEmpty())
-        for (case in cases) {
-            val kinds = (case["kinds"] as? JsonArray)?.map { it.jsonPrimitive.content }
-            assertEquals(case.str("name"), case.getValue("expected"), JsonArray(CiPage.runGroups(scenario, filter(case), kinds).map(::json)))
-        }
-        for (case in fixture.list("dayTitleCases")) {
-            assertEquals(
-                case.str("day"),
-                case.str("expected"),
-                CiPage.dayTitle(case.str("day")!!, case.str("now")!!, case.getValue("utcOffsetMinutes").jsonPrimitive.int),
-            )
-        }
-    }
 
     @Test
     fun `the shot's specimen is the fixture's scenario`() {
@@ -194,7 +157,7 @@ class CiPageTest {
         val cases = fixture.list("runningJobsCases")
         assertTrue(cases.isNotEmpty())
         for (case in cases) {
-            val badge = NavBadges.ciBadge(input(case.getValue("input").jsonObject))
+            val badge = CiPage.runningJobs(input(case.getValue("input").jsonObject))
             val expected = case.getValue("expected").jsonObject
             assertEquals(case.str("name"), expected.getValue("count").jsonPrimitive.int, badge.count)
             assertEquals(case.str("name"), NavBadges.Tone.Muted, badge.tone)
@@ -204,7 +167,7 @@ class CiPageTest {
     /** #EXP-2452: the screen's index answers what the one-shot call answers,
      *  through every way a table moves: first read, a clock tick, a row
      *  changing in place (a copy: equal rows need not be the same instance),
-     *  a run arriving and one going, a viewer change. */
+     *  a run arriving and one going, the order reversed. */
     @Test
     fun theIndexAnswersWhatTheOneShotCallAnswers() {
         val base = CiPageSpecimen.INPUT
@@ -217,7 +180,7 @@ class CiPageTest {
             base.copy(runs = base.runs.filterIndexed { i, _ -> i != 4 } + base.runs[2].copy(id = "r-tail", number = 1001)),
             // A run moves to the top (no edit fits: the order crosses).
             base.copy(runs = listOf(base.runs[6]) + base.runs.filterIndexed { i, _ -> i != 6 }),
-            base.copy(runs = base.runs.reversed(), viewerId = "u-other"),
+            base.copy(runs = base.runs.reversed()),
             // Twenty new runs at once (past the walk's lookahead).
             base.copy(runs = (1..20).map { base.runs[0].copy(id = "r-burst-$it", number = 2000 + it) } + base.runs),
             base,

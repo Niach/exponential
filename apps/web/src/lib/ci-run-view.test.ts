@@ -40,7 +40,7 @@ function all(node: NestedNode, component: string): NestedNode[] {
 const opts = { selected: `j2`, log: CI_RUN_SPECIMEN.log, now: CI_RUN_SPECIMEN.now, phone: false }
 
 describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
-  it(`wide: no breadcrumb (#EXP-2169), the commit title, the chip strip, Re-run failed + Fix + ⋯, the failure, the job list beside the job (#EXP-2439: no Card anywhere)`, () => {
+  it(`wide: no breadcrumb (#EXP-2169), the commit title, the chip strip, Re-run failed + ⋯, the failure, the job list beside the job (#EXP-2439: no Card anywhere)`, () => {
     const tree = ciRunTree(specimen(), opts)
     expect(tree.id).toBe(ciFixture.testIds.page)
     expect(all(tree, `Breadcrumb`)).toHaveLength(0)
@@ -50,7 +50,7 @@ describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
     expect(chips).toEqual([`Failed`, `exp/APP-33 → main`, `8f3c2a9`, `#213`, `Mara Lind`, `12m 40s`, `mint`])
     expect(find(tree, ciFixture.testIds.rerun)?.props?.variant).toBeUndefined()
     // #EXP-2665: no Fix with an agent (Danny: "Remove it").
-    expect(find(tree, ciFixture.testIds.fix)).toBeUndefined()
+    expect(find(tree, `ci-run-fix`)).toBeUndefined()
     expect(find(tree, ciFixture.testIds.more)?.props?.items).toEqual([{ label: ciFixture.copy.rerunAll, value: `rerunAll` }])
     expect(find(tree, ciFixture.testIds.failure)?.props).toMatchObject({ type: `error`, title: `Failed in test (linux)` })
     const rows = all(find(tree, `ci-run-jobs-section`)!, `Row`)

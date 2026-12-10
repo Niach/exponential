@@ -4,18 +4,15 @@ import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.CiJobEntity
 import com.exponential.app.data.db.CiRunEntity
 import com.exponential.app.data.db.DatabaseHolder
-import com.exponential.app.data.db.DeviceEntity
 import com.exponential.app.data.db.MergeTrainEntity
 import com.exponential.app.data.db.MergeTrainEventEntity
 import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.data.db.RepositoryEntity
-import com.exponential.app.data.db.SessionEntity
 import com.exponential.app.data.db.UserEntity
 import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.CiPage
 import com.exponential.app.domain.NavBadges
-import com.exponential.app.domain.RunnerSettings
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -33,10 +30,9 @@ import kotlinx.serialization.json.contentOrNull
 /**
  * #EXP-2172 (ci-page.json DATA): the CI page's synced inputs across every
  * member team: `ci_runs` + `ci_jobs` (ours and GitHub Actions), the pull
- * requests, the sessions (a root's starter), the runner devices
- * (`runner.enabled`), the viewer and (#EXP-2214) the repositories shape (names,
+ * requests, the runs' authors and (#EXP-2214) the repositories shape (names,
  * default branches), the merge queue's runs and its history. The clock is
- * the screen's. [badge] = nav-badges.json destination `ci` ([NavBadges.ciBadge], the running jobs),
+ * the screen's. [badge] = nav-badges.json destination `ci` ([CiPage.runningJobs], the running jobs),
  * the value the phones' More menu shows on its CI entry.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -51,8 +47,6 @@ class CiPageSource @Inject constructor(
         val runs: List<CiRunEntity>,
         val jobs: List<CiJobEntity>,
         val prs: List<PullRequestEntity>,
-        val sessions: List<SessionEntity>,
-        val devices: List<DeviceEntity>,
         val users: List<UserEntity>,
         val repos: List<RepositoryEntity> = emptyList(),
         val trains: List<MergeTrainEntity> = emptyList(),
@@ -64,14 +58,12 @@ class CiPageSource @Inject constructor(
         dbFlow.scopedQuery(emptyList<CiRunEntity>()) { it.ciRunDao().observeAll() },
         dbFlow.scopedQuery(emptyList<CiJobEntity>()) { it.ciJobDao().observeAll() },
         dbFlow.scopedQuery(emptyList<PullRequestEntity>()) { it.pullRequestDao().observeAll() },
-        dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeAll() },
-        dbFlow.scopedQuery(emptyList<DeviceEntity>()) { it.deviceDao().observeAll() },
-    ) { runs, jobs, prs, sessions, devices -> Rows(runs, jobs, prs, sessions, devices, emptyList()) }
-        .combine(dbFlow.scopedQuery(emptyList<UserEntity>()) { it.userDao().observeAll() }) { rows, users -> rows.copy(users = users) }
+        dbFlow.scopedQuery(emptyList<UserEntity>()) { it.userDao().observeAll() },
+    ) { runs, jobs, prs, users -> Rows(runs, jobs, prs, users) }
         .combine(dbFlow.scopedQuery(emptyList<RepositoryEntity>()) { it.repositoryDao().observeAll() }) { rows, repos -> rows.copy(repos = repos) }
         .combine(dbFlow.scopedQuery(emptyList<MergeTrainEntity>()) { it.mergeTrainDao().observeAll() }) { rows, trains -> rows.copy(trains = trains) }
         .combine(dbFlow.scopedQuery(emptyList<MergeTrainEventEntity>()) { it.mergeTrainEventDao().observeAll() }) { rows, events -> rows.copy(events = events) }
-        .combine(auth.userId) { rows, viewer -> toInput(rows, viewer.orEmpty()) }
+        .map(::toInput)
         .flowOn(Dispatchers.Default)
 
     /** nav-badges.json destination `ci` (#EXP-2665 `ciRunningJobs`: the
@@ -84,7 +76,7 @@ class CiPageSource @Inject constructor(
         val pending = runs.filter { it.state == "pending" }
         if (pending.isEmpty()) return@combine NavBadges.NONE
         val ids = pending.mapTo(HashSet()) { it.id }
-        NavBadges.ciBadge(
+        CiPage.runningJobs(
             CiPage.Input(
                 runs = pending.map { it.toPageRun() },
                 jobs = jobs.filter { it.runId in ids && it.status == "in_progress" }.map { it.toPageJob() },
@@ -101,42 +93,19 @@ class CiPageSource @Inject constructor(
     private val prRows = RowMemo(PullRequestEntity::id) { it.toPagePr() }
     private val trainRows = RowMemo(MergeTrainEntity::id) { it.toPageTrain() }
     private val eventRows = RowMemo(MergeTrainEventEntity::id) { it.toPageTrainEvent() }
-    private val sessionRows = RowMemo(SessionEntity::id) { CiPage.Session(it.id, it.userId) }
     private val userRows = RowMemo(UserEntity::id) { CiPage.User(it.id, it.name?.takeIf(String::isNotBlank) ?: it.email, it.image) }
-    private val runnerRows = RowMemo(DeviceEntity::id) { device ->
-        RunnerSettings.parse(device.runner)?.takeIf { it.enabled }?.let { settings ->
-            CiPage.Runner(
-                id = device.id,
-                label = device.label.ifBlank { device.deviceId },
-                platform = device.platform,
-                labels = settings.labels,
-                slots = settings.slots,
-                lastSeenAt = device.lastSeenAt,
-            )
-        }
-    }
 
-    private fun toInput(rows: Rows, viewerId: String): CiPage.Input = CiPage.Input(
+    private fun toInput(rows: Rows): CiPage.Input = CiPage.Input(
         runs = runRows.of(rows.runs),
         jobs = jobRows.of(rows.jobs),
         repos = repoRows.of(rows.repos),
         pullRequests = prRows.of(rows.prs),
         trains = trainRows.of(rows.trains),
         trainEvents = eventRows.of(rows.events),
-        // Only the starters of roots a PR names matter (`mine`).
-        sessions = rows.prs.mapNotNull { it.rootSessionId }.toSet().let { roots ->
-            sessionRows.of(rows.sessions.filter { it.id in roots })
-        },
-        runners = runnerRows.of(rows.devices).filterNotNull(),
-        // Only the people a run names (its author) and (#EXP-2214) the
-        // starters of the PRs' chats (the merge queue's members).
-        users = rows.prs.mapNotNull { it.rootSessionId }.toSet().let { roots ->
-            rows.runs.mapNotNull { it.createdByUserId } + rows.sessions.filter { it.id in roots }.map { it.userId }
-        }.toSet().let { ids ->
+        // Only the people a run names (its author).
+        users = rows.runs.mapNotNull { it.createdByUserId }.toSet().let { ids ->
             userRows.of(rows.users.filter { it.id in ids })
         },
-        viewerId = viewerId,
-        utcOffsetMinutes = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000,
     )
 }
 

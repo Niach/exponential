@@ -42,15 +42,6 @@ func ciPageInput(_ raw: [String: Any]) throws -> CiPage.Input {
             mergePosition: p["mergePosition"] as? Int, mergeTrainId: str(p["mergeTrainId"])
         )
     }
-    let sessions = try ((raw["sessions"] as? [[String: Any]]) ?? []).map {
-        CiPage.Session(id: try XCTUnwrap(str($0["id"])), userId: try XCTUnwrap(str($0["userId"])))
-    }
-    let runners = try ((raw["runners"] as? [[String: Any]]) ?? []).map { r in
-        CiPage.Runner(
-            id: try XCTUnwrap(str(r["id"])), label: try XCTUnwrap(str(r["label"])), platform: str(r["platform"]),
-            labels: (r["labels"] as? [String]) ?? [], slots: try XCTUnwrap(r["slots"] as? Int), lastSeenAt: str(r["lastSeenAt"])
-        )
-    }
     let users = try ((raw["users"] as? [[String: Any]]) ?? []).map {
         CiPage.User(id: try XCTUnwrap(str($0["id"])), name: try XCTUnwrap(str($0["name"])), image: str($0["image"]))
     }
@@ -74,10 +65,8 @@ func ciPageInput(_ raw: [String: Any]) throws -> CiPage.Input {
         )
     }
     return CiPage.Input(
-        runs: runs, jobs: jobs, repos: repos, pullRequests: prs, sessions: sessions, runners: runners, users: users,
-        trains: trains, trainEvents: events,
-        viewerId: try XCTUnwrap(str(raw["viewerId"])), now: str(raw["now"]) ?? "",
-        utcOffsetMinutes: raw["utcOffsetMinutes"] as? Int ?? 0
+        runs: runs, jobs: jobs, repos: repos, pullRequests: prs, users: users, trains: trains, trainEvents: events,
+        now: str(raw["now"]) ?? ""
     )
 }
 
@@ -109,7 +98,8 @@ final class CiPageTests: XCTestCase {
         empty.runs = []
         empty.jobs = []
         empty.pullRequests = []
-        empty.runners = []
+        empty.trains = []
+        empty.trainEvents = []
         let list = try XCTUnwrap(try ciFixture("ci-page-view.json")["runsCases"] as? [[String: Any]])
         XCTAssertFalse(list.isEmpty)
         for c in list {
@@ -184,19 +174,12 @@ final class CiPageRowsTests: XCTestCase {
                 id: "j1", teamId: "t", runId: "g1", check: "build", runsOn: "[\"linux\"]", status: "completed",
                 conclusion: "failure", createdAt: "x", updatedAt: "x", provider: "github"
             ).save(db)
-            try db.execute(sql: """
-                INSERT INTO "devices" ("id", "user_id", "device_id", "label", "runner")
-                VALUES ('d1', 'u', 'mint-id', '', '{"enabled":true,"labels":["gpu"],"slots":2}'),
-                       ('d2', 'u', 'mac', 'Mac', NULL)
-                """)
         }
-        let input = try pool.read { db in try CiPage.fetchRows(db, viewerId: "u-me") }
+        let input = try pool.read { db in try CiPage.fetchRows(db) }
         XCTAssertEqual(input.runs.map(\.provider), ["github"])
         XCTAssertEqual(input.runs.first?.title, "Pricing page copy")
         XCTAssertEqual(input.users, [CiPage.User(id: "u-me", name: "Mara Lind", image: nil)])
         XCTAssertEqual(input.jobs.first?.runsOn, ["linux"])
-        XCTAssertEqual(input.runners.map(\.label), ["mint-id"])
-        XCTAssertEqual(input.runners.first?.slots, 2)
         // #EXP-2665: a finished run runs no job: no CI badge.
         XCTAssertEqual(CiPage.runningJobs(runs: input.runs, jobs: input.jobs), NavBadges.Value(count: 0, tone: .muted))
     }
