@@ -19,6 +19,7 @@ mod test_support;
 pub mod voice_call;
 pub mod voice_overlay;
 pub mod voice_tray;
+mod wait;
 
 pub use host::{
     CallSessionJob,
