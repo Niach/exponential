@@ -46,6 +46,7 @@
     "./live-activity": "./src/live-activity.ts",
     "./system-search": "./src/system-search.ts",
     "./composer-agent-row": "./src/composer-agent-row.ts",
+    "./composer-context-row": "./src/composer-context-row.ts",
     "./cloud-device": "./src/cloud-device.ts",
     "./device-sandbox": "./src/device-sandbox.ts",
     "./team-setup": "./src/team-setup.ts",
