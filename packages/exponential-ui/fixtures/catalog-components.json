@@ -13395,6 +13395,32 @@
       }
     },
     {
+      "name": "Row/revealTrailing=hover",
+      "node": {
+        "id": "row",
+        "component": "Row",
+        "props": {
+          "title": "r/selfhosted",
+          "meta": "312 posts",
+          "pressable": true,
+          "revealTrailing": "hover"
+        }
+      }
+    },
+    {
+      "name": "Row/revealTrailing=swap",
+      "node": {
+        "id": "row",
+        "component": "Row",
+        "props": {
+          "title": "r/selfhosted",
+          "meta": "312 posts",
+          "pressable": true,
+          "revealTrailing": "swap"
+        }
+      }
+    },
+    {
       "name": "Row/href",
       "node": {
         "id": "row",

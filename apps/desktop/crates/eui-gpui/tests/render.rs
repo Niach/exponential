@@ -324,6 +324,13 @@ fn replay_geometry(cx: &mut TestAppContext, file: &str) -> usize {
             let o = v.origin();
             for want in case["frames"].as_array().unwrap() {
                 let id = want["id"].as_str().unwrap();
+                // #EXP-2685: a `display: none` box and its subtree (zero
+                // frames) paint nothing.
+                let none = want["w"].as_f64() == Some(0.0) && want["h"].as_f64() == Some(0.0);
+                if none && v.painted_bounds(id).is_none() {
+                    checked += 1;
+                    continue;
+                }
                 let b = v.painted_bounds(id).unwrap_or_else(|| panic!("{file} {name}: {id} was not painted"));
                 let got = [f32::from(b.origin.x - o.x), f32::from(b.origin.y - o.y), f32::from(b.size.width), f32::from(b.size.height)];
                 for (k, key) in ["x", "y", "w", "h"].iter().enumerate() {

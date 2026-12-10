@@ -43,7 +43,7 @@ class CiPageViewTest {
         assertTrue(cases.any { it.str("repositoryId") != null })
         for (case in cases) {
             val world = when (case.str("world")) {
-                "empty" -> scenario.copy(runs = emptyList(), jobs = emptyList(), pullRequests = emptyList(), runners = emptyList(), trains = emptyList(), trainEvents = emptyList())
+                "empty" -> scenario.copy(runs = emptyList(), jobs = emptyList(), pullRequests = emptyList(), trains = emptyList(), trainEvents = emptyList())
                 else -> scenario
             }
             val f = case.getValue("filter").jsonObject

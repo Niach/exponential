@@ -116,6 +116,7 @@ impl Surface {
         };
         self.restyle_all = false;
         self.style_dirty.clear();
+        self.refresh_reveal_roles();
         // Parents first: a `%` font size resolves against the parent's.
         targets.sort_by_key(|i| self.nodes[*i as usize].depth);
         let ctx = self.condition_context();
@@ -141,7 +142,7 @@ impl Surface {
 
     /// The node-independent half of a restyle: the themed style with its
     /// conditions flattened for this pass, made physical, typed and scaled.
-    fn styled_flat(&self, n: &LNode, states: &[String], base: &ConditionContext, parent_dir: Direction, parent_font: f32) -> Styled {
+    fn styled_flat(&self, n: &LNode, hidden: bool, states: &[String], base: &ConditionContext, parent_dir: Direction, parent_font: f32) -> Styled {
         let themed = self.themed_style(n, states);
         let conditional = themed.keys().any(|k| parse_media_condition(k).is_some());
         let container = themed.keys().any(|k| k.starts_with("@container"));
@@ -189,7 +190,7 @@ impl Surface {
                 }
             }
         }
-        if n.hidden {
+        if hidden {
             flat.insert("display".into(), json!("none"));
         }
         // Type: `%` sizes against the parent's (font) or the own size (line
@@ -261,14 +262,14 @@ impl Surface {
         let parent_font = n.parent.and_then(|p| self.node_state.get(p as usize)).map(|s| s.text.font_size).unwrap_or(14.0);
         let kind = if n.kind == NodeKind::Leaf { BoxKind::Leaf } else { BoxKind::Container };
         let container_width = self.node_state[i].container_width;
-        let extra = StyleExtra { container_width: container_width.map(f32::to_bits), parent_dir, parent_font: parent_font.to_bits(), hidden: n.hidden, leaf: kind == BoxKind::Leaf, lines: n.lines };
+        let extra = StyleExtra { container_width: container_width.map(f32::to_bits), parent_dir, parent_font: parent_font.to_bits(), hidden: n.hidden || self.reveal_hidden(slot), leaf: kind == BoxKind::Leaf, lines: n.lines };
         // VAPP-132: template instances share their style inputs, so 10,000
         // rows resolve their recipes, conditions and boxes once.
         let bucket = memo.by_key.entry(style_key(n, &states, &extra)).or_default();
         let at = match bucket.iter().position(|e| e.extra == extra && e.states == states && same_style_inputs(n, &self.nodes[e.slot as usize])) {
             Some(at) => at,
             None => {
-                let styled = self.styled_flat(n, &states, &ConditionContext { container_width, ..base.clone() }, parent_dir, parent_font);
+                let styled = self.styled_flat(n, extra.hidden, &states, &ConditionContext { container_width, ..base.clone() }, parent_dir, parent_font);
                 bucket.push(StyleEntry { slot, states, extra, styled });
                 bucket.len() - 1
             }

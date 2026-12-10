@@ -10,10 +10,6 @@ object CiPageSpecimen {
             CiPage.Repo(id = "repo-mobile", fullName = "acme/mobile", defaultBranch = "main"),
             CiPage.Repo(id = "repo-site", fullName = "acme/site", defaultBranch = "main"),
         ),
-        sessions = listOf(
-            CiPage.Session(id = "s-mine", userId = "u-me"),
-            CiPage.Session(id = "s-other", userId = "u-other"),
-        ),
         users = listOf(
             CiPage.User(id = "u-me", name = "Mara Lind", image = null),
             CiPage.User(id = "u-other", name = "Jonas Berg", image = null),
@@ -72,11 +68,6 @@ object CiPageSpecimen {
             CiPage.Job(id = "r479-j1", runId = "r479", check = "gate", status = "completed", conclusion = "success", runsOn = listOf("linux"), runnerDeviceId = null, provider = "exponential"),
             CiPage.Job(id = "g1205-j1", runId = "g1205", check = "assemble (release)", status = "completed", conclusion = "failure", runsOn = emptyList(), runnerDeviceId = null, provider = "github"),
         ),
-        runners = listOf(
-            CiPage.Runner(id = "dev-mint", label = "mint", platform = "linux", labels = listOf("GPU"), slots = 2, lastSeenAt = "2026-11-27T10:29:40.000Z"),
-            CiPage.Runner(id = "dev-mac", label = "Alex's MacBook Pro", platform = "macos", labels = emptyList(), slots = 1, lastSeenAt = "2026-11-27T10:29:55.000Z"),
-            CiPage.Runner(id = "dev-old", label = "build-box", platform = null, labels = emptyList(), slots = 4, lastSeenAt = "2026-11-26T22:00:00.000Z"),
-        ),
         trains = listOf(
             CiPage.Train(id = "train-91", repositoryId = "repo-engine", base = "main", baseSha = "3db841eb3db841eb3db841eb3db841eb3db841eb", units = listOf(listOf("pr-211"), listOf("pr-212"), listOf("pr-213")), state = "testing", attempt = 0, bisectOf = null, pending = emptyList(), untested = false, testedSha = null, createdAt = "2026-11-27T10:28:00.000Z", finishedAt = null),
             CiPage.Train(id = "train-90", repositoryId = "repo-engine", base = "main", baseSha = "1111111111111111111111111111111111111111", units = listOf(listOf("pr-208"), listOf("pr-209")), state = "landed", attempt = 0, bisectOf = null, pending = emptyList(), untested = false, testedSha = null, createdAt = "2026-11-27T09:29:00.000Z", finishedAt = "2026-11-27T09:39:00.000Z"),
@@ -96,8 +87,6 @@ object CiPageSpecimen {
             CiPage.TrainEvent(id = "e8", repositoryId = "repo-mobile", pullRequestId = "pr-40", mergeTrainId = null, kind = "failing", base = "main", attempt = 3, reason = null, checks = listOf("build", "ui tests", "lint"), ciJobId = null, jobUrl = "https://github.com/acme/mobile/actions/runs/9/job/1", files = emptyList(), sha = null, byUserId = null, createdAt = "2026-11-26T19:50:00.000Z"),
             CiPage.TrainEvent(id = "e9", repositoryId = "repo-mobile", pullRequestId = "pr-41", mergeTrainId = "train-88", kind = "landed", base = "main", attempt = 0, reason = null, checks = emptyList(), ciJobId = null, jobUrl = null, files = emptyList(), sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", byUserId = null, createdAt = "2026-11-24T15:07:00.000Z"),
         ),
-        viewerId = "u-me",
         now = "2026-11-27T10:30:00.000Z",
-        utcOffsetMinutes = 60,
     )
 }

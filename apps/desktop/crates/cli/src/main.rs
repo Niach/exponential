@@ -124,6 +124,7 @@ Commands:
   mcp serve                               MCP server (stdio) for your own clients: end-to-end encrypted
                                           through the daemon or desktop app on this machine
   mcp list|connect|set-secret|disconnect  Team MCP servers + your connection to each
+  models import|list|remove|generate      UI generation models on this machine (private: your devices only)
   motion import|compile|decompile|check|render <file>
                                           Motion: convert, validate and preview animations
   bundle <package.app.json> --icon <svg> --config <bundle.toml> --target <list>
@@ -291,6 +292,7 @@ fn main() -> ExitCode {
         "__space-daemon" => space::daemon(),
         "__space-save" => space::save(),
         "motion" => commands::motion::run(rest),
+        "models" => commands::models::run(rest),
         "bundle" => commands::bundle::run(rest),
         "daemon" => commands::daemon::run(rest),
         "update" => commands::update::run(rest),

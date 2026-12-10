@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm"
+import { emitCommentEventInTx } from "@/lib/events"
 import { db } from "@/db/connection"
 import { comments, issues, issueStatuses, widgetSubmissions } from "@/db/schema"
 import { CATEGORY_ANCHOR } from "@/lib/domain"
@@ -65,6 +66,13 @@ export async function postReporterReply(
         body: escapeReporterText(text),
       })
       .returning({ id: comments.id, createdAt: comments.createdAt })
+    // #EXP-2677: a reporter's reply is a comment event too (no member author).
+    await emitCommentEventInTx(tx, {
+      name: `comment.created`,
+      teamId: issue.teamId,
+      comment: { id: comment!.id, issueId: issue.id, boardId: issue.boardId, parentId: null, authorId: null, audience: `reporter` },
+      emittedBy: { server: true },
+    })
 
     // A reply on a completed issue reopens it: status `backlog` (the
     // team's builtin row when it resolves, else NULL → re-anchored by

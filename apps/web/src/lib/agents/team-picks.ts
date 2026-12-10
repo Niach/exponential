@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import { launchPick, mergeTeamPicks, teamPick } from "@exp/domain-contract/agent-settings"
 import { mcpServers, skills, teams } from "@/db/schema"
 import type { db as Db } from "@/db/connection"
@@ -72,6 +72,15 @@ export async function sessionLaunchTeams(
   return teamIds.length > 0 ? teamIds : [session.teamId]
 }
 
+/** A team's `enabledByDefault` skills, in list order (by name). */
+export async function teamDefaultSkillIds(reader: Reader, teamId: string): Promise<string[]> {
+  const rows = await reader
+    .select({ id: skills.id, name: skills.name })
+    .from(skills)
+    .where(and(eq(skills.teamId, teamId), eq(skills.enabledByDefault, true)))
+  return rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map((row) => row.id)
+}
+
 /** What a session launches with: its list ∩ its launch teams' rows (a gone
  *  row stays, skipped with a reason at launch). */
 export async function sessionLaunchPick(
@@ -90,7 +99,12 @@ export async function sessionLaunchSkillIds(
   reader: Reader,
   session: { teamId: string; rootId: string | null; skillIds: string[] | null; appId: string | null }
 ): Promise<string[]> {
-  const skillIds = await sessionLaunchPick(reader, `skills`, session, session.skillIds)
+  // #FEED-368 (skills.json `THE PICK`): a session nobody picked for (NULL:
+  // a start over MCP, an agent's run, a child of such a root) runs with its
+  // team's `enabledByDefault` skills, as the launch dialogs preselect them.
+  // An explicit empty pick (`sessions.configure {skillIds: []}`) is `[]`.
+  const picked = session.skillIds ?? (await teamDefaultSkillIds(reader, session.teamId))
+  const skillIds = await sessionLaunchPick(reader, `skills`, session, picked)
   return sessionSkillIds(reader as never, { teamId: session.teamId, skillIds, appId: session.appId })
 }
 

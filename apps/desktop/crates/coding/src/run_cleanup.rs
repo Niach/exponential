@@ -210,10 +210,13 @@ const LEFTOVER_SUFFIX_TRIES: usize = 9;
 /// What one [`finish_worktree`] pass did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FinishOutcome {
-    /// Worktree removed, local branch deleted. `leftover` names the
-    /// `origin` branch the unpushed work (a WIP commit of tracked changes
-    /// included) was pushed to — the caller posts it in the session's end
-    /// message; `None` when everything was already on `origin`.
+    /// Worktree removed, local branch deleted. `leftover` names where on
+    /// `origin` the unpushed work (a WIP commit of tracked changes
+    /// included) went when it is not on the session's branch: a parked
+    /// `exp/leftover-<id8>` branch, or (#EXP-2694, [`is_wip_ref`]) the
+    /// session's hidden `refs/exp-wip/<branch>` that its next prepare
+    /// restores. The caller posts it ([`post_leftover_note`]); `None` when
+    /// everything is on the session's branch or landed.
     Removed { leftover: Option<String> },
     /// No `origin` remote — nowhere to park work, so today's
     /// [`remove_if_clean`] rule applies: tracked changes keep the worktree…
@@ -244,9 +247,12 @@ impl From<CleanupOutcome> for FinishOutcome {
 ///   local branch;
 /// - otherwise commit the tracked changes as ONE WIP commit
 ///   ([`crate::wip_save::save_tracked_wip_commit`]; untracked debris is never
-///   committed and goes with the worktree), push `HEAD` to
-///   `origin/exp/leftover-<id8>`, then remove worktree + local branch and
-///   name the leftover branch in the outcome;
+///   committed and goes with the worktree) and hand `HEAD` on like a move
+///   (#EXP-2694, [`hand_off_head`]): to the session's own branch when origin
+///   lacks it, else to its hidden `refs/exp-wip/<branch>` (named in the
+///   outcome; the next prepare restores it), and only when that branch
+///   diverged (or `HEAD` is off it, or the session sits on its base) to
+///   `origin/exp/leftover-<id8>`; then remove worktree + local branch;
 /// - no `origin` remote → [`remove_if_clean`]'s keep-dirty/keep-ahead rule.
 ///
 /// Leftover name collisions: the push is a PLAIN push (never forced). A
@@ -344,35 +350,45 @@ fn finish_locked(cleanup: &RunCleanup, live: &LiveHolders, session_id8: &str, pu
     if unpushed > 0 {
         refresh_landed_bases(cleanup);
     }
-    // #EXP-1622: an ending session's own branch is the agent's to push
-    // (it may carry an open PR, whose CI a device push would restart):
-    // unpushed work is parked on the leftover branch, never on it.
     let own = crate::auto_push::PushTarget {
         worktree: cleanup.worktree.clone(),
         branch: cleanup.branch.clone(),
         base_branch: Some(cleanup.base_branch.clone()),
     };
-    // EXP-1542: a moved session's own branch carries the work on, HEAD
-    // checked ([`hand_off_head`]: never a landed branch pushed back, HEAD
-    // elsewhere parked).
-    let leftover = if push_own {
-        match hand_off_head(cleanup, &leftover) {
-            Ok(HandOff::Parked(parked)) => Some(parked),
-            Ok(_) => None,
-            Err(detail) => return FinishOutcome::Skipped(SkipReason::GitFailed(detail)),
-        }
-    } else if unpushed == 0 || head_landed(cleanup) {
+    // EXP-1542 / #EXP-2694: the session's OWN refs carry the work on, for a
+    // move AND for a stop or an end ([`hand_off_head`]): a branch origin
+    // lacks is created (no PR can exist yet); one origin has (it may carry
+    // an open PR, #EXP-1622: never pushed by the device) gets the work on
+    // the hidden `refs/exp-wip/<branch>`, which every later prepare of the
+    // session (a resume here, a move, a revived ended chat) fast-forwards
+    // onto ([`crate::auto_push::restore_wip`]). Only a diverged branch or a
+    // `HEAD` off it is parked on `exp/leftover-<id8>`. Before #EXP-2694 a
+    // stop or an end always parked on the leftover branch and DELETED the
+    // snapshot, so the next resume started without the work: 33 such
+    // branches were never picked up again. A session on its base branch (no
+    // own branch to carry it) still parks.
+    let has_work = push_own || (unpushed > 0 && !head_landed(cleanup));
+    let leftover = if !has_work {
         None
-    } else {
+    } else if !push_own && cleanup.branch == cleanup.base_branch {
         match push_leftover(&cleanup.worktree, "HEAD", &leftover) {
             Ok(pushed) => Some(pushed),
             Err(detail) => return FinishOutcome::Skipped(SkipReason::GitFailed(detail)),
         }
+    } else {
+        match hand_off_head(cleanup, &leftover) {
+            Ok(HandOff::Parked(parked)) => Some(parked),
+            // #EXP-2694: work only the hidden ref holds is named too, so an
+            // ENDED session's unreleased commits are never parked silently
+            // (the server tells its starter, parent and the team stream).
+            Ok(_) => kept_on_wip(cleanup),
+            Err(detail) => return FinishOutcome::Skipped(SkipReason::GitFailed(detail)),
+        }
     };
-    // Everything is on a branch now: the uncommitted-work snapshot is spent.
-    // #EXP-1622: a moved session's hand-off may have parked its work ON
-    // that ref for the next device: it stays.
-    if !push_own {
+    // Nothing left to carry: the uncommitted-work snapshot is spent. A
+    // hand-off may have put the work ON that ref for the next prepare: it
+    // stays.
+    if !has_work {
         if let Err(detail) = crate::auto_push::drop_wip(&own) {
             log::info!("run finish {}: the WIP snapshot stays on origin: {detail}", cleanup.branch);
         }
@@ -396,6 +412,44 @@ fn finish_locked(cleanup: &RunCleanup, live: &LiveHolders, session_id8: &str, pu
         &format!("git branch -D {}", cleanup.branch),
     );
     FinishOutcome::Removed { leftover }
+}
+
+/// #EXP-2694: `refs/exp-wip/<branch>` when the hidden ref holds work
+/// origin's branch lacks (what a hand-off just put there), `None` when it is
+/// gone or stale (its commit, or a snapshot's base, is behind the branch).
+/// Read from the clone's memory of the ref ([`crate::auto_push`] updates it
+/// on every push and drop) and the tracking ref the hand-off fetched.
+fn kept_on_wip(cleanup: &RunCleanup) -> Option<String> {
+    let wip = crate::auto_push::wip_ref(&cleanup.branch);
+    let commit = rev_commit(&cleanup.clone, &wip)?;
+    let remote = format!("refs/remotes/origin/{}", cleanup.branch);
+    let Some(tip) = rev_commit(&cleanup.clone, &remote) else {
+        return Some(wip);
+    };
+    let ancestor = |a: &str, b: &str| {
+        run_git(Some(&cleanup.clone), &["merge-base", "--is-ancestor", a, b], None, "git merge-base --is-ancestor")
+            .is_ok()
+    };
+    if ancestor(&commit, &tip) {
+        return None;
+    }
+    let subject = run_git(Some(&cleanup.clone), &["log", "-1", "--format=%s", &commit], None, "git log (wip)")
+        .unwrap_or_default();
+    if subject.trim() == crate::auto_push::WIP_SNAPSHOT_SUBJECT {
+        if let Some(base) = rev_commit(&cleanup.clone, &format!("{commit}^1")) {
+            if base != tip && ancestor(&base, &tip) {
+                return None;
+            }
+        }
+    }
+    Some(wip)
+}
+
+/// #EXP-2694: `kept` names the session's hidden ref, not a branch: the
+/// work continues with the session (every prepare restores it), so a move
+/// reports it as handed on, never as a parked base to cut from.
+pub fn is_wip_ref(kept: &str) -> bool {
+    kept.starts_with(crate::auto_push::WIP_REF_PREFIX)
 }
 
 /// Whether `clone` has an `origin` remote configured.
@@ -783,6 +837,9 @@ pub fn session_id8(session_id: &str) -> String {
 /// NEW-5: the ONE line a session's conversation gets when its finished
 /// worktree's unpushed work was parked on `branch`.
 pub fn leftover_note(branch: &str) -> String {
+    if is_wip_ref(branch) {
+        return format!("Unreleased work was kept on {branch}; it comes back when the session continues.");
+    }
     format!("Unpushed work was kept on branch {branch}.")
 }
 
@@ -870,7 +927,7 @@ fn finish_session_worktree_as(
         post_leftover_note(trpc, session_id, branch);
     }
     if let (Some(Some(move_id)), FinishOutcome::Removed { leftover }) = (moved, &outcome) {
-        let handed = leftover.clone().map_or(HandOff::Pushed, HandOff::Parked);
+        let handed = leftover.clone().filter(|kept| !is_wip_ref(kept)).map_or(HandOff::Pushed, HandOff::Parked);
         report_hand_off(trpc, move_id, &handed);
     }
     outcome
@@ -884,6 +941,12 @@ fn finish_session_worktree_as(
 pub fn post_leftover_note(trpc: &api::trpc::TrpcClient, session_id: &str, branch: &str) {
     match api::session_device::leftover(trpc, session_id, branch) {
         Ok(()) => return,
+        // #EXP-2694: a server without the hidden-ref form: the work comes
+        // back on the next prepare anyway, no reply line for it.
+        Err(err) if is_wip_ref(branch) => {
+            log::info!("run cleanup [{session_id}]: sessions.leftover failed for {branch} ({err})");
+            return;
+        }
         Err(err) => log::info!("run cleanup [{session_id}]: sessions.leftover failed ({err}); posting a reply"),
     }
     // #EDE-97: never in clear: a note that cannot be sealed is not posted.
@@ -1225,21 +1288,83 @@ mod tests {
         git(&cleanup.clone, &["checkout", "-q", "main"]);
     }
 
-    /// #EXP-1622: a finish never pushes the session's OWN branch (it may
-    /// carry an open PR): unpushed commits and the tracked WIP commit are
-    /// parked on the leftover branch.
+    /// #EXP-2694: a stopped or ended session whose branch never reached
+    /// origin (no PR can exist): its unpushed commits and the tracked WIP
+    /// commit go to its OWN branch, where the next prepare of the session
+    /// cuts from; no leftover branch nobody picks up.
     #[test]
-    fn finish_parks_dirty_work_and_never_pushes_the_sessions_own_branch() {
+    fn a_finish_hands_unpushed_work_on_the_sessions_own_branch_never_a_leftover() {
         let (root, cleanup) = fixture("finish-own");
         commit_in(&cleanup.worktree, "local.txt", "unpushed\n");
         std::fs::write(cleanup.worktree.join("README.md"), "edited\n").unwrap();
         assert_eq!(
             finish_worktree(&cleanup, &LiveHolders::default(), "1a2b3c4d"),
-            FinishOutcome::Removed { leftover: Some("exp/leftover-1a2b3c4d".to_string()) }
+            FinishOutcome::Removed { leftover: None }
         );
         assert!(!cleanup.worktree.exists());
+        assert!(!origin_has(&cleanup, "exp/leftover-1a2b3c4d"));
+        assert_eq!(origin_log(&cleanup, &cleanup.branch), crate::wip_save::WIP_FINISH_COMMIT_MESSAGE);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// #EXP-2694 (#EXP-1622): a stop whose branch IS on origin (an open
+    /// PR's head) never pushes the branch: the unreleased commit and the
+    /// WIP commit go to the hidden `refs/exp-wip/<branch>`, which the
+    /// finish names (so an ended session's work is reported) and KEEPS;
+    /// the resume's re-created worktree fast-forwards onto it. Before the
+    /// fix the finish parked it on `exp/leftover-<id8>` and deleted the
+    /// snapshot, and the resume started without the work.
+    #[test]
+    fn a_stopped_session_resumes_with_its_unpushed_work() {
+        let (root, cleanup) = fixture("finish-resume");
+        commit_in(&cleanup.worktree, "released.txt", "pushed by the agent\n");
+        git(&cleanup.worktree, &["push", "-q", "origin", "HEAD:refs/heads/exp/chat-1a2b3c4d"]);
+        commit_in(&cleanup.worktree, "local.txt", "committed, not pushed\n");
+        std::fs::write(cleanup.worktree.join("README.md"), "edited\n").unwrap();
+        // The run's exit snapshot (`auto_push::sync_worktree`) came first.
+        let target = crate::auto_push::PushTarget {
+            worktree: cleanup.worktree.clone(),
+            branch: cleanup.branch.clone(),
+            base_branch: Some("main".to_string()),
+        };
+        assert!(matches!(crate::auto_push::push_wip(&target, true), crate::auto_push::WipPush::Pushed { .. }));
+        let wip = crate::auto_push::wip_ref("exp/chat-1a2b3c4d");
+        assert_eq!(
+            finish_worktree(&cleanup, &LiveHolders::default(), "1a2b3c4d"),
+            FinishOutcome::Removed { leftover: Some(wip.clone()) }
+        );
+        assert!(is_wip_ref(&wip));
+        assert!(leftover_note(&wip).contains("comes back when the session continues"), "{}", leftover_note(&wip));
+        assert!(!cleanup.worktree.exists());
+        assert!(!origin_has(&cleanup, "exp/leftover-1a2b3c4d"));
+        assert_eq!(origin_log(&cleanup, "exp/chat-1a2b3c4d"), "add released.txt");
+        assert_eq!(origin_log(&cleanup, &wip), crate::wip_save::WIP_FINISH_COMMIT_MESSAGE);
+
+        // The resume: a worktree re-created from origin's branch gets it all back.
+        let next = root.join("next");
+        git(&root, &["clone", "-q", origin_of(&cleanup).to_str().unwrap(), next.to_str().unwrap()]);
+        git(&next, &["checkout", "-q", "-b", "exp/chat-1a2b3c4d", "origin/exp/chat-1a2b3c4d"]);
+        assert_eq!(
+            crate::auto_push::restore_wip(&next, &next, "exp/chat-1a2b3c4d", None),
+            crate::auto_push::WipRestore::FastForwarded
+        );
+        assert_eq!(std::fs::read_to_string(next.join("local.txt")).unwrap(), "committed, not pushed\n");
+        assert_eq!(std::fs::read_to_string(next.join("README.md")).unwrap(), "edited\n");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// #EXP-2694: a session on its base branch has no own branch to carry
+    /// the work: it is still parked (and named).
+    #[test]
+    fn a_finish_on_the_base_branch_still_parks_a_leftover() {
+        let (root, mut cleanup) = fixture("finish-on-base");
+        cleanup.base_branch = cleanup.branch.clone();
+        commit_in(&cleanup.worktree, "local.txt", "unpushed\n");
+        assert_eq!(
+            finish_worktree(&cleanup, &LiveHolders::default(), "1a2b3c4d"),
+            FinishOutcome::Removed { leftover: Some("exp/leftover-1a2b3c4d".to_string()) }
+        );
         assert!(!origin_has(&cleanup, &cleanup.branch));
-        assert_eq!(origin_log(&cleanup, "exp/leftover-1a2b3c4d"), crate::wip_save::WIP_FINISH_COMMIT_MESSAGE);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1568,17 +1693,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// #EXP-2036: work that is on no origin branch is still parked.
+    /// #EXP-2036: work that is on no origin branch still reaches origin
+    /// (#EXP-2694: on the session's own branch, never a leftover).
     #[test]
-    fn unlanded_work_off_an_unpushed_base_is_still_parked() {
+    fn unlanded_work_off_an_unpushed_base_still_reaches_origin() {
         let (root, mut cleanup) = fixture("finish-unlanded-base");
         cleanup.base_branch = "exp/ede-smoke-arch".to_string();
         commit_in(&cleanup.worktree, "work.txt", "real work\n");
         assert_eq!(
             finish_worktree(&cleanup, &LiveHolders::default(), "1a2b3c4d"),
-            FinishOutcome::Removed { leftover: Some("exp/leftover-1a2b3c4d".to_string()) }
+            FinishOutcome::Removed { leftover: None }
         );
-        assert!(origin_has(&cleanup, "exp/leftover-1a2b3c4d"));
+        assert_eq!(origin_log(&cleanup, &cleanup.branch), "add work.txt");
+        assert!(!origin_has(&cleanup, "exp/leftover-1a2b3c4d"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

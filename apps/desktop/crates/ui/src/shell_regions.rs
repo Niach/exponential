@@ -511,14 +511,13 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
 }
 
 /// The fixture's output as the document binds it: counts as glyph names, the
-/// row under the pointer marked, the active rows' device glyphs, every team
-/// row's `team`.
-fn shaped(input: &IdeSidebarInput, glyphs: &HashMap<String, Glyph>, hover: Option<&str>, extras: &RowExtras) -> Value {
+/// active rows' device glyphs, every team row's `team`. #EXP-2685: no
+/// `hover` (the rows reveal their controls themselves, `revealTrailing`).
+fn shaped(input: &IdeSidebarInput, glyphs: &HashMap<String, Glyph>, extras: &RowExtras) -> Value {
     let mut value = serde_json::to_value(ide_sidebar(input)).expect("the sidebar serializes");
     let mark = |rows: &mut Value| {
         for row in rows.as_array_mut().into_iter().flatten() {
             row["dotIcon"] = count_icon(row["count"].as_str(), row["tone"].as_str().unwrap_or("muted"));
-            row["hover"] = json!(hover == row["id"].as_str());
         }
     };
     mark(&mut value["nav"]);
@@ -593,7 +592,7 @@ fn shaped(input: &IdeSidebarInput, glyphs: &HashMap<String, Glyph>, hover: Optio
         let device = format!("ide:device:{}", row["id"].as_str().unwrap_or_default());
         row["deviceIcon"] = if glyphs.contains_key(&device) { json!(device) } else { Value::Null };
     }
-    value["tree"] = Value::Array(tree_rows(input, &value, hover, extras));
+    value["tree"] = Value::Array(tree_rows(input, &value, extras));
     value["gettingStarted"] = json!(extras.getting_started);
     value
 }
@@ -651,7 +650,7 @@ const ACTIVE_KEY: &str = "active:";
 /// Active row drags into a team): every team's rows, then the Active label
 /// row and one row per running chat (key `active:<root>`, depth 1, its
 /// team).
-fn tree_rows(input: &IdeSidebarInput, value: &Value, hover: Option<&str>, extras: &RowExtras) -> Vec<Value> {
+fn tree_rows(input: &IdeSidebarInput, value: &Value, extras: &RowExtras) -> Vec<Value> {
     let mut rows: Vec<Value> = value["teams"].as_array().into_iter().flatten().flat_map(|team| team["rows"].as_array().cloned().unwrap_or_default()).collect();
     let active = value["active"].as_array().cloned().unwrap_or_default();
     if !active.is_empty() {
@@ -661,7 +660,6 @@ fn tree_rows(input: &IdeSidebarInput, value: &Value, hover: Option<&str>, extras
             let mut row = row;
             row["kind"] = json!("active");
             row["session"] = json!(source.id);
-            row["hover"] = json!(hover == Some(key.as_str()));
             row["id"] = json!(key);
             row["depth"] = json!(1);
             row["group"] = json!(false);
@@ -711,14 +709,15 @@ fn with_pr_tree(doc: &uicore_gpui::inline::Document, prs: &Value) -> Option<eui_
     fill(&mut root, &pr_tree_rows(prs)).then(|| serde_json::from_value(root).ok()).flatten()
 }
 
-/// #EXP-2441: how long the wheel rests before the row under the pointer
-/// shows its hover.
-pub(crate) const HOVER_AFTER_SCROLL: std::time::Duration = std::time::Duration::from_millis(120);
-
-/// The row a hover names: a template instance `<row>.<key>`; a control
-/// inside the row is not the row.
-fn row_key(component: &str) -> Option<&str> {
-    component.split_once('.').filter(|(row, _)| row.ends_with("_row")).map(|(_, key)| key)
+/// The ids of the document's row templates (`ide_board_row`, …): a row's
+/// instance is `<template>.<key>`.
+fn row_templates(node: &Value, out: &mut Vec<String>) {
+    if let Some(id) = node["id"].as_str().filter(|id| id.ends_with("_row")) {
+        out.push(id.to_string());
+    }
+    for child in node["children"].as_array().into_iter().flatten().chain(node["slots"].as_object().into_iter().flat_map(|slots| slots.values())) {
+        row_templates(child, out);
+    }
 }
 
 /// The sidebar document in the window: one per [`crate::sidebar::RailView`].
@@ -737,7 +736,6 @@ pub(crate) struct SidebarRegion {
     /// #PERF-31: a push from the rail's render (no notify: the frame shows it).
     in_render: bool,
     glyphs: Rc<RefCell<HashMap<String, Glyph>>>,
-    hover: Rc<RefCell<Option<String>>>,
     pub(crate) input: IdeSidebarInput,
     /// #EXP-2124: what the row menus read beside the projection.
     extras: RowExtras,
@@ -754,13 +752,6 @@ pub(crate) struct SidebarRegion {
     dev_team_menu_done: bool,
     /// The dev sidebar-scroll capture wheeled its rows ([`Self::dev_scroll_rows`]).
     dev_scroll_done: bool,
-    /// #EXP-2441: when a wheel last scrolled the rows (the executor's clock).
-    scrolled_at: Rc<std::cell::Cell<Option<std::time::Instant>>>,
-    /// #EXP-2441: the hover's push, waiting for the wheel to rest.
-    hover_push: Option<gpui::Task<()>>,
-    /// #EXP-2441: the hovered row the rows show (`hover` follows the
-    /// pointer; this follows it once the wheel rests).
-    hover_shown: Option<String>,
     /// The row kind the dev row-menu capture right-clicked last ([`Self::dev_open_row_menu`]).
     dev_row_menu_done: Option<String>,
     /// #EXP-2027: the Chats row whose drag the tree's List shows.
@@ -769,6 +760,9 @@ pub(crate) struct SidebarRegion {
     /// The pictures show a sample, not the store.
     #[cfg(test)]
     frozen: bool,
+    /// #EXP-2685 (tests): how often the rows' data was written.
+    #[cfg(test)]
+    pub(crate) data_writes: usize,
 }
 
 impl SidebarRegion {
@@ -788,12 +782,11 @@ impl SidebarRegion {
     fn build(nav: Entity<Navigation>, window: &mut Window, cx: &mut App) -> Entity<Self> {
         cx.new(|cx: &mut gpui::Context<Self>| {
             let glyphs = Rc::new(RefCell::new(HashMap::new()));
-            let hover = Rc::new(RefCell::new(None));
             let computer = Rc::new(RefCell::new(None));
             let editing = Rc::new(RefCell::new(None));
             let me = Rc::new(RefCell::new(None));
             let team_marks = Rc::new(RefCell::new(TeamMarks::new()));
-            let host = Rc::new(RegionHost { team_marks: team_marks.clone(), computer: computer.clone(), me: me.clone(), glyphs: glyphs.clone(), hover: hover.clone(), editing: editing.clone(), window: window.window_handle(), region: cx.weak_entity(), nav });
+            let host = Rc::new(RegionHost { team_marks: team_marks.clone(), computer: computer.clone(), me: me.clone(), glyphs: glyphs.clone(), editing: editing.clone(), window: window.window_handle(), region: cx.weak_entity(), nav });
             let source = uicore_gpui::inline::document(uicore_docs::doc("sidebar").expect("the factory sidebar"));
             let mut doc = source.clone();
             with_table_menus(&mut doc);
@@ -836,7 +829,6 @@ impl SidebarRegion {
                 prs_built: json!([]),
                 in_render: false,
                 glyphs,
-                hover,
                 input: IdeSidebarInput::default(),
                 extras: RowExtras::default(),
                 shown: None,
@@ -846,14 +838,13 @@ impl SidebarRegion {
                 focus_pending: false,
                 dev_team_menu_done: false,
                 dev_scroll_done: false,
-                scrolled_at: Rc::default(),
-                hover_push: None,
-                hover_shown: None,
                 dev_row_menu_done: None,
                 chat_drag: None,
                 window: window.window_handle(),
                 #[cfg(test)]
                 frozen: false,
+                #[cfg(test)]
+                data_writes: 0,
             }
         })
     }
@@ -942,9 +933,22 @@ impl SidebarRegion {
         *self.me.borrow_mut() = Some(AccountFace { user_id: "u1".into(), label: "Alex Carter".into(), image: None });
         self.push_footer(cx);
         self.input = input;
-        *self.hover.borrow_mut() = hover.map(str::to_string);
-        self.hover_shown = hover.map(str::to_string);
         self.push(cx);
+        self.force_hover(hover, cx);
+    }
+
+    /// #EXP-2685: the pictures' and the dev captures' hovered row, as the
+    /// pointer would make it: a forced `hover` on the row (its
+    /// `revealTrailing` shows its controls), no data.
+    pub(crate) fn force_hover(&mut self, key: Option<&str>, cx: &mut gpui::Context<Self>) {
+        let mut rows = Vec::new();
+        if let Some(root) = uicore_gpui::inline::root_json(&self.doc) {
+            row_templates(&root, &mut rows);
+        }
+        let forced: Vec<(String, Vec<String>)> = key.map(|key| rows.iter().map(|row| (format!("{row}.{key}"), vec!["hover".to_string()])).collect()).unwrap_or_default();
+        self.view.update(cx, |view, cx| {
+            view.set_forced_states(forced, cx);
+        });
     }
 
     /// #EXP-1832: the document's view (the pictures drag its rows) and a
@@ -968,13 +972,14 @@ impl SidebarRegion {
         }
         let Some(team) = self.input.teams.first().map(|team| team.id.clone()) else { return };
         self.dev_team_menu_done = true;
-        *self.hover.borrow_mut() = Some(team.clone());
-        self.hover_shown = Some(team.clone());
         // `hover`: the row's buttons alone, no menu (#EXP-2109 pictures).
         if std::env::var("EXP_DEV_TEAM_MENU").is_ok_and(|v| v.trim() == "hover") {
+            self.force_hover(Some(&team), cx);
             cx.notify();
             return;
         }
+        // The `…` shows on the row's hover (`revealTrailing`), as under a pointer.
+        self.force_hover(Some(&team), cx);
         let (view, handle) = (self.view.clone(), self.window);
         // Once the row and its `…` are laid out (a few frames; no frame
         // callback, a headless window never requests one).
@@ -1070,51 +1075,12 @@ impl SidebarRegion {
         .detach();
     }
 
-    /// #EXP-2441 (tests): the pointer's row, as a hover reports it.
-    #[cfg(test)]
-    pub(crate) fn hover_for_test(&mut self, key: &str, cx: &mut gpui::Context<Self>) {
-        *self.hover.borrow_mut() = Some(key.to_string());
-        self.push_hover(cx);
-    }
-
-    /// #EXP-2441 (tests): the hovered row the rows show.
-    #[cfg(test)]
-    pub(crate) fn hover_shown(&self) -> Option<String> {
-        self.hover_shown.clone()
-    }
-
-    /// #EXP-2441: the row under the pointer moved. A hover rewrites the
-    /// rows' data, and the surface rebuilds its whole List for it (~9 ms
-    /// at 800 roots; ~50 ms when it lands with a wheel tick's window move,
-    /// on every tick). While the wheel turns, the push waits until it has
-    /// rested [`HOVER_AFTER_SCROLL`], as a browser's hover does; one
-    /// pending push covers every flip meanwhile.
-    fn push_hover(&mut self, cx: &mut gpui::Context<Self>) {
-        if self.hover_push.is_some() {
-            return;
-        }
-        let now = cx.background_executor().now();
-        let wait = self.scrolled_at.get().map_or(std::time::Duration::ZERO, |at| HOVER_AFTER_SCROLL.saturating_sub(now.saturating_duration_since(at)));
-        if wait.is_zero() {
-            self.hover_shown = self.hover.borrow().clone();
-            self.push(cx);
-            return;
-        }
-        self.hover_push = Some(cx.spawn(async move |region, cx| {
-            cx.background_executor().timer(wait).await;
-            let _ = region.update(cx, |region, cx| {
-                region.hover_push = None;
-                region.push_hover(cx);
-            });
-        }));
-    }
-
     fn push(&mut self, cx: &mut gpui::Context<Self>) {
         self.dev_open_team_menu(cx);
         self.dev_open_row_menu(cx);
         self.dev_scroll_rows(cx);
         self.input.editing_folder = self.editing.borrow().clone();
-        let value = tracing::trace_span!("rail.shaped").in_scope(|| shaped(&self.input, &self.glyphs.borrow(), self.hover_shown.as_deref(), &self.extras));
+        let value = tracing::trace_span!("rail.shaped").in_scope(|| shaped(&self.input, &self.glyphs.borrow(), &self.extras));
         if self.focus_pending {
             self.focus_editing(&value, cx);
         }
@@ -1134,6 +1100,10 @@ impl SidebarRegion {
                     }
                 });
             }
+        }
+        #[cfg(test)]
+        {
+            self.data_writes += 1;
         }
         let in_render = self.in_render;
         self.view.update(cx, |view, cx| {
@@ -1300,25 +1270,6 @@ impl Render for SidebarRegion {
             .capture_any_mouse_up(cx.listener(|region, event: &gpui::MouseUpEvent, _, cx| region.chat_drag_end(event.position, cx.has_active_drag(), cx)))
             .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(|region, event: &gpui::MouseUpEvent, _, cx| region.chat_drag_end(event.position, cx.has_active_drag(), cx)))
             .child(uicore_gpui::inline::region(&self.view))
-            .child({
-                // #EXP-2441: every wheel over the rows, before the surface
-                // takes it (a capture listener: the List stops its bubble).
-                let scrolled_at = self.scrolled_at.clone();
-                gpui::canvas(
-                    |_, _, _| {},
-                    move |bounds, _, window, _| {
-                        window.on_mouse_event(move |event: &gpui::ScrollEvent, phase, _, cx| {
-                            if phase == gpui::DispatchPhase::Capture && bounds.contains(&event.position) {
-                                scrolled_at.set(Some(cx.background_executor().now()));
-                            }
-                        });
-                    },
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-            })
     }
 }
 
@@ -1327,7 +1278,6 @@ struct RegionHost {
     computer: Rc<RefCell<Option<crate::sidebar::ComputerState>>>,
     me: Rc<RefCell<Option<AccountFace>>>,
     glyphs: Rc<RefCell<HashMap<String, Glyph>>>,
-    hover: Rc<RefCell<Option<String>>>,
     editing: Rc<RefCell<Option<String>>>,
     window: AnyWindowHandle,
     region: gpui::WeakEntity<SidebarRegion>,
@@ -1903,24 +1853,6 @@ impl HostPlugin for RegionHost {
             Glyph::CloudState(badge) => crate::cloud_device::presence_badge(badge, cx).into_any_element(),
         };
         Some(element)
-    }
-
-    fn on_hover(&self, component_id: &str, hovered: bool, cx: &mut App) {
-        let Some(key) = row_key(component_id) else { return };
-        {
-            let mut hover = self.hover.borrow_mut();
-            if hovered {
-                *hover = Some(key.to_string());
-            } else if hover.as_deref() == Some(key) {
-                *hover = None;
-            } else {
-                return;
-            }
-        }
-        let region = self.region.clone();
-        cx.defer(move |cx| {
-            let _ = region.update(cx, |region, cx| region.push_hover(cx));
-        });
     }
 
     fn on_action(&self, event: &ActionEvent, cx: &mut App) {
@@ -2712,7 +2644,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_rows_hover_and_count_reach_the_document() {
+    fn a_rows_count_reaches_the_document() {
         let input = IdeSidebarInput {
             screen: "home".into(),
             chats: IdeCount { count: 2, tone: IdeTone::Attention },
@@ -2720,15 +2652,16 @@ mod tests {
             teams: vec![IdeTeamInput { id: "t1".into(), name: "Acme".into(), mark: "ide:team:t1".into(), open: true, owner: true, items: vec![IdeItemInput { kind: "board".into(), id: "b1".into(), name: "Web".into(), icon: "ide:board:b1".into(), ..Default::default() }], layout: Vec::new() }],
             ..Default::default()
         };
-        let value = shaped(&input, &HashMap::new(), Some("b1"), &RowExtras::default());
+        let value = shaped(&input, &HashMap::new(), &RowExtras::default());
         // Home leads, Chats carries its count.
         assert_eq!(value["nav"][1]["dotIcon"], "ide:count:attention:2");
         let counted = IdeSidebarInput { needs_you: 5, drafts: 120, ..input.clone() };
-        let counted = shaped(&counted, &HashMap::new(), None, &RowExtras::default());
+        let counted = shaped(&counted, &HashMap::new(), &RowExtras::default());
         assert_eq!(counted["nav"][1]["dotIcon"], "ide:count:attention:5");
         assert_eq!(counted["nav"][3]["dotIcon"], "ide:count:muted:99+");
-        // #EXP-2027: every team row knows its team; the hovered row is marked.
-        assert_eq!(value["teams"][0]["rows"][1]["hover"], true);
+        // #EXP-2027: every team row knows its team; #EXP-2685: no row
+        // carries a `hover`.
+        assert!(value["teams"][0]["rows"][1].get("hover").is_none());
         assert_eq!(value["teams"][0]["rows"][1]["team"], "t1");
     }
 
@@ -2820,7 +2753,7 @@ mod tests {
             repos: vec![IdeRepoInput { id: "r1".into(), name: "engine".into(), prs: vec![IdePrInput { id: "p1".into(), identifier: "#1".into(), title: "Sync".into(), subtitle: "sync → main".into(), depth: 0, session: None }] }],
             ..Default::default()
         };
-        let value = shaped(&input, &HashMap::new(), None, &RowExtras::default());
+        let value = shaped(&input, &HashMap::new(), &RowExtras::default());
         let tree = serde_json::to_value(with_pr_tree(&doc, &value["prs"]).expect("the tree")).unwrap();
         fn find<'a>(node: &'a Value, id: &str) -> Option<&'a Value> {
             if node["id"] == id {
@@ -2901,7 +2834,7 @@ mod tests {
             ..Default::default()
         };
         let extras = RowExtras { deletable: ["s1".to_string()].into_iter().collect(), editing_device: Some("d1".into()), getting_started: true, ..Default::default() };
-        let value = shaped(&input, &HashMap::new(), None, &extras);
+        let value = shaped(&input, &HashMap::new(), &extras);
         assert_eq!(value["nav"][0]["id"], "assistant");
         assert_eq!(value["nav"][0]["icon"], ASSISTANT_MARK);
         assert_eq!(value["devices"][1]["menu"], "device-mine");
@@ -2921,7 +2854,7 @@ mod tests {
         assert_eq!(active["menu"], "active-delete");
         assert_eq!(value["gettingStarted"], true);
         let member = IdeSidebarInput { teams: vec![team("t1", false)], ..input };
-        let value = shaped(&member, &HashMap::new(), None, &RowExtras::default());
+        let value = shaped(&member, &HashMap::new(), &RowExtras::default());
         let rows = value["teams"][0]["rows"].as_array().unwrap();
         assert_eq!(rows.iter().find(|r| r["id"] == "b1").unwrap()["menu"], "board");
         assert_eq!(rows.iter().find(|r| r["id"] == "a1").unwrap()["menu"], "agent");
@@ -2943,7 +2876,7 @@ mod tests {
         extras.repositories.insert("r1".into(), Some(RepositoryTrailing { kind: RepositoryTrailingKind::Checks, state: Some(RepositoryChecks::Failure) }));
         extras.repositories.insert("r2".into(), Some(RepositoryTrailing { kind: RepositoryTrailingKind::Github, state: None }));
         extras.repositories.insert("r3".into(), None);
-        let value = shaped(&input, &HashMap::new(), None, &extras);
+        let value = shaped(&input, &HashMap::new(), &extras);
         let rows = value["teams"][0]["rows"].as_array().unwrap();
         let row = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap().clone();
         assert_eq!(row("r1")["menu"], "repository");
@@ -2991,16 +2924,17 @@ mod tests {
         assert_eq!(new_tab_menu_items(Some("Bro"), &[]).len(), 1);
     }
 
+    /// #EXP-2685: the rows a forced hover names, and nothing writes `hover`.
     #[test]
-    fn only_a_row_instance_is_a_hover_target() {
-        assert_eq!(row_key("ide_board_owner_row.b1"), Some("b1"));
-        // A row inside a folder, a folder, a team, a device.
-        assert_eq!(row_key("ide_board_child_row.b1"), Some("b1"));
-        assert_eq!(row_key("ide_folder_row.f1"), Some("f1"));
-        assert_eq!(row_key("ide_team_row.t1"), Some("t1"));
-        assert_eq!(row_key("ide_device_mine_row.d1"), Some("d1"));
-        assert_eq!(row_key("ide_board_gear.b1"), None);
-        assert_eq!(row_key("ide_teams_add"), None);
+    fn the_row_templates_are_the_documents_rows() {
+        let source = uicore_docs::doc("sidebar").expect("the sidebar");
+        assert!(!source.source.contains("$hover"), "no row reads a `hover` field");
+        let doc = uicore_gpui::inline::document(source);
+        let mut rows = Vec::new();
+        row_templates(&uicore_gpui::inline::root_json(&doc).expect("a root"), &mut rows);
+        for row in ["ide_team_row", "ide_board_owner_row", "ide_board_child_row", "ide_folder_row", "ide_device_mine_row", "ide_devices_row"] {
+            assert!(rows.iter().any(|r| r == row), "{row} in {rows:?}");
+        }
     }
 
     #[test]

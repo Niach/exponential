@@ -2,13 +2,9 @@ package com.exponential.app.domain
 
 import at.exponential.domain.ffi.*
 import at.exponential.domain.ffi.DcFast.ciPageCopy
-import at.exponential.domain.ffi.DcFast.ciPageDayTitle
-import at.exponential.domain.ffi.DcFast.ciPageIsMine
 import at.exponential.domain.ffi.DcFast.ciPageRepoName
 import at.exponential.domain.ffi.DcFast.ciPageRunContext
-import at.exponential.domain.ffi.DcFast.ciPageRunGroups
 import at.exponential.domain.ffi.DcFast.ciPageRunKind
-import at.exponential.domain.ffi.DcFast.ciPageRunList
 import at.exponential.domain.ffi.DcFast.ciPageRunRow
 import at.exponential.domain.ffi.DcFast.ciPageRunningJobs
 import at.exponential.domain.ffi.DcFast.ciPageRuns
@@ -78,9 +74,6 @@ object CiPage {
         listOf(CiRun.RunStatus.Passed, CiRun.RunStatus.Failed, CiRun.RunStatus.Running, CiRun.RunStatus.Queued, CiRun.RunStatus.Cancelled)
             .associateWith { status -> ciPageStatusTone(status.toDc()).let { glyphOf(it.glyph) to it.tone } }
     }
-
-    /** ci-page.json `limits.runs`. */
-    const val LIMIT_RUNS = 100
 
     data class Run(
         val id: String,
@@ -177,39 +170,20 @@ object CiPage {
         val createdAt: String,
     )
 
-    /** A session row: its starter. */
-    data class Session(val id: String, val userId: String)
-
     /** A person a run names (its author), from the users shape. */
     data class User(val id: String, val name: String, val image: String?)
-
-    data class Runner(
-        val id: String,
-        val label: String,
-        val platform: String?,
-        val labels: List<String>,
-        val slots: Int,
-        val lastSeenAt: String?,
-    )
 
     data class Input(
         val runs: List<Run> = emptyList(),
         val jobs: List<Job> = emptyList(),
         val repos: List<Repo> = emptyList(),
         val pullRequests: List<Pr> = emptyList(),
-        val sessions: List<Session> = emptyList(),
-        val runners: List<Runner> = emptyList(),
         val users: List<User> = emptyList(),
         /** #EXP-2214: the merge queue's runs and history. */
         val trains: List<Train> = emptyList(),
         val trainEvents: List<TrainEvent> = emptyList(),
-        val viewerId: String = "",
         val now: String = "",
-        /** The viewer's clock offset from UTC (Today / Yesterday). */
-        val utcOffsetMinutes: Int = 0,
     )
-
-    data class RunFilter(val status: String = "all", val repositoryId: String? = null, val source: String? = null)
 
     data class RunListRow(
         val id: String,
@@ -244,9 +218,6 @@ object CiPage {
         /** Phones: `#n · repo · duration` (else copy.waitingForRunner); no trailing text. */
         val phoneSubtitle: String,
     )
-
-    /** [id] = the local day `yyyy-mm-dd`. */
-    data class RunGroup(val id: String, val title: String, val rows: List<RunListRow>)
 
     data class Option(val label: String, val value: String)
 
@@ -298,10 +269,6 @@ object CiPage {
     /** A run's source; anything but `github` is ours. */
     fun source(provider: String?): String = ciPageSource(provider ?: "").wire
 
-    /** `mine`: the viewer started it, or its PR's chat is the viewer's. */
-    fun isMine(run: Run, viewerId: String, pullRequests: List<Pr>, sessions: List<Session>): Boolean =
-        ciPageIsMine(run.toDc(), viewerId, pullRequests.map { it.toDc() }, sessions.map { it.toDc() })
-
     /** #EXP-2214 (`kindCases`): what a run is for: `train` | `pull_request` | `release` | `branch`. */
     fun runKind(trigger: String, mergeTrainId: String?, ref: String?, pullRequestId: String?, repositoryId: String, repos: List<Repo>): String =
         runKind(
@@ -320,19 +287,6 @@ object CiPage {
     /** One row of the list (both form factors' strings). */
     fun runRow(run: Run, input: Input): RunListRow = ciPageRunRow(run.toDc(), input.toDc()).fromDc()
 
-    /** The filter's runs (of [kinds] when given), newest first, at most [LIMIT_RUNS]. */
-    fun runList(input: Input, filter: RunFilter, kinds: List<String>? = null): List<RunListRow> =
-        ciPageRunList(input.toDc(), filter.toDc(), kinds?.toDcKinds()).map { it.fromDc() }
-
-    /** A day's section title: Today, Yesterday, else `27 Nov` (+ the year
-     *  when it is not this year's). */
-    fun dayTitle(day: String, now: String, offsetMinutes: Int): String = ciPageDayTitle(day, now, offsetMinutes.toLong())
-
-    /** #EXP-2247: the overview's history: the FINISHED runs of the filter
-     *  (the live ones are Running now), one section per local day, newest first. */
-    fun runGroups(input: Input, filter: RunFilter, kinds: List<String>? = null): List<RunGroup> =
-        ciPageRunGroups(input.toDc(), filter.toDc(), kinds?.toDcKinds()).map { g -> RunGroup(g.id, g.title, g.rows.map { it.fromDc() }) }
-
     /** #EXP-2665 THE runs list (`ciRuns`, `runsCases`): running, queued,
      *  then finished newest first, the window's runs of [filter]. */
     fun runs(input: Input, filter: RunsFilter): List<RunsRow> = ciPageRuns(input.toDc(), filter.toDc()).map { it.fromDc() }
@@ -342,7 +296,8 @@ object CiPage {
     fun runsSnapshot(input: Input, filter: RunsFilter, repositoryId: String? = null): RunsSnapshot =
         ciPageRunsSnapshot(input.toDc(), filter.toDc(), repositoryId).fromDc()
 
-    /** nav-badges.json destination `ci` (#EXP-2665 `ciRunningJobs`): the
+    /** nav-badges.json destination `ci` (the sidebar's root row after
+     *  Devices, the phones' More menu entry; #EXP-2665 `ciRunningJobs`): the
      *  in-progress jobs of the pending runs, muted; 0 = no badge. */
     fun runningJobs(input: Input): NavBadges.Badge = ciPageRunningJobs(input.runs.map { it.toDc() }, input.jobs.map { it.toDc() }).let {
         NavBadges.badge(it.count.toInt(), attention = false)
@@ -376,13 +331,10 @@ object CiPage {
         }
 
         private fun patch(input: Input, was: Input?) = DcCiPagePatch(
-            viewerId = input.viewerId.takeIf { it != was?.viewerId },
             runs = edit(input.runs, was?.runs, Run::id) { o, r, d, a -> DcCiRunsPatch(o, r, d.map { it.toDc() }, a) },
             jobs = edit(input.jobs, was?.jobs, Job::id) { o, r, d, a -> DcCiJobsPatch(o, r, d.map { it.toDc() }, a) },
             repos = edit(input.repos, was?.repos, Repo::id) { o, r, d, a -> DcCiReposPatch(o, r, d.map { it.toDc() }, a) },
             pullRequests = edit(input.pullRequests, was?.pullRequests, Pr::id) { o, r, d, a -> DcCiPullRequestsPatch(o, r, d.map { it.toDc() }, a) },
-            sessions = edit(input.sessions, was?.sessions, Session::id) { o, r, d, a -> DcCiSessionsPatch(o, r, d.map { it.toDc() }, a) },
-            runners = edit(input.runners, was?.runners, Runner::id) { o, r, d, a -> DcCiRunnersPatch(o, r, d.map { it.toDc() }, a) },
             users = edit(input.users, was?.users, User::id) { o, r, d, a -> DcCiUsersPatch(o, r, d.map { it.toDc() }, a) },
             trains = edit(input.trains, was?.trains, Train::id) { o, r, d, a -> DcCiTrainsPatch(o, r, d.map { it.toDc() }, a) },
             trainEvents = edit(input.trainEvents, was?.trainEvents, TrainEvent::id) { o, r, d, a -> DcCiTrainEventsPatch(o, r, d.map { it.toDc() }, a) },
@@ -519,39 +471,19 @@ object CiPage {
         byUserId = byUserId, createdAt = createdAt,
     )
 
-    private fun Session.toDc() = DcCiPageSession(id, userId)
-
     private fun User.toDc() = DcCiPageUser(id, name, image)
 
     private fun DcCiPageUser.fromDc() = User(id, name, image)
-
-    private fun Runner.toDc() = DcCiPageRunner(id, label, platform, labels, slots.toLong(), lastSeenAt)
 
     private fun Input.toDc() = DcCiPageInput(
         runs = runs.map { it.toDc() },
         jobs = jobs.map { it.toDc() },
         repos = repos.map { it.toDc() },
         pullRequests = pullRequests.map { it.toDc() },
-        sessions = sessions.map { it.toDc() },
-        runners = runners.map { it.toDc() },
         users = users.map { it.toDc() },
         trains = trains.map { it.toDc() },
         trainEvents = trainEvents.map { it.toDc() },
-        viewerId = viewerId,
         now = now,
-        utcOffsetMinutes = utcOffsetMinutes.toLong(),
-    )
-
-    /** `all` (or anything unknown) = no status filter. */
-    private fun RunFilter.toDc() = DcCiRunFilter(
-        status = when (status) {
-            "running" -> DcCiFilter.RUNNING
-            "failed" -> DcCiFilter.FAILED
-            "mine" -> DcCiFilter.MINE
-            else -> null
-        },
-        repositoryId = repositoryId,
-        source = source?.let { if (it == "github") DcCiSource.GITHUB else DcCiSource.EXPONENTIAL },
     )
 
     private val DcCiRunKind.wire: String
@@ -561,9 +493,6 @@ object CiPage {
             DcCiRunKind.RELEASE -> "release"
             DcCiRunKind.BRANCH -> "branch"
         }
-
-    /** Unknown kinds match no run, so they drop out. */
-    private fun List<String>.toDcKinds(): List<DcCiRunKind> = mapNotNull { kind -> DcCiRunKind.entries.firstOrNull { it.wire == kind } }
 
     private val DcCiSource.wire: String
         get() = if (this == DcCiSource.GITHUB) "github" else "exponential"

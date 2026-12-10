@@ -40,7 +40,8 @@
         "request"
       ]
     },
-    "promptLine": "For cards and views in your replies, call generate_ui with what to show and put the <a2ui> block it returns in your reply as it is."
+    "promptLine": "For cards and views in your replies, call generate_ui with what to show and put the <a2ui> block it returns in your reply as it is.",
+    "localWarmMinutes": 10
   },
   "copy": {
     "title": "genUI",
@@ -76,7 +77,7 @@
       "reasons": {
         "noLogin": "no signed-in Claude login on this device",
         "notDownloaded": "not downloaded",
-        "noRuntime": "this build runs no local models yet",
+        "noRuntime": "no local runtime on this device yet",
         "failedChecks": "failed the checks ({message})",
         "failedCall": "the call failed ({message})"
       }
@@ -87,5 +88,6 @@
     "model": "device-genui-model",
     "fallback": "device-genui-fallback",
     "notice": "device-genui-notice"
-  }
+  },
+  "localDefault": "r6-2b"
 }

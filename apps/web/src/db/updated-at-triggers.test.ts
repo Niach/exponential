@@ -51,6 +51,9 @@ const APP_STAMPED: Record<string, string> = {
   // Part of #EXP-2584: updated_at IS the memory write's time (last writer
   // wins per name); lib/agent-memory.ts is the only writer and sets it.
   agent_memories: `lib/agent-memory.ts sets it to the write's time (last writer wins)`,
+  // #EXP-2679: lib/events-webhooks.ts is the only writer and stamps it on
+  // every subscribe/refresh (the passes touch delivery columns only).
+  event_webhook_subscriptions: `lib/events-webhooks.ts stamps it on subscribe and refresh`,
 }
 
 function tablesWithUpdatedAt(): string[] {

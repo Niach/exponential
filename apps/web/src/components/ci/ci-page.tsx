@@ -68,11 +68,10 @@ export function CiPageView({
   )
 }
 
-/** DEV-ONLY `?dev=ci`: the page over ci-page.json's `scenario`, no server
- *  (`?dev=ci-queue`: the Merge queue event picked). */
-export function CiPageSpecimen({ initialEvent = `all` }: { initialEvent?: CiKindFilter } = {}) {
+/** DEV-ONLY `?dev=ci`: the page over ci-page.json's `scenario`, no server. */
+export function CiPageSpecimen() {
   const input = pageFixture.scenario as unknown as CiPageInput
-  const [filter, setFilter] = useState<CiRunsFilter>({ ...CI_RUNS_ALL, event: initialEvent })
+  const [filter, setFilter] = useState<CiRunsFilter>(CI_RUNS_ALL)
   const phone = useIsMobile()
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6">

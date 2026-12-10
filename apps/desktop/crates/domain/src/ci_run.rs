@@ -515,7 +515,6 @@ pub struct CiRunActions {
     /// Cancel while pending, Re-run failed after a failure, else Re-run all;
     /// None when the run is not ours to change (GitHub without write).
     pub primary: Option<CiPrimary>,
-    pub fix: bool,
     /// The ⋯ menu: `rerunAll` (when not the primary), `openExternal`.
     pub menu: Vec<&'static str>,
 }
@@ -536,45 +535,7 @@ pub fn ci_run_actions(run: &CiRunRow) -> CiRunActions {
     if github && run.external_url.as_deref().is_some_and(|url| !url.is_empty()) {
         menu.push("openExternal");
     }
-    CiRunActions { primary, fix: run.state == "failure", menu }
-}
-
-/// `fixLogLines`: how much of the log's end Fix with an agent quotes.
-pub fn fix_log_lines() -> usize {
-    CI_RUN["fixLogLines"].as_u64().unwrap_or(40) as usize
-}
-
-/// `fixPrompt`: the first message of Fix with an agent (the composer's
-/// text): the run, the failing job, how to read its log, its log's end.
-pub fn ci_fix_prompt(run: &CiRunRow, repository: &str, job: Option<&str>, log: Option<&str>) -> String {
-    let none = copy("none");
-    let r#ref = run.r#ref.as_deref().unwrap_or(none);
-    let sha: String = run.sha.chars().take(7).collect();
-    let fill = |text: &str| {
-        text.replace("{number}", &run.number.unwrap_or_default().to_string())
-            .replace("{name}", &run.name)
-            .replace("{repository}", repository)
-            .replace("{ref}", r#ref)
-            .replace("{sha}", &sha)
-            .replace("{runId}", &run.id)
-            .replace("{job}", job.unwrap_or_default())
-    };
-    let mut lines = vec![fill(copy("fixPrompt.head"))];
-    if job.is_some() {
-        lines.push(fill(copy("fixPrompt.job")));
-    }
-    lines.push(fill(copy("fixPrompt.read")));
-    let code = log.map(|log| ci_log_view(log).code).unwrap_or_default();
-    if !code.is_empty() {
-        let all: Vec<&str> = code.split('\n').collect();
-        let tail = &all[all.len().saturating_sub(fix_log_lines())..];
-        lines.push(String::new());
-        lines.push(copy("fixPrompt.tail").to_string());
-        lines.push("```text".into());
-        lines.extend(tail.iter().map(|line| line.to_string()));
-        lines.push("```".into());
-    }
-    lines.join("\n")
+    CiRunActions { primary, menu }
 }
 
 /// The run page's link (`details_url`): `/t/<team>/ci/<runId>[?job=<jobId>]`.
@@ -1099,7 +1060,7 @@ mod tests {
     fn actions_match_the_fixture() {
         for case in fixture()["actions"].as_array().unwrap() {
             let actions = ci_run_actions(&fixture_run(case));
-            let got = json!({"primary": actions.primary.map(CiPrimary::id), "fix": actions.fix, "menu": actions.menu});
+            let got = json!({"primary": actions.primary.map(CiPrimary::id), "menu": actions.menu});
             assert_eq!(got, case["expected"], "{}", case["name"]);
         }
     }
@@ -1141,18 +1102,6 @@ mod tests {
             let got = ci_failure_summary(case["job"]["check"].as_str(), case["log"].as_str());
             let got = got.map(|(title, message)| json!({"title": title, "message": message})).unwrap_or(Value::Null);
             assert_eq!(got, case["expected"], "{}", case["name"]);
-        }
-    }
-
-    #[test]
-    fn fix_prompt_matches_the_fixture() {
-        let fixture = fixture();
-        let cases = fixture["fixPrompt"].as_array().unwrap();
-        assert!(!cases.is_empty());
-        for case in cases {
-            let input = &case["input"];
-            let got = ci_fix_prompt(&fixture_run(&input["run"]), input["repository"].as_str().unwrap(), input["job"].as_str(), input["log"].as_str());
-            assert_eq!(got, case["expected"].as_str().unwrap(), "{}", case["name"]);
         }
     }
 

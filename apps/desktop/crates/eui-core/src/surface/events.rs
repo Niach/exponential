@@ -190,6 +190,9 @@ impl Surface {
         }
         let opening = open && !self.is_open_now(id);
         self.local.open.insert(id.to_string(), open);
+        if let Some(&slot) = self.slot_of.get(id) {
+            self.reveal_touch(slot);
+        }
         if !open {
             self.local.submenu.remove(id);
             self.local.menu_preview.remove(id);
@@ -260,7 +263,7 @@ impl Surface {
         }
     }
 
-    fn is_open_now(&self, id: &str) -> bool {
+    pub(super) fn is_open_now(&self, id: &str) -> bool {
         self.local.open.get(id).copied().unwrap_or_else(|| self.node_by_id(id).and_then(|o| o.props.get("open").and_then(Value::as_bool)).unwrap_or(false))
     }
 

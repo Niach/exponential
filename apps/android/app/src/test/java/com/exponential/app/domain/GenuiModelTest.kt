@@ -51,6 +51,7 @@ class GenuiModelTest {
                 online = c.bool("online"),
                 capable = c.bool("capable"),
                 device = c.str("device"),
+                peers = fixturePeers(c),
             )
             assertEquals(case.str("name"), case.getValue("expect"), GenuiModel.view(ctx).toJson())
         }
@@ -89,6 +90,7 @@ class GenuiModelTest {
         assertEquals(fixture.str("localPrefix"), GenuiModel.LOCAL_PREFIX)
         assertEquals(fixture.str("localIdPattern"), GenuiModel.LOCAL_ID_PATTERN)
         assertEquals(fixture.str("fallbackDefault"), GenuiModel.FALLBACK_DEFAULT)
+        assertEquals(fixture.str("localDefault"), GenuiModel.LOCAL_DEFAULT)
         assertEquals(
             fixture.getValue("hosted").jsonArray.map { GenuiModel.Hosted(it.jsonObject.str("value"), it.jsonObject.str("label")) },
             GenuiModel.HOSTED,

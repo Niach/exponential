@@ -61,7 +61,8 @@ fn row_node(row: &Row) -> Value {
             "id": test_id("button", &row.id),
             "component": "Button",
             "props": {"label": button.label, "icon": button.icon, "variant": "outline", "size": "sm"},
-            "on": press(EVENT_ACTION, json!({"action": button.action, "id": row.id})),
+            // #EXP-2302: a peer row's Download names its source.
+            "on": press(EVENT_ACTION, json!({"action": button.action, "id": row.id, "from": row.source.as_ref().map(|s| s.device_id.clone())})),
         }));
     }
     if !row.menu.is_empty() {
@@ -234,6 +235,13 @@ pub(crate) fn models_tree(view: &View, page: bool, confirm: Option<&str>) -> Val
     }
 }
 
+/// How [`ModelsSection::run`] carries an action out.
+use RunVia::{LocalCall, ServerCall};
+enum RunVia {
+    LocalCall,
+    ServerCall,
+}
+
 /// Where the block's report comes from.
 #[derive(Clone, PartialEq)]
 pub(crate) enum ModelsSource {
@@ -253,6 +261,13 @@ pub(crate) struct ModelsSection {
     /// A model whose Remove waits for the confirm: (id, name).
     confirm: Option<(String, String)>,
     busy: bool,
+    /// #EXP-2302: the owner's other devices and this row's report with its
+    /// private `ui` items (refreshed each render from the synced rows +
+    /// `devices.privateModels`).
+    peers: Vec<domain::device_models::Peer>,
+    /// The source of the Download being run (a peer row's).
+    from: Option<String>,
+    merged: Option<DeviceModels>,
     last_render: Option<Instant>,
     view: Entity<SurfaceView>,
     last: Value,
@@ -265,7 +280,7 @@ impl ModelsSection {
             let _ = weak.update(cx, |this, cx| this.on_action(event, cx));
         });
         let view = mount(surface_id, on_action, window, cx);
-        Self { source: None, local: None, confirm: None, busy: false, last_render: None, view, last: Value::Null }
+        Self { source: None, local: None, confirm: None, busy: false, peers: Vec::new(), from: None, merged: None, last_render: None, view, last: Value::Null }
     }
 
     /// The IDE's own device: reads the in-process report every second while
@@ -296,6 +311,13 @@ impl ModelsSection {
         cx.notify();
     }
 
+    /// #EXP-2302: this machine's own report as the genUI picker reads it
+    /// (the disk: its private `ui` models included).
+    pub(crate) fn own_report(cx: &App) -> Option<DeviceModels> {
+        let data_dir = Self::data_dir(cx)?;
+        DeviceModels::parse(Some(&serde_json::to_value(etalk_engine::device_models::report(&data_dir)).ok()?))
+    }
+
     /// Whether the block shows at all (a reported `models`).
     pub(crate) fn shows(&self) -> bool {
         self.view_model().is_some()
@@ -322,22 +344,45 @@ impl ModelsSection {
         .detach();
     }
 
+    /// #EXP-2302: the peers and this row's merged report, from the synced
+    /// rows and `devices.privateModels` (refetched when stale).
+    fn update_private(&mut self, cx: &mut Context<Self>) {
+        let own = match &self.source {
+            Some(ModelsSource::Local) => Self::data_dir(cx).map(|dir| steer::persistent_device_id(&dir)),
+            Some(ModelsSource::Remote { row, owner: true, .. }) => row.device_id.clone(),
+            _ => return,
+        };
+        crate::private_models::refresh(cx);
+        self.peers = crate::private_models::peers(own.as_deref(), cx);
+        if let Some(ModelsSource::Remote { row, owner, .. }) = &self.source {
+            self.merged = crate::private_models::merged(row, *owner, cx);
+        }
+    }
+
     fn view_model(&self) -> Option<View> {
         match self.source.as_ref()? {
             ModelsSource::Local => {
                 let models = DeviceModels::parse(Some(&serde_json::to_value(self.local.as_ref()?).ok()?));
-                let ctx = ModelsContext { local: true, owner: true, online: true, capable: true, device: String::new() };
+                let ctx = ModelsContext {
+                    local: true,
+                    owner: true,
+                    online: true,
+                    capable: true,
+                    device: String::new(),
+                    peers: Some(self.peers.clone()),
+                };
                 device_models_view(models.as_ref(), &ctx)
             }
             ModelsSource::Remote { row, owner, online } => {
-                let models = DeviceModels::parse(row.models.as_ref());
                 let ctx = ModelsContext {
                     local: false,
                     owner: *owner,
                     online: *online,
                     capable: row.cap_ids().iter().any(|item| item == cap()),
                     device: row.label.clone().unwrap_or_default(),
+                    peers: owner.then(|| self.peers.clone()),
                 };
+                let models = if *owner { self.merged.clone() } else { DeviceModels::parse(row.models.as_ref()) };
                 device_models_view(models.as_ref(), &ctx)
             }
             ModelsSource::Specimen { models, ctx } => {
@@ -369,6 +414,7 @@ impl ModelsSection {
             EVENT_REVEAL => self.reveal(cx),
             EVENT_ACTION => {
                 let action = event.context["action"].as_str().unwrap_or_default().to_string();
+                self.from = event.context["from"].as_str().map(str::to_string);
                 self.act(&action, &id, cx);
             }
             EVENT_MENU => match event.payload.as_ref().and_then(|payload| payload["value"].as_str()) {
@@ -423,15 +469,29 @@ impl ModelsSection {
             other => other,
         }
         .to_string();
-        match self.source.clone() {
-            Some(ModelsSource::Local) => {
+        let from = self.from.take();
+        // #EXP-2302: a pull from a peer and Make active on a `ui` model go
+        // through the server even on the device itself (it brokers the
+        // transfer; the pick is the device's launch defaults).
+        let ui = self.local.as_ref().is_some_and(|report| report.items.iter().any(|item| item.id == id && item.kind == "ui"));
+        let via_server = from.is_some() || (action == "activate" && ui);
+        // The device the server call targets: the row's, or this machine's.
+        let server_target = match self.source.clone() {
+            Some(ModelsSource::Local) if via_server => Self::data_dir(cx).map(|dir| steer::persistent_device_id(&dir)),
+            Some(ModelsSource::Remote { row, .. }) => row.device_id.clone(),
+            _ => None,
+        };
+        let source = if via_server && server_target.is_some() { Some(ServerCall) } else { self.source.clone().map(|_| LocalCall) };
+        match (source, self.source.clone()) {
+            (Some(LocalCall), Some(ModelsSource::Local)) => {
                 let Some(report) = self.local.clone() else { return };
+                let Some(data_dir) = Self::data_dir(cx) else { return };
                 let (action, id) = (action.to_string(), id.to_string());
                 self.busy = true;
                 cx.spawn(async move |this: WeakEntity<Self>, cx| {
                     let result = cx
                         .background_executor()
-                        .spawn(async move { etalk::device_models::run(&action, &id, &report) })
+                        .spawn(async move { etalk_engine::device_models::run(&data_dir, &action, &id, &report) })
                         .await;
                     let _ = this.update(cx, |this, cx| {
                         this.busy = false;
@@ -444,15 +504,15 @@ impl ModelsSection {
                 })
                 .detach();
             }
-            Some(ModelsSource::Remote { row, .. }) => {
+            (Some(ServerCall), _) | (Some(LocalCall), Some(ModelsSource::Remote { .. })) => {
                 let Some(trpc) = queries::trpc_client(cx) else { return };
-                let Some(device_id) = row.device_id.clone() else { return };
+                let Some(device_id) = server_target else { return };
                 let (action, id) = (action.to_string(), id.to_string());
                 self.busy = true;
                 cx.spawn(async move |this: WeakEntity<Self>, cx| {
                     let result = cx
                         .background_executor()
-                        .spawn(async move { api::devices::model_command(&trpc, &device_id, &action, &id) })
+                        .spawn(async move { api::devices::model_command(&trpc, &device_id, &action, &id, from.as_deref()) })
                         .await;
                     let _ = this.update(cx, |this, cx| {
                         this.busy = false;
@@ -465,7 +525,7 @@ impl ModelsSection {
                 .detach();
             }
             // A specimen's writes stay local.
-            Some(ModelsSource::Specimen { .. }) | None => {}
+            _ => {}
         }
     }
 }
@@ -474,6 +534,7 @@ impl Render for ModelsSection {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "ModelsSection").entered();
         self.last_render = Some(Instant::now());
+        self.update_private(cx);
         let Some(view) = self.view_model() else {
             return div();
         };
@@ -522,7 +583,7 @@ mod tests {
         let (Ok(dir), Ok(out)) = (std::env::var("EXP_MODELS_DATA_DIR"), std::env::var("EXP_MODELS_TREE_OUT")) else { return };
         let report = etalk_engine::device_models::report(std::path::Path::new(&dir));
         let models = DeviceModels::parse(Some(&serde_json::to_value(&report).unwrap()));
-        let ctx = ModelsContext { local: true, owner: true, online: true, capable: true, device: String::new() };
+        let ctx = ModelsContext { local: true, owner: true, online: true, capable: true, device: String::new(), peers: None };
         let view = device_models_view(models.as_ref(), &ctx).unwrap();
         let dump = json!({"report": report, "tree": models_tree(&view, true, None)});
         std::fs::write(out, serde_json::to_string_pretty(&dump).unwrap()).unwrap();

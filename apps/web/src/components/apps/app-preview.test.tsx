@@ -47,6 +47,11 @@ import { upgradePackageBody09 } from "@/lib/apps/a2ui10-migrate/upgrade09"
 import { AppPreview } from "./app-preview"
 import { AppSurfaceBoundary } from "./app-surface-boundary"
 import { Route as GuestRoute } from "@/routes/s/$token"
+import { skipGenUiSheetParsing } from "@/test/genui-sheets"
+
+// #EXP-2614: every AppPreview mounts a genUI surface, its ~310 KB sheet
+// inline; these cases pin the DOM, not the cascade.
+skipGenUiSheetParsing()
 
 const usable = (title: string): Record<string, unknown> => ({
   formatVersion: PACKAGE_FORMAT_VERSION,

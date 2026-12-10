@@ -311,7 +311,21 @@ pub fn report(data_dir: &Path) -> DeviceModels {
         ram_mb: probes.ram_mb,
         home: home(),
     };
-    report_from(data_dir, &etalk::device_models::live(), &machine)
+    let mut report = report_from(data_dir, &etalk::device_models::live(), &machine);
+    // #EXP-2302: the owner's imported UI generation models + their runtime.
+    report.items.extend(genui_local::local::report_items(data_dir));
+    report
+}
+
+/// #EXP-2302: the owner's command on one model of [`report`]: a `ui` model
+/// or the UI runtime runs through `genui_local`, everything else through
+/// etalk's rules. `Ok(sentence)` done, `Err(sentence)` refused or failed.
+pub fn run(data_dir: &Path, action: &str, model_id: &str, report: &DeviceModels) -> Result<String, String> {
+    let kind = report.items.iter().find(|item| item.id == model_id).map(|item| item.kind.as_str());
+    if genui_local::local::owns(model_id, kind) {
+        return genui_local::local::run(data_dir, action, model_id);
+    }
+    etalk::device_models::run(action, model_id, report)
 }
 
 /// [`report`] with every input given (tests).
@@ -341,6 +355,7 @@ pub fn report_from(data_dir: &Path, live: &Live, machine: &Machine) -> DeviceMod
                 error: None,
                 active: spec.active,
                 needs: spec.needs,
+                sha256: None,
             };
             // The wake word downloads quietly on its own (its phrase falls
             // back to the transcript): never failed, never queued.

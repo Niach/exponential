@@ -73,8 +73,9 @@ export const DEMO_DEVICE_VERSION = `0.14.22`
 
 /** #EXP-2248 (device-models.json): the demo desktop's local models report,
  *  so every client's device settings draws its Models section: voice in use,
- *  speech unsupported on this Mac, the bundled runtime, and UI generation
- *  with one model active, one downloading and one to download. */
+ *  speech unsupported on this Mac, the bundled runtimes. #EXP-2302: its `ui`
+ *  models are private (the server keeps them in `devices.models_private`,
+ *  read through `devices.privateModels`): DEMO_DEVICE_MODELS_PRIVATE. */
 export const DEMO_DEVICE_MODELS = {
   dir: `~/Library/Application Support/at.exponential/talk`,
   freeBytes: 212_000_000_000,
@@ -84,12 +85,63 @@ export const DEMO_DEVICE_MODELS = {
     { id: `voice.vad`, kind: `voice`, role: `vad`, name: `Silero VAD`, version: `6.2`, bytes: 885098, state: `installed`, active: true },
     { id: `voice.tts`, kind: `voice`, role: `tts`, name: `Qwen3-TTS 0.6B`, quant: `F16`, bytes: 2193270528, state: `unsupported`, active: true, needs: { vramMb: 4096 } },
     { id: `voice.wake`, kind: `voice`, role: `wake`, name: `openWakeWord`, version: `0.5.1`, bytes: 3547198, state: `installed`, active: true },
-    { id: `ui.0_8b`, kind: `ui`, role: `ui`, name: `Express 0.8B`, quant: `Q4_K_M`, bytes: 511000000, state: `installed`, active: true, needs: { ramMb: 1024 } },
-    { id: `ui.2b`, kind: `ui`, role: `ui`, name: `Express 2B`, quant: `Q4_K_M`, bytes: 1250000000, state: `downloading`, received: 812000000, needs: { ramMb: 3072 } },
-    { id: `ui.4b`, kind: `ui`, role: `ui`, name: `Express 4B`, quant: `Q4_K_M`, bytes: 2670000000, state: `absent`, needs: { ramMb: 6144 } },
     { id: `runtime.speech`, kind: `runtime`, role: `runtime`, name: `CrispASR`, version: `0.8.45`, quant: `Metal`, bytes: 31000000, state: `bundled` },
+    { id: `runtime.genui`, kind: `runtime`, role: `uiRuntime`, name: `llama.cpp`, version: `b7000`, quant: `Metal`, bytes: 60000000, state: `installed` },
   ],
 }
+
+/** A demo `ui` model as a device reports it once imported or pulled. */
+function demoUiModel(id: string, name: string, version: string, bytes: number, ramMb: number, sha256: string, active = false) {
+  return { id, kind: `ui`, role: `ui`, name, version, quant: `Q4_K_M`, bytes, state: `installed`, active, needs: { ramMb }, sha256 }
+}
+
+/** #EXP-2302 (device-models.json PRIVATE UI MODELS): the demo desktop's own
+ *  imported model (`models_private`), its genUI pick. */
+export const DEMO_DEVICE_MODELS_PRIVATE = {
+  items: [demoUiModel(`r6-4b`, `Express 4B`, `r6`, 2_710_000_000, 6144, `4b1e${`0`.repeat(60)}`, true)],
+}
+
+/** #EXP-2302: the demo desktop's genUI pick (genui-model.json), the stub
+ *  re-stamps it with the rest of its launch defaults. */
+export const DEMO_DEVICE_GENUI_MODEL = `local:r6-4b`
+
+/** #EXP-2302: the demo user's OTHER own devices, so the owner's Models and
+ *  genUI sections show peer rows: a Linux desktop kept ONLINE by
+ *  screenshots:desktop (Download from it) and an old laptop left offline
+ *  (its model reads Not downloaded). Pinned for `screenshots:prune-devices`. */
+export const DEMO_PEER_DEVICES = [
+  {
+    deviceId: `screenshot-demo-mint`,
+    label: `mint`,
+    platform: `linux`,
+    online: true,
+    models: {
+      dir: `~/.local/share/exponential/models`,
+      freeBytes: 90_000_000_000,
+      hardware: { gpu: `RTX 4090`, vramMb: 24564, ramMb: 65536 },
+      items: [
+        { id: `runtime.genui`, kind: `runtime`, role: `uiRuntime`, name: `llama.cpp`, version: `b7000`, quant: `CUDA`, bytes: 210000000, state: `installed` },
+      ],
+    },
+    modelsPrivate: {
+      items: [
+        demoUiModel(`r6-2b`, `Express 2B`, `r6`, 1_310_000_000, 3072, `9f2c${`0`.repeat(60)}`, true),
+        demoUiModel(`r6-4b`, `Express 4B`, `r6`, 2_710_000_000, 6144, `4b1e${`0`.repeat(60)}`),
+      ],
+    },
+  },
+  {
+    deviceId: `screenshot-demo-old-laptop`,
+    label: `old-laptop`,
+    platform: `linux`,
+    online: false,
+    models: { dir: `~/.local/share/exponential/models`, items: [] },
+    modelsPrivate: {
+      items: [demoUiModel(`r5-2b`, `Express 2B r5`, `r5`, 1_300_000_000, 3072, `5555${`0`.repeat(60)}`)],
+    },
+  },
+]
+
 export const DEMO_SERVER_VERSION = `0.13.11`
 
 /**

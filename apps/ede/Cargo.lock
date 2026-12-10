@@ -723,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "crash-monitor"
-version = "0.14.201"
+version = "0.14.203"
 dependencies = [
  "crash-handler",
  "futures-executor",
@@ -1028,7 +1028,7 @@ dependencies = [
 
 [[package]]
 name = "ede-protocol"
-version = "0.14.201"
+version = "0.14.203"
 dependencies = [
  "ecore",
  "libc",

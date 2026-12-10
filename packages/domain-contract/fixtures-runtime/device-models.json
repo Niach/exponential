@@ -40,7 +40,8 @@
     "runtime": "package",
     "ui": "layout-grid",
     "llm": "cpu",
-    "voice": "audio-lines"
+    "voice": "audio-lines",
+    "uiRuntime": "package"
   },
   "actions": {
     "download": {
@@ -91,7 +92,8 @@
       "vad": "Voice activity",
       "tts": "Speech",
       "wake": "Wake word",
-      "runtime": "Speech runtime"
+      "runtime": "Speech runtime",
+      "uiRuntime": "UI generation runtime"
     },
     "badges": {
       "active": "Active",
@@ -114,7 +116,8 @@
         "title": "{device} is offline",
         "message": "This is what it last reported."
       }
-    }
+    },
+    "onPeer": "on {device}"
   },
   "testIds": {
     "section": "device-models",

@@ -55,6 +55,7 @@ final class GenuiModelTests: XCTestCase {
             if let raw = ctxRaw["models"], !(raw is NSNull) {
                 models = try JSONDecoder().decode(DeviceModels.Report.self, from: JSONSerialization.data(withJSONObject: raw))
             }
+            let peers = try fixturePeers(ctxRaw)
             let ctx = GenuiModel.Context(
                 settings: settings(ctxRaw["settings"]),
                 models: models,
@@ -63,7 +64,8 @@ final class GenuiModelTests: XCTestCase {
                 owner: ctxRaw["owner"] as? Bool ?? false,
                 online: ctxRaw["online"] as? Bool ?? false,
                 capable: ctxRaw["capable"] as? Bool ?? false,
-                device: ctxRaw["device"] as? String ?? ""
+                device: ctxRaw["device"] as? String ?? "",
+                peers: peers
             )
             let got = try canonical(json(GenuiModel.view(ctx)))
             let want = try canonical(testCase["expect"] ?? NSNull())
@@ -104,6 +106,7 @@ final class GenuiModelTests: XCTestCase {
         XCTAssertEqual(fixture["off"] as? String, GenuiModel.off)
         XCTAssertEqual(fixture["localPrefix"] as? String, GenuiModel.localPrefix)
         XCTAssertEqual(fixture["fallbackDefault"] as? String, GenuiModel.fallbackDefault)
+        XCTAssertEqual(fixture["localDefault"] as? String, GenuiModel.localDefault)
         XCTAssertEqual(fixture["localIdPattern"] as? String, "^[a-z0-9][a-z0-9._-]{0,63}$")
         let hosted = try XCTUnwrap(fixture["hosted"] as? [[String: String]])
         XCTAssertEqual(hosted, GenuiModel.hosted.map { ["value": $0.value, "label": $0.label] })

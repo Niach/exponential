@@ -11,11 +11,9 @@ public enum CiRun {
 
     public enum Copy {
         public static let jobs = text("jobs")
-        public static let log = text("log")
         public static let rerunFailed = text("rerunFailed")
         public static let cancel = text("cancel")
         public static let rerunAll = text("rerunAll")
-        public static let fix = text("fix")
         public static let openExternal = text("openExternal")
         public static let emptyLog = text("emptyLog")
         public static let pipelineError = text("pipelineError")
@@ -31,12 +29,10 @@ public enum CiRun {
     public enum TestIds {
         public static let page = id("page")
         public static let jobRow = id("jobRow")
-        public static let steps = id("steps")
         public static let log = id("log")
         public static let rerun = id("rerun")
         public static let cancel = id("cancel")
         public static let rerunAll = id("rerunAll")
-        public static let fix = id("fix")
         public static let openExternal = id("openExternal")
         public static let breadcrumb = id("breadcrumb")
         public static let source = id("source")
@@ -48,17 +44,14 @@ public enum CiRun {
         private static func id(_ key: String) -> String { dc("") { try ciRunTestId(key: key) } }
     }
 
-    private static let limits = dc(DcCiRunLimits(liveTailMs: 2000, logMaxLinesWide: 32, logMaxLinesPhone: 20, fixLogLines: 40, jobFilterAbove: 8)) {
-        try ciRunLimits()
-    }
+    /// nil = the core failed (the fallbacks below).
+    private static let limits: DcCiRunLimits? = dc(nil) { try ciRunLimits() }
 
-    public static let liveTailMs = Int(limits.liveTailMs)
-    public static let logMaxLinesWide = Int(limits.logMaxLinesWide)
-    public static let logMaxLinesPhone = Int(limits.logMaxLinesPhone)
+    public static let liveTailMs = limits.map { Int($0.liveTailMs) } ?? 2000
+    public static let logMaxLinesWide = limits.map { Int($0.logMaxLinesWide) } ?? 32
+    public static let logMaxLinesPhone = limits.map { Int($0.logMaxLinesPhone) } ?? 20
     /// #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs.
-    public static let jobFilterAbove = Int(limits.jobFilterAbove)
-    /// Fix with an agent quotes this many last log lines.
-    public static let fixLogLines = Int(limits.fixLogLines)
+    public static let jobFilterAbove = limits.map { Int($0.jobFilterAbove) } ?? 8
 
     // MARK: - Rows
 
@@ -179,7 +172,6 @@ public enum CiRun {
     }
 
     public enum Status: String, Sendable { case queued, running, passed, failed, cancelled }
-    public enum TraceStatus: String, Sendable { case pending, running, done, skipped, error }
 
     public struct JobRow: Equatable, Sendable {
         public let id: String
@@ -220,12 +212,6 @@ public enum CiRun {
         public let message: String
     }
 
-    public struct TraceItem: Equatable, Sendable {
-        public let title: String
-        public let status: TraceStatus
-        public let description: String?
-    }
-
     public struct LogView: Equatable, Sendable {
         public let code: String
         public let highlight: [Int]
@@ -239,8 +225,6 @@ public enum CiRun {
         /// failed after a failure, Re-run all after a pass; nil when the run
         /// is not ours to change (a GitHub run without Actions: write).
         public let primary: Primary?
-        /// Fix with an agent (outline), after a failure.
-        public let fix: Bool
         /// The ⋯ menu, in order; empty = no menu.
         public let menu: [MenuItem]
     }
@@ -329,13 +313,6 @@ public enum CiRun {
         dc(nil) { try ciRunDefaultJob(jobs: jobs.map(\.dc), requested: requested) }
     }
 
-    /// A job's steps as trace items.
-    public static func steps(_ steps: [Step], now: Date) -> [TraceItem] {
-        dc([]) { try ciRunSteps(steps: steps.map(\.dc), nowMs: nowMs(now)) }.map {
-            TraceItem(title: $0.title, status: TraceStatus($0.status), description: $0.description)
-        }
-    }
-
     /// The log as shown: the runner's markers become plain lines; error lines
     /// are highlighted (1-based, displayed lines).
     public static func logView(_ text: String) -> LogView {
@@ -394,9 +371,6 @@ public enum CiRun {
         /// Per job (the model's order): `jobStatus`.
         public let jobStatuses: [Status]
         public let selectedSummary: String?
-        /// The shown job's steps (`steps`).
-        public let selectedSteps: [TraceItem]
-        public let logView: LogView
         public let failureSummary: FailureSummary?
     }
 
@@ -437,24 +411,21 @@ public enum CiRun {
         }
         guard let made else {
             return Page(
-                selected: selected, chips: [], actions: Actions(primary: nil, fix: false, menu: []), jobRows: [], jobsCaption: "",
-                jobStatuses: jobs.map { _ in .queued }, selectedSummary: nil, selectedSteps: [],
-                logView: LogView(code: log ?? "", highlight: []), failureSummary: nil
+                selected: selected, chips: [], actions: Actions(primary: nil, menu: []), jobRows: [], jobsCaption: "",
+                jobStatuses: jobs.map { _ in .queued }, selectedSummary: nil, failureSummary: nil
             )
         }
         return Page(
             selected: made.selected,
             chips: made.chips.map { Chip(id: $0.id, label: $0.label, icon: $0.icon, dot: $0.dot) },
             actions: Actions(
-                primary: made.actions.primary.map { Actions.Primary($0) }, fix: made.actions.fix,
+                primary: made.actions.primary.map { Actions.Primary($0) },
                 menu: made.actions.menu.compactMap(Actions.MenuItem.init(rawValue:))
             ),
             jobRows: made.jobRows.map { JobRow($0) },
             jobsCaption: made.jobsCaption,
             jobStatuses: made.jobStatuses.map { Status($0) },
             selectedSummary: made.selectedSummary,
-            selectedSteps: made.selectedSteps.map { TraceItem(title: $0.title, status: TraceStatus($0.status), description: $0.description) },
-            logView: LogView(code: made.logView.code, highlight: made.logView.highlight.map { Int($0) }),
             failureSummary: made.failureSummary.map { FailureSummary(title: $0.title, message: $0.message) }
         )
     }
@@ -468,10 +439,10 @@ public enum CiRun {
             id: "", number: 0, name: "", state: state, error: error, sha: "", startedAt: nil, completedAt: nil, refName: nil,
             provider: provider, externalUrl: externalUrl, externalAccess: externalAccess, title: nil, createdAt: nil
         )
-        let actions = dc(DcCiRunActions(primary: nil, fix: false, menu: [])) { try ciRunActions(run: run) }
+        let actions: DcCiRunActions? = dc(nil) { try ciRunActions(run: run) }
         return Actions(
-            primary: actions.primary.map { Actions.Primary($0) }, fix: actions.fix,
-            menu: actions.menu.compactMap(Actions.MenuItem.init(rawValue:))
+            primary: actions?.primary.map { Actions.Primary($0) },
+            menu: actions?.menu.compactMap(Actions.MenuItem.init(rawValue:)) ?? []
         )
     }
 
@@ -482,11 +453,6 @@ public enum CiRun {
     /// The run's source: `github` for a GitHub run, else ours.
     public static func source(_ provider: String?) -> String {
         CiPage.source(provider ?? "").rawValue
-    }
-
-    /// The first message of Fix with an agent (the composer's text).
-    public static func fixPrompt(run: Run, repository: String, job: String?, log: String?) -> String {
-        dc("") { try ciRunFixPrompt(run: run.dc, repository: repository, job: job, log: log) }
     }
 
     private static func link(_ path: String) -> DcCiRunLink? { dc(nil) { try ciRunLink(path: path) } }
@@ -543,18 +509,6 @@ extension CiRun.Status {
         case .passed: self = .passed
         case .failed: self = .failed
         case .cancelled: self = .cancelled
-        }
-    }
-}
-
-extension CiRun.TraceStatus {
-    init(_ status: DcCiTraceStatus) {
-        switch status {
-        case .pending: self = .pending
-        case .running: self = .running
-        case .done: self = .done
-        case .skipped: self = .skipped
-        case .error: self = .error
         }
     }
 }

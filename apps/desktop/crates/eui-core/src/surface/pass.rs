@@ -832,10 +832,16 @@ impl Surface {
         p
     }
 
-    fn preorder(&self, slot: u32, out: &mut Vec<u32>) {
+    /// Pre-order slots under `slot` (`out`), plus those outside any
+    /// `display: none` box (`shown`).
+    fn preorder_shown(&self, slot: u32, parent_shown: bool, out: &mut Vec<u32>, shown: &mut Vec<u32>) {
         out.push(slot);
+        let is_shown = parent_shown && !self.node_state.get(slot as usize).is_some_and(|s| s.visual.display_none);
+        if is_shown {
+            shown.push(slot);
+        }
         for &c in &self.nodes[slot as usize].children {
-            self.preorder(c, out);
+            self.preorder_shown(c, is_shown, out, shown);
         }
     }
 
@@ -975,8 +981,12 @@ impl Surface {
     fn output(&mut self, frames: Vec<Frame>, placed: Vec<Placed>, bounded_h: Option<f32>, rounds: u32, upcalls: u32, layout_ns: u64) -> LayoutOutput {
         let mut main = Vec::new();
         let mut drawn: Vec<u32> = Vec::new();
+        // #EXP-2685: the boxes a painter draws: a `display: none` subtree
+        // (a reveal Row's hidden controls) keeps its frames but skips the
+        // per-node work below (radii, scrollers, sticky).
+        let mut shown: Vec<u32> = Vec::new();
         if let Some(root) = self.main_root {
-            self.preorder(root, &mut drawn);
+            self.preorder_shown(root, true, &mut drawn, &mut shown);
         }
         for &i in &drawn {
             let f = frames[i as usize];
@@ -985,18 +995,17 @@ impl Surface {
         let mut layers = Vec::new();
         for (spec, (placement, position, anchor_frame, align, hosted)) in self.layers.clone().into_iter().zip(placed) {
             let mut order = Vec::new();
-            self.preorder(spec.root, &mut order);
+            self.preorder_shown(spec.root, true, &mut order, &mut shown);
             let lf = order.iter().map(|&i| {
                 let f = frames[i as usize];
                 PlacedFrame { index: i, x: f.x, y: f.y, w: f.w, h: f.h }
             });
             let frames_out: Vec<PlacedFrame> = lf.collect();
-            drawn.extend(order);
             layers.push(Layer { layer: spec.layer, kind: spec.kind.clone(), owner: spec.owner.clone(), root: spec.root, anchor_frame, placement, align, hosted, position, class: spec.class, modal: spec.modal, dismissible: spec.dismissible, frames: frames_out });
         }
         self.check_anchor_frames(&layers);
         // `%` radii against the laid-out boxes.
-        for &i in &drawn {
+        for &i in &shown {
             let s = &self.node_state[i as usize];
             let Some(pct) = s.radius_pct else { continue };
             let f = frames[i as usize];
@@ -1023,7 +1032,7 @@ impl Surface {
         // Scroll containers: offsets clamped to the content.
         let mut scrolls = Vec::new();
         let mut reclamped = false;
-        for &i in &drawn {
+        for &i in &shown {
             let s = &self.node_state[i as usize];
             let (sx, sy) = style::is_scroll_container(&s.flat);
             if !sx && !sy {
@@ -1123,8 +1132,8 @@ impl Surface {
         if rewindow && !self.pending.iter().any(|e| matches!(e, super::OutEvent::Relayout)) {
             self.pending.push(super::OutEvent::Relayout);
         }
-        let sticky = self.sticky_offsets(&frames, &scrolls, &drawn);
-        self.local.sticky_any = drawn.iter().any(|&i| self.node_state[i as usize].flat.get("position").and_then(serde_json::Value::as_str) == Some("sticky"));
+        let sticky = self.sticky_offsets(&frames, &scrolls, &shown);
+        self.local.sticky_any = shown.iter().any(|&i| self.node_state[i as usize].flat.get("position").and_then(serde_json::Value::as_str) == Some("sticky"));
         self.scrolls = scrolls.clone();
         if reclamped && !self.pending.iter().any(|e| matches!(e, super::OutEvent::Relayout)) {
             // The window moved under the host: one more pass shows the rows.

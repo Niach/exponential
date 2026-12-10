@@ -42,6 +42,8 @@ const h = vi.hoisted(() => ({
 // exports to exist.
 vi.mock(`@/db/connection`, () => ({ db: {} }))
 vi.mock(`@/lib/auth`, () => ({ auth: {} }))
+// #EXP-2677: the comment events (events.real-db.test.ts covers them).
+vi.mock(`@/lib/events`, () => ({ emitCommentEventInTx: vi.fn(async () => null) }))
 
 vi.mock(`@/lib/team-membership`, () => ({
   resolveTeamAccess: h.resolveTeamAccess,

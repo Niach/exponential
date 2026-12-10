@@ -68,6 +68,39 @@ pub struct ModelItem {
     pub active: Option<bool>,
     #[serde(default)]
     pub needs: Option<Needs>,
+    /// #EXP-2302: an imported `ui` model's manifest hash.
+    #[serde(default)]
+    pub sha256: Option<String>,
+}
+
+/// #EXP-2302: where a peer row pulls from.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Source {
+    pub device_id: String,
+    pub device: String,
+}
+
+/// #EXP-2302: one of the viewer's OTHER devices of the same owner.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Peer {
+    #[serde(default)]
+    pub device_id: String,
+    #[serde(default)]
+    pub device: String,
+    #[serde(default)]
+    pub online: bool,
+    #[serde(default)]
+    pub models: Option<DeviceModels>,
+}
+
+/// A report item, or a peer row (state `absent` + its source).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Entry {
+    pub item: ModelItem,
+    pub source: Option<Source>,
+    pub source_online: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -123,6 +156,9 @@ pub struct Context {
     pub capable: bool,
     /// The device's label, for the notices.
     pub device: String,
+    /// #EXP-2302: the owner's other devices (used only when `owner`).
+    #[serde(default)]
+    pub peers: Option<Vec<Peer>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -169,6 +205,8 @@ pub struct Row {
     pub progress: Option<RowProgress>,
     pub alert: Option<RowAlert>,
     pub menu: Vec<MenuItem>,
+    /// #EXP-2302: a peer row's source (Download sends `fromDeviceId`).
+    pub source: Option<Source>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -297,12 +335,15 @@ fn badge(key: &str, variant: &str) -> Option<Badge> {
     Some(Badge { text: copy(&format!("badges.{key}")).to_string(), variant: variant.to_string() })
 }
 
-fn row(item: &ModelItem, kind: &Kind, ctx: &Context) -> Row {
+fn row(entry: &Entry, kind: &Kind, ctx: &Context) -> Row {
+    let item = &entry.item;
     let role_title = DEVICE_MODELS["copy"]["roles"][item.role.as_str()].as_str();
     let title = role_title.map_or_else(|| item.name.clone(), str::to_string);
     let size = model_size(item.bytes, false);
     let needs = needs_text(item);
+    let on_peer = entry.source.as_ref().map(|source| copy("onPeer").replace("{device}", &source.device));
     let subtitle = [
+        on_peer.as_deref(),
         role_title.map(|_| item.name.as_str()),
         item.version.as_deref(),
         item.quant.as_deref(),
@@ -325,6 +366,7 @@ fn row(item: &ModelItem, kind: &Kind, ctx: &Context) -> Row {
         progress: None,
         alert: None,
         menu: Vec::new(),
+        source: entry.source.clone(),
     };
     match item.state.as_str() {
         "installed" => {
@@ -357,7 +399,7 @@ fn row(item: &ModelItem, kind: &Kind, ctx: &Context) -> Row {
             }
         }
         "absent" => {
-            if kind.managed || !act {
+            if kind.managed || !act || (entry.source.is_some() && !entry.source_online) {
                 out.badge = badge("absent", "ghost");
             } else {
                 out.button = Some(button("download"));
@@ -402,16 +444,48 @@ fn notice(ctx: &Context) -> Option<Notice> {
     Some(Notice { kind: fill("type"), title: fill("title"), message: fill("message") })
 }
 
+/// #EXP-2302: the report's items (a non-owner, not local, gets no `ui`
+/// item), then (owner only) the peer rows: every installed `ui` item with a
+/// sha256 on the owner's other devices whose id the report lacks, `absent`,
+/// sourced from the first online peer holding it, else the first.
+pub fn device_model_items(models: Option<&DeviceModels>, owner: bool, local: bool, peers: Option<&[Peer]>) -> Vec<Entry> {
+    let mut out: Vec<Entry> = models
+        .map(|models| models.items.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .filter(|item| owner || local || item.kind != "ui")
+        .map(|item| Entry { item: item.clone(), source: None, source_online: false })
+        .collect();
+    let (true, Some(peers)) = (owner, peers) else { return out };
+    let shareable = |item: &ModelItem| item.kind == "ui" && item.state == "installed" && item.sha256.as_deref().is_some_and(|sha| !sha.is_empty());
+    let holds = |peer: &Peer, id: &str| peer.models.as_ref().is_some_and(|models| models.items.iter().any(|i| i.id == id && shareable(i)));
+    for peer in peers {
+        for item in peer.models.as_ref().map(|models| models.items.as_slice()).unwrap_or_default() {
+            if !shareable(item) || out.iter().any(|entry| entry.item.id == item.id) {
+                continue;
+            }
+            let source = peers.iter().find(|p| p.online && holds(p, &item.id)).unwrap_or(peer);
+            out.push(Entry {
+                item: ModelItem { state: "absent".into(), active: Some(false), received: None, error: None, ..item.clone() },
+                source: Some(Source { device_id: source.device_id.clone(), device: source.device.clone() }),
+                source_online: source.online,
+            });
+        }
+    }
+    out
+}
+
 /// THE Models block for one device report; `None` models (never reported)
 /// = no block at all.
 pub fn device_models_view(models: Option<&DeviceModels>, ctx: &Context) -> Option<View> {
     let models = models?;
     let kinds = kinds();
+    let all = device_model_items(Some(models), ctx.owner, ctx.local, ctx.peers.as_deref());
     let groups = kinds
         .iter()
         .filter_map(|kind| {
             let rows: Vec<Row> =
-                models.items.iter().filter(|item| item.kind == kind.kind).map(|item| row(item, kind, ctx)).collect();
+                all.iter().filter(|entry| entry.item.kind == kind.kind).map(|entry| row(entry, kind, ctx)).collect();
             (!rows.is_empty()).then(|| Group {
                 kind: kind.kind.to_string(),
                 title: copy(&format!("groups.{}", kind.kind)).to_string(),
@@ -425,7 +499,7 @@ pub fn device_models_view(models: Option<&DeviceModels>, ctx: &Context) -> Optio
         .map(|kind| Segment {
             kind: kind.kind.to_string(),
             label: copy(&format!("groups.{}", kind.kind)).to_string(),
-            value: models.items.iter().filter(|item| item.kind == kind.kind && item.state == "installed").map(|item| item.bytes).sum(),
+            value: all.iter().map(|entry| &entry.item).filter(|item| item.kind == kind.kind && item.state == "installed").map(|item| item.bytes).sum(),
             tone: kind.tone.to_string(),
         })
         .filter(|segment| segment.value > 0)

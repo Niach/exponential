@@ -127,7 +127,7 @@ fun CiPageScreen(
     val live = input?.runs?.any { it.state == "pending" } == true
     val now = rememberTickingNow(live)
     CiPageContent(
-        input = input?.copy(now = Instant.ofEpochMilli(now).toString(), utcOffsetMinutes = utcOffsetMinutes(now)),
+        input = input?.copy(now = Instant.ofEpochMilli(now).toString()),
         state = CiPageView.State(filter = filter, phone = true),
         onBack = onBack,
         onEvent = { name, context, payload -> viewModel.onEvent(name, context, payload)?.let(onOpen) },

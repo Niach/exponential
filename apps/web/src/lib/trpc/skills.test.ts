@@ -283,7 +283,7 @@ describe(`skills.resolveForLaunch`, () => {
     expect(h.assertTeamMember).toHaveBeenCalledWith(`actor`, TEAM_ID)
   })
 
-  it(`no pick = nothing, without reading skills`, async () => {
+  it(`an empty launch pick = nothing, without reading skills`, async () => {
     selectResults.push([run({ skillIds: null })])
     expect(await launcher.resolveForLaunch({})).toEqual({ skills: [], skipped: [] })
   })

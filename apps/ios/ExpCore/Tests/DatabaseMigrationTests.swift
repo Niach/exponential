@@ -4469,7 +4469,7 @@ final class DatabaseMigrationTests: XCTestCase {
             try train.save(db)
             try event.save(db)
         }
-        let input = try pool.read { db in try CiPage.fetchRows(db, viewerId: "u") }
+        let input = try pool.read { db in try CiPage.fetchRows(db) }
         XCTAssertEqual(input.runs.first { $0.id == "r2" }?.mergeTrainId, "tr1")
         XCTAssertEqual(input.trains, [CiPage.Train(
             id: "tr1", repositoryId: "repo", base: "main", baseSha: "abc", units: [["p1"], ["p2", "p3"]], state: "testing",

@@ -270,35 +270,6 @@ public enum CiPage {
         }
     }
 
-    /// A session row: its starter (`userId`).
-    public struct Session: Equatable, Sendable {
-        public let id: String
-        public let userId: String
-
-        public init(id: String, userId: String) {
-            self.id = id
-            self.userId = userId
-        }
-    }
-
-    public struct Runner: Equatable, Sendable {
-        public let id: String
-        public let label: String
-        public let platform: String?
-        public let labels: [String]
-        public let slots: Int
-        public let lastSeenAt: String?
-
-        public init(id: String, label: String, platform: String?, labels: [String], slots: Int, lastSeenAt: String?) {
-            self.id = id
-            self.label = label
-            self.platform = platform
-            self.labels = labels
-            self.slots = slots
-            self.lastSeenAt = lastSeenAt
-        }
-    }
-
     /// A person a run names (its author), from the users shape.
     public struct User: Equatable, Sendable {
         public let id: String
@@ -317,34 +288,24 @@ public enum CiPage {
         public var jobs: [Job]
         public var repos: [Repo]
         public var pullRequests: [Pr]
-        public var sessions: [Session]
-        public var runners: [Runner]
         public var users: [User]
         /// #EXP-2214: the merge queue's runs and history (a run's batch title).
         public var trains: [Train]
         public var trainEvents: [TrainEvent]
-        public var viewerId: String
         public var now: String
-        /// The viewer's clock offset from UTC in minutes.
-        public var utcOffsetMinutes: Int
 
         public init(
-            runs: [Run], jobs: [Job], repos: [Repo], pullRequests: [Pr], sessions: [Session], runners: [Runner],
-            users: [User] = [], trains: [Train] = [], trainEvents: [TrainEvent] = [], viewerId: String, now: String,
-            utcOffsetMinutes: Int = 0
+            runs: [Run], jobs: [Job], repos: [Repo], pullRequests: [Pr], users: [User] = [], trains: [Train] = [],
+            trainEvents: [TrainEvent] = [], now: String
         ) {
             self.runs = runs
             self.jobs = jobs
             self.repos = repos
             self.pullRequests = pullRequests
-            self.sessions = sessions
-            self.runners = runners
             self.users = users
             self.trains = trains
             self.trainEvents = trainEvents
-            self.viewerId = viewerId
             self.now = now
-            self.utcOffsetMinutes = utcOffsetMinutes
         }
     }
 
@@ -676,22 +637,6 @@ extension CiPage.TrainEvent {
     }
 }
 
-extension CiPage.Session {
-    init(_ s: DcCiPageSession) { self.init(id: s.id, userId: s.userId) }
-
-    var dc: DcCiPageSession { DcCiPageSession(id: id, userId: userId) }
-}
-
-extension CiPage.Runner {
-    init(_ r: DcCiPageRunner) {
-        self.init(id: r.id, label: r.label, platform: r.platform, labels: r.labels, slots: Int(r.slots), lastSeenAt: r.lastSeenAt)
-    }
-
-    var dc: DcCiPageRunner {
-        DcCiPageRunner(id: id, label: label, platform: platform, labels: labels, slots: Int64(slots), lastSeenAt: lastSeenAt)
-    }
-}
-
 extension CiPage.User {
     init(_ u: DcCiPageUser) { self.init(id: u.id, name: u.name, image: u.image) }
 
@@ -702,10 +647,8 @@ extension CiPage.Input {
     init(_ i: DcCiPageInput) {
         self.init(
             runs: i.runs.map(CiPage.Run.init), jobs: i.jobs.map(CiPage.Job.init), repos: i.repos.map(CiPage.Repo.init),
-            pullRequests: i.pullRequests.map(CiPage.Pr.init), sessions: i.sessions.map(CiPage.Session.init),
-            runners: i.runners.map(CiPage.Runner.init), users: i.users.map(CiPage.User.init),
-            trains: i.trains.map(CiPage.Train.init), trainEvents: i.trainEvents.map(CiPage.TrainEvent.init),
-            viewerId: i.viewerId, now: i.now, utcOffsetMinutes: Int(i.utcOffsetMinutes)
+            pullRequests: i.pullRequests.map(CiPage.Pr.init), users: i.users.map(CiPage.User.init),
+            trains: i.trains.map(CiPage.Train.init), trainEvents: i.trainEvents.map(CiPage.TrainEvent.init), now: i.now
         )
     }
 
@@ -713,8 +656,7 @@ extension CiPage.Input {
     var dc: DcCiPageInput {
         DcCiPageInput(
             runs: runs.map(\.dc), jobs: jobs.map(\.dc), repos: repos.map(\.dc), pullRequests: pullRequests.map(\.dc),
-            sessions: sessions.map(\.dc), runners: runners.map(\.dc), users: users.map(\.dc), trains: trains.map(\.dc),
-            trainEvents: trainEvents.map(\.dc), viewerId: viewerId, now: now, utcOffsetMinutes: Int64(utcOffsetMinutes)
+            users: users.map(\.dc), trains: trains.map(\.dc), trainEvents: trainEvents.map(\.dc), now: now
         )
     }
 }

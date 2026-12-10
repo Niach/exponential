@@ -1418,6 +1418,10 @@ export function eventEmitterLabel(
 /** The Events band (NEW-2): the team's event stream newest first, capped at
  *  `AGENT_EVENTS_CAP`, as flat Settings rows (the trigger-event glyph, the
  *  name, who emitted it, a relative time). */
+/** #EXP-2677: the synced columns (seq, subject, board_id, origin and
+ *  idempotency_key, tx_id stay server-side). */
+type SyncedEventRow = Omit<EventRow, `seq` | `txId` | `subject` | `boardId` | `origin` | `idempotencyKey`>
+
 export function AgentEventsBand({ teamId }: { teamId: string }) {
   const { data, isReady } = useLiveQuery(
     (query) =>
@@ -1428,7 +1432,7 @@ export function AgentEventsBand({ teamId }: { teamId: string }) {
         .orderBy(({ events }) => events.id, `desc`)
         .limit(AGENT_EVENTS_CAP)
   )
-  const events = (data ?? []) as EventRow[]
+  const events = (data ?? []) as SyncedEventRow[]
   // The emitting sessions, titled by THE session title chain.
   const { rows: teamSessions } = useTeamSessions(teamId)
   const emitterIds = new Set(events.map((event) => event.sessionId).filter(Boolean))

@@ -101,9 +101,7 @@ final class NavBadgesTests: XCTestCase {
         let list = try XCTUnwrap(try ciFixture("ci-page.json")["runningJobsCases"] as? [[String: Any]])
         XCTAssertFalse(list.isEmpty)
         for c in list {
-            var raw = try XCTUnwrap(c["input"] as? [String: Any])
-            raw["viewerId"] = raw["viewerId"] ?? ""
-            let input = try ciPageInput(raw)
+            let input = try ciPageInput(try XCTUnwrap(c["input"] as? [String: Any]))
             let got = NavBadges.ciBadge(runs: input.runs, jobs: input.jobs)
             XCTAssertEqual(["count": got.count, "tone": got.tone.rawValue] as NSDictionary, c["expected"] as? NSDictionary, c["name"] as? String ?? "")
         }

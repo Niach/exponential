@@ -24,6 +24,10 @@ import { sessions } from "@/db/schema"
 import { getPersonalTeamId, getUserTeamIds } from "@/lib/auth/membership"
 import { resolveMcpCredential } from "@/lib/auth/resolve-bearer"
 import { jsonResponse } from "@/lib/emcp/helpers"
+import { serveEventsStream } from "@/lib/emcp/events-mcp"
+import { serveSubscriptionsListen, type ListenSource } from "@/lib/emcp/subscriptions-listen"
+import { eventDescriptors } from "@/lib/events-feed"
+import { readableTeamIds } from "@/lib/events-feed"
 import { auditedRequests, auditRows, recordMcpCalls, type AuditOptions } from "@/lib/emcp/audit"
 import { deviceHistoryOn, resolveMcpToolGates, type McpToolGates } from "@/lib/emcp/gates"
 import { MCP_SESSION_HEADER, parseMcpSessionHeader } from "@/lib/emcp/session-header"
@@ -81,7 +85,12 @@ type Served = McpServer | Server | Response | { server: McpServer | Server; audi
 /** Builds the MCP server one request talks to (#VAPP-181: async, with its
  * audit options, or the Response that refuses it, e.g. a token without an
  * apps grant). */
-export type ToolProvider = (caller: EmcpCaller, request: Request) => Served | Promise<Served>
+export type ToolProvider = ((caller: EmcpCaller, request: Request) => Served | Promise<Served>) & {
+  /** #EXP-2679: the lists a 2026-07-28 `subscriptions/listen` on this
+   *  endpoint may watch (subscriptions-listen.ts), or the Response that
+   *  refuses the caller. Absent = it agrees to nothing. */
+  listen?: (caller: EmcpCaller, request: Request) => Promise<ListenSource[] | Response>
+}
 
 export const exponentialToolProvider: ToolProvider = async (caller, request) =>
   createExponentialMcpServer(
@@ -97,6 +106,18 @@ export const exponentialToolProvider: ToolProvider = async (caller, request) =>
       ...(caller.call ? { call: caller.call } : {}),
     }
   )
+
+// #EXP-2679: /api/mcp agrees to `eventsListChanged` (SEP-3415 §Listing
+// Available Events: the names of the descriptors the caller may subscribe to,
+// builtins + declared sources + the teams' own) for an external caller, like
+// the events extension itself. Never `toolsListChanged`: the tool list is
+// fixed per credential and request headers (gates.ts), so it cannot change
+// under an open stream.
+exponentialToolProvider.listen = async (caller) => {
+  if (caller.sessionId) return []
+  const teamIds = await readableTeamIds(caller.user.id, caller.access)
+  return [{ key: `eventsListChanged`, fingerprint: async () => (await eventDescriptors(teamIds)).map((d) => d.name).join(`\n`) }]
+}
 
 // Session cookies, bearer session tokens, and UNSCOPED personal `expu_` api
 // keys are the user's own credentials → full membership access. A SCOPED key
@@ -328,8 +349,9 @@ export async function serveMcp(
  * 2025 one (`initialize`, and every later request of a 2025-06-18 or
  * 2025-11-25 client) to the stateless Streamable HTTP transport as before.
  * Both answer JSON, never a stream: a modern `subscriptions/listen` (a
- * long-lived stream on a per-request server) is refused until a phase of
- * #NEW-143 serves it; the 2025 GET stream of `/api/mcp/apps` stays.
+ * long-lived stream) is served by `serveGated` before it gets here
+ * (#EXP-2679); one that reaches this per-request server is refused. The 2025
+ * GET stream of `/api/mcp/apps` stays.
  */
 export async function handleMcpPost(server: McpServer | Server, request: Request, body?: unknown): Promise<Response> {
   if (await isLegacyRequest(request)) {
@@ -366,6 +388,26 @@ async function serveGated(gatedCaller: EmcpCaller, request: Request, provider: T
   // #NEW-144: the client's declared capabilities, read ONCE (ctx.client).
   const call = callOf(body)
   const caller: EmcpCaller = { ...gatedCaller, client: clientContextOf(body), ...(call ? { call } : {}) }
+
+  // #EXP-2678: SEP-3415 `events/stream` is a POST answered as a long-lived
+  // SSE stream, which the per-request SDK server cannot hold: served beside
+  // it (events-mcp.ts) for an external 2026-07-28 caller of /api/mcp.
+  if ((body as { method?: unknown } | null)?.method === `events/stream`) {
+    if (provider === exponentialToolProvider && !caller.sessionId && caller.client?.era === `modern`) {
+      const message = body as { id?: unknown; params?: unknown }
+      return serveEventsStream({ userId: caller.user.id, access: caller.access }, message, { signal: request.signal })
+    }
+    return jsonResponse(200, { jsonrpc: `2.0`, id: (body as { id?: unknown } | null)?.id ?? null, error: { code: -32601, message: `Method not found` } })
+  }
+
+  // #EXP-2679: MCP 2026-07-28 `subscriptions/listen` is a POST answered as
+  // a long-lived SSE stream (subscriptions-listen.ts) over the lists this
+  // endpoint serves (`provider.listen`); a 2025 caller has no such method.
+  if ((body as { method?: unknown } | null)?.method === `subscriptions/listen` && caller.client?.era === `modern`) {
+    const sources = (await provider.listen?.(caller, request)) ?? []
+    if (sources instanceof Response) return sources
+    return serveSubscriptionsListen(body as { id?: unknown; params?: unknown }, sources, { signal: request.signal })
+  }
 
   const served = await provider(caller, request)
   if (served instanceof Response) return served

@@ -2118,7 +2118,8 @@
         "selected",
         "density",
         "surface",
-        "depth"
+        "depth",
+        "revealTrailing"
       ],
       "root": {
         "part": "root",

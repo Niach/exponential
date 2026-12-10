@@ -389,6 +389,9 @@ pub struct SurfaceView {
     texts: Vec<TextStyle>,
     node_fonts: Vec<Font>,
     inks: Vec<Hsla>,
+    /// #EXP-2685: per slot, painted: reached from a root through no
+    /// `display: none` box (set with the inks).
+    shown: Vec<bool>,
     ink_base: Option<Hsla>,
     layers: Vec<Layer>,
     /// EXP-1676: an open lifted Dialog's first height by owner id: it holds
@@ -715,6 +718,7 @@ impl SurfaceView {
             texts: Vec::new(),
             node_fonts: Vec::new(),
             inks: Vec::new(),
+            shown: Vec::new(),
             ink_base: None,
             layers: Vec::new(),
             dialog_holds: HashMap::new(),
@@ -1528,7 +1532,6 @@ impl SurfaceView {
                 self.host.on_unknown(node);
             }
         }
-        self.sync_handles(window, cx);
         // Frames by slot: the main tree, then every layer's.
         let previous = std::mem::take(&mut self.frames);
         self.frames = vec![Frame::default(); n];
@@ -1595,6 +1598,9 @@ impl SurfaceView {
         self.lists = out.lists.iter().map(|l| (l.node, l.clone())).collect();
         self.scrolls = out.scrolls.iter().map(|s| (s.index, *s)).collect();
         self.sticky = out.sticky.iter().map(|s| (s.index, (s.dx, s.dy))).collect();
+        // #EXP-2685: after the styles and inks: a hidden control holds no
+        // focus handle.
+        self.sync_handles(window, cx);
         // An animation restarts when its node re-enters the tree. VAPP-160:
         // pruned on EVERY pass (the map holds a handful of entries): a node
         // dropped by a cache rebuild, a renumbering or a hide (a VoiceWave
@@ -1669,6 +1675,7 @@ impl SurfaceView {
         let n = self.cache.nodes.len();
         self.ink_base = Some(base);
         self.inks = vec![base; n];
+        self.shown = vec![false; n];
         let mut roots: Vec<u32> = self.order.first().copied().into_iter().collect();
         roots.extend(self.layers_roots());
         let mut stack: Vec<(u32, Hsla)> = roots.into_iter().map(|r| (r, base)).collect();
@@ -1676,6 +1683,11 @@ impl SurfaceView {
             let Some(node) = self.cache.nodes.get(i as usize) else { continue };
             let own = self.styles.get(i as usize).and_then(|s| s.color).unwrap_or(inherited);
             self.inks[i as usize] = own;
+            // #EXP-2685: a `display: none` subtree paints nothing to ink.
+            if self.styles.get(i as usize).is_some_and(|s| s.display_none) {
+                continue;
+            }
+            self.shown[i as usize] = true;
             // NEW-77: a VoiceWave's child inks with the `child` part.
             let kids = if node.component == "VoiceWave" {
                 let child = crate::paint::parts::part_props(self.surface.theme().map(|t| t.as_ref()), self.surface.mode(), "VoiceWave", "child", &node.props, &[]);
@@ -1853,7 +1865,7 @@ impl SurfaceView {
     fn sync_handles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_zooms(window, cx);
         let mut handles = HashMap::new();
-        for n in self.cache.nodes.iter().filter(|n| !n.removed) {
+        for n in self.cache.nodes.iter().filter(|n| !n.removed && self.shown.get(n.index as usize).copied().unwrap_or(true)) {
             if (state::is_focusable(n) || self.scroll_focusable(n.index)) && !state::is_text_field(n) {
                 // EXP-1586: a ZoomableImage's stop is its view's own handle
                 // (the view takes the keys).

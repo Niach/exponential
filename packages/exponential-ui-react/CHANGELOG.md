@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- A Row's `revealTrailing` (#EXP-2685): the theme's `REVEAL_CSS` hides and shows its trailing controls; Tab and Shift+Tab inside such a row reach its controls (`attachRowRevealTab`).
 - AudioPlayer plays one at a time per app (#FEED-346): its `<audio>` joins the page's audio session, so starting it pauses the player that was playing.
 - Icon `color`: the Icon root's inline `color` (`propColor`: a token → its variable, a hex as is) wins over the `tone` recipe; unreadable = none.
 

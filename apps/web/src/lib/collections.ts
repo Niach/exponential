@@ -22,7 +22,7 @@ import {
 } from "@/lib/sync-store/account"
 import {
   selectSyncedAgentSchema,
-  selectEventSchema,
+  selectSyncedEventSchema,
   selectSyncedPromptSchema,
   selectSyncedSkillSchema,
   selectDesignSystemSchema,
@@ -266,7 +266,7 @@ export const eventCollection = createCollection(
       id: `events`,
       gcTime: KEEP_SYNCED,
       shapeOptions: shapeOptions(`/api/shapes/events`),
-      schema: selectEventSchema,
+      schema: selectSyncedEventSchema,
       getKey: (item) => item.id,
     })
   )

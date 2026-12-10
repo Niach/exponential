@@ -384,6 +384,8 @@ interface MountOptions {
   hairline?: number
   /** VAPP-200: a read-only surface. */
   readOnly?: boolean
+  /** #EXP-2685: the host's forced states (browser/row-reveal.test.ts). */
+  forced?: Record<string, string[]>
 }
 const frames = (n = 2) =>
   new Promise<void>((resolve) => {
@@ -409,7 +411,7 @@ function Mount(): Node {
     const base = options.theme ?? `neutral`
     const theme = options.hairline === undefined ? base : ({ $schema: THEME_SCHEMA_ID, id: `hairline`, name: `Hairline`, extends: base, tokens: { control: { hairline: options.hairline } } } as never)
     const box = remount()
-    const el = surfaceEl({ surfaceId: `m`, root, templates, data: options.data, theme, mode: `light`, width: options.width ?? `100%`, direction: options.dir, readOnly: options.readOnly, plugin: { icons: harnessIcons } })
+    const el = surfaceEl({ surfaceId: `m`, root, templates, data: options.data, theme, mode: `light`, width: options.width ?? `100%`, direction: options.dir, readOnly: options.readOnly, forcedStates: options.forced, plugin: { icons: harnessIcons } })
     onAction(el, (e) => void window.__xuiLog.push({ action: e.name, context: e.context }))
     window.__xuiHandle = () => el.handle
     box.appendChild(el)

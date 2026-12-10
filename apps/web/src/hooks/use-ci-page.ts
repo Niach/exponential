@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo } from "react"
 import { useLiveQuery } from "@tanstack/react-db"
 import {
-  type CiPageFlake,
   type CiPageInput,
   type CiPageJob,
   type CiPagePr,
@@ -21,19 +20,16 @@ import type {
 import {
   ciJobCollection,
   ciRunCollection,
-  deviceCollection,
   mergeTrainCollection,
   mergeTrainEventCollection,
   pullRequestCollection,
   repositoryCollection,
-  sessionCollection,
   userCollection,
 } from "@/lib/collections"
-import { listedDevices } from "@/lib/steer-devices"
 
 // #EXP-2172 (ci-page.json DATA): THE CI page's input, every member team at
-// once, all from the synced shapes (runs, jobs, pull requests, sessions,
-// devices, repositories; #EXP-2214: the merge queue's trains and history).
+// once, all from the synced shapes (runs, jobs, pull requests, users,
+// repositories; #EXP-2214: the merge queue's trains and history).
 
 const toIso = (value: Date | string | null | undefined): string | null =>
   value == null ? null : typeof value === `string` ? value : value.toISOString()
@@ -138,62 +134,23 @@ export function useCiRepos(): CiPageRepo[] {
 }
 
 /** The page's input, without the clock and the repositories. */
-export function useCiPageRows(viewerId: string): Omit<CiPageInput, `now` | `repos` | `utcOffsetMinutes`> & { ready: boolean } {
+export function useCiPageRows(): Omit<CiPageInput, `now` | `repos`> & { ready: boolean } {
   const { data: runs, isReady } = useLiveQuery((query) => query.from({ r: ciRunCollection }))
   const { data: jobs } = useLiveQuery((query) => query.from({ j: ciJobCollection }))
   const { data: prs } = useLiveQuery((query) => query.from({ p: pullRequestCollection }))
-  // #EXP-2423: a root's starter is all the page reads; the projection keeps
-  // a digest write (every agent message) from rebuilding the CI model.
-  const { data: sessions } = useLiveQuery((query) =>
-    query.from({ s: sessionCollection }).select(({ s }) => ({ id: s.id, rootId: s.rootId, userId: s.userId }))
-  )
-  const { data: devices } = useLiveQuery((query) => query.from({ d: deviceCollection }))
   const { data: users } = useLiveQuery((query) => query.from({ u: userCollection }))
   const { data: trains } = useLiveQuery((query) => query.from({ t: mergeTrainCollection }))
   const { data: trainEvents } = useLiveQuery((query) => query.from({ e: mergeTrainEventCollection }))
   return useMemo(
     () => ({
       ready: Boolean(isReady),
-      viewerId,
       runs: (runs ?? []).map(toCiPageRun),
       jobs: (jobs ?? []).map(toCiPageJob),
       pullRequests: (prs ?? []).map(toCiPagePr),
       trains: (trains ?? []).map(toCiPageTrain),
       trainEvents: (trainEvents ?? []).map(toCiPageTrainEvent),
       users: (users ?? []).map((user) => ({ id: user.id, name: user.name, image: user.image ?? null })),
-      sessions: (sessions ?? []).filter((s) => s.rootId === s.id).map((s) => ({ id: s.id, userId: s.userId })),
-      runners: listedDevices(devices ?? [])
-        .filter((device) => device.runner?.enabled === true)
-        .map((device) => ({
-          id: device.id,
-          label: device.label,
-          platform: device.platform ?? null,
-          labels: device.runner?.labels ?? [],
-          slots: device.runner?.slots ?? 1,
-          lastSeenAt: toIso(device.lastSeenAt),
-        })),
     }),
-    [isReady, viewerId, runs, jobs, prs, sessions, devices, users, trains, trainEvents]
+    [isReady, runs, jobs, prs, users, trains, trainEvents]
   )
-}
-
-/** #EXP-2580 (ci-page.json FLAKY CHECKS): the flake registry, read on open
- *  and every 5 minutes (it changes only when a train run retries). */
-export function useCiFlakes(repositoryId?: string): CiPageFlake[] {
-  const [flakes, setFlakes] = useState<CiPageFlake[]>([])
-  useEffect(() => {
-    let live = true
-    const read = () =>
-      void import(`@/lib/trpc-client`)
-        .then(({ trpc }) => trpc.ci.flakes.query(repositoryId ? { repositoryId } : {}))
-        .then((rows) => live && setFlakes(rows))
-        .catch(() => {})
-    read()
-    const timer = setInterval(read, 5 * 60_000)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [repositoryId])
-  return flakes
 }

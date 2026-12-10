@@ -148,7 +148,7 @@ fn a_process_of_the_person_without_a_channel_gets_nothing() {
     asking.args(["--exact", "role_named_like_the_app", "--ignored", "--nocapture", "--test-threads=1"]);
     env(&mut asking);
     asking.env(ROLE, "named").env("WAYLAND_DISPLAY", &display).stdout(Stdio::piped()).stderr(Stdio::inherit());
-    let output = asking.output().unwrap();
+    let output = common::spawn_copy(asking.stdin(Stdio::null())).wait_with_output().unwrap();
     let report = String::from_utf8_lossy(&output.stdout);
     failures.extend(report.lines().filter_map(|l| l.split_once("GOT: ").map(|(_, what)| what.to_string())));
     assert!(report.lines().any(|l| l.ends_with("DONE")), "the copy named like the app did not finish: {report}");

@@ -34078,6 +34078,98 @@
       }
     ]
   },
+  "Row\/revealTrailing=hover" : {
+    "height" : 44,
+    "nodes" : [
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          390,
+          44
+        ],
+        "id" : "row",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          16,
+          6,
+          278,
+          32
+        ],
+        "id" : "row.body"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          16,
+          10,
+          278,
+          24
+        ],
+        "id" : "row.body.title"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          302,
+          12,
+          72,
+          20
+        ],
+        "id" : "row.meta"
+      }
+    ]
+  },
+  "Row\/revealTrailing=swap" : {
+    "height" : 44,
+    "nodes" : [
+      {
+        "component" : "Box",
+        "frame" : [
+          0,
+          0,
+          390,
+          44
+        ],
+        "id" : "row",
+        "radius" : 10
+      },
+      {
+        "component" : "Box",
+        "frame" : [
+          16,
+          6,
+          278,
+          32
+        ],
+        "id" : "row.body"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          16,
+          10,
+          278,
+          24
+        ],
+        "id" : "row.body.title"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          302,
+          12,
+          72,
+          20
+        ],
+        "id" : "row.meta"
+      }
+    ]
+  },
   "Row\/selected=false" : {
     "height" : 44,
     "nodes" : [

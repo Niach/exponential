@@ -2952,6 +2952,9 @@
         },
         "highlight": {
           "description": "Marks a search term in title and subtitle."
+        },
+        "revealTrailing": {
+          "description": "Trailing controls (Buttons, Menus) show only while the row is hovered, has keyboard focus on or in it, or has an open Menu; `swap` also hides the other trailing items then. Unset = always shown; no effect with children."
         }
       },
       "description": "THE list row: lead, title, subtitle, trailing meta/value/slot; nests, folds; a long-press opens its trailing Menu.",

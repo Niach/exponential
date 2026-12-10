@@ -13,7 +13,7 @@ import { and, eq, isNotNull, or, sql, type SQL } from "drizzle-orm"
 import type { PgColumn } from "drizzle-orm/pg-core"
 import { db } from "@/db/connection"
 import { accounts } from "@/db/auth-schema"
-import { appHooks, ciSecrets, cloudDevices, mcpCredentials, mcpOauthClients, mcpOauthFlows, repositories } from "@/db/schema"
+import { appHooks, ciSecrets, cloudDevices, eventWebhookSubscriptions, mcpCredentials, mcpOauthClients, mcpOauthFlows, repositories } from "@/db/schema"
 import { hookSlot } from "@/lib/apps/hook-slot"
 import { reportSchedulerRun } from "@/lib/metrics/registry"
 import {
@@ -22,6 +22,7 @@ import {
   cloudDiskKeySlot,
   clientSecretSlot,
   credentialSlot,
+  eventWebhookSecretSlot,
   flowVerifierSlot,
   isSealed,
   legacyClientSecretAad,
@@ -122,6 +123,31 @@ export async function sweepCiSecrets(database: Db = db): Promise<VaultSweepResul
           .update(ciSecrets)
           .set({ valueCiphertext: next })
           .where(and(eq(ciSecrets.id, row.id), eq(ciSecrets.valueCiphertext, row.secret)))
+      }
+      return tally(next)
+    }
+  )
+}
+
+/** #EXP-2679: the MCP events webhook secrets (always `ev1`; the rotated
+ *  `previous_secret_ciphertext` lives 10 minutes and is not swept). */
+export async function sweepEventWebhookSecrets(database: Db = db): Promise<VaultSweepResult> {
+  return sweepTable(
+    (after) =>
+      database
+        .select({ id: eventWebhookSubscriptions.id, secret: eventWebhookSubscriptions.secretCiphertext })
+        .from(eventWebhookSubscriptions)
+        .where(and(staleCondition(eventWebhookSubscriptions.secretCiphertext), sql`${eventWebhookSubscriptions.id}::text > ${after}`))
+        .orderBy(sql`${eventWebhookSubscriptions.id}::text`)
+        .limit(BATCH),
+    async (row) => {
+      const plain = isSealed(row.secret) ? openSecret(row.secret, eventWebhookSecretSlot(row.id)) : null
+      const next = plain === null ? null : sealSecret(plain, eventWebhookSecretSlot(row.id))
+      if (next !== null) {
+        await database
+          .update(eventWebhookSubscriptions)
+          .set({ secretCiphertext: next })
+          .where(and(eq(eventWebhookSubscriptions.id, row.id), eq(eventWebhookSubscriptions.secretCiphertext, row.secret)))
       }
       return tally(next)
     }
@@ -314,6 +340,7 @@ export async function runVaultSweep(database: Db = db): Promise<VaultSweepResult
     ci_secrets: await sweepCiSecrets(database),
     repositories: await sweepSyncTokens(database),
     cloud_devices: await sweepCloudDiskKeys(database),
+    event_webhook_subscriptions: await sweepEventWebhookSecrets(database),
   }
   const values = Object.values(byTable)
   return {

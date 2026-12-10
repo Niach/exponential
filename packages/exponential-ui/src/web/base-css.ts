@@ -128,6 +128,21 @@ const TOUCH_CSS = `.xui-surface[data-xui-touch] :is(:has(>${T}:not(:only-child))
 .xui-surface[data-xui-touch] :where(${TOUCH_TARGET_SELECTOR}):not(.xui-Dialog-close){position:relative}
 .xui-surface[data-xui-touch] ${TOUCH_TARGET_SELECTOR}::after{content:"";position:absolute;inset:min(0px,calc(50% - ${TOUCH_TARGET / 2}px));z-index:-1}`
 
+/** #EXP-2685: a Row's `revealTrailing` (the core's `surface/reveal.rs`).
+ *  Its trailing part's topmost Buttons and Menus are `display: none` until
+ *  the row is revealed: hovered, keyboard-focused (on it or inside its
+ *  trailing part) or holding an open Menu there; `swap` also hides the
+ *  items beside them that hold no control while revealed. Tab inside such a
+ *  row is `web/row-reveal.ts`'s. */
+const REVEAL_ROW = `[data-xui-part="Row/root"]`
+const REVEAL_TRAIL = `[data-xui-part="Row/trailing"]`
+const REVEAL_CONTROL = `:is([data-xui-c="Button"],[data-xui-c="Menu"])`
+const REVEALED = `:is(:hover,[data-xs~="hover"],[data-xui-reveal-hold],:focus-visible,[data-xs~="focus"],:has(>${REVEAL_TRAIL} :is(:focus-visible,[data-xs~="focus"],[data-xui-c="Menu"]>[aria-expanded="true"])))`
+const REVEAL_TOP = `${REVEAL_CONTROL}:not(${REVEAL_TRAIL} ${REVEAL_CONTROL} *)`
+const REVEAL_REST = `:not(${REVEAL_CONTROL}):not(:has(${REVEAL_CONTROL}))`
+export const REVEAL_CSS = `${REVEAL_ROW}[data-m-reveal-trailing]:not(${REVEALED})>${REVEAL_TRAIL} ${REVEAL_TOP}{display:none!important}
+${REVEAL_ROW}[data-m-reveal-trailing="swap"]${REVEALED}>${REVEAL_TRAIL}:has(${REVEAL_CONTROL})>${REVEAL_REST},${REVEAL_ROW}[data-m-reveal-trailing="swap"]${REVEALED}>${REVEAL_TRAIL} :not(${REVEAL_CONTROL}):has(${REVEAL_CONTROL}):not(${REVEAL_TRAIL} ${REVEAL_CONTROL} *)>${REVEAL_REST}{display:none!important}`
+
 export const BASE_CSS = `@layer xui-base, xui-recipe, xui-node, xui-part, xui-author;
 ${ANIMATION_PROPERTIES_CSS}
 @layer xui-base{
@@ -329,6 +344,7 @@ ${TOUCH_CSS}
 .xui-Drawer-content[data-xui-sheet] .xui-Select-listbox{max-height:none;flex:1 1 auto;min-height:0}
 .xui-Select-listbox>.xui-Menu-separator{margin:var(--xui-spacing-xs) 0}
 @media (hover:none){[data-xui-part="Row/root"]:has([data-xui-c="Menu"][data-r-open-on="press"]){-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}}
+${REVEAL_CSS}
 .xui-trigger{display:flex;flex-direction:row;align-items:stretch;flex:1 1 auto;min-width:0}
 .xui-Tooltip-anchor{display:flex;flex-direction:row;flex:1 1 auto;min-width:0}
 .xui-field-column{display:flex;flex-direction:column;gap:var(--xui-spacing-xs);min-width:0}

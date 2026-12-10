@@ -11,7 +11,7 @@ P4b (Android) and P4c (iOS) are call-site swaps:
 
 | module | exports | replaces |
 |---|---|---|
-| `ci_page` | `ci_page_*`: run list and day groups, Needs you, Running now, the merge queue, runners, tab counts, badge, run context, copy | iOS `CiPage` (+ `CiPageQueue`, `CiPageOverview`), Android `CiPage` |
+| `ci_page` | `ci_page_*`: the runs list (#EXP-2665, below), run row, run context, copy | iOS `CiPage`, Android `CiPage` |
 | `ci_run` | `ci_run_*` (job rows, chips, steps, log view, actions, fix prompt, link) and `runner_*` (settings, options, notice, onboarding) | iOS/Android `CiRun` + `RunnerSettings` |
 | `code_view` | `code_view_screen`, `code_commits_tree` (genUI trees as JSON) and the pure rules (`code_*`) | iOS `CodeView`, Android `CodeView` |
 | `diff` | `diff_*`: parse, patch, pull file, totals, merge, labels, render, file tree | iOS/Android `Diff` + `DiffTree` |
@@ -156,11 +156,11 @@ Rules of the surface:
   row; the clock is an argument.
 * #EXP-2452: a screen that recomputes over many synced rows keeps them on
   the Rust side: the CI page holds a `DcCiPageIndex` (a UniFFI object), and
-  a recompute is ONE call, `snapshot(query, patch)`, carrying the tab, the
-  filter, the clock and only the rows that changed since the last call
-  (edits by id; the order only when rows moved). A patch that does not fit
-  fails whole with `DcError::Stale` and the caller resends every table.
-  `ci_page_snapshot` is the one-shot form (every row crosses).
+  a recompute is ONE call, `runs(query, patch)`, carrying the filter, the
+  clock and only the rows that changed since the last call (edits by id;
+  the order only when rows moved). A patch that does not fit fails whole
+  with `DcError::Stale` and the caller resends every table.
+  `ci_page_runs_snapshot` is the one-shot form (every row crosses).
 * Every type is `Dc…`: the Swift binding compiles into ExpCore beside the
   thin wrappers that keep the iOS names (`CiRun`, `Diff`, `RunnerSettings`…;
   #EXP-2453, P4c: the iOS hand ports are gone, and ExpCore's SwiftPM package
@@ -191,10 +191,10 @@ run page's JobGraph + LogView, for the iOS and Android halves:
 
 | module | exports | replaces |
 |---|---|---|
-| `ci_page` | `ci_page_runs` (THE list, `DcCiRunsFilter`), `ci_page_runs_repo_options`, `ci_page_runs_branch_options`, `ci_page_runs_snapshot` (all three in one call; `DcCiPageIndex.runs` over held rows), `ci_page_running_jobs` (the CI badge: in-progress jobs of pending runs, `muted`) | the tabbed overview, Needs you, the merge queue tab and `ci_page_badge` once each platform moves |
-| `ci_run` | `ci_run_job_graph` (`DcCiGraphJobInput` = a `DcCiJob` + its `key` and `needs`), `ci_run_log_lines`, `ci_run_log_sections` | the Trace + CodeBlock log (`ci_run_steps`, `ci_run_log_view`) |
+| `ci_page` | `ci_page_runs` (THE list, `DcCiRunsFilter`), `ci_page_runs_repo_options`, `ci_page_runs_branch_options`, `ci_page_runs_snapshot` (all three in one call; `DcCiPageIndex.runs` over held rows), `ci_page_running_jobs` (the CI badge: in-progress jobs of pending runs, `muted`) | the tabbed overview, Needs you, the merge queue and runners tabs, `ci_page_badge` (removed) |
+| `ci_run` | `ci_run_job_graph` (`DcCiGraphJobInput` = a `DcCiJob` + its `key` and `needs`), `ci_run_log_lines`, `ci_run_log_sections` | the Trace + CodeBlock log and Fix with an agent (`ci_run_fix_prompt`, removed; `ci_run_steps` feeds the sections, `ci_run_log_view` the failure summary) |
 
-The old exports stay until the phones' PRs land.
+The old page's exports are gone (#EXP-2665 cleanup).
 
 Bindings are COMMITTED (`bash generate-bindings.sh` regenerates them). Tests:
 `cargo test -p domain-ffi` (the fixtures replayed through the exports).

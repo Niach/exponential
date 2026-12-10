@@ -5,7 +5,6 @@ import {
   ciDefaultJob,
   ciJobGraph,
   ciLogSections,
-  ciFixPrompt,
   ciJobRows,
   ciLogView,
   ciRunActions,
@@ -46,9 +45,6 @@ describe(`ci-run fixture`, () => {
   })
   it.each(fixture.actions)(`actions: $name`, (c) => {
     expect(ciRunActions(c)).toEqual(c.expected)
-  })
-  it.each(fixture.fixPrompt)(`fixPrompt: $name`, (c) => {
-    expect(ciFixPrompt(c.input)).toBe(c.expected)
   })
   it(`the specimen selects its failing job`, () => {
     const s = fixture.specimen

@@ -34,6 +34,10 @@ export const offlineInputText = (label: string | null) => fill(copy.offlineInput
 /** #FEED-320: a time watch's line; `late` = its host was offline when it came due. */
 export const watchAtText = (label: string, late: boolean) => fill(late ? copy.watchAtLate : copy.watchAt, { label })
 export const prOpenedText = (number: number, url: string) => fill(copy.prOpened, { number, url })
+/** #EXP-2694: a session's device kept unpushed work off its branch: a
+ *  parked `exp/leftover-<id8>`, or the session's own `refs/exp-wip/<branch>`. */
+export const leftoverText = (ref: string) =>
+  fill(ref.startsWith(`refs/exp-wip/`) ? copy.leftoverWip : copy.leftover, { ref })
 export const privateText = (id: string, lead: string) => fill(copy.private, { lead, id })
 
 /** Whole minutes since `alive`, never fewer than the stuck threshold (a skewed clock). */

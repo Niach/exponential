@@ -49,7 +49,8 @@ import {
   type ReconcileOutput,
 } from "./reconcile"
 
-type Db = typeof db
+// The pool or a transaction (a host's result is applied in one).
+type Db = Omit<typeof db, `$client`>
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const VM_STATES: ReadonlySet<string> = new Set([`creating`, `running`, `suspended`, `resetting`, `failed`])
@@ -141,6 +142,7 @@ async function systemEvent(
     toState: next,
     detail,
     handledAt: new Date(),
+    createdAt: rowTime,
   })
   if (!next) return false
   const updated = await database
@@ -151,11 +153,17 @@ async function systemEvent(
   return updated.length > 0
 }
 
+/** Inside a result's transaction `now()` is the transaction's start, the
+ *  same for each of its rows: the wall clock keeps them in write order. */
+const rowTime = sql`clock_timestamp()`
+
 async function hostEvent(database: Db, deviceId: string, name: string, detail: Record<string, unknown>) {
   if (!UUID.test(deviceId)) return
+  // Best effort: its own savepoint, so a failed row never undoes the result.
   await database
-    .insert(cloudDeviceEvents)
-    .values({ cloudDeviceId: deviceId, kind: `host`, name, detail, handledAt: new Date() })
+    .transaction((sp) =>
+      sp.insert(cloudDeviceEvents).values({ cloudDeviceId: deviceId, kind: `host`, name, detail, handledAt: new Date(), createdAt: rowTime })
+    )
     .catch((err: unknown) => console.warn(`[cloud] host event ${name} for ${deviceId} not written`, err))
 }
 
@@ -295,6 +303,34 @@ async function applyResult(database: Db, pending: PendingCommand, frame: ResultF
   }
 }
 
+/** A host's result: settles its row (only one this process claimed) and
+ *  applies it; null = not ours or already settled. */
+async function settleResult(database: Db, hostId: string, processId: string, frame: ResultFrame, now: Date): Promise<PendingCommand | null> {
+  const [row] = await database
+    .update(cloudHostCommands)
+    .set({ handledAt: now, ok: frame.ok, error: frame.error })
+    .where(
+      and(
+        eq(cloudHostCommands.id, frame.cmdId),
+        eq(cloudHostCommands.hostId, hostId),
+        eq(cloudHostCommands.claimedBy, processId),
+        isNull(cloudHostCommands.handledAt)
+      )
+    )
+    .returning()
+  if (!row) return null
+  const pending = pendingOf(row)
+  if (pending.type === `sessionBusy`) {
+    if (!frame.ok) await database.update(cloudDevices).set({ busySent: null }).where(eq(cloudDevices.id, pending.deviceId))
+    return pending
+  }
+  // A stale copy (a VM that moved away while its host was lost, or a
+  // deleted device's): nothing of the device's to write.
+  if (pending.stale) return pending
+  await applyResult(database, pending, frame, now)
+  return pending
+}
+
 export function sqlHubStore(database: Db = db): HubStore {
   return {
     async hostByName(name) {
@@ -415,29 +451,12 @@ export function sqlHubStore(database: Db = db): HubStore {
     },
     async result(hostId, processId, frame, now) {
       if (!UUID.test(frame.cmdId)) return null
-      const [row] = await database
-        .update(cloudHostCommands)
-        .set({ handledAt: now, ok: frame.ok, error: frame.error })
-        .where(
-          and(
-            eq(cloudHostCommands.id, frame.cmdId),
-            eq(cloudHostCommands.hostId, hostId),
-            eq(cloudHostCommands.claimedBy, processId),
-            isNull(cloudHostCommands.handledAt)
-          )
-        )
-        .returning()
-      if (!row) return null
-      const pending = pendingOf(row)
-      if (pending.type === `sessionBusy`) {
-        if (!frame.ok) await database.update(cloudDevices).set({ busySent: null }).where(eq(cloudDevices.id, pending.deviceId))
-        return pending
-      }
-      // A stale copy (a VM that moved away while its host was lost, or a
-      // deleted device's): nothing of the device's to write.
-      if (pending.stale) return pending
-      await applyResult(database, pending, frame, now)
-      return pending
+      // ONE transaction: the settled row and everything the result writes
+      // (the device's columns, its event rows, a restore's backoff) land
+      // together. Apart, another process's pass between them saw a device
+      // with no open command and no backoff yet (a failed restore placed
+      // again at once), and a reader saw the backup time without its event.
+      return database.transaction((tx) => settleResult(tx, hostId, processId, frame, now))
     },
     async audit(hostId, events) {
       for (const e of events) {

@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage: glitchtip-retention.sh [--apply]
 # #EXP-2147: GlitchTip's debug-file retention on the deploy host, right now: per platform
-# the last 3 releases + the floor release stay (.github/hetzner/glitchtip_maintenance.py,
+# the last 3 releases + the floor release stay, nothing below the floor (#ERR-40) (.github/hetzner/glitchtip_maintenance.py,
 # the same script the daily Coolify task and disk-keeper's first aid run), then the
 # unreferenced upload chunks go. Without --apply it only prints what it would delete.
 # advert.sh runs it with --apply after a client advert: a new release pushes one out of

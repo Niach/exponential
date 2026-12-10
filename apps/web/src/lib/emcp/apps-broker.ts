@@ -531,6 +531,22 @@ export const appsToolProvider: ToolProvider = async (caller, request) => {
   return { server: createAppsMcpServer({ user: caller.user, request, teamId, teamSlug }, tools), audit }
 }
 
+/** #EXP-2679: what the caller is shown, read as ONE fingerprint: the helper
+ *  both the 2025 GET stream and 2026-07-28 `subscriptions/listen`
+ *  (`toolsListChanged`) read; the Response refuses the caller. */
+export async function appsToolsFingerprint(caller: EmcpCaller, request: Request): Promise<(() => Promise<string>) | Response> {
+  if (currentSpace()) return jsonResponse(403, { jsonrpc: `2.0`, error: { code: -32000, message: SPACE_KEY_MESSAGE }, id: null })
+  const grant = await resolveAppsGrant(caller, request)
+  if (!grant) return noGrant()
+  return async () => toolsFingerprint((await brokerTools(caller.user.id, grant)).tools)
+}
+
+// #EXP-2679: /api/mcp/apps agrees to `toolsListChanged` only (no resources).
+appsToolProvider.listen = async (caller, request) => {
+  const fingerprint = await appsToolsFingerprint(caller, request)
+  return fingerprint instanceof Response ? fingerprint : [{ key: `toolsListChanged`, fingerprint }]
+}
+
 /** How often the GET stream re-reads what the caller is shown. */
 export const LIST_CHANGED_POLL_MS = 15_000
 /** A GET stream ends after this; the client reopens it. */
@@ -544,9 +560,8 @@ export async function appsListChangedStream(caller: EmcpCaller, request: Request
   if (!(request.headers.get(`accept`) ?? ``).includes(`text/event-stream`)) {
     return jsonResponse(406, { jsonrpc: `2.0`, error: { code: -32000, message: `GET opens an event stream: accept text/event-stream` }, id: null })
   }
-  const grant = await resolveAppsGrant(caller, request)
-  if (!grant) return noGrant()
-  const shown = async () => toolsFingerprint((await brokerTools(caller.user.id, grant)).tools)
+  const shown = await appsToolsFingerprint(caller, request)
+  if (shown instanceof Response) return shown
   let last = await shown()
   const encoder = new TextEncoder()
   let timer: ReturnType<typeof setInterval> | undefined

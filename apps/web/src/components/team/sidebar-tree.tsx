@@ -179,7 +179,7 @@ export function SidebarRootRows({
   needsYou: number
   drafts: number
   chatsBadge: CountBadgeValue
-  /** #EXP-2172: nav-badges.json `ci` (ci-page.json `ciBadge`). */
+  /** #EXP-2665: nav-badges.json `ci` (ci-page.json `ciRunningJobs`). */
   ciBadge: CountBadgeValue
   devices: readonly SidebarDevice[]
   /** Member teams by id: a teammate's server wears its team's mark. */

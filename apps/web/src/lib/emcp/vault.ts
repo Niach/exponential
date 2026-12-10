@@ -192,6 +192,12 @@ export function cloudDiskKeySlot(id: string): VaultSlot {
   return { table: `cloud_devices`, column: `disk_key_ciphertext`, rowId: id }
 }
 
+/** #EXP-2679: an MCP events webhook subscription's signing secret (the
+ *  current one; `previous` = the rotated one still dual-signing). */
+export function eventWebhookSecretSlot(id: string, previous = false): VaultSlot {
+  return { table: `event_webhook_subscriptions`, column: previous ? `previous_secret_ciphertext` : `secret_ciphertext`, rowId: id }
+}
+
 export const ACCOUNT_TOKEN_COLUMNS = [`access_token`, `refresh_token`, `id_token`] as const
 export type AccountTokenColumn = (typeof ACCOUNT_TOKEN_COLUMNS)[number]
 

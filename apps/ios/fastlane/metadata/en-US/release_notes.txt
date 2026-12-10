@@ -1,3 +1,7 @@
+- CI is one runs list with a job graph and logs
+- Issue links open the issue in its own team
+- Plan pages keep their question in a centred footer
+- The Chats badge is always muted
 - Settings is one full-screen list with search
 - Apps write sealed, like your own messages
 - Chats follow the bottom only when you are there
@@ -52,6 +56,3 @@
 - An ended chat no longer says its device is offline while that device is online
 - New devices need your OK: a new install shows a short code and waits until you approve it on a device you already use. Devices you already have are trusted automatically.
 - Issue search takes filters such as is:open, status:, created:7d or updated:today
-- Type a sentence in English or German into the search and pick the Search: row to turn it into filters
-- The @ list orders people the same way as on your other devices
-- An agent's views draw in the chat, in subagent tabs and in calls

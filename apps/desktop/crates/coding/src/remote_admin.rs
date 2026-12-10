@@ -286,6 +286,8 @@ pub fn apply_defaults_patch(settings: &mut Settings, patch: &DefaultsPatch) -> b
     });
     if settings.genui_model != genui.genui_model {
         settings.genui_model = genui.genui_model.clone();
+        // #EXP-2302: the Models report's `active` ui model follows.
+        genui_local::local::set_genui_model(settings.genui_model.as_deref());
         changed = true;
     }
     // Compared by VALUE: the wire always carries the fallback (the default

@@ -7,6 +7,7 @@ import { db } from "@/db/connection"
 import { agents, attachments, devices, messages, sessions, users, type Session } from "@/db/schema"
 import { generateTxId } from "@/lib/trpc"
 import { emitEventInTx } from "@/lib/events"
+import { emitsSessionEnded } from "@exp/emcp/events"
 import { assertCanSteer, loadSessionForUser, sessionVisibleTo } from "@/lib/sessions/access"
 import { getTeamMember } from "@/lib/auth/membership"
 import type { TaskFailure } from "@/lib/sessions/task-watchers"
@@ -282,7 +283,10 @@ export async function endRowsInTx(
     // to the whole team, so a PRIVATE session's carries its ids only (its
     // title is often the prompt); the full payload reaches only a trigger
     // firing whose readers may see the session (`askHidden`).
-    if (endedRow) {
+    // #EXP-2671 (@exp/emcp events.json): a mirrored subagent row emits
+    // none: it revives whenever its CLI resumes the subagent and ends again,
+    // and each end woke every `session.ended` listener once more.
+    if (endedRow && emitsSessionEnded(endedRow)) {
       // #EXP-1409: rootId first, the order migration 0200 and
       // `private-lines.ts` print, so a neutralised firing matches a fresh one.
       const ids = { rootId: endedRow.rootId, sessionId: row.id }

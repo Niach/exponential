@@ -8,7 +8,6 @@ import { SkeletonRows, useIsMobile } from "@exp/ui"
 import { CiSurface } from "@/components/ci/ci-surface"
 import { useCiPageRows, useCiRepos } from "@/hooks/use-ci-page"
 import { CiPageView } from "@/components/ci/ci-page"
-import { useSession } from "@/hooks/use-session"
 import { useNow } from "@/hooks/use-now"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { ciJobCollection, ciRunCollection } from "@/lib/collections"
@@ -56,14 +55,13 @@ function useRepoRuns(repositoryId: string) {
 export function RepoRunsTab({ repository, teamSlug }: { repository: { id: string; fullName: string }; teamSlug: string }) {
   const repositoryId = repository.id
   const navigate = useNavigate()
-  const { data: session } = useSession()
-  const rows = useCiPageRows(session?.user?.id ?? ``)
+  const rows = useCiPageRows()
   const repos = useCiRepos()
   const [filter, setFilter] = useState<CiRunsFilter>(CI_RUNS_ALL)
   const running = rows.runs.some((run) => run.repositoryId === repositoryId && run.state === `pending`)
   const now = useNow(running ? 1_000 : 60_000)
   const input = useMemo<CiPageInput>(
-    () => ({ ...rows, repos, now: now.toISOString(), utcOffsetMinutes: -now.getTimezoneOffset() }),
+    () => ({ ...rows, repos, now: now.toISOString() }),
     [rows, repos, now]
   )
   if (!rows.ready) return <SkeletonRows rowHeight={52} />

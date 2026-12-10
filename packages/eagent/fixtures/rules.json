@@ -70,6 +70,8 @@
     "dangling": "Idle {minutes} minutes with nothing left to wake you (no sub-session, no watch, no pending input). Continue the work, set a wakeOn, or end with exponential_sessions_write {op: \"end\", summary}.",
     "danglingListeners": "Idle {minutes}+ minutes with nothing left to wake it, also after a reminder (no sub-session, no watch, no pending input). Message it to continue the work, or end it.",
     "prOpened": "Opened PR #{number}: {url}",
+    "leftover": "Its device parked unpushed work on branch {ref} (its own branch could not take it). Merge or cherry-pick it, or say it can go.",
+    "leftoverWip": "Ended with unreleased work, kept on {ref}: a message continues it with that work restored.",
     "private": "{lead}\nRead it with exponential_sessions({op: \"get\", id: \"{id}\"}) if your account may see it.",
     "privateReplyLead": "A private chat replied.",
     "privateReportLead": "A private chat finished.",

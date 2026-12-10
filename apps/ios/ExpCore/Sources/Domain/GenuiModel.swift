@@ -17,6 +17,8 @@ public enum GenuiModel {
     public static let off = "off"
     public static let localPrefix = "local:"
     public static let fallbackDefault = "haiku"
+    /// #EXP-2302: the local model `local` / `local:` alone means.
+    public static let localDefault = "r6-2b"
 
     public struct Hosted: Equatable, Sendable {
         public let value: String
@@ -95,7 +97,10 @@ public enum GenuiModel {
     /// fallback that is not Off or hosted is dropped (= the default).
     public static func clamp(_ input: Settings) -> Settings {
         var out = Settings()
-        if let model = input.genuiModel, hostedValues.contains(model) || isLocal(model) { out.genuiModel = model }
+        var model = input.genuiModel
+        // #EXP-2302: `local` or `local:` alone = the default local model.
+        if model == String(localPrefix.dropLast()) || model == localPrefix { model = localPrefix + localDefault }
+        if let model, hostedValues.contains(model) || isLocal(model) { out.genuiModel = model }
         if let fallback = input.genuiFallback, fallback == off || hostedValues.contains(fallback) {
             out.genuiFallback = fallback
         }
@@ -134,11 +139,15 @@ public enum GenuiModel {
         /// The device's caps carry `cap`.
         public var capable: Bool
         public var device: String
+        /// #EXP-2302: the owner's other devices (device-models.json ctx.peers).
+        public var peers: [DeviceModels.Peer]?
 
         public init(
             settings: Settings, models: DeviceModels.Report?, claudeSignedIn: Bool,
-            local: Bool, owner: Bool, online: Bool, capable: Bool, device: String
+            local: Bool, owner: Bool, online: Bool, capable: Bool, device: String,
+            peers: [DeviceModels.Peer]? = nil
         ) {
+            self.peers = peers
             self.settings = settings
             self.models = models
             self.claudeSignedIn = claudeSignedIn
@@ -205,7 +214,8 @@ public enum GenuiModel {
     public static func view(_ ctx: Context) -> View {
         let disabled = !ctx.local && (!ctx.owner || !ctx.capable)
         let offChoice = Choice(value: off, label: Copy.off, disabled: false, description: nil)
-        let locals: [Choice] = (ctx.models?.items ?? []).filter { $0.kind == "ui" }.map { item in
+        let entries = DeviceModels.items(ctx.models, owner: ctx.owner, local: ctx.local, peers: ctx.peers)
+        let locals: [Choice] = entries.map(\.item).filter { $0.kind == "ui" }.map { item in
             let ready = item.state == "installed" || item.state == "bundled"
             return Choice(
                 value: localPrefix + item.id,

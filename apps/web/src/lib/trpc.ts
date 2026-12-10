@@ -7,6 +7,7 @@ import { assertAdmin } from "@/lib/admin"
 import { SCOPED_API_KEY_MESSAGE } from "@/lib/auth/api-key-kind"
 
 import { runInSpace, type SpaceGrant } from "@/lib/spaces/context"
+import { appOrigin, runWithEventOrigin } from "@/lib/event-origin-scope"
 
 export type Context = {
   session: Awaited<ReturnType<typeof auth.api.getSession>>
@@ -75,7 +76,13 @@ const spaceGate = t.middleware(async ({ ctx, path, getRawInput, next }) => {
   return runInSpace(space, () => next())
 })
 
-export const procedure = t.procedure.use(observed).use(spaceGate)
+// #EXP-2677: a call an app binding drives stamps `app:<id>` on the events
+// its writes emit (events.origin, echo suppression).
+const eventOrigin = t.middleware(({ ctx, next }) =>
+  runWithEventOrigin(ctx.viaAppId ? appOrigin(ctx.viaAppId) : null, () => next())
+)
+
+export const procedure = t.procedure.use(observed).use(spaceGate).use(eventOrigin)
 
 export const isAuthed = middleware(async ({ ctx, next }) => {
   if (!ctx.session?.user) {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { NestedNode } from "@exponential_app/eui"
 import fixture from "@exp/domain-contract/fixtures/device-models.json"
 import { deviceModelsView, type DeviceModels, type DeviceModelsContext, type DeviceModelsView } from "@exp/domain-contract/device-models"
-import { DEVICE_MODELS_EVENT, deviceModelsEventAction, deviceModelsTree } from "./device-models-view"
+import { DEVICE_MODELS_EVENT, deviceModelsEventAction, deviceModelsTree, ownModelPeers, withPrivateModels } from "./device-models-view"
 import { WEB_PROMPTS } from "./prompts"
 
 function walk(node: NestedNode, out: NestedNode[] = []): NestedNode[] {
@@ -76,6 +76,49 @@ describe(`deviceModelsEventAction`, () => {
     expect(deviceModelsEventAction({ name: DEVICE_MODELS_EVENT, context: { modelId: `ui.small` }, payload: { value: `reveal` } })).toBeNull()
     expect(deviceModelsEventAction({ name: `other`, context: { modelId: `ui.small`, action: `download` } })).toBeNull()
     expect(deviceModelsEventAction({ name: DEVICE_MODELS_EVENT, context: { action: `download` } })).toBeNull()
+  })
+})
+
+describe(`peer rows (#EXP-2302, device-models.json PEERS)`, () => {
+  const peerCase = fixture.cases.find((c) => c.name.startsWith(`private UI models on the owner's other devices`))!
+  const view = deviceModelsView(peerCase.models as DeviceModels, peerCase.ctx as DeviceModelsContext)!
+  it(`a peer row's Download carries its source as fromDeviceId; an own row's does not`, () => {
+    const nodes = walk(deviceModelsTree(view))
+    const peerRows = view.groups.flatMap((g) => g.rows).filter((row) => row.source && row.button)
+    expect(peerRows.length).toBeGreaterThan(0)
+    for (const row of peerRows) {
+      const button = nodes.find((n) => n.id === fixture.testIds.button.replace(`{id}`, row.id))!
+      const event = (button.on as { press: { event: { name: string; context: Record<string, unknown> } } }).press.event
+      expect(deviceModelsEventAction(event)).toEqual({ action: `download`, modelId: row.id, fromDeviceId: row.source!.deviceId })
+    }
+  })
+})
+
+describe(`withPrivateModels + ownModelPeers (#EXP-2302 STORAGE)`, () => {
+  const report: DeviceModels = { dir: `d`, items: [{ id: `voice.stt`, kind: `voice`, role: `stt`, name: `Whisper`, bytes: 1, state: `installed` }] }
+  const ui = { id: `r6-2b`, kind: `ui`, role: `ui`, name: `Express 2B`, bytes: 2, state: `installed`, sha256: `ab`.repeat(32) }
+  it(`puts the private items back after the synced ones; a never-reported device stays null`, () => {
+    expect(withPrivateModels(report, [ui])?.items.map((i) => i.id)).toEqual([`voice.stt`, `r6-2b`])
+    expect(withPrivateModels(report, [])).toBe(report)
+    expect(withPrivateModels(null, [ui])).toBeNull()
+  })
+  it(`peers = the viewer's OTHER own devices with their private items; none for a device the viewer does not own`, () => {
+    const now = new Date(`2026-12-08T10:00:00Z`)
+    const rows = [
+      { deviceId: `self`, label: `mac`, userId: `me`, lastSeenAt: now, models: report },
+      { deviceId: `mint`, label: `mint`, userId: `me`, lastSeenAt: now, models: report },
+      { deviceId: `old`, label: `laptop`, userId: `me`, lastSeenAt: new Date(0), models: report },
+      { deviceId: `space`, label: `space`, userId: `me`, lastSeenAt: now, models: report, spaceHostId: `h` },
+      { deviceId: `theirs`, label: `box`, userId: `mate`, lastSeenAt: now, models: report },
+    ]
+    const answer = { devices: [{ deviceId: `mint`, items: [ui] }] }
+    const peers = ownModelPeers(rows, { deviceId: `self`, userId: `me` }, `me`, answer, now)
+    expect(peers.map((p) => [p.deviceId, p.online])).toEqual([
+      [`old`, false],
+      [`mint`, true],
+    ])
+    expect(peers.find((p) => p.deviceId === `mint`)?.models?.items.map((i) => i.id)).toEqual([`voice.stt`, `r6-2b`])
+    expect(ownModelPeers(rows, { deviceId: `theirs`, userId: `mate` }, `me`, answer, now)).toEqual([])
   })
 })
 

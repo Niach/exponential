@@ -50,6 +50,8 @@ ci-runner = { path = "../ci-runner" }
 # etalk without `pipewire` (#EXP-1442: the daemon never links libpipewire).
 etalk = { path = "../etalk", default-features = false }
 etalk-engine = { path = "../etalk-engine" }
+# #EXP-2302: `exponential models` (import, list, remove, generate).
+genui-local = { path = "../genui-local" }
 # #EXP-1858: a call's utterance is sealed with its conversation's key.
 enet-core = { path = "../enet-core", default-features = false }
 

@@ -45,7 +45,7 @@ fn until(what: &str, mut ok: impl FnMut() -> bool) {
 /// A process of `program`, read as a peer once it runs it (not the
 /// wrapper that started it).
 fn running(command: &mut Command, program: &str) -> (Killed, Option<Peer>) {
-    let child = Killed(command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    let child = Killed(common::spawn_copy(command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())));
     let pid = child.0.id();
     let mut peer = None;
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -158,7 +158,7 @@ fn a_copied_exponential_sealed_gets_no_protected_surface() {
     let draw = |stand_in: bool| {
         let mut command = Command::new(&copy);
         command.args(["--exact", "role_draw_a_layer", "--ignored", "--nocapture", "--test-threads=1"]).env(ROLE, "layer").env("EDE172_SOCKET", &path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
-        let mut child = Killed(command.spawn().unwrap());
+        let mut child = Killed(common::spawn_copy(&mut command));
         let pid = child.0.id();
         if stand_in {
             h.with(move |ede| ede.sealed_stand_in = Some(pid));

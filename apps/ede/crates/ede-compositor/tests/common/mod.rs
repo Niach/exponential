@@ -1030,3 +1030,19 @@ pub fn x11_connect(display: u32, xauthority: Option<&std::path::Path>) -> Result
     let (name, data) = cookie.map_or((Vec::new(), Vec::new()), |cookie| (ede_compositor::xauth::MIT_MAGIC_COOKIE.to_vec(), cookie));
     RustConnection::connect_to_stream_with_auth_info(stream, 0, name, data)
 }
+
+/// #EXP-2536/#EXP-2546: `command` started, where its program is a copy
+/// written a moment ago. Every test binary runs its tests on threads, so a
+/// sibling test can fork while that copy's write descriptor is still open;
+/// the forked child holds it (close-on-exec only drops it at its own exec)
+/// and the kernel refuses to run the copy (`ETXTBSY`) until then. That
+/// window is a fork-to-exec, so a short retry always outlasts it.
+pub fn spawn_copy(command: &mut std::process::Command) -> std::process::Child {
+    let busy_until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        match command.spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && std::time::Instant::now() < busy_until => std::thread::sleep(std::time::Duration::from_millis(10)),
+            spawned => return spawned.unwrap(),
+        }
+    }
+}

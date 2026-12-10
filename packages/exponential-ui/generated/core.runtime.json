@@ -152,6 +152,10 @@
       "right",
       "selector"
     ],
+    "rowReveal": [
+      "hover",
+      "swap"
+    ],
     "rowSurface": [
       "flat",
       "card"
@@ -5261,6 +5265,10 @@
           "type": "object",
           "shape": "highlight",
           "bindable": true
+        },
+        "revealTrailing": {
+          "type": "enum",
+          "enum": "rowReveal"
         }
       },
       "events": [

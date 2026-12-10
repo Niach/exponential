@@ -1,4 +1,6 @@
 import { TRPCError } from "@trpc/server"
+import { emitCommentEventInTx, type EmitEventArgs } from "@/lib/events"
+import { eventOrigin } from "@/lib/integrations/event-origin"
 import { scheduleIssueEmbedding } from "@/lib/issue-embeddings/recompute"
 import { z } from "zod"
 import { eq, inArray } from "drizzle-orm"
@@ -273,6 +275,12 @@ async function emailReporterReply(
   }
 }
 
+/** #EXP-2677: who a comment event names (the caller's session over MCP). */
+async function commentEmitter(ctx: Parameters<typeof eventOrigin>[0] & { session: { user: { id: string } } }): Promise<EmitEventArgs[`emittedBy`]> {
+  const origin = await eventOrigin(ctx)
+  return origin.sessionId ? { sessionId: origin.sessionId } : { userId: ctx.session.user.id }
+}
+
 export const commentsRouter = router({
   create: authedProcedure
     .input(
@@ -354,6 +362,12 @@ export const commentsRouter = router({
             body: input.body,
           })
           .returning()
+        await emitCommentEventInTx(tx, {
+          name: `comment.created`,
+          teamId: issueContext.teamId,
+          comment,
+          emittedBy: await commentEmitter(ctx),
+        })
 
         // Auto-subscribe the commenter (skipped for agents inside ensureSubscribed).
         await ensureSubscribed(tx, {
@@ -507,6 +521,14 @@ export const commentsRouter = router({
           .set({ body: input.body, editedAt: new Date() })
           .where(eq(comments.id, input.id))
           .returning()
+        if (comment) {
+          await emitCommentEventInTx(tx, {
+            name: `comment.updated`,
+            teamId: existing.teamId,
+            comment,
+            emittedBy: await commentEmitter(ctx),
+          })
+        }
 
         // Comment @mentions, delta-based (mirrors the description edit path in
         // issues.update): only members mentioned in the NEW body but not the
@@ -642,11 +664,24 @@ export const commentsRouter = router({
             .where(inArray(attachments.commentId, dyingIds))
         }
         const [dying] = await tx
-          .select({ body: comments.body })
+          .select({
+            body: comments.body,
+            boardId: comments.boardId,
+            parentId: comments.parentId,
+            audience: comments.audience,
+          })
           .from(comments)
           .where(eq(comments.id, input.id))
           .limit(1)
         await tx.delete(comments).where(eq(comments.id, input.id))
+        if (dying) {
+          await emitCommentEventInTx(tx, {
+            name: `comment.deleted`,
+            teamId: existing.teamId,
+            comment: { ...dying, id: existing.id, issueId: existing.issueId, authorId: existing.authorId },
+            emittedBy: await commentEmitter(ctx),
+          })
+        }
         // EXP-736: a deleted comment takes its `#IDENT` references with it —
         // the reference rows only die when no other text still names them.
         // Only THIS body is a previous→empty delta; surviving replies keep

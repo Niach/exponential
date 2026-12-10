@@ -43,8 +43,7 @@ export const DEV_VIEWS = [
   `ci-run`,
   // #EXP-2172: THE CI page over ci-page.json's scenario.
   `ci`,
-  // #EXP-2247: the CI page's Merge queue tab; #EXP-2214 a merge queue run.
-  `ci-queue`,
+  // #EXP-2214: a merge queue run.
   `ci-run-queue`,
   `runner-settings`,
   `device-sandbox`,

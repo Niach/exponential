@@ -1,5 +1,6 @@
 // #EXP-2407: Agents and events. Moved verbatim out of tools.ts's
 // registerExponentialTools, which composes the groups in registration order.
+import { contract } from "@exp/domain-contract"
 import { AGENT_MCP_ROW, ASSISTANT_COPY } from "@exp/domain-contract/agent-settings"
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
@@ -177,7 +178,7 @@ export function registerAgentTools(scope: ToolScope) {
   server.registerTool(
     `exponential_events_emit`,
     {
-      description: `Emit a team event: name (free text, e.g. ui-changed; builtins are issue.created, issue.status_changed, issue.assigned, pr.opened, pr.merged, session.ended) plus a JSON payload. Every agent with an event trigger on that name is woken with it; never your own agent. teamId defaults to your session's.`,
+      description: `Emit a team event: name (free text, e.g. ui-changed; builtins are ${contract.events.builtinNames.join(`, `)}) plus a JSON payload. Every agent with an event trigger on that name is woken with it; never your own agent. teamId defaults to your session's.`,
       inputSchema: strictInput({
         teamId: uuidString.optional(),
         name: z.string().min(1).max(128),

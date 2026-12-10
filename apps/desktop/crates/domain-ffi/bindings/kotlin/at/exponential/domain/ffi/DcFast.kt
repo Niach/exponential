@@ -46,134 +46,115 @@ object DcFast {
     @Throws(DcException::class) fun `agentWakeRow`(`input`: DcWakeInput, `agentId`: kotlin.String): DcWakeRow = DcFastCall.call(17, FcTypeDcError, { c -> c.buffer(FcTypeDcWakeInput, `input`); c.string(`agentId`) }) { c -> FcTypeDcWakeRow.read(c.skip()) }
     @Throws(DcException::class) fun `agentWakeToggle`(`input`: DcWakeInput, `agentId`: kotlin.String, `on`: kotlin.Boolean): DcWakeToggle = DcFastCall.call(18, FcTypeDcError, { c -> c.buffer(FcTypeDcWakeInput, `input`); c.string(`agentId`); c.out.put(FfiConverterBoolean.lower(`on`)) }) { c -> FcTypeDcWakeToggle.read(c.skip()) }
     @Throws(DcException::class) fun `agentWithCheckIn`(`triggers`: List<DcAgentTrigger>, `id`: kotlin.String, `tz`: kotlin.String?): DcCheckInEdit = DcFastCall.call(19, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcAgentTrigger, `triggers`); c.string(`id`); c.buffer(FcOptionalString, `tz`) }) { c -> FcTypeDcCheckInEdit.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageBadge`(`input`: DcCiPageInput): DcCountBadge = DcFastCall.call(20, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcTypeDcCountBadge.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageCopy`(`path`: kotlin.String): kotlin.String = DcFastCall.call(21, FcTypeDcError, { c -> c.string(`path`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `ciPageDayTitle`(`day`: kotlin.String, `now`: kotlin.String, `utcOffsetMinutes`: kotlin.Long): kotlin.String = DcFastCall.call(22, FcTypeDcError, { c -> c.string(`day`); c.string(`now`); c.out.putLong(FfiConverterLong.lower(`utcOffsetMinutes`)) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `ciPageIsMine`(`run`: DcCiPageRun, `viewerId`: kotlin.String, `pullRequests`: List<DcCiPagePr>, `sessions`: List<DcCiPageSession>): kotlin.Boolean = DcFastCall.call(23, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageRun, `run`); c.string(`viewerId`); c.buffer(FcSequenceTypeDcCiPagePr, `pullRequests`); c.buffer(FcSequenceTypeDcCiPageSession, `sessions`) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
-    @Throws(DcException::class) fun `ciPageKindFilterLabel`(`kind`: DcCiRunKind?): kotlin.String = DcFastCall.call(24, FcTypeDcError, { c -> c.buffer(FcOptionalTypeDcCiRunKind, `kind`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `ciPageNeedsYou`(`input`: DcCiPageInput): List<DcCiNeedsRow> = DcFastCall.call(25, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcSequenceTypeDcCiNeedsRow.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageQueue`(`input`: DcCiPageInput): List<DcCiQueueRepo> = DcFastCall.call(26, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcSequenceTypeDcCiQueueRepo.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRepoName`(`repos`: List<DcCiPageRepo>, `id`: kotlin.String): kotlin.String = DcFastCall.call(27, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiPageRepo, `repos`); c.string(`id`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `ciPageRepoOptions`(`input`: DcCiPageInput): List<DcOption> = DcFastCall.call(28, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcSequenceTypeDcOption.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunContext`(`run`: DcCiPageRun, `input`: DcCiPageInput): DcCiRunContext = DcFastCall.call(29, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageRun, `run`); c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcTypeDcCiRunContext.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunGroups`(`input`: DcCiPageInput, `filter`: DcCiRunFilter, `kinds`: List<DcCiRunKind>?): List<DcCiRunGroup> = DcFastCall.call(30, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`); c.buffer(FcTypeDcCiRunFilter, `filter`); c.buffer(FcOptionalSequenceTypeDcCiRunKind, `kinds`) }) { c -> FcSequenceTypeDcCiRunGroup.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunKind`(`run`: DcCiPageRun, `repos`: List<DcCiPageRepo>): DcCiRunKind = DcFastCall.call(31, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageRun, `run`); c.buffer(FcSequenceTypeDcCiPageRepo, `repos`) }) { c -> FcTypeDcCiRunKind.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunList`(`input`: DcCiPageInput, `filter`: DcCiRunFilter, `kinds`: List<DcCiRunKind>?): List<DcCiRunListRow> = DcFastCall.call(32, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`); c.buffer(FcTypeDcCiRunFilter, `filter`); c.buffer(FcOptionalSequenceTypeDcCiRunKind, `kinds`) }) { c -> FcSequenceTypeDcCiRunListRow.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunRow`(`run`: DcCiPageRun, `input`: DcCiPageInput): DcCiRunListRow = DcFastCall.call(33, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageRun, `run`); c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcTypeDcCiRunListRow.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunnerChip`(`input`: DcCiPageInput): DcCiRunnerChip? = DcFastCall.call(34, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcOptionalTypeDcCiRunnerChip.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunnerLabels`(`runner`: DcCiPageRunner): List<kotlin.String> = DcFastCall.call(35, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageRunner, `runner`) }) { c -> FcSequenceString.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunnerRows`(`input`: DcCiPageInput): List<DcCiRunnerRow> = DcFastCall.call(36, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcSequenceTypeDcCiRunnerRow.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunningJobs`(`runs`: List<DcCiPageRun>, `jobs`: List<DcCiPageJob>): DcCountBadge = DcFastCall.call(37, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiPageRun, `runs`); c.buffer(FcSequenceTypeDcCiPageJob, `jobs`) }) { c -> FcTypeDcCountBadge.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunningNow`(`input`: DcCiPageInput, `repositoryId`: kotlin.String?): List<DcCiLiveRow> = DcFastCall.call(38, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`); c.buffer(FcOptionalString, `repositoryId`) }) { c -> FcSequenceTypeDcCiLiveRow.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRuns`(`input`: DcCiPageInput, `filter`: DcCiRunsFilter): List<DcCiRunsRow> = DcFastCall.call(39, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`); c.buffer(FcTypeDcCiRunsFilter, `filter`) }) { c -> FcSequenceTypeDcCiRunsRow.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunsBranchOptions`(`input`: DcCiPageInput, `repositoryId`: kotlin.String?): List<DcOption> = DcFastCall.call(40, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`); c.buffer(FcOptionalString, `repositoryId`) }) { c -> FcSequenceTypeDcOption.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunsRepoOptions`(`input`: DcCiPageInput): List<DcOption> = DcFastCall.call(41, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcSequenceTypeDcOption.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageRunsSnapshot`(`input`: DcCiPageInput, `filter`: DcCiRunsFilter, `repositoryId`: kotlin.String?): DcCiRunsSnapshot = DcFastCall.call(42, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`); c.buffer(FcTypeDcCiRunsFilter, `filter`); c.buffer(FcOptionalString, `repositoryId`) }) { c -> FcTypeDcCiRunsSnapshot.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageScenario`(): DcCiPageInput = DcFastCall.call(43, FcTypeDcError, { c -> }) { c -> FcTypeDcCiPageInput.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageSnapshot`(`input`: DcCiPageInput, `tab`: DcCiTab, `filter`: DcCiRunFilter, `kinds`: List<DcCiRunKind>?, `repositoryId`: kotlin.String?): DcCiPageSnapshot = DcFastCall.call(44, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`); c.buffer(FcTypeDcCiTab, `tab`); c.buffer(FcTypeDcCiRunFilter, `filter`); c.buffer(FcOptionalSequenceTypeDcCiRunKind, `kinds`); c.buffer(FcOptionalString, `repositoryId`) }) { c -> FcTypeDcCiPageSnapshot.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageSource`(`provider`: kotlin.String): DcCiSource = DcFastCall.call(45, FcTypeDcError, { c -> c.string(`provider`) }) { c -> FcTypeDcCiSource.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageStatusTone`(`status`: DcCiRunStatus): DcCiStatusTone = DcFastCall.call(46, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRunStatus, `status`) }) { c -> FcTypeDcCiStatusTone.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageTabCounts`(`input`: DcCiPageInput): DcCiTabCounts = DcFastCall.call(47, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcTypeDcCiTabCounts.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageTabLabel`(`tab`: DcCiTab, `phone`: kotlin.Boolean): kotlin.String = DcFastCall.call(48, FcTypeDcError, { c -> c.buffer(FcTypeDcCiTab, `tab`); c.out.put(FfiConverterBoolean.lower(`phone`)) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `ciPageTestId`(`key`: kotlin.String): kotlin.String = DcFastCall.call(49, FcTypeDcError, { c -> c.string(`key`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `ciPageTrainEta`(`typicalMs`: kotlin.Long?, `elapsedMs`: kotlin.Long): DcCiTrainEta? = DcFastCall.call(50, FcTypeDcError, { c -> c.buffer(FcOptionalLong, `typicalMs`); c.out.putLong(FfiConverterLong.lower(`elapsedMs`)) }) { c -> FcOptionalTypeDcCiTrainEta.read(c.skip()) }
-    @Throws(DcException::class) fun `ciPageTypicalTrainMs`(`input`: DcCiPageInput, `repositoryId`: kotlin.String): kotlin.Long? = DcFastCall.call(51, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`); c.string(`repositoryId`) }) { c -> FcOptionalLong.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunActions`(`run`: DcCiRun): DcCiRunActions = DcFastCall.call(52, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRun, `run`) }) { c -> FcTypeDcCiRunActions.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunChips`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `nowMs`: kotlin.Long): List<DcCiRunChip> = DcFastCall.call(53, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRun, `run`); c.buffer(FcSequenceTypeDcCiJob, `jobs`); c.buffer(FcOptionalTypeDcCiPullRequest, `pullRequest`); c.buffer(FcOptionalString, `author`); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiRunChip.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunCopy`(`path`: kotlin.String): kotlin.String = DcFastCall.call(54, FcTypeDcError, { c -> c.string(`path`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `ciRunDefaultJob`(`jobs`: List<DcCiJob>, `requested`: kotlin.String?): kotlin.String? = DcFastCall.call(55, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiJob, `jobs`); c.buffer(FcOptionalString, `requested`) }) { c -> FcOptionalString.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunFailureSummary`(`check`: kotlin.String?, `log`: kotlin.String?): DcCiFailureSummary? = DcFastCall.call(56, FcTypeDcError, { c -> c.buffer(FcOptionalString, `check`); c.buffer(FcOptionalString, `log`) }) { c -> FcOptionalTypeDcCiFailureSummary.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunFixPrompt`(`run`: DcCiRun, `repository`: kotlin.String, `job`: kotlin.String?, `log`: kotlin.String?): kotlin.String = DcFastCall.call(57, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRun, `run`); c.string(`repository`); c.buffer(FcOptionalString, `job`); c.buffer(FcOptionalString, `log`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `ciRunJobGraph`(`jobs`: List<DcCiGraphJobInput>, `nowMs`: kotlin.Long): List<DcCiGraphJob> = DcFastCall.call(58, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiGraphJobInput, `jobs`); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiGraphJob.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunJobRows`(`jobs`: List<DcCiJob>, `nowMs`: kotlin.Long): List<DcCiJobListRow> = DcFastCall.call(59, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiJob, `jobs`); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiJobListRow.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunJobStatus`(`status`: kotlin.String, `conclusion`: kotlin.String?): DcCiRunStatus = DcFastCall.call(60, FcTypeDcError, { c -> c.string(`status`); c.buffer(FcOptionalString, `conclusion`) }) { c -> FcTypeDcCiRunStatus.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunJobSummary`(`job`: DcCiJob, `nowMs`: kotlin.Long): kotlin.String = DcFastCall.call(61, FcTypeDcError, { c -> c.buffer(FcTypeDcCiJob, `job`); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `ciRunJobsCaption`(`jobs`: List<DcCiJob>): kotlin.String = DcFastCall.call(62, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiJob, `jobs`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `ciRunLimits`(): DcCiRunLimits = DcFastCall.call(63, FcTypeDcError, { c -> }) { c -> FcTypeDcCiRunLimits.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunLink`(`path`: kotlin.String): DcCiRunLink? = DcFastCall.call(64, FcTypeDcError, { c -> c.string(`path`) }) { c -> FcOptionalTypeDcCiRunLink.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunLogLines`(`text`: kotlin.String): List<kotlin.String> = DcFastCall.call(65, FcTypeDcError, { c -> c.string(`text`) }) { c -> FcSequenceString.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunLogSections`(`text`: kotlin.String, `steps`: List<DcCiStep>, `jobRunning`: kotlin.Boolean, `nowMs`: kotlin.Long): List<DcCiLogSection> = DcFastCall.call(66, FcTypeDcError, { c -> c.string(`text`); c.buffer(FcSequenceTypeDcCiStep, `steps`); c.out.put(FfiConverterBoolean.lower(`jobRunning`)); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiLogSection.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunLogView`(`text`: kotlin.String): DcCiLogView = DcFastCall.call(67, FcTypeDcError, { c -> c.string(`text`) }) { c -> FcTypeDcCiLogView.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunPage`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `nowMs`: kotlin.Long, `selected`: kotlin.String?, `selectedSteps`: List<DcCiStep>, `log`: kotlin.String?): DcCiRunPage = DcFastCall.call(68, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRun, `run`); c.buffer(FcSequenceTypeDcCiJob, `jobs`); c.buffer(FcOptionalTypeDcCiPullRequest, `pullRequest`); c.buffer(FcOptionalString, `author`); c.out.putLong(FfiConverterLong.lower(`nowMs`)); c.buffer(FcOptionalString, `selected`); c.buffer(FcSequenceTypeDcCiStep, `selectedSteps`); c.buffer(FcOptionalString, `log`) }) { c -> FcTypeDcCiRunPage.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunStatus`(`state`: kotlin.String, `jobs`: List<DcCiJob>): DcCiRunStatus = DcFastCall.call(69, FcTypeDcError, { c -> c.string(`state`); c.buffer(FcSequenceTypeDcCiJob, `jobs`) }) { c -> FcTypeDcCiRunStatus.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunStatusTone`(`status`: DcCiRunStatus): DcCiTone = DcFastCall.call(70, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRunStatus, `status`) }) { c -> FcTypeDcCiTone.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunSteps`(`steps`: List<DcCiStep>, `nowMs`: kotlin.Long): List<DcCiTraceItem> = DcFastCall.call(71, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiStep, `steps`); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiTraceItem.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunStepsOf`(`stepsJson`: kotlin.String?): List<DcCiStep> = DcFastCall.call(72, FcTypeDcError, { c -> c.buffer(FcOptionalString, `stepsJson`) }) { c -> FcSequenceTypeDcCiStep.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunTestId`(`key`: kotlin.String): kotlin.String = DcFastCall.call(73, FcTypeDcError, { c -> c.string(`key`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `ciRunTitle`(`number`: kotlin.Long): kotlin.String = DcFastCall.call(74, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`number`)) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeBaseName`(`path`: kotlin.String): kotlin.String = DcFastCall.call(75, FcTypeDcError, { c -> c.string(`path`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeBlobInfo`(`blobJson`: kotlin.String): kotlin.String = DcFastCall.call(76, FcTypeDcError, { c -> c.string(`blobJson`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeCommitAuthor`(`commitJson`: kotlin.String): kotlin.String = DcFastCall.call(77, FcTypeDcError, { c -> c.string(`commitJson`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeCommitDays`(`commitsJson`: kotlin.String, `utcOffsetMinutes`: kotlin.Long): List<DcCodeCommitDay> = DcFastCall.call(78, FcTypeDcError, { c -> c.string(`commitsJson`); c.out.putLong(FfiConverterLong.lower(`utcOffsetMinutes`)) }) { c -> FcSequenceTypeDcCodeCommitDay.read(c.skip()) }
-    @Throws(DcException::class) fun `codeCommitsTree`(`input`: DcCodeCommitsInput): kotlin.String = DcFastCall.call(79, FcTypeDcError, { c -> c.buffer(FcTypeDcCodeCommitsInput, `input`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeFileModes`(`route`: DcCodeRoute): DcCodeFileModes = DcFastCall.call(80, FcTypeDcError, { c -> c.buffer(FcTypeDcCodeRoute, `route`) }) { c -> FcTypeDcCodeFileModes.read(c.skip()) }
-    @Throws(DcException::class) fun `codeFormatBytes`(`bytes`: kotlin.Double): kotlin.String = DcFastCall.call(81, FcTypeDcError, { c -> c.out.putDouble(FfiConverterDouble.lower(`bytes`)) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeGroupThousands`(`value`: kotlin.Long): kotlin.String = DcFastCall.call(82, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`value`)) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeHasCommits`(`refsJson`: kotlin.String?): kotlin.Boolean? = DcFastCall.call(83, FcTypeDcError, { c -> c.buffer(FcOptionalString, `refsJson`) }) { c -> FcOptionalBoolean.read(c.skip()) }
-    @Throws(DcException::class) fun `codeHref`(`kind`: kotlin.String, `refName`: kotlin.String, `path`: kotlin.String, `selection`: kotlin.String?): kotlin.String = DcFastCall.call(84, FcTypeDcError, { c -> c.string(`kind`); c.string(`refName`); c.string(`path`); c.buffer(FcOptionalString, `selection`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeIsMarkdownPath`(`path`: kotlin.String): kotlin.Boolean = DcFastCall.call(85, FcTypeDcError, { c -> c.string(`path`) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
-    @Throws(DcException::class) fun `codeLoc`(`text`: kotlin.String): kotlin.Long = DcFastCall.call(86, FcTypeDcError, { c -> c.string(`text`) }) { c -> FfiConverterLong.lift(c.out.getLong()) }
-    @Throws(DcException::class) fun `codeParentPath`(`path`: kotlin.String): kotlin.String = DcFastCall.call(87, FcTypeDcError, { c -> c.string(`path`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeParseSplat`(`splat`: kotlin.String, `refNames`: List<kotlin.String>): DcCodeSplat = DcFastCall.call(88, FcTypeDcError, { c -> c.string(`splat`); c.buffer(FcSequenceString, `refNames`) }) { c -> FcTypeDcCodeSplat.read(c.skip()) }
-    @Throws(DcException::class) fun `codeRankGotoPaths`(`paths`: List<kotlin.String>, `query`: kotlin.String): List<kotlin.String> = DcFastCall.call(89, FcTypeDcError, { c -> c.buffer(FcSequenceString, `paths`); c.string(`query`) }) { c -> FcSequenceString.read(c.skip()) }
-    @Throws(DcException::class) fun `codeShortAge`(`at`: kotlin.String, `now`: kotlin.String): kotlin.String = DcFastCall.call(90, FcTypeDcError, { c -> c.string(`at`); c.string(`now`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeShortSha`(`sha`: kotlin.String): kotlin.String = DcFastCall.call(91, FcTypeDcError, { c -> c.string(`sha`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeSplatCandidates`(`splat`: kotlin.String): List<kotlin.String> = DcFastCall.call(92, FcTypeDcError, { c -> c.string(`splat`) }) { c -> FcSequenceString.read(c.skip()) }
-    @Throws(DcException::class) fun `codeSplatMaxCandidates`(): kotlin.Long = DcFastCall.call(93, FcTypeDcError, { c -> }) { c -> FfiConverterLong.lift(c.out.getLong()) }
-    @Throws(DcException::class) fun `codeTreeItems`(`paths`: List<kotlin.String>, `open`: List<kotlin.String>): kotlin.String = DcFastCall.call(94, FcTypeDcError, { c -> c.buffer(FcSequenceString, `paths`); c.buffer(FcSequenceString, `open`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeTreeOpen`(`route`: DcCodeRoute, `expanded`: List<kotlin.String>): List<kotlin.String> = DcFastCall.call(95, FcTypeDcError, { c -> c.buffer(FcTypeDcCodeRoute, `route`); c.buffer(FcSequenceString, `expanded`) }) { c -> FcSequenceString.read(c.skip()) }
-    @Throws(DcException::class) fun `codeViewCopy`(`path`: kotlin.String): kotlin.String = DcFastCall.call(96, FcTypeDcError, { c -> c.string(`path`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `codeViewEvents`(): List<kotlin.String> = DcFastCall.call(97, FcTypeDcError, { c -> }) { c -> FcSequenceString.read(c.skip()) }
-    @Throws(DcException::class) fun `codeViewScreen`(`input`: DcCodeViewInput): DcCodeViewScreen = DcFastCall.call(98, FcTypeDcError, { c -> c.buffer(FcTypeDcCodeViewInput, `input`) }) { c -> FcTypeDcCodeViewScreen.read(c.skip()) }
-    @Throws(DcException::class) fun `diffAdditionsLabel`(`n`: kotlin.Int): kotlin.String = DcFastCall.call(99, FcTypeDcError, { c -> c.out.putInt(FfiConverterInt.lower(`n`)) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `diffDeletionsLabel`(`n`: kotlin.Int): kotlin.String = DcFastCall.call(100, FcTypeDcError, { c -> c.out.putInt(FfiConverterInt.lower(`n`)) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `diffFileTree`(`files`: List<DcDiffFile>, `query`: kotlin.String): List<DcDiffTreeNode> = DcFastCall.call(101, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDiffFile, `files`); c.string(`query`) }) { c -> FcSequenceTypeDcDiffTreeNode.read(c.skip()) }
-    @Throws(DcException::class) fun `diffFileTreeCompact`(`files`: kotlin.ByteArray, `query`: kotlin.String): kotlin.ByteArray = DcFastCall.call(102, FcTypeDcError, { c -> c.buffer(FcByteArray, `files`); c.string(`query`) }) { c -> FcByteArray.read(c.skip()) }
-    @Throws(DcException::class) fun `diffFromPullFile`(`filename`: kotlin.String, `previousFilename`: kotlin.String?, `status`: kotlin.String, `additions`: kotlin.Long, `deletions`: kotlin.Long, `patch`: kotlin.String?): DcDiffFile = DcFastCall.call(103, FcTypeDcError, { c -> c.string(`filename`); c.buffer(FcOptionalString, `previousFilename`); c.string(`status`); c.out.putLong(FfiConverterLong.lower(`additions`)); c.out.putLong(FfiConverterLong.lower(`deletions`)); c.buffer(FcOptionalString, `patch`) }) { c -> FcTypeDcDiffFile.read(c.skip()) }
-    @Throws(DcException::class) fun `diffLineMax`(): kotlin.Int = DcFastCall.call(104, FcTypeDcError, { c -> }) { c -> FfiConverterInt.lift(c.out.getInt()) }
-    @Throws(DcException::class) fun `diffMergeFilesByPath`(`files`: List<DcDiffFile>): List<DcDiffFile> = DcFastCall.call(105, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDiffFile, `files`) }) { c -> FcSequenceTypeDcDiffFile.read(c.skip()) }
-    @Throws(DcException::class) fun `diffParse`(`text`: kotlin.String): DcDiffParsed = DcFastCall.call(106, FcTypeDcError, { c -> c.string(`text`) }) { c -> FcTypeDcDiffParsed.read(c.skip()) }
-    @Throws(DcException::class) fun `diffParseCompact`(`text`: kotlin.String): kotlin.ByteArray = DcFastCall.call(107, FcTypeDcError, { c -> c.string(`text`) }) { c -> FcByteArray.read(c.skip()) }
-    @Throws(DcException::class) fun `diffParsePatch`(`path`: kotlin.String, `status`: DcDiffStatus, `patch`: kotlin.String?): DcDiffFile = DcFastCall.call(108, FcTypeDcError, { c -> c.string(`path`); c.buffer(FcTypeDcDiffStatus, `status`); c.buffer(FcOptionalString, `patch`) }) { c -> FcTypeDcDiffFile.read(c.skip()) }
-    @Throws(DcException::class) fun `diffRender`(`parsed`: DcDiffParsed): List<kotlin.String> = DcFastCall.call(109, FcTypeDcError, { c -> c.buffer(FcTypeDcDiffParsed, `parsed`) }) { c -> FcSequenceString.read(c.skip()) }
-    @Throws(DcException::class) fun `diffRenderTree`(`nodes`: List<DcDiffTreeNode>): List<kotlin.String> = DcFastCall.call(110, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDiffTreeNode, `nodes`) }) { c -> FcSequenceString.read(c.skip()) }
-    @Throws(DcException::class) fun `diffSummaryLabel`(`files`: kotlin.Long, `additions`: kotlin.Int, `deletions`: kotlin.Int): kotlin.String = DcFastCall.call(111, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`files`)); c.out.putInt(FfiConverterInt.lower(`additions`)); c.out.putInt(FfiConverterInt.lower(`deletions`)) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `diffTotals`(`files`: List<DcDiffFile>): DcDiffTotals = DcFastCall.call(112, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDiffFile, `files`) }) { c -> FcTypeDcDiffTotals.read(c.skip()) }
-    @Throws(DcException::class) fun `diffUnchangedBefore`(`first`: DcDiffHunk): kotlin.Int = DcFastCall.call(113, FcTypeDcError, { c -> c.buffer(FcTypeDcDiffHunk, `first`) }) { c -> FfiConverterInt.lift(c.out.getInt()) }
-    @Throws(DcException::class) fun `diffUnchangedBetween`(`prev`: DcDiffHunk, `next`: DcDiffHunk): kotlin.Int = DcFastCall.call(114, FcTypeDcError, { c -> c.buffer(FcTypeDcDiffHunk, `prev`); c.buffer(FcTypeDcDiffHunk, `next`) }) { c -> FfiConverterInt.lift(c.out.getInt()) }
-    @Throws(DcException::class) fun `diffUnchangedLabel`(`n`: kotlin.Int): kotlin.String = DcFastCall.call(115, FcTypeDcError, { c -> c.out.putInt(FfiConverterInt.lower(`n`)) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `dockAutoOpen`(`previous`: List<kotlin.String>, `cards`: List<DcDockKindCard>): kotlin.String? = DcFastCall.call(116, FcTypeDcError, { c -> c.buffer(FcSequenceString, `previous`); c.buffer(FcSequenceTypeDcDockKindCard, `cards`) }) { c -> FcOptionalString.read(c.skip()) }
-    @Throws(DcException::class) fun `dockChatDockQueue`(`candidates`: List<DcChatQueueCandidate>): DcChatDockQueue? = DcFastCall.call(117, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcChatQueueCandidate, `candidates`) }) { c -> FcOptionalTypeDcChatDockQueue.read(c.skip()) }
-    @Throws(DcException::class) fun `dockChatQueueChildState`(`open`: kotlin.Boolean, `remembered`: kotlin.Boolean, `stream`: DcChildStream?): DcChildQueueState = DcFastCall.call(118, FcTypeDcError, { c -> c.out.put(FfiConverterBoolean.lower(`open`)); c.out.put(FfiConverterBoolean.lower(`remembered`)); c.buffer(FcOptionalTypeDcChildStream, `stream`) }) { c -> FcTypeDcChildQueueState.read(c.skip()) }
-    @Throws(DcException::class) fun `dockChatQueueProbe`(`rootOpen`: kotlin.Boolean, `children`: List<DcChatQueueProbe>): kotlin.String? = DcFastCall.call(119, FcTypeDcError, { c -> c.out.put(FfiConverterBoolean.lower(`rootOpen`)); c.buffer(FcSequenceTypeDcChatQueueProbe, `children`) }) { c -> FcOptionalString.read(c.skip()) }
-    @Throws(DcException::class) fun `dockLayout`(`cards`: List<DcDockCard>, `expanded`: kotlin.Boolean, `openId`: kotlin.String?): DcDockLayout = DcFastCall.call(120, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDockCard, `cards`); c.out.put(FfiConverterBoolean.lower(`expanded`)); c.buffer(FcOptionalString, `openId`) }) { c -> FcTypeDcDockLayout.read(c.skip()) }
-    @Throws(DcException::class) fun `dockRows`(`sources`: List<DcDockSource>): List<DcDockRow> = DcFastCall.call(121, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDockSource, `sources`) }) { c -> FcSequenceTypeDcDockRow.read(c.skip()) }
-    @Throws(DcException::class) fun `dockSpec`(): DcDockSpec = DcFastCall.call(122, FcTypeDcError, { c -> }) { c -> FcTypeDcDockSpec.read(c.skip()) }
-    @Throws(DcException::class) fun `dockSuggestionSources`(`rows`: List<DcDockSuggestionsRow>): List<DcDockSource> = DcFastCall.call(123, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDockSuggestionsRow, `rows`) }) { c -> FcSequenceTypeDcDockSource.read(c.skip()) }
-    @Throws(DcException::class) fun `issueIndexApply`(`handle`: kotlin.Long, `patch`: DcSearchIssuesPatch): kotlin.Long = DcFastCall.call(124, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)); c.buffer(FcTypeDcSearchIssuesPatch, `patch`) }) { c -> FfiConverterLong.lift(c.out.getLong()) }
-    @Throws(DcException::class) fun `issueIndexDrop`(`handle`: kotlin.Long): kotlin.Boolean = DcFastCall.call(125, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
-    @Throws(DcException::class) fun `issueIndexNew`(): kotlin.Long = DcFastCall.call(126, FcTypeDcError, { c -> }) { c -> FfiConverterLong.lift(c.out.getLong()) }
-    @Throws(DcException::class) fun `issueIndexRank`(`handle`: kotlin.Long, `query`: DcIssueRankQuery): List<kotlin.Int> = DcFastCall.call(127, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)); c.buffer(FcTypeDcIssueRankQuery, `query`) }) { c -> FcSequenceInt.read(c.skip()) }
-    @Throws(DcException::class) fun `promptsDestructiveTool`(`tool`: kotlin.String, `op`: kotlin.String?): kotlin.Boolean = DcFastCall.call(128, FcTypeDcError, { c -> c.string(`tool`); c.buffer(FcOptionalString, `op`) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
-    @Throws(DcException::class) fun `promptsRender`(`request`: DcPromptRequest): DcPrompt = DcFastCall.call(129, FcTypeDcError, { c -> c.buffer(FcTypeDcPromptRequest, `request`) }) { c -> FcTypeDcPrompt.read(c.skip()) }
-    @Throws(DcException::class) fun `promptsSpecs`(): List<DcPromptSpec> = DcFastCall.call(130, FcTypeDcError, { c -> }) { c -> FcSequenceTypeDcPromptSpec.read(c.skip()) }
-    @Throws(DcException::class) fun `runnerCopy`(`path`: kotlin.String): kotlin.String = DcFastCall.call(131, FcTypeDcError, { c -> c.string(`path`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `runnerLimits`(): DcRunnerLimits = DcFastCall.call(132, FcTypeDcError, { c -> }) { c -> FcTypeDcRunnerLimits.read(c.skip()) }
-    @Throws(DcException::class) fun `runnerMemoryOptions`(): List<DcOption> = DcFastCall.call(133, FcTypeDcError, { c -> }) { c -> FcSequenceTypeDcOption.read(c.skip()) }
-    @Throws(DcException::class) fun `runnerNormalizeLabel`(`input`: kotlin.String): kotlin.String? = DcFastCall.call(134, FcTypeDcError, { c -> c.string(`input`) }) { c -> FcOptionalString.read(c.skip()) }
-    @Throws(DcException::class) fun `runnerNotice`(`client`: kotlin.String, `caps`: List<kotlin.String>, `kind`: kotlin.String?, `platform`: kotlin.String?): DcRunnerNotice? = DcFastCall.call(135, FcTypeDcError, { c -> c.string(`client`); c.buffer(FcSequenceString, `caps`); c.buffer(FcOptionalString, `kind`); c.buffer(FcOptionalString, `platform`) }) { c -> FcOptionalTypeDcRunnerNotice.read(c.skip()) }
-    @Throws(DcException::class) fun `runnerOnboardingLabel`(): kotlin.String = DcFastCall.call(136, FcTypeDcError, { c -> }) { c -> c.readString() }
-    @Throws(DcException::class) fun `runnerOnboardingRows`(`devices`: List<DcRunnerDevice>): List<DcRunnerOnboardingRow> = DcFastCall.call(137, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcRunnerDevice, `devices`) }) { c -> FcSequenceTypeDcRunnerOnboardingRow.read(c.skip()) }
-    @Throws(DcException::class) fun `runnerOsLabel`(`platform`: kotlin.String?): kotlin.String? = DcFastCall.call(138, FcTypeDcError, { c -> c.buffer(FcOptionalString, `platform`) }) { c -> FcOptionalString.read(c.skip()) }
-    @Throws(DcException::class) fun `runnerSettings`(`runnerJson`: kotlin.String?): DcRunnerSettings = DcFastCall.call(139, FcTypeDcError, { c -> c.buffer(FcOptionalString, `runnerJson`) }) { c -> FcTypeDcRunnerSettings.read(c.skip()) }
-    @Throws(DcException::class) fun `runnerTestId`(`key`: kotlin.String): kotlin.String = DcFastCall.call(140, FcTypeDcError, { c -> c.string(`key`) }) { c -> c.readString() }
-    @Throws(DcException::class) fun `runnerTimeoutOptions`(): List<DcOption> = DcFastCall.call(141, FcTypeDcError, { c -> }) { c -> FcSequenceTypeDcOption.read(c.skip()) }
-    @Throws(DcException::class) fun `runnerUnsupported`(`kind`: kotlin.String?, `platform`: kotlin.String?): kotlin.Boolean = DcFastCall.call(142, FcTypeDcError, { c -> c.buffer(FcOptionalString, `kind`); c.buffer(FcOptionalString, `platform`) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
-    @Throws(DcException::class) fun `sessionIndexApply`(`handle`: kotlin.Long, `patch`: DcSessionIndexPatch): kotlin.Long = DcFastCall.call(143, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)); c.buffer(FcTypeDcSessionIndexPatch, `patch`) }) { c -> FfiConverterLong.lift(c.out.getLong()) }
-    @Throws(DcException::class) fun `sessionIndexBadges`(`handle`: kotlin.Long, `nowMs`: kotlin.Long): DcChatsBadges = DcFastCall.call(144, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcTypeDcChatsBadges.read(c.skip()) }
-    @Throws(DcException::class) fun `sessionIndexChats`(`handle`: kotlin.Long, `query`: DcChatsQuery): DcChatsList = DcFastCall.call(145, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)); c.buffer(FcTypeDcChatsQuery, `query`) }) { c -> FcTypeDcChatsList.read(c.skip()) }
-    @Throws(DcException::class) fun `sessionIndexDrop`(`handle`: kotlin.Long): kotlin.Boolean = DcFastCall.call(146, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
-    @Throws(DcException::class) fun `sessionIndexNew`(): kotlin.Long = DcFastCall.call(147, FcTypeDcError, { c -> }) { c -> FfiConverterLong.lift(c.out.getLong()) }
+    @Throws(DcException::class) fun `ciPageCopy`(`path`: kotlin.String): kotlin.String = DcFastCall.call(20, FcTypeDcError, { c -> c.string(`path`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `ciPageRepoName`(`repos`: List<DcCiPageRepo>, `id`: kotlin.String): kotlin.String = DcFastCall.call(21, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiPageRepo, `repos`); c.string(`id`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `ciPageRunContext`(`run`: DcCiPageRun, `input`: DcCiPageInput): DcCiRunContext = DcFastCall.call(22, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageRun, `run`); c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcTypeDcCiRunContext.read(c.skip()) }
+    @Throws(DcException::class) fun `ciPageRunKind`(`run`: DcCiPageRun, `repos`: List<DcCiPageRepo>): DcCiRunKind = DcFastCall.call(23, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageRun, `run`); c.buffer(FcSequenceTypeDcCiPageRepo, `repos`) }) { c -> FcTypeDcCiRunKind.read(c.skip()) }
+    @Throws(DcException::class) fun `ciPageRunRow`(`run`: DcCiPageRun, `input`: DcCiPageInput): DcCiRunListRow = DcFastCall.call(24, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageRun, `run`); c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcTypeDcCiRunListRow.read(c.skip()) }
+    @Throws(DcException::class) fun `ciPageRunningJobs`(`runs`: List<DcCiPageRun>, `jobs`: List<DcCiPageJob>): DcCountBadge = DcFastCall.call(25, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiPageRun, `runs`); c.buffer(FcSequenceTypeDcCiPageJob, `jobs`) }) { c -> FcTypeDcCountBadge.read(c.skip()) }
+    @Throws(DcException::class) fun `ciPageRuns`(`input`: DcCiPageInput, `filter`: DcCiRunsFilter): List<DcCiRunsRow> = DcFastCall.call(26, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`); c.buffer(FcTypeDcCiRunsFilter, `filter`) }) { c -> FcSequenceTypeDcCiRunsRow.read(c.skip()) }
+    @Throws(DcException::class) fun `ciPageRunsBranchOptions`(`input`: DcCiPageInput, `repositoryId`: kotlin.String?): List<DcOption> = DcFastCall.call(27, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`); c.buffer(FcOptionalString, `repositoryId`) }) { c -> FcSequenceTypeDcOption.read(c.skip()) }
+    @Throws(DcException::class) fun `ciPageRunsRepoOptions`(`input`: DcCiPageInput): List<DcOption> = DcFastCall.call(28, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`) }) { c -> FcSequenceTypeDcOption.read(c.skip()) }
+    @Throws(DcException::class) fun `ciPageRunsSnapshot`(`input`: DcCiPageInput, `filter`: DcCiRunsFilter, `repositoryId`: kotlin.String?): DcCiRunsSnapshot = DcFastCall.call(29, FcTypeDcError, { c -> c.buffer(FcTypeDcCiPageInput, `input`); c.buffer(FcTypeDcCiRunsFilter, `filter`); c.buffer(FcOptionalString, `repositoryId`) }) { c -> FcTypeDcCiRunsSnapshot.read(c.skip()) }
+    @Throws(DcException::class) fun `ciPageScenario`(): DcCiPageInput = DcFastCall.call(30, FcTypeDcError, { c -> }) { c -> FcTypeDcCiPageInput.read(c.skip()) }
+    @Throws(DcException::class) fun `ciPageSource`(`provider`: kotlin.String): DcCiSource = DcFastCall.call(31, FcTypeDcError, { c -> c.string(`provider`) }) { c -> FcTypeDcCiSource.read(c.skip()) }
+    @Throws(DcException::class) fun `ciPageStatusTone`(`status`: DcCiRunStatus): DcCiStatusTone = DcFastCall.call(32, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRunStatus, `status`) }) { c -> FcTypeDcCiStatusTone.read(c.skip()) }
+    @Throws(DcException::class) fun `ciPageTestId`(`key`: kotlin.String): kotlin.String = DcFastCall.call(33, FcTypeDcError, { c -> c.string(`key`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `ciRunActions`(`run`: DcCiRun): DcCiRunActions = DcFastCall.call(34, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRun, `run`) }) { c -> FcTypeDcCiRunActions.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunChips`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `nowMs`: kotlin.Long): List<DcCiRunChip> = DcFastCall.call(35, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRun, `run`); c.buffer(FcSequenceTypeDcCiJob, `jobs`); c.buffer(FcOptionalTypeDcCiPullRequest, `pullRequest`); c.buffer(FcOptionalString, `author`); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiRunChip.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunCopy`(`path`: kotlin.String): kotlin.String = DcFastCall.call(36, FcTypeDcError, { c -> c.string(`path`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `ciRunDefaultJob`(`jobs`: List<DcCiJob>, `requested`: kotlin.String?): kotlin.String? = DcFastCall.call(37, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiJob, `jobs`); c.buffer(FcOptionalString, `requested`) }) { c -> FcOptionalString.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunFailureSummary`(`check`: kotlin.String?, `log`: kotlin.String?): DcCiFailureSummary? = DcFastCall.call(38, FcTypeDcError, { c -> c.buffer(FcOptionalString, `check`); c.buffer(FcOptionalString, `log`) }) { c -> FcOptionalTypeDcCiFailureSummary.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunJobGraph`(`jobs`: List<DcCiGraphJobInput>, `nowMs`: kotlin.Long): List<DcCiGraphJob> = DcFastCall.call(39, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiGraphJobInput, `jobs`); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiGraphJob.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunJobRows`(`jobs`: List<DcCiJob>, `nowMs`: kotlin.Long): List<DcCiJobListRow> = DcFastCall.call(40, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiJob, `jobs`); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiJobListRow.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunJobStatus`(`status`: kotlin.String, `conclusion`: kotlin.String?): DcCiRunStatus = DcFastCall.call(41, FcTypeDcError, { c -> c.string(`status`); c.buffer(FcOptionalString, `conclusion`) }) { c -> FcTypeDcCiRunStatus.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunJobSummary`(`job`: DcCiJob, `nowMs`: kotlin.Long): kotlin.String = DcFastCall.call(42, FcTypeDcError, { c -> c.buffer(FcTypeDcCiJob, `job`); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `ciRunJobsCaption`(`jobs`: List<DcCiJob>): kotlin.String = DcFastCall.call(43, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiJob, `jobs`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `ciRunLimits`(): DcCiRunLimits = DcFastCall.call(44, FcTypeDcError, { c -> }) { c -> FcTypeDcCiRunLimits.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunLink`(`path`: kotlin.String): DcCiRunLink? = DcFastCall.call(45, FcTypeDcError, { c -> c.string(`path`) }) { c -> FcOptionalTypeDcCiRunLink.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunLogLines`(`text`: kotlin.String): List<kotlin.String> = DcFastCall.call(46, FcTypeDcError, { c -> c.string(`text`) }) { c -> FcSequenceString.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunLogSections`(`text`: kotlin.String, `steps`: List<DcCiStep>, `jobRunning`: kotlin.Boolean, `nowMs`: kotlin.Long): List<DcCiLogSection> = DcFastCall.call(47, FcTypeDcError, { c -> c.string(`text`); c.buffer(FcSequenceTypeDcCiStep, `steps`); c.out.put(FfiConverterBoolean.lower(`jobRunning`)); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiLogSection.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunLogView`(`text`: kotlin.String): DcCiLogView = DcFastCall.call(48, FcTypeDcError, { c -> c.string(`text`) }) { c -> FcTypeDcCiLogView.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunPage`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `nowMs`: kotlin.Long, `selected`: kotlin.String?, `selectedSteps`: List<DcCiStep>, `log`: kotlin.String?): DcCiRunPage = DcFastCall.call(49, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRun, `run`); c.buffer(FcSequenceTypeDcCiJob, `jobs`); c.buffer(FcOptionalTypeDcCiPullRequest, `pullRequest`); c.buffer(FcOptionalString, `author`); c.out.putLong(FfiConverterLong.lower(`nowMs`)); c.buffer(FcOptionalString, `selected`); c.buffer(FcSequenceTypeDcCiStep, `selectedSteps`); c.buffer(FcOptionalString, `log`) }) { c -> FcTypeDcCiRunPage.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunStatus`(`state`: kotlin.String, `jobs`: List<DcCiJob>): DcCiRunStatus = DcFastCall.call(50, FcTypeDcError, { c -> c.string(`state`); c.buffer(FcSequenceTypeDcCiJob, `jobs`) }) { c -> FcTypeDcCiRunStatus.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunStatusTone`(`status`: DcCiRunStatus): DcCiTone = DcFastCall.call(51, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRunStatus, `status`) }) { c -> FcTypeDcCiTone.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunSteps`(`steps`: List<DcCiStep>, `nowMs`: kotlin.Long): List<DcCiTraceItem> = DcFastCall.call(52, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiStep, `steps`); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiTraceItem.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunStepsOf`(`stepsJson`: kotlin.String?): List<DcCiStep> = DcFastCall.call(53, FcTypeDcError, { c -> c.buffer(FcOptionalString, `stepsJson`) }) { c -> FcSequenceTypeDcCiStep.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunTestId`(`key`: kotlin.String): kotlin.String = DcFastCall.call(54, FcTypeDcError, { c -> c.string(`key`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `ciRunTitle`(`number`: kotlin.Long): kotlin.String = DcFastCall.call(55, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`number`)) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeBaseName`(`path`: kotlin.String): kotlin.String = DcFastCall.call(56, FcTypeDcError, { c -> c.string(`path`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeBlobInfo`(`blobJson`: kotlin.String): kotlin.String = DcFastCall.call(57, FcTypeDcError, { c -> c.string(`blobJson`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeCommitAuthor`(`commitJson`: kotlin.String): kotlin.String = DcFastCall.call(58, FcTypeDcError, { c -> c.string(`commitJson`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeCommitDays`(`commitsJson`: kotlin.String, `utcOffsetMinutes`: kotlin.Long): List<DcCodeCommitDay> = DcFastCall.call(59, FcTypeDcError, { c -> c.string(`commitsJson`); c.out.putLong(FfiConverterLong.lower(`utcOffsetMinutes`)) }) { c -> FcSequenceTypeDcCodeCommitDay.read(c.skip()) }
+    @Throws(DcException::class) fun `codeCommitsTree`(`input`: DcCodeCommitsInput): kotlin.String = DcFastCall.call(60, FcTypeDcError, { c -> c.buffer(FcTypeDcCodeCommitsInput, `input`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeFileModes`(`route`: DcCodeRoute): DcCodeFileModes = DcFastCall.call(61, FcTypeDcError, { c -> c.buffer(FcTypeDcCodeRoute, `route`) }) { c -> FcTypeDcCodeFileModes.read(c.skip()) }
+    @Throws(DcException::class) fun `codeFormatBytes`(`bytes`: kotlin.Double): kotlin.String = DcFastCall.call(62, FcTypeDcError, { c -> c.out.putDouble(FfiConverterDouble.lower(`bytes`)) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeGroupThousands`(`value`: kotlin.Long): kotlin.String = DcFastCall.call(63, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`value`)) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeHasCommits`(`refsJson`: kotlin.String?): kotlin.Boolean? = DcFastCall.call(64, FcTypeDcError, { c -> c.buffer(FcOptionalString, `refsJson`) }) { c -> FcOptionalBoolean.read(c.skip()) }
+    @Throws(DcException::class) fun `codeHref`(`kind`: kotlin.String, `refName`: kotlin.String, `path`: kotlin.String, `selection`: kotlin.String?): kotlin.String = DcFastCall.call(65, FcTypeDcError, { c -> c.string(`kind`); c.string(`refName`); c.string(`path`); c.buffer(FcOptionalString, `selection`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeIsMarkdownPath`(`path`: kotlin.String): kotlin.Boolean = DcFastCall.call(66, FcTypeDcError, { c -> c.string(`path`) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
+    @Throws(DcException::class) fun `codeLoc`(`text`: kotlin.String): kotlin.Long = DcFastCall.call(67, FcTypeDcError, { c -> c.string(`text`) }) { c -> FfiConverterLong.lift(c.out.getLong()) }
+    @Throws(DcException::class) fun `codeParentPath`(`path`: kotlin.String): kotlin.String = DcFastCall.call(68, FcTypeDcError, { c -> c.string(`path`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeParseSplat`(`splat`: kotlin.String, `refNames`: List<kotlin.String>): DcCodeSplat = DcFastCall.call(69, FcTypeDcError, { c -> c.string(`splat`); c.buffer(FcSequenceString, `refNames`) }) { c -> FcTypeDcCodeSplat.read(c.skip()) }
+    @Throws(DcException::class) fun `codeRankGotoPaths`(`paths`: List<kotlin.String>, `query`: kotlin.String): List<kotlin.String> = DcFastCall.call(70, FcTypeDcError, { c -> c.buffer(FcSequenceString, `paths`); c.string(`query`) }) { c -> FcSequenceString.read(c.skip()) }
+    @Throws(DcException::class) fun `codeShortAge`(`at`: kotlin.String, `now`: kotlin.String): kotlin.String = DcFastCall.call(71, FcTypeDcError, { c -> c.string(`at`); c.string(`now`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeShortSha`(`sha`: kotlin.String): kotlin.String = DcFastCall.call(72, FcTypeDcError, { c -> c.string(`sha`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeSplatCandidates`(`splat`: kotlin.String): List<kotlin.String> = DcFastCall.call(73, FcTypeDcError, { c -> c.string(`splat`) }) { c -> FcSequenceString.read(c.skip()) }
+    @Throws(DcException::class) fun `codeSplatMaxCandidates`(): kotlin.Long = DcFastCall.call(74, FcTypeDcError, { c -> }) { c -> FfiConverterLong.lift(c.out.getLong()) }
+    @Throws(DcException::class) fun `codeTreeItems`(`paths`: List<kotlin.String>, `open`: List<kotlin.String>): kotlin.String = DcFastCall.call(75, FcTypeDcError, { c -> c.buffer(FcSequenceString, `paths`); c.buffer(FcSequenceString, `open`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeTreeOpen`(`route`: DcCodeRoute, `expanded`: List<kotlin.String>): List<kotlin.String> = DcFastCall.call(76, FcTypeDcError, { c -> c.buffer(FcTypeDcCodeRoute, `route`); c.buffer(FcSequenceString, `expanded`) }) { c -> FcSequenceString.read(c.skip()) }
+    @Throws(DcException::class) fun `codeViewCopy`(`path`: kotlin.String): kotlin.String = DcFastCall.call(77, FcTypeDcError, { c -> c.string(`path`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `codeViewEvents`(): List<kotlin.String> = DcFastCall.call(78, FcTypeDcError, { c -> }) { c -> FcSequenceString.read(c.skip()) }
+    @Throws(DcException::class) fun `codeViewScreen`(`input`: DcCodeViewInput): DcCodeViewScreen = DcFastCall.call(79, FcTypeDcError, { c -> c.buffer(FcTypeDcCodeViewInput, `input`) }) { c -> FcTypeDcCodeViewScreen.read(c.skip()) }
+    @Throws(DcException::class) fun `diffAdditionsLabel`(`n`: kotlin.Int): kotlin.String = DcFastCall.call(80, FcTypeDcError, { c -> c.out.putInt(FfiConverterInt.lower(`n`)) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `diffDeletionsLabel`(`n`: kotlin.Int): kotlin.String = DcFastCall.call(81, FcTypeDcError, { c -> c.out.putInt(FfiConverterInt.lower(`n`)) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `diffFileTree`(`files`: List<DcDiffFile>, `query`: kotlin.String): List<DcDiffTreeNode> = DcFastCall.call(82, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDiffFile, `files`); c.string(`query`) }) { c -> FcSequenceTypeDcDiffTreeNode.read(c.skip()) }
+    @Throws(DcException::class) fun `diffFileTreeCompact`(`files`: kotlin.ByteArray, `query`: kotlin.String): kotlin.ByteArray = DcFastCall.call(83, FcTypeDcError, { c -> c.buffer(FcByteArray, `files`); c.string(`query`) }) { c -> FcByteArray.read(c.skip()) }
+    @Throws(DcException::class) fun `diffFromPullFile`(`filename`: kotlin.String, `previousFilename`: kotlin.String?, `status`: kotlin.String, `additions`: kotlin.Long, `deletions`: kotlin.Long, `patch`: kotlin.String?): DcDiffFile = DcFastCall.call(84, FcTypeDcError, { c -> c.string(`filename`); c.buffer(FcOptionalString, `previousFilename`); c.string(`status`); c.out.putLong(FfiConverterLong.lower(`additions`)); c.out.putLong(FfiConverterLong.lower(`deletions`)); c.buffer(FcOptionalString, `patch`) }) { c -> FcTypeDcDiffFile.read(c.skip()) }
+    @Throws(DcException::class) fun `diffLineMax`(): kotlin.Int = DcFastCall.call(85, FcTypeDcError, { c -> }) { c -> FfiConverterInt.lift(c.out.getInt()) }
+    @Throws(DcException::class) fun `diffMergeFilesByPath`(`files`: List<DcDiffFile>): List<DcDiffFile> = DcFastCall.call(86, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDiffFile, `files`) }) { c -> FcSequenceTypeDcDiffFile.read(c.skip()) }
+    @Throws(DcException::class) fun `diffParse`(`text`: kotlin.String): DcDiffParsed = DcFastCall.call(87, FcTypeDcError, { c -> c.string(`text`) }) { c -> FcTypeDcDiffParsed.read(c.skip()) }
+    @Throws(DcException::class) fun `diffParseCompact`(`text`: kotlin.String): kotlin.ByteArray = DcFastCall.call(88, FcTypeDcError, { c -> c.string(`text`) }) { c -> FcByteArray.read(c.skip()) }
+    @Throws(DcException::class) fun `diffParsePatch`(`path`: kotlin.String, `status`: DcDiffStatus, `patch`: kotlin.String?): DcDiffFile = DcFastCall.call(89, FcTypeDcError, { c -> c.string(`path`); c.buffer(FcTypeDcDiffStatus, `status`); c.buffer(FcOptionalString, `patch`) }) { c -> FcTypeDcDiffFile.read(c.skip()) }
+    @Throws(DcException::class) fun `diffRender`(`parsed`: DcDiffParsed): List<kotlin.String> = DcFastCall.call(90, FcTypeDcError, { c -> c.buffer(FcTypeDcDiffParsed, `parsed`) }) { c -> FcSequenceString.read(c.skip()) }
+    @Throws(DcException::class) fun `diffRenderTree`(`nodes`: List<DcDiffTreeNode>): List<kotlin.String> = DcFastCall.call(91, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDiffTreeNode, `nodes`) }) { c -> FcSequenceString.read(c.skip()) }
+    @Throws(DcException::class) fun `diffSummaryLabel`(`files`: kotlin.Long, `additions`: kotlin.Int, `deletions`: kotlin.Int): kotlin.String = DcFastCall.call(92, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`files`)); c.out.putInt(FfiConverterInt.lower(`additions`)); c.out.putInt(FfiConverterInt.lower(`deletions`)) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `diffTotals`(`files`: List<DcDiffFile>): DcDiffTotals = DcFastCall.call(93, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDiffFile, `files`) }) { c -> FcTypeDcDiffTotals.read(c.skip()) }
+    @Throws(DcException::class) fun `diffUnchangedBefore`(`first`: DcDiffHunk): kotlin.Int = DcFastCall.call(94, FcTypeDcError, { c -> c.buffer(FcTypeDcDiffHunk, `first`) }) { c -> FfiConverterInt.lift(c.out.getInt()) }
+    @Throws(DcException::class) fun `diffUnchangedBetween`(`prev`: DcDiffHunk, `next`: DcDiffHunk): kotlin.Int = DcFastCall.call(95, FcTypeDcError, { c -> c.buffer(FcTypeDcDiffHunk, `prev`); c.buffer(FcTypeDcDiffHunk, `next`) }) { c -> FfiConverterInt.lift(c.out.getInt()) }
+    @Throws(DcException::class) fun `diffUnchangedLabel`(`n`: kotlin.Int): kotlin.String = DcFastCall.call(96, FcTypeDcError, { c -> c.out.putInt(FfiConverterInt.lower(`n`)) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `dockAutoOpen`(`previous`: List<kotlin.String>, `cards`: List<DcDockKindCard>): kotlin.String? = DcFastCall.call(97, FcTypeDcError, { c -> c.buffer(FcSequenceString, `previous`); c.buffer(FcSequenceTypeDcDockKindCard, `cards`) }) { c -> FcOptionalString.read(c.skip()) }
+    @Throws(DcException::class) fun `dockChatDockQueue`(`candidates`: List<DcChatQueueCandidate>): DcChatDockQueue? = DcFastCall.call(98, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcChatQueueCandidate, `candidates`) }) { c -> FcOptionalTypeDcChatDockQueue.read(c.skip()) }
+    @Throws(DcException::class) fun `dockChatQueueChildState`(`open`: kotlin.Boolean, `remembered`: kotlin.Boolean, `stream`: DcChildStream?): DcChildQueueState = DcFastCall.call(99, FcTypeDcError, { c -> c.out.put(FfiConverterBoolean.lower(`open`)); c.out.put(FfiConverterBoolean.lower(`remembered`)); c.buffer(FcOptionalTypeDcChildStream, `stream`) }) { c -> FcTypeDcChildQueueState.read(c.skip()) }
+    @Throws(DcException::class) fun `dockChatQueueProbe`(`rootOpen`: kotlin.Boolean, `children`: List<DcChatQueueProbe>): kotlin.String? = DcFastCall.call(100, FcTypeDcError, { c -> c.out.put(FfiConverterBoolean.lower(`rootOpen`)); c.buffer(FcSequenceTypeDcChatQueueProbe, `children`) }) { c -> FcOptionalString.read(c.skip()) }
+    @Throws(DcException::class) fun `dockLayout`(`cards`: List<DcDockCard>, `expanded`: kotlin.Boolean, `openId`: kotlin.String?): DcDockLayout = DcFastCall.call(101, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDockCard, `cards`); c.out.put(FfiConverterBoolean.lower(`expanded`)); c.buffer(FcOptionalString, `openId`) }) { c -> FcTypeDcDockLayout.read(c.skip()) }
+    @Throws(DcException::class) fun `dockRows`(`sources`: List<DcDockSource>): List<DcDockRow> = DcFastCall.call(102, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDockSource, `sources`) }) { c -> FcSequenceTypeDcDockRow.read(c.skip()) }
+    @Throws(DcException::class) fun `dockSpec`(): DcDockSpec = DcFastCall.call(103, FcTypeDcError, { c -> }) { c -> FcTypeDcDockSpec.read(c.skip()) }
+    @Throws(DcException::class) fun `dockSuggestionSources`(`rows`: List<DcDockSuggestionsRow>): List<DcDockSource> = DcFastCall.call(104, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcDockSuggestionsRow, `rows`) }) { c -> FcSequenceTypeDcDockSource.read(c.skip()) }
+    @Throws(DcException::class) fun `issueIndexApply`(`handle`: kotlin.Long, `patch`: DcSearchIssuesPatch): kotlin.Long = DcFastCall.call(105, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)); c.buffer(FcTypeDcSearchIssuesPatch, `patch`) }) { c -> FfiConverterLong.lift(c.out.getLong()) }
+    @Throws(DcException::class) fun `issueIndexDrop`(`handle`: kotlin.Long): kotlin.Boolean = DcFastCall.call(106, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
+    @Throws(DcException::class) fun `issueIndexNew`(): kotlin.Long = DcFastCall.call(107, FcTypeDcError, { c -> }) { c -> FfiConverterLong.lift(c.out.getLong()) }
+    @Throws(DcException::class) fun `issueIndexRank`(`handle`: kotlin.Long, `query`: DcIssueRankQuery): List<kotlin.Int> = DcFastCall.call(108, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)); c.buffer(FcTypeDcIssueRankQuery, `query`) }) { c -> FcSequenceInt.read(c.skip()) }
+    @Throws(DcException::class) fun `promptsDestructiveTool`(`tool`: kotlin.String, `op`: kotlin.String?): kotlin.Boolean = DcFastCall.call(109, FcTypeDcError, { c -> c.string(`tool`); c.buffer(FcOptionalString, `op`) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
+    @Throws(DcException::class) fun `promptsRender`(`request`: DcPromptRequest): DcPrompt = DcFastCall.call(110, FcTypeDcError, { c -> c.buffer(FcTypeDcPromptRequest, `request`) }) { c -> FcTypeDcPrompt.read(c.skip()) }
+    @Throws(DcException::class) fun `promptsSpecs`(): List<DcPromptSpec> = DcFastCall.call(111, FcTypeDcError, { c -> }) { c -> FcSequenceTypeDcPromptSpec.read(c.skip()) }
+    @Throws(DcException::class) fun `runnerCopy`(`path`: kotlin.String): kotlin.String = DcFastCall.call(112, FcTypeDcError, { c -> c.string(`path`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `runnerLimits`(): DcRunnerLimits = DcFastCall.call(113, FcTypeDcError, { c -> }) { c -> FcTypeDcRunnerLimits.read(c.skip()) }
+    @Throws(DcException::class) fun `runnerMemoryOptions`(): List<DcOption> = DcFastCall.call(114, FcTypeDcError, { c -> }) { c -> FcSequenceTypeDcOption.read(c.skip()) }
+    @Throws(DcException::class) fun `runnerNormalizeLabel`(`input`: kotlin.String): kotlin.String? = DcFastCall.call(115, FcTypeDcError, { c -> c.string(`input`) }) { c -> FcOptionalString.read(c.skip()) }
+    @Throws(DcException::class) fun `runnerNotice`(`client`: kotlin.String, `caps`: List<kotlin.String>, `kind`: kotlin.String?, `platform`: kotlin.String?): DcRunnerNotice? = DcFastCall.call(116, FcTypeDcError, { c -> c.string(`client`); c.buffer(FcSequenceString, `caps`); c.buffer(FcOptionalString, `kind`); c.buffer(FcOptionalString, `platform`) }) { c -> FcOptionalTypeDcRunnerNotice.read(c.skip()) }
+    @Throws(DcException::class) fun `runnerOnboardingLabel`(): kotlin.String = DcFastCall.call(117, FcTypeDcError, { c -> }) { c -> c.readString() }
+    @Throws(DcException::class) fun `runnerOnboardingRows`(`devices`: List<DcRunnerDevice>): List<DcRunnerOnboardingRow> = DcFastCall.call(118, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcRunnerDevice, `devices`) }) { c -> FcSequenceTypeDcRunnerOnboardingRow.read(c.skip()) }
+    @Throws(DcException::class) fun `runnerOsLabel`(`platform`: kotlin.String?): kotlin.String? = DcFastCall.call(119, FcTypeDcError, { c -> c.buffer(FcOptionalString, `platform`) }) { c -> FcOptionalString.read(c.skip()) }
+    @Throws(DcException::class) fun `runnerSettings`(`runnerJson`: kotlin.String?): DcRunnerSettings = DcFastCall.call(120, FcTypeDcError, { c -> c.buffer(FcOptionalString, `runnerJson`) }) { c -> FcTypeDcRunnerSettings.read(c.skip()) }
+    @Throws(DcException::class) fun `runnerTestId`(`key`: kotlin.String): kotlin.String = DcFastCall.call(121, FcTypeDcError, { c -> c.string(`key`) }) { c -> c.readString() }
+    @Throws(DcException::class) fun `runnerTimeoutOptions`(): List<DcOption> = DcFastCall.call(122, FcTypeDcError, { c -> }) { c -> FcSequenceTypeDcOption.read(c.skip()) }
+    @Throws(DcException::class) fun `runnerUnsupported`(`kind`: kotlin.String?, `platform`: kotlin.String?): kotlin.Boolean = DcFastCall.call(123, FcTypeDcError, { c -> c.buffer(FcOptionalString, `kind`); c.buffer(FcOptionalString, `platform`) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
+    @Throws(DcException::class) fun `sessionIndexApply`(`handle`: kotlin.Long, `patch`: DcSessionIndexPatch): kotlin.Long = DcFastCall.call(124, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)); c.buffer(FcTypeDcSessionIndexPatch, `patch`) }) { c -> FfiConverterLong.lift(c.out.getLong()) }
+    @Throws(DcException::class) fun `sessionIndexBadges`(`handle`: kotlin.Long, `nowMs`: kotlin.Long): DcChatsBadges = DcFastCall.call(125, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcTypeDcChatsBadges.read(c.skip()) }
+    @Throws(DcException::class) fun `sessionIndexChats`(`handle`: kotlin.Long, `query`: DcChatsQuery): DcChatsList = DcFastCall.call(126, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)); c.buffer(FcTypeDcChatsQuery, `query`) }) { c -> FcTypeDcChatsList.read(c.skip()) }
+    @Throws(DcException::class) fun `sessionIndexDrop`(`handle`: kotlin.Long): kotlin.Boolean = DcFastCall.call(127, FcTypeDcError, { c -> c.out.putLong(FfiConverterLong.lower(`handle`)) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
+    @Throws(DcException::class) fun `sessionIndexNew`(): kotlin.Long = DcFastCall.call(128, FcTypeDcError, { c -> }) { c -> FfiConverterLong.lift(c.out.getLong()) }
 }
 
 /**
@@ -1511,46 +1492,6 @@ internal object FcTypeDcCiJobsPatch: FfiConverterRustBuffer<DcCiJobsPatch> {
     }
 }
 
-internal object FcTypeDcCiLiveRow: FfiConverterRustBuffer<DcCiLiveRow> {
-    override fun read(buf: ByteBuffer): DcCiLiveRow {
-        return DcCiLiveRow(
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcOptionalLong.read(buf),
-            FcOptionalString.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiLiveRow) = (
-            FcString.allocationSize(value.`id`) +
-            FcString.allocationSize(value.`title`) +
-            FcString.allocationSize(value.`subtitle`) +
-            FcString.allocationSize(value.`phoneSubtitle`) +
-            FcString.allocationSize(value.`glyph`) +
-            FcString.allocationSize(value.`tone`) +
-            FcString.allocationSize(value.`meta`) +
-            FcOptionalLong.allocationSize(value.`progress`) +
-            FcOptionalString.allocationSize(value.`runId`)
-    )
-
-    override fun write(value: DcCiLiveRow, buf: ByteBuffer) {
-            FcString.write(value.`id`, buf)
-            FcString.write(value.`title`, buf)
-            FcString.write(value.`subtitle`, buf)
-            FcString.write(value.`phoneSubtitle`, buf)
-            FcString.write(value.`glyph`, buf)
-            FcString.write(value.`tone`, buf)
-            FcString.write(value.`meta`, buf)
-            FcOptionalLong.write(value.`progress`, buf)
-            FcOptionalString.write(value.`runId`, buf)
-    }
-}
-
 internal object FcTypeDcCiLogSection: FfiConverterRustBuffer<DcCiLogSection> {
     override fun read(buf: ByteBuffer): DcCiLogSection {
         return DcCiLogSection(
@@ -1589,55 +1530,6 @@ internal object FcTypeDcCiLogView: FfiConverterRustBuffer<DcCiLogView> {
     }
 }
 
-internal object FcTypeDcCiNeedsRow: FfiConverterRustBuffer<DcCiNeedsRow> {
-    override fun read(buf: ByteBuffer): DcCiNeedsRow {
-        return DcCiNeedsRow(
-            FcString.read(buf),
-            FcOptionalString.read(buf),
-            FcOptionalString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcOptionalString.read(buf),
-            FcOptionalString.read(buf),
-            FcOptionalString.read(buf),
-            FcString.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiNeedsRow) = (
-            FcString.allocationSize(value.`id`) +
-            FcOptionalString.allocationSize(value.`pullRequestId`) +
-            FcOptionalString.allocationSize(value.`runId`) +
-            FcString.allocationSize(value.`title`) +
-            FcString.allocationSize(value.`subtitle`) +
-            FcString.allocationSize(value.`phoneSubtitle`) +
-            FcString.allocationSize(value.`glyph`) +
-            FcString.allocationSize(value.`tone`) +
-            FcOptionalString.allocationSize(value.`action`) +
-            FcOptionalString.allocationSize(value.`jobId`) +
-            FcOptionalString.allocationSize(value.`url`) +
-            FcString.allocationSize(value.`at`)
-    )
-
-    override fun write(value: DcCiNeedsRow, buf: ByteBuffer) {
-            FcString.write(value.`id`, buf)
-            FcOptionalString.write(value.`pullRequestId`, buf)
-            FcOptionalString.write(value.`runId`, buf)
-            FcString.write(value.`title`, buf)
-            FcString.write(value.`subtitle`, buf)
-            FcString.write(value.`phoneSubtitle`, buf)
-            FcString.write(value.`glyph`, buf)
-            FcString.write(value.`tone`, buf)
-            FcOptionalString.write(value.`action`, buf)
-            FcOptionalString.write(value.`jobId`, buf)
-            FcOptionalString.write(value.`url`, buf)
-            FcString.write(value.`at`, buf)
-    }
-}
-
 internal object FcTypeDcCiPageInput: FfiConverterRustBuffer<DcCiPageInput> {
     override fun read(buf: ByteBuffer): DcCiPageInput {
         return DcCiPageInput(
@@ -1645,14 +1537,10 @@ internal object FcTypeDcCiPageInput: FfiConverterRustBuffer<DcCiPageInput> {
             FcSequenceTypeDcCiPageJob.read(buf),
             FcSequenceTypeDcCiPageRepo.read(buf),
             FcSequenceTypeDcCiPagePr.read(buf),
-            FcSequenceTypeDcCiPageSession.read(buf),
-            FcSequenceTypeDcCiPageRunner.read(buf),
             FcSequenceTypeDcCiPageUser.read(buf),
             FcSequenceTypeDcCiPageTrain.read(buf),
             FcSequenceTypeDcCiPageTrainEvent.read(buf),
             FcString.read(buf),
-            FcString.read(buf),
-            FfiConverterLong.read(buf),
         )
     }
 
@@ -1661,14 +1549,10 @@ internal object FcTypeDcCiPageInput: FfiConverterRustBuffer<DcCiPageInput> {
             FcSequenceTypeDcCiPageJob.allocationSize(value.`jobs`) +
             FcSequenceTypeDcCiPageRepo.allocationSize(value.`repos`) +
             FcSequenceTypeDcCiPagePr.allocationSize(value.`pullRequests`) +
-            FcSequenceTypeDcCiPageSession.allocationSize(value.`sessions`) +
-            FcSequenceTypeDcCiPageRunner.allocationSize(value.`runners`) +
             FcSequenceTypeDcCiPageUser.allocationSize(value.`users`) +
             FcSequenceTypeDcCiPageTrain.allocationSize(value.`trains`) +
             FcSequenceTypeDcCiPageTrainEvent.allocationSize(value.`trainEvents`) +
-            FcString.allocationSize(value.`viewerId`) +
-            FcString.allocationSize(value.`now`) +
-            FfiConverterLong.allocationSize(value.`utcOffsetMinutes`)
+            FcString.allocationSize(value.`now`)
     )
 
     override fun write(value: DcCiPageInput, buf: ByteBuffer) {
@@ -1676,14 +1560,10 @@ internal object FcTypeDcCiPageInput: FfiConverterRustBuffer<DcCiPageInput> {
             FcSequenceTypeDcCiPageJob.write(value.`jobs`, buf)
             FcSequenceTypeDcCiPageRepo.write(value.`repos`, buf)
             FcSequenceTypeDcCiPagePr.write(value.`pullRequests`, buf)
-            FcSequenceTypeDcCiPageSession.write(value.`sessions`, buf)
-            FcSequenceTypeDcCiPageRunner.write(value.`runners`, buf)
             FcSequenceTypeDcCiPageUser.write(value.`users`, buf)
             FcSequenceTypeDcCiPageTrain.write(value.`trains`, buf)
             FcSequenceTypeDcCiPageTrainEvent.write(value.`trainEvents`, buf)
-            FcString.write(value.`viewerId`, buf)
             FcString.write(value.`now`, buf)
-            FfiConverterLong.write(value.`utcOffsetMinutes`, buf)
     }
 }
 
@@ -1727,13 +1607,10 @@ internal object FcTypeDcCiPageJob: FfiConverterRustBuffer<DcCiPageJob> {
 internal object FcTypeDcCiPagePatch: FfiConverterRustBuffer<DcCiPagePatch> {
     override fun read(buf: ByteBuffer): DcCiPagePatch {
         return DcCiPagePatch(
-            FcOptionalString.read(buf),
             FcOptionalTypeDcCiRunsPatch.read(buf),
             FcOptionalTypeDcCiJobsPatch.read(buf),
             FcOptionalTypeDcCiReposPatch.read(buf),
             FcOptionalTypeDcCiPullRequestsPatch.read(buf),
-            FcOptionalTypeDcCiSessionsPatch.read(buf),
-            FcOptionalTypeDcCiRunnersPatch.read(buf),
             FcOptionalTypeDcCiUsersPatch.read(buf),
             FcOptionalTypeDcCiTrainsPatch.read(buf),
             FcOptionalTypeDcCiTrainEventsPatch.read(buf),
@@ -1741,26 +1618,20 @@ internal object FcTypeDcCiPagePatch: FfiConverterRustBuffer<DcCiPagePatch> {
     }
 
     override fun allocationSize(value: DcCiPagePatch) = (
-            FcOptionalString.allocationSize(value.`viewerId`) +
             FcOptionalTypeDcCiRunsPatch.allocationSize(value.`runs`) +
             FcOptionalTypeDcCiJobsPatch.allocationSize(value.`jobs`) +
             FcOptionalTypeDcCiReposPatch.allocationSize(value.`repos`) +
             FcOptionalTypeDcCiPullRequestsPatch.allocationSize(value.`pullRequests`) +
-            FcOptionalTypeDcCiSessionsPatch.allocationSize(value.`sessions`) +
-            FcOptionalTypeDcCiRunnersPatch.allocationSize(value.`runners`) +
             FcOptionalTypeDcCiUsersPatch.allocationSize(value.`users`) +
             FcOptionalTypeDcCiTrainsPatch.allocationSize(value.`trains`) +
             FcOptionalTypeDcCiTrainEventsPatch.allocationSize(value.`trainEvents`)
     )
 
     override fun write(value: DcCiPagePatch, buf: ByteBuffer) {
-            FcOptionalString.write(value.`viewerId`, buf)
             FcOptionalTypeDcCiRunsPatch.write(value.`runs`, buf)
             FcOptionalTypeDcCiJobsPatch.write(value.`jobs`, buf)
             FcOptionalTypeDcCiReposPatch.write(value.`repos`, buf)
             FcOptionalTypeDcCiPullRequestsPatch.write(value.`pullRequests`, buf)
-            FcOptionalTypeDcCiSessionsPatch.write(value.`sessions`, buf)
-            FcOptionalTypeDcCiRunnersPatch.write(value.`runners`, buf)
             FcOptionalTypeDcCiUsersPatch.write(value.`users`, buf)
             FcOptionalTypeDcCiTrainsPatch.write(value.`trains`, buf)
             FcOptionalTypeDcCiTrainEventsPatch.write(value.`trainEvents`, buf)
@@ -1819,37 +1690,6 @@ internal object FcTypeDcCiPagePr: FfiConverterRustBuffer<DcCiPagePr> {
             FfiConverterLong.write(value.`mergeAttempts`, buf)
             FcOptionalLong.write(value.`mergePosition`, buf)
             FcOptionalString.write(value.`mergeTrainId`, buf)
-    }
-}
-
-internal object FcTypeDcCiPageQuery: FfiConverterRustBuffer<DcCiPageQuery> {
-    override fun read(buf: ByteBuffer): DcCiPageQuery {
-        return DcCiPageQuery(
-            FcTypeDcCiTab.read(buf),
-            FcTypeDcCiRunFilter.read(buf),
-            FcOptionalSequenceTypeDcCiRunKind.read(buf),
-            FcOptionalString.read(buf),
-            FcString.read(buf),
-            FfiConverterLong.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiPageQuery) = (
-            FcTypeDcCiTab.allocationSize(value.`tab`) +
-            FcTypeDcCiRunFilter.allocationSize(value.`filter`) +
-            FcOptionalSequenceTypeDcCiRunKind.allocationSize(value.`kinds`) +
-            FcOptionalString.allocationSize(value.`repositoryId`) +
-            FcString.allocationSize(value.`now`) +
-            FfiConverterLong.allocationSize(value.`utcOffsetMinutes`)
-    )
-
-    override fun write(value: DcCiPageQuery, buf: ByteBuffer) {
-            FcTypeDcCiTab.write(value.`tab`, buf)
-            FcTypeDcCiRunFilter.write(value.`filter`, buf)
-            FcOptionalSequenceTypeDcCiRunKind.write(value.`kinds`, buf)
-            FcOptionalString.write(value.`repositoryId`, buf)
-            FcString.write(value.`now`, buf)
-            FfiConverterLong.write(value.`utcOffsetMinutes`, buf)
     }
 }
 
@@ -1933,93 +1773,6 @@ internal object FcTypeDcCiPageRun: FfiConverterRustBuffer<DcCiPageRun> {
             FcString.write(value.`createdAt`, buf)
             FcOptionalString.write(value.`title`, buf)
             FcOptionalString.write(value.`mergeTrainId`, buf)
-    }
-}
-
-internal object FcTypeDcCiPageRunner: FfiConverterRustBuffer<DcCiPageRunner> {
-    override fun read(buf: ByteBuffer): DcCiPageRunner {
-        return DcCiPageRunner(
-            FcString.read(buf),
-            FcString.read(buf),
-            FcOptionalString.read(buf),
-            FcSequenceString.read(buf),
-            FfiConverterLong.read(buf),
-            FcOptionalString.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiPageRunner) = (
-            FcString.allocationSize(value.`id`) +
-            FcString.allocationSize(value.`label`) +
-            FcOptionalString.allocationSize(value.`platform`) +
-            FcSequenceString.allocationSize(value.`labels`) +
-            FfiConverterLong.allocationSize(value.`slots`) +
-            FcOptionalString.allocationSize(value.`lastSeenAt`)
-    )
-
-    override fun write(value: DcCiPageRunner, buf: ByteBuffer) {
-            FcString.write(value.`id`, buf)
-            FcString.write(value.`label`, buf)
-            FcOptionalString.write(value.`platform`, buf)
-            FcSequenceString.write(value.`labels`, buf)
-            FfiConverterLong.write(value.`slots`, buf)
-            FcOptionalString.write(value.`lastSeenAt`, buf)
-    }
-}
-
-internal object FcTypeDcCiPageSession: FfiConverterRustBuffer<DcCiPageSession> {
-    override fun read(buf: ByteBuffer): DcCiPageSession {
-        return DcCiPageSession(
-            FcString.read(buf),
-            FcString.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiPageSession) = (
-            FcString.allocationSize(value.`id`) +
-            FcString.allocationSize(value.`userId`)
-    )
-
-    override fun write(value: DcCiPageSession, buf: ByteBuffer) {
-            FcString.write(value.`id`, buf)
-            FcString.write(value.`userId`, buf)
-    }
-}
-
-internal object FcTypeDcCiPageSnapshot: FfiConverterRustBuffer<DcCiPageSnapshot> {
-    override fun read(buf: ByteBuffer): DcCiPageSnapshot {
-        return DcCiPageSnapshot(
-            FcTypeDcCiTabCounts.read(buf),
-            FcSequenceTypeDcOption.read(buf),
-            FcOptionalTypeDcCiRunnerChip.read(buf),
-            FcSequenceTypeDcCiRunGroup.read(buf),
-            FcSequenceTypeDcCiNeedsRow.read(buf),
-            FcSequenceTypeDcCiLiveRow.read(buf),
-            FcSequenceTypeDcCiQueueRepo.read(buf),
-            FcSequenceTypeDcCiRunnerRow.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiPageSnapshot) = (
-            FcTypeDcCiTabCounts.allocationSize(value.`tabCounts`) +
-            FcSequenceTypeDcOption.allocationSize(value.`repoOptions`) +
-            FcOptionalTypeDcCiRunnerChip.allocationSize(value.`runnerChip`) +
-            FcSequenceTypeDcCiRunGroup.allocationSize(value.`runGroups`) +
-            FcSequenceTypeDcCiNeedsRow.allocationSize(value.`needsYou`) +
-            FcSequenceTypeDcCiLiveRow.allocationSize(value.`runningNow`) +
-            FcSequenceTypeDcCiQueueRepo.allocationSize(value.`queue`) +
-            FcSequenceTypeDcCiRunnerRow.allocationSize(value.`runnerRows`)
-    )
-
-    override fun write(value: DcCiPageSnapshot, buf: ByteBuffer) {
-            FcTypeDcCiTabCounts.write(value.`tabCounts`, buf)
-            FcSequenceTypeDcOption.write(value.`repoOptions`, buf)
-            FcOptionalTypeDcCiRunnerChip.write(value.`runnerChip`, buf)
-            FcSequenceTypeDcCiRunGroup.write(value.`runGroups`, buf)
-            FcSequenceTypeDcCiNeedsRow.write(value.`needsYou`, buf)
-            FcSequenceTypeDcCiLiveRow.write(value.`runningNow`, buf)
-            FcSequenceTypeDcCiQueueRepo.write(value.`queue`, buf)
-            FcSequenceTypeDcCiRunnerRow.write(value.`runnerRows`, buf)
     }
 }
 
@@ -2199,172 +1952,6 @@ internal object FcTypeDcCiPullRequestsPatch: FfiConverterRustBuffer<DcCiPullRequ
     }
 }
 
-internal object FcTypeDcCiQueueMember: FfiConverterRustBuffer<DcCiQueueMember> {
-    override fun read(buf: ByteBuffer): DcCiQueueMember {
-        return DcCiQueueMember(
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcOptionalTypeDcCiPageUser.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiQueueMember) = (
-            FcString.allocationSize(value.`pullRequestId`) +
-            FcString.allocationSize(value.`identifier`) +
-            FcString.allocationSize(value.`title`) +
-            FcOptionalTypeDcCiPageUser.allocationSize(value.`author`)
-    )
-
-    override fun write(value: DcCiQueueMember, buf: ByteBuffer) {
-            FcString.write(value.`pullRequestId`, buf)
-            FcString.write(value.`identifier`, buf)
-            FcString.write(value.`title`, buf)
-            FcOptionalTypeDcCiPageUser.write(value.`author`, buf)
-    }
-}
-
-internal object FcTypeDcCiQueueNow: FfiConverterRustBuffer<DcCiQueueNow> {
-    override fun read(buf: ByteBuffer): DcCiQueueNow {
-        return DcCiQueueNow(
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcSequenceTypeDcCiQueueMember.read(buf),
-            FcString.read(buf),
-            FcOptionalString.read(buf),
-            FcString.read(buf),
-            FcOptionalString.read(buf),
-            FcOptionalLong.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiQueueNow) = (
-            FcString.allocationSize(value.`trainId`) +
-            FcString.allocationSize(value.`title`) +
-            FcString.allocationSize(value.`subtitle`) +
-            FcSequenceTypeDcCiQueueMember.allocationSize(value.`members`) +
-            FcString.allocationSize(value.`status`) +
-            FcOptionalString.allocationSize(value.`runId`) +
-            FcString.allocationSize(value.`elapsed`) +
-            FcOptionalString.allocationSize(value.`eta`) +
-            FcOptionalLong.allocationSize(value.`progress`)
-    )
-
-    override fun write(value: DcCiQueueNow, buf: ByteBuffer) {
-            FcString.write(value.`trainId`, buf)
-            FcString.write(value.`title`, buf)
-            FcString.write(value.`subtitle`, buf)
-            FcSequenceTypeDcCiQueueMember.write(value.`members`, buf)
-            FcString.write(value.`status`, buf)
-            FcOptionalString.write(value.`runId`, buf)
-            FcString.write(value.`elapsed`, buf)
-            FcOptionalString.write(value.`eta`, buf)
-            FcOptionalLong.write(value.`progress`, buf)
-    }
-}
-
-internal object FcTypeDcCiQueueRepo: FfiConverterRustBuffer<DcCiQueueRepo> {
-    override fun read(buf: ByteBuffer): DcCiQueueRepo {
-        return DcCiQueueRepo(
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FfiConverterLong.read(buf),
-            FfiConverterBoolean.read(buf),
-            FcString.read(buf),
-            FcSequenceTypeDcCiQueueNow.read(buf),
-            FcSequenceTypeDcCiQueueRow.read(buf),
-            FcSequenceTypeDcCiQueueRow.read(buf),
-            FcSequenceTypeDcCiQueueRow.read(buf),
-            FcSequenceTypeDcCiQueueRow.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiQueueRepo) = (
-            FcString.allocationSize(value.`repositoryId`) +
-            FcString.allocationSize(value.`title`) +
-            FcString.allocationSize(value.`caption`) +
-            FcString.allocationSize(value.`phoneCaption`) +
-            FfiConverterLong.allocationSize(value.`inQueue`) +
-            FfiConverterBoolean.allocationSize(value.`quiet`) +
-            FcString.allocationSize(value.`quietCaption`) +
-            FcSequenceTypeDcCiQueueNow.allocationSize(value.`testing`) +
-            FcSequenceTypeDcCiQueueRow.allocationSize(value.`upNext`) +
-            FcSequenceTypeDcCiQueueRow.allocationSize(value.`waiting`) +
-            FcSequenceTypeDcCiQueueRow.allocationSize(value.`sentBack`) +
-            FcSequenceTypeDcCiQueueRow.allocationSize(value.`landed`)
-    )
-
-    override fun write(value: DcCiQueueRepo, buf: ByteBuffer) {
-            FcString.write(value.`repositoryId`, buf)
-            FcString.write(value.`title`, buf)
-            FcString.write(value.`caption`, buf)
-            FcString.write(value.`phoneCaption`, buf)
-            FfiConverterLong.write(value.`inQueue`, buf)
-            FfiConverterBoolean.write(value.`quiet`, buf)
-            FcString.write(value.`quietCaption`, buf)
-            FcSequenceTypeDcCiQueueNow.write(value.`testing`, buf)
-            FcSequenceTypeDcCiQueueRow.write(value.`upNext`, buf)
-            FcSequenceTypeDcCiQueueRow.write(value.`waiting`, buf)
-            FcSequenceTypeDcCiQueueRow.write(value.`sentBack`, buf)
-            FcSequenceTypeDcCiQueueRow.write(value.`landed`, buf)
-    }
-}
-
-internal object FcTypeDcCiQueueRow: FfiConverterRustBuffer<DcCiQueueRow> {
-    override fun read(buf: ByteBuffer): DcCiQueueRow {
-        return DcCiQueueRow(
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FcOptionalString.read(buf),
-            FcOptionalString.read(buf),
-            FcOptionalString.read(buf),
-            FcOptionalString.read(buf),
-            FcOptionalString.read(buf),
-            FfiConverterBoolean.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiQueueRow) = (
-            FcString.allocationSize(value.`id`) +
-            FcString.allocationSize(value.`pullRequestId`) +
-            FcString.allocationSize(value.`identifier`) +
-            FcString.allocationSize(value.`title`) +
-            FcString.allocationSize(value.`subtitle`) +
-            FcString.allocationSize(value.`glyph`) +
-            FcString.allocationSize(value.`tone`) +
-            FcOptionalString.allocationSize(value.`at`) +
-            FcOptionalString.allocationSize(value.`action`) +
-            FcOptionalString.allocationSize(value.`runId`) +
-            FcOptionalString.allocationSize(value.`jobId`) +
-            FcOptionalString.allocationSize(value.`url`) +
-            FfiConverterBoolean.allocationSize(value.`menu`)
-    )
-
-    override fun write(value: DcCiQueueRow, buf: ByteBuffer) {
-            FcString.write(value.`id`, buf)
-            FcString.write(value.`pullRequestId`, buf)
-            FcString.write(value.`identifier`, buf)
-            FcString.write(value.`title`, buf)
-            FcString.write(value.`subtitle`, buf)
-            FcString.write(value.`glyph`, buf)
-            FcString.write(value.`tone`, buf)
-            FcOptionalString.write(value.`at`, buf)
-            FcOptionalString.write(value.`action`, buf)
-            FcOptionalString.write(value.`runId`, buf)
-            FcOptionalString.write(value.`jobId`, buf)
-            FcOptionalString.write(value.`url`, buf)
-            FfiConverterBoolean.write(value.`menu`, buf)
-    }
-}
-
 internal object FcTypeDcCiReposPatch: FfiConverterRustBuffer<DcCiReposPatch> {
     override fun read(buf: ByteBuffer): DcCiReposPatch {
         return DcCiReposPatch(
@@ -2449,20 +2036,17 @@ internal object FcTypeDcCiRunActions: FfiConverterRustBuffer<DcCiRunActions> {
     override fun read(buf: ByteBuffer): DcCiRunActions {
         return DcCiRunActions(
             FcOptionalTypeDcCiPrimary.read(buf),
-            FfiConverterBoolean.read(buf),
             FcSequenceString.read(buf),
         )
     }
 
     override fun allocationSize(value: DcCiRunActions) = (
             FcOptionalTypeDcCiPrimary.allocationSize(value.`primary`) +
-            FfiConverterBoolean.allocationSize(value.`fix`) +
             FcSequenceString.allocationSize(value.`menu`)
     )
 
     override fun write(value: DcCiRunActions, buf: ByteBuffer) {
             FcOptionalTypeDcCiPrimary.write(value.`primary`, buf)
-            FfiConverterBoolean.write(value.`fix`, buf)
             FcSequenceString.write(value.`menu`, buf)
     }
 }
@@ -2520,54 +2104,9 @@ internal object FcTypeDcCiRunContext: FfiConverterRustBuffer<DcCiRunContext> {
     }
 }
 
-internal object FcTypeDcCiRunFilter: FfiConverterRustBuffer<DcCiRunFilter> {
-    override fun read(buf: ByteBuffer): DcCiRunFilter {
-        return DcCiRunFilter(
-            FcOptionalTypeDcCiFilter.read(buf),
-            FcOptionalString.read(buf),
-            FcOptionalTypeDcCiSource.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiRunFilter) = (
-            FcOptionalTypeDcCiFilter.allocationSize(value.`status`) +
-            FcOptionalString.allocationSize(value.`repositoryId`) +
-            FcOptionalTypeDcCiSource.allocationSize(value.`source`)
-    )
-
-    override fun write(value: DcCiRunFilter, buf: ByteBuffer) {
-            FcOptionalTypeDcCiFilter.write(value.`status`, buf)
-            FcOptionalString.write(value.`repositoryId`, buf)
-            FcOptionalTypeDcCiSource.write(value.`source`, buf)
-    }
-}
-
-internal object FcTypeDcCiRunGroup: FfiConverterRustBuffer<DcCiRunGroup> {
-    override fun read(buf: ByteBuffer): DcCiRunGroup {
-        return DcCiRunGroup(
-            FcString.read(buf),
-            FcString.read(buf),
-            FcSequenceTypeDcCiRunListRow.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiRunGroup) = (
-            FcString.allocationSize(value.`id`) +
-            FcString.allocationSize(value.`title`) +
-            FcSequenceTypeDcCiRunListRow.allocationSize(value.`rows`)
-    )
-
-    override fun write(value: DcCiRunGroup, buf: ByteBuffer) {
-            FcString.write(value.`id`, buf)
-            FcString.write(value.`title`, buf)
-            FcSequenceTypeDcCiRunListRow.write(value.`rows`, buf)
-    }
-}
-
 internal object FcTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimits> {
     override fun read(buf: ByteBuffer): DcCiRunLimits {
         return DcCiRunLimits(
-            FfiConverterLong.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterLong.read(buf),
@@ -2579,7 +2118,6 @@ internal object FcTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimits> {
             FfiConverterLong.allocationSize(value.`liveTailMs`) +
             FfiConverterLong.allocationSize(value.`logMaxLinesWide`) +
             FfiConverterLong.allocationSize(value.`logMaxLinesPhone`) +
-            FfiConverterLong.allocationSize(value.`fixLogLines`) +
             FfiConverterLong.allocationSize(value.`jobFilterAbove`)
     )
 
@@ -2587,7 +2125,6 @@ internal object FcTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimits> {
             FfiConverterLong.write(value.`liveTailMs`, buf)
             FfiConverterLong.write(value.`logMaxLinesWide`, buf)
             FfiConverterLong.write(value.`logMaxLinesPhone`, buf)
-            FfiConverterLong.write(value.`fixLogLines`, buf)
             FfiConverterLong.write(value.`jobFilterAbove`, buf)
     }
 }
@@ -2773,84 +2310,6 @@ internal object FcTypeDcCiRunPage: FfiConverterRustBuffer<DcCiRunPage> {
     }
 }
 
-internal object FcTypeDcCiRunnerChip: FfiConverterRustBuffer<DcCiRunnerChip> {
-    override fun read(buf: ByteBuffer): DcCiRunnerChip {
-        return DcCiRunnerChip(
-            FcString.read(buf),
-            FfiConverterBoolean.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiRunnerChip) = (
-            FcString.allocationSize(value.`label`) +
-            FfiConverterBoolean.allocationSize(value.`online`)
-    )
-
-    override fun write(value: DcCiRunnerChip, buf: ByteBuffer) {
-            FcString.write(value.`label`, buf)
-            FfiConverterBoolean.write(value.`online`, buf)
-    }
-}
-
-internal object FcTypeDcCiRunnerRow: FfiConverterRustBuffer<DcCiRunnerRow> {
-    override fun read(buf: ByteBuffer): DcCiRunnerRow {
-        return DcCiRunnerRow(
-            FcString.read(buf),
-            FcString.read(buf),
-            FcString.read(buf),
-            FfiConverterBoolean.read(buf),
-            FcOptionalString.read(buf),
-            FcOptionalString.read(buf),
-            FcOptionalString.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiRunnerRow) = (
-            FcString.allocationSize(value.`id`) +
-            FcString.allocationSize(value.`title`) +
-            FcString.allocationSize(value.`subtitle`) +
-            FfiConverterBoolean.allocationSize(value.`online`) +
-            FcOptionalString.allocationSize(value.`busy`) +
-            FcOptionalString.allocationSize(value.`queue`) +
-            FcOptionalString.allocationSize(value.`offlineSince`)
-    )
-
-    override fun write(value: DcCiRunnerRow, buf: ByteBuffer) {
-            FcString.write(value.`id`, buf)
-            FcString.write(value.`title`, buf)
-            FcString.write(value.`subtitle`, buf)
-            FfiConverterBoolean.write(value.`online`, buf)
-            FcOptionalString.write(value.`busy`, buf)
-            FcOptionalString.write(value.`queue`, buf)
-            FcOptionalString.write(value.`offlineSince`, buf)
-    }
-}
-
-internal object FcTypeDcCiRunnersPatch: FfiConverterRustBuffer<DcCiRunnersPatch> {
-    override fun read(buf: ByteBuffer): DcCiRunnersPatch {
-        return DcCiRunnersPatch(
-            FcOptionalSequenceString.read(buf),
-            FcSequenceString.read(buf),
-            FcSequenceTypeDcCiPageRunner.read(buf),
-            FcSequenceLong.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiRunnersPatch) = (
-            FcOptionalSequenceString.allocationSize(value.`order`) +
-            FcSequenceString.allocationSize(value.`removed`) +
-            FcSequenceTypeDcCiPageRunner.allocationSize(value.`rows`) +
-            FcSequenceLong.allocationSize(value.`at`)
-    )
-
-    override fun write(value: DcCiRunnersPatch, buf: ByteBuffer) {
-            FcOptionalSequenceString.write(value.`order`, buf)
-            FcSequenceString.write(value.`removed`, buf)
-            FcSequenceTypeDcCiPageRunner.write(value.`rows`, buf)
-            FcSequenceLong.write(value.`at`, buf)
-    }
-}
-
 internal object FcTypeDcCiRunsFilter: FfiConverterRustBuffer<DcCiRunsFilter> {
     override fun read(buf: ByteBuffer): DcCiRunsFilter {
         return DcCiRunsFilter(
@@ -2970,31 +2429,6 @@ internal object FcTypeDcCiRunsSnapshot: FfiConverterRustBuffer<DcCiRunsSnapshot>
     }
 }
 
-internal object FcTypeDcCiSessionsPatch: FfiConverterRustBuffer<DcCiSessionsPatch> {
-    override fun read(buf: ByteBuffer): DcCiSessionsPatch {
-        return DcCiSessionsPatch(
-            FcOptionalSequenceString.read(buf),
-            FcSequenceString.read(buf),
-            FcSequenceTypeDcCiPageSession.read(buf),
-            FcSequenceLong.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiSessionsPatch) = (
-            FcOptionalSequenceString.allocationSize(value.`order`) +
-            FcSequenceString.allocationSize(value.`removed`) +
-            FcSequenceTypeDcCiPageSession.allocationSize(value.`rows`) +
-            FcSequenceLong.allocationSize(value.`at`)
-    )
-
-    override fun write(value: DcCiSessionsPatch, buf: ByteBuffer) {
-            FcOptionalSequenceString.write(value.`order`, buf)
-            FcSequenceString.write(value.`removed`, buf)
-            FcSequenceTypeDcCiPageSession.write(value.`rows`, buf)
-            FcSequenceLong.write(value.`at`, buf)
-    }
-}
-
 internal object FcTypeDcCiStatusTone: FfiConverterRustBuffer<DcCiStatusTone> {
     override fun read(buf: ByteBuffer): DcCiStatusTone {
         return DcCiStatusTone(
@@ -3042,28 +2476,6 @@ internal object FcTypeDcCiStep: FfiConverterRustBuffer<DcCiStep> {
     }
 }
 
-internal object FcTypeDcCiTabCounts: FfiConverterRustBuffer<DcCiTabCounts> {
-    override fun read(buf: ByteBuffer): DcCiTabCounts {
-        return DcCiTabCounts(
-            FfiConverterLong.read(buf),
-            FfiConverterLong.read(buf),
-            FfiConverterLong.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiTabCounts) = (
-            FfiConverterLong.allocationSize(value.`overview`) +
-            FfiConverterLong.allocationSize(value.`train`) +
-            FfiConverterLong.allocationSize(value.`runners`)
-    )
-
-    override fun write(value: DcCiTabCounts, buf: ByteBuffer) {
-            FfiConverterLong.write(value.`overview`, buf)
-            FfiConverterLong.write(value.`train`, buf)
-            FfiConverterLong.write(value.`runners`, buf)
-    }
-}
-
 internal object FcTypeDcCiTraceItem: FfiConverterRustBuffer<DcCiTraceItem> {
     override fun read(buf: ByteBuffer): DcCiTraceItem {
         return DcCiTraceItem(
@@ -3083,25 +2495,6 @@ internal object FcTypeDcCiTraceItem: FfiConverterRustBuffer<DcCiTraceItem> {
             FcString.write(value.`title`, buf)
             FcTypeDcCiTraceStatus.write(value.`status`, buf)
             FcOptionalString.write(value.`description`, buf)
-    }
-}
-
-internal object FcTypeDcCiTrainEta: FfiConverterRustBuffer<DcCiTrainEta> {
-    override fun read(buf: ByteBuffer): DcCiTrainEta {
-        return DcCiTrainEta(
-            FcString.read(buf),
-            FfiConverterLong.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DcCiTrainEta) = (
-            FcString.allocationSize(value.`eta`) +
-            FfiConverterLong.allocationSize(value.`progress`)
-    )
-
-    override fun write(value: DcCiTrainEta, buf: ByteBuffer) {
-            FcString.write(value.`eta`, buf)
-            FfiConverterLong.write(value.`progress`, buf)
     }
 }
 
@@ -4926,20 +4319,6 @@ internal object FcTypeDcChildStreamPhase: FfiConverterRustBuffer<DcChildStreamPh
     }
 }
 
-internal object FcTypeDcCiFilter: FfiConverterRustBuffer<DcCiFilter> {
-    override fun read(buf: ByteBuffer) = try {
-        DcCiFilter.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
-
-    override fun allocationSize(value: DcCiFilter) = 4UL
-
-    override fun write(value: DcCiFilter, buf: ByteBuffer) {
-        buf.putInt(value.ordinal + 1)
-    }
-}
-
 internal object FcTypeDcCiPrimary: FfiConverterRustBuffer<DcCiPrimary> {
     override fun read(buf: ByteBuffer) = try {
         DcCiPrimary.values()[buf.getInt() - 1]
@@ -5006,20 +4385,6 @@ internal object FcTypeDcCiSource: FfiConverterRustBuffer<DcCiSource> {
     override fun allocationSize(value: DcCiSource) = 4UL
 
     override fun write(value: DcCiSource, buf: ByteBuffer) {
-        buf.putInt(value.ordinal + 1)
-    }
-}
-
-internal object FcTypeDcCiTab: FfiConverterRustBuffer<DcCiTab> {
-    override fun read(buf: ByteBuffer) = try {
-        DcCiTab.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
-
-    override fun allocationSize(value: DcCiTab) = 4UL
-
-    override fun write(value: DcCiTab, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -6412,58 +5777,6 @@ internal object FcOptionalTypeDcCiRunLink: FfiConverterRustBuffer<DcCiRunLink?> 
     }
 }
 
-internal object FcOptionalTypeDcCiRunnerChip: FfiConverterRustBuffer<DcCiRunnerChip?> {
-    override fun read(buf: ByteBuffer): DcCiRunnerChip? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FcTypeDcCiRunnerChip.read(buf)
-    }
-
-    override fun allocationSize(value: DcCiRunnerChip?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FcTypeDcCiRunnerChip.allocationSize(value)
-        }
-    }
-
-    override fun write(value: DcCiRunnerChip?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FcTypeDcCiRunnerChip.write(value, buf)
-        }
-    }
-}
-
-internal object FcOptionalTypeDcCiRunnersPatch: FfiConverterRustBuffer<DcCiRunnersPatch?> {
-    override fun read(buf: ByteBuffer): DcCiRunnersPatch? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FcTypeDcCiRunnersPatch.read(buf)
-    }
-
-    override fun allocationSize(value: DcCiRunnersPatch?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FcTypeDcCiRunnersPatch.allocationSize(value)
-        }
-    }
-
-    override fun write(value: DcCiRunnersPatch?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FcTypeDcCiRunnersPatch.write(value, buf)
-        }
-    }
-}
-
 internal object FcOptionalTypeDcCiRunsPatch: FfiConverterRustBuffer<DcCiRunsPatch?> {
     override fun read(buf: ByteBuffer): DcCiRunsPatch? {
         if (buf.get().toInt() == 0) {
@@ -6486,58 +5799,6 @@ internal object FcOptionalTypeDcCiRunsPatch: FfiConverterRustBuffer<DcCiRunsPatc
         } else {
             buf.put(1)
             FcTypeDcCiRunsPatch.write(value, buf)
-        }
-    }
-}
-
-internal object FcOptionalTypeDcCiSessionsPatch: FfiConverterRustBuffer<DcCiSessionsPatch?> {
-    override fun read(buf: ByteBuffer): DcCiSessionsPatch? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FcTypeDcCiSessionsPatch.read(buf)
-    }
-
-    override fun allocationSize(value: DcCiSessionsPatch?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FcTypeDcCiSessionsPatch.allocationSize(value)
-        }
-    }
-
-    override fun write(value: DcCiSessionsPatch?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FcTypeDcCiSessionsPatch.write(value, buf)
-        }
-    }
-}
-
-internal object FcOptionalTypeDcCiTrainEta: FfiConverterRustBuffer<DcCiTrainEta?> {
-    override fun read(buf: ByteBuffer): DcCiTrainEta? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FcTypeDcCiTrainEta.read(buf)
-    }
-
-    override fun allocationSize(value: DcCiTrainEta?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FcTypeDcCiTrainEta.allocationSize(value)
-        }
-    }
-
-    override fun write(value: DcCiTrainEta?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FcTypeDcCiTrainEta.write(value, buf)
         }
     }
 }
@@ -6854,32 +6115,6 @@ internal object FcOptionalTypeDcChatRowWord: FfiConverterRustBuffer<DcChatRowWor
     }
 }
 
-internal object FcOptionalTypeDcCiFilter: FfiConverterRustBuffer<DcCiFilter?> {
-    override fun read(buf: ByteBuffer): DcCiFilter? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FcTypeDcCiFilter.read(buf)
-    }
-
-    override fun allocationSize(value: DcCiFilter?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FcTypeDcCiFilter.allocationSize(value)
-        }
-    }
-
-    override fun write(value: DcCiFilter?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FcTypeDcCiFilter.write(value, buf)
-        }
-    }
-}
-
 internal object FcOptionalTypeDcCiPrimary: FfiConverterRustBuffer<DcCiPrimary?> {
     override fun read(buf: ByteBuffer): DcCiPrimary? {
         if (buf.get().toInt() == 0) {
@@ -6928,32 +6163,6 @@ internal object FcOptionalTypeDcCiRunKind: FfiConverterRustBuffer<DcCiRunKind?> 
         } else {
             buf.put(1)
             FcTypeDcCiRunKind.write(value, buf)
-        }
-    }
-}
-
-internal object FcOptionalTypeDcCiSource: FfiConverterRustBuffer<DcCiSource?> {
-    override fun read(buf: ByteBuffer): DcCiSource? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FcTypeDcCiSource.read(buf)
-    }
-
-    override fun allocationSize(value: DcCiSource?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FcTypeDcCiSource.allocationSize(value)
-        }
-    }
-
-    override fun write(value: DcCiSource?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FcTypeDcCiSource.write(value, buf)
         }
     }
 }
@@ -7032,32 +6241,6 @@ internal object FcOptionalSequenceString: FfiConverterRustBuffer<List<kotlin.Str
         } else {
             buf.put(1)
             FcSequenceString.write(value, buf)
-        }
-    }
-}
-
-internal object FcOptionalSequenceTypeDcCiRunKind: FfiConverterRustBuffer<List<DcCiRunKind>?> {
-    override fun read(buf: ByteBuffer): List<DcCiRunKind>? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FcSequenceTypeDcCiRunKind.read(buf)
-    }
-
-    override fun allocationSize(value: List<DcCiRunKind>?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FcSequenceTypeDcCiRunKind.allocationSize(value)
-        }
-    }
-
-    override fun write(value: List<DcCiRunKind>?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FcSequenceTypeDcCiRunKind.write(value, buf)
         }
     }
 }
@@ -7502,28 +6685,6 @@ internal object FcSequenceTypeDcCiJobListRow: FfiConverterRustBuffer<List<DcCiJo
     }
 }
 
-internal object FcSequenceTypeDcCiLiveRow: FfiConverterRustBuffer<List<DcCiLiveRow>> {
-    override fun read(buf: ByteBuffer): List<DcCiLiveRow> {
-        val len = buf.getInt()
-        return List<DcCiLiveRow>(len) {
-            FcTypeDcCiLiveRow.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DcCiLiveRow>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FcTypeDcCiLiveRow.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DcCiLiveRow>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FcTypeDcCiLiveRow.write(it, buf)
-        }
-    }
-}
-
 internal object FcSequenceTypeDcCiLogSection: FfiConverterRustBuffer<List<DcCiLogSection>> {
     override fun read(buf: ByteBuffer): List<DcCiLogSection> {
         val len = buf.getInt()
@@ -7542,28 +6703,6 @@ internal object FcSequenceTypeDcCiLogSection: FfiConverterRustBuffer<List<DcCiLo
         buf.putInt(value.size)
         value.iterator().forEach {
             FcTypeDcCiLogSection.write(it, buf)
-        }
-    }
-}
-
-internal object FcSequenceTypeDcCiNeedsRow: FfiConverterRustBuffer<List<DcCiNeedsRow>> {
-    override fun read(buf: ByteBuffer): List<DcCiNeedsRow> {
-        val len = buf.getInt()
-        return List<DcCiNeedsRow>(len) {
-            FcTypeDcCiNeedsRow.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DcCiNeedsRow>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FcTypeDcCiNeedsRow.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DcCiNeedsRow>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FcTypeDcCiNeedsRow.write(it, buf)
         }
     }
 }
@@ -7656,50 +6795,6 @@ internal object FcSequenceTypeDcCiPageRun: FfiConverterRustBuffer<List<DcCiPageR
     }
 }
 
-internal object FcSequenceTypeDcCiPageRunner: FfiConverterRustBuffer<List<DcCiPageRunner>> {
-    override fun read(buf: ByteBuffer): List<DcCiPageRunner> {
-        val len = buf.getInt()
-        return List<DcCiPageRunner>(len) {
-            FcTypeDcCiPageRunner.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DcCiPageRunner>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FcTypeDcCiPageRunner.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DcCiPageRunner>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FcTypeDcCiPageRunner.write(it, buf)
-        }
-    }
-}
-
-internal object FcSequenceTypeDcCiPageSession: FfiConverterRustBuffer<List<DcCiPageSession>> {
-    override fun read(buf: ByteBuffer): List<DcCiPageSession> {
-        val len = buf.getInt()
-        return List<DcCiPageSession>(len) {
-            FcTypeDcCiPageSession.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DcCiPageSession>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FcTypeDcCiPageSession.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DcCiPageSession>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FcTypeDcCiPageSession.write(it, buf)
-        }
-    }
-}
-
 internal object FcSequenceTypeDcCiPageTrain: FfiConverterRustBuffer<List<DcCiPageTrain>> {
     override fun read(buf: ByteBuffer): List<DcCiPageTrain> {
         val len = buf.getInt()
@@ -7766,94 +6861,6 @@ internal object FcSequenceTypeDcCiPageUser: FfiConverterRustBuffer<List<DcCiPage
     }
 }
 
-internal object FcSequenceTypeDcCiQueueMember: FfiConverterRustBuffer<List<DcCiQueueMember>> {
-    override fun read(buf: ByteBuffer): List<DcCiQueueMember> {
-        val len = buf.getInt()
-        return List<DcCiQueueMember>(len) {
-            FcTypeDcCiQueueMember.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DcCiQueueMember>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FcTypeDcCiQueueMember.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DcCiQueueMember>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FcTypeDcCiQueueMember.write(it, buf)
-        }
-    }
-}
-
-internal object FcSequenceTypeDcCiQueueNow: FfiConverterRustBuffer<List<DcCiQueueNow>> {
-    override fun read(buf: ByteBuffer): List<DcCiQueueNow> {
-        val len = buf.getInt()
-        return List<DcCiQueueNow>(len) {
-            FcTypeDcCiQueueNow.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DcCiQueueNow>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FcTypeDcCiQueueNow.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DcCiQueueNow>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FcTypeDcCiQueueNow.write(it, buf)
-        }
-    }
-}
-
-internal object FcSequenceTypeDcCiQueueRepo: FfiConverterRustBuffer<List<DcCiQueueRepo>> {
-    override fun read(buf: ByteBuffer): List<DcCiQueueRepo> {
-        val len = buf.getInt()
-        return List<DcCiQueueRepo>(len) {
-            FcTypeDcCiQueueRepo.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DcCiQueueRepo>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FcTypeDcCiQueueRepo.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DcCiQueueRepo>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FcTypeDcCiQueueRepo.write(it, buf)
-        }
-    }
-}
-
-internal object FcSequenceTypeDcCiQueueRow: FfiConverterRustBuffer<List<DcCiQueueRow>> {
-    override fun read(buf: ByteBuffer): List<DcCiQueueRow> {
-        val len = buf.getInt()
-        return List<DcCiQueueRow>(len) {
-            FcTypeDcCiQueueRow.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DcCiQueueRow>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FcTypeDcCiQueueRow.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DcCiQueueRow>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FcTypeDcCiQueueRow.write(it, buf)
-        }
-    }
-}
-
 internal object FcSequenceTypeDcCiRunChip: FfiConverterRustBuffer<List<DcCiRunChip>> {
     override fun read(buf: ByteBuffer): List<DcCiRunChip> {
         val len = buf.getInt()
@@ -7876,50 +6883,6 @@ internal object FcSequenceTypeDcCiRunChip: FfiConverterRustBuffer<List<DcCiRunCh
     }
 }
 
-internal object FcSequenceTypeDcCiRunGroup: FfiConverterRustBuffer<List<DcCiRunGroup>> {
-    override fun read(buf: ByteBuffer): List<DcCiRunGroup> {
-        val len = buf.getInt()
-        return List<DcCiRunGroup>(len) {
-            FcTypeDcCiRunGroup.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DcCiRunGroup>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FcTypeDcCiRunGroup.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DcCiRunGroup>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FcTypeDcCiRunGroup.write(it, buf)
-        }
-    }
-}
-
-internal object FcSequenceTypeDcCiRunListRow: FfiConverterRustBuffer<List<DcCiRunListRow>> {
-    override fun read(buf: ByteBuffer): List<DcCiRunListRow> {
-        val len = buf.getInt()
-        return List<DcCiRunListRow>(len) {
-            FcTypeDcCiRunListRow.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DcCiRunListRow>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FcTypeDcCiRunListRow.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DcCiRunListRow>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FcTypeDcCiRunListRow.write(it, buf)
-        }
-    }
-}
-
 internal object FcSequenceTypeDcCiRunOutcome: FfiConverterRustBuffer<List<DcCiRunOutcome>> {
     override fun read(buf: ByteBuffer): List<DcCiRunOutcome> {
         val len = buf.getInt()
@@ -7938,28 +6901,6 @@ internal object FcSequenceTypeDcCiRunOutcome: FfiConverterRustBuffer<List<DcCiRu
         buf.putInt(value.size)
         value.iterator().forEach {
             FcTypeDcCiRunOutcome.write(it, buf)
-        }
-    }
-}
-
-internal object FcSequenceTypeDcCiRunnerRow: FfiConverterRustBuffer<List<DcCiRunnerRow>> {
-    override fun read(buf: ByteBuffer): List<DcCiRunnerRow> {
-        val len = buf.getInt()
-        return List<DcCiRunnerRow>(len) {
-            FcTypeDcCiRunnerRow.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DcCiRunnerRow>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FcTypeDcCiRunnerRow.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DcCiRunnerRow>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FcTypeDcCiRunnerRow.write(it, buf)
         }
     }
 }
@@ -8664,28 +7605,6 @@ internal object FcSequenceTypeDcWatch: FfiConverterRustBuffer<List<DcWatch>> {
         buf.putInt(value.size)
         value.iterator().forEach {
             FcTypeDcWatch.write(it, buf)
-        }
-    }
-}
-
-internal object FcSequenceTypeDcCiRunKind: FfiConverterRustBuffer<List<DcCiRunKind>> {
-    override fun read(buf: ByteBuffer): List<DcCiRunKind> {
-        val len = buf.getInt()
-        return List<DcCiRunKind>(len) {
-            FcTypeDcCiRunKind.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DcCiRunKind>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FcTypeDcCiRunKind.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DcCiRunKind>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FcTypeDcCiRunKind.write(it, buf)
         }
     }
 }

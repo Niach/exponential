@@ -25,6 +25,26 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-10-local-genui-models`,
+    date: `2026-12-10`,
+    title: `Private local models for generated UI`,
+    summary: `Desktop and CLI 0.14.203: a device can generate UI with your own local model, shared only with you over P2P, with Claude Haiku as the fallback.`,
+    body: `- **Local genUI models**: import a model on your device; it runs on a pinned llama-server, always grammar-constrained, and only you can use it over P2P.
+- **Fallback**: when the local model can't answer, Claude Haiku takes over.
+- **Steadier sessions**: settings overlays stay on top, skills that are on by default reach every session, and an ended session is reported once.`,
+  },
+  {
+    id: `2026-12-10-ci-runs-list`,
+    date: `2026-12-10`,
+    title: `CI as one runs list, issue links that open the right team, and steadier apps`,
+    summary: `Desktop and CLI 0.14.202, Android 0.14.174 and iOS 0.14.156 (after App Store review): CI is one runs list with a job graph and logs on every platform, issue links open the issue's own team, and the apps no longer crash on too many open files or a closed chats index.`,
+    body: `- **CI runs list**: the CI page is one list of runs; a run shows its job graph and logs, and the CI badge counts running jobs.
+- **Issue links**: chat issue chips and #IDENT links open the issue in its own team.
+- **Plan pages**: the page's question sits in a centred footer, clear of the floating button.
+- **Quieter badges**: the Chats badge is always muted, and the Teams tree never shows a badge.
+- **Fixes**: the desktop and CLI fail softly when out of file descriptors, Android survives a closed chats index, and eDE services react to their daemons instead of polling.`,
+  },
+  {
     id: `2026-12-09-quicker-frames`,
     date: `2026-12-09`,
     title: `Quicker frames on the desktop, a quieter idle eDE, and one picker`,

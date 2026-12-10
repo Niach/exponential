@@ -2381,6 +2381,27 @@
       "when": 1796759583593,
       "tag": "0339_greedy_colonel_america",
       "breakpoints": true
+    },
+    {
+      "idx": 340,
+      "version": "7",
+      "when": 1796823118347,
+      "tag": "0340_exp2302_device_models_private",
+      "breakpoints": true
+    },
+    {
+      "idx": 341,
+      "version": "7",
+      "when": 1796902354969,
+      "tag": "0341_exp2677_event_log_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 342,
+      "version": "7",
+      "when": 1796905302862,
+      "tag": "0342_exp2679_event_webhooks",
+      "breakpoints": true
     }
   ]
 }

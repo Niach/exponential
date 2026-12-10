@@ -1,0 +1,1087 @@
+root ::= "<a2ui>\nsurface(\"main\")\n" (xtheme "\n")? (data "\n"){0,64} (xclasses "\n")? "root = " component "\n" (stmt "\n"){0,300} "</a2ui>"
+stmt ::= data | xid " = " component
+xclasses ::= xk1
+xk1 ::= "style(k1, " XSWORDS ")" ("\n" xk2)?
+xk2 ::= "style(k2, " XSWORDS ")" ("\n" xk3)?
+xk3 ::= "style(k3, " XSWORDS ")" ("\n" xk4)?
+xk4 ::= "style(k4, " XSWORDS ")" ("\n" xk5)?
+xk5 ::= "style(k5, " XSWORDS ")" ("\n" xk6)?
+xk6 ::= "style(k6, " XSWORDS ")" ("\n" xk7)?
+xk7 ::= "style(k7, " XSWORDS ")" ("\n" xk8)?
+xk8 ::= "style(k8, " XSWORDS ")" ("\n" xk9)?
+xk9 ::= "style(k9, " XSWORDS ")" ("\n" xk10)?
+xk10 ::= "style(k10, " XSWORDS ")" ("\n" xk11)?
+xk11 ::= "style(k11, " XSWORDS ")" ("\n" xk12)?
+xk12 ::= "style(k12, " XSWORDS ")" ("\n" xk13)?
+xk13 ::= "style(k13, " XSWORDS ")" ("\n" xk14)?
+xk14 ::= "style(k14, " XSWORDS ")" ("\n" xk15)?
+xk15 ::= "style(k15, " XSWORDS ")" ("\n" xk16)?
+xk16 ::= "style(k16, " XSWORDS ")" ("\n" xk17)?
+xk17 ::= "style(k17, " XSWORDS ")" ("\n" xk18)?
+xk18 ::= "style(k18, " XSWORDS ")" ("\n" xk19)?
+xk19 ::= "style(k19, " XSWORDS ")" ("\n" xk20)?
+xk20 ::= "style(k20, " XSWORDS ")" ("\n" xk21)?
+xk21 ::= "style(k21, " XSWORDS ")" ("\n" xk22)?
+xk22 ::= "style(k22, " XSWORDS ")" ("\n" xk23)?
+xk23 ::= "style(k23, " XSWORDS ")" ("\n" xk24)?
+xk24 ::= "style(k24, " XSWORDS ")" ("\n" xk25)?
+xk25 ::= "style(k25, " XSWORDS ")" ("\n" xk26)?
+xk26 ::= "style(k26, " XSWORDS ")" ("\n" xk27)?
+xk27 ::= "style(k27, " XSWORDS ")" ("\n" xk28)?
+xk28 ::= "style(k28, " XSWORDS ")" ("\n" xk29)?
+xk29 ::= "style(k29, " XSWORDS ")" ("\n" xk30)?
+xk30 ::= "style(k30, " XSWORDS ")" ("\n" xk31)?
+xk31 ::= "style(k31, " XSWORDS ")" ("\n" xk32)?
+xk32 ::= "style(k32, " XSWORDS ")" ("\n" xk33)?
+xk33 ::= "style(k33, " XSWORDS ")" ("\n" xk34)?
+xk34 ::= "style(k34, " XSWORDS ")" ("\n" xk35)?
+xk35 ::= "style(k35, " XSWORDS ")" ("\n" xk36)?
+xk36 ::= "style(k36, " XSWORDS ")" ("\n" xk37)?
+xk37 ::= "style(k37, " XSWORDS ")" ("\n" xk38)?
+xk38 ::= "style(k38, " XSWORDS ")" ("\n" xk39)?
+xk39 ::= "style(k39, " XSWORDS ")" ("\n" xk40)?
+xk40 ::= "style(k40, " XSWORDS ")" ("\n" xk41)?
+xk41 ::= "style(k41, " XSWORDS ")" ("\n" xk42)?
+xk42 ::= "style(k42, " XSWORDS ")" ("\n" xk43)?
+xk43 ::= "style(k43, " XSWORDS ")" ("\n" xk44)?
+xk44 ::= "style(k44, " XSWORDS ")" ("\n" xk45)?
+xk45 ::= "style(k45, " XSWORDS ")" ("\n" xk46)?
+xk46 ::= "style(k46, " XSWORDS ")" ("\n" xk47)?
+xk47 ::= "style(k47, " XSWORDS ")" ("\n" xk48)?
+xk48 ::= "style(k48, " XSWORDS ")" ("\n" xk49)?
+xk49 ::= "style(k49, " XSWORDS ")" ("\n" xk50)?
+xk50 ::= "style(k50, " XSWORDS ")" ("\n" xk51)?
+xk51 ::= "style(k51, " XSWORDS ")" ("\n" xk52)?
+xk52 ::= "style(k52, " XSWORDS ")" ("\n" xk53)?
+xk53 ::= "style(k53, " XSWORDS ")" ("\n" xk54)?
+xk54 ::= "style(k54, " XSWORDS ")" ("\n" xk55)?
+xk55 ::= "style(k55, " XSWORDS ")" ("\n" xk56)?
+xk56 ::= "style(k56, " XSWORDS ")" ("\n" xk57)?
+xk57 ::= "style(k57, " XSWORDS ")" ("\n" xk58)?
+xk58 ::= "style(k58, " XSWORDS ")" ("\n" xk59)?
+xk59 ::= "style(k59, " XSWORDS ")" ("\n" xk60)?
+xk60 ::= "style(k60, " XSWORDS ")" ("\n" xk61)?
+xk61 ::= "style(k61, " XSWORDS ")" ("\n" xk62)?
+xk62 ::= "style(k62, " XSWORDS ")" ("\n" xk63)?
+xk63 ::= "style(k63, " XSWORDS ")" ("\n" xk64)?
+xk64 ::= "style(k64, " XSWORDS ")"
+data ::= abspath " = " dataval
+component ::= c14 | c43 | c49 | c57 | c59 | c62 | c77 | c94 | c98 | c108 | c119 | c129 | c135 | c141 | c156 | c158 | c181 | c185 | c191 | c214 | c216 | c221 | c224 | c230 | c241 | c249 | c251 | c255 | c257 | c261 | c266 | c275 | c291 | c306 | c315 | c319 | c321 | c327 | c342 | c346 | c350 | c359 | c368 | c378 | c389 | c400 | c411 | c420 | c422 | c438 | c447 | c452 | c454 | c467 | c473 | c475 | c483 | c491 | c495 | c497 | c506 | c510 | c520 | c545 | c560 | c562 | c566 | c577 | c588 | c601 | c605 | c611 | c618 | c620 | c627 | c629 | c642 | c651 | c655 | c659 | c663 | c667 | c671 | c675 | c679 | c696 | c709 | c716 | c723 | c729 | c733 | c745 | c749 | c753 | c766 | c773 | c786 | c797 | c809 | c825 | c827 | c831 | c833 | c847 | c854 | c861 | c870 | c877 | c884 | c887 | c889 | c895 | c901 | c905 | c907 | c911 | c915 | c922 | c932 | c939
+fname ::= "formatRelativeTime" | "formatCurrency" | "formatDuration" | "formatPercent" | "formatString" | "formatNumber" | "formatDate" | "pluralize" | "required" | "fallback" | "coalesce" | "dateTime" | "dateDiff" | "numeric" | "openUrl" | "percent" | "dateAdd" | "startOf" | "weekday" | "isoWeek" | "length" | "concat" | "filter" | "orElse" | "regex" | "email" | "clamp" | "round" | "floor" | "today" | "endOf" | "hours" | "cond" | "text" | "fill" | "bind" | "ceil" | "expr" | "and" | "not" | "add" | "sub" | "map" | "len" | "set" | "mul" | "div" | "mod" | "abs" | "min" | "max" | "now" | "or" | "eq" | "lt" | "@index"
+call ::= fname "(" (arg (", " arg){0,31})? ")"
+arg ::= (ident "=")? any
+anylist ::= "[" (any (", " any){0,127})? "]"
+anymap ::= "{" (key ": " any (", " key ": " any){0,63})? "}"
+any ::= string | number | boolean | "null" | path | event | template | call | anylist | anymap | ident | check
+check ::= "?" fname ("(" (arg (", " arg){0,31})? ")")?
+dataval ::= string | number | boolean | "null" | path | event | template | call | datalist | datamap | check
+datalist ::= "[" (dataval (", " dataval){0,127})? "]"
+datamap ::= "{" (key ": " dataval (", " key ": " dataval){0,63})? "}"
+checks ::= check | "[" (check (", " check){0,127})? "]"
+event ::= "Event(" string (", " anymap)? (", " "userMessage=" (string | path | call))? ")"
+action ::= event | call | "[" (event | call) (", " (event | call)){0,127} "]" | anymap
+idref ::= ident | string | component
+idlist ::= "[" (idref (", " idref){0,127})? "]"
+template ::= "_template(" path ", " ident (", " ident "=" any){0,31} ")"
+children ::= idlist | template | idref
+key ::= ident | string
+boolean ::= "true" | "false"
+ws ::= " "
+xid ::= [A-Za-qs-z_] [A-Za-z0-9_]{0,63} | "r" xid2
+xid2 ::= ([0-9A-Za-np-z_] [A-Za-z0-9_]{0,62} | "o" xid3)?
+xid3 ::= ([0-9A-Za-np-z_] [A-Za-z0-9_]{0,61} | "o" xid4)?
+xid4 ::= ([0-9A-Za-su-z_] [A-Za-z0-9_]{0,60} | "t" xid5)?
+xid5 ::= [0-9A-Za-z_] [A-Za-z0-9_]{0,59}
+null1 ::= "null"
+u2 ::= boolean | null1
+u3 ::= children | null1
+kv5 ::= "press" ": " action | "toggle" ": " action | "hover" ": " action | "auxPress" ": " action | "scroll" ": " action | key ": " action
+map6 ::= "{" (kv5 (", " kv5){0,63})? "}"
+u7 ::= map6 | call
+tonboxx4 ::= u7
+u8 ::= tonboxx4 | null1
+u9 ::= boolean | path | call
+u10 ::= u9 | null1
+enum11 ::= "\"pulse\"" | "\"spin\"" | "\"fade-in\"" | "\"slide-in-up\"" | "\"slide-in-down\"" | "\"slide-in-left\"" | "\"slide-in-right\"" | "\"shimmer\""
+enum12 ::= "\"fade-out\"" | "\"slide-out-up\"" | "\"slide-out-down\"" | "\"slide-out-left\"" | "\"slide-out-right\""
+kw13 ::= "style=" anymap | "pressable=" u2 | "children=" u3 | "on=" u8 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c14 ::= "Box(" (kw13 (", " kw13){0,31})? ")"
+enum15 ::= "\"horizontal\"" | "\"vertical\""
+u16 ::= enum15 | path | call
+kv17 ::= "base" ": " enum15 | "sm" ": " enum15 | "md" ": " enum15 | "lg" ": " enum15 | "xl" ": " enum15
+map18 ::= "{" (kv17 (", " kv17){0,63})? "}"
+u19 ::= u16 | map18
+u20 ::= u19 | null1
+enum21 ::= "\"none\"" | "\"xs\"" | "\"sm\"" | "\"md\"" | "\"lg\"" | "\"xl\""
+kv22 ::= "base" ": " enum21 | "sm" ": " enum21 | "md" ": " enum21 | "lg" ": " enum21 | "xl" ": " enum21
+map23 ::= "{" (kv22 (", " kv22){0,63})? "}"
+u24 ::= enum21 | map23
+u25 ::= u24 | null1
+enum26 ::= "\"start\"" | "\"center\"" | "\"end\"" | "\"stretch\""
+u27 ::= enum26 | path | call
+kv28 ::= "base" ": " enum26 | "sm" ": " enum26 | "md" ": " enum26 | "lg" ": " enum26 | "xl" ": " enum26
+map29 ::= "{" (kv28 (", " kv28){0,63})? "}"
+u30 ::= u27 | map29
+u31 ::= u30 | null1
+enum32 ::= "\"start\"" | "\"center\"" | "\"end\"" | "\"between\"" | "\"around\"" | "\"evenly\""
+u33 ::= enum32 | path | call
+kv34 ::= "base" ": " enum32 | "sm" ": " enum32 | "md" ": " enum32 | "lg" ": " enum32 | "xl" ": " enum32
+map35 ::= "{" (kv34 (", " kv34){0,63})? "}"
+u36 ::= u33 | map35
+u37 ::= u36 | null1
+kv38 ::= "base" ": " boolean | "sm" ": " boolean | "md" ": " boolean | "lg" ": " boolean | "xl" ": " boolean
+map39 ::= "{" (kv38 (", " kv38){0,63})? "}"
+u40 ::= boolean | map39
+u41 ::= u40 | null1
+kw42 ::= "direction=" u20 | "gap=" u25 | "align=" u31 | "justify=" u37 | "wrap=" u41 | "style=" anymap | "children=" u3 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c43 ::= "Stack(" (kw42 (", " kw42){0,31})? ")"
+kv44 ::= "base" ": " number | "sm" ": " number | "md" ": " number | "lg" ": " number | "xl" ": " number
+map45 ::= "{" (kv44 (", " kv44){0,63})? "}"
+u46 ::= number | map45
+u47 ::= u46 | null1
+kw48 ::= "columns=" u47 | "gap=" u25 | "style=" anymap | "children=" u3 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c49 ::= "Grid(" (kw48 (", " kw48){0,31})? ")"
+u50 ::= string | null1
+kv52 ::= "press" ": " action | key ": " action
+map53 ::= "{" (kv52 (", " kv52){0,63})? "}"
+u54 ::= map53 | call
+toncardx51 ::= u54
+u55 ::= toncardx51 | null1
+kw56 ::= "title=" u50 | "description=" u50 | "padded=" u2 | "style=" anymap | "pressable=" u2 | "children=" u3 | "on=" u55 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c57 ::= "Card(" (kw56 (", " kw56){0,31})? ")"
+kw58 ::= "title=" u50 | "style=" anymap | "children=" u3 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c59 ::= "Window(" (kw58 (", " kw58){0,31})? ")"
+u60 ::= enum15 | null1
+kw61 ::= "orientation=" u60 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c62 ::= "Separator(" (kw61 (", " kw61){0,31})? ")"
+enum63 ::= "\"vertical\"" | "\"horizontal\""
+u64 ::= enum63 | null1
+u65 ::= enum21 | null1
+u66 ::= number | null1
+kv68 ::= "section" ": " idref
+map69 ::= "{" (kv68 (", " kv68){0,63})? "}"
+tslotslistx67 ::= map69
+u70 ::= tslotslistx67 | null1
+kv72 ::= "move" ": " action | key ": " action
+map73 ::= "{" (kv72 (", " kv72){0,63})? "}"
+u74 ::= map73 | call
+tonlistx71 ::= u74
+u75 ::= tonlistx71 | null1
+kw76 ::= "direction=" u64 | "gap=" u65 | "divided=" u2 | "sectionBy=" u50 | "stickyHeaders=" u2 | "reorderable=" u2 | "maxDepth=" u66 | "style=" anymap | "children=" u3 | "slots=" u70 | "on=" u75 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c77 ::= "List(" (kw76 (", " kw76){0,31})? ")"
+u78 ::= enum15 | map18
+u79 ::= u78 | null1
+list80 ::= "[" (number (", " number){0,127})? "]"
+u81 ::= list80 | path | call
+u82 ::= u81 | null1
+kv84 ::= "min" ": " number | "max" ": " number | "collapsible" ": " boolean
+map85 ::= "{" (kv84 (", " kv84){0,63})? "}"
+tpanelx83 ::= map85
+list86 ::= "[" (tpanelx83 (", " tpanelx83){0,127})? "]"
+u87 ::= list86 | null1
+kv89 ::= "change" ": " action | key ": " action
+map90 ::= "{" (kv89 (", " kv89){0,63})? "}"
+u91 ::= map90 | call
+tonresizablex88 ::= u91
+u92 ::= tonresizablex88 | null1
+kw93 ::= "direction=" u79 | "sizes=" u82 | "panels=" u87 | "handle=" u2 | "style=" anymap | "children=" u3 | "on=" u92 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c94 ::= "Resizable(" (kw93 (", " kw93){0,31})? ")"
+enum95 ::= "\"vertical\"" | "\"horizontal\"" | "\"both\""
+u96 ::= enum95 | null1
+kw97 ::= "direction=" u96 | "maxHeight=" u66 | "style=" anymap | "children=" u3 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c98 ::= "ScrollArea(" (kw97 (", " kw97){0,31})? ")"
+enum99 ::= "\"left\"" | "\"right\""
+u100 ::= enum99 | null1
+enum101 ::= "\"never\"" | "\"sm\"" | "\"md\"" | "\"lg\"" | "\"xl\""
+u102 ::= enum101 | null1
+kv104 ::= "sidebar" ": " idref
+map105 ::= "{" (kv104 (", " kv104){0,63})? "}"
+tslotssidebarx103 ::= map105
+u106 ::= tslotssidebarx103 | null1
+kw107 ::= "side=" u100 | "width=" u66 | "collapseBelow=" u102 | "collapsed=" u10 | "rail=" u2 | "children=" u3 | "slots=" u106 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c108 ::= "Sidebar(" (kw107 (", " kw107){0,31})? ")"
+kv110 ::= "list" ": " idref
+map111 ::= "{" (kv110 (", " kv110){0,63})? "}"
+tslotssplitviewx109 ::= map111
+u112 ::= tslotssplitviewx109 | null1
+kv114 ::= "back" ": " action | key ": " action
+map115 ::= "{" (kv114 (", " kv114){0,63})? "}"
+u116 ::= map115 | call
+tonsplitviewx113 ::= u116
+u117 ::= tonsplitviewx113 | null1
+kw118 ::= "open=" u10 | "width=" u66 | "children=" u3 | "slots=" u112 | "on=" u117 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c119 ::= "SplitView(" (kw118 (", " kw118){0,31})? ")"
+u120 ::= string | path | call
+u121 ::= u120 | null1
+kv123 ::= "leading" ": " idref | "trailing" ": " idref
+map124 ::= "{" (kv123 (", " kv123){0,63})? "}"
+tslotsappbarx122 ::= map124
+u125 ::= tslotsappbarx122 | null1
+tonappbarx126 ::= u116
+u127 ::= tonappbarx126 | null1
+kw128 ::= "title=" u121 | "subtitle=" u121 | "back=" u2 | "slots=" u125 | "on=" u127 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c129 ::= "AppBar(" (kw128 (", " kw128){0,31})? ")"
+tslotspagex130 ::= map124
+u131 ::= tslotspagex130 | null1
+tonpagex132 ::= u116
+u133 ::= tonpagex132 | null1
+kw134 ::= "title=" u121 | "subtitle=" u121 | "back=" u2 | "padded=" u2 | "children=" u3 | "slots=" u131 | "on=" u133 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c135 ::= "Page(" (kw134 (", " kw134){0,31})? ")"
+kv137 ::= "trailing" ": " idref
+map138 ::= "{" (kv137 (", " kv137){0,63})? "}"
+tslotstoolbarx136 ::= map138
+u139 ::= tslotstoolbarx136 | null1
+kw140 ::= "gap=" u65 | "children=" u3 | "slots=" u139 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c141 ::= "Toolbar(" (kw140 (", " kw140){0,31})? ")"
+u142 ::= number | path | call
+u143 ::= u142 | null1
+enum144 ::= "\"a-large-small\"" | "\"action-chat\"" | "\"action-create\"" | "\"action-default\"" | "\"action-repository\"" | "\"action-run\"" | "\"action-suggestion\"" | "\"activity\"" | "\"admin-connections\"" | "\"admin-conversions\"" | "\"admin-email\"" | "\"admin-overview\"" | "\"admin-performance\"" | "\"admin-suppress\"" | "\"admin-suppressed\"" | "\"anchor\"" | "\"app-editor-chat\"" | "\"archive\"" | "\"archive-restore\"" | "\"arrow-down\"" | "\"arrow-down-left\"" | "\"arrow-left\"" | "\"arrow-left-right\"" | "\"arrow-right\"" | "\"arrow-up\"" | "\"arrow-up-left\"" | "\"arrow-up-right\"" | "\"at-sign\"" | "\"atom\"" | "\"attachment-archive\"" | "\"attachment-audio\"" | "\"attachment-code\"" | "\"attachment-file\"" | "\"attachment-image\"" | "\"attachment-spreadsheet\"" | "\"attachment-text\"" | "\"attachment-video\"" | "\"audio-lines\"" | "\"auth-passkey\"" | "\"automation-off\"" | "\"award\"" | "\"ban\"" | "\"battery-charging\"" | "\"battery-medium\"" | "\"bell\"" | "\"bell-off\"" | "\"bluetooth\"" | "\"board-flow\"" | "\"bold\"" | "\"book-open\"" | "\"bookmark\"" | "\"bot\"" | "\"boxes\"" | "\"braces\"" | "\"brain\"" | "\"brand-claude\"" | "\"brand-codex\"" | "\"brand-exponential\"" | "\"briefcase\"" | "\"brush-cleaning\"" | "\"bug\"" | "\"building\"" | "\"building-2\"" | "\"calculator\"" | "\"calendar\"" | "\"calendar-days\"" | "\"call-end\"" | "\"call-incoming\"" | "\"call-mute\"" | "\"call-speaker\"" | "\"call-speaker-off\"" | "\"call-unmute\"" | "\"camera\"" | "\"car\"" | "\"chart-line\"" | "\"chat-results\"" | "\"check\"" | "\"check-check\"" | "\"chevron-down\"" | "\"chevron-left\"" | "\"chevron-right\"" | "\"chevron-up\"" | "\"chevrons-up-down\"" | "\"ci-failed\"" | "\"ci-passed\"" | "\"ci-queued\"" | "\"ci-running\"" | "\"ci-skipped\"" | "\"circle\"" | "\"circle-arrow-up\"" | "\"circle-check\"" | "\"circle-dashed\"" | "\"circle-dot\"" | "\"circle-pause\"" | "\"circle-play\"" | "\"circle-question-mark\"" | "\"circle-slash\"" | "\"circle-stop\"" | "\"circle-user\"" | "\"circle-x\"" | "\"clipboard-list\"" | "\"clock\"" | "\"cloud\"" | "\"code\"" | "\"coding-assistant\"" | "\"coding-command\"" | "\"coding-compact\"" | "\"coding-diff\"" | "\"coding-ended\"" | "\"coding-in-review\"" | "\"coding-needs-input\"" | "\"coding-plan\"" | "\"coding-running\"" | "\"coding-start\"" | "\"coding-stop\"" | "\"coding-subagent\"" | "\"coding-tool\"" | "\"coffee\"" | "\"compass\"" | "\"computer\"" | "\"copy\"" | "\"corner-down-right\"" | "\"cpu\"" | "\"credit-card\"" | "\"crown\"" | "\"database\"" | "\"download\"" | "\"droplet\"" | "\"dumbbell\"" | "\"ear\"" | "\"ede-battery\"" | "\"ede-battery-charging\"" | "\"ede-bluetooth\"" | "\"ede-brightness\"" | "\"ede-lock\"" | "\"ede-power\"" | "\"ede-suspend\"" | "\"ede-wifi\"" | "\"ede-window\"" | "\"ede-wired\"" | "\"ede-workspaces\"" | "\"editor-bold\"" | "\"editor-clear-formatting\"" | "\"editor-code\"" | "\"editor-emoji\"" | "\"editor-heading-1\"" | "\"editor-heading-2\"" | "\"editor-heading-3\"" | "\"editor-image\"" | "\"editor-issue-ref\"" | "\"editor-italic\"" | "\"editor-link\"" | "\"editor-list\"" | "\"editor-list-ordered\"" | "\"editor-list-todo\"" | "\"editor-mention\"" | "\"editor-quote\"" | "\"editor-strikethrough\"" | "\"editor-text\"" | "\"editor-text-format\"" | "\"editor-unlink\"" | "\"ellipsis\"" | "\"ellipsis-vertical\"" | "\"ethernet-port\"" | "\"event-assignee-changed\"" | "\"event-board-moved\"" | "\"event-estimate-changed\"" | "\"event-label-added\"" | "\"event-label-removed\"" | "\"event-priority-changed\"" | "\"event-relation-added\"" | "\"event-relation-removed\"" | "\"event-status-changed\"" | "\"event-title-changed\"" | "\"external-link\"" | "\"eye\"" | "\"eye-off\"" | "\"fast-forward\"" | "\"file\"" | "\"file-archive\"" | "\"file-audio\"" | "\"file-code\"" | "\"file-diff\"" | "\"file-image\"" | "\"file-pen-line\"" | "\"file-play\"" | "\"file-spreadsheet\"" | "\"file-text\"" | "\"files\"" | "\"fingerprint\"" | "\"flag\"" | "\"flame\"" | "\"flask-conical\"" | "\"fold-vertical\"" | "\"folder\"" | "\"folder-kanban\"" | "\"folder-open\"" | "\"gamepad-2\"" | "\"gauge\"" | "\"gem\"" | "\"gift\"" | "\"git-branch\"" | "\"git-compare-arrows\"" | "\"git-merge\"" | "\"git-pull-request\"" | "\"github\"" | "\"globe\"" | "\"graduation-cap\"" | "\"guide-changes\"" | "\"hammer\"" | "\"hand\"" | "\"hard-drive\"" | "\"hash\"" | "\"heading-1\"" | "\"heading-2\"" | "\"heading-3\"" | "\"headphones\"" | "\"heart\"" | "\"heart-off\"" | "\"history\"" | "\"hourglass\"" | "\"house\"" | "\"image\"" | "\"images\"" | "\"inbox\"" | "\"info\"" | "\"italic\"" | "\"key\"" | "\"landmark\"" | "\"laptop\"" | "\"layers\"" | "\"layers-2\"" | "\"layout-dashboard\"" | "\"layout-grid\"" | "\"leaf\"" | "\"life-buoy\"" | "\"lightbulb\"" | "\"link\"" | "\"link-2\"" | "\"list\"" | "\"list-checks\"" | "\"list-end\"" | "\"list-ordered\"" | "\"list-todo\"" | "\"list-tree\"" | "\"loader-circle\"" | "\"lock\"" | "\"lock-open\"" | "\"log-in\"" | "\"log-out\"" | "\"mail\"" | "\"mail-open\"" | "\"mail-warning\"" | "\"map\"" | "\"map-pin\"" | "\"maximize-2\"" | "\"media-fast-forward\"" | "\"media-rewind\"" | "\"media-skip-next\"" | "\"media-skip-previous\"" | "\"media-volume-down\"" | "\"media-volume-mute\"" | "\"media-volume-off\"" | "\"media-volume-up\"" | "\"megaphone\"" | "\"menu\"" | "\"message-circle\"" | "\"message-square\"" | "\"message-square-plus\"" | "\"message-square-reply\"" | "\"mic\"" | "\"mic-off\"" | "\"microscope\"" | "\"minimize-2\"" | "\"minus\"" | "\"monitor\"" | "\"monitor-off\"" | "\"monitor-up\"" | "\"moon\"" | "\"mountain\"" | "\"move\"" | "\"music\"" | "\"nav-account\"" | "\"nav-actions\"" | "\"nav-admin\"" | "\"nav-apps\"" | "\"nav-boards\"" | "\"nav-changelog\"" | "\"nav-chats\"" | "\"nav-ci\"" | "\"nav-computer\"" | "\"nav-create-issue\"" | "\"nav-devices\"" | "\"nav-drafts\"" | "\"nav-files\"" | "\"nav-getting-started\"" | "\"nav-home\"" | "\"nav-inbox\"" | "\"nav-issues\"" | "\"nav-my-issues\"" | "\"nav-needs-you\"" | "\"nav-notifications\"" | "\"nav-rail-collapse\"" | "\"nav-rail-expand\"" | "\"nav-report-bug\"" | "\"nav-search\"" | "\"nav-settings\"" | "\"nav-sign-out\"" | "\"nav-source-control\"" | "\"nav-team-switcher\"" | "\"nav-terminal\"" | "\"nav-threads\"" | "\"newspaper\"" | "\"notification-agent-message\"" | "\"notification-agent-signed-out\"" | "\"notification-issue-assigned\"" | "\"notification-issue-comment\"" | "\"notification-issue-created\"" | "\"notification-issue-mention\"" | "\"notification-issue-status-changed\"" | "\"notification-mark-read\"" | "\"notification-mute\"" | "\"notification-pr-merged\"" | "\"notification-pr-opened\"" | "\"notification-reporter-reply\"" | "\"notification-session-blocked\"" | "\"os-apple\"" | "\"os-linux\"" | "\"os-windows\"" | "\"package\"" | "\"paintbrush\"" | "\"palette\"" | "\"panel-left-close\"" | "\"panel-left-open\"" | "\"panel-right-close\"" | "\"paperclip\"" | "\"pause\"" | "\"pen-tool\"" | "\"pencil\"" | "\"phone\"" | "\"phone-incoming\"" | "\"phone-off\"" | "\"pin\"" | "\"pin-off\"" | "\"plane\"" | "\"play\"" | "\"plug\"" | "\"plus\"" | "\"power\"" | "\"pr-batch\"" | "\"pr-closed\"" | "\"pr-conflict\"" | "\"pr-draft\"" | "\"pr-hold\"" | "\"pr-merged\"" | "\"pr-open\"" | "\"pr-resume\"" | "\"pr-stack\"" | "\"printer\"" | "\"priority-high\"" | "\"priority-low\"" | "\"priority-medium\"" | "\"priority-none\"" | "\"priority-urgent\"" | "\"progress-1-4\"" | "\"progress-1-5\"" | "\"progress-2-4\"" | "\"progress-2-5\"" | "\"progress-3-4\"" | "\"progress-3-5\"" | "\"progress-4-5\"" | "\"puzzle\"" | "\"qr-code\"" | "\"quote\"" | "\"radio\"" | "\"refresh-cw\"" | "\"relation-blocked-by\"" | "\"relation-blocks\"" | "\"relation-duplicate\"" | "\"relation-parent\"" | "\"relation-related\"" | "\"relation-section\"" | "\"relation-sub-issue\"" | "\"remove-formatting\"" | "\"repeat\"" | "\"rewind\"" | "\"rocket\"" | "\"rotate-ccw\"" | "\"run-pause\"" | "\"run-resume\"" | "\"sc-push\"" | "\"scale\"" | "\"scan-line\"" | "\"search\"" | "\"search-agent\"" | "\"search-chat\"" | "\"search-x\"" | "\"send\"" | "\"server\"" | "\"session-shell\"" | "\"session-tree\"" | "\"settings\"" | "\"settings-about\"" | "\"settings-account\"" | "\"settings-agents\"" | "\"settings-api\"" | "\"settings-billing\"" | "\"settings-boards\"" | "\"settings-design-systems\"" | "\"settings-general\"" | "\"settings-import\"" | "\"settings-issues\"" | "\"settings-labels\"" | "\"settings-licenses\"" | "\"settings-local-repos\"" | "\"settings-mcp\"" | "\"settings-members\"" | "\"settings-models\"" | "\"settings-notifications\"" | "\"settings-rate\"" | "\"settings-repositories\"" | "\"settings-servers\"" | "\"settings-sessions\"" | "\"settings-statuses\"" | "\"settings-storage\"" | "\"settings-sync\"" | "\"settings-tools\"" | "\"settings-voice\"" | "\"settings-widget\"" | "\"share-2\"" | "\"shield\"" | "\"shield-ban\"" | "\"shield-check\"" | "\"shield-question-mark\"" | "\"shopping-bag\"" | "\"shopping-cart\"" | "\"signal-high\"" | "\"signal-low\"" | "\"signal-medium\"" | "\"skip-back\"" | "\"skip-forward\"" | "\"sliders-horizontal\"" | "\"smartphone\"" | "\"smile\"" | "\"sparkles\"" | "\"square\"" | "\"square-check\"" | "\"square-kanban\"" | "\"square-minus\"" | "\"square-pen\"" | "\"square-slash\"" | "\"square-terminal\"" | "\"star\"" | "\"star-half\"" | "\"star-off\"" | "\"status-backlog\"" | "\"status-cancelled\"" | "\"status-done\"" | "\"status-duplicate\"" | "\"status-in-progress\"" | "\"status-in-review\"" | "\"status-todo\"" | "\"stethoscope\"" | "\"store\"" | "\"strikethrough\"" | "\"sun\"" | "\"support-help\"" | "\"support-open\"" | "\"support-resolved\"" | "\"tag\"" | "\"target\"" | "\"terminal\"" | "\"thread-results\"" | "\"tool-script\"" | "\"trace-background\"" | "\"trace-chevron\"" | "\"trace-completed\"" | "\"trace-edit\"" | "\"trace-failed\"" | "\"trace-fetch\"" | "\"trace-read\"" | "\"trace-reasoning\"" | "\"trace-search\"" | "\"trace-subagent\"" | "\"trace-task-done\"" | "\"trace-task-pending\"" | "\"trace-task-running\"" | "\"trace-terminal\"" | "\"trace-todo\"" | "\"trace-tool\"" | "\"trash-2\"" | "\"tree-pine\"" | "\"trending-up\"" | "\"triangle-alert\"" | "\"trigger-event\"" | "\"trigger-schedule\"" | "\"trophy\"" | "\"truck\"" | "\"type\"" | "\"ui-add\"" | "\"ui-agent-source\"" | "\"ui-archive\"" | "\"ui-arrow-down\"" | "\"ui-arrow-right\"" | "\"ui-arrow-up\"" | "\"ui-assignee\"" | "\"ui-attach\"" | "\"ui-avatar-placeholder\"" | "\"ui-back\"" | "\"ui-branch\"" | "\"ui-camera\"" | "\"ui-check\"" | "\"ui-checklist\"" | "\"ui-chevron-down\"" | "\"ui-chevron-left\"" | "\"ui-chevron-right\"" | "\"ui-chevron-up\"" | "\"ui-clean\"" | "\"ui-clear\"" | "\"ui-clock\"" | "\"ui-close\"" | "\"ui-cloud\"" | "\"ui-copy\"" | "\"ui-delete\"" | "\"ui-delete-account\"" | "\"ui-device\"" | "\"ui-device-default\"" | "\"ui-device-offline\"" | "\"ui-dock-side\"" | "\"ui-docs\"" | "\"ui-download\"" | "\"ui-due-date\"" | "\"ui-edit\"" | "\"ui-empty-search\"" | "\"ui-error\"" | "\"ui-estimate\"" | "\"ui-external-link\"" | "\"ui-favorite-off\"" | "\"ui-file\"" | "\"ui-files\"" | "\"ui-float\"" | "\"ui-folder\"" | "\"ui-folder-open\"" | "\"ui-fullscreen\"" | "\"ui-fullscreen-exit\"" | "\"ui-github\"" | "\"ui-help\"" | "\"ui-hide\"" | "\"ui-history\"" | "\"ui-hold\"" | "\"ui-icon-placeholder\"" | "\"ui-indeterminate\"" | "\"ui-info\"" | "\"ui-invite\"" | "\"ui-issue\"" | "\"ui-link\"" | "\"ui-loading\"" | "\"ui-mail\"" | "\"ui-mark-read\"" | "\"ui-mark-unread\"" | "\"ui-maximize\"" | "\"ui-mcp\"" | "\"ui-member\"" | "\"ui-menu\"" | "\"ui-minimize\"" | "\"ui-minus\"" | "\"ui-more\"" | "\"ui-more-vertical\"" | "\"ui-move-to-backlog\"" | "\"ui-no-action\"" | "\"ui-offline\"" | "\"ui-organization\"" | "\"ui-owner\"" | "\"ui-pane-collapse\"" | "\"ui-permission\"" | "\"ui-personal-account\"" | "\"ui-photos\"" | "\"ui-pin\"" | "\"ui-preview\"" | "\"ui-print\"" | "\"ui-private\"" | "\"ui-properties\"" | "\"ui-qr-code\"" | "\"ui-queued\"" | "\"ui-read\"" | "\"ui-redock\"" | "\"ui-refresh\"" | "\"ui-remove-member\"" | "\"ui-repeat\"" | "\"ui-repository\"" | "\"ui-scan\"" | "\"ui-selected\"" | "\"ui-selector\"" | "\"ui-send\"" | "\"ui-server\"" | "\"ui-share\"" | "\"ui-sign-in\"" | "\"ui-sign-out\"" | "\"ui-staging\"" | "\"ui-star-half\"" | "\"ui-star-off\"" | "\"ui-stop\"" | "\"ui-submit\"" | "\"ui-subscribe\"" | "\"ui-success\"" | "\"ui-swap\"" | "\"ui-team\"" | "\"ui-unarchive\"" | "\"ui-unassigned\"" | "\"ui-undo\"" | "\"ui-undock\"" | "\"ui-unencrypted\"" | "\"ui-unlock\"" | "\"ui-unpin\"" | "\"ui-unselected\"" | "\"ui-unsubscribe\"" | "\"ui-update\"" | "\"ui-usage\"" | "\"ui-warning\"" | "\"ui-watch\"" | "\"ui-widget\"" | "\"undo-2\"" | "\"unlink\"" | "\"upload\"" | "\"user\"" | "\"user-minus\"" | "\"user-plus\"" | "\"user-x\"" | "\"users\"" | "\"video\"" | "\"voice-call\"" | "\"voice-level\"" | "\"volume-1\"" | "\"volume-2\"" | "\"volume-off\"" | "\"volume-x\"" | "\"wallet\"" | "\"wifi\"" | "\"wifi-off\"" | "\"work-faces\"" | "\"work-results\"" | "\"workflow\"" | "\"wrench\"" | "\"x\"" | "\"zap\""
+u145 ::= enum144 | null1
+enum146 ::= "\"neutral\"" | "\"primary\"" | "\"success\"" | "\"warning\"" | "\"danger\"" | "\"info\""
+u147 ::= enum146 | null1
+tslotssectionx148 ::= map124
+u149 ::= tslotssectionx148 | null1
+kv151 ::= "change" ": " action | "action" ": " action | key ": " action
+map152 ::= "{" (kv151 (", " kv151){0,63})? "}"
+u153 ::= map152 | call
+tonsectionx150 ::= u153
+u154 ::= tonsectionx150 | null1
+kw155 ::= "title=" u121 | "caption=" u121 | "count=" u143 | "icon=" u145 | "collapsible=" u2 | "open=" u10 | "tint=" u147 | "tree=" u2 | "loading=" u10 | "actionLabel=" u121 | "style=" anymap | "children=" u3 | "slots=" u149 | "on=" u154 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c156 ::= "Section(" (kw155 (", " kw155){0,31})? ")"
+kw157 ::= "title=" u50 | "footer=" u50 | "children=" u3 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c158 ::= "Group(" (kw157 (", " kw157){0,31})? ")"
+enum160 ::= "\"regular\"" | "\"medium\"" | "\"semibold\"" | "\"bold\""
+enum161 ::= "\"highlight\"" | "\"code\"" | "\"strike\"" | "\"underline\""
+kv162 ::= "text" ": " string | "weight" ": " enum160 | "tone" ": " enum146 | "mark" ": " enum161 | "link" ": " string
+map163 ::= "{" (kv162 (", " kv162){0,63})? "}"
+ttextrunx159 ::= map163
+list164 ::= "[" (ttextrunx159 (", " ttextrunx159){0,127})? "]"
+u165 ::= list164 | path | call
+u166 ::= u165 | null1
+enum167 ::= "\"body\"" | "\"caption\"" | "\"muted\"" | "\"lead\"" | "\"code\"" | "\"label\"" | "\"title\""
+u168 ::= enum167 | null1
+enum169 ::= "\"start\"" | "\"center\"" | "\"end\""
+u170 ::= enum169 | null1
+enum171 ::= "\"end\"" | "\"middle\""
+u172 ::= enum171 | null1
+enum173 ::= "\"off\"" | "\"polite\"" | "\"assertive\""
+u174 ::= enum173 | null1
+kv176 ::= "query" ": " string | "current" ": " number | "before" ": " string
+map177 ::= "{" (kv176 (", " kv176){0,63})? "}"
+thighlightx175 ::= map177
+u178 ::= thighlightx175 | path | call
+u179 ::= u178 | null1
+kw180 ::= "text=" u121 | "runs=" u166 | "variant=" u168 | "align=" u170 | "lines=" u66 | "truncate=" u172 | "dropCap=" u66 | "tone=" u147 | "shimmer=" u2 | "live=" u174 | "highlight=" u179 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c181 ::= "Text(" (kw180 (", " kw180){0,31})? ")"
+enum182 ::= "\"h1\"" | "\"h2\"" | "\"h3\"" | "\"h4\""
+u183 ::= enum182 | null1
+kw184 ::= "text=" u121 | "level=" u183 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c185 ::= "Heading(" (kw184 (", " kw184){0,31})? ")"
+enum186 ::= "\"document\"" | "\"inline\""
+u187 ::= enum186 | null1
+enum188 ::= "\"body\"" | "\"caption\""
+u189 ::= enum188 | null1
+kw190 ::= "text=" u121 | "profile=" u187 | "variant=" u189 | "lines=" u66 | "highlight=" u179 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c191 ::= "Markdown(" (kw190 (", " kw190){0,31})? ")"
+enum192 ::= "\"plain\"" | "\"json\"" | "\"js\"" | "\"ts\"" | "\"tsx\"" | "\"rust\"" | "\"swift\"" | "\"kotlin\"" | "\"python\"" | "\"bash\"" | "\"html\"" | "\"css\"" | "\"sql\"" | "\"yaml\"" | "\"markdown\"" | "\"ansi\"" | "\"go\"" | "\"java\"" | "\"c\"" | "\"cpp\"" | "\"csharp\"" | "\"ruby\"" | "\"php\"" | "\"lua\"" | "\"scss\"" | "\"xml\"" | "\"toml\"" | "\"dockerfile\"" | "\"diff\""
+u193 ::= enum192 | null1
+u194 ::= list80 | null1
+enum195 ::= "\"default\"" | "\"destructive\""
+u196 ::= enum195 | path | call
+u197 ::= u196 | null1
+enum198 ::= "\"default\"" | "\"sm\""
+u199 ::= enum198 | null1
+enum200 ::= "\"numbers\"" | "\"blame\""
+u201 ::= enum200 | null1
+kv203 ::= "start" ": " number | "author" ": " string | "age" ": " string | "message" ": " string | "commit" ": " string | "seed" ": " string
+map204 ::= "{" (kv203 (", " kv203){0,63})? "}"
+tblameentryx202 ::= map204
+list205 ::= "[" (tblameentryx202 (", " tblameentryx202){0,127})? "]"
+u206 ::= list205 | path | call
+u207 ::= u206 | null1
+kv209 ::= "select" ": " action | key ": " action
+map210 ::= "{" (kv209 (", " kv209){0,63})? "}"
+u211 ::= map210 | call
+toncodeblockx208 ::= u211
+u212 ::= toncodeblockx208 | null1
+kw213 ::= "code=" u121 | "language=" u193 | "title=" u50 | "header=" u2 | "lineNumbers=" u2 | "wrap=" u2 | "copyable=" u2 | "highlight=" u194 | "maxLines=" u66 | "follow=" u2 | "variant=" u197 | "size=" u199 | "anchors=" u2 | "selection=" u121 | "gutter=" u201 | "blame=" u207 | "on=" u212 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c214 ::= "CodeBlock(" (kw213 (", " kw213){0,31})? ")"
+kw215 ::= "keys=" u50 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c216 ::= "Kbd(" (kw215 (", " kw215){0,31})? ")"
+strs217 ::= "[" (string (", " string){0,127})? "]"
+u218 ::= strs217 | path | call
+u219 ::= u218 | null1
+kw220 ::= "keys=" u219 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c221 ::= "KbdGroup(" (kw220 (", " kw220){0,31})? ")"
+u222 ::= idref | null1
+kw223 ::= "text=" u121 | "for=" u222 | "required=" u2 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c224 ::= "Label(" (kw223 (", " kw223){0,31})? ")"
+enum225 ::= "\"contain\"" | "\"cover\"" | "\"fill\"" | "\"none\"" | "\"scaleDown\""
+u226 ::= enum225 | null1
+enum227 ::= "\"lazy\"" | "\"eager\""
+u228 ::= enum227 | null1
+kw229 ::= "src=" u121 | "alt=" u121 | "fit=" u226 | "width=" u66 | "height=" u66 | "aspectRatio=" u66 | "fallback=" u145 | "loading=" u228 | "focalX=" u66 | "focalY=" u66 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c230 ::= "Image(" (kw229 (", " kw229){0,31})? ")"
+enum231 ::= "\"auto\"" | "\"fit\"" | "\"fitWidth\"" | "\"actual\""
+u232 ::= enum231 | null1
+enum233 ::= "\"auto\"" | "\"always\"" | "\"none\""
+u234 ::= enum233 | null1
+kv236 ::= "zoom" ": " action | "tap" ": " action | key ": " action
+map237 ::= "{" (kv236 (", " kv236){0,63})? "}"
+u238 ::= map237 | call
+tonzoomableimagex235 ::= u238
+u239 ::= tonzoomableimagex235 | null1
+kw240 ::= "src=" u121 | "alt=" u121 | "naturalWidth=" u66 | "naturalHeight=" u66 | "initial=" u232 | "maxScale=" u66 | "controls=" u234 | "scale=" u143 | "style=" anymap | "on=" u239 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c241 ::= "ZoomableImage(" (kw240 (", " kw240){0,31})? ")"
+u242 ::= enum144 | path | call
+u243 ::= u242 | null1
+enum244 ::= "\"sm\"" | "\"default\"" | "\"lg\"" | "\"xl\""
+u245 ::= enum244 | null1
+u246 ::= enum146 | path | call
+u247 ::= u246 | null1
+kw248 ::= "name=" u243 | "size=" u245 | "tone=" u247 | "color=" u121 | "label=" u50 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c249 ::= "Icon(" (kw248 (", " kw248){0,31})? ")"
+kw250 ::= "src=" u121 | "poster=" u50 | "durationMs=" u66 | "autoplay=" u2 | "aspectRatio=" u66 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c251 ::= "Video(" (kw250 (", " kw250){0,31})? ")"
+enum252 ::= "\"default\"" | "\"compact\""
+u253 ::= enum252 | null1
+kw254 ::= "src=" u121 | "title=" u50 | "durationMs=" u143 | "startMs=" u143 | "peaks=" u82 | "size=" u253 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c255 ::= "AudioPlayer(" (kw254 (", " kw254){0,31})? ")"
+kw256 ::= "name=" u121 | "src=" u121 | "size=" u245 | "seed=" u121 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c257 ::= "Avatar(" (kw256 (", " kw256){0,31})? ")"
+enum258 ::= "\"L\"" | "\"M\"" | "\"Q\"" | "\"H\""
+u259 ::= enum258 | null1
+kw260 ::= "value=" u121 | "size=" u66 | "level=" u259 | "label=" u50 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c261 ::= "QrCode(" (kw260 (", " kw260){0,31})? ")"
+u262 ::= strs217 | null1
+toncarouselx263 ::= u91
+u264 ::= toncarouselx263 | null1
+kw265 ::= "page=" u143 | "loop=" u2 | "indicators=" u2 | "arrows=" u2 | "counter=" u2 | "thumbnails=" u262 | "children=" u3 | "on=" u264 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c266 ::= "Carousel(" (kw265 (", " kw265){0,31})? ")"
+kv268 ::= "src" ": " string | "alt" ": " string
+map269 ::= "{" (kv268 (", " kv268){0,63})? "}"
+tpicturex267 ::= map269
+list270 ::= "[" (tpicturex267 (", " tpicturex267){0,127})? "]"
+u271 ::= list270 | null1
+tonmosaicx272 ::= u211
+u273 ::= tonmosaicx272 | null1
+kw274 ::= "pictures=" u271 | "label=" u50 | "on=" u273 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c275 ::= "Mosaic(" (kw274 (", " kw274){0,31})? ")"
+kv277 ::= "label" ": " u120 | "value" ": " string | "icon" ": " enum144 | "count" ": " number
+map278 ::= "{" (kv277 (", " kv277){0,63})? "}"
+ttabx276 ::= map278
+list279 ::= "[" (ttabx276 (", " ttabx276){0,127})? "]"
+u280 ::= list279 | null1
+enum281 ::= "\"pill\"" | "\"strip\""
+u282 ::= enum281 | null1
+enum283 ::= "\"none\"" | "\"hover\"" | "\"always\""
+u284 ::= enum283 | null1
+kv286 ::= "change" ": " action | "close" ": " action | "new" ": " action | "reorder" ": " action | "more" ": " action | key ": " action
+map287 ::= "{" (kv286 (", " kv286){0,63})? "}"
+u288 ::= map287 | call
+tontabsx285 ::= u288
+u289 ::= tontabsx285 | null1
+kw290 ::= "tabs=" u280 | "value=" u121 | "variant=" u282 | "fill=" u2 | "closable=" u284 | "addable=" u2 | "swipeable=" u2 | "children=" u3 | "on=" u289 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c291 ::= "Tabs(" (kw290 (", " kw290){0,31})? ")"
+kv293 ::= "label" ": " u120 | "selectedLabel" ": " string | "value" ": " string | "icon" ": " enum144 | "iconColor" ": " u120 | "disabled" ": " boolean | "description" ": " string | "trailing" ": " string | "hint" ": " string | "identifier" ": " string | "section" ": " string | "mono" ": " boolean | "image" ": " string | "count" ": " u142
+map294 ::= "{" (kv293 (", " kv293){0,63})? "}"
+toptionx292 ::= map294
+list295 ::= "[" (toptionx292 (", " toptionx292){0,127})? "]"
+u296 ::= list295 | null1
+enum297 ::= "\"single\"" | "\"multiple\""
+u298 ::= enum297 | null1
+enum299 ::= "\"segmented\"" | "\"toggles\"" | "\"outline\"" | "\"bar\""
+u300 ::= enum299 | null1
+enum301 ::= "\"sm\"" | "\"default\"" | "\"lg\""
+u302 ::= enum301 | null1
+tonsegmentedx303 ::= u91
+u304 ::= tonsegmentedx303 | null1
+kw305 ::= "items=" u296 | "type=" u298 | "value=" u121 | "variant=" u300 | "size=" u302 | "fill=" u2 | "orientation=" u60 | "on=" u304 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c306 ::= "Segmented(" (kw305 (", " kw305){0,31})? ")"
+kv308 ::= "title" ": " u120 | "value" ": " string | "count" ": " number
+map309 ::= "{" (kv308 (", " kv308){0,63})? "}"
+taccordionitemx307 ::= map309
+list310 ::= "[" (taccordionitemx307 (", " taccordionitemx307){0,127})? "]"
+u311 ::= list310 | null1
+tonaccordionx312 ::= u91
+u313 ::= tonaccordionx312 | null1
+kw314 ::= "items=" u311 | "type=" u298 | "value=" u121 | "children=" u3 | "on=" u313 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c315 ::= "Accordion(" (kw314 (", " kw314){0,31})? ")"
+toncollapsiblex316 ::= u91
+u317 ::= toncollapsiblex316 | null1
+kw318 ::= "title=" u50 | "open=" u10 | "count=" u66 | "children=" u3 | "on=" u317 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c319 ::= "Collapsible(" (kw318 (", " kw318){0,31})? ")"
+kw320 ::= "size=" u199 | "children=" u3 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c321 ::= "Trace(" (kw320 (", " kw320){0,31})? ")"
+enum322 ::= "\"running\"" | "\"error\"" | "\"pending\"" | "\"done\"" | "\"skipped\""
+u323 ::= enum322 | null1
+tontraceitemx324 ::= u91
+u325 ::= tontraceitemx324 | null1
+kw326 ::= "title=" u121 | "icon=" u145 | "description=" u50 | "status=" u323 | "size=" u199 | "collapsible=" u2 | "open=" u10 | "children=" u3 | "on=" u325 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c327 ::= "TraceItem(" (kw326 (", " kw326){0,31})? ")"
+kv329 ::= "title" ": " string | "detail" ": " string | "icon" ": " enum144 | "status" ": " enum322
+map330 ::= "{" (kv329 (", " kv329){0,63})? "}"
+tplanstepx328 ::= map330
+list331 ::= "[" (tplanstepx328 (", " tplanstepx328){0,127})? "]"
+u332 ::= list331 | null1
+enum333 ::= "\"proposed\"" | "\"running\"" | "\"done\"" | "\"declined\""
+u334 ::= enum333 | path | call
+u335 ::= u334 | null1
+kv337 ::= "approve" ": " action | "decline" ": " action | "stop" ": " action | key ": " action
+map338 ::= "{" (kv337 (", " kv337){0,63})? "}"
+u339 ::= map338 | call
+tonplanx336 ::= u339
+u340 ::= tonplanx336 | null1
+kw341 ::= "title=" u121 | "description=" u121 | "steps=" u332 | "state=" u335 | "progress=" u143 | "approveLabel=" u50 | "declineLabel=" u50 | "stopLabel=" u50 | "on=" u340 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c342 ::= "Plan(" (kw341 (", " kw341){0,31})? ")"
+tonpaginationx343 ::= u91
+u344 ::= tonpaginationx343 | null1
+kw345 ::= "totalPages=" u66 | "page=" u143 | "on=" u344 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c346 ::= "Pagination(" (kw345 (", " kw345){0,31})? ")"
+tonbreadcrumbx347 ::= u211
+u348 ::= tonbreadcrumbx347 | null1
+kw349 ::= "items=" u296 | "on=" u348 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c350 ::= "Breadcrumb(" (kw349 (", " kw349){0,31})? ")"
+kv352 ::= "id" ": " string | "title" ": " u120 | "count" ": " u142
+map353 ::= "{" (kv352 (", " kv352){0,63})? "}"
+toutlineitemx351 ::= map353
+list354 ::= "[" (toutlineitemx351 (", " toutlineitemx351){0,127})? "]"
+u355 ::= list354 | null1
+tonoutlinex356 ::= u211
+u357 ::= tonoutlinex356 | null1
+kw358 ::= "items=" u355 | "value=" u121 | "caption=" u50 | "on=" u357 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c359 ::= "Outline(" (kw358 (", " kw358){0,31})? ")"
+kv361 ::= "label" ": " string | "description" ": " string
+map362 ::= "{" (kv361 (", " kv361){0,63})? "}"
+tstepx360 ::= map362
+list363 ::= "[" (tstepx360 (", " tstepx360){0,127})? "]"
+u364 ::= list363 | null1
+enum365 ::= "\"never\"" | "\"auto\"" | "\"always\""
+u366 ::= enum365 | null1
+kw367 ::= "steps=" u364 | "current=" u143 | "orientation=" u60 | "collapse=" u366 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c368 ::= "Stepper(" (kw367 (", " kw367){0,31})? ")"
+enum369 ::= "\"default\"" | "\"panel\""
+u370 ::= enum369 | null1
+kv372 ::= "trigger" ": " idref | "footer" ": " idref
+map373 ::= "{" (kv372 (", " kv372){0,63})? "}"
+tslotsdialogx371 ::= map373
+u374 ::= tslotsdialogx371 | null1
+tondialogx375 ::= u91
+u376 ::= tondialogx375 | null1
+kw377 ::= "title=" u50 | "description=" u121 | "open=" u10 | "dismissible=" u2 | "size=" u370 | "children=" u3 | "slots=" u374 | "on=" u376 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c378 ::= "Dialog(" (kw377 (", " kw377){0,31})? ")"
+enum379 ::= "\"top\"" | "\"right\"" | "\"bottom\"" | "\"left\""
+kv380 ::= "base" ": " enum379 | "sm" ": " enum379 | "md" ": " enum379 | "lg" ": " enum379 | "xl" ": " enum379
+map381 ::= "{" (kv380 (", " kv380){0,63})? "}"
+u382 ::= enum379 | map381
+u383 ::= u382 | null1
+tslotsdrawerx384 ::= map373
+u385 ::= tslotsdrawerx384 | null1
+tondrawerx386 ::= u91
+u387 ::= tondrawerx386 | null1
+kw388 ::= "title=" u50 | "description=" u50 | "open=" u10 | "side=" u383 | "dismissible=" u2 | "dragToDismiss=" u2 | "children=" u3 | "slots=" u385 | "on=" u387 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c389 ::= "Drawer(" (kw388 (", " kw388){0,31})? ")"
+kv391 ::= "footer" ": " idref
+map392 ::= "{" (kv391 (", " kv391){0,63})? "}"
+tslotsdockcardx390 ::= map392
+u393 ::= tslotsdockcardx390 | null1
+kv395 ::= "press" ": " action | "change" ": " action | key ": " action
+map396 ::= "{" (kv395 (", " kv395){0,63})? "}"
+u397 ::= map396 | call
+tondockcardx394 ::= u397
+u398 ::= tondockcardx394 | null1
+kw399 ::= "label=" u121 | "title=" u121 | "caption=" u121 | "meta=" u121 | "icon=" u145 | "tone=" u147 | "open=" u10 | "children=" u3 | "slots=" u393 | "on=" u398 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c400 ::= "DockCard(" (kw399 (", " kw399){0,31})? ")"
+kv402 ::= "trigger" ": " idref
+map403 ::= "{" (kv402 (", " kv402){0,63})? "}"
+tslotsalertdialogx401 ::= map403
+u404 ::= tslotsalertdialogx401 | null1
+kv406 ::= "confirm" ": " action | "cancel" ": " action | "change" ": " action | key ": " action
+map407 ::= "{" (kv406 (", " kv406){0,63})? "}"
+u408 ::= map407 | call
+tonalertdialogx405 ::= u408
+u409 ::= tonalertdialogx405 | null1
+kw410 ::= "title=" u50 | "description=" u50 | "confirmLabel=" u50 | "cancelLabel=" u50 | "destructive=" u2 | "open=" u10 | "children=" u3 | "slots=" u404 | "on=" u409 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c411 ::= "AlertDialog(" (kw410 (", " kw410){0,31})? ")"
+u412 ::= enum379 | null1
+enum413 ::= "\"press\"" | "\"hover\""
+u414 ::= enum413 | null1
+tslotspopoverx415 ::= map403
+u416 ::= tslotspopoverx415 | null1
+tonpopoverx417 ::= u91
+u418 ::= tonpopoverx417 | null1
+kw419 ::= "open=" u10 | "side=" u412 | "align=" u170 | "anchor=" u222 | "openOn=" u414 | "matchAnchorWidth=" u2 | "children=" u3 | "slots=" u416 | "on=" u418 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c420 ::= "Popover(" (kw419 (", " kw419){0,31})? ")"
+kw421 ::= "content=" u121 | "side=" u412 | "children=" u3 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c422 ::= "Tooltip(" (kw421 (", " kw421){0,31})? ")"
+enum424 ::= "\"item\"" | "\"checkbox\"" | "\"separator\"" | "\"label\"" | "\"submenu\"" | "\"switch\""
+list425 ::= "[" (tmenuitemx423 (", " tmenuitemx423){0,127})? "]"
+u426 ::= list425 | path | call
+kv427 ::= "label" ": " string | "value" ": " string | "kind" ": " enum424 | "icon" ": " enum144 | "iconColor" ": " u120 | "shortcut" ": " string | "identifier" ": " string | "detail" ": " string | "preview" ": " any | "checked" ": " u9 | "destructive" ": " boolean | "disabled" ": " boolean | "items" ": " u426 | "searchable" ": " boolean | "placeholder" ": " string
+map428 ::= "{" (kv427 (", " kv427){0,63})? "}"
+tmenuitemx423 ::= map428
+u429 ::= u426 | null1
+enum430 ::= "\"press\"" | "\"contextmenu\""
+u431 ::= enum430 | null1
+kv433 ::= "select" ": " action | "action" ": " action | "change" ": " action | key ": " action
+map434 ::= "{" (kv433 (", " kv433){0,63})? "}"
+u435 ::= map434 | call
+tonmenux432 ::= u435
+u436 ::= tonmenux432 | null1
+kw437 ::= "label=" u50 | "icon=" u145 | "items=" u429 | "side=" u412 | "align=" u170 | "anchor=" u222 | "openOn=" u431 | "open=" u10 | "children=" u3 | "on=" u436 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c438 ::= "Menu(" (kw437 (", " kw437){0,31})? ")"
+enum439 ::= "\"info\"" | "\"success\"" | "\"warning\"" | "\"error\""
+u440 ::= enum439 | null1
+kv442 ::= "dismiss" ": " action | "action" ": " action | "change" ": " action | key ": " action
+map443 ::= "{" (kv442 (", " kv442){0,63})? "}"
+u444 ::= map443 | call
+tontoastx441 ::= u444
+u445 ::= tontoastx441 | null1
+kw446 ::= "title=" u121 | "description=" u121 | "type=" u440 | "open=" u10 | "duration=" u66 | "actionLabel=" u50 | "dismissible=" u2 | "on=" u445 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c447 ::= "Toast(" (kw446 (", " kw446){0,31})? ")"
+enum448 ::= "\"default\"" | "\"secondary\"" | "\"outline\"" | "\"ghost\"" | "\"destructive\"" | "\"link\""
+u449 ::= enum448 | path | call
+u450 ::= u449 | null1
+kw451 ::= "text=" u121 | "variant=" u450 | "icon=" u145 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c452 ::= "Badge(" (kw451 (", " kw451){0,31})? ")"
+kw453 ::= "title=" u50 | "message=" u121 | "type=" u440 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c454 ::= "Alert(" (kw453 (", " kw453){0,31})? ")"
+enum455 ::= "\"pill\"" | "\"rect\""
+u456 ::= enum455 | null1
+kv458 ::= "leading" ": " idref
+map459 ::= "{" (kv458 (", " kv458){0,63})? "}"
+tslotschipx457 ::= map459
+u460 ::= tslotschipx457 | null1
+kv462 ::= "press" ": " action | "remove" ": " action | key ": " action
+map463 ::= "{" (kv462 (", " kv462){0,63})? "}"
+u464 ::= map463 | call
+tonchipx461 ::= u464
+u465 ::= tonchipx461 | null1
+kw466 ::= "label=" u121 | "shape=" u456 | "selected=" u2 | "tone=" u247 | "dot=" u50 | "icon=" u145 | "image=" u50 | "detail=" u121 | "removable=" u2 | "pressable=" u2 | "slots=" u460 | "on=" u465 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c467 ::= "Chip(" (kw466 (", " kw466){0,31})? ")"
+enum468 ::= "\"page\"" | "\"list\""
+u469 ::= enum468 | null1
+tonemptystatex470 ::= u54
+u471 ::= tonemptystatex470 | null1
+kw472 ::= "icon=" u145 | "title=" u50 | "description=" u50 | "actionLabel=" u50 | "size=" u469 | "on=" u471 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c473 ::= "EmptyState(" (kw472 (", " kw472){0,31})? ")"
+kw474 ::= "value=" u143 | "max=" u66 | "label=" u50 | "valueText=" u121 | "detail=" u121 | "tone=" u147 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c475 ::= "Progress(" (kw474 (", " kw474){0,31})? ")"
+kv477 ::= "value" ": " number | "tone" ": " enum146 | "label" ": " string
+map478 ::= "{" (kv477 (", " kv477){0,63})? "}"
+tsegmentx476 ::= map478
+list479 ::= "[" (tsegmentx476 (", " tsegmentx476){0,127})? "]"
+u480 ::= list479 | path | call
+u481 ::= u480 | null1
+kw482 ::= "segments=" u481 | "max=" u66 | "label=" u50 | "value=" u50 | "range=" u194 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c483 ::= "Meter(" (kw482 (", " kw482){0,31})? ")"
+kv485 ::= "value" ": " number | "max" ": " number | "tone" ": " enum146
+map486 ::= "{" (kv485 (", " kv485){0,63})? "}"
+tringx484 ::= map486
+list487 ::= "[" (tringx484 (", " tringx484){0,127})? "]"
+u488 ::= list487 | path | call
+u489 ::= u488 | null1
+kw490 ::= "value=" u143 | "rings=" u489 | "sweep=" u66 | "size=" u302 | "tone=" u147 | "label=" u50 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c491 ::= "Ring(" (kw490 (", " kw490){0,31})? ")"
+enum492 ::= "\"xs\"" | "\"sm\"" | "\"default\"" | "\"lg\""
+u493 ::= enum492 | null1
+kw494 ::= "size=" u493 | "label=" u50 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c495 ::= "Spinner(" (kw494 (", " kw494){0,31})? ")"
+kw496 ::= "width=" u50 | "height=" u50 | "rounded=" u2 | "rows=" u66 | "rowHeight=" u66 | "dot=" u2 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c497 ::= "Skeleton(" (kw496 (", " kw496){0,31})? ")"
+enum498 ::= "\"idle\"" | "\"listening\"" | "\"thinking\"" | "\"speaking\"" | "\"muted\""
+u499 ::= enum498 | path | call
+u500 ::= u499 | null1
+enum501 ::= "\"ring\"" | "\"bars\""
+u502 ::= enum501 | null1
+enum503 ::= "\"sm\"" | "\"md\"" | "\"lg\"" | "\"xl\""
+u504 ::= enum503 | null1
+kw505 ::= "activity=" u500 | "variant=" u502 | "level=" u143 | "bands=" u82 | "size=" u504 | "label=" u50 | "children=" u3 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c506 ::= "VoiceWave(" (kw505 (", " kw505){0,31})? ")"
+enum507 ::= "\"attention\"" | "\"muted\""
+u508 ::= enum507 | null1
+kw509 ::= "count=" u143 | "tone=" u508 | "max=" u66 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c510 ::= "CountBadge(" (kw509 (", " kw509){0,31})? ")"
+enum511 ::= "\"ringing\"" | "\"connecting\"" | "\"talking\"" | "\"ended\""
+u512 ::= enum511 | path | call
+u513 ::= u512 | null1
+kv515 ::= "mute" ": " action | "speaker" ": " action | "hangUp" ": " action | key ": " action
+map516 ::= "{" (kv515 (", " kv515){0,63})? "}"
+u517 ::= map516 | call
+toncallsurfacex514 ::= u517
+u518 ::= toncallsurfacex514 | null1
+kw519 ::= "name=" u121 | "avatar=" u121 | "seed=" u121 | "state=" u513 | "activity=" u500 | "level=" u143 | "bands=" u82 | "status=" u121 | "caption=" u121 | "muted=" u10 | "speaker=" u10 | "on=" u518 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c520 ::= "CallSurface(" (kw519 (", " kw519){0,31})? ")"
+enum522 ::= "\"text\"" | "\"number\"" | "\"date\"" | "\"boolean\"" | "\"badge\"" | "\"slot\"" | "\"currency\"" | "\"percent\"" | "\"relativeTime\"" | "\"dateTime\""
+kv523 ::= "key" ": " string | "label" ": " string | "type" ": " enum522 | "slot" ": " string | "width" ": " number | "align" ": " enum169 | "sortable" ": " boolean | "currency" ": " string | "decimals" ": " number | "truncate" ": " boolean | "format" ": " string
+map524 ::= "{" (kv523 (", " kv523){0,63})? "}"
+tcolumnx521 ::= map524
+list525 ::= "[" (tcolumnx521 (", " tcolumnx521){0,127})? "]"
+u526 ::= list525 | null1
+enum528 ::= "\"asc\"" | "\"desc\""
+kv529 ::= "key" ": " string | "direction" ": " enum528
+map530 ::= "{" (kv529 (", " kv529){0,63})? "}"
+tsortx527 ::= map530
+u531 ::= tsortx527 | path | call
+u532 ::= u531 | null1
+enum533 ::= "\"none\"" | "\"single\"" | "\"multiple\""
+u534 ::= enum533 | null1
+kv536 ::= key ": " idref
+map537 ::= "{" (kv536 (", " kv536){0,63})? "}"
+tslotstablex535 ::= map537
+u538 ::= tslotstablex535 | null1
+kv540 ::= "sort" ": " action | "select" ": " action | "rowPress" ": " action | key ": " action
+map541 ::= "{" (kv540 (", " kv540){0,63})? "}"
+u542 ::= map541 | call
+tontablex539 ::= u542
+u543 ::= tontablex539 | null1
+kw544 ::= "columns=" u526 | "rows=" any | "rowKey=" u50 | "sort=" u532 | "selectable=" u534 | "selected=" u219 | "caption=" u50 | "emptyText=" u50 | "striped=" u2 | "density=" u253 | "header=" u2 | "stickyHeader=" u2 | "totals=" u2 | "slots=" u538 | "on=" u543 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c545 ::= "Table(" (kw544 (", " kw544){0,31})? ")"
+enum546 ::= "\"bar\"" | "\"stackedBar\"" | "\"line\"" | "\"area\"" | "\"pie\"" | "\"donut\"" | "\"sparkline\""
+u547 ::= enum546 | null1
+kv549 ::= "name" ": " string | "values" ": " list80 | "field" ": " string | "tone" ": " enum146
+map550 ::= "{" (kv549 (", " kv549){0,63})? "}"
+tseriesx548 ::= map550
+list551 ::= "[" (tseriesx548 (", " tseriesx548){0,127})? "]"
+u552 ::= list551 | path | call
+u553 ::= u552 | null1
+enum555 ::= "\"number\"" | "\"currency\"" | "\"percent\"" | "\"compact\""
+kv556 ::= "type" ": " enum555 | "currency" ": " string | "decimals" ": " number
+map557 ::= "{" (kv556 (", " kv556){0,63})? "}"
+tvalueformatx554 ::= map557
+u558 ::= tvalueformatx554 | null1
+kw559 ::= "kind=" u547 | "categories=" u219 | "series=" u553 | "rows=" any | "categoryField=" u50 | "title=" u50 | "height=" u66 | "xLabel=" u50 | "yLabel=" u50 | "min=" u66 | "max=" u66 | "valueFormat=" u558 | "showAxes=" u2 | "showGrid=" u2 | "showLegend=" u2 | "showValues=" u2 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c560 ::= "Chart(" (kw559 (", " kw559){0,31})? ")"
+kw561 ::= "values=" u82 | "tone=" u147 | "height=" u66 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c562 ::= "Sparkline(" (kw561 (", " kw561){0,31})? ")"
+tonstattilex563 ::= u54
+u564 ::= tonstattilex563 | null1
+kw565 ::= "label=" u121 | "value=" u121 | "delta=" u121 | "tone=" u247 | "trend=" u82 | "pressable=" u2 | "on=" u564 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c566 ::= "StatTile(" (kw565 (", " kw565){0,31})? ")"
+kv568 ::= "annotations" ": " idref
+map569 ::= "{" (kv568 (", " kv568){0,63})? "}"
+tslotslogviewx567 ::= map569
+u570 ::= tslotslogviewx567 | null1
+kv572 ::= "select" ": " action | "toggle" ": " action | "search" ": " action | "follow" ": " action | "timestamps" ": " action | key ": " action
+map573 ::= "{" (kv572 (", " kv572){0,63})? "}"
+u574 ::= map573 | call
+tonlogviewx571 ::= u574
+u575 ::= tonlogviewx571 | null1
+kw576 ::= "lines=" u219 | "sections=" any | "open=" u82 | "query=" u121 | "selection=" u121 | "follow=" u10 | "timestamps=" u10 | "maxLines=" u66 | "slots=" u570 | "on=" u575 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c577 ::= "LogView(" (kw576 (", " kw576){0,31})? ")"
+enum579 ::= "\"passed\"" | "\"failed\"" | "\"running\"" | "\"queued\"" | "\"cancelled\"" | "\"skipped\""
+kv580 ::= "id" ": " string | "name" ": " string | "stage" ": " string | "status" ": " enum579 | "duration" ": " string | "needs" ": " strs217 | "matrix" ": " string
+map581 ::= "{" (kv580 (", " kv580){0,63})? "}"
+tjobgraphjobx578 ::= map581
+list582 ::= "[" (tjobgraphjobx578 (", " tjobgraphjobx578){0,127})? "]"
+u583 ::= list582 | path | call
+u584 ::= u583 | null1
+tonjobgraphx585 ::= u211
+u586 ::= tonjobgraphx585 | null1
+kw587 ::= "jobs=" u584 | "value=" u121 | "on=" u586 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c588 ::= "JobGraph(" (kw587 (", " kw587){0,31})? ")"
+enum589 ::= "\"default\"" | "\"secondary\"" | "\"outline\"" | "\"ghost\"" | "\"destructive\"" | "\"link\"" | "\"fab\""
+u590 ::= enum589 | null1
+enum591 ::= "\"sm\"" | "\"default\"" | "\"lg\"" | "\"icon\"" | "\"icon-xs\""
+u592 ::= enum591 | null1
+enum593 ::= "\"default\"" | "\"muted\""
+u594 ::= enum593 | null1
+kv596 ::= "press" ": " action | "holdStart" ": " action | "holdEnd" ": " action | "holdCancel" ": " action | key ": " action
+map597 ::= "{" (kv596 (", " kv596){0,63})? "}"
+u598 ::= map597 | call
+tonbuttonx595 ::= u598
+u599 ::= tonbuttonx595 | null1
+kw600 ::= "label=" u121 | "icon=" u243 | "href=" u50 | "variant=" u590 | "size=" u592 | "tone=" u594 | "disabled=" u10 | "loading=" u2 | "pendingLabel=" u50 | "submit=" u2 | "hold=" u2 | "holdingLabel=" u50 | "children=" u3 | "on=" u599 | "style=" anymap | "visible=" u10 | "checks=" checks | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c601 ::= "Button(" (kw600 (", " kw600){0,31})? ")"
+tonlinkx602 ::= u54
+u603 ::= tonlinkx602 | null1
+kw604 ::= "label=" u121 | "href=" u50 | "external=" u2 | "on=" u603 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c605 ::= "Link(" (kw604 (", " kw604){0,31})? ")"
+enum606 ::= "\"default\"" | "\"outline\""
+u607 ::= enum606 | null1
+tontogglex608 ::= u91
+u609 ::= tontogglex608 | null1
+kw610 ::= "label=" u50 | "icon=" u145 | "pressed=" u10 | "variant=" u607 | "size=" u302 | "on=" u609 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c611 ::= "Toggle(" (kw610 (", " kw610){0,31})? ")"
+kv613 ::= "submit" ": " action | "invalid" ": " action | "change" ": " action | key ": " action
+map614 ::= "{" (kv613 (", " kv613){0,63})? "}"
+u615 ::= map614 | call
+tonformx612 ::= u615
+u616 ::= tonformx612 | null1
+kw617 ::= "name=" u50 | "disabled=" u10 | "busy=" u10 | "summary=" u2 | "children=" u3 | "on=" u616 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c618 ::= "Form(" (kw617 (", " kw617){0,31})? ")"
+kw619 ::= "columns=" u66 | "children=" u3 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c620 ::= "FieldGroup(" (kw619 (", " kw619){0,31})? ")"
+kv622 ::= "cancel" ": " action | key ": " action
+map623 ::= "{" (kv622 (", " kv622){0,63})? "}"
+u624 ::= map623 | call
+tonformactionsx621 ::= u624
+u625 ::= tonformactionsx621 | null1
+kw626 ::= "submit=" u121 | "cancel=" u2 | "destructive=" u2 | "children=" u3 | "on=" u625 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c627 ::= "FormActions(" (kw626 (", " kw626){0,31})? ")"
+kw628 ::= "label=" u121 | "description=" u121 | "stackBelow=" u102 | "children=" u3 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c629 ::= "SettingsRow(" (kw628 (", " kw628){0,31})? ")"
+enum630 ::= "\"text\"" | "\"email\"" | "\"password\"" | "\"number\"" | "\"search\"" | "\"url\"" | "\"tel\""
+u631 ::= enum630 | null1
+enum632 ::= "\"field\"" | "\"row\"" | "\"bare\"" | "\"code\"" | "\"box\""
+u633 ::= enum632 | null1
+enum634 ::= "\"change\"" | "\"blur\"" | "\"submit\""
+u635 ::= enum634 | null1
+kv637 ::= "change" ": " action | "submit" ": " action | "focus" ": " action | "blur" ": " action | key ": " action
+map638 ::= "{" (kv637 (", " kv637){0,63})? "}"
+u639 ::= map638 | call
+toninputx636 ::= u639
+u640 ::= toninputx636 | null1
+kw641 ::= "label=" u50 | "name=" u50 | "type=" u631 | "placeholder=" u50 | "value=" u121 | "variant=" u633 | "size=" u199 | "disabled=" u2 | "validateOn=" u635 | "on=" u640 | "style=" anymap | "visible=" u10 | "checks=" checks | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c642 ::= "Input(" (kw641 (", " kw641){0,31})? ")"
+enum643 ::= "\"field\"" | "\"row\"" | "\"code\""
+u644 ::= enum643 | null1
+kv646 ::= "change" ": " action | "focus" ": " action | "blur" ": " action | key ": " action
+map647 ::= "{" (kv646 (", " kv646){0,63})? "}"
+u648 ::= map647 | call
+tontextareax645 ::= u648
+u649 ::= tontextareax645 | null1
+kw650 ::= "label=" u50 | "name=" u50 | "placeholder=" u50 | "rows=" u66 | "autosize=" u2 | "maxRows=" u66 | "value=" u121 | "variant=" u644 | "disabled=" u2 | "validateOn=" u635 | "on=" u649 | "style=" anymap | "visible=" u10 | "checks=" checks | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c651 ::= "Textarea(" (kw650 (", " kw650){0,31})? ")"
+tonnumberfieldx652 ::= u639
+u653 ::= tonnumberfieldx652 | null1
+kw654 ::= "label=" u50 | "name=" u50 | "value=" u143 | "min=" u66 | "max=" u66 | "step=" u66 | "precision=" u66 | "unit=" u50 | "placeholder=" u50 | "disabled=" u2 | "validateOn=" u635 | "on=" u653 | "style=" anymap | "visible=" u10 | "checks=" checks | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c655 ::= "NumberField(" (kw654 (", " kw654){0,31})? ")"
+toncheckboxx656 ::= u91
+u657 ::= toncheckboxx656 | null1
+kw658 ::= "label=" u121 | "name=" u50 | "checked=" u10 | "indeterminate=" u10 | "disabled=" u2 | "on=" u657 | "style=" anymap | "visible=" u10 | "checks=" checks | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c659 ::= "Checkbox(" (kw658 (", " kw658){0,31})? ")"
+tonradiox660 ::= u91
+u661 ::= tonradiox660 | null1
+kw662 ::= "label=" u50 | "name=" u50 | "options=" u296 | "value=" u121 | "orientation=" u60 | "on=" u661 | "style=" anymap | "visible=" u10 | "checks=" checks | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c663 ::= "Radio(" (kw662 (", " kw662){0,31})? ")"
+tonchoicetilesx664 ::= u91
+u665 ::= tonchoicetilesx664 | null1
+kw666 ::= "name=" u50 | "options=" u296 | "type=" u298 | "value=" u121 | "columns=" u66 | "disabled=" u2 | "on=" u665 | "style=" anymap | "visible=" u10 | "checks=" checks | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c667 ::= "ChoiceTiles(" (kw666 (", " kw666){0,31})? ")"
+tonswitchx668 ::= u91
+u669 ::= tonswitchx668 | null1
+kw670 ::= "label=" u121 | "name=" u50 | "checked=" u10 | "description=" u50 | "disabled=" u2 | "size=" u253 | "on=" u669 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c671 ::= "Switch(" (kw670 (", " kw670){0,31})? ")"
+tonsliderx672 ::= u91
+u673 ::= tonsliderx672 | null1
+kw674 ::= "label=" u50 | "min=" u143 | "max=" u143 | "step=" u66 | "value=" u143 | "icon=" u145 | "endLabel=" u121 | "showValue=" u2 | "on=" u673 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c675 ::= "Slider(" (kw674 (", " kw674){0,31})? ")"
+tonratingx676 ::= u91
+u677 ::= tonratingx676 | null1
+kw678 ::= "value=" u143 | "max=" u66 | "readOnly=" u2 | "size=" u302 | "on=" u677 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c679 ::= "Rating(" (kw678 (", " kw678){0,31})? ")"
+u680 ::= list295 | path | call
+u681 ::= u680 | null1
+kv683 ::= "label" ": " string | "values" ": " strs217 | "icon" ": " enum144 | "disabled" ": " boolean
+map684 ::= "{" (kv683 (", " kv683){0,63})? "}"
+tselectpresetx682 ::= map684
+list685 ::= "[" (tselectpresetx682 (", " tselectpresetx682){0,127})? "]"
+u686 ::= list685 | path | call
+u687 ::= u686 | null1
+enum688 ::= "\"field\"" | "\"row\"" | "\"pill\"" | "\"button\"" | "\"inline\""
+u689 ::= enum688 | null1
+kv691 ::= "change" ": " action | "search" ": " action | "open" ": " action | "create" ": " action | key ": " action
+map692 ::= "{" (kv691 (", " kv691){0,63})? "}"
+u693 ::= map692 | call
+tonselectx690 ::= u693
+u694 ::= tonselectx690 | null1
+kw695 ::= "label=" u50 | "description=" u50 | "name=" u50 | "options=" u681 | "source=" u50 | "placeholder=" u50 | "value=" u121 | "multiple=" u2 | "presets=" u687 | "countLabel=" u50 | "open=" u10 | "searchable=" u2 | "emptyText=" u50 | "searchPlaceholder=" u50 | "title=" u50 | "createLabel=" u50 | "triggerVariant=" u689 | "triggerIcon=" u2 | "align=" u170 | "popupWidth=" u66 | "popupMinWidth=" u66 | "loading=" u10 | "disabled=" u2 | "validateOn=" u635 | "on=" u694 | "style=" anymap | "visible=" u10 | "checks=" checks | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c696 ::= "Select(" (kw695 (", " kw695){0,31})? ")"
+kv698 ::= "label" ": " u120 | "value" ": " string | "icon" ": " enum144 | "identifier" ": " string | "disabled" ": " boolean
+map699 ::= "{" (kv698 (", " kv698){0,63})? "}"
+tsearchitemx697 ::= map699
+list700 ::= "[" (tsearchitemx697 (", " tsearchitemx697){0,127})? "]"
+u701 ::= list700 | path | call
+u702 ::= u701 | null1
+kv704 ::= "search" ": " action | "select" ": " action | key ": " action
+map705 ::= "{" (kv704 (", " kv704){0,63})? "}"
+u706 ::= map705 | call
+tonsearchlistx703 ::= u706
+u707 ::= tonsearchlistx703 | null1
+kw708 ::= "items=" u702 | "query=" u121 | "placeholder=" u50 | "value=" u121 | "emptyText=" u50 | "maxRows=" u66 | "showCount=" u2 | "on=" u707 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c709 ::= "SearchList(" (kw708 (", " kw708){0,31})? ")"
+kv711 ::= "change" ": " action | "add" ": " action | "remove" ": " action | key ": " action
+map712 ::= "{" (kv711 (", " kv711){0,63})? "}"
+u713 ::= map712 | call
+tonchipinputx710 ::= u713
+u714 ::= tonchipinputx710 | null1
+kw715 ::= "label=" u50 | "name=" u50 | "values=" u219 | "suggestions=" u681 | "placeholder=" u50 | "max=" u66 | "disabled=" u2 | "on=" u714 | "style=" anymap | "visible=" u10 | "checks=" checks | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c716 ::= "ChipInput(" (kw715 (", " kw715){0,31})? ")"
+kv718 ::= "start" ": " action | "stop" ": " action | "key" ": " action | key ": " action
+map719 ::= "{" (kv718 (", " kv718){0,63})? "}"
+u720 ::= map719 | call
+tonkeyrecorderx717 ::= u720
+u721 ::= tonkeyrecorderx717 | null1
+kw722 ::= "label=" u50 | "value=" u219 | "recording=" u10 | "pending=" u219 | "placeholder=" u50 | "error=" u50 | "on=" u721 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c723 ::= "KeyRecorder(" (kw722 (", " kw722){0,31})? ")"
+list724 ::= "[" (enum144 (", " enum144){0,127})? "]"
+u725 ::= list724 | null1
+toniconpickerx726 ::= u91
+u727 ::= toniconpickerx726 | null1
+kw728 ::= "value=" u121 | "icons=" u725 | "color=" u50 | "allowNone=" u2 | "open=" u10 | "on=" u727 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c729 ::= "IconPicker(" (kw728 (", " kw728){0,31})? ")"
+toncolorpickerx730 ::= u91
+u731 ::= toncolorpickerx730 | null1
+kw732 ::= "value=" u121 | "colors=" u262 | "open=" u10 | "inline=" u2 | "children=" u3 | "on=" u731 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c733 ::= "ColorPicker(" (kw732 (", " kw732){0,31})? ")"
+kv735 ::= "date" ": " string | "tone" ": " enum146
+map736 ::= "{" (kv735 (", " kv735){0,63})? "}"
+tdatemarkx734 ::= map736
+list737 ::= "[" (tdatemarkx734 (", " tdatemarkx734){0,127})? "]"
+u738 ::= list737 | null1
+kv740 ::= "change" ": " action | "month" ": " action | key ": " action
+map741 ::= "{" (kv740 (", " kv740){0,63})? "}"
+u742 ::= map741 | call
+tondatepickerx739 ::= u742
+u743 ::= tondatepickerx739 | null1
+kw744 ::= "label=" u50 | "name=" u50 | "value=" u121 | "min=" u50 | "max=" u50 | "placeholder=" u50 | "firstDayOfWeek=" u66 | "inline=" u2 | "marks=" u738 | "today=" u50 | "on=" u743 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c745 ::= "DatePicker(" (kw744 (", " kw744){0,31})? ")"
+tondaterangepickerx746 ::= u91
+u747 ::= tondaterangepickerx746 | null1
+kw748 ::= "label=" u50 | "name=" u50 | "start=" u121 | "end=" u121 | "min=" u50 | "max=" u50 | "placeholder=" u50 | "firstDayOfWeek=" u66 | "on=" u747 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c749 ::= "DateRangePicker(" (kw748 (", " kw748){0,31})? ")"
+tontimepickerx750 ::= u91
+u751 ::= tontimepickerx750 | null1
+kw752 ::= "label=" u50 | "name=" u50 | "value=" u121 | "min=" u50 | "max=" u50 | "step=" u66 | "placeholder=" u50 | "disabled=" u2 | "on=" u751 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c753 ::= "TimePicker(" (kw752 (", " kw752){0,31})? ")"
+kv755 ::= "name" ": " string | "size" ": " number | "type" ": " string | "url" ": " string
+map756 ::= "{" (kv755 (", " kv755){0,63})? "}"
+tfilex754 ::= map756
+list757 ::= "[" (tfilex754 (", " tfilex754){0,127})? "]"
+u758 ::= list757 | path | call
+u759 ::= u758 | null1
+kv761 ::= "upload" ": " action | "remove" ": " action | key ": " action
+map762 ::= "{" (kv761 (", " kv761){0,63})? "}"
+u763 ::= map762 | call
+tonfileuploadx760 ::= u763
+u764 ::= tonfileuploadx760 | null1
+kw765 ::= "label=" u50 | "name=" u50 | "accept=" u50 | "multiple=" u2 | "maxSize=" u66 | "files=" u759 | "hint=" u50 | "disabled=" u2 | "on=" u764 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c766 ::= "FileUpload(" (kw765 (", " kw765){0,31})? ")"
+kv768 ::= "scanned" ": " action | key ": " action
+map769 ::= "{" (kv768 (", " kv768){0,63})? "}"
+u770 ::= map769 | call
+tonqrscannerx767 ::= u770
+u771 ::= tonqrscannerx767 | null1
+kw772 ::= "hint=" u121 | "formats=" u262 | "label=" u50 | "disabled=" u2 | "on=" u771 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c773 ::= "QrScanner(" (kw772 (", " kw772){0,31})? ")"
+enum774 ::= "\"stacked\"" | "\"flat\""
+u775 ::= enum774 | null1
+kv777 ::= "leading" ": " idref | "trailing" ": " idref | "above" ": " idref
+map778 ::= "{" (kv777 (", " kv777){0,63})? "}"
+tslotscomposerx776 ::= map778
+u779 ::= tslotscomposerx776 | null1
+kv781 ::= "submit" ": " action | "change" ": " action | "stop" ": " action | "key" ": " action | "attach" ": " action | key ": " action
+map782 ::= "{" (kv781 (", " kv781){0,63})? "}"
+u783 ::= map782 | call
+toncomposerx780 ::= u783
+u784 ::= toncomposerx780 | null1
+kw785 ::= "placeholder=" u50 | "value=" u121 | "submitLabel=" u50 | "attachments=" u2 | "busy=" u2 | "layout=" u775 | "menuKeys=" u10 | "slots=" u779 | "on=" u784 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c786 ::= "Composer(" (kw785 (", " kw785){0,31})? ")"
+enum787 ::= "\"none\"" | "\"right\"" | "\"selector\""
+u788 ::= enum787 | path | call
+u789 ::= u788 | null1
+enum790 ::= "\"flat\"" | "\"card\""
+u791 ::= enum790 | null1
+tslotsrowx792 ::= map124
+u793 ::= tslotsrowx792 | null1
+tonrowx794 ::= u397
+u795 ::= tonrowx794 | null1
+kw796 ::= "title=" u121 | "identifier=" u121 | "subtitle=" u121 | "meta=" u121 | "value=" u121 | "placeholder=" u50 | "icon=" u243 | "chevron=" u789 | "selected=" u10 | "density=" u253 | "surface=" u791 | "pressable=" u2 | "href=" u50 | "depth=" u143 | "open=" u10 | "highlight=" u179 | "children=" u3 | "slots=" u793 | "on=" u795 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c797 ::= "Row(" (kw796 (", " kw796){0,31})? ")"
+list799 ::= "[" (ttreeitemx798 (", " ttreeitemx798){0,127})? "]"
+kv800 ::= "id" ": " string | "title" ": " string | "icon" ": " enum144 | "meta" ": " string | "children" ": " list799 | "hasChildren" ": " boolean
+map801 ::= "{" (kv800 (", " kv800){0,63})? "}"
+ttreeitemx798 ::= map801
+u802 ::= list799 | null1
+kv804 ::= "select" ": " action | "toggle" ": " action | "load" ": " action | key ": " action
+map805 ::= "{" (kv804 (", " kv804){0,63})? "}"
+u806 ::= map805 | call
+tontreex803 ::= u806
+u807 ::= tontreex803 | null1
+kw808 ::= "items=" u802 | "expanded=" u219 | "value=" u121 | "label=" u50 | "on=" u807 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c809 ::= "Tree(" (kw808 (", " kw808){0,31})? ")"
+enum810 ::= "\"in\"" | "\"out\""
+u811 ::= enum810 | null1
+enum812 ::= "\"none\"" | "\"start\"" | "\"end\"" | "\"down\""
+u813 ::= enum812 | path | call
+u814 ::= u813 | null1
+enum815 ::= "\"sending\"" | "\"sent\"" | "\"read\"" | "\"failed\""
+u816 ::= enum815 | path | call
+u817 ::= u816 | null1
+kv819 ::= "attachment" ": " idref | "avatar" ": " idref
+map820 ::= "{" (kv819 (", " kv819){0,63})? "}"
+tslotsmessagebubblex818 ::= map820
+u821 ::= tslotsmessagebubblex818 | null1
+tonmessagebubblex822 ::= u54
+u823 ::= tonmessagebubblex822 | null1
+kw824 ::= "text=" u121 | "side=" u811 | "tail=" u814 | "time=" u121 | "status=" u817 | "author=" u121 | "pressable=" u2 | "href=" u121 | "highlight=" u179 | "slots=" u821 | "on=" u823 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c825 ::= "MessageBubble(" (kw824 (", " kw824){0,31})? ")"
+kw826 ::= "depth=" u66 | "elbowAt=" u66 | "tee=" u2 | "passThrough=" u194 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c827 ::= "TreeGuides(" (kw826 (", " kw826){0,31})? ")"
+tonloglinesx828 ::= u574
+u829 ::= tonloglinesx828 | null1
+kw830 ::= "lines=" u219 | "sections=" any | "open=" u82 | "query=" u121 | "selection=" u121 | "follow=" u10 | "timestamps=" u10 | "maxLines=" u66 | "on=" u829 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c831 ::= "LogLines(" (kw830 (", " kw830){0,31})? ")"
+kw832 ::= "catalogId=" u50 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c833 ::= "Unknown(" (kw832 (", " kw832){0,31})? ")"
+list834 ::= "[" (anymap (", " anymap){0,127})? "]"
+u835 ::= list834 | null1
+u836 ::= anymap | null1
+enum837 ::= "\"forward\"" | "\"reverse\"" | "\"alternate\""
+u838 ::= enum837 | null1
+enum839 ::= "\"contain\"" | "\"cover\"" | "\"fill\""
+u840 ::= enum839 | null1
+kv842 ::= "press" ": " action | "hover" ": " action | "visible" ": " action | "complete" ": " action | "state" ": " action | key ": " action
+map843 ::= "{" (kv842 (", " kv842){0,63})? "}"
+u844 ::= map843 | call
+tonmotionx841 ::= u844
+u845 ::= tonmotionx841 | null1
+kw846 ::= "layers=" u835 | "size=" u194 | "duration=" u66 | "fps=" u66 | "assets=" u836 | "markers=" u835 | "lottie=" u836 | "src=" u50 | "autoplay=" u2 | "loop=" u2 | "plays=" u66 | "direction=" u838 | "speed=" u66 | "segment=" u194 | "marker=" u50 | "progress=" u143 | "play=" u10 | "poster=" u66 | "fit=" u840 | "slots=" u836 | "stateMachine=" u836 | "inputs=" any | "label=" u50 | "style=" anymap | "on=" u845 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM | "kf=" XKF
+c847 ::= "Motion(" (kw846 (", " kw846){0,31})? ")"
+kv849 ::= "press" ": " action | "move" ": " action | "leave" ": " action | key ": " action
+map850 ::= "{" (kv849 (", " kv849){0,63})? "}"
+u851 ::= map850 | call
+toncanvasx848 ::= u851
+u852 ::= toncanvasx848 | null1
+kw853 ::= "size=" u194 | "shapes=" any | "fit=" u840 | "label=" u50 | "pointer=" u2 | "style=" anymap | "on=" u852 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c854 ::= "Canvas(" (kw853 (", " kw853){0,31})? ")"
+kv856 ::= "action" ": " action | key ": " action
+map857 ::= "{" (kv856 (", " kv856){0,63})? "}"
+u858 ::= map857 | call
+tonembedx855 ::= u858
+u859 ::= tonembedx855 | null1
+kw860 ::= "surface=" any | "on=" u859 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c861 ::= "Embed(" (kw860 (", " kw860){0,31})? ")"
+enum862 ::= "\"month\"" | "\"week\""
+u863 ::= enum862 | null1
+kv865 ::= "select" ": " action | "open" ": " action | key ": " action
+map866 ::= "{" (kv865 (", " kv865){0,63})? "}"
+u867 ::= map866 | call
+toncalendarx864 ::= u867
+u868 ::= toncalendarx864 | null1
+kw869 ::= "source=" u50 | "view=" u863 | "labelField=" u50 | "detailField=" u50 | "metaField=" u50 | "style=" anymap | "on=" u868 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c870 ::= "Calendar(" (kw869 (", " kw869){0,31})? ")"
+kv872 ::= "open" ": " action | key ": " action
+map873 ::= "{" (kv872 (", " kv872){0,63})? "}"
+u874 ::= map873 | call
+tontimelinex871 ::= u874
+u875 ::= tontimelinex871 | null1
+kw876 ::= "source=" u50 | "labelField=" u50 | "rowTitle=" u50 | "showCount=" u2 | "style=" anymap | "on=" u875 | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c877 ::= "Timeline(" (kw876 (", " kw876){0,31})? ")"
+kv879 ::= "submit" ": " action | "cancel" ": " action | key ": " action
+map880 ::= "{" (kv879 (", " kv879){0,63})? "}"
+u881 ::= map880 | call
+tonrecordformx878 ::= u881
+u882 ::= tonrecordformx878 | null1
+kw883 ::= "kind=" u50 | "recordId=" u121 | "submitLabel=" u50 | "readOnly=" u2 | "cancel=" u2 | "path=" u50 | "fields=" u835 | "missing=" u2 | "error=" u121 | "author=" u121 | "authorOptions=" u681 | "on=" u882 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c884 ::= "RecordForm(" (kw883 (", " kw883){0,31})? ")"
+u885 ::= anylist | null1
+kw886 ::= "kind=" u50 | "query=" u50 | "columns=" u885 | "search=" u2 | "filter=" u50 | "totals=" u2 | "add=" u2 | "editable=" u2 | "title=" u50 | "cols=" u526 | "rows=" any | "count=" u121 | "loading=" u10 | "fields=" u835 | "path=" u50 | "editorOpen=" u10 | "editorId=" u121 | "deleteOpen=" u10 | "missing=" u2 | "error=" u121 | "author=" u121 | "authorOptions=" u681 | "searchValue=" u121 | "filterValue=" u121 | "filterLabel=" u50 | "filterOptions=" u296 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c887 ::= "RecordTable(" (kw886 (", " kw886){0,31})? ")"
+kw888 ::= "status=" u817 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c889 ::= "MessageStatus(" (kw888 (", " kw888){0,31})? ")"
+kv891 ::= "badge" ": " idref
+map892 ::= "{" (kv891 (", " kv891){0,63})? "}"
+tslotsavatarbadgex890 ::= map892
+u893 ::= tslotsavatarbadgex890 | null1
+kw894 ::= "size=" u302 | "children=" u3 | "slots=" u893 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c895 ::= "AvatarBadge(" (kw894 (", " kw894){0,31})? ")"
+tslotsnavbarx896 ::= map138
+u897 ::= tslotsnavbarx896 | null1
+tonnavbarx898 ::= u211
+u899 ::= tonnavbarx898 | null1
+kw900 ::= "title=" u121 | "logo=" u50 | "items=" u296 | "value=" u121 | "slots=" u897 | "on=" u899 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c901 ::= "NavBar(" (kw900 (", " kw900){0,31})? ")"
+tonfooterx902 ::= u211
+u903 ::= tonfooterx902 | null1
+kw904 ::= "items=" u296 | "caption=" u121 | "children=" u3 | "on=" u903 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c905 ::= "Footer(" (kw904 (", " kw904){0,31})? ")"
+kw906 ::= "title=" u121 | "eyebrow=" u121 | "subtitle=" u121 | "align=" u170 | "children=" u3 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c907 ::= "Hero(" (kw906 (", " kw906){0,31})? ")"
+tonmediacardx908 ::= u54
+u909 ::= tonmediacardx908 | null1
+kw910 ::= "src=" u121 | "alt=" u121 | "title=" u121 | "subtitle=" u121 | "meta=" u121 | "aspectRatio=" u66 | "pressable=" u2 | "children=" u3 | "on=" u909 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c911 ::= "MediaCard(" (kw910 (", " kw910){0,31})? ")"
+tondaystripx912 ::= u91
+u913 ::= tondaystripx912 | null1
+kw914 ::= "days=" u738 | "value=" u121 | "on=" u913 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c915 ::= "DayStrip(" (kw914 (", " kw914){0,31})? ")"
+kv917 ::= "name" ": " string | "src" ": " string | "seed" ": " string
+map918 ::= "{" (kv917 (", " kv917){0,63})? "}"
+tpersonx916 ::= map918
+list919 ::= "[" (tpersonx916 (", " tpersonx916){0,127})? "]"
+u920 ::= list919 | null1
+kw921 ::= "people=" u920 | "max=" u66 | "size=" u302 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c922 ::= "AvatarGroup(" (kw921 (", " kw921){0,31})? ")"
+kv924 ::= "value" ": " string | "title" ": " string | "cards" ": " list295
+map925 ::= "{" (kv924 (", " kv924){0,63})? "}"
+tboardcolumnx923 ::= map925
+list926 ::= "[" (tboardcolumnx923 (", " tboardcolumnx923){0,127})? "]"
+u927 ::= list926 | path | call
+u928 ::= u927 | null1
+tonboardx929 ::= u74
+u930 ::= tonboardx929 | null1
+kw931 ::= "columns=" u928 | "on=" u930 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c932 ::= "Board(" (kw931 (", " kw931){0,31})? ")"
+kv934 ::= "x" ": " number | "y" ": " number | "label" ": " string
+map935 ::= "{" (kv934 (", " kv934){0,63})? "}"
+tmapmarkerx933 ::= map935
+list936 ::= "[" (tmapmarkerx933 (", " tmapmarkerx933){0,127})? "]"
+u937 ::= list936 | null1
+kw938 ::= "label=" u121 | "markers=" u937 | "style=" anymap | "visible=" u10 | "s=" xsval | "enter=" enum11 | "exit=" enum12 | "stagger=" XUNUM | "delay=" XUNUM
+c939 ::= "MapPlaceholder(" (kw938 (", " kw938){0,31})? ")"
+xtheme ::= "theme(" (string | xtarg ("," ws xtarg){0,63}) ")"
+xtarg ::= "base=" xmode | "bg=" xcolor | "fg=" xcolor | "card=" xcolor | "primary=" xcolor | "secondary=" xcolor | "muted=" xcolor | "accent=" xcolor | "border=" xcolor | "charts=" xcharts | "radius=" XUNUM | "font=" string | "display=" string | "scale=" XUNUM | "density=" xdensity | "shadow=" xshadow | "button=" xbutton | "stroke=" XUNUM | "mode=" xmode | "background=" xcolor | "foreground=" xcolor | "id=" string | "name=" string | "extends=" string | "light=" xcolors | "dark=" xcolors | "tokens=" xtmap | "fonts=" xtmap | "recipes=" xtmap | "cardForeground=" xcolor | "popover=" xcolor | "popoverForeground=" xcolor | "primaryForeground=" xcolor | "secondaryForeground=" xcolor | "mutedForeground=" xcolor | "accentForeground=" xcolor | "destructive=" xcolor | "destructiveForeground=" xcolor | "success=" xcolor | "successForeground=" xcolor | "warning=" xcolor | "warningForeground=" xcolor | "info=" xcolor | "infoForeground=" xcolor | "input=" xcolor | "ring=" xcolor | "chart1=" xcolor | "chart2=" xcolor | "chart3=" xcolor | "chart4=" xcolor | "chart5=" xcolor | "chart6=" xcolor | "chart7=" xcolor | "chart8=" xcolor | "link=" xcolor | "borderStrong=" xcolor | "ghostHover=" xcolor | "strokeActive=" xcolor | "destructiveHover=" xcolor | "bubbleOwn=" xcolor | "sheenFrom=" xcolor | "sheenTo=" xcolor | "match=" xcolor | "matchCurrent=" xcolor
+xcharts ::= "[" xcolor ("," ws xcolor)? ("," ws xcolor)? ("," ws xcolor)? ("," ws xcolor)? ("," ws xcolor)? ("," ws xcolor)? ("," ws xcolor)? "]"
+xcolor ::= XHEX | XQHEX
+XQHEX ::= "\"" XHEX "\""
+xcolors ::= "{" xckv ("," ws xckv){0,63} "}"
+xckv ::= xcname ":" ws xcolor
+xcname ::= "background" | "foreground" | "card" | "cardForeground" | "popover" | "popoverForeground" | "primary" | "primaryForeground" | "secondary" | "secondaryForeground" | "muted" | "mutedForeground" | "accent" | "accentForeground" | "destructive" | "destructiveForeground" | "success" | "successForeground" | "warning" | "warningForeground" | "info" | "infoForeground" | "border" | "input" | "ring" | "chart1" | "chart2" | "chart3" | "chart4" | "chart5" | "chart6" | "chart7" | "chart8" | "link" | "borderStrong" | "ghostHover" | "strokeActive" | "destructiveHover" | "bubbleOwn" | "sheenFrom" | "sheenTo" | "match" | "matchCurrent"
+xtval ::= XHEX | string | number | boolean | "null" | xtlist | xtmap
+xtlist ::= "[" (xtval ("," ws xtval){0,63})? "]"
+xtmap ::= "{" (key ":" ws xtval ("," ws key ":" ws xtval){0,63})? "}"
+xmode ::= "\"light\"" | "\"dark\""
+xdensity ::= "\"compact\"" | "\"default\"" | "\"comfortable\""
+xshadow ::= "\"none\"" | "\"soft\"" | "\"strong\""
+xbutton ::= "\"rounded\"" | "\"pill\"" | "\"square\""
+xdel ::= "del(" (ident | abspath) ")"
+xsval ::= XSWORDS | XCLASS
+XSWORDS ::= "\"" XSITEM (" " XSITEM){0,127} "\""
+XSITEM ::= XSWORD | XCLASS
+XSWORD ::= (("hover" | "focus" | "pressed") ":")? XSBASE
+XSBASE ::= "flex" | "grid" | "block" | "row" | "col" | "wrap" | "nowrap" | "wrap-reverse" | "relative" | "absolute" | "sticky" | "solid" | "dashed" | "dotted" | "no-underline" | "underline" | "line-through" | "normal-case" | "uppercase" | "lowercase" | "capitalize" | "not-italic" | "italic" | "tabular-nums" | "visible" | "invisible" | "grow" | "shrink" | "d-" ("flex" | "grid" | "block" | "none") | "fd-" ("row" | "col" | "column" | "row-reverse" | "col-reverse" | "column-reverse") | "flexwrap-" ("wrap" | "nowrap" | "wrap-reverse") | "justify-" ("flex-start" | "flex-end" | "start" | "end" | "center" | "stretch" | "between" | "space-between" | "around" | "space-around" | "evenly" | "space-evenly") | "items-" ("flex-start" | "flex-end" | "start" | "end" | "center" | "stretch" | "baseline") | "content-" ("flex-start" | "flex-end" | "start" | "end" | "center" | "stretch" | "between" | "space-between" | "around" | "space-around" | "evenly" | "space-evenly") | "self-" ("flex-start" | "flex-end" | "start" | "end" | "center" | "stretch" | "baseline") | "jself-" ("flex-start" | "flex-end" | "start" | "end" | "center" | "stretch" | "baseline") | "dir-" ("ltr" | "rtl") | "overflow-" ("visible" | "hidden" | "clip" | "scroll" | "auto") | "overflowx-" ("visible" | "hidden" | "clip" | "scroll" | "auto") | "overflowy-" ("visible" | "hidden" | "clip" | "scroll" | "auto") | "pos-" ("relative" | "absolute" | "sticky") | "border-" ("solid" | "dashed" | "dotted") | "text-" ("left" | "right" | "center" | "start" | "end" | "justify") | "decoration-" ("no-underline" | "none" | "underline" | "line-through") | "case-" ("normal-case" | "none" | "uppercase" | "lowercase" | "capitalize") | "fontstyle-" ("not-italic" | "normal" | "italic") | "numeric-" ("tabular-nums") | "visibility-" ("visible" | "invisible" | "hidden") | "events-" ("auto" | "none") | "select-" ("auto" | "none" | "text") | "cursor-" ("auto" | "default" | "pointer" | "text" | "not-allowed" | "grab" | "grabbing" | "move" | "col-resize" | "row-resize") | "tail-" ("none" | "start" | "end" | "down") | ("grow" | "shrink" | "aspect") XRNUMN | ("basis" | "g" | "gy" | "gx" | "w" | "h" | "minw" | "minh" | "maxw" | "maxh" | "top" | "right" | "bottom" | "left" | "inset" | "insets" | "insete" | "insett" | "insetb" | "p" | "pt" | "pr" | "pb" | "pl" | "px" | "py" | "ps" | "pe" | "m" | "mt" | "mr" | "mb" | "ml" | "mx" | "my" | "ms" | "me" | "r" | "rtl" | "rtr" | "rbr" | "rbl" | "fs" | "lh") XRLENG | ("bg" | "fg" | "bc" | "sh" | "ff" | "tr" | "ease" | "blur" | "dur") XRTOKG | ("b" | "bt" | "br" | "bb" | "bl" | "op" | "fw") XRNUMG | ("ls") XRLENN
+XRLENG ::= XNUM ("%" | "px")? | "-auto" | "-" XTOKNAME
+XRLENN ::= XNUM ("%" | "px")? | "-auto" | "-" XTOKDOT
+XRNUMG ::= XNUM | "-" XTOKNAME
+XRNUMN ::= XNUM | "-" XTOKDOT
+XRTOKG ::= "-" XTOKNAME
+XRTOKN ::= "-" XTOKDOT
+XTOKNAME ::= XTOKPART ("." XTOKPART){0,3}
+XTOKDOT ::= XTOKPART ("." XTOKPART){1,3}
+XUNUM ::= XDIGITS ("." XDIGITS)?
+XNUM ::= "-"? XUNUM
+XKF ::= "\"" XKLAYER (XKS? ";" XKS? XKLAYER){0,31} "\""
+XKLAYER ::= XKSHAPE (XKS? "|" XKS? XKTRACK){0,15}
+XKSHAPE ::= "circle" XKS XNUM XKS XNUM XKS XNUM XKS XKCOLOR | "ring" XKS XNUM XKS XNUM XKS XNUM XKS XNUM XKS XKCOLOR | "rect" XKS XNUM XKS XNUM XKS XNUM XKS XNUM XKS XNUM XKS XKCOLOR | "star" XKS XNUM XKS XNUM XKS XNUM XKS XNUM XKS XNUM XKS XKCOLOR
+XKTRACK ::= ("scale" | "opacity" | "rotate") XKS XKKEY (XKS XKKEY){1,63} (XKS XKEASE)? | "move" XKS XKMOVE (XKS XKMOVE){1,63} (XKS XKEASE)?
+XKKEY ::= XUNUM ":" XNUM
+XKMOVE ::= XUNUM ":" XNUM "," XNUM
+XKEASE ::= "linear" | "ease" | "ease-in" | "ease-out" | "ease-in-out" | "hold"
+XKCOLOR ::= "$color." XKTOK | XKHEX
+XKS ::= " "{1,8}
+XCLASS ::= "k" ([1-9] | [1-5] [0-9] | "6" [0-4])
+XDIGITS ::= [0-9]{1,20}
+XTOKPART ::= [A-Za-z] [A-Za-z0-9]{0,63}
+XKTOK ::= [A-Za-z0-9]{1,64}
+XHEX ::= "#" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] ([0-9a-fA-F] [0-9a-fA-F])?
+XKHEX ::= "#" [0-9a-f] [0-9a-f] [0-9a-f] [0-9a-f] [0-9a-f] [0-9a-f] ([0-9a-f] [0-9a-f])?
+ident ::= [A-Za-z_] [A-Za-z0-9_]{0,63}
+string ::= "\"\"\"" tchar{0,4096} "\"\"\"" | "r\"\"\"" rtchar{0,4096} "\"\"\"" | "r\"" [^"\n]{0,4096} "\"" | "\"" char{0,4096} "\""
+rtchar ::= [^"] | "\"" [^"] | "\"\"" [^"]
+char ::= [^"\\\n] | "\\" [^\n]
+tchar ::= [^"\\] | "\\" [^\n] | "\"" [^"\\] | "\"\"" [^"\\]
+number ::= "-"? [0-9]{1,20} ("." [0-9]{1,20})? ([eE] [-+]? [0-9]{1,3})?
+path ::= "$" ("/"? [A-Za-z0-9_]{1,64} ("/" [A-Za-z0-9_]{1,64}){0,7} | "/")?
+abspath ::= "$/" | "$" ("/" [A-Za-z0-9_]{1,64}){1,8}

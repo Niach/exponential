@@ -71,6 +71,7 @@ import {
 import { resolveMentions } from "@/lib/integrations/mentions"
 import { ensureSubscribed } from "@/lib/integrations/subscriptions"
 import { recordIssueEvent } from "@/lib/integrations/activity"
+import { emitIssueUpdatedInTx } from "@/lib/events"
 import { assertAgentInTeam, onIssueAssignedInTx } from "@/lib/agents/assignment"
 import { loadSessionForUser } from "@/lib/sessions/access"
 import { linkIssues } from "@/lib/sessions/issues"
@@ -179,6 +180,11 @@ async function finalizeIssueUpdateInTx(
       // EXP-736: the from-side of the issue_relations duplicate mirror. Both
       // callers already read it for applyStatusDerivations.
       duplicateOfId: string | null
+      // #EXP-2677: the `issue.updated` diff covers the fields read here
+      // (description only where the caller reads it).
+      description?: string | null
+      dueDate: string | Date | null
+      sortOrder: number
     }
     setValues: Record<string, unknown>
     // FEED-87: stamped on every event this write records.
@@ -245,6 +251,7 @@ async function finalizeIssueUpdateInTx(
       teamId,
       actorUserId,
       origin,
+      deferUpdated: true,
       type: `status_changed`,
       payload: {
         fromStatusId: statusChange.fromStatusId,
@@ -265,6 +272,7 @@ async function finalizeIssueUpdateInTx(
       teamId,
       actorUserId,
       origin,
+      deferUpdated: true,
       type: `assignee_changed`,
       payload: {
         from: current.assigneeId,
@@ -291,6 +299,7 @@ async function finalizeIssueUpdateInTx(
       teamId,
       actorUserId,
       origin,
+      deferUpdated: true,
       type: `priority_changed`,
       payload: { from: current.priority, to: issue.priority },
     })
@@ -303,6 +312,7 @@ async function finalizeIssueUpdateInTx(
       teamId,
       actorUserId,
       origin,
+      deferUpdated: true,
       type: `estimate_changed`,
       payload: { from: current.estimate, to: issue.estimate },
     })
@@ -315,10 +325,25 @@ async function finalizeIssueUpdateInTx(
       teamId,
       actorUserId,
       origin,
+      deferUpdated: true,
       type: `title_changed`,
       payload: { from: current.title, to: issue.title },
     })
   }
+
+  // #EXP-2677: the write's ONE `issue.updated`, over the fields the caller
+  // read before it (its locked `current`).
+  const before: Record<string, unknown> = { ...current }
+  const after = Object.fromEntries(
+    Object.keys(before).map((key) => [key, (issue as Record<string, unknown>)[key]])
+  )
+  await emitIssueUpdatedInTx(tx, {
+    issueId,
+    teamId,
+    before,
+    after,
+    emittedBy: origin.sessionId ? { sessionId: origin.sessionId } : { userId: actorUserId },
+  })
 
   return {
     issue,
@@ -888,6 +913,9 @@ export const issuesRouter = router({
             assigneeAgentId: issues.assigneeAgentId,
             estimate: issues.estimate,
             duplicateOfId: issues.duplicateOfId,
+            // #EXP-2677: the before side of the write's `issue.updated`.
+            dueDate: issues.dueDate,
+            sortOrder: issues.sortOrder,
           })
           .from(issues)
           .where(eq(issues.id, id))
@@ -1467,6 +1495,9 @@ export const issuesRouter = router({
             assigneeAgentId: issues.assigneeAgentId,
             estimate: issues.estimate,
             duplicateOfId: issues.duplicateOfId,
+            // #EXP-2677: the before side of the write's `issue.updated`.
+            dueDate: issues.dueDate,
+            sortOrder: issues.sortOrder,
           })
           .from(issues)
           .where(inArray(issues.id, eligibleIds))

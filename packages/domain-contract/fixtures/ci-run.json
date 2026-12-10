@@ -1,28 +1,19 @@
 {
-  "$comment": "#EXP-1617 / #EXP-1804, redesigned by #EXP-2172 (the approved CI redesign, session 64abb994, Danny 2026-11-27): THE CI RUN PAGE (view `ci-run`, ×4: web /t/$teamSlug/ci/$runId?job=<jobId>, the desktop, iOS, Android; the target of every check's `details_url` our CI writes). genUI catalog only. DATA: the synced `ci_runs` row (with `title`, `provider`, `externalUrl`, `externalAccess`) + its `ci_jobs` rows, the runner devices' labels, the PR (number, base), the author (users shape), the repository's full name, and the selected job's LOG fetched on demand (tRPC `ci.log{jobId, offset}` → {text, nextOffset, complete}; read once from 0, then while not complete from `nextOffset` every `liveTailMs`; a GitHub job's log comes from GitHub once it finished, reading empty while it runs). THE HEAD (#EXP-2169 \"one look\": no Breadcrumb, as the issue page has none; the sidebar and the work tab navigate): the `Heading` = the run's TITLE (ci-page.json's row title rule) and a muted line `name #n · repository · <age>` (the age = the catalog's formatRelativeTime of startedAt, else createdAt); phones put `name #n` / repository in the platform's page header and start the tree with the title. Then ONE LINE: the CHIP STRIP (`chips`: status with its dot, ref → base, sha, #PR, author, duration, runners; a chip without data is left out) and the ACTIONS (`actions`): THE one default Button = `primary` (copy.cancel = `ci.cancel{runId}` while it runs or waits; copy.rerunFailed = `ci.rerun{runId, failedOnly: true}` after a failure; copy.rerunAll = `ci.rerun{failedOnly: false}` after a pass; then open the returned run when it differs: ours = a new run, GitHub = the same run, a new attempt), copy.fix (outline, icon bot) when it failed = THE new-chat composer on the run's team and repository with `fixPrompt` as its text, and a ⋯ `Menu` (Button ghost icon `ellipsis`, copy.more) of `menu`: copy.rerunAll, copy.openExternal (opens externalUrl). A GitHub run without Actions: write has no primary (Open on GitHub stays in ⋯). Wide: a Toolbar with the chips and the actions in its trailing slot; phones: the chips wrap, the actions below. FAILURE SUMMARY (`failureSummary`): once the selected FAILED job's log is read and holds an error line, an `Alert` type error: title copy.failure.title, message = its first error line; none before (logs are read on demand; no test counting). An `error` run (the pipeline file did not plan) shows an Alert copy.pipelineError with the error instead of the jobs. JOBS (`jobRows` in planner order; statuses and tones = ci-page.json `statusTones`; `jobsCaption` = the non-zero counts failed · running · queued · passed · skipped): WIDE (#EXP-2439) the list's head (copy.jobs over the counts as a wrapping caption: they read in full), a search `Input` (copy.filterJobs, variant box; only when the run has MORE than `jobFilterAbove` jobs, a filter over a few is noise, and then the filter applies only while it shows) whose text keeps only the rows whose title holds it (trimmed, any case; the host passes the text back to the builder as `filter`, copy.noJobMatches when none is left), then a title-less `Section` in a `ScrollArea` of its own (a fixed max height), one `Row` per job (leading the status Icon, title = check name, subtitle = reason text, meta = duration, selected) beside the selected job (#EXP-2439: NO card, one level: a Stack of its head, a `title` Text of its check name over a `muted` Text of `jobSummary`: `Failed after {d}` / `Passed in {d}` / `Running for {d}` (+ ` on {runner}`), copy.jobSummary.queued, a skip's reason) holding its steps as a `Trace` of collapsible `TraceItem`s (title, status, description = duration) where the failed (else running, else last) step is OPEN and holds the log: ONE `CodeBlock{title: copy.log, language: ansi, lineNumbers: true, wrap: false, copyable: true, maxLines: logMaxLines.wide | .phone, highlight: logView(text).highlight, follow: the job is not completed}` (copy.emptyLog as muted Text when the job has no log and is not running; a job without steps shows the log under the job's head). PHONES the same head, filter and Section (no scroll of its own); the Section rows carry a chevron and DRILL into the job (`jobOpen`): the job alone (the platform's back returns). A JobGraph of stages comes with genUI (#EXP-2204). SELECTION (`defaultJob`): the `job` query param when it names a job of the run, else the first FAILING job, else the first RUNNING one, else the first; selecting rewrites `?job=`. `steps`: queued → pending, in_progress → running, completed success → done, skipped/neutral → skipped, other → error; description = its duration. `logView`: `##[group]X` → `▸ X`, `##[endgroup]` dropped, `##[error]X` → `Error: X` (its displayed line into `highlight`), `##[warning]X` → `Warning: X`; a trailing newline adds no empty last line. `fixPrompt`: copy.fixPrompt.head (sha = its 7), .job when a failing job is named, .read, then, when the log is read, a blank line, .tail and the last `fixLogLines` lines of logView(log).code in a ```text fence. testIds name the parts for the e2e/shots. The trees are pinned by ci-run-view.json. #EXP-2665 (Danny 2026-12-09, \"detail view ... just like in github\"): WIDE, a run with more than one job draws THE catalogue's `JobGraph` over the jobs list and the selected job (`jobGraph` = `ciJobGraph`, `jobGraphCases`: planner order, name = the check, status = the job's (`skipped` for a planned skip), duration, `needs` = the ids of the jobs whose `key` it names; `value` = the selected job; a node's `select` picks the job, event ci-graph-select {id}); phones keep the list (the JobGraph's own list form adds nothing). THE JOB'S LOG is ONE `LogView` (no Trace, no CodeBlock): `lines` = `ciLogLines(log)` (raw: the runner's `##[group]` per step folds, `##[error]` marks the line, LogView searches and links lines), `sections` = `ciLogSections` (`logSectionsCases`: per `##[group]` the step of that name, else the step whose name starts the title, `{status, duration}` in the catalogue's ciStatus; a group without a step: failed with an `##[error]`, running when last of a running job, else passed), `follow` = the job is not completed, `maxLines` = logMaxLines; the job's head (check name, jobSummary) stays above it. #EXP-2665 (Danny 2026-12-09, \"Remove it\"): the run page has NO Fix with an agent button (`actions.fix` is no longer drawn; Re-run / Cancel and the ⋯ menu stay), nothing on CI asks the viewer to act.",
+  "$comment": "#EXP-1617 / #EXP-1804, redesigned by #EXP-2172 (the approved CI redesign, session 64abb994, Danny 2026-11-27): THE CI RUN PAGE (view `ci-run`, ×4: web /t/$teamSlug/ci/$runId?job=<jobId>, the desktop, iOS, Android; the target of every check's `details_url` our CI writes). genUI catalog only. DATA: the synced `ci_runs` row (with `title`, `provider`, `externalUrl`, `externalAccess`) + its `ci_jobs` rows, the runner devices' labels, the PR (number, base), the author (users shape), the repository's full name, and the selected job's LOG fetched on demand (tRPC `ci.log{jobId, offset}` → {text, nextOffset, complete}; read once from 0, then while not complete from `nextOffset` every `liveTailMs`; a GitHub job's log comes from GitHub once it finished, reading empty while it runs). THE HEAD (#EXP-2169 \"one look\": no Breadcrumb, as the issue page has none; the sidebar and the work tab navigate): the `Heading` = the run's TITLE (ci-page.json's row title rule) and a muted line `name #n · repository · <age>` (the age = the catalog's formatRelativeTime of startedAt, else createdAt); phones put `name #n` / repository in the platform's page header and start the tree with the title. Then ONE LINE: the CHIP STRIP (`chips`: status with its dot, ref → base, sha, #PR, author, duration, runners; a chip without data is left out) and the ACTIONS (`actions`): THE one default Button = `primary` (copy.cancel = `ci.cancel{runId}` while it runs or waits; copy.rerunFailed = `ci.rerun{runId, failedOnly: true}` after a failure; copy.rerunAll = `ci.rerun{failedOnly: false}` after a pass; then open the returned run when it differs: ours = a new run, GitHub = the same run, a new attempt), and a ⋯ `Menu` (Button ghost icon `ellipsis`, copy.more) of `menu`: copy.rerunAll, copy.openExternal (opens externalUrl). A GitHub run without Actions: write has no primary (Open on GitHub stays in ⋯). Wide: a Toolbar with the chips and the actions in its trailing slot; phones: the chips wrap, the actions below. FAILURE SUMMARY (`failureSummary`): once the selected FAILED job's log is read and holds an error line, an `Alert` type error: title copy.failure.title, message = its first error line; none before (logs are read on demand; no test counting). An `error` run (the pipeline file did not plan) shows an Alert copy.pipelineError with the error instead of the jobs. JOBS (`jobRows` in planner order; statuses and tones = ci-page.json `statusTones`; `jobsCaption` = the non-zero counts failed · running · queued · passed · skipped): WIDE (#EXP-2439) the list's head (copy.jobs over the counts as a wrapping caption: they read in full), a search `Input` (copy.filterJobs, variant box; only when the run has MORE than `jobFilterAbove` jobs, a filter over a few is noise, and then the filter applies only while it shows) whose text keeps only the rows whose title holds it (trimmed, any case; the host passes the text back to the builder as `filter`, copy.noJobMatches when none is left), then a title-less `Section` in a `ScrollArea` of its own (a fixed max height), one `Row` per job (leading the status Icon, title = check name, subtitle = reason text, meta = duration, selected) beside the selected job (#EXP-2439: NO card, one level: a Stack of its head, a `title` Text of its check name over a `muted` Text of `jobSummary`: `Failed after {d}` / `Passed in {d}` / `Running for {d}` (+ ` on {runner}`), copy.jobSummary.queued, a skip's reason) over its log (#EXP-2665 below). PHONES the same head, filter and Section (no scroll of its own); the Section rows carry a chevron and DRILL into the job (`jobOpen`): the job alone (the platform's back returns). SELECTION (`defaultJob`): the `job` query param when it names a job of the run, else the first FAILING job, else the first RUNNING one, else the first; selecting rewrites `?job=`. `steps` (the LogView sections' step statuses): queued → pending, in_progress → running, completed success → done, skipped/neutral → skipped, other → error; description = its duration. `logView` (the failure summary's first error line): `##[group]X` → `▸ X`, `##[endgroup]` dropped, `##[error]X` → `Error: X` (its displayed line into `highlight`), `##[warning]X` → `Warning: X`; a trailing newline adds no empty last line. testIds name the parts for the e2e/shots. The trees are pinned by ci-run-view.json. #EXP-2665 (Danny 2026-12-09, \"detail view ... just like in github\"): WIDE, a run with more than one job draws THE catalogue's `JobGraph` over the jobs list and the selected job (`jobGraph` = `ciJobGraph`, `jobGraphCases`: planner order, name = the check, status = the job's (`skipped` for a planned skip), duration, `needs` = the ids of the jobs whose `key` it names; `value` = the selected job; a node's `select` picks the job, event ci-graph-select {id}); phones keep the list (the JobGraph's own list form adds nothing). THE JOB'S LOG is ONE `LogView` (no Trace, no CodeBlock): `lines` = `ciLogLines(log)` (raw: the runner's `##[group]` per step folds, `##[error]` marks the line, LogView searches and links lines), `sections` = `ciLogSections` (`logSectionsCases`: per `##[group]` the step of that name, else the step whose name starts the title, `{status, duration}` in the catalogue's ciStatus; a group without a step: failed with an `##[error]`, running when last of a running job, else passed), `follow` = the job is not completed, `maxLines` = logMaxLines; the job's head (check name, jobSummary) stays above it. #EXP-2665 (Danny 2026-12-09, \"Remove it\"): the run page has NO Fix with an agent button (Re-run / Cancel and the ⋯ menu stay), nothing on CI asks the viewer to act.",
   "copy": {
     "title": "Run #{number}",
     "jobs": "Jobs",
     "filterJobs": "Filter jobs",
     "noJobMatches": "No job matches",
-    "steps": "Steps",
-    "log": "Log",
     "rerunFailed": "Re-run failed",
     "cancel": "Cancel",
     "rerunAll": "Re-run all jobs",
-    "fix": "Fix with an agent",
     "openExternal": "Open on GitHub",
     "breadcrumbRoot": "CI",
     "pullRequest": "Pull request #{number}",
     "sources": {
       "exponential": "Exponential",
       "github": "GitHub Actions"
-    },
-    "fixPrompt": {
-      "head": "CI run #{number} ({name}) failed on {repository} at {ref} ({sha}).",
-      "job": "Failing job: {job}.",
-      "read": "Read its whole log with exponential_repositories {op: \"run_log\", runId: \"{runId}\"}, find the cause, fix it on {ref} and push.",
-      "tail": "The end of its log:"
     },
     "emptyLog": "No log yet.",
     "pipelineError": "The pipeline file did not plan",
@@ -70,12 +61,10 @@
   "testIds": {
     "page": "ci-run",
     "jobRow": "ci-run-job",
-    "steps": "ci-run-steps",
     "log": "ci-run-log",
     "rerun": "ci-run-rerun",
     "cancel": "ci-run-cancel",
     "rerunAll": "ci-run-rerun-all",
-    "fix": "ci-run-fix",
     "openExternal": "ci-run-open-external",
     "breadcrumb": "ci-run-breadcrumb",
     "source": "ci-run-source",
@@ -503,7 +492,6 @@
       "externalUrl": null,
       "expected": {
         "primary": "cancel",
-        "fix": false,
         "menu": [
           "rerunAll"
         ]
@@ -518,7 +506,6 @@
       "externalUrl": null,
       "expected": {
         "primary": "rerunFailed",
-        "fix": true,
         "menu": [
           "rerunAll"
         ]
@@ -533,7 +520,6 @@
       "externalUrl": null,
       "expected": {
         "primary": "rerunFailed",
-        "fix": true,
         "menu": [
           "rerunAll"
         ]
@@ -548,7 +534,6 @@
       "externalUrl": null,
       "expected": {
         "primary": "rerunAll",
-        "fix": false,
         "menu": []
       }
     },
@@ -561,7 +546,6 @@
       "externalUrl": "https://github.com/acme/mobile/actions/runs/1",
       "expected": {
         "primary": "rerunFailed",
-        "fix": true,
         "menu": [
           "rerunAll",
           "openExternal"
@@ -577,7 +561,6 @@
       "externalUrl": "https://github.com/acme/mobile/actions/runs/1",
       "expected": {
         "primary": "cancel",
-        "fix": false,
         "menu": [
           "rerunAll",
           "openExternal"
@@ -593,7 +576,6 @@
       "externalUrl": "https://github.com/acme/mobile/actions/runs/1",
       "expected": {
         "primary": null,
-        "fix": true,
         "menu": [
           "openExternal"
         ]
@@ -608,46 +590,10 @@
       "externalUrl": "https://github.com/acme/mobile/actions/runs/1",
       "expected": {
         "primary": null,
-        "fix": false,
         "menu": [
           "openExternal"
         ]
       }
-    }
-  ],
-  "fixLogLines": 40,
-  "fixPrompt": [
-    {
-      "name": "a failing job with its log: the last fixLogLines lines",
-      "input": {
-        "run": {
-          "id": "r482",
-          "number": 482,
-          "name": "gate",
-          "sha": "8f3c2a9d1e7b4c6a5f0e9d8c7b6a5f4e3d2c1b0a",
-          "ref": "exp/APP-33"
-        },
-        "repository": "acme/engine",
-        "job": "test (linux)",
-        "log": "##[group]Run bun test\nok 1\nok 2\nok 3\nok 4\nok 5\nok 6\nok 7\nok 8\nok 9\nok 10\nok 11\nok 12\nok 13\nok 14\nok 15\nok 16\nok 17\nok 18\nok 19\nok 20\nok 21\nok 22\nok 23\nok 24\nok 25\nok 26\nok 27\nok 28\nok 29\nok 30\nok 31\nok 32\nok 33\nok 34\nok 35\nok 36\nok 37\nok 38\nok 39\nok 40\nok 41\n##[endgroup]\n##[error]Process completed with exit code 1.\n"
-      },
-      "expected": "CI run #482 (gate) failed on acme/engine at exp/APP-33 (8f3c2a9).\nFailing job: test (linux).\nRead its whole log with exponential_repositories {op: \"run_log\", runId: \"r482\"}, find the cause, fix it on exp/APP-33 and push.\n\nThe end of its log:\n```text\nok 3\nok 4\nok 5\nok 6\nok 7\nok 8\nok 9\nok 10\nok 11\nok 12\nok 13\nok 14\nok 15\nok 16\nok 17\nok 18\nok 19\nok 20\nok 21\nok 22\nok 23\nok 24\nok 25\nok 26\nok 27\nok 28\nok 29\nok 30\nok 31\nok 32\nok 33\nok 34\nok 35\nok 36\nok 37\nok 38\nok 39\nok 40\nok 41\nError: Process completed with exit code 1.\n```"
-    },
-    {
-      "name": "no job named, no log read, no ref",
-      "input": {
-        "run": {
-          "id": "g57",
-          "number": 57,
-          "name": "deploy",
-          "sha": "abcdef0123456789",
-          "ref": null
-        },
-        "repository": "acme/site",
-        "job": null,
-        "log": null
-      },
-      "expected": "CI run #57 (deploy) failed on acme/site at — (abcdef0).\nRead its whole log with exponential_repositories {op: \"run_log\", runId: \"g57\"}, find the cause, fix it on — and push."
     }
   ],
   "specimen": {
@@ -904,7 +850,9 @@
         "ref": "exp/APP-33",
         "provider": "exponential",
         "externalUrl": null,
-        "externalAccess": null
+        "externalAccess": null,
+        "title": "Mirror prunes deleted branches",
+        "createdAt": "2026-11-13T09:59:50.000Z"
       },
       "jobs": [
         {
@@ -917,7 +865,9 @@
           "runnerLabel": "mint",
           "startedAt": "2026-11-13T10:00:00.000Z",
           "completedAt": "2026-11-13T10:04:10.000Z",
-          "steps": []
+          "steps": [],
+          "key": "build",
+          "needs": []
         },
         {
           "id": "j2",
@@ -958,6 +908,10 @@
               "startedAt": null,
               "completedAt": null
             }
+          ],
+          "key": "test",
+          "needs": [
+            "build"
           ]
         },
         {
@@ -970,7 +924,11 @@
           "runnerLabel": null,
           "startedAt": null,
           "completedAt": "2026-11-13T10:12:40.000Z",
-          "steps": []
+          "steps": [],
+          "key": "deploy",
+          "needs": [
+            "test"
+          ]
         }
       ],
       "pullRequest": {
@@ -1038,7 +996,9 @@
         "ref": "main",
         "provider": "exponential",
         "externalUrl": null,
-        "externalAccess": null
+        "externalAccess": null,
+        "title": "Mirror prunes deleted branches",
+        "createdAt": "2026-11-13T09:59:50.000Z"
       },
       "jobs": [
         {
@@ -1051,7 +1011,9 @@
           "runnerLabel": null,
           "startedAt": "2026-11-13T10:00:00.000Z",
           "completedAt": "2026-11-13T10:04:10.000Z",
-          "steps": []
+          "steps": [],
+          "key": "build",
+          "needs": []
         },
         {
           "id": "j2",
@@ -1092,6 +1054,10 @@
               "startedAt": null,
               "completedAt": null
             }
+          ],
+          "key": "test",
+          "needs": [
+            "build"
           ]
         },
         {
@@ -1104,7 +1070,11 @@
           "runnerLabel": null,
           "startedAt": null,
           "completedAt": "2026-11-13T10:12:40.000Z",
-          "steps": []
+          "steps": [],
+          "key": "deploy",
+          "needs": [
+            "test"
+          ]
         }
       ],
       "pullRequest": null,
@@ -1151,7 +1121,9 @@
         "ref": "exp/APP-33",
         "provider": "exponential",
         "externalUrl": null,
-        "externalAccess": null
+        "externalAccess": null,
+        "title": "Mirror prunes deleted branches",
+        "createdAt": "2026-11-13T09:59:50.000Z"
       },
       "jobs": [
         {
@@ -1164,7 +1136,9 @@
           "runnerLabel": null,
           "startedAt": "2026-11-13T10:00:00.000Z",
           "completedAt": "2026-11-13T10:04:10.000Z",
-          "steps": []
+          "steps": [],
+          "key": "build",
+          "needs": []
         },
         {
           "id": "j2",
@@ -1205,6 +1179,10 @@
               "startedAt": null,
               "completedAt": null
             }
+          ],
+          "key": "test",
+          "needs": [
+            "build"
           ]
         },
         {
@@ -1217,7 +1195,11 @@
           "runnerLabel": null,
           "startedAt": null,
           "completedAt": "2026-11-13T10:12:40.000Z",
-          "steps": []
+          "steps": [],
+          "key": "deploy",
+          "needs": [
+            "test"
+          ]
         }
       ],
       "pullRequest": null,

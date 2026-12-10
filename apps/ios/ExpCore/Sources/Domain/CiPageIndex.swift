@@ -39,15 +39,12 @@ extension CiPage {
 
         static func patch(_ input: Input, _ was: Input?) -> DcCiPagePatch {
             DcCiPagePatch(
-                viewerId: input.viewerId == was?.viewerId ? nil : input.viewerId,
                 runs: edit(input.runs, was?.runs) { DcCiRunsPatch(order: $0, removed: $1, rows: $2.map(\.dc), at: $3) },
                 jobs: edit(input.jobs, was?.jobs) { DcCiJobsPatch(order: $0, removed: $1, rows: $2.map(\.dc), at: $3) },
                 repos: edit(input.repos, was?.repos) { DcCiReposPatch(order: $0, removed: $1, rows: $2.map(\.dc), at: $3) },
                 pullRequests: edit(input.pullRequests, was?.pullRequests) {
                     DcCiPullRequestsPatch(order: $0, removed: $1, rows: $2.map(\.dc), at: $3)
                 },
-                sessions: edit(input.sessions, was?.sessions) { DcCiSessionsPatch(order: $0, removed: $1, rows: $2.map(\.dc), at: $3) },
-                runners: edit(input.runners, was?.runners) { DcCiRunnersPatch(order: $0, removed: $1, rows: $2.map(\.dc), at: $3) },
                 users: edit(input.users, was?.users) { DcCiUsersPatch(order: $0, removed: $1, rows: $2.map(\.dc), at: $3) },
                 trains: edit(input.trains, was?.trains) { DcCiTrainsPatch(order: $0, removed: $1, rows: $2.map(\.dc), at: $3) },
                 trainEvents: edit(input.trainEvents, was?.trainEvents) {
@@ -136,8 +133,6 @@ extension CiPage.Run: Identified {}
 extension CiPage.Job: Identified {}
 extension CiPage.Repo: Identified {}
 extension CiPage.Pr: Identified {}
-extension CiPage.Session: Identified {}
-extension CiPage.Runner: Identified {}
 extension CiPage.User: Identified {}
 extension CiPage.Train: Identified {}
 extension CiPage.TrainEvent: Identified {}

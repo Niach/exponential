@@ -10,6 +10,7 @@ import type { JSONObject } from "@modelcontextprotocol/server"
 import { EXTENSION_IDS } from "@exp/emcp/protocol"
 import { SKILLS_EXTENSION } from "@exp/emcp/skills"
 import { FILES_CAPABILITY, FILES_EXTENSION, filesEnabled } from "@exp/emcp/files"
+import { EVENTS_CAPABILITY, EVENTS_EXTENSION } from "@exp/emcp/events"
 
 /** The tool a host searches `@<query>` mentions with (mentions.ts). */
 export const MENTIONS_TOOL = `exponential_issues`
@@ -18,6 +19,8 @@ export const SERVER_EXTENSIONS: Readonly<Record<string, JSONObject>> = {
   [EXTENSION_IDS.mentions]: { searchTool: MENTIONS_TOOL },
   [SKILLS_EXTENSION]: { directoryRead: true },
   [EXTENSION_IDS.tasks]: {},
+  // #EXP-2678: SEP-3415 events (events-mcp.ts).
+  [EVENTS_EXTENSION]: EVENTS_CAPABILITY as JSONObject,
 }
 
 export const MCP_EXTENSION_CAPABILITIES = { extensions: SERVER_EXTENSIONS }
