@@ -1861,6 +1861,17 @@
                 "padding": "$spacing.none",
                 "gap": "$spacing.xs"
               }
+            },
+            {
+              "when": {
+                "variant": "quiet"
+              },
+              "style": {
+                "backgroundColor": "#00000000",
+                "borderRadius": "$radius.none",
+                "padding": "$spacing.none",
+                "gap": "$spacing.xxs"
+              }
             }
           ],
           "tab": [
@@ -1928,6 +1939,30 @@
               },
               "style": {
                 "backgroundColor": "#00000000",
+                "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet"
+              },
+              "style": {
+                "height": "$control.buttonSm",
+                "paddingHorizontal": "$spacing.sm",
+                "gap": "$spacing.xs",
+                "borderRadius": "$radius.md",
+                "backgroundColor": "#00000000",
+                "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet",
+                "state": "selected"
+              },
+              "style": {
+                "backgroundColor": "$color.accent",
+                "color": "$color.foreground",
                 "boxShadow": "$shadow.none"
               }
             }
@@ -2100,6 +2135,15 @@
               },
               "style": {
                 "color": "$color.foreground"
+              }
+            }
+          ],
+          "separator": [
+            {
+              "style": {
+                "width": 1,
+                "height": 16,
+                "backgroundColor": "$color.border"
               }
             }
           ]
@@ -11866,6 +11910,14 @@
                 "borderWidth": "$border.hairline",
                 "borderColor": "$color.strokeSection"
               }
+            },
+            {
+              "when": {
+                "variant": "bar"
+              },
+              "style": {
+                "padding": 4
+              }
             }
           ],
           "item": [
@@ -12058,6 +12110,16 @@
                 "borderColor": "$color.strokeActive",
                 "boxShadow": "$shadow.none"
               }
+            },
+            {
+              "when": {
+                "variant": "bar",
+                "state": "selected"
+              },
+              "style": {
+                "backgroundColor": "$color.accent",
+                "borderRadius": "$radius.full"
+              }
             }
           ],
           "icon": [
@@ -12137,6 +12199,17 @@
               }
             },
             {
+              "when": {
+                "variant": "quiet"
+              },
+              "style": {
+                "backgroundColor": "#00000000",
+                "borderRadius": "$radius.none",
+                "padding": "$spacing.none",
+                "gap": "$spacing.xxs"
+              }
+            },
+            {
               "style": {
                 "backgroundColor": "$color.muted",
                 "borderRadius": "$radius.full",
@@ -12153,6 +12226,18 @@
               "style": {
                 "backgroundColor": "#00000000",
                 "borderWidth": 0
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet"
+              },
+              "style": {
+                "backgroundColor": "#00000000",
+                "borderWidth": 0,
+                "borderRadius": 0,
+                "padding": 0,
+                "gap": 2
               }
             }
           ],
@@ -12225,6 +12310,30 @@
               }
             },
             {
+              "when": {
+                "variant": "quiet"
+              },
+              "style": {
+                "height": "$control.buttonSm",
+                "paddingHorizontal": "$spacing.sm",
+                "gap": "$spacing.xs",
+                "borderRadius": "$radius.md",
+                "backgroundColor": "#00000000",
+                "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet",
+                "state": "selected"
+              },
+              "style": {
+                "backgroundColor": "$color.accent",
+                "color": "$color.foreground",
+                "boxShadow": "$shadow.none"
+              }
+            },
+            {
               "style": {
                 "height": 28,
                 "paddingHorizontal": "$spacing.md",
@@ -12259,6 +12368,37 @@
               },
               "style": {
                 "backgroundColor": "#00000000"
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet"
+              },
+              "style": {
+                "height": 28,
+                "paddingHorizontal": 10,
+                "borderWidth": 0,
+                "borderRadius": 9,
+                "color": "$color.mutedForeground"
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet",
+                "state": "hover"
+              },
+              "style": {
+                "color": "$color.foreground"
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet",
+                "state": "selected"
+              },
+              "style": {
+                "backgroundColor": "$color.ghostHover",
+                "color": "$color.foreground"
               }
             }
           ],
@@ -12452,6 +12592,22 @@
               },
               "style": {
                 "height": "$control.toggle"
+              }
+            }
+          ],
+          "separator": [
+            {
+              "style": {
+                "width": 1,
+                "height": 16,
+                "backgroundColor": "$color.border"
+              }
+            },
+            {
+              "style": {
+                "width": 1,
+                "height": 16,
+                "backgroundColor": "$color.border"
               }
             }
           ]
@@ -24041,6 +24197,17 @@
               }
             },
             {
+              "when": {
+                "variant": "quiet"
+              },
+              "style": {
+                "backgroundColor": "#00000000",
+                "borderRadius": "$radius.none",
+                "padding": "$spacing.none",
+                "gap": "$spacing.xxs"
+              }
+            },
+            {
               "style": {
                 "backgroundColor": "#00000000",
                 "borderRadius": "$radius.none",
@@ -24122,6 +24289,30 @@
               },
               "style": {
                 "backgroundColor": "#00000000",
+                "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet"
+              },
+              "style": {
+                "height": "$control.buttonSm",
+                "paddingHorizontal": "$spacing.sm",
+                "gap": "$spacing.xs",
+                "borderRadius": "$radius.md",
+                "backgroundColor": "#00000000",
+                "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet",
+                "state": "selected"
+              },
+              "style": {
+                "backgroundColor": "$color.accent",
+                "color": "$color.foreground",
                 "boxShadow": "$shadow.none"
               }
             },
@@ -24335,6 +24526,15 @@
               },
               "style": {
                 "color": "$color.foreground"
+              }
+            }
+          ],
+          "separator": [
+            {
+              "style": {
+                "width": 1,
+                "height": 16,
+                "backgroundColor": "$color.border"
               }
             }
           ]
@@ -34600,6 +34800,14 @@
                 "borderWidth": "$border.hairline",
                 "borderColor": "$color.strokeSection"
               }
+            },
+            {
+              "when": {
+                "variant": "bar"
+              },
+              "style": {
+                "padding": 4
+              }
             }
           ],
           "item": [
@@ -34792,6 +35000,16 @@
                 "borderColor": "$color.strokeActive",
                 "boxShadow": "$shadow.none"
               }
+            },
+            {
+              "when": {
+                "variant": "bar",
+                "state": "selected"
+              },
+              "style": {
+                "backgroundColor": "$color.accent",
+                "borderRadius": "$radius.full"
+              }
             }
           ],
           "icon": [
@@ -34871,6 +35089,17 @@
               }
             },
             {
+              "when": {
+                "variant": "quiet"
+              },
+              "style": {
+                "backgroundColor": "#00000000",
+                "borderRadius": "$radius.none",
+                "padding": "$spacing.none",
+                "gap": "$spacing.xxs"
+              }
+            },
+            {
               "style": {
                 "backgroundColor": "$color.muted",
                 "borderRadius": "$radius.full",
@@ -34887,6 +35116,18 @@
               "style": {
                 "backgroundColor": "#00000000",
                 "borderWidth": 0
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet"
+              },
+              "style": {
+                "backgroundColor": "#00000000",
+                "borderWidth": 0,
+                "borderRadius": 0,
+                "padding": 0,
+                "gap": 2
               }
             }
           ],
@@ -34959,6 +35200,30 @@
               }
             },
             {
+              "when": {
+                "variant": "quiet"
+              },
+              "style": {
+                "height": "$control.buttonSm",
+                "paddingHorizontal": "$spacing.sm",
+                "gap": "$spacing.xs",
+                "borderRadius": "$radius.md",
+                "backgroundColor": "#00000000",
+                "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet",
+                "state": "selected"
+              },
+              "style": {
+                "backgroundColor": "$color.accent",
+                "color": "$color.foreground",
+                "boxShadow": "$shadow.none"
+              }
+            },
+            {
               "style": {
                 "height": 28,
                 "paddingHorizontal": "$spacing.md",
@@ -34993,6 +35258,37 @@
               },
               "style": {
                 "backgroundColor": "#00000000"
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet"
+              },
+              "style": {
+                "height": 28,
+                "paddingHorizontal": 10,
+                "borderWidth": 0,
+                "borderRadius": 9,
+                "color": "$color.mutedForeground"
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet",
+                "state": "hover"
+              },
+              "style": {
+                "color": "$color.foreground"
+              }
+            },
+            {
+              "when": {
+                "variant": "quiet",
+                "state": "selected"
+              },
+              "style": {
+                "backgroundColor": "$color.ghostHover",
+                "color": "$color.foreground"
               }
             }
           ],
@@ -35186,6 +35482,22 @@
               },
               "style": {
                 "height": "$control.toggle"
+              }
+            }
+          ],
+          "separator": [
+            {
+              "style": {
+                "width": 1,
+                "height": 16,
+                "backgroundColor": "$color.border"
+              }
+            },
+            {
+              "style": {
+                "width": 1,
+                "height": 16,
+                "backgroundColor": "$color.border"
               }
             }
           ]

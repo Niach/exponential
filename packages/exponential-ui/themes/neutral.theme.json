@@ -1774,6 +1774,17 @@
             "padding": "$spacing.none",
             "gap": "$spacing.xs"
           }
+        },
+        {
+          "when": {
+            "variant": "quiet"
+          },
+          "style": {
+            "backgroundColor": "#00000000",
+            "borderRadius": "$radius.none",
+            "padding": "$spacing.none",
+            "gap": "$spacing.xxs"
+          }
         }
       ],
       "tab": [
@@ -1841,6 +1852,30 @@
           },
           "style": {
             "backgroundColor": "#00000000",
+            "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "variant": "quiet"
+          },
+          "style": {
+            "height": "$control.buttonSm",
+            "paddingHorizontal": "$spacing.sm",
+            "gap": "$spacing.xs",
+            "borderRadius": "$radius.md",
+            "backgroundColor": "#00000000",
+            "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "variant": "quiet",
+            "state": "selected"
+          },
+          "style": {
+            "backgroundColor": "$color.accent",
+            "color": "$color.foreground",
             "boxShadow": "$shadow.none"
           }
         }
@@ -2013,6 +2048,15 @@
           },
           "style": {
             "color": "$color.foreground"
+          }
+        }
+      ],
+      "separator": [
+        {
+          "style": {
+            "width": 1,
+            "height": 16,
+            "backgroundColor": "$color.border"
           }
         }
       ]

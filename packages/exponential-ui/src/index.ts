@@ -108,6 +108,7 @@ export { FORCED_STATE_NAMES, forcedStatesOf, normalizeForcedStates, type ForcedS
 export { boardDropSlot, boardMoveContext, listDropSlot, listMoveContext, LIST_DROP_EDGE, type BoardColumn, type BoardDrop, type ListDrop, type ListDropPosition, type ListMoveContext, type ListReorderRow } from "./list-reorder"
 export { SELECT_SEARCH_AFTER, selectAvatars, selectCheckedPresetLabel, selectCreateRow, selectOptionMatches, selectPresentsAsSheet, selectPresetPress, selectPresetSet, selectPresetStates, selectReadOnly, selectShowsSearch, selectTriggerText, type SelectPickerOption, type SelectPreset } from "./select-picker"
 export { SWIPE, swipeBlocks, swipeIndicator, swipeLock, swipeOffset, swipeProgress, swipeSettle, swipeStep, type SwipeLock } from "./swipe"
+export { drawsIndicator, indicatorAt, indicatorHeaderPart, type IndicatorBox } from "./tab-indicator"
 export { MIDDLE_MIN_KEPT, middleTruncateWidth } from "./text-truncate"
 export { DROP_CAP, RUN_MARKS, RUN_WEIGHTS, dropCapLines, dropCapSize, dropCapSplit, runsText, textRuns, textSpans } from "./text-runs"
 export type { RunMark, RunWeight, TextRun } from "./text-runs"

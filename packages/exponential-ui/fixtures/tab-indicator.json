@@ -1,0 +1,377 @@
+{
+  "$comment": "#EXP-2696 (docs/round-10-contract.md): THE sliding selection, HAND-AUTHORED and replayed by packages/exponential-ui/src/tab-indicator.test.ts (the TS reference the web renderers follow) and apps/desktop/crates/eui-core (tab_indicator: the core every native paints from). `draws` = drawsIndicator(component, props) + indicatorHeaderPart(component, props.variant): Tabs always (a strip on its `item`, else its `tab`), Segmented unless `type: multiple` (each picked item keeps its own fill). `slide` = indicatorAt(from, to, elapsedMs, durationMs, easing, reduced): the box the indicator SHOWS `elapsedMs` into a slide from what it showed (`from`; null = the first paint) to the selected header's box (`to`: a new selection, a resize or a re-layout alike: it never jumps), each edge eased by the CSS cubic-bezier `easing` ($ease.standard) over `durationMs` ($motion.standard = 180); reduced motion = `to` at once. Compare within 1e-3.",
+  "draws": [
+    {
+      "component": "Tabs",
+      "props": {},
+      "draws": true,
+      "header": "tab"
+    },
+    {
+      "component": "Tabs",
+      "props": {
+        "variant": "strip"
+      },
+      "draws": true,
+      "header": "item"
+    },
+    {
+      "component": "Tabs",
+      "props": {
+        "variant": "quiet"
+      },
+      "draws": true,
+      "header": "tab"
+    },
+    {
+      "component": "Segmented",
+      "props": {},
+      "draws": true,
+      "header": "item"
+    },
+    {
+      "component": "Segmented",
+      "props": {
+        "variant": "bar"
+      },
+      "draws": true,
+      "header": "item"
+    },
+    {
+      "component": "Segmented",
+      "props": {
+        "type": "multiple",
+        "variant": "toggles"
+      },
+      "draws": false,
+      "header": "item"
+    }
+  ],
+  "slide": [
+    {
+      "name": "pill slide 0 ms",
+      "from": {
+        "x": 3,
+        "y": 3,
+        "w": 64,
+        "h": 28
+      },
+      "to": {
+        "x": 67,
+        "y": 3,
+        "w": 92,
+        "h": 28
+      },
+      "elapsedMs": 0,
+      "durationMs": 180,
+      "easing": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "reduced": false,
+      "box": {
+        "x": 3,
+        "y": 3,
+        "w": 64,
+        "h": 28
+      }
+    },
+    {
+      "name": "pill slide 45 ms",
+      "from": {
+        "x": 3,
+        "y": 3,
+        "w": 64,
+        "h": 28
+      },
+      "to": {
+        "x": 67,
+        "y": 3,
+        "w": 92,
+        "h": 28
+      },
+      "elapsedMs": 45,
+      "durationMs": 180,
+      "easing": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "reduced": false,
+      "box": {
+        "x": 41.8621,
+        "y": 3,
+        "w": 81.0022,
+        "h": 28
+      }
+    },
+    {
+      "name": "pill slide 90 ms",
+      "from": {
+        "x": 3,
+        "y": 3,
+        "w": 64,
+        "h": 28
+      },
+      "to": {
+        "x": 67,
+        "y": 3,
+        "w": 92,
+        "h": 28
+      },
+      "elapsedMs": 90,
+      "durationMs": 180,
+      "easing": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "reduced": false,
+      "box": {
+        "x": 59.1814,
+        "y": 3,
+        "w": 88.5793,
+        "h": 28
+      }
+    },
+    {
+      "name": "pill slide 135 ms",
+      "from": {
+        "x": 3,
+        "y": 3,
+        "w": 64,
+        "h": 28
+      },
+      "to": {
+        "x": 67,
+        "y": 3,
+        "w": 92,
+        "h": 28
+      },
+      "elapsedMs": 135,
+      "durationMs": 180,
+      "easing": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "reduced": false,
+      "box": {
+        "x": 65.4307,
+        "y": 3,
+        "w": 91.3134,
+        "h": 28
+      }
+    },
+    {
+      "name": "pill slide 180 ms",
+      "from": {
+        "x": 3,
+        "y": 3,
+        "w": 64,
+        "h": 28
+      },
+      "to": {
+        "x": 67,
+        "y": 3,
+        "w": 92,
+        "h": 28
+      },
+      "elapsedMs": 180,
+      "durationMs": 180,
+      "easing": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "reduced": false,
+      "box": {
+        "x": 67,
+        "y": 3,
+        "w": 92,
+        "h": 28
+      }
+    },
+    {
+      "name": "pill slide 240 ms",
+      "from": {
+        "x": 3,
+        "y": 3,
+        "w": 64,
+        "h": 28
+      },
+      "to": {
+        "x": 67,
+        "y": 3,
+        "w": 92,
+        "h": 28
+      },
+      "elapsedMs": 240,
+      "durationMs": 180,
+      "easing": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "reduced": false,
+      "box": {
+        "x": 67,
+        "y": 3,
+        "w": 92,
+        "h": 28
+      }
+    },
+    {
+      "name": "back, mid-slide",
+      "from": {
+        "x": 40,
+        "y": 3,
+        "w": 80,
+        "h": 28
+      },
+      "to": {
+        "x": 3,
+        "y": 3,
+        "w": 64,
+        "h": 28
+      },
+      "elapsedMs": 60,
+      "durationMs": 180,
+      "easing": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "reduced": false,
+      "box": {
+        "x": 12.9204,
+        "y": 3,
+        "w": 68.2899,
+        "h": 28
+      }
+    },
+    {
+      "name": "reduced motion = instant",
+      "from": {
+        "x": 3,
+        "y": 3,
+        "w": 64,
+        "h": 28
+      },
+      "to": {
+        "x": 67,
+        "y": 3,
+        "w": 92,
+        "h": 28
+      },
+      "elapsedMs": 45,
+      "durationMs": 180,
+      "easing": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "reduced": true,
+      "box": {
+        "x": 67,
+        "y": 3,
+        "w": 92,
+        "h": 28
+      }
+    },
+    {
+      "name": "first paint = instant",
+      "from": null,
+      "to": {
+        "x": 67,
+        "y": 3,
+        "w": 92,
+        "h": 28
+      },
+      "elapsedMs": 0,
+      "durationMs": 180,
+      "easing": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "reduced": false,
+      "box": {
+        "x": 67,
+        "y": 3,
+        "w": 92,
+        "h": 28
+      }
+    },
+    {
+      "name": "resize: the same tab moves and grows",
+      "from": {
+        "x": 3,
+        "y": 3,
+        "w": 64,
+        "h": 28
+      },
+      "to": {
+        "x": 5,
+        "y": 3,
+        "w": 120,
+        "h": 28
+      },
+      "elapsedMs": 90,
+      "durationMs": 180,
+      "easing": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "reduced": false,
+      "box": {
+        "x": 4.7557,
+        "y": 3,
+        "w": 113.1587,
+        "h": 28
+      }
+    },
+    {
+      "name": "rail: vertical",
+      "from": {
+        "x": 0,
+        "y": 0,
+        "w": 72,
+        "h": 56
+      },
+      "to": {
+        "x": 0,
+        "y": 112,
+        "w": 72,
+        "h": 56
+      },
+      "elapsedMs": 90,
+      "durationMs": 180,
+      "easing": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "reduced": false,
+      "box": {
+        "x": 0,
+        "y": 98.3174,
+        "w": 72,
+        "h": 56
+      }
+    }
+  ]
+}

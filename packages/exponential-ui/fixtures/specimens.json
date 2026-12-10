@@ -5349,12 +5349,67 @@
                 "id": "specimen_tabs_case_3_label",
                 "component": "Text",
                 "props": {
+                  "text": "variant · quiet",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c3_tabs",
+                "component": "Tabs",
+                "props": {
+                  "tabs": [
+                    {
+                      "label": "Issue",
+                      "value": "issue"
+                    },
+                    {
+                      "label": "Session",
+                      "value": "session"
+                    }
+                  ],
+                  "value": "issue",
+                  "variant": "quiet"
+                },
+                "children": [
+                  {
+                    "id": "c3_p1",
+                    "component": "Text",
+                    "props": {
+                      "text": "The issue panel.",
+                      "variant": "body"
+                    }
+                  },
+                  {
+                    "id": "c3_p2",
+                    "component": "Text",
+                    "props": {
+                      "text": "The session panel.",
+                      "variant": "body"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "specimen_tabs_case_4",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_tabs_case_4_label",
+                "component": "Text",
+                "props": {
                   "text": "variant · strip · icons · closable hover · addable",
                   "variant": "caption"
                 }
               },
               {
-                "id": "c3_strip",
+                "id": "c4_strip",
                 "component": "Tabs",
                 "props": {
                   "variant": "strip",
@@ -5383,7 +5438,7 @@
             ]
           },
           {
-            "id": "specimen_tabs_case_4",
+            "id": "specimen_tabs_case_5",
             "component": "Stack",
             "props": {
               "direction": "vertical",
@@ -5392,7 +5447,7 @@
             },
             "children": [
               {
-                "id": "specimen_tabs_case_4_label",
+                "id": "specimen_tabs_case_5_label",
                 "component": "Text",
                 "props": {
                   "text": "variant · strip · closable always",
@@ -5400,7 +5455,7 @@
                 }
               },
               {
-                "id": "c4_strip_close",
+                "id": "c5_strip_close",
                 "component": "Tabs",
                 "props": {
                   "variant": "strip",
@@ -5423,7 +5478,7 @@
             ]
           },
           {
-            "id": "specimen_tabs_case_5",
+            "id": "specimen_tabs_case_6",
             "component": "Stack",
             "props": {
               "direction": "vertical",
@@ -5432,7 +5487,7 @@
             },
             "children": [
               {
-                "id": "specimen_tabs_case_5_label",
+                "id": "specimen_tabs_case_6_label",
                 "component": "Text",
                 "props": {
                   "text": "variant · strip · overflow (+N)",
@@ -5440,7 +5495,7 @@
                 }
               },
               {
-                "id": "c5_strip_narrow",
+                "id": "c6_strip_narrow",
                 "component": "Tabs",
                 "props": {
                   "variant": "strip",
@@ -5481,7 +5536,7 @@
             ]
           },
           {
-            "id": "specimen_tabs_case_6",
+            "id": "specimen_tabs_case_7",
             "component": "Stack",
             "props": {
               "direction": "vertical",
@@ -5490,7 +5545,7 @@
             },
             "children": [
               {
-                "id": "specimen_tabs_case_6_label",
+                "id": "specimen_tabs_case_7_label",
                 "component": "Text",
                 "props": {
                   "text": "swipeable · true · fill",
@@ -5498,7 +5553,7 @@
                 }
               },
               {
-                "id": "c6_swipe",
+                "id": "c7_swipe",
                 "component": "Tabs",
                 "props": {
                   "swipeable": true,
@@ -5528,7 +5583,7 @@
                 },
                 "children": [
                   {
-                    "id": "c6_swipe_dashboard",
+                    "id": "c7_swipe_dashboard",
                     "component": "Text",
                     "props": {
                       "text": "The dashboard panel.",
@@ -5536,7 +5591,7 @@
                     }
                   },
                   {
-                    "id": "c6_swipe_activity",
+                    "id": "c7_swipe_activity",
                     "component": "Text",
                     "props": {
                       "text": "The activity panel.",
@@ -5544,7 +5599,7 @@
                     }
                   },
                   {
-                    "id": "c6_swipe_income",
+                    "id": "c7_swipe_income",
                     "component": "Text",
                     "props": {
                       "text": "The income panel.",
@@ -5552,7 +5607,7 @@
                     }
                   },
                   {
-                    "id": "c6_swipe_expenses",
+                    "id": "c7_swipe_expenses",
                     "component": "Text",
                     "props": {
                       "text": "The expenses panel.",
@@ -5560,6 +5615,125 @@
                     }
                   }
                 ]
+              }
+            ]
+          },
+          {
+            "id": "specimen_tabs_case_8",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_tabs_case_8_label",
+                "component": "Text",
+                "props": {
+                  "text": "variant · quiet · icons + iconColor · separatorBefore · no panels",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c8_quiet",
+                "component": "Tabs",
+                "props": {
+                  "variant": "quiet",
+                  "value": "assistant",
+                  "tabs": [
+                    {
+                      "label": "Issue",
+                      "value": "issue",
+                      "icon": "ui-issue"
+                    },
+                    {
+                      "label": "Assistant",
+                      "value": "assistant",
+                      "icon": "coding-assistant"
+                    },
+                    {
+                      "label": "Reviewer",
+                      "value": "reviewer",
+                      "icon": "bot",
+                      "iconColor": "$color.chart4"
+                    },
+                    {
+                      "label": "Triage",
+                      "value": "triage",
+                      "icon": "bot",
+                      "iconColor": "$color.chart2"
+                    },
+                    {
+                      "label": "MacBook",
+                      "value": "macbook",
+                      "icon": "ui-device",
+                      "separatorBefore": true
+                    },
+                    {
+                      "label": "More",
+                      "value": "more",
+                      "icon": "ui-more",
+                      "separatorBefore": true
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "id": "specimen_tabs_case_9",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_tabs_case_9_label",
+                "component": "Text",
+                "props": {
+                  "text": "variant · quiet · overflow (scrolls)",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c9_quiet_narrow",
+                "component": "Tabs",
+                "props": {
+                  "variant": "quiet",
+                  "value": "t1",
+                  "tabs": [
+                    {
+                      "label": "Issue",
+                      "value": "t0"
+                    },
+                    {
+                      "label": "Assistant",
+                      "value": "t1"
+                    },
+                    {
+                      "label": "Reviewer",
+                      "value": "t2"
+                    },
+                    {
+                      "label": "Triage",
+                      "value": "t3"
+                    },
+                    {
+                      "label": "Planner",
+                      "value": "t4"
+                    },
+                    {
+                      "label": "MacBook",
+                      "value": "t5"
+                    }
+                  ]
+                },
+                "style": {
+                  "width": 280
+                }
               }
             ]
           },
@@ -8463,6 +8637,106 @@
                 "children": [
                   {
                     "id": "c5_switch_plus",
+                    "component": "Button",
+                    "props": {
+                      "icon": "ui-add",
+                      "label": "Options",
+                      "variant": "ghost",
+                      "size": "icon"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "specimen_menu_case_6",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "start"
+            },
+            "children": [
+              {
+                "id": "specimen_menu_case_6_label",
+                "component": "Text",
+                "props": {
+                  "text": "items · keepOpen + nested submenus (multi-pick)",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c6_multi_menu",
+                "component": "Menu",
+                "props": {
+                  "label": "Options",
+                  "items": [
+                    {
+                      "label": "Attach a file",
+                      "value": "attach",
+                      "icon": "ui-attach",
+                      "keepOpen": true
+                    },
+                    {
+                      "label": "Plan first",
+                      "value": "plan",
+                      "kind": "checkbox",
+                      "checked": true
+                    },
+                    {
+                      "kind": "separator"
+                    },
+                    {
+                      "label": "MCP connectors",
+                      "kind": "submenu",
+                      "detail": "2",
+                      "items": [
+                        {
+                          "label": "GitHub",
+                          "value": "github",
+                          "kind": "checkbox",
+                          "checked": true
+                        },
+                        {
+                          "label": "Sentry",
+                          "value": "sentry",
+                          "kind": "checkbox",
+                          "checked": true
+                        },
+                        {
+                          "kind": "separator"
+                        },
+                        {
+                          "label": "Add connector",
+                          "kind": "submenu",
+                          "searchable": true,
+                          "placeholder": "Search connectors",
+                          "items": [
+                            {
+                              "label": "Figma",
+                              "value": "figma",
+                              "keepOpen": true
+                            },
+                            {
+                              "label": "Linear",
+                              "value": "linear",
+                              "keepOpen": true
+                            },
+                            {
+                              "label": "Notion",
+                              "value": "notion",
+                              "keepOpen": true
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "c6_multi_plus",
                     "component": "Button",
                     "props": {
                       "icon": "ui-add",

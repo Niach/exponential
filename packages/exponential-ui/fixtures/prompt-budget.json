@@ -3,31 +3,31 @@
   "budgetTokens": 12000,
   "full": {
     "components": 117,
-    "chars": 42649,
-    "tokens": 10663
+    "chars": 42823,
+    "tokens": 10706
   },
   "lite": {
     "components": 75,
-    "chars": 30039,
-    "tokens": 7510
+    "chars": 30194,
+    "tokens": 7549
   },
   "terse": {
     "components": 117,
-    "chars": 29914,
-    "tokens": 7479
+    "chars": 30018,
+    "tokens": 7505
   },
   "index": {
     "components": 117,
-    "chars": 11784,
-    "tokens": 2946
+    "chars": 11819,
+    "tokens": 2955
   },
   "rules": {
     "chars": 1909,
     "tokens": 478
   },
   "perComponent": {
-    "mean": 355,
+    "mean": 357,
     "max": 2113,
-    "meanTokens": 89
+    "meanTokens": 90
   }
 }
