@@ -69,7 +69,8 @@ fn harness(row: serde_json::Value, cx: &mut gpui::TestAppContext) -> Harness<'_>
 impl Harness<'_> {
     /// The composer strip's chips (#EXP-2321: never a team's).
     fn chips(&mut self) -> Vec<String> {
-        let files = self.steer.update(self.cx, |steer, cx| steer.composer_frame(cx).files);
+        let steer = self.steer.clone();
+        let files = self.cx.update(|window, cx| steer.update(cx, |steer, cx| steer.composer_frame(window, cx).files));
         files["items"].as_array().unwrap().iter().map(|item| item["key"].as_str().unwrap().to_string()).collect()
     }
 
@@ -86,11 +87,17 @@ impl Harness<'_> {
         self.steer.update(self.cx, |steer, cx| steer.scope_pill(cx)).map(|pill| pill.value.team_ids.unwrap_or_default())
     }
 
-    /// What the pill reads (#EXP-2668: in the context row, not the frame).
+    /// What the pill reads (#EXP-2696: the one-line reply puts it left of
+    /// the text, the frame's leading scope).
     fn label(&mut self) -> Option<String> {
-        self.steer.update(self.cx, |steer, cx| {
-            assert_eq!(steer.composer_frame(cx).scope, None, "no pill beside the +");
-            steer.scope_pill(cx).map(|pill| pill.label(cx))
+        let steer = self.steer.clone();
+        self.cx.update(|window, cx| {
+            steer.update(cx, |steer, cx| {
+                let label = steer.scope_pill(cx).map(|pill| pill.label(cx));
+                let start = steer.context_values(cx).0;
+                assert_eq!(steer.composer_frame(window, cx).scope, if start { label.clone() } else { None }, "the pill sits left of the text");
+                label
+            })
         })
     }
 

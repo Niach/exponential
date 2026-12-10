@@ -90,29 +90,18 @@ pub(crate) fn open_new(
     board_id: String,
     status_id: Option<String>,
 ) {
-    crate::navigation::navigate(
-        window,
-        cx,
-        Screen::IssueDraft {
-            draft_id: api::issue_drafts::new_draft_id(),
-            board_id,
-            status_id,
-        },
-    );
+    // #EXP-2696 (new-composer.json): THE New composer, floating, on its
+    // Issue tab, REPLACES this page as the place a new issue is written.
+    let mut seed = crate::navigation::ChatSeed::new_issue(Some(board_id));
+    seed.status_id = status_id;
+    crate::composer_dialog::open_new(window, cx, seed);
 }
 
 /// The rail's "New issue" button: the same page, with no list beside it (the
 /// rail is not a list).
 pub(crate) fn open_new_from_rail(window: &mut Window, cx: &mut App, board_id: String) {
-    crate::navigation::navigate_from_rail(
-        window,
-        cx,
-        Screen::IssueDraft {
-            draft_id: api::issue_drafts::new_draft_id(),
-            board_id,
-            status_id: None,
-        },
-    );
+    // #EXP-2696: THE New composer on its Issue tab (see [`open_new`]).
+    crate::composer_dialog::open_new(window, cx, crate::navigation::ChatSeed::new_issue(Some(board_id)));
 }
 
 /// A Drafts row: reopen the saved draft on its own board, under its own id —

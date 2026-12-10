@@ -1288,6 +1288,7 @@ public struct ComposerDraftEntity: Codable, FetchableRecord, PersistableRecord, 
     public let teamId: String
     public let key: String
     public let text: String
+    public let state: String?
     public let createdAt: String
     public let updatedAt: String
 
@@ -1297,6 +1298,7 @@ public struct ComposerDraftEntity: Codable, FetchableRecord, PersistableRecord, 
         teamId: String,
         key: String,
         text: String,
+        state: String?,
         createdAt: String,
         updatedAt: String
     ) {
@@ -1305,6 +1307,7 @@ public struct ComposerDraftEntity: Codable, FetchableRecord, PersistableRecord, 
         self.teamId = teamId
         self.key = key
         self.text = text
+        self.state = state
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -1315,6 +1318,7 @@ public struct ComposerDraftEntity: Codable, FetchableRecord, PersistableRecord, 
         case teamId = "team_id"
         case key
         case text
+        case state
         case createdAt = "created_at"
         case updatedAt = "updated_at"
     }
@@ -1326,6 +1330,7 @@ public struct ComposerDraftEntity: Codable, FetchableRecord, PersistableRecord, 
         teamId = try c.decode(String.self, forKey: .teamId)
         key = try c.decodeIfPresent(String.self, forKey: .key) ?? ""
         text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        state = c.decodeWireJsonString(forKey: .state)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt) ?? ""
     }
@@ -3979,6 +3984,7 @@ public enum SyncedSchema {
             Column("team_id", "TEXT", notNull: true, default: nil),
             Column("key", "TEXT", notNull: true, default: nil),
             Column("text", "TEXT", notNull: true, default: "''"),
+            Column("state", "TEXT", notNull: false, default: nil),
             Column("created_at", "TEXT", notNull: true, default: nil),
             Column("updated_at", "TEXT", notNull: true, default: nil),
         ]),

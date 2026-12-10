@@ -246,6 +246,8 @@ pub struct ComposerDraftRow {
     pub key: Option<String>,
     #[serde(default)]
     pub text: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub state: Option<serde_json::Value>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]

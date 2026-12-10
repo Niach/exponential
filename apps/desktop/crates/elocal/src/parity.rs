@@ -285,8 +285,28 @@ pub fn composer_draft_empty_refusal() -> &'static str {
 /// #EXP-1800: `composerDrafts.upsert`: the identity's one row per `key`
 /// (composer-draft.json); a new key takes `id`, a re-save keeps the row's id
 /// and `created_at` and replaces team and text.
+/// #EXP-2696 (composer-draft.json `state`): the input's state on a `new:`
+/// key, else null.
+pub fn composer_draft_state(input: &Row) -> Value {
+    let is_new = str_of(input, "key").and_then(domain::composer_draft::parse_key).is_some_and(|t| t.kind == domain::composer_draft::Kind::New);
+    match input.get("state") {
+        Some(state) if is_new && state.is_object() => state.clone(),
+        _ => Value::Null,
+    }
+}
+
+/// #EXP-2696: the draft has content (new-composer.json `composerHasContent`:
+/// text, a `new:` row's title or a file).
+pub fn composer_draft_has_content(input: &Row) -> bool {
+    let text = str_of(input, "text").unwrap_or("");
+    let state = composer_draft_state(input);
+    let title = state.pointer("/issue/title").and_then(Value::as_str);
+    let files: Vec<String> = state["attachmentIds"].as_array().map(|ids| ids.iter().filter_map(|id| id.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    domain::new_composer::composer_has_content(text, title, &files)
+}
+
 pub fn composer_draft_row(input: &Row, identity: &LocalIdentity, existing: Option<&Row>, id: &str, now: &str) -> Row {
-    obj(json!({
+    let mut row = obj(json!({
         "id": existing.and_then(|e| str_of(e, "id")).unwrap_or(id),
         "user_id": identity.user_id,
         "team_id": input.get("teamId").cloned().unwrap_or(Value::Null),
@@ -294,7 +314,14 @@ pub fn composer_draft_row(input: &Row, identity: &LocalIdentity, existing: Optio
         "text": str_of(input, "text").unwrap_or(""),
         "created_at": existing.and_then(|e| str_of(e, "created_at")).unwrap_or(now),
         "updated_at": now,
-    }))
+    }));
+    // #EXP-2696: a `new:` row's restorable state; every other kind leaves
+    // the column out (null), as local-parity.json's rows do.
+    let state = composer_draft_state(input);
+    if !state.is_null() {
+        row.insert("state".into(), state);
+    }
+    row
 }
 
 const ISSUE_PATCH_COLUMNS: &[(&str, &str)] = &[

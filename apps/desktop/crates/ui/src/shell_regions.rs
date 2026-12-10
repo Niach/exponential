@@ -1508,7 +1508,8 @@ fn row_menu(kind: &str, id: String, team: String, value: &str, region: gpui::Wea
                 crate::screens::open_tab_in_background(window, cx, screen);
             }
         }
-        "new-chat" => navigate(window, cx, Screen::Home),
+        // #EXP-2696: THE New composer, floating.
+        "new-chat" => crate::composer_dialog::open_new(window, cx, navigation::ChatSeed::default()),
         // #EXP-2171: Home's composer with this repository picked
         // (coding-readiness.json `chatRepo`).
         "new-repo-chat" => {
@@ -2067,6 +2068,8 @@ impl TabBarRegion {
                 // #EXP-2124: the new-tab menu lists the teams and the Assistant.
                 observers.push(cx.observe(&collections.teams, |_, _, cx| cx.notify()));
                 observers.push(cx.observe(&collections.agents, |_, _, cx| cx.notify()));
+                // #EXP-2696: the New button's draft dot.
+                observers.push(cx.observe(&collections.composer_drafts, |_, _, cx| cx.notify()));
             }
             // #EXP-2555: the rows, not the transcripts (a streaming delta
             // re-rendered the strip; no tab reads a message).
@@ -2214,6 +2217,17 @@ impl TabBarRegion {
         self.apply(&value, false, cx);
     }
 
+    /// #EXP-2696: where the strip's + (THE New button) sits (region
+    /// coordinates: x, y, width).
+    fn new_button_frame(&self, cx: &App) -> Option<(f32, f32, f32)> {
+        let view = self.view.read(cx);
+        view.placed_nodes()
+            .iter()
+            .filter(|n| n.owner.as_deref() == Some("ide_tabs") && n.part.as_deref() == Some("new"))
+            .find_map(|n| view.frame(n.index))
+            .map(|f| (f.x, f.y, f.w))
+    }
+
     /// Where the strip's controls end (region coordinates): its tabs, their
     /// closes, the + and the +N. Right of this the band is empty.
     fn strip_right(&self, cx: &App) -> f32 {
@@ -2310,9 +2324,14 @@ impl Render for TabBarRegion {
                     with_panel(window, cx, |panel, window, cx| panel.close_every_tab(window, cx));
                 }))
             });
+        let dot = crate::new_composer::has_draft(cx)
+            .then(|| self.new_button_frame(cx))
+            .flatten()
+            .map(|(x, y, w)| div().absolute().left(gpui::px(x + w - 9.)).top(gpui::px(y + 3.)).child(crate::new_composer::draft_dot(cx)));
         // A wrapper, so the strip's own listeners (the genUI view's, the
         // context menu) run before the stop below.
         div()
+            .relative()
             .size_full()
             .on_children_prepainted(move |children, _, _| record.set(children.first().copied()))
             .on_mouse_down(gpui::MouseButton::Left, move |ev, _, cx| {
@@ -2326,6 +2345,9 @@ impl Render for TabBarRegion {
                 }
             })
             .child(strip)
+            // #EXP-2696 (new-composer.json): THE New button's draft DOT while
+            // the New composer keeps a draft.
+            .children(dot)
     }
 }
 
@@ -2454,7 +2476,8 @@ impl HostPlugin for TabHost {
             // #EXP-1741: the + opens the composer page (Home), not a terminal;
             // #EXP-2124: the + opens THE new-tab menu (its anchor), so `new`
             // only comes from a strip without it.
-            "new" => self.in_window(cx, |window, cx| navigate(window, cx, Screen::Home)),
+            // #EXP-2696: THE New composer, floating.
+            "new" => self.in_window(cx, |window, cx| crate::composer_dialog::open_new(window, cx, navigation::ChatSeed::default())),
             // #EXP-2124: a pick of the new-tab menu: the Assistant's chat, or
             // New › <kind> of a team (the team menu's own verbs).
             "new_menu" => {

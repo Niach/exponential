@@ -12,6 +12,10 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use serde_json::{json, Map, Value};
+
+use crate::new_composer::{composer_has_content, TeamFilter};
+
 /// The fixture's `debounceMs`.
 pub const DEBOUNCE_MS: u64 = 800;
 pub const DEBOUNCE: Duration = Duration::from_millis(DEBOUNCE_MS);
@@ -29,12 +33,16 @@ pub enum Kind {
     Agent,
     /// An app editor's composer before its first session.
     App,
-    /// The team's New chat composer (id = the team).
+    /// The team's New chat composer (id = the team). #EXP-2696: an old row
+    /// is read once as the New composer's text.
     NewChat,
+    /// #EXP-2696: THE New composer, one per person (id = the viewer's user
+    /// id); its row also carries [`ComposerDraftState`].
+    New,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [Kind::Comment, Kind::Reply, Kind::Session, Kind::Agent, Kind::App, Kind::NewChat];
+    pub const ALL: [Kind; 7] = [Kind::Comment, Kind::Reply, Kind::Session, Kind::Agent, Kind::App, Kind::NewChat, Kind::New];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -44,6 +52,7 @@ impl Kind {
             Kind::Agent => "agent",
             Kind::App => "app",
             Kind::NewChat => "newChat",
+            Kind::New => "new",
         }
     }
 }
@@ -101,6 +110,165 @@ pub fn field(field: &str, edited: bool, local: Option<&str>, synced: Option<&str
     local.or(synced).unwrap_or_default().to_string()
 }
 
+/// #EXP-2696: the `new` row's issue half.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DraftIssue {
+    pub title: String,
+    pub team_id: Option<String>,
+    pub board_id: Option<String>,
+    pub status: Option<String>,
+    pub priority: Option<i64>,
+    pub assignee_id: Option<String>,
+    pub label_ids: Vec<String>,
+}
+
+/// #EXP-2696: the New composer's last picks (a vanished device or
+/// repository drops on restore).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DraftPicks {
+    pub device_id: Option<String>,
+    pub account: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub repository_id: Option<String>,
+}
+
+/// #EXP-2696 (TS `ComposerDraftState`): what a `new` row restores besides
+/// its text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ComposerDraftState {
+    /// A new-composer.json tab value (None = the composer's default).
+    pub tab: Option<String>,
+    pub teams: TeamFilter,
+    pub issue: Option<DraftIssue>,
+    pub picks: DraftPicks,
+    pub attachment_ids: Vec<String>,
+    pub expanded: bool,
+}
+
+/// What the viewer has now: a restored state is clamped to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DraftAvailable {
+    pub tabs: Vec<String>,
+    pub team_ids: Vec<String>,
+    pub device_ids: Vec<String>,
+    pub repository_ids: Vec<String>,
+}
+
+/// The fixture's `emptyState`.
+pub fn empty_state() -> ComposerDraftState {
+    ComposerDraftState::default()
+}
+
+fn opt(value: &Option<String>) -> Value {
+    value.as_ref().map_or(Value::Null, |v| json!(v))
+}
+
+impl ComposerDraftState {
+    /// The `state` jsonb as written (TS's shape, key for key).
+    pub fn to_json(&self) -> Value {
+        let mut picks = Map::new();
+        for (key, value) in [
+            ("deviceId", &self.picks.device_id),
+            ("account", &self.picks.account),
+            ("model", &self.picks.model),
+            ("effort", &self.picks.effort),
+            ("repositoryId", &self.picks.repository_id),
+        ] {
+            if let Some(value) = value {
+                picks.insert(key.to_string(), json!(value));
+            }
+        }
+        json!({
+            "tab": opt(&self.tab),
+            "teams": self.teams.to_json(),
+            "issue": self.issue.as_ref().map_or(Value::Null, |issue| json!({
+                "title": issue.title,
+                "teamId": opt(&issue.team_id),
+                "boardId": opt(&issue.board_id),
+                "status": opt(&issue.status),
+                "priority": issue.priority.map_or(Value::Null, |p| json!(p)),
+                "assigneeId": opt(&issue.assignee_id),
+                "labelIds": issue.label_ids,
+            })),
+            "picks": Value::Object(picks),
+            "attachmentIds": self.attachment_ids,
+            "expanded": self.expanded,
+        })
+    }
+
+    /// The issue's title ("" without an issue half).
+    pub fn title(&self) -> &str {
+        self.issue.as_ref().map_or("", |issue| issue.title.as_str())
+    }
+}
+
+/// A non-empty string.
+fn non_empty(value: &Value) -> Option<String> {
+    value.as_str().filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+fn string_list(value: &Value) -> Vec<String> {
+    value.as_array().map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
+}
+
+/// TS `restoreComposerState` (`restoreCases`): a synced state clamped to
+/// what the viewer has now; anything malformed = the empty state.
+pub fn restore_state(raw: &Value, available: &DraftAvailable) -> ComposerDraftState {
+    let Some(raw) = raw.as_object() else {
+        return empty_state();
+    };
+    let get = |key: &str| raw.get(key).unwrap_or(&Value::Null);
+    let teams: Vec<String> = get("teams")
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|id| id.as_str())
+        .filter(|id| available.team_ids.iter().any(|t| t == id))
+        .map(str::to_string)
+        .collect();
+    let p = get("picks");
+    let p = |key: &str| if p.is_object() { non_empty(&p[key]) } else { None };
+    let picks = DraftPicks {
+        device_id: p("deviceId").filter(|id| available.device_ids.contains(id)),
+        account: p("account"),
+        model: p("model"),
+        effort: p("effort"),
+        repository_id: p("repositoryId").filter(|id| available.repository_ids.contains(id)),
+    };
+    let issue = get("issue").as_object().map(|i| {
+        let at = |key: &str| i.get(key).unwrap_or(&Value::Null);
+        DraftIssue {
+            title: at("title").as_str().unwrap_or_default().to_string(),
+            team_id: non_empty(at("teamId")),
+            board_id: non_empty(at("boardId")),
+            status: non_empty(at("status")),
+            priority: at("priority").as_i64(),
+            assignee_id: non_empty(at("assigneeId")),
+            label_ids: string_list(at("labelIds")),
+        }
+    });
+    ComposerDraftState {
+        tab: non_empty(get("tab")).filter(|tab| available.tabs.contains(tab)),
+        teams: if teams.is_empty() { TeamFilter::All } else { TeamFilter::Teams(teams) },
+        issue,
+        picks,
+        attachment_ids: string_list(get("attachmentIds")),
+        expanded: get("expanded").as_bool() == Some(true),
+    }
+}
+
+/// #EXP-2696: a `new` row's write: content (new-composer.json
+/// `composerHasContent`: text, a title or a file) upserts, else deletes.
+pub fn write_for_state(text: &str, state: &ComposerDraftState) -> Write {
+    let title = state.issue.as_ref().map(|issue| issue.title.as_str());
+    if composer_has_content(text, title, &state.attachment_ids) {
+        Write::Upsert(text.to_string())
+    } else {
+        Write::Delete
+    }
+}
+
 /// One write the caller performs (`composerDrafts.upsert` / `.delete`), then
 /// reports with [`DraftWriter::settled`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +278,8 @@ pub struct WriteJob {
     /// The field's text this job writes (what `settled` gets back).
     pub text: String,
     pub write: Write,
+    /// #EXP-2696: a `new` row's state (None for every other kind).
+    pub state: Option<Value>,
 }
 
 #[derive(Clone, Debug)]
@@ -117,6 +287,8 @@ struct Entry {
     team_id: String,
     /// The newest text for the key, written or not.
     text: String,
+    /// #EXP-2696: the newest state (a `new` key only).
+    state: Option<ComposerDraftState>,
     /// When the debounced write falls due (None = nothing scheduled).
     due_at: Option<Instant>,
     /// A write is in flight.
@@ -141,17 +313,29 @@ impl DraftWriter {
         self.entries.get(key).map(|e| e.text.as_str())
     }
 
+    /// #EXP-2696: the key's own state not yet echoed back.
+    pub fn local_state(&self, key: &str) -> Option<&ComposerDraftState> {
+        self.entries.get(key).and_then(|e| e.state.as_ref())
+    }
+
     /// Record the field's text: written [`DEBOUNCE`] after `now`.
     pub fn edit(&mut self, key: &str, team_id: &str, text: &str, now: Instant) {
+        self.edit_with_state(key, team_id, text, None, now);
+    }
+
+    /// #EXP-2696: [`Self::edit`] for a `new` key, carrying its state.
+    pub fn edit_with_state(&mut self, key: &str, team_id: &str, text: &str, state: Option<ComposerDraftState>, now: Instant) {
         let entry = self.entries.entry(key.to_string()).or_insert_with(|| Entry {
             team_id: team_id.to_string(),
             text: String::new(),
+            state: None,
             due_at: None,
             writing: false,
             dirty: false,
         });
         entry.team_id = team_id.to_string();
         entry.text = text.to_string();
+        entry.state = state;
         entry.dirty = true;
         entry.due_at = Some(now + DEBOUNCE);
     }
@@ -187,7 +371,11 @@ impl DraftWriter {
             key: key.to_string(),
             team_id: entry.team_id.clone(),
             text: entry.text.clone(),
-            write: write_for(&entry.text),
+            write: match &entry.state {
+                Some(state) => write_for_state(&entry.text, state),
+                None => write_for(&entry.text),
+            },
+            state: entry.state.as_ref().map(ComposerDraftState::to_json),
         })
     }
 
@@ -222,7 +410,11 @@ impl DraftWriter {
         if entry.writing || entry.dirty || entry.due_at.is_some() {
             return;
         }
-        let echoed = match write_for(&entry.text) {
+        let write = match &entry.state {
+            Some(state) => write_for_state(&entry.text, state),
+            None => write_for(&entry.text),
+        };
+        let echoed = match write {
             Write::Upsert(text) => synced == Some(text.as_str()),
             Write::Delete => synced.is_none(),
         };
@@ -253,6 +445,28 @@ mod tests {
         unparsable: Vec<String>,
         writes: Vec<WriteCase>,
         fields: Vec<FieldCase>,
+        empty_state: Value,
+        restore_cases: Vec<RestoreCase>,
+    }
+    #[derive(Deserialize)]
+    struct RestoreCase {
+        name: String,
+        input: RestoreInput,
+        expected: Value,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RestoreInput {
+        state: Value,
+        available: AvailableJson,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct AvailableJson {
+        tabs: Vec<String>,
+        team_ids: Vec<String>,
+        device_ids: Vec<String>,
+        repository_ids: Vec<String>,
     }
     #[derive(Deserialize)]
     struct KeyCase {
@@ -342,6 +556,39 @@ mod tests {
         }
     }
 
+    #[test]
+    fn replays_empty_state() {
+        assert_eq!(empty_state().to_json(), fixture().empty_state);
+    }
+
+    #[test]
+    fn replays_restore_cases() {
+        let cases = fixture().restore_cases;
+        assert!(!cases.is_empty());
+        for case in cases {
+            let a = case.input.available;
+            let available = DraftAvailable { tabs: a.tabs, team_ids: a.team_ids, device_ids: a.device_ids, repository_ids: a.repository_ids };
+            let restored = restore_state(&case.input.state, &available);
+            assert_eq!(restored.to_json(), case.expected, "{}", case.name);
+            // What restores writes back unchanged.
+            assert_eq!(restore_state(&restored.to_json(), &available), restored, "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn a_new_row_with_only_a_title_upserts() {
+        let state = ComposerDraftState { issue: Some(DraftIssue { title: "Fix".into(), ..Default::default() }), ..Default::default() };
+        assert_eq!(write_for_state("", &state), Write::Upsert(String::new()));
+        assert_eq!(write_for_state(" ", &empty_state()), Write::Delete);
+        let t0 = Instant::now();
+        let mut w = DraftWriter::new();
+        w.edit_with_state("new:u1", "t-1", "", Some(state.clone()), t0);
+        let job = w.flush("new:u1").unwrap();
+        assert_eq!(job.write, Write::Upsert(String::new()));
+        assert_eq!(job.state, Some(state.to_json()));
+        assert_eq!(w.local_state("new:u1"), Some(&state));
+    }
+
     const KEY: &str = "comment:i-1";
 
     #[test]
@@ -355,7 +602,7 @@ mod tests {
         let jobs = w.due(t0 + Duration::from_millis(1300));
         assert_eq!(
             jobs,
-            vec![WriteJob { key: KEY.into(), team_id: "t-1".into(), text: "hi".into(), write: Write::Upsert("hi".into()) }]
+            vec![WriteJob { key: KEY.into(), team_id: "t-1".into(), text: "hi".into(), write: Write::Upsert("hi".into()), state: None }]
         );
         // In flight: nothing more is due, the local copy shows.
         assert!(w.due(t0 + Duration::from_secs(10)).is_empty());

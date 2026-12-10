@@ -74,6 +74,8 @@ mod composer;
 mod computer_indicator;
 mod composer_dialog;
 mod composer_drafts;
+// #EXP-2696: THE New composer's pieces (new-composer.json).
+mod new_composer;
 mod composer_images;
 mod commit_graph;
 mod context_layout;

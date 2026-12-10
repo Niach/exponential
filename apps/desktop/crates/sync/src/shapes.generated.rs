@@ -140,6 +140,7 @@ pub const COMPOSER_DRAFTS: &[&str] = &[
     "team_id",
     "key",
     "text",
+    "state",
     "created_at",
     "updated_at",
 ];

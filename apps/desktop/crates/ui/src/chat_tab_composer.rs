@@ -34,10 +34,15 @@ pub(crate) const PLUS: &str = "chat_plus";
 pub(crate) const RING: &str = "chat_ring";
 /// #EXP-2249: THE scope pill's Embed, right of the "+".
 pub(crate) const SCOPE: &str = "chat_scope";
+/// #EXP-2696 (new-composer.json): the device · account values' Embed, on
+/// the ONE line after the text, before `+` and send.
+pub(crate) const CONTEXT: &str = "chat_context";
 /// The pill's height (THE small glass pill).
 const SCOPE_HEIGHT: f32 = 24.;
 /// The ring's box (THE ring button, `web_icon_xs`).
 const RING_SIZE: f32 = 24.;
+/// #EXP-2696: the inline values' height (THE Select's subtle trigger).
+const CONTEXT_HEIGHT: f32 = 24.;
 /// A chip's picture is the image itself up to this size (a `data:` url).
 const CHIP_PICTURE_MAX: usize = 2 * 1024 * 1024;
 
@@ -269,10 +274,45 @@ pub(crate) fn document() -> uicore_gpui::inline::Document {
 /// [`document`] with #EXP-2249's scope pill right of the "+": an Embed this
 /// host claims, `width` = the pill's own (its label's).
 fn scoped_document(width: Option<f32>) -> uicore_gpui::inline::Document {
+    context_document(width, None)
+}
+
+/// [`scoped_document`] plus #EXP-2696's ONE-LINE reply: the text, then the
+/// device · account values (an Embed this host claims, `context` wide),
+/// then `+` (moved out of the `leading` slot) and send; the scope pill
+/// alone stays left of the text.
+fn context_document(width: Option<f32>, context: Option<f32>) -> uicore_gpui::inline::Document {
     let mut doc = uicore_gpui::inline::document(uicore_docs::doc("chat").expect("the factory chat"));
     uicore_gpui::inline::only(&mut doc, "chat_footer");
     for (key, value) in [("maxWidth", Value::Null), ("alignSelf", Value::Null), ("paddingLeft", json!(0)), ("paddingRight", json!(0)), ("paddingBottom", json!(0))] {
         uicore_gpui::inline::set_style(&mut doc, "chat_footer", key, value);
+    }
+    if let Some(context) = context {
+        let mut plus = Value::Null;
+        uicore_gpui::inline::wrap_slot(&mut doc, COMPOSER, "leading", |leading| {
+            plus = leading;
+            match width {
+                Some(width) => json!({
+                    "id": SCOPE, "component": "Embed",
+                    "props": {"surface": {"@path": "/chatScope"}},
+                    "style": {"width": width, "height": SCOPE_HEIGHT, "flexShrink": 0, "marginBottom": 4},
+                }),
+                None => json!({"id": "chat_lead", "component": "Box", "style": {"width": 0, "flexShrink": 0}}),
+            }
+        });
+        uicore_gpui::inline::set_style(&mut doc, "chat_plus_button", "marginTop", json!(0));
+        uicore_gpui::inline::wrap_slot(&mut doc, COMPOSER, "trailing", |ring| {
+            json!({
+                "id": "chat_trailing", "component": "Box",
+                "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "flexShrink": 1, "minWidth": 0, "marginBottom": 4},
+                "children": [{
+                    "id": CONTEXT, "component": "Embed",
+                    "props": {"surface": {"@path": "/chatContext"}},
+                    "style": {"width": context, "height": CONTEXT_HEIGHT, "flexShrink": 1, "minWidth": 0},
+                }, plus, ring],
+            })
+        });
+        return doc;
     }
     if let Some(width) = width {
         // The row centres the "+" on the pill.
@@ -317,6 +357,8 @@ pub(crate) struct ComposerDoc {
     chatting: Value,
     /// #EXP-2249: the scope pill's width the document was built with.
     shown_scope: Option<f32>,
+    /// #EXP-2696: the inline values' width the document was built with.
+    shown_context: Option<f32>,
     /// #PERF-4: the input (and placeholder) `props` + `chatting` were
     /// derived from.
     shown_input: Option<(uicore_model::chat::ChatInput, String)>,
@@ -461,6 +503,8 @@ pub(crate) struct ComposerFrame {
     pub send_blocked: bool,
     /// What THE scope pill reads (`None` = this composer has none).
     pub scope: Option<String>,
+    /// #EXP-2696: the inline device · account values' width (`None` = none).
+    pub context: Option<f32>,
 }
 
 impl ComposerDoc {
@@ -478,18 +522,19 @@ impl ComposerDoc {
         // view model and its JSON (the "+" rows carry every open issue).
         let shown = (&frame.input, &frame.placeholder);
         let scope_width = frame.scope.as_ref().map(|label| crate::scope_pill::ScopePill::width(label, window));
-        if self.shown_input.as_ref().map(|(input, placeholder)| (input, placeholder)) != Some(shown) || self.shown_scope != scope_width {
+        if self.shown_input.as_ref().map(|(input, placeholder)| (input, placeholder)) != Some(shown) || self.shown_scope != scope_width || self.shown_context != frame.context {
             self.shown_scope = scope_width;
+            self.shown_context = frame.context;
             let _span = tracing::trace_span!("composer.view").entered();
             #[cfg(test)]
             COMPOSER_VIEWS.with(|n| n.set(n.get() + 1));
             self.shown_input = Some((frame.input.clone(), frame.placeholder.clone()));
             let mut composer = uicore_model::chat::chat_view(&frame.input).composer;
             composer.placeholder = frame.placeholder.clone();
-            let props = json!({"placeholder": composer.placeholder, "busy": composer.busy, "items": composer.menu, "scope": scope_width});
+            let props = json!({"placeholder": composer.placeholder, "busy": composer.busy, "items": composer.menu, "scope": scope_width, "context": frame.context});
             if props != self.props {
                 self.props = props;
-                let mut doc = scoped_document(scope_width);
+                let mut doc = context_document(scope_width, frame.context);
                 uicore_gpui::inline::set_prop(&mut doc, COMPOSER, "placeholder", json!(composer.placeholder));
                 uicore_gpui::inline::set_prop(&mut doc, COMPOSER, "busy", json!(composer.busy));
                 uicore_gpui::inline::set_prop(&mut doc, PLUS, "items", Value::Array(composer.menu.clone()));
@@ -521,6 +566,9 @@ impl ComposerDoc {
         }
         if frame.scope.is_some() {
             view.update(cx, |view, cx| view.host_leaf_resized(SCOPE, cx));
+        }
+        if frame.context.is_some() {
+            view.update(cx, |view, cx| view.host_leaf_resized(CONTEXT, cx));
         }
         Some(gpui::div().w_full().min_w_0().child(view).into_any_element())
     }
@@ -587,17 +635,24 @@ impl HostPlugin for FooterHost {
         match component_id {
             RING => Some(RING_SIZE),
             SCOPE => Some(SCOPE_HEIGHT),
+            CONTEXT => Some(CONTEXT_HEIGHT),
             _ => None,
         }
     }
 
     fn host_leaf(&self, component_id: &str, _window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-        if component_id != RING && component_id != SCOPE {
+        if component_id != RING && component_id != SCOPE && component_id != CONTEXT {
             return None;
         }
         let steer = self.state.borrow().steer.clone()?.upgrade()?;
         if component_id == SCOPE {
-            return steer.update(cx, |this, cx| Some(this.scope_pill(cx)?.render(cx)));
+            return steer.update(cx, |this, cx| Some(crate::scope_pill::ScopePill { subtle: true, ..this.scope_pill(cx)? }.render(cx)));
+        }
+        if component_id == CONTEXT {
+            return steer.update(cx, |this, cx| {
+                let (_, device, account) = this.context_values(cx);
+                Some(crate::composer_context_row::inline_values(vec![device, account]))
+            });
         }
         steer.update(cx, |this, cx| this.render_context_ring(cx))
     }
@@ -658,7 +713,7 @@ impl SteerSessionView {
         self.sync_composer_draft(window, cx);
         let frame = {
             let _span = tracing::trace_span!("composer.frame").entered();
-            self.composer_frame(cx)
+            self.composer_frame(window, cx)
         };
         // #EXP-2079: the composer's text reads the chat teams (links).
         let team_id = self.ref_team_id(cx);
@@ -700,16 +755,9 @@ impl SteerSessionView {
                 }
             }))
             .into_any_element();
-        // #EXP-2668: the context row under the card.
-        let element = gpui::div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(element)
-            .child(self.render_context_row(cx))
-            .into_any_element();
+        // #EXP-2696 (new-composer.json): the reply composer stays ONE LINE:
+        // the device · account values sit inside it (`CONTEXT`), nothing
+        // under the card.
         match self.mcp_picker(window, cx) {
             Some(picker) => gpui::div().w_full().min_w_0().child(element).child(picker).into_any_element(),
             None => element,
@@ -721,7 +769,7 @@ impl SteerSessionView {
     /// device move while live and steerable, an app editor's pick with no
     /// live root, else read-only) and the login (THE session account switch,
     /// an editor's held pick, else read-only) on the right.
-    fn render_context_row(&self, cx: &mut gpui::Context<Self>) -> AnyElement {
+    pub(super) fn context_values(&self, cx: &mut gpui::Context<Self>) -> (bool, crate::composer_context_row::ContextSelect, crate::composer_context_row::ContextSelect) {
         use crate::composer_context_row::{self as row, ContextOption, ContextSelect, ContextSlot};
         use domain::composer_context_row::{context_row, ContextAccount, ContextDevice, ContextRowInput, ContextStart, ContextSurface, COMPOSER_CONTEXT_ROW};
         let copy = &COMPOSER_CONTEXT_ROW.copy;
@@ -740,10 +788,7 @@ impl SteerSessionView {
             device_online,
             ..Default::default()
         });
-        let start = match values.start {
-            Some(ContextStart::Teams) => pill.map(|pill| crate::scope_pill::ScopePill { subtle: true, ..pill }.render(cx)),
-            _ => None,
-        };
+        let start = matches!(values.start, Some(ContextStart::Teams)) && pill.is_some();
         let key = format!("steer-{}", self.session_id);
         let read_device = || {
             let label = self.editor_device.as_ref().and_then(|device| device.value()).or_else(|| presentation.label.clone());
@@ -845,7 +890,7 @@ impl SteerSessionView {
             }
             _ => ContextSelect::read(key.clone(), ContextSlot::Account, self.composer_account_caption(cx), agent.map(|agent| row::agent_mark(agent).to_string()), login_placeholder),
         };
-        row::context_row(&key, start, Some(device.render()), Some(account.render()))
+        (start, device, account)
     }
 
     /// #FEED-219: the field's text against its synced draft, once per
@@ -866,7 +911,7 @@ impl SteerSessionView {
         }
     }
 
-    fn composer_frame(&mut self, cx: &mut gpui::Context<Self>) -> ComposerFrame {
+    fn composer_frame(&mut self, window: &Window, cx: &mut gpui::Context<Self>) -> ComposerFrame {
         let draft = self.input.read(cx).value().to_string();
         let menu = self.composer_menu(&draft, cx);
         let files: Vec<StripFile> = self
@@ -897,9 +942,12 @@ impl SteerSessionView {
             ring,
             ..Default::default()
         };
-        // #EXP-2668: THE scope pill moved into the context row under the
-        // card ([`Self::render_context_row`]): no Embed beside the "+".
-        ComposerFrame { input, scope: None, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: self.send_walled(cx) }
+        // #EXP-2696: ONE line: the scope pill (while the teams pick holds)
+        // left of the text, the device · account values after it.
+        let (start, device, account) = self.context_values(cx);
+        let scope = start.then(|| self.scope_pill(cx)).flatten().map(|pill| pill.label(cx));
+        let context = Some(crate::composer_context_row::inline_width(&[&device, &account], window));
+        ComposerFrame { input, scope, context, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: self.send_walled(cx) }
     }
 
     /// #EXP-2249 (composer-menu.json `scopePill`): the Assistant's and a plain

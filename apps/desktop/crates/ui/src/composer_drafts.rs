@@ -13,7 +13,7 @@
 
 use std::time::Instant;
 
-use domain::composer_draft::{self, DraftWriter, Target, Write, WriteJob};
+use domain::composer_draft::{self, ComposerDraftState, DraftWriter, Target, Write, WriteJob};
 use gpui::{App, Global, Task};
 
 use sync::Store;
@@ -39,6 +39,38 @@ pub(crate) fn synced(key: &str, cx: &App) -> Option<String> {
         .and_then(|row| row.text.clone())
 }
 
+/// #EXP-2696: the synced `state` of a `new:` row (None = no row or none).
+pub(crate) fn synced_state(key: &str, cx: &App) -> Option<serde_json::Value> {
+    let store = Store::try_global(cx)?;
+    store
+        .collections()
+        .composer_drafts
+        .read(cx)
+        .iter()
+        .find(|row| row.key.as_deref() == Some(key))
+        .and_then(|row| row.state.clone())
+        .filter(|state| !state.is_null())
+}
+
+/// #EXP-2696: a row exists for `key`, or this client holds content for it.
+pub(crate) fn has_draft(key: &str, cx: &App) -> bool {
+    if let Some(drafts) = cx.try_global::<ComposerDrafts>() {
+        if let Some(text) = drafts.writer.local(key) {
+            let state = drafts.writer.local_state(key);
+            return match state {
+                Some(state) => composer_draft::write_for_state(text, state) != Write::Delete,
+                None => !text.trim().is_empty(),
+            };
+        }
+    }
+    Store::try_global(cx).is_some_and(|store| store.collections().composer_drafts.read(cx).iter().any(|row| row.key.as_deref() == Some(key)))
+}
+
+/// #EXP-2696: this client's own unechoed state for `key`.
+pub(crate) fn local_state(key: &str, cx: &App) -> Option<ComposerDraftState> {
+    cx.try_global::<ComposerDrafts>()?.writer.local_state(key).cloned()
+}
+
 /// This client's own write for `key` not yet echoed back.
 pub(crate) fn local(key: &str, cx: &App) -> Option<String> {
     cx.try_global::<ComposerDrafts>()?.writer.local(key).map(str::to_string)
@@ -51,13 +83,23 @@ pub(crate) fn shown(key: &str, cx: &App) -> String {
 
 /// Record the field's text; written after the debounce.
 pub(crate) fn edit(key: &str, team_id: &str, text: &str, cx: &mut App) {
-    cx.default_global::<ComposerDrafts>().writer.edit(key, team_id, text, Instant::now());
+    edit_with_state(key, team_id, text, None, cx);
+}
+
+/// #EXP-2696: [`edit`] for a `new:` key, with its state.
+pub(crate) fn edit_with_state(key: &str, team_id: &str, text: &str, state: Option<ComposerDraftState>, cx: &mut App) {
+    cx.default_global::<ComposerDrafts>().writer.edit_with_state(key, team_id, text, state, Instant::now());
     schedule(cx);
 }
 
 /// Record the field's text and write it at once (a send settled, a discard).
 pub(crate) fn write_now(key: &str, team_id: &str, text: &str, cx: &mut App) {
-    cx.default_global::<ComposerDrafts>().writer.edit(key, team_id, text, Instant::now());
+    write_now_with_state(key, team_id, text, None, cx);
+}
+
+/// #EXP-2696: [`write_now`] for a `new:` key, with its state.
+pub(crate) fn write_now_with_state(key: &str, team_id: &str, text: &str, state: Option<ComposerDraftState>, cx: &mut App) {
+    cx.default_global::<ComposerDrafts>().writer.edit_with_state(key, team_id, text, state, Instant::now());
     flush(key, cx);
 }
 
@@ -121,7 +163,7 @@ fn schedule(cx: &mut App) {
 fn call_api(trpc: &api::TrpcClient, job: &WriteJob) -> Result<(), api::ApiError> {
     match &job.write {
         Write::Upsert(text) => {
-            api::composer_drafts::composer_drafts_upsert(trpc, &job.team_id, &job.key, text).map(|_| ())
+            api::composer_drafts::composer_drafts_upsert(trpc, &job.team_id, &job.key, text, job.state.as_ref()).map(|_| ())
         }
         Write::Delete => api::composer_drafts::composer_drafts_delete(trpc, &job.key).map(|_| ()),
     }
@@ -175,12 +217,14 @@ pub(crate) struct DraftField {
     edited: bool,
     /// The field's last text, written once the team resolves.
     text: Option<String>,
+    /// #EXP-2696: a `new:` field's restorable state, written with its text.
+    state: Option<ComposerDraftState>,
 }
 
 impl DraftField {
     /// A field bound to `target` (None = a plain field).
     pub(crate) fn new(target: Option<Target>, team_id: Option<String>) -> Self {
-        Self { key: target.map(|t| t.key()), team_id, edited: false, text: None }
+        Self { key: target.map(|t| t.key()), team_id, edited: false, text: None, state: None }
     }
 
     pub(crate) fn key(&self) -> Option<&str> {
@@ -200,7 +244,7 @@ impl DraftField {
             return false;
         }
         self.leave(cx);
-        *self = Self { key, team_id, edited: false, text: None };
+        *self = Self { key, team_id, edited: false, text: None, state: None };
         true
     }
 
@@ -212,8 +256,23 @@ impl DraftField {
         }
         self.team_id = team_id;
         if let (Some(key), Some(team), Some(text)) = (&self.key, &self.team_id, &self.text) {
-            edit(key, team, text, cx);
+            edit_with_state(key, team, text, self.state.clone(), cx);
         }
+    }
+
+    /// #EXP-2696: the field's state moved (a tab, a pick, the title): it is
+    /// written with the field's text. `text` = the field as it is now.
+    pub(crate) fn set_state(&mut self, text: &str, state: ComposerDraftState, cx: &mut App) {
+        if self.state.as_ref() == Some(&state) {
+            return;
+        }
+        self.state = Some(state);
+        self.edited(text, cx);
+    }
+
+    /// #EXP-2696: the state this field writes.
+    pub(crate) fn state(&self) -> Option<&ComposerDraftState> {
+        self.state.as_ref()
     }
 
     /// The text an untouched field shows; None = the field is the person's
@@ -230,7 +289,7 @@ impl DraftField {
         self.edited = true;
         self.text = Some(text.to_string());
         if let (Some(key), Some(team)) = (&self.key, &self.team_id) {
-            edit(key, team, text, cx);
+            edit_with_state(key, team, text, self.state.clone(), cx);
         }
     }
 
@@ -240,8 +299,17 @@ impl DraftField {
         self.edited = true;
         self.text = Some(text.to_string());
         if let (Some(key), Some(team)) = (&self.key, &self.team_id) {
-            write_now(key, team, text, cx);
+            write_now_with_state(key, team, text, self.state.clone(), cx);
         }
+    }
+
+    /// #EXP-2696: discard the draft (a send, `Discard draft`): the row goes
+    /// and the state with it.
+    pub(crate) fn discard(&mut self, cx: &mut App) {
+        if self.state.is_some() {
+            self.state = Some(ComposerDraftState::default());
+        }
+        self.write_now("", cx);
     }
 
     /// The composer goes away: write what is pending now.

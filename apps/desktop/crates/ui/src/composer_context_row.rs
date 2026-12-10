@@ -37,6 +37,10 @@ pub(crate) enum ContextSlot {
     Start,
     Device,
     Account,
+    /// #EXP-2696 (new-composer.json `bottomRow`): the model value.
+    Model,
+    /// #EXP-2696: a device tab's repository value.
+    Repository,
 }
 
 impl ContextSlot {
@@ -46,6 +50,8 @@ impl ContextSlot {
             Self::Start => &ids.start,
             Self::Device => &ids.device,
             Self::Account => &ids.account,
+            Self::Model => "new-composer-model",
+            Self::Repository => "new-composer-repository",
         }
     }
 
@@ -55,6 +61,8 @@ impl ContextSlot {
             Self::Start => &copy.team_title,
             Self::Device => &copy.device_title,
             Self::Account => &copy.account_title,
+            Self::Model => crate::chat_screen::MENU_MODEL,
+            Self::Repository => crate::chat_screen::MENU_REPOSITORY,
         }
     }
 }
@@ -151,6 +159,64 @@ impl ContextSelect {
         }
         .render()
     }
+}
+
+impl ContextSelect {
+    /// What the trigger reads: the chosen option's label, else the
+    /// placeholder.
+    pub(crate) fn shown_label(&self) -> String {
+        self.value
+            .as_deref()
+            .and_then(|value| self.options.iter().find(|option| option.value == value))
+            .map_or_else(|| self.placeholder.clone(), |option| option.label.clone())
+    }
+
+    /// The trigger's glyph shows.
+    fn shows_icon(&self) -> bool {
+        self.value
+            .as_deref()
+            .and_then(|value| self.options.iter().find(|option| option.value == value))
+            .is_some_and(|option| option.icon.as_deref().is_some_and(|icon| !icon.is_empty()))
+    }
+}
+
+/// A value's label caps at this width (it ellipsizes past it).
+const INLINE_LABEL_MAX_W: f32 = 180.;
+
+/// #EXP-2696 (new-composer.json): how wide `selects` stand side by side on
+/// ONE line (the reply composer's inline values): each its label (13 px,
+/// capped), its glyph, its chevron when it opens, the trigger's padding.
+pub(crate) fn inline_width(selects: &[&ContextSelect], window: &Window) -> f32 {
+    let font = window.text_style().font();
+    let widths: f32 = selects
+        .iter()
+        .map(|select| {
+            let label = select.shown_label();
+            let run = gpui::TextRun { len: label.len(), font: font.clone(), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+            let text = window.text_system().shape_line(SharedString::from(label), gpui::px(13.), &[run], None);
+            let mut width = f32::from(text.width).min(INLINE_LABEL_MAX_W).ceil() + 12.;
+            if select.shows_icon() {
+                width += 18.;
+            }
+            if select.on_pick.is_some() {
+                width += 18.;
+            }
+            width
+        })
+        .sum();
+    widths + 4. * selects.len().saturating_sub(1) as f32
+}
+
+/// #EXP-2696: `selects` on one line, end-aligned (the reply composer's).
+pub(crate) fn inline_values(selects: Vec<ContextSelect>) -> AnyElement {
+    h_flex()
+        .min_w_0()
+        .items_center()
+        .justify_end()
+        .gap_1()
+        .overflow_hidden()
+        .children(selects.into_iter().map(ContextSelect::render))
+        .into_any_element()
 }
 
 /// The row: `start` on the left, `device` then `account` end-aligned on

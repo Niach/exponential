@@ -63,6 +63,8 @@ pub(crate) struct GlassComposer {
     flat: bool,
     /// #EXP-2253: the card is an OS file drop target ([`GlassComposer::on_files`]).
     on_files: Option<FilesHandler>,
+    /// #EXP-2696: the bottom row's values ([`GlassComposer::fields`]).
+    fields: Option<AnyElement>,
 }
 
 /// #EXP-2253: what a composer card does with the files dropped on it
@@ -132,7 +134,16 @@ impl GlassComposer {
             row_host: None,
             flat: false,
             on_files: None,
+            fields: None,
         }
+    }
+
+    /// #EXP-2696 (new-composer.json BOTTOM ROW): the values at the row's
+    /// start (the card: under the field; flat: after it); they shrink and
+    /// clip, the tools and the submit stay pinned right and never shrink.
+    pub(crate) fn fields(mut self, fields: impl Into<AnyElement>) -> Self {
+        self.fields = Some(fields.into());
+        self
     }
 
     /// #EXP-2253: the card takes OS file drops ([`file_drop_target`]): the
@@ -202,11 +213,12 @@ pub(crate) fn glass_composer(composer: GlassComposer) -> Div {
         row_host,
         flat,
         on_files,
+        fields,
     } = composer;
     let card = if flat {
-        glass_composer_flat(leading, strip, field, tools, submit, row_host)
+        glass_composer_flat(leading, strip, field, tools, submit, row_host, fields)
     } else {
-        glass_composer_card(leading, strip, field, tools, submit, row_host)
+        glass_composer_card(leading, strip, field, tools, submit, row_host, fields)
     };
     match on_files {
         Some(on_files) => file_drop_target(card, move |paths, window, cx| on_files(paths, window, cx)),
@@ -222,6 +234,7 @@ fn glass_composer_card(
     tools: Vec<AnyElement>,
     submit: Option<AnyElement>,
     row_host: Option<ElementId>,
+    fields: Option<AnyElement>,
 ) -> Div {
     let card = v_flex()
         .w_full()
@@ -240,15 +253,27 @@ fn glass_composer_card(
     // some window sizes; a column stretches its child to the definite
     // slot width instead.
     let field = v_flex().flex_1().w_full().min_w_0().child(field);
-    let row = h_flex()
-        .w_full()
-        .gap_1()
-        .px_1()
-        .pb_1()
-        .items_center()
-        .children(tools)
-        .child(div().flex_1())
-        .children(submit);
+    let row = match fields {
+        // #EXP-2696: values · `+` · the primary action; the cluster never shrinks.
+        Some(fields) => h_flex()
+            .w_full()
+            .min_w_0()
+            .gap_1()
+            .px_1()
+            .pb_1()
+            .items_center()
+            .child(h_flex().flex_1().min_w_0().overflow_hidden().child(fields))
+            .child(h_flex().flex_shrink_0().gap_1().items_center().children(tools).children(submit)),
+        None => h_flex()
+            .w_full()
+            .gap_1()
+            .px_1()
+            .pb_1()
+            .items_center()
+            .children(tools)
+            .child(div().flex_1())
+            .children(submit),
+    };
     // NEW-50: the field ABOVE the tool row, always (N-12's row host had
     // dropped it: the session composer drew its tools with no field).
     let card = card.child(field);
@@ -268,6 +293,7 @@ fn glass_composer_flat(
     tools: Vec<AnyElement>,
     submit: Option<AnyElement>,
     row_host: Option<ElementId>,
+    fields: Option<AnyElement>,
 ) -> Div {
     let card = v_flex()
         .w_full()
@@ -279,6 +305,23 @@ fn glass_composer_flat(
         .when(leading.is_some() || strip.is_some(), |card| card.pt_2().gap_1p5())
         .children(leading.map(|leading| div().w_full().min_w_0().px_2().child(leading)))
         .children(strip.map(|strip| div().w_full().min_w_0().px_2().child(strip)));
+    // #EXP-2696 (new-composer.json): the ONE-LINE reply: the text, then
+    // its values, then `+` and send; the values give way, nothing else does.
+    if let Some(fields) = fields {
+        let row = h_flex()
+            .w_full()
+            .min_w_0()
+            .gap_1()
+            .px_1p5()
+            .items_end()
+            .child(v_flex().flex_1().min_w_0().py_1p5().child(field))
+            .child(h_flex().flex_shrink(1.).min_w_0().overflow_hidden().items_center().pb_1().child(fields))
+            .child(h_flex().flex_shrink_0().gap_1().items_center().pb_1().children(tools).children(submit));
+        return match row_host {
+            Some(id) => card.child(crate::picker::InlinePickerRow::new(id, row)),
+            None => card.child(row),
+        };
+    }
     let row = h_flex()
         .w_full()
         .min_w_0()

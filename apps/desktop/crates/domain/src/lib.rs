@@ -182,6 +182,8 @@ pub mod composer_agent_row;
 pub mod composer_context_row;
 // #FEED-219: every composer's synced draft, fixture-locked ×4.
 pub mod composer_draft;
+// #EXP-2696: THE New composer (new-composer.json), fixture-locked ×4.
+pub mod new_composer;
 // #EXP-1841: THE composer's attachment strip + `[Image #N]` placeholders, fixture-locked ×4.
 pub mod composer_attachments;
 // EXP-1537: what a send leaves in THE composer, fixture-locked ×4.

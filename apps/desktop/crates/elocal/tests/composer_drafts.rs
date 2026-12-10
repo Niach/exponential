@@ -37,7 +37,7 @@ fn draft(desktop: &LocalDesktop, key: &str) -> Option<ComposerDraftRow> {
 fn write(desktop: &LocalDesktop, team_id: &str, key: &str, text: &str) -> Result<(), api::ApiError> {
     let client = desktop.client();
     match write_for(text) {
-        Write::Upsert(text) => composer_drafts_upsert(&client, team_id, key, &text).map(|_| ()),
+        Write::Upsert(text) => composer_drafts_upsert(&client, team_id, key, &text, None).map(|_| ()),
         Write::Delete => composer_drafts_delete(&client, key).map(|_| ()),
     }
 }
@@ -97,9 +97,9 @@ fn a_resave_keeps_the_row_and_a_send_clears_it() {
     let client = desktop.client();
     let team_id = desktop.executor.team_id().to_string();
     let key = "session:6f1c2a40-0000-4000-8000-000000000003";
-    composer_drafts_upsert(&client, &team_id, key, "first").unwrap();
+    composer_drafts_upsert(&client, &team_id, key, "first", None).unwrap();
     let first = draft(&desktop, key).unwrap();
-    composer_drafts_upsert(&client, &team_id, key, "first, more").unwrap();
+    composer_drafts_upsert(&client, &team_id, key, "first, more", None).unwrap();
     let second = draft(&desktop, key).unwrap();
     assert_eq!(second.id, first.id);
     assert_eq!(second.created_at, first.created_at);
@@ -118,12 +118,12 @@ fn refusals_match_the_server() {
     let client = desktop.client();
     let team_id = desktop.executor.team_id().to_string();
     // An empty text is a delete, never an empty row.
-    assert_eq!(status(composer_drafts_upsert(&client, &team_id, "newChat:x", " \n")), 400);
+    assert_eq!(status(composer_drafts_upsert(&client, &team_id, "newChat:x", " \n", None)), 400);
     for key in fixture()["unparsable"].as_array().unwrap() {
         let key = key.as_str().unwrap();
-        assert_eq!(status(composer_drafts_upsert(&client, &team_id, key, "text")), 400, "{key:?}");
+        assert_eq!(status(composer_drafts_upsert(&client, &team_id, key, "text", None)), 400, "{key:?}");
         assert_eq!(status(composer_drafts_delete(&client, key)), 400, "{key:?}");
     }
-    assert_eq!(status(composer_drafts_upsert(&client, "another-team", "newChat:x", "text")), 404);
+    assert_eq!(status(composer_drafts_upsert(&client, "another-team", "newChat:x", "text", None)), 404);
     assert!(drafts(&desktop).is_empty());
 }

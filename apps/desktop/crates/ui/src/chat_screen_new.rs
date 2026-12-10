@@ -1,0 +1,761 @@
+//! #EXP-2696 (`new-composer.json`): THE New composer's half of
+//! [`ChatScreenView`]: the tabs and what a pick moves (the agent row's pick,
+//! the device), the team filter, the Issue tab (its title, its team > board
+//! and property picks, Create), the bottom row per tab, and the `new:` draft
+//! with its STATE (written with the text, restored on reopen, kept on close,
+//! dropped on a send / Create / Discard).
+
+use domain::composer_draft::{self as draft_rules, ComposerDraftState, DraftAvailable, DraftIssue, DraftPicks};
+use domain::new_composer::{
+    composer_bottom_row, composer_tabs, device_tab, ComposerFieldMode, ComposerFormFactor, ComposerTab, ComposerTabKind,
+    ComposerTabs, ComposerTabsDevice, TeamFilter, ISSUE_TAB, NEW_COMPOSER,
+};
+
+use super::*;
+use crate::composer_context_row::{ContextOption, ContextSelect, ContextSlot};
+
+/// A priority as the draft state's number (Linear's order: none 0 … low 4).
+fn priority_number(priority: domain::IssuePriority) -> Option<i64> {
+    match priority {
+        domain::IssuePriority::None => Some(0),
+        domain::IssuePriority::Urgent => Some(1),
+        domain::IssuePriority::High => Some(2),
+        domain::IssuePriority::Medium => Some(3),
+        domain::IssuePriority::Low => Some(4),
+        domain::IssuePriority::Unknown => None,
+    }
+}
+
+fn priority_of(number: i64) -> domain::IssuePriority {
+    match number {
+        1 => domain::IssuePriority::Urgent,
+        2 => domain::IssuePriority::High,
+        3 => domain::IssuePriority::Medium,
+        4 => domain::IssuePriority::Low,
+        _ => domain::IssuePriority::None,
+    }
+}
+
+impl ChatScreenView {
+    // ── tabs ──────────────────────────────────────────────────────────────
+
+    /// The viewer's agents (the team's rows plus their global Assistant).
+    pub(super) fn tab_agents(&self, cx: &App) -> Vec<domain::rows::AgentDefRow> {
+        self.team_agent_defs(cx)
+    }
+
+    /// The top row for the viewer now.
+    pub(super) fn new_tabs(&self, cx: &App) -> ComposerTabs {
+        let agents = self.tab_agents(cx);
+        let me = queries::active_account(cx).map(|account| account.user_id);
+        let devices: Vec<ComposerTabsDevice> = self
+            .device
+            .devices
+            .iter()
+            .map(|device| ComposerTabsDevice {
+                id: device.device_id.clone(),
+                name: device.label.clone(),
+                // The launch candidates ARE the online coding devices.
+                online: device.description.is_none() || device.is_own,
+                coding: !device.agents.is_empty() || device.is_own,
+            })
+            .collect();
+        composer_tabs(&agents, me.as_deref(), &devices, self.tab_pick.as_deref(), ComposerFormFactor::Wide)
+    }
+
+    /// The selected tab (the default when nothing was picked).
+    pub(super) fn selected_tab(&self, cx: &App) -> Option<ComposerTab> {
+        self.new_tabs(cx).selected_tab().cloned()
+    }
+
+    /// The Issue tab shows (Create, the title, the property picks).
+    pub(super) fn on_issue_tab(&self, cx: &App) -> bool {
+        self.selected_tab(cx).is_some_and(|tab| tab.kind == ComposerTabKind::Issue)
+    }
+
+    /// A tab press (the row or `···`): the pick moves the agent row's pick
+    /// (an agent = its chat, Issue and a device = a Temporary session on the
+    /// device) and the state is written.
+    pub(super) fn pick_tab(&mut self, value: String, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        self.tab_pick = Some(value);
+        self.settle_tab(window, cx);
+        self.save_state(cx);
+        cx.notify();
+    }
+
+    /// Bring the agent row's pick and the device in line with the selected
+    /// tab (every render: a tab that vanished falls back to the default).
+    pub(super) fn settle_tab(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let Some(tab) = self.selected_tab(cx) else { return };
+        let pick = match tab.kind {
+            ComposerTabKind::Agent => tab.target_id().map(str::to_string),
+            ComposerTabKind::Issue | ComposerTabKind::Device => Some("temporary".to_string()),
+        };
+        if pick.is_some() && pick != self.agent_pick {
+            if let Some(pick) = pick {
+                self.pick_agent(pick, cx);
+            }
+        }
+        if tab.kind == ComposerTabKind::Device {
+            if let Some(id) = tab.target_id().filter(|id| self.device.device_id.as_deref() != Some(*id)) {
+                self.set_device(id.to_string(), window, cx);
+            }
+        }
+        if tab.kind == ComposerTabKind::Issue {
+            self.ensure_issue_draft(window, cx);
+        }
+    }
+
+    /// The field's hint for the selected tab (a subject keeps its own).
+    pub(super) fn tab_placeholder(&self, cx: &App) -> SharedString {
+        if !matches!(self.subject, Subject::None) {
+            return placeholder_for_subject(&self.subject);
+        }
+        domain::new_composer::composer_placeholder(self.selected_tab(cx).as_ref()).into()
+    }
+
+    // ── the team filter ───────────────────────────────────────────────────
+
+    /// The viewer's teams, in name order.
+    pub(super) fn filter_teams(&self, cx: &App) -> Vec<crate::new_composer::FilterTeam> {
+        let Some(store) = Store::try_global(cx) else { return Vec::new() };
+        store
+            .collections()
+            .teams_sorted(cx)
+            .into_iter()
+            .map(|team| crate::new_composer::FilterTeam { id: team.id, name: team.name, image: team.icon_url })
+            .collect()
+    }
+
+    /// A filter pick: it scopes the chat (the Assistant's teams; a plain
+    /// chat's team) and the Issue tab's team options.
+    pub(super) fn set_team_filter(&mut self, filter: TeamFilter, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        self.teams_picked = match &filter {
+            TeamFilter::All => None,
+            TeamFilter::Teams(ids) => Some(ids.clone()),
+        };
+        if let TeamFilter::Teams(ids) = &filter {
+            if let Some(first) = ids.first().filter(|first| self.team_id.as_deref() != Some(first.as_str()) && !self.to_assistant(cx)) {
+                let pick = self.agent_pick.clone();
+                self.team_override = Some(first.clone());
+                self.scope_carry = true;
+                self.sync_team(window, cx);
+                self.agent_pick = pick;
+            }
+            // The Issue tab's board must sit in a filtered team.
+            let board_team = self.issue_board.as_deref().and_then(|board| Store::global(cx).collections().boards.read(cx).get(board).map(|b| b.team_id.clone()));
+            if board_team.is_some_and(|team| !ids.contains(&team)) {
+                self.issue_board = None;
+            }
+        }
+        self.team_filter = filter;
+        self.save_state(cx);
+        cx.notify();
+    }
+
+    /// With every team in the filter and nothing naming one, the chat goes
+    /// to the first team (there is no team pill to wait on any more).
+    pub(super) fn settle_filter_team(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        if !self.scope_open() || self.team_filter != TeamFilter::All {
+            return;
+        }
+        let Some(first) = self.filter_teams(cx).into_iter().next() else { return };
+        let pick = self.agent_pick.clone();
+        self.team_override = Some(first.id);
+        self.sync_team(window, cx);
+        self.agent_pick = pick;
+    }
+
+    // ── the Issue tab ─────────────────────────────────────────────────────
+
+    /// The Issue tab's board: the picked one, else the window's active one.
+    pub(super) fn issue_board_id(&mut self, cx: &mut gpui::Context<Self>) -> Option<String> {
+        if self.issue_board.is_none() {
+            self.issue_board = navigation::new_issue_board(&self.nav, cx);
+        }
+        self.issue_board.clone()
+    }
+
+    /// The Issue tab's team (its board's).
+    pub(super) fn issue_team(&self, cx: &App) -> Option<String> {
+        let board = self.issue_board.as_deref()?;
+        Store::global(cx).collections().boards.read(cx).get(board).map(|board| board.team_id.clone())
+    }
+
+    /// The property picks' entity, on the board's team.
+    pub(super) fn ensure_issue_draft(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        if self.issue_board_id(cx).is_none() {
+            return;
+        }
+        let Some(team) = self.issue_team(cx) else { return };
+        match &self.issue_props {
+            Some(props) if props.read(cx).team_id == team => {}
+            Some(props) => props.update(cx, |props, cx| props.move_team(team, cx)),
+            None => {
+                let props = cx.new(|cx| crate::issue_draft::IssueDraft::new(team, window, cx));
+                self._subscriptions.push(cx.observe(&props, |this: &mut Self, _, cx| {
+                    this.save_state(cx);
+                    cx.notify();
+                }));
+                self.issue_props = Some(props);
+                if let Some(seed) = self.pending_issue_seed.take() {
+                    self.apply_issue_seed(seed, cx);
+                }
+            }
+        }
+    }
+
+    /// A restored (or seeded) issue half lands on the picks.
+    fn apply_issue_seed(&mut self, seed: DraftIssue, cx: &mut gpui::Context<Self>) {
+        let Some(props) = self.issue_props.clone() else {
+            self.pending_issue_seed = Some(seed);
+            return;
+        };
+        props.update(cx, |props, cx| {
+            if let Some(status) = seed.status.as_deref() {
+                let statuses = queries::team_status_options(cx, &props.team_id);
+                if let Some(found) = statuses.iter().find(|row| row.row_id.as_deref() == Some(status) || row.group_key == status) {
+                    props.status = crate::pickers::StatusPick::from_resolved(found);
+                }
+            }
+            if let Some(priority) = seed.priority {
+                props.priority = priority_of(priority);
+            }
+            if seed.assignee_id.is_some() {
+                props.assignee_id = seed.assignee_id.clone();
+                props.assignee_agent_id = None;
+            }
+            if !seed.label_ids.is_empty() {
+                props.selected_label_ids = seed.label_ids.clone();
+            }
+            cx.notify();
+        });
+    }
+
+    /// The board pick (THE scope pill, team > board, subtle).
+    pub(super) fn pick_issue_board(&mut self, board_id: String, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        self.issue_board = Some(board_id);
+        self.ensure_issue_draft(window, cx);
+        self.save_state(cx);
+        cx.notify();
+    }
+
+    /// Create: the issue (title, the text as its description, the picks),
+    /// then the draft goes and the composer closes (a floating one) or
+    /// empties (Home's).
+    pub(super) fn create_issue(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        if self.creating {
+            return;
+        }
+        let title = self.title.read(cx).value().trim().to_string();
+        let Some(board_id) = self.issue_board_id(cx).filter(|_| !title.is_empty()) else {
+            let title = self.title.read(cx).focus_handle(cx);
+            window.focus(&title, cx);
+            return;
+        };
+        let mut input = api::issues::IssuesCreateInput::new(board_id.clone(), title);
+        if let Some(props) = &self.issue_props {
+            props.read(cx).apply_to_create(&mut input);
+        }
+        let description = self.input.read(cx).value().trim().to_string();
+        if !description.is_empty() {
+            input.description = Some(description.clone());
+        }
+        self.creating = true;
+        cx.notify();
+        let view = cx.entity().downgrade();
+        crate::issue_draft::spawn_create(
+            crate::issue_draft::CreateJob { input, markdown: description.clone(), stripped_description: description, staged_images: Vec::new(), staged_files: Vec::new() },
+            window,
+            cx,
+            move |result, window, cx| {
+                let Some(view) = view.upgrade() else { return };
+                view.update(cx, |this, cx| {
+                    this.creating = false;
+                    match result {
+                        Ok(issue_id) => {
+                            this.discard_draft(window, cx);
+                            if this.in_dialog() {
+                                this.sent_away = true;
+                                clear_open_dialog(cx.entity().entity_id(), cx);
+                                crate::native_dialog::close_then(window, cx, move |window, cx| {
+                                    window.dispatch_action(Box::new(crate::actions::OpenIssue { issue_id }), cx);
+                                });
+                            } else {
+                                window.dispatch_action(Box::new(crate::actions::OpenIssue { issue_id }), cx);
+                            }
+                        }
+                        Err(message) => {
+                            crate::toast::show(crate::action_error::failed_toast("create", "the issue", Some(message.to_string())), window, cx);
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        );
+    }
+
+    // ── the draft ─────────────────────────────────────────────────────────
+
+    /// What reopening restores besides the text (composer-draft.json `state`).
+    pub(super) fn draft_state(&self, cx: &App) -> ComposerDraftState {
+        let title = self.title.read(cx).value().to_string();
+        let issue = self.issue_props.as_ref().map(|props| props.read(cx));
+        let has_issue = !title.is_empty() || self.issue_board.is_some();
+        ComposerDraftState {
+            tab: self.tab_pick.clone(),
+            teams: self.team_filter.clone(),
+            issue: has_issue.then(|| DraftIssue {
+                title,
+                team_id: self.issue_team(cx),
+                board_id: self.issue_board.clone(),
+                status: issue.and_then(|props| props.status.status_id.clone()),
+                priority: issue.and_then(|props| priority_number(props.priority)),
+                assignee_id: issue.and_then(|props| props.assignee_id.clone()),
+                label_ids: issue.map(|props| props.selected_label_ids.clone()).unwrap_or_default(),
+            }),
+            picks: DraftPicks {
+                device_id: self.device.picked.clone(),
+                account: self.launch.as_ref().map(|launch| launch.account_key()).filter(|key| !key.is_empty()),
+                model: self.launch.as_ref().map(|launch| launch.model_menu(cx).1).filter(|model| !model.is_empty()),
+                effort: None,
+                repository_id: self.repo_picked.clone(),
+            },
+            attachment_ids: Vec::new(),
+            expanded: self.expanded,
+        }
+    }
+
+    /// Write the state with the field's text (debounced like the text).
+    pub(super) fn save_state(&mut self, cx: &mut gpui::Context<Self>) {
+        if !self.restored {
+            return;
+        }
+        let state = self.draft_state(cx);
+        let text = self.input.read(cx).value().to_string();
+        self.draft.set_state(&text, state, cx);
+    }
+
+    /// The composer has content (composer_has_content: text, a title, a file).
+    pub(super) fn has_content(&self, cx: &App) -> bool {
+        let text = self.input.read(cx).value().to_string();
+        let title = self.title.read(cx).value().to_string();
+        domain::new_composer::composer_has_content(&text, Some(&title), &[]) || !self.images.is_empty()
+    }
+
+    /// Restore the `new:` row once the shapes are in: its text follows the
+    /// field (FEED-219), its state is clamped to what the viewer has now.
+    /// An old `newChat:<team>` row is read once as the text.
+    pub(super) fn restore_draft(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        if self.restored || !navigation::shapes_ready(cx) {
+            return;
+        }
+        self.restored = true;
+        let Some(key) = self.draft.key().map(str::to_string) else { return };
+        let raw = crate::composer_drafts::local_state(&key, cx)
+            .map(|state| state.to_json())
+            .or_else(|| crate::composer_drafts::synced_state(&key, cx));
+        if self.input.read(cx).value().trim().is_empty() && !crate::composer_drafts::has_draft(&key, cx) {
+            if let Some(team) = self.team_id.clone() {
+                let old = domain::composer_draft::Target::new(domain::composer_draft::Kind::NewChat, team.clone()).key();
+                if let Some(text) = crate::composer_drafts::synced(&old, cx).filter(|text| !text.trim().is_empty()) {
+                    self.input.update(cx, |input, cx| input.set_value(text.clone(), window, cx));
+                    self.draft.edited(&text, cx);
+                    crate::composer_drafts::write_now(&old, &team, "", cx);
+                }
+            }
+        }
+        let Some(raw) = raw else {
+            self.save_state(cx);
+            return;
+        };
+        let tabs = self.new_tabs(cx);
+        let available = DraftAvailable {
+            tabs: tabs.visible.iter().chain(tabs.overflow.iter()).map(|tab| tab.value.clone()).collect(),
+            team_ids: self.filter_teams(cx).into_iter().map(|team| team.id).collect(),
+            device_ids: self.device.devices.iter().map(|device| device.device_id.clone()).collect(),
+            repository_ids: self.team_repos.iter().map(|repo| repo.id.clone()).collect(),
+        };
+        let state = draft_rules::restore_state(&raw, &available);
+        // An opener's seed outranks the draft's tab.
+        if self.tab_pick.is_none() {
+            self.tab_pick = state.tab.clone();
+        }
+        if state.teams != TeamFilter::All {
+            self.set_team_filter(state.teams.clone(), window, cx);
+        }
+        if let Some(issue) = state.issue.clone() {
+            if self.title.read(cx).value().is_empty() && !issue.title.is_empty() {
+                let title = issue.title.clone();
+                self.title.update(cx, |input, cx| input.set_value(title, window, cx));
+            }
+            if self.issue_board.is_none() {
+                self.issue_board = issue.board_id.clone();
+            }
+            self.apply_issue_seed(issue, cx);
+        }
+        if let Some(device) = state.picks.device_id.clone() {
+            self.set_device(device, window, cx);
+        }
+        if let Some(repo) = state.picks.repository_id.clone() {
+            self.repo_seed = Some(repo);
+            self.apply_repo_seed();
+        }
+        if state.expanded && self.in_dialog() {
+            self.expanded = true;
+            crate::composer_dialog::set_expanded(true, window, cx);
+        }
+        self.settle_tab(window, cx);
+        self.save_state(cx);
+        cx.notify();
+    }
+
+    /// Drop the draft (a send, Create, `Discard draft`): text, title,
+    /// state.
+    pub(super) fn discard_draft(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        self.title.update(cx, |input, cx| input.set_value("", window, cx));
+        self.draft.discard(cx);
+    }
+
+    /// `···` › Discard draft: empty the composer and drop the row.
+    pub(super) fn discard(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        self.input.update(cx, |input, cx| input.set_value("", window, cx));
+        self.images = PendingImages::default();
+        self.clear_subject(cx);
+        self.discard_draft(window, cx);
+        cx.notify();
+    }
+
+    /// Close (the close button, Escape): never discards; content stays as
+    /// the draft (`composerDismiss`), the release shows the toast.
+    pub(super) fn close_composer(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        self.draft.leave(cx);
+        crate::composer_dialog::close(window, cx);
+    }
+
+    /// Expand / collapse the floating composer.
+    pub(super) fn toggle_expanded(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        self.expanded = !self.expanded;
+        crate::composer_dialog::set_expanded(self.expanded, window, cx);
+        if let Some(fit) = self.dialog_fit.as_mut() {
+            fit.fitted = None;
+        }
+        self.save_state(cx);
+        cx.notify();
+    }
+
+    // ── rendering ─────────────────────────────────────────────────────────
+
+    /// THE TOP ROW: the tabs, `···`, the team filter, expand and close.
+    pub(super) fn render_top_row(&self, cx: &mut gpui::Context<Self>) -> AnyElement {
+        let tabs = self.new_tabs(cx);
+        let agents = self.tab_agents(cx);
+        let icon_cx: &App = cx;
+        let icons: std::collections::HashMap<String, String> = tabs
+            .visible
+            .iter()
+            .chain(tabs.overflow.iter())
+            .map(|tab| (tab.value.clone(), crate::new_composer::tab_icon(tab, &agents, icon_cx)))
+            .collect();
+        let icon = |tab: &ComposerTab| icons.get(&tab.value).cloned().unwrap_or_default();
+        let key = if self.in_dialog() { "dialog" } else { "home" };
+        let view = cx.entity().downgrade();
+        let pick: crate::new_composer::OnNewPick = Rc::new({
+            let view = view.clone();
+            move |value, window, cx| {
+                if let Some(view) = view.upgrade() {
+                    view.update(cx, |this, cx| this.pick_tab(value, window, cx));
+                }
+            }
+        });
+        let tree = crate::new_composer::tabs_tree(&tabs, &icon);
+        let tabs_el = crate::new_composer::tabs_element(key, tree, tabs.selected.clone(), pick.clone());
+        let can_discard = self.has_content(cx);
+        let more_pick: crate::new_composer::OnNewPick = Rc::new({
+            let view = view.clone();
+            move |value, window, cx| {
+                if let Some(view) = view.upgrade() {
+                    view.update(cx, |this, cx| {
+                        if value == crate::new_composer::DISCARD {
+                            this.discard(window, cx);
+                        } else {
+                            this.pick_tab(value, window, cx);
+                        }
+                    });
+                }
+            }
+        });
+        let more = crate::new_composer::more_menu(key, crate::new_composer::more_props(&tabs.overflow, &icon, can_discard), more_pick, cx);
+        let teams = self.filter_teams(cx);
+        let filter = (teams.len() > 1).then(|| {
+            let view = view.clone();
+            crate::new_composer::team_filter_select(
+                key,
+                &self.team_filter,
+                &teams,
+                self.sending,
+                Rc::new(move |next, window, cx| {
+                    if let Some(view) = view.upgrade() {
+                        view.update(cx, |this, cx| this.set_team_filter(next, window, cx));
+                    }
+                }),
+            )
+        });
+        let end = if self.in_dialog() {
+            let (expand, close) = (view.clone(), view);
+            crate::new_composer::window_buttons(
+                key,
+                self.expanded,
+                Rc::new(move |window, cx| {
+                    if let Some(view) = expand.upgrade() {
+                        view.update(cx, |this, cx| this.toggle_expanded(window, cx));
+                    }
+                }),
+                Rc::new(move |window, cx| {
+                    if let Some(view) = close.upgrade() {
+                        view.update(cx, |this, cx| this.close_composer(window, cx));
+                    }
+                }),
+                cx,
+            )
+        } else {
+            Vec::new()
+        };
+        crate::new_composer::top_row(key, tabs_el, more, filter, end)
+    }
+
+    /// The Issue tab's title over the text (kept while another tab shows).
+    pub(super) fn render_title(&self) -> AnyElement {
+        use gpui_component::input::Textarea;
+        div()
+            .id(SharedString::from(NEW_COMPOSER.test_ids.title.clone()))
+            .w_full()
+            .min_w_0()
+            .child(Textarea::new(&self.title).appearance(false).text_size(px(16.)).font_weight(gpui::FontWeight::SEMIBOLD).px_0().h_auto())
+            .into_any_element()
+    }
+
+    /// THE BOTTOM ROW's values for the selected tab (composerBottomRow):
+    /// every value THE genUI Select subtle, a read-only one `readOnly`.
+    pub(super) fn render_bottom_values(&mut self, cx: &mut gpui::Context<Self>) -> Vec<AnyElement> {
+        let Some(tab) = self.selected_tab(cx) else { return Vec::new() };
+        let agent = self.selected_agent(cx);
+        let pins_model = agent.as_ref().is_some_and(|agent| agent.model.is_some());
+        let row = composer_bottom_row(tab.kind, pins_model);
+        if tab.kind == ComposerTabKind::Issue {
+            return self.render_issue_values(cx);
+        }
+        let key = "new-composer";
+        let runner = self.runner_menu(cx);
+        let view = cx.entity().downgrade();
+        let (device, account) = self.context_values(cx);
+        let mut values = Vec::new();
+        for field in &row.fields {
+            match field.id.as_str() {
+                "device" => values.push(device.clone().render()),
+                "account" => values.push(account.clone().render()),
+                "model" => {
+                    let options: Vec<ContextOption> =
+                        runner.models.iter().map(|(label, value)| ContextOption { value: (*value).to_string(), label: (*label).to_string(), ..Default::default() }).collect();
+                    let select = match (field.mode, agent.as_ref()) {
+                        (ComposerFieldMode::Read, Some(agent)) => ContextSelect::read(key, ContextSlot::Model, agent.model.clone(), None, MENU_MODEL.to_string()),
+                        _ => {
+                            let view = view.clone();
+                            ContextSelect {
+                                key: key.into(),
+                                slot: ContextSlot::Model,
+                                value: options.iter().find(|o| o.value == runner.model_picked).map(|o| o.value.clone()),
+                                options,
+                                placeholder: MENU_MODEL.to_string(),
+                                disabled: self.sending,
+                                on_pick: Some(Rc::new(move |value, window, cx| {
+                                    if let Some(view) = view.upgrade() {
+                                        view.update(cx, |this, cx| {
+                                            if this.to_agent(cx) {
+                                                this.agent_model = Some(value.clone());
+                                            }
+                                            ChatScreenView::launch_access(this).pick_model(&value, window, cx);
+                                            this.save_state(cx);
+                                            cx.notify();
+                                        });
+                                    }
+                                })),
+                            }
+                        }
+                    };
+                    values.push(select.render());
+                }
+                "repository" if !runner.repos.is_empty() => {
+                    let repos = runner.repos.clone();
+                    let view = view.clone();
+                    values.push(
+                        ContextSelect {
+                            key: key.into(),
+                            slot: ContextSlot::Repository,
+                            options: repos.iter().map(|repo| ContextOption { value: repo.id.clone(), label: repo.full_name.clone(), icon: Some("code".into()), ..Default::default() }).collect(),
+                            value: runner.repo_picked.clone().or_else(|| repos.first().map(|repo| repo.id.clone())),
+                            placeholder: MENU_REPOSITORY.to_string(),
+                            disabled: self.sending,
+                            on_pick: Some(Rc::new(move |id, _window, cx| {
+                                let Some(repo) = repos.iter().find(|repo| repo.id == id).cloned() else { return };
+                                if let Some(view) = view.upgrade() {
+                                    view.update(cx, |this, cx| {
+                                        this.repo_picked = Some(repo.id.clone());
+                                        this.chat_repo = Some(repo);
+                                        this.save_state(cx);
+                                        cx.notify();
+                                    });
+                                }
+                            })),
+                        }
+                        .render(),
+                    );
+                }
+                _ => {}
+            }
+        }
+        values
+    }
+
+    /// The Issue tab's values: the team > board pick FIRST (#48), then
+    /// status, priority, assignee, labels.
+    fn render_issue_values(&mut self, cx: &mut gpui::Context<Self>) -> Vec<AnyElement> {
+        let board_id = self.issue_board_id(cx);
+        let board = board_id.as_deref().and_then(|id| Store::global(cx).collections().boards.read(cx).get(id).cloned());
+        let only = match &self.team_filter {
+            TeamFilter::Teams(ids) if ids.len() == 1 => ids.first().cloned(),
+            _ => None,
+        };
+        let view = cx.entity().downgrade();
+        let pill = crate::scope_pill::ScopePill {
+            id: "new-composer-issue".into(),
+            surface: crate::scope_pill::Surface::Issue,
+            multi: false,
+            value: domain::scope_picker::ScopeValue {
+                team_id: board.as_ref().map(|board| board.team_id.clone()),
+                board_id: board.as_ref().map(|board| board.id.clone()),
+                team_ids: None,
+            },
+            resolved: None,
+            only,
+            disabled: self.creating,
+            flash: 0,
+            host: Some(self.focus_handle.clone()),
+            subtle: true,
+            multi_pick: None,
+            on_pick: Rc::new(move |board_id, window, cx| {
+                if let Some(view) = view.upgrade() {
+                    view.update(cx, |this, cx| this.pick_issue_board(board_id, window, cx));
+                }
+            }),
+        };
+        let mut values = vec![pill.render(cx)];
+        if let Some(props) = self.issue_props.clone() {
+            values.extend(props.update(cx, |props, cx| props.property_chips("new-composer", cx)));
+        }
+        values
+    }
+
+    /// The device and account values (composer-context-row.json, launch):
+    /// a Temporary session picks them (THE launch picks), the Assistant and
+    /// a team agent read their definition's.
+    fn context_values(&self, cx: &mut gpui::Context<Self>) -> (ContextSelect, ContextSelect) {
+        use crate::composer_context_row as row;
+        use domain::composer_context_row::{context_row, ContextAccount, ContextDevice, ContextRecipient, ContextRowInput, COMPOSER_CONTEXT_ROW};
+        let copy = &COMPOSER_CONTEXT_ROW.copy;
+        let agent = self.selected_agent(cx);
+        let recipient = match &agent {
+            None => ContextRecipient::Temporary,
+            Some(agent) if crate::teams_pick::is_my_assistant(agent, cx) => ContextRecipient::Assistant,
+            Some(_) => ContextRecipient::Agent,
+        };
+        let values = context_row(&ContextRowInput { recipient, multi_team: crate::teams_pick::several_teams(cx), ..Default::default() });
+        let (agent_device, agent_icon, agent_login) = agent.as_ref().map(|agent| row::agent_runner(agent, cx)).unwrap_or_default();
+        let login_placeholder = row::login_placeholder(agent.as_ref().and_then(|agent| agent.cli.as_deref()));
+        let runner = self.runner_menu(cx);
+        let view = cx.entity().downgrade();
+        let key = "new-composer";
+        let device = match values.device {
+            ContextDevice::Pick | ContextDevice::Move => {
+                let options = row::launch_device_options(&runner.devices, cx);
+                let none = options.is_empty();
+                let view = view.clone();
+                ContextSelect {
+                    key: key.into(),
+                    slot: ContextSlot::Device,
+                    options,
+                    value: runner.device_picked.clone(),
+                    placeholder: if none { copy.no_device.clone() } else { copy.choose_device.clone() },
+                    disabled: none || self.sending,
+                    on_pick: Some(Rc::new(move |id, window, cx| {
+                        if let Some(view) = view.upgrade() {
+                            view.update(cx, |this, cx| {
+                                this.set_device(id.clone(), window, cx);
+                                // A device tab follows its device.
+                                if this.selected_tab(cx).is_some_and(|tab| tab.kind == ComposerTabKind::Device) {
+                                    this.tab_pick = Some(device_tab(&id));
+                                }
+                                this.save_state(cx);
+                                cx.notify();
+                            });
+                        }
+                    })),
+                }
+            }
+            ContextDevice::Read => ContextSelect::read(key, ContextSlot::Device, agent_device, agent_icon, copy.no_device.clone()),
+        };
+        let account = match values.account {
+            ContextAccount::Pick | ContextAccount::Switch => {
+                let accounts = runner.accounts.clone();
+                ContextSelect {
+                    key: key.into(),
+                    slot: ContextSlot::Account,
+                    options: row::account_options(&accounts),
+                    value: row::account_value(&accounts, &runner.account_picked),
+                    placeholder: copy.choose_account.clone(),
+                    disabled: accounts.is_empty() || self.sending,
+                    on_pick: Some(Rc::new(move |key, window, cx| {
+                        let Some(option) = accounts.iter().find(|option| option.account_option_key() == key).cloned() else { return };
+                        if let Some(view) = view.upgrade() {
+                            view.update(cx, |this, cx| {
+                                ChatScreenView::launch_access(this).set_account(&option, window, cx);
+                                this.save_state(cx);
+                                cx.notify();
+                            });
+                        }
+                    })),
+                }
+            }
+            ContextAccount::Read => {
+                let mark = agent.as_ref().and_then(|agent| agent.cli.as_deref()).and_then(coding::CodingAgent::parse).map(|cli| row::agent_mark(cli).to_string());
+                ContextSelect::read(key, ContextSlot::Account, agent_login, mark, login_placeholder)
+            }
+        };
+        (device, account)
+    }
+
+    /// The seed's tab: an opener names it, else a launch subject (issues,
+    /// a device, a team's New › Session) is its device's tab.
+    pub(super) fn seed_tab(&mut self, seed_tab: Option<String>) {
+        if let Some(tab) = seed_tab {
+            self.tab_pick = Some(tab);
+            return;
+        }
+        if self.agent_pick.as_deref() == Some("temporary") {
+            self.tab_pick = self.device.device_id.as_deref().map(device_tab).or_else(|| Some(ISSUE_TAB.to_string()).filter(|_| self.device.devices.is_empty()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_priority_round_trips_through_the_state() {
+        for priority in domain::IssuePriority::DISPLAY_ORDER {
+            assert_eq!(priority_of(priority_number(priority).unwrap()), priority);
+        }
+        assert_eq!(priority_number(domain::IssuePriority::High), Some(2));
+    }
+}

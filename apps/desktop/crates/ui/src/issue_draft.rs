@@ -187,6 +187,15 @@ impl IssueDraft {
         chips
     }
 
+    /// #EXP-2696 (new-composer.json `bottomRow.issue`): status · priority ·
+    /// assignee · labels; the team > board pick leads them (the host's),
+    /// the due date is not the New composer's.
+    pub(crate) fn property_chips(&self, prefix: &'static str, cx: &mut gpui::Context<Self>) -> Vec<AnyElement> {
+        let mut chips = self.chips(prefix, cx);
+        chips.pop();
+        chips
+    }
+
     fn status_chip(&self, prefix: &'static str, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         // EXP-314: the chip renders the picked TEAM status; the menu lists the
         // team's own vocabulary (constructed defaults before the shape syncs).

@@ -812,6 +812,10 @@
           "type": "text",
           "nullable": false
         },
+        "state": {
+          "type": "jsonb",
+          "nullable": true
+        },
         "created_at": {
           "type": "timestamp with time zone",
           "nullable": false
