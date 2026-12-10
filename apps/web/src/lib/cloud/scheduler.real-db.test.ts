@@ -12,7 +12,7 @@
 // concurrent passes never double a command.
 import cloudDeviceFixture from "@exp/domain-contract/fixtures/cloud-device.json" with { type: "json" }
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
-import { and, eq, inArray, sql } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import {
   cliInstallTokens,
@@ -111,6 +111,24 @@ async function image(): Promise<string> {
   return version
 }
 
+// The hub checks every host frame's stamp against ITS clock (within
+// CLOCK_SKEW_MS), and the tests move that clock by minutes and hours: a
+// result still on its way when the clock jumps is refused as stale and the
+// socket closed (#EXP-2649: the next command never arrived). So the clock
+// moves only once every command the hosts were sent is settled; a settled
+// row is the whole result (the store applies it in one transaction).
+async function settled(hostIds: readonly string[]): Promise<void> {
+  if (hostIds.length === 0) return
+  const open = async () =>
+    (
+      await db
+        .select({ id: cloudHostCommands.id })
+        .from(cloudHostCommands)
+        .where(and(inArray(cloudHostCommands.hostId, [...hostIds]), isNotNull(cloudHostCommands.claimedBy), isNull(cloudHostCommands.handledAt)))
+    ).length
+  await until(async () => (await open()) === 0)
+}
+
 const deviceRow = async (id: string) => (await db.select().from(cloudDevices).where(eq(cloudDevices.id, id)))[0]!
 const eventsOf = async (id: string) =>
   db.select().from(cloudDeviceEvents).where(eq(cloudDeviceEvents.cloudDeviceId, id)).orderBy(cloudDeviceEvents.createdAt)
@@ -141,6 +159,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     expect(device.queued).toBe(false)
     let t = new Date()
     const tick = async (at: Date) => {
+      await settled(made.hosts.filter((id) => hub.connected(id)))
       clock = at
       // The hosts were heard from now: never lost by accident.
       for (const id of made.hosts) {
@@ -235,9 +254,11 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     await tick(night)
     expect(await one.next(`backup`)).toMatchObject({ vmId: device.id, diskKey: createCmd.diskKey })
     await until(async () => (await deviceRow(device.id)).lastBackupAt !== null)
+    // #EXP-2618: the backup time and its event row land together.
     expect((await eventsOf(device.id)).filter((e) => e.name === `backup`).at(-1)).toMatchObject({ kind: `host`, name: `backup`, detail: expect.objectContaining({ keep: 7 }) })
 
     // ── the host is lost: suspended, the next wake restores elsewhere ─
+    await settled([h1])
     t = new Date(night.getTime() + 5 * MIN)
     clock = t
     one.close()
@@ -359,6 +380,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     cleanups.push(() => errors.mockRestore())
 
     const tick = async (at: Date) => {
+      await settled([h])
       clock = at
       await db.update(cloudHosts).set({ lastSeenAt: at }).where(eq(cloudHosts.id, h))
       return reconcileCloud(at, db, hub, scope)
@@ -370,11 +392,9 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
       const before = restores()
       await tick(t)
       expect(await host.next(`restoreBackup`)).toMatchObject({ vmId: id, diskKey: key })
-      // The failure is written in steps: wait for the last one.
-      await until(async () => {
-        const r = await deviceRow(id)
-        return r.restoreFailures === c.failures && (c.expected.verdict === `retry` ? r.retryAt?.getTime() === t.getTime() + c.expected.afterMinutes! * MIN : r.state === `failed`)
-      })
+      // The failure lands in ONE transaction: the count is seen with its
+      // backoff (or the failed state), never before it.
+      await until(async () => (await deviceRow(id)).restoreFailures === c.failures)
       const row = await deviceRow(id)
       expect(row).toMatchObject({ hostId: null, vmState: null })
       if (c.expected.verdict === `retry`) {
@@ -387,7 +407,12 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
         t = new Date(t.getTime() + after)
       } else {
         expect(row.state).toBe(`failed`)
-        expect((await eventsOf(id)).at(-1)).toMatchObject({ kind: `system`, name: `restoreFailed`, fromState: `running`, toState: `failed` })
+        // One result, one transaction: the host's row, then the state's, in
+        // the order written.
+        expect((await eventsOf(id)).slice(-2).map((e) => [e.kind, e.name, e.fromState, e.toState])).toEqual([
+          [`host`, `restoreBackupFailed`, null, null],
+          [`system`, `restoreFailed`, `running`, `failed`],
+        ])
         expect(errors).toHaveBeenCalledWith(expect.stringMatching(/restore failed 4 times/))
       }
     }

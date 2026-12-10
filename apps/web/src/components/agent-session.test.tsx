@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, within } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SteerSessionSnapshot } from "@/lib/steer-session-store"
 import type { SessionRow } from "@/lib/session-tree"
 import enetFixture from "@exp/domain-contract/fixtures/steer-enet.json"
+import { skipGenUiSheetParsing } from "@/test/genui-sheets"
 
 // EXP-1324 (+ EXP-1321): the raw session view paints its transcript as Trace
 // lines (tools, groups, reasoning, subagents, failed tests) and its bottom
@@ -82,6 +83,9 @@ vi.mock(`@/components/chat/chat-markdown`, () => ({
 
 const { AgentSessionView } = await import(`./agent-session`)
 const { TooltipProvider } = await import(`@exp/ui`)
+
+// #EXP-2612: the surfaces and Markdown here pin the DOM, not the cascade.
+skipGenUiSheetParsing()
 
 const session = {
   id: `s1`,
@@ -888,13 +892,18 @@ describe(`subagent lane Express blocks`, () => {
     expect(laneRowExpress({ sessionId: `s1`, turnLive: false }, 1, 2, true).final).toBe(true)
   })
 
-  it(`the tab draws the narration's block between its prose bubbles; a press reaches the session's poster`, async () => {
+  // #EXP-2612: the Express SDK (its module + the 750 KB wasm compiled) is
+  // the file's setup, under the hook's own timeout, never a test's 5 s.
+  beforeAll(async () => {
     const { readFileSync } = await import(`node:fs`)
     const { resolve } = await import(`node:path`)
     const { ExpressDecoder, initExpress, unwrapExpress } = await import(`@exponential_app/eui/express`)
     const { provideExpressSdk } = await import(`@exp/ui`)
     initExpress(readFileSync(resolve(__dirname, `../../../../packages/exponential-ui/wasm/express/a2ui_express_bg.wasm`)))
     provideExpressSdk({ unwrap: (text) => unwrapExpress(text), decoder: (surfaceId) => new ExpressDecoder({ surfaceId, wrapped: false }) })
+  }, 60_000)
+
+  it(`the tab draws the narration's block between its prose bubbles; a press reaches the session's poster`, async () => {
     const { LaneRows } = await import(`./agent-session`)
     const onAction = vi.fn()
     render(

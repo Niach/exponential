@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { beforeAll, describe, expect, it, vi } from "vitest"
 import { guideDiffPrUrl, loadGuideDiff } from "./session-guide-diff"
 import { partialForgeForTests, setForgeForTests, type ForgeFile } from "@/lib/ecode/forge"
 
@@ -55,6 +55,14 @@ describe(`guideDiffPrUrl`, () => {
 // M19: the Guide check reads the PR's files FRESH, so a fix pushed seconds
 // ago is seen (the 60s PR-files cache would answer the old list).
 describe(`loadGuideDiff on a PR`, () => {
+  // #EXP-2613: loadGuideDiff loads its forge lazily (GitHub's pulls in the
+  // GitHub client, PR checks, the schema): a cold graph of seconds on a
+  // loaded shard. The file's setup loads it, under the hook's own timeout
+  // (a failed load is the case's own error, as before: no DATABASE_URL).
+  beforeAll(async () => {
+    await Promise.allSettled([import(`@/lib/ecode/forge-github`), import(`@/lib/ecode/provider-config`)])
+  }, 60_000)
+
   it(`reads the PR files bypassing the cache, every call`, async () => {
     const run = { prUrl: `https://github.com/o/r/pull/7`, branch: `exp/EXP-1`, boardId: `b1` }
     expect(await loadGuideDiff(run, null)).toEqual([{ path: `src/a.ts`, previousPath: null }])

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { useNavigate } from "@tanstack/react-router"
 import { DEFAULT_THEME_ID, type NestedNode } from "@exponential_app/eui"
 import {
@@ -514,7 +515,13 @@ function OpenSettingsDialog({ state, routeTeamSlug, userId }: { state: SettingsD
 
   return (
     <>
-      <SettingsSurface tree={tree} query={query} onAction={onAction} />
+      {/* FEED-366 / EXP-2615: the dialog is a <body> portal like every app
+          overlay, so it stacks by OPENING order with them at z-50: what its
+          pages open (Prompt, Dialog, Sheet, Picker, menus, tooltips) is
+          appended after it and paints above it, and it paints above a dialog
+          it was opened from. In the app tree it sat before every <body>
+          portal whatever opened last. */}
+      {createPortal(<SettingsSurface tree={tree} query={query} onAction={onAction} />, document.body)}
       <ChangelogSheet open={whatsNewOpen} onOpenChange={setWhatsNewOpen} />
       {team && phone && (
         <GettingStartedDialog team={team} teamSlug={team.slug} open={gettingStartedOpen} onOpenChange={setGettingStartedOpen} />
@@ -552,7 +559,7 @@ function SettingsSurface({ tree, query, onAction }: { tree: NestedNode; query: s
     }),
     []
   )
-  // `settings-dialog-surface` (styles.css): the overlay layer at z-50, under
-  // the pages' own <body> portals.
+  // `settings-dialog-surface` (styles.css): the overlay layer at z-50, the
+  // app overlays' tier, so opening order (the <body> portal above) decides.
   return <ExponentialSurface surface={surface} host={host} theme={DEFAULT_THEME_ID} mode="dark" extensions={EXTENSIONS} width={width} className="settings-dialog-surface" />
 }

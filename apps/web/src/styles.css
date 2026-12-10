@@ -257,8 +257,10 @@
 /* EXP-2549: the settings dialog is a genUI surface whose overlay layer sits
    at z 52; its pages' own dialogs, popovers and selects portal to <body> at
    z-50 (Radix), so the settings scrim swallowed their clicks (release e2e
-   feedback-widget). At 50 the later portal paints above it. Unlayered: it
-   beats the surface's xui-base layer. */
+   feedback-widget, FEED-366, EXP-2615). At 50 it shares their tier, and
+   the surface is itself a <body> portal (settings-dialog.tsx), so whatever
+   opens later paints above. Never above 50: the in-dialog Prompt and Picker
+   go under it. Unlayered: it beats the surface's xui-base layer. */
 .settings-dialog-surface .xui-layer {
   z-index: 50;
 }

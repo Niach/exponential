@@ -61,10 +61,12 @@ export async function configureSession(
       : await merged(`mcp`, target.mcpServerIds, await assertMcpServers(pickTeams, input.mcpServerIds))
   // #EXP-1656: the skill pick, server-only like the MCP pick (the device
   // reads it back through `sessions.skillPicks` / `skills.resolveForLaunch`).
+  // #FEED-368: a cleared pick is stored `[]`, never NULL: NULL = nobody
+  // picked, which launches the team's default skills.
   const skillIds =
     input.skillIds === undefined
       ? undefined
-      : await merged(`skills`, target.skillIds, await assertSkillsInTeam(db, pickTeams, input.skillIds))
+      : ((await merged(`skills`, target.skillIds, await assertSkillsInTeam(db, pickTeams, input.skillIds))) ?? [])
 
   // #EXP-2231: computer use never turns on in the sandbox (refused, any caller).
   assertSandboxComputerUse({ sandboxed: target.sandboxed, pick: input.computerUse, viaMcp: true })

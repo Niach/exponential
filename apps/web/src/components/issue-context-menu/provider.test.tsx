@@ -6,6 +6,7 @@ import { issueMenuProps } from "@/components/issue-context-menu/attr"
 import { useIssueMenuSelection } from "@/components/issue-context-menu/selection"
 import type { Team } from "@/db/schema"
 import { issueMenuLabels } from "@exp/ui"
+import { skipGenUiSheetParsing } from "@/test/genui-sheets"
 
 // EXP-1074 — THE issue context menu: one host, opened by a right-click (or a
 // touch long-press) on any element carrying `data-issue-menu`, resolving the
@@ -23,6 +24,10 @@ class ResizeObserverStub {
 }
 globalThis.ResizeObserver ??= ResizeObserverStub as never
 Element.prototype.scrollIntoView ??= function scrollIntoView() {}
+// #EXP-2662: the menu's genUI Select (and its Markdown) mount genUI's
+// ~310 KB sheet on every open; jsdom parsing it was most of each case's time
+// (the quick-edit one opens the menu eight times). These cases pin the DOM.
+skipGenUiSheetParsing()
 
 const mockState = vi.hoisted(() => ({
   addLabelMutate: vi.fn(),
@@ -369,16 +374,30 @@ describe(`IssueContextMenuProvider`, () => {
     expect(screen.queryByText(`Copy title`)).toBeNull()
   })
 
-  it.skip(`runs quick-edit mutations for menu actions`, async () => { // Flake: EXP-2662
+  // #EXP-2662: one case per kind of edit (each a few menu opens), not eight
+  // opens in one case against the 5 s budget of a loaded shard.
+  const quickEditRow = () => {
     seed({
       issues: [issueRow({ assigneeId: `user-1` })],
       issueLabels: [{ issueId: `issue-1`, labelId: `label-1`, teamId: `team-1` }],
     })
     render(<Host>{row()}</Host>)
+  }
 
+  it(`runs quick-edit mutations for menu actions: status and priority`, async () => {
+    quickEditRow()
     choose([`Mark as done`])
     await pickIn(`Status`, `In Progress`)
     await pickIn(`Priority`, `High`)
+    await Promise.resolve()
+
+    expect(mockState.updateMutate).toHaveBeenCalledWith({ id: `issue-1`, status: `done` })
+    expect(mockState.updateMutate).toHaveBeenCalledWith({ id: `issue-1`, status: `in_progress` })
+    expect(mockState.updateMutate).toHaveBeenCalledWith({ id: `issue-1`, priority: `high` })
+  })
+
+  it(`runs quick-edit mutations for menu actions: assignee, labels and due date`, async () => {
+    quickEditRow()
     choose([`Assignee`, `Unassigned`])
     choose([`Assignee`, `Bob Smith`])
     choose([`Labels`, `Bug`])
@@ -391,17 +410,12 @@ describe(`IssueContextMenuProvider`, () => {
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(mockState.updateMutate).toHaveBeenCalledWith({ id: `issue-1`, status: `done` })
-    expect(mockState.updateMutate).toHaveBeenCalledWith({ id: `issue-1`, status: `in_progress` })
-    expect(mockState.updateMutate).toHaveBeenCalledWith({ id: `issue-1`, priority: `high` })
     expect(mockState.updateMutate).toHaveBeenCalledWith({ id: `issue-1`, assigneeId: null, assigneeAgentId: null })
     expect(mockState.updateMutate).toHaveBeenCalledWith({ id: `issue-1`, assigneeId: `user-2`, assigneeAgentId: null })
     expect(mockState.updateMutate).toHaveBeenCalledWith({ id: `issue-1`, dueDate: `2026-03-08` })
     expect(mockState.removeLabelMutate).toHaveBeenCalledWith({ issueId: `issue-1`, labelId: `label-1` })
     expect(mockState.addLabelMutate).toHaveBeenCalledWith({ issueId: `issue-1`, labelId: `label-2` })
-    // Eight menu opens in one test: ~1.5 s idle, past vitest's 5 s default
-    // on a loaded CI shard (it timed out twice on 2026-12-09).
-  }, 20_000)
+  })
 
   // EXP-1074: story points on the team's scale (EXP-630).
   it(`offers the estimate on the team's scale and hides it for a team without one`, async () => {

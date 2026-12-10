@@ -208,21 +208,37 @@ mod tests {
         assert!(!is_lane_cmdline("bash\0-c\0grep lanes README.md\0"));
     }
 
+    /// #EXP-2634: `child` as `/proc` shows it once its exec is done.
+    /// `spawn` returns when the kernel releases the parent's memory, early
+    /// in the exec; the new program's comm and argv (`cmdline`) are set
+    /// after that. A preempted child read in between still has the
+    /// parent's comm and an EMPTY cmdline, so a test reads its child only
+    /// once its argv names `program`.
+    fn execed(child: &std::process::Child, program: &str) {
+        let cmdline = format!("/proc/{}/cmdline", child.id());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !std::fs::read(&cmdline).is_ok_and(|argv| argv.split(|b| *b == 0).next() == Some(program.as_bytes())) {
+            assert!(std::time::Instant::now() < deadline, "{program} never finished its exec");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     /// The real `/proc`: a child whose command line runs `lane.sh` is a
     /// lane; one running `sleep` is not.
     #[test]
-    #[ignore = "Flake: EXP-2634"]
     fn a_lane_below_the_child_is_found() {
         if !cfg!(target_os = "linux") {
             return;
         }
         let me = std::process::id();
         let mut plain = std::process::Command::new("sleep").arg("30").spawn().expect("sleep");
+        execed(&plain, "sleep");
         let without = in_lane_under(Path::new("/proc"), me);
         let mut lane = std::process::Command::new("sh")
             .args(["-c", "sleep 30; : scripts/lanes/lane.sh", "lane.sh"])
             .spawn()
             .expect("sh");
+        execed(&lane, "sh");
         let with = in_lane_under(Path::new("/proc"), me);
         for child in [&mut plain, &mut lane] {
             let _ = child.kill();
@@ -248,6 +264,7 @@ mod tests {
             return;
         }
         let mut sleeper = std::process::Command::new("sleep").arg("30").spawn().expect("sleep");
+        execed(&sleeper, "sleep");
         let me = std::process::id();
         let diagnosis = diagnose_under(Path::new("/proc"), Some(me), &|_| None);
         let _ = sleeper.kill();
