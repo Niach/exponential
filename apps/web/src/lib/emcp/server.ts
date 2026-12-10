@@ -8,6 +8,7 @@ import { NO_CLIENT, type EmcpContext } from "./request-context"
 import { installRpcErrorEscape, requestStateVerifier } from "./mrtr"
 import { registerSkills } from "./skills-mcp"
 import { registerTasks } from "./tasks"
+import { registerEvents } from "./events-mcp"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { mcpServerInstructions } from "./instructions"
 import { buildRuntimeConfig } from "@/lib/runtime-config"
@@ -77,6 +78,8 @@ export function createExponentialMcpServer(
     // external hosts only; extensions.ts declares both.
     registerSkills(server, user.id, access)
     registerTasks(server, context)
+    // #EXP-2678: SEP-3415 events/list + events/poll (events/stream: gate.ts).
+    registerEvents(server, access, context)
   }
   return server
 }

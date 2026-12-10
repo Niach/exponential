@@ -3111,6 +3111,102 @@ export const events = pgTable(
   ]
 )
 
+// #EXP-2679 (event core P3, @exp/emcp fixtures/events.json `webhook`;
+// SEP-3415 §Webhook-Based Delivery): the MCP `events/subscribe` webhook
+// subscriptions (lib/events-webhooks.ts). SERVER-ONLY, both tables: no shape
+// proxy, so no client floor. A row is keyed by (principal, url, name,
+// arguments) (§Subscription identity); `public_id` is the derived
+// `X-MCP-Subscription-Id`. The secret is client-supplied and sealed with the
+// eMCP vault (slot `event_webhook_subscriptions.secret_ciphertext.<id>`); a
+// rotated one keeps signing beside the new one until
+// `previous_secret_until` (§Webhook security: dual-sign). The read position
+// (`position_tx_id`, `position_seq`) is the last event the enqueue pass has
+// looked past, in the feed's (tx_id, seq) order. `expires_at` null = no
+// expiry (only when the client asked `ttlMs: null`; §Subscription TTL), so
+// the row and its `verified_at` are durable (§Webhook security: a
+// persisted no-expiry subscription persists its verification).
+export const eventWebhookSubscriptions = pgTable(
+  `event_webhook_subscriptions`,
+  {
+    id: uuidPk(),
+    publicId: varchar(`public_id`, { length: 32 }).notNull(),
+    userId: text(`user_id`)
+      .notNull()
+      .references(() => users.id, { onDelete: `cascade` }),
+    /** The OAuth client that subscribed (its grant is rechecked per pass). */
+    clientId: text(`client_id`),
+    name: varchar({ length: 128 }).notNull(),
+    arguments: jsonb().$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+    argumentsKey: text(`arguments_key`).notNull(),
+    url: text().notNull(),
+    /** The teams the subscription reads, as resolved at subscribe time. */
+    teamIds: jsonb(`team_ids`).$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    secretCiphertext: text(`secret_ciphertext`).notNull(),
+    previousSecretCiphertext: text(`previous_secret_ciphertext`),
+    previousSecretUntil: timestamp(`previous_secret_until`, { withTimezone: true }),
+    positionTxId: xid8(`position_tx_id`).notNull(),
+    positionSeq: bigint(`position_seq`, { mode: `number` }).notNull(),
+    /** When the enqueue pass last moved past the position (a retention gap
+     *  when older than the event retention). */
+    positionAt: timestamp(`position_at`, { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp(`expires_at`, { withTimezone: true }),
+    active: boolean().notNull().default(true),
+    verifiedAt: timestamp(`verified_at`, { withTimezone: true }),
+    /** Set when a `terminated` envelope is queued: nothing else is enqueued
+     *  and the row goes once it is sent (or given up on). */
+    terminatedAt: timestamp(`terminated_at`, { withTimezone: true }),
+    lastDeliveryAt: timestamp(`last_delivery_at`, { withTimezone: true }),
+    lastError: varchar(`last_error`, { length: 32 }),
+    failedSince: timestamp(`failed_since`, { withTimezone: true }),
+    windowStartedAt: timestamp(`window_started_at`, { withTimezone: true }),
+    windowAttempts: integer(`window_attempts`).notNull().default(0),
+    windowFailures: integer(`window_failures`).notNull().default(0),
+    ...timestamps,
+  },
+  (table) => [
+    unique(`uniq_event_webhook_subscriptions_key`).on(table.userId, table.url, table.name, table.argumentsKey),
+    uniqueIndex(`uniq_event_webhook_subscriptions_public_id`).on(table.publicId),
+    index(`idx_event_webhook_subscriptions_expires`).on(table.expiresAt).where(sql`expires_at IS NOT NULL`),
+  ]
+)
+
+// #EXP-2679: the durable webhook OUTBOX (SERVER-ONLY): one row per message
+// to one subscription (an event, or a `gap` / `terminated` control
+// envelope). `webhook_id` is minted here (`msg_<random>`, control
+// `msg_<type>_<random>`; never derived from the event id) and kept across
+// retries; each attempt re-signs with a fresh timestamp (§Webhook security).
+// `payload` is the body WITHOUT its `cursor` (the safe-to-persist watermark
+// is computed per attempt from the pending rows' positions, §Webhook event
+// delivery).
+export const eventWebhookDeliveries = pgTable(
+  `event_webhook_deliveries`,
+  {
+    id: uuidPk(),
+    subscriptionId: uuid(`subscription_id`)
+      .notNull()
+      .references(() => eventWebhookSubscriptions.id, { onDelete: `cascade` }),
+    webhookId: varchar(`webhook_id`, { length: 64 }).notNull(),
+    // Documented varchar: event | gap | terminated.
+    kind: varchar({ length: 16 }).notNull(),
+    payload: jsonb().$type<Record<string, unknown>>().notNull(),
+    txId: xid8(`tx_id`),
+    seq: bigint({ mode: `number` }),
+    attempts: integer().notNull().default(0),
+    nextAttemptAt: timestamp(`next_attempt_at`, { withTimezone: true }).notNull().defaultNow(),
+    firstAttemptAt: timestamp(`first_attempt_at`, { withTimezone: true }),
+    // Documented varchar: pending | delivered | abandoned.
+    status: varchar({ length: 16 }).notNull().default(`pending`),
+    lastError: varchar(`last_error`, { length: 32 }),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+    deliveredAt: timestamp(`delivered_at`, { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex(`uniq_event_webhook_deliveries_webhook_id`).on(table.webhookId),
+    index(`idx_event_webhook_deliveries_due`).on(table.nextAttemptAt).where(sql`status = 'pending'`),
+    index(`idx_event_webhook_deliveries_sub_pending`).on(table.subscriptionId, table.txId, table.seq).where(sql`status = 'pending'`),
+  ]
+)
+
 // NEW-2: PROMPTS replace actions: a name, a curated icon and a markdown
 // body, nothing else (no inputs, triggers, repository or pick types). They
 // live in the composer's `/` menu and Settings → Prompts; running one =
@@ -5936,6 +6032,8 @@ export type DeviceAgentProfile = z.infer<typeof deviceAgentProfileSchema>
 export type Agent = InferSelectModel<typeof agents>
 export type SyncedAgent = Omit<Agent, `instructions` | `triggerState` | `lastRunAt` | `runCount`>
 export type Event = InferSelectModel<typeof events>
+export type EventWebhookSubscription = InferSelectModel<typeof eventWebhookSubscriptions>
+export type EventWebhookDelivery = InferSelectModel<typeof eventWebhookDeliveries>
 export type Prompt = InferSelectModel<typeof prompts>
 export type Skill = InferSelectModel<typeof skills>
 export type AgentMemory = InferSelectModel<typeof agentMemories>
