@@ -70,7 +70,24 @@
           "title": null,
           "text": "# Plan: editor-first app creation\n\nA new app opens straight in the editor; every app gets an MCP endpoint.",
           "pictures": [],
-          "question": null
+          "question": {
+            "id": "endpoint",
+            "prompt": "How should clients address the MCP endpoint for a team's apps?",
+            "multi": false,
+            "custom": true,
+            "options": [
+              {
+                "label": "One endpoint per team",
+                "description": "/mcp/t/acme, tools prefixed by app",
+                "picture": null
+              },
+              {
+                "label": "One endpoint per app",
+                "description": "/mcp/apps/:id",
+                "picture": null
+              }
+            ]
+          }
         },
         {
           "title": "Current state",
@@ -95,29 +112,6 @@
           "text": "1. The contract\n2. The editor\n3. The MCP endpoint",
           "pictures": [],
           "question": null
-        },
-        {
-          "title": null,
-          "text": null,
-          "pictures": [],
-          "question": {
-            "id": "endpoint",
-            "prompt": "How should clients address the MCP endpoint for a team's apps?",
-            "multi": false,
-            "custom": true,
-            "options": [
-              {
-                "label": "One endpoint per team",
-                "description": "/mcp/t/acme, tools prefixed by app",
-                "picture": null
-              },
-              {
-                "label": "One endpoint per app",
-                "description": "/mcp/apps/:id",
-                "picture": null
-              }
-            ]
-          }
         },
         {
           "title": null,

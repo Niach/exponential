@@ -83,6 +83,35 @@ describe(`PlanPage`, () => {
     expect(screen.getByTestId(`decision-card-notes`)).toBeTruthy()
   })
 
+  it(`#EXP-2667: a page's question sits in the pinned footer (never in the scrolling step); a page without one shows only the controls`, () => {
+    const question = { id: `q1`, prompt: `Which layout?`, multi: false, custom: true, options: [{ label: `Rail` }, { label: `Footer` }] }
+    const row = pagedRow({
+      title: `Layout`,
+      pages: [
+        { title: `Intro`, text: `No question here.`, pictures: [], question: null },
+        { title: `Pick`, text: `Choose one.`, pictures: [], question },
+      ],
+    })
+    render(
+      <TooltipProvider>
+        <PlanPage row={row} mobile={false} renderText={(text) => <p>{text}</p>} busy={false} />
+      </TooltipProvider>
+    )
+    const footer = document.querySelector(`[data-slot=plan-footer]`)!
+    expect(footer.querySelector(`[data-slot=plan-footer-question]`)).toBeNull()
+    expect(within(footer as HTMLElement).getByTestId(`decision-card-next`)).toBeTruthy()
+    // THE pinned foot: the controls end beside the Assistant FAB wherever the column runs into its corner.
+    expect(footer.querySelector(`.fab-foot [data-testid=decision-card-next]`)).toBeTruthy()
+    expect((footer as HTMLElement).style.getPropertyValue(`--fab-foot-inset`)).toMatch(/px$/)
+    fireEvent.click(screen.getByTestId(`decision-card-next`))
+    const asked = footer.querySelector(`[data-slot=plan-footer-question]`) as HTMLElement
+    expect(within(asked).getByText(`Which layout?`)).toBeTruthy()
+    expect(within(asked).getByText(`Footer`)).toBeTruthy()
+    const document_ = screen.getByTestId(PLAN_PAGE_TEST_IDS.document)
+    expect(within(document_).getByText(`Choose one.`)).toBeTruthy()
+    expect(within(document_).queryByText(`Which layout?`)).toBeNull()
+  })
+
   it(`a narrow body drops the outline column; the Stepper collapses to one line`, () => {
     const measured = vi.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockReturnValue({ width: 500 } as DOMRect)
     render(<PlanPageSpecimen />)

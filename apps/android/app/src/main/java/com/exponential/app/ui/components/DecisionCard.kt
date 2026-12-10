@@ -440,6 +440,9 @@ internal fun DecisionPager(
     attach: DecisionAttach? = null,
     /** #EXP-2550: the card's decision (an answer field's Mod+Enter). */
     decider: DecisionDecider? = null,
+    /** #EXP-2667: the plan page draws a page's question in its pinned
+     *  footer ([DecisionStepQuestion]), never in the step. */
+    questionInFooter: Boolean = false,
 ) {
     val count = model.steps.size.coerceAtLeast(1)
     val primary: (Int) -> (() -> Unit)? = { index -> decider?.let { d -> { d.primary(index, onStep) } } }
@@ -471,10 +474,36 @@ internal fun DecisionPager(
                     surfaceHandle = surfaceHandle,
                     attach = attach,
                     onPrimary = primary(index),
+                    withQuestion = !questionInFooter,
                 )
             }
         }
     }
+}
+
+/** #EXP-2667: the step's question alone (the plan page's pinned footer);
+ *  nothing on Review or a page without one. */
+@Composable
+internal fun DecisionStepQuestion(
+    model: DecisionModel,
+    draft: DecisionDraft,
+    step: Int,
+    onStep: (Int) -> Unit,
+    attach: DecisionAttach? = null,
+    decider: DecisionDecider? = null,
+) {
+    val at = model.steps.getOrNull(step) ?: return
+    if (at.kind == DecisionCard.StepKind.Review) return
+    val question = model.pages.getOrNull(at.index)?.question ?: return
+    DecisionQuestion(
+        question = question,
+        showPrompt = true,
+        draft = draft,
+        recorded = if (model.answered) model.recorded[question.id].orEmpty() else null,
+        enabled = !model.answered,
+        attach = attach,
+        onPrimary = decider?.let { d -> { d.primary(step, onStep) } },
+    )
 }
 
 /** A page: its title (unless it IS the card's), its markdown (muted), then
@@ -489,6 +518,7 @@ private fun DecisionPageBody(
     surfaceHandle: CardSurfaceHandle,
     attach: DecisionAttach?,
     onPrimary: (() -> Unit)?,
+    withQuestion: Boolean = true,
 ) {
     val live = !model.answered
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -524,7 +554,7 @@ private fun DecisionPageBody(
             val pageHandle = remember(model.row.id, pageSurface) { CardSurfaceHandle() }
             CardSurfaceView(pageSurface, pageHandle, inert = !live)
         }
-        page.question?.let { question ->
+        page.question?.takeIf { withQuestion }?.let { question ->
             DecisionQuestion(
                 question = question,
                 showPrompt = question.prompt.trim() != model.title || large,

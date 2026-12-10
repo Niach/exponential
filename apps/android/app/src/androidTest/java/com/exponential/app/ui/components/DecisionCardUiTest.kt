@@ -27,6 +27,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.captureToImage
@@ -221,6 +224,28 @@ class DecisionCardUiTest {
         shoot("decision-plan-page")
     }
 
+    @Test
+    fun theQuestionSitsInThePinnedFooter() {
+        // #EXP-2667: the page's question (its prompt and options) is drawn in
+        // the pinned footer with the controls, never in the scrolling step;
+        // a page without one shows only the controls.
+        composeRule.setContent {
+            ExponentialTheme {
+                AppBackground {
+                    PlanPageContent(state = planPageSpecimenState(), onDecidePlan = { _, _, settled -> settled(false) })
+                }
+            }
+        }
+        val inFooter = hasAnyAncestor(hasTestTag(com.exponential.app.ui.plan.PLAN_FOOTER_TAG))
+        composeRule.onNode(hasText("How should clients address the MCP endpoint for a team's apps?") and inFooter).assertIsDisplayed()
+        composeRule.onNode(hasText("One endpoint per team") and inFooter).assertIsDisplayed()
+        composeRule.onNode(hasTestTag(DecisionCard.TestIds.NEXT) and inFooter).assertIsDisplayed()
+        shoot("plan-page-footer-question")
+        composeRule.onNodeWithTag(DecisionCard.TestIds.NEXT).performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("One endpoint per team").assertCountEquals(0)
+    }
+
     // ── #EXP-2324 ATTACH: the answer's pictures and files ─────────────────
 
     /** A screenshot-like picture (a toolbar over two panes). */
@@ -396,7 +421,7 @@ class DecisionCardUiTest {
             ExponentialTheme {
                 AppBackground {
                     WithToaster {
-                        PlanPageContent(state = planPageSpecimenState(card), onDecidePlan = { _, _, settled -> settled(false) }, initialStep = 7)
+                        PlanPageContent(state = planPageSpecimenState(card), onDecidePlan = { _, _, settled -> settled(false) }, initialStep = 6)
                     }
                 }
             }
