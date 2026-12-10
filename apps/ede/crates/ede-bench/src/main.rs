@@ -10,8 +10,12 @@
 //!   wl_shm toplevel and, per sample, injects one event, waits for it on its
 //!   wl_pointer / wl_keyboard, redraws (a full-window shm write + commit)
 //!   and waits for the frame callback that follows the compositor's next
-//!   frame (eDE has no wp_presentation; the callback is sent right after
-//!   the frame that showed the commit, `backend::frame_done`).
+//!   frame (`to_present_ms`; eDE sends it right after the frame that
+//!   showed the commit was rendered, `backend::frame_done`). Where
+//!   wp_presentation is advertised (eDE since #EXP-2568), the commit also
+//!   asks for presentation feedback: `to_presented_ms` = input -> the
+//!   frame's presentation timestamp (CLOCK_MONOTONIC: udev's vblank,
+//!   headless's virtual one), `discarded` counts feedback that was dropped.
 //!   `pace` redraws on every callback for `--seconds` and reports the
 //!   callback intervals (missed frames = an interval over 1.5 refreshes).
 //! - `probe-motion`, `probe-key`, `probe-scroll`: someone else draws (the
@@ -45,7 +49,10 @@ use wayland_client::{
     protocol::{wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface},
     Connection, Dispatch, EventQueue, QueueHandle, WEnum,
 };
-use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::{
+    wp::presentation_time::client::{wp_presentation, wp_presentation_feedback},
+    xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
+};
 
 const APP_ID: &str = "ede-latency-bench";
 const REFRESH_MS: f64 = 1000.0 / 60.0;
@@ -70,6 +77,37 @@ struct State {
     frames: u64,
     last_done: Option<Instant>,
     busy: Vec<bool>,
+    /// #EXP-2568: wp_presentation, the last presented timestamp (CLOCK_MONOTONIC ns)
+    /// and how many feedbacks came back discarded.
+    presentation: Option<wp_presentation::WpPresentation>,
+    presented: Option<u64>,
+    discarded: u64,
+    /// The draw whose feedback counts (an earlier one's may still arrive).
+    draw: u64,
+}
+
+/// CLOCK_MONOTONIC now, in ns (wp_presentation's clock in eDE).
+fn monotonic_ns() -> u64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // Safety: a valid out pointer.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
+}
+
+delegate_noop!(State: ignore wp_presentation::WpPresentation);
+
+impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, u64> for State {
+    fn event(state: &mut Self, _: &wp_presentation_feedback::WpPresentationFeedback, event: wp_presentation_feedback::Event, draw: &u64, _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            wp_presentation_feedback::Event::Presented { .. } if *draw != state.draw => {}
+            wp_presentation_feedback::Event::Presented { tv_sec_hi, tv_sec_lo, tv_nsec, .. } => {
+                let secs = ((tv_sec_hi as u64) << 32) | tv_sec_lo as u64;
+                state.presented = Some(secs * 1_000_000_000 + tv_nsec as u64);
+            }
+            wp_presentation_feedback::Event::Discarded => state.discarded += 1,
+            _ => {}
+        }
+    }
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
@@ -198,6 +236,7 @@ impl Window {
         let shm: wl_shm::WlShm = globals.bind(qh, 1..=1, ()).expect("wl_shm");
         let wm: xdg_wm_base::XdgWmBase = globals.bind(qh, 1..=6, ()).expect("xdg_wm_base");
         state.seat = Some(globals.bind(qh, 5..=9, ()).expect("wl_seat"));
+        state.presentation = globals.bind(qh, 1..=2, ()).ok();
         let surface = compositor.create_surface(qh, ());
         let xdg = wm.get_xdg_surface(&surface, qh, ());
         let toplevel = xdg.get_toplevel(qh, ());
@@ -223,13 +262,18 @@ impl Window {
 
     /// Writes the next colour into a free buffer, commits it with a frame
     /// callback; the instant the commit was flushed.
-    fn draw(&mut self, conn: &Connection, qh: &QueueHandle<State>, state: &State) -> Instant {
+    fn draw(&mut self, conn: &Connection, qh: &QueueHandle<State>, state: &mut State) -> Instant {
         let len = (self.size.0 * 4 * self.size.1) as usize;
         let index = (0..3).map(|k| (self.next + k) % 3).find(|i| !state.busy[*i]).unwrap_or(self.next % 3);
         self.file.write_all_at(&self.rows[self.next % 2], (index * len) as u64).expect("shm write");
         self.next += 1;
         self.surface.attach(Some(&self.buffers[index]), 0, 0);
         self.surface.damage_buffer(0, 0, self.size.0, self.size.1);
+        state.draw += 1;
+        state.presented = None;
+        if let Some(presentation) = &state.presentation {
+            presentation.feedback(&self.surface, qh, state.draw);
+        }
         self.surface.frame(qh, ());
         self.surface.commit();
         conn.flush().expect("flush");
@@ -379,10 +423,10 @@ fn own_client(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
     let conn = Connection::connect_to_env().expect("WAYLAND_DISPLAY");
     let (globals, mut queue) = registry_queue_init::<State>(&conn).expect("registry");
     let qh = queue.handle();
-    let mut state = State { configured: false, seat: None, pointer: None, keyboard: None, keyboard_focus: false, pointer_focus: false, arrivals: Vec::new(), frames: 0, last_done: None, busy: Vec::new() };
+    let mut state = State { configured: false, seat: None, pointer: None, keyboard: None, keyboard_focus: false, pointer_focus: false, arrivals: Vec::new(), frames: 0, last_done: None, busy: Vec::new(), presentation: None, presented: None, discarded: 0, draw: 0 };
     let mut win = Window::new(&globals, &qh, &mut state, args.size);
     assert!(dispatch_until(&mut queue, &mut state, Duration::from_secs(10), |s| s.configured), "never configured");
-    win.draw(&conn, &qh, &state);
+    win.draw(&conn, &qh, &mut state);
     let frames = state.frames;
     assert!(dispatch_until(&mut queue, &mut state, Duration::from_secs(10), |s| s.frames > frames), "the first frame never came");
     let w = ipc.windows().expect("windows").into_iter().find(|w| w.app_id.as_deref() == Some(APP_ID)).expect("our window in the list");
@@ -403,7 +447,7 @@ fn own_client(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
         while Instant::now() < end {
             let frames = state.frames;
             let started = Instant::now();
-            win.draw(&conn, &qh, &state);
+            win.draw(&conn, &qh, &mut state);
             work.push(started.elapsed());
             if !dispatch_until(&mut queue, &mut state, Duration::from_secs(2), |s| s.frames > frames) {
                 panic!("a frame callback never came");
@@ -428,6 +472,7 @@ fn own_client(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
     let mut deliver = Series::default();
     let mut present = Series::default();
     let mut commit_present = Series::default();
+    let mut presented = Series::default();
     let mut lost = 0;
     for i in 0..args.samples {
         jitter.pause();
@@ -436,6 +481,7 @@ fn own_client(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
         state.arrivals.clear();
         let frames = state.frames;
         let t0 = Instant::now();
+        let t0_ns = monotonic_ns();
         ipc.input_as_person(events[i % events.len()].clone()).expect("inject");
         ack.push(t0.elapsed());
         if !dispatch_until(&mut queue, &mut state, Duration::from_secs(1), |s| s.arrivals.iter().any(|(k, _)| *k == kind)) {
@@ -444,7 +490,7 @@ fn own_client(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
         }
         let t1 = state.arrivals.iter().find(|(k, _)| *k == kind).unwrap().1;
         deliver.push(t1 - t0);
-        let t2 = win.draw(&conn, &qh, &state);
+        let t2 = win.draw(&conn, &qh, &mut state);
         if !dispatch_until(&mut queue, &mut state, Duration::from_secs(1), |s| s.frames > frames) {
             lost += 1;
             continue;
@@ -452,12 +498,19 @@ fn own_client(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
         let t3 = state.last_done.unwrap();
         present.push(t3 - t0);
         commit_present.push(t3 - t2);
+        if state.presentation.is_some() && dispatch_until(&mut queue, &mut state, Duration::from_secs(1), |s| s.presented.is_some()) {
+            presented.push(Duration::from_nanos(state.presented.unwrap().saturating_sub(t0_ns)));
+        }
         if kind == Kind::Key {
             ipc.input_as_person(InputEvent::Key { key: args.keys[0], pressed: false }).expect("release");
             let _ = dispatch_until(&mut queue, &mut state, Duration::from_secs(1), |s| s.arrivals.iter().any(|(k, _)| *k == Kind::KeyUp));
         }
     }
-    report(args, vec![("inject_ack_ms", &ack), ("to_client_ms", &deliver), ("to_present_ms", &present), ("commit_present_ms", &commit_present)], serde_json::json!({ "lost": lost }));
+    report(
+        args,
+        vec![("inject_ack_ms", &ack), ("to_client_ms", &deliver), ("to_present_ms", &present), ("commit_present_ms", &commit_present), ("to_presented_ms", &presented)],
+        serde_json::json!({ "lost": lost, "discarded": state.discarded }),
+    );
 }
 
 /// Someone else draws: inject, then poll captures until a new frame shows.

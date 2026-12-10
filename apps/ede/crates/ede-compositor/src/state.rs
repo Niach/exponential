@@ -128,6 +128,8 @@ pub struct Ede {
     /// wp-fractional-scale + wp-viewporter: HiDPI at 1.5× and the like.
     pub fractional_scale_state: smithay::wayland::fractional_scale::FractionalScaleManagerState,
     pub viewporter_state: smithay::wayland::viewporter::ViewporterState,
+    /// #EXP-2568: wp_presentation, a frame's real presentation time.
+    pub presentation_state: smithay::wayland::presentation::PresentationState,
     /// Set by a backend that can change an output's mode (udev: a modeset).
     pub set_mode: Option<Box<dyn FnMut(&Output, smithay::output::Mode) -> Result<(), String>>>,
     /// xdg-decoration: who draws a window's frame ([`crate::frames`]).
@@ -344,6 +346,7 @@ impl Ede {
             desktop_shown: Vec::new(),
             fractional_scale_state: smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh),
             viewporter_state: smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh),
+            presentation_state: smithay::wayland::presentation::PresentationState::new::<Self>(&dh, crate::backend::presentation_clock()),
             set_mode: None,
             xdg_decoration_state: smithay::wayland::shell::xdg::decoration::XdgDecorationState::new_with_filter::<Self, _>(&dh, on_person),
             xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),

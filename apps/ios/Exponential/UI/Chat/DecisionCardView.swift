@@ -169,7 +169,12 @@ struct DecisionStepBody: View {
     var large = false
     /// The stamped answers of a decided card (its options inert).
     var closedAnswers: [String: [String]]?
+    /// #EXP-2667: the plan page draws a page's question in its pinned footer:
+    /// `.content` = the step without its question, `.question` = only that.
+    var part: Part = .all
     let onJump: (Int) -> Void
+
+    enum Part { case all, content, question }
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// The plan page's lightbox (a picture group's tap).
@@ -177,10 +182,16 @@ struct DecisionStepBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: CGFloat(DecisionCard.Layout.gap)) {
-            switch step.kind {
-            case .page:
+            switch (step.kind, part) {
+            case (.page, .question):
+                if let question = model.pages[step.index].question {
+                    questionBlock(question)
+                }
+            case (.page, _):
                 page(model.pages[step.index])
-            case .review:
+            case (.review, .question):
+                EmptyView()
+            case (.review, _):
                 review
             }
         }
@@ -221,7 +232,7 @@ struct DecisionStepBody: View {
             DecisionPageSurface(surface: surface, editable: editable)
                 .id("\(model.id)-page-\(step.index)")
         }
-        if let question = page.question {
+        if part == .all, let question = page.question {
             questionBlock(question)
         }
     }

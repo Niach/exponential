@@ -60,6 +60,8 @@ $P --table runs   # net p50 / p95 per scenario × arm (labels <arm>/r<N>, median
 
 **Compositor priority (from 2026-12-09, #EXP-2555).** Stressed arms run the private compositor's threads at nice −10 through rtkit (`LAG_COMP_NICE`, default on for `--mode stressed`), which is what a shipped eDE asks for itself since #4232. The installed compositor on mint (0.2.46) predates that, and at nice 0 beside the busy loops it was starved: on master, stressed hover went from 46.2 to 40.2 ms, key from 47.1 to 34.8 and wheel from 12.2 to 5.6 with only the compositor reniced. **Every stressed table before 2026-12-09 ran with the starved compositor, Chrome's included.** With it at −10, Chrome's stressed hover, key and click are ~19 ms.
 
+**Clicks carry one extra frame (until #EDE-290).** On a stressed click the first frame the compositor presents after the IDE's commit is still the old picture: the bench's dump of the region is byte-identical to before the click, and the change lands one presented frame later. The IDE drew that frame right (`EXP_REDRAW_CHECK` finds the kept frame equal to a full redraw). With `EXP_REDRAW_CHECK=1`, which delays the IDE's present by a readback, the click lands in the first frame (to_paint 64 → 32 ms). The cause is open in #EDE-290: offering drm-syncobj on the headless rig did not fix it. Until #EDE-290 lands, read every click row of this rig, master's and branches', as one frame (~17-30 ms) late; hover, key and wheel mostly land in the first frame.
+
 ### Master vs #4221 (#EXP-2569), 2026-12-08, mint
 
 Net p50 / p95 in ms, medians of 3 interleaved rounds per mode, all on the Intel iGPU, pinned to CPUs 8-15 (stressed: 8 same-weight busy loops there). Chrome stressed has 2 rounds, because the game guard stopped one arm.

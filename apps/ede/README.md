@@ -1764,7 +1764,7 @@ libdrm-dev`.
 
 `crates/ede-bench` (`ede-latency-bench`) + `scripts/latency-bench.sh`: input → client → present latency and frame pacing on a PRIVATE headless compositor (its own runtime dir, `wayland-N` with N ≥ 1, never a person's session), idle vs CPU stress. Input goes through ede-protocol's person path (`Request::Input { bindings: true }`, what a keyboard or mouse reaches inside the compositor).
 
-- `pace | motion | scroll | key`: the bench is a wl_shm client (800x600). Per sample: a random 0..1 refresh pause, one injected event, wait for it on wl_pointer / wl_keyboard (`to_client_ms`), a full redraw + commit, wait for the frame callback after the compositor's next frame (`to_present_ms`; eDE has no wp_presentation, the callback goes out right after the frame that showed the commit). `pace` redraws on every callback for `--seconds`: callback intervals, missed = over 1.5 refreshes.
+- `pace | motion | scroll | key`: the bench is a wl_shm client (800x600). Per sample: a random 0..1 refresh pause, one injected event, wait for it on wl_pointer / wl_keyboard (`to_client_ms`), a full redraw + commit, wait for the frame callback after the compositor's next frame (`to_present_ms`: the callback goes out right after the frame that showed the commit is rendered) and, since #EXP-2568, for that frame's wp_presentation timestamp (`to_presented_ms`: when it showed). `pace` redraws on every callback for `--seconds`: callback intervals, missed = over 1.5 refreshes.
 - `probe-motion | probe-key | probe-scroll`: someone else draws (the shell, Chromium). Inject, then poll `Capture { since }` until a new frame was presented. `to_paint_ms` includes the detecting capture (a full output render + transfer), an upper bound. `net_paint_ms` subtracts a second capture timed right after it, a lower bound. Compare probe numbers only with probe numbers. `--region X,Y,W,H` counts only a frame whose pixels in that rectangle changed, so a spinner elsewhere never ends a sample. `probe-click` clicks `--at` points in turn. Both serve the IDE's GPU rig, `apps/desktop/scripts/perf/lag-gpu.sh`.
 - `scripts/latency-xprobe.py`: the reference without eDE: Chromium on a private Xvfb, XTest input, a one-pixel XGetImage poll (`scripts/latency-page.html` flips the page's colour on every mousemove, keydown and wheel).
 
@@ -1830,6 +1830,38 @@ An output with no frame on the way renders as soon as damage may have arrived (`
 | GLES stress, key | 9.6 / 16.7 / 18.1 → 1.3 / 2.5 / 4.2 | 10.8 / 17.2 / 19.9 → 5.2 / 13.5 / 14.6 |
 
 Back-to-back input (the random 2..19 ms pause) lands about half the time within the refresh of the last sample's frame, and that one waits for the vblank: the one-frame-per-refresh rule, not the clock's phase. Pacing: 16.7 ms intervals on both backends (old 16.1 pixman / 17.4 GLES). The headless `to_present` is the frame's render (udev: the flip queued); a real display adds the wait for its next vblank, and udev's page-flip path is not exercised here.
+
+### Presentation time (#EXP-2568)
+
+eDE offers `wp_presentation`. A frame's feedback is marked presented when it shows:
+- udev: at its page flip's vblank, with the kernel's timestamp and sequence (`Vsync | HwClock | HwCompletion`);
+- headless: at its virtual vblank;
+- winit: at the swap.
+
+Feedback for a frame that never shows is discarded. A space's clients get theirs at the space's tick. Clients pace on real timestamps, and so does the bench (`to_presented_ms`).
+
+Pacing does not change: the compositor only collects each frame's feedback and marks it at the vblank. On the GPU rig (`lag-gpu.sh`, the IDE as the client, 2026-12-09) master and this build ran interleaved for 6-7 rounds. Medians of the per-round p50 / p95 in ms; every p95 was inside master's own spread across rounds:
+
+| scenario | idle, master | idle, wp_presentation | stressed, master | stressed, wp_presentation |
+|---|---|---|---|---|
+| hover | 13.7 / 16.2 | 14.8 / 24.1 | 17.2 / 28.1 | 17.3 / 27.0 |
+| wheel | 8.9 / 17.7 | 9.3 / 18.8 | 9.5 / 20.4 | 9.8 / 19.8 |
+| key | 7.8 / 17.5 | 7.9 / 20.4 | 10.2 / 21.9 | 10.3 / 23.6 |
+| click | 19.9 / 28.3 | 20.2 / 27.5 | 32.6 / 44.5 | 32.5 / 45.1 |
+
+The idle hover p95 ranged from 14.9 to 28.8 ms across master's own rounds.
+
+Late latching was measured and not shipped. The branch `exp/session-5f80718f-latch` has the code. A presenting output queued its frame at a deadline shortly before the vblank, rendering it again if the scene changed, so a reply landing just after a queued frame (the hover after the cursor's flip) made the same vblank. It was off under CPU load. On the rig, 8 rounds against master, the idle rows won a little: wheel p50 8.8 → 6.5, key p95 18.1 → 13.6, click p95 28.1 → 24.1. Idle hover p95 lost (16.3 → 28.1), and the stressed rows (latching off) stayed inside the noise. A client that redraws on every callback (`pace`) then drew about twice per refresh (interval p50 16.7 → 3-10 ms): its first callback came with the frame's first render, the second at the vblank after the re-render. That needs one callback round per refresh before latching can be retried.
+
+Frame callbacks stay where they were: at the frame's render (udev: its queued flip), not at its vblank. Sending them at the vblank was measured and dropped. A client then starts its next frame only after the vblank, and on the GPU rig (`lag-gpu.sh`, the IDE as the client, compositor master vs callbacks-at-vblank, 3 rounds, median p50 ms) the stressed rows got slower:
+
+| stressed | master | callbacks at vblank |
+|---|---|---|
+| hover | 17.9 | 20.6 |
+| wheel | 10.2 | 16.0 |
+| click | 36.0 | 47.7 |
+
+Idle rows were the same or better (wheel 8.8 → 6.3).
 
 ## UI priority (#EDE-282, epic #EXP-2555)
 

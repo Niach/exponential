@@ -6,6 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import com.exponential.app.ui.components.DecisionStepQuestion
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -122,6 +125,9 @@ data class PlanPageState(
     val card: JsonObject? = null,
 )
 
+/** #EXP-2667: the plan page's pinned footer (the question + the controls). */
+internal const val PLAN_FOOTER_TAG = "plan-footer"
+
 /**
  * #EXP-2293 THE PLAN PAGE, phone form (fixtures/plan-page.json; web
  * packages/ui plan-page.tsx, iOS PlanPageScreen.swift): the body is PAGED,
@@ -191,63 +197,90 @@ fun PlanPageContent(
             )
             .consumeWindowInsets(PaddingValues(bottom = bottomInset))
             .imePadding()
-            .padding(top = topInset + padding, start = padding, end = padding, bottom = bottomInset + 12.dp)
+            .padding(top = topInset + padding, bottom = bottomInset + 12.dp)
             .testTag(PlanPage.TestIds.PAGE),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                model.title,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = PlanPage.Layout.TITLE_SIZE.sp,
-                    lineHeight = (PlanPage.Layout.TITLE_SIZE * 1.25f).sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val counts = DecisionCard.countsLine(model.pages)
-            val line = listOfNotNull(DecisionCard.Copy.NEEDS_YOU.takeIf { waiting }, counts.ifEmpty { null })
-                .joinToString(DecisionCard.Copy.SEPARATOR)
-            if (line.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (waiting) DecisionStatusDot()
-                    Text(
-                        line,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
-                        maxLines = 1,
-                    )
+        Column(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = padding),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    model.title,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = PlanPage.Layout.TITLE_SIZE.sp,
+                        lineHeight = (PlanPage.Layout.TITLE_SIZE * 1.25f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val counts = DecisionCard.countsLine(model.pages)
+                val line = listOfNotNull(DecisionCard.Copy.NEEDS_YOU.takeIf { waiting }, counts.ifEmpty { null })
+                    .joinToString(DecisionCard.Copy.SEPARATOR)
+                if (line.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (waiting) DecisionStatusDot()
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
+            PlanStepper(model.steps, step)
+            CompositionLocalProvider(LocalMarkdownImageClick provides openPicture) {
+                DecisionPager(
+                    model = model,
+                    draft = draft,
+                    step = step,
+                    onStep = { step = it },
+                    maxHeight = Dp.Infinity,
+                    modifier = Modifier.weight(1f),
+                    large = true,
+                    surfaceHandle = surfaceHandle,
+                    attach = attach,
+                    // #EXP-2550: the answer fields type in place (never the chat).
+                    decider = decider,
+                    questionInFooter = true,
+                )
+            }
         }
-        PlanStepper(model.steps, step)
-        CompositionLocalProvider(LocalMarkdownImageClick provides openPicture) {
-            DecisionPager(
+        // #EXP-2667: THE pinned footer: a hairline across the pane, then the
+        // page column's width centred: the step's question (at most
+        // `panel.maxHeightFraction` of the screen, scrolling inside), THE
+        // attach strip, Back · dots · Next / Approve.
+        HorizontalDivider(thickness = GlassTokens.Hairline, color = GlassTokens.StrokeCard)
+        val questionCap = LocalConfiguration.current.screenHeightDp.dp * PlanPage.Panel.MAX_HEIGHT_FRACTION
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = padding, end = padding, top = 12.dp)
+                .wrapContentWidth(Alignment.CenterHorizontally)
+                .widthIn(max = PlanPage.Layout.COLUMN_MAX_WIDTH.dp)
+                .testTag(PLAN_FOOTER_TAG),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val at = model.steps.getOrNull(step)
+            if (at?.kind == DecisionCard.StepKind.Page && model.pages.getOrNull(at.index)?.question != null) {
+                Column(Modifier.fillMaxWidth().heightIn(max = questionCap).verticalScroll(rememberScrollState())) {
+                    DecisionStepQuestion(model = model, draft = draft, step = step, onStep = { step = it }, attach = attach, decider = decider)
+                }
+            }
+            DecisionAttachments(model, draft)
+            DecisionFooterRow(
                 model = model,
                 draft = draft,
+                actions = actions,
                 step = step,
                 onStep = { step = it },
-                maxHeight = Dp.Infinity,
-                modifier = Modifier.weight(1f),
-                large = true,
                 surfaceHandle = surfaceHandle,
-                attach = attach,
-                // #EXP-2550: the answer fields type in place (never the chat).
                 decider = decider,
             )
         }
-        DecisionAttachments(model, draft)
-        DecisionFooterRow(
-            model = model,
-            draft = draft,
-            actions = actions,
-            step = step,
-            onStep = { step = it },
-            surfaceHandle = surfaceHandle,
-            decider = decider,
-        )
     }
     lightbox?.let { start ->
         PlanLightbox(pictures = pictures, start = start, onDismiss = { lightbox = null })

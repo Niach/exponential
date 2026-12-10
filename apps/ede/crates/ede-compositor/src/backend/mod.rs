@@ -398,6 +398,33 @@ pub fn watch_space_lateness(handle: &smithay::reexports::calloop::LoopHandle<'st
 /// client blocked on one never hangs (#EDE-100).
 pub const HIDDEN_FRAME_INTERVAL: Duration = Duration::from_secs(1);
 
+/// Whether `output` shows `window` and is its primary output (most of the
+/// window on it): such a surface gets this output's frame callbacks and
+/// presentation feedback at the refresh rate.
+struct ShownOn {
+    output: Output,
+    locked: bool,
+    fullscreen: Option<smithay::desktop::Window>,
+}
+
+impl ShownOn {
+    fn new(state: &Ede, output: &Output) -> Self {
+        Self { output: output.clone(), locked: state.is_locked(), fullscreen: state.fullscreen_on(output) }
+    }
+
+    fn window(&self, state: &Ede, window: &smithay::desktop::Window) -> Option<Output> {
+        let shown = !self.locked && self.fullscreen.as_ref().is_none_or(|f| f == window) && primary_output(state, window).as_ref() == Some(&self.output);
+        shown.then(|| self.output.clone())
+    }
+
+    fn layer(&self, layer: &smithay::desktop::LayerSurface) -> Option<Output> {
+        // #EDE-107, #EDE-225: above a fullscreen window only a sealed
+        // prompt and the shell's overlays show.
+        let shown = !self.locked && (self.fullscreen.is_none() || is_above_fullscreen(layer));
+        shown.then(|| self.output.clone())
+    }
+}
+
 /// After `output`'s frame: frame callbacks so clients draw the next one,
 /// then housekeeping and a flush. `presented` = the frame showed something
 /// new; only then does [`Ede::frame_serial`] move, so a `since` capture of
@@ -405,23 +432,25 @@ pub const HIDDEN_FRAME_INTERVAL: Duration = Duration::from_secs(1);
 /// callbacks at the refresh rate only when the output shows it and it is
 /// its primary output (most of the window on it); every other surface at
 /// most once per [`HIDDEN_FRAME_INTERVAL`].
+///
+/// #EXP-2568: the callbacks go out at the frame's render (udev: its queued
+/// flip), not at its vblank. Sent at the vblank, a client could only start
+/// its next frame after it, and on the GPU rig (`lag-gpu.sh`) that cost the
+/// IDE under CPU load (stressed click p50 36 → 48 ms, wheel 10 → 16 ms).
+/// The real presentation time is wp_presentation's
+/// ([`take_presentation_feedback`]).
 pub fn frame_done(state: &mut Ede, output: &Output, presented: bool) {
     if presented {
         state.frame_serial += 1;
     }
     let now = state.start_time.elapsed();
-    let locked = state.is_locked();
-    let fullscreen = state.fullscreen_on(output);
+    let shown = ShownOn::new(state, output);
     for window in state.desk.space.elements() {
-        let shown = !locked && fullscreen.as_ref().is_none_or(|f| f == window) && primary_output(state, window).as_ref() == Some(output);
-        let primary = shown.then(|| output.clone());
+        let primary = shown.window(state, window);
         window.send_frame(output, now, Some(HIDDEN_FRAME_INTERVAL), |_, _| primary.clone());
     }
     for layer in layer_map_for_output(output).layers() {
-        // #EDE-107, #EDE-225: above a fullscreen window only a sealed
-        // prompt and the shell's overlays show.
-        let shown = !locked && (fullscreen.is_none() || is_above_fullscreen(layer));
-        let primary = shown.then(|| output.clone());
+        let primary = shown.layer(layer);
         layer.send_frame(output, now, Some(HIDDEN_FRAME_INTERVAL), |_, _| primary.clone());
     }
     state.lock_frame_done(output, now);
@@ -429,6 +458,36 @@ pub fn frame_done(state: &mut Ede, output: &Output, presented: bool) {
     state.popups.cleanup();
     layer_map_for_output(output).cleanup();
     let _ = state.display_handle.flush_clients();
+}
+
+/// #EXP-2568: the wp_presentation feedback of the surfaces a frame of
+/// `output` drew (`states` = its render element states), the surfaces
+/// [`frame_done`] paces at the refresh rate. Marked presented when the
+/// frame shows (udev: its vblank, with the kernel's timestamp; headless:
+/// the virtual vblank), discarded when it never does (dropped).
+pub fn take_presentation_feedback(state: &Ede, output: &Output, states: &smithay::backend::renderer::element::RenderElementStates) -> smithay::desktop::utils::OutputPresentationFeedback {
+    use smithay::desktop::utils::{surface_presentation_feedback_flags_from_states, OutputPresentationFeedback};
+    let mut feedback = OutputPresentationFeedback::new(output);
+    let shown = ShownOn::new(state, output);
+    for window in state.desk.space.elements() {
+        let primary = shown.window(state, window);
+        window.take_presentation_feedback(&mut feedback, |_, _| primary.clone(), |s, _| surface_presentation_feedback_flags_from_states(s, None, states));
+    }
+    for layer in layer_map_for_output(output).layers() {
+        let primary = shown.layer(layer);
+        layer.take_presentation_feedback(&mut feedback, |_, _| primary.clone(), |s, _| surface_presentation_feedback_flags_from_states(s, None, states));
+    }
+    feedback
+}
+
+/// The clock wp_presentation timestamps are on (CLOCK_MONOTONIC).
+pub fn presentation_clock() -> u32 {
+    <smithay::utils::Monotonic as smithay::utils::ClockSource>::ID as u32
+}
+
+/// Now, on [`presentation_clock`].
+pub fn presentation_now() -> smithay::utils::Time<smithay::utils::Monotonic> {
+    smithay::utils::Clock::<smithay::utils::Monotonic>::new().now()
 }
 
 /// #EXP-2555: a client still waits for a frame callback [`frame_done`]
