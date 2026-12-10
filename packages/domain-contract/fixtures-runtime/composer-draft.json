@@ -48,6 +48,14 @@
         "id": "6f1c2a40-0000-4000-8000-000000000006"
       },
       "key": "newChat:6f1c2a40-0000-4000-8000-000000000006"
+    },
+    {
+      "name": "the New composer (one per person)",
+      "target": {
+        "kind": "new",
+        "id": "u-0000-4000-8000-000000000009"
+      },
+      "key": "new:u-0000-4000-8000-000000000009"
     }
   ],
   "unparsable": [
@@ -152,5 +160,13 @@
       },
       "expected": ""
     }
-  ]
+  ],
+  "emptyState": {
+    "tab": null,
+    "teams": "all",
+    "issue": null,
+    "picks": {},
+    "attachmentIds": [],
+    "expanded": false
+  }
 }

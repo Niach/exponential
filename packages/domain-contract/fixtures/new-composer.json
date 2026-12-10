@@ -1,0 +1,980 @@
+{
+  "$comment": "#EXP-2696 (owner 2026-12-10, plan v2 approved; SUPERSEDES the launch dialog's 'Start a session' title, its 'Implement …' subject line and implement button, composer-home.json's AGENT ROW (the round circles) and composer-context-row.json (#EXP-2668, parked), and REPLACES the New issue draft PAGE of issue-draft.json as the place a new issue is written): THE NEW COMPOSER, ONE for issues and chats behind the one New button, x4 the same (web components/new-composer/, desktop ui::new_composer, iOS NewComposerView, Android NewComposerScreen), Linear's composer look and flow. PRESENTATION (`composerPresentation`): phones ALWAYS full screen (a pushed full-screen page like today's New issue page and Agent tab, the tabs under the top bar, the text filling the page, the bottom row + actions standing on the keyboard); md+ = a FLOATING card `presentation.floatingWidth` px wide, `presentation.topOffset` px from the top over a dim scrim, `expand` grows it to `presentation.expandedWidth` x most of the height. TOP ROW (`composerTabs`): genUI Tabs `variant: quiet` (the selection slides, genUI's indicator): `issue` (concept issue-new, `copy.issue`), then the viewer's agents in agent-settings.json `orderedAgents` order (the Assistant first; each its agent icon in its colour), then a DIVIDER and the viewer's ONLINE CODING devices (desktop app / CLI daemon; concept device), a device = a Temporary session on it (the old dotted circle). At most `tabs.maxVisible[formFactor]` tabs show, the rest sit in the `···` menu (concept more) after the row; the SELECTED tab never hides (it takes the last visible place). The default pick: the Assistant, else the first agent, else Issue; an opener seeds it (New issue = `issue`, an agent's page = that agent, a device's page = that device). Right end on md+: the TEAM FILTER, `expand` and `close`; phones: the team filter lives in `···` and the page's Back closes. TEAM FILTER (`teamFilterPick`, `teamFilterLabel`): THE genUI Select (multiple, subtle trigger); its first row `copy.allTeams` (value `teamFilter.allValue`) is the default and the ONLY checked row; the single teams below it (header `copy.teams`) start UNCHECKED; picking a team from All checks JUST it, further picks toggle, unchecking the last or checking every team returns to All. There is no active team and no 'Only <team>' row. It scopes the chat (teams the Assistant may touch) and the issue's team options. BOTTOM ROW (`composerBottomRow`) = what the selected tab needs, left to right, then `+` (the ONE Menu, composer-menu.json) and the primary action pinned right: issue = `bottomRow.issue` (the team > board pick FIRST, #48, then status, priority, assignee, labels: the issue property chips) + `copy.createIssue` (phones `copy.create`); an agent = `bottomRow.agent` (device, account: the agent's own, READ-ONLY; model read-only when its definition pins one); a device = `bottomRow.device` (repository, model + effort, account, all picks) + send. Every value is THE genUI Select `triggerVariant: subtle`; read-only = the same Select `readOnly`: plain muted text, NO chevron, NO lock glyph, never opens (its reason only as the tooltip / long-press / accessibility label). Switching tabs animates: the indicator slides, the bottom row cross-fades and the card eases its height (`motion.switchMs`, $motion.standard; reduced motion = instant). The ACTION CLUSTER (`+`, send / Create) NEVER shrinks or clips: the field row shrinks first (each Select ellipsizes, then the row scrolls behind a fade). TEXT: ONE field for every tab, kept across switches (the issue's description IS the chat's prompt); the Issue tab adds the TITLE above it (kept while another tab shows). Issues, PRs, files, sessions and people are INLINE CHIPS anywhere in the text (`#`/`@` or + > Context, composer-menu.json), stored as GFM (`#IDENT`, `@<email>`), Backspace removes a whole chip. No title line ('Start a session'), no 'Implement …' line, no implement button. CLOSING (`composerDismiss`): Escape, close and a click outside NEVER discard: a draft with content (`composerHasContent`: text, a title or a file; picks alone never) stays (composer-draft.json `new:` key, its `state`), the New button shows its draft DOT and a toast `copy.draftSaved` · `copy.reopen`; reopening restores everything (tab, teams, picks, text and chips, files, caret, scroll, expanded); `copy.discard` in `···` discards; a send / Create deletes the draft. Session and comment composers are NOT this composer: a session's reply composer and the issue comment composer stay ONE LINE (growing only while the text wraps); the reply composer carries the device and account Selects inline before `+` and send.",
+  "testIds": {
+    "root": "new-composer",
+    "tabs": "new-composer-tabs",
+    "more": "new-composer-more",
+    "teamFilter": "new-composer-teams",
+    "expand": "new-composer-expand",
+    "close": "new-composer-close",
+    "title": "new-composer-title",
+    "field": "new-composer-field",
+    "bottomRow": "new-composer-row",
+    "plus": "new-composer-plus",
+    "action": "new-composer-action",
+    "dot": "new-button-draft-dot"
+  },
+  "copy": {
+    "issue": "Issue",
+    "createIssue": "Create issue",
+    "create": "Create",
+    "allTeams": "All teams",
+    "teams": "Teams",
+    "teamsCount": "{count} teams",
+    "more": "More",
+    "expand": "Expand",
+    "collapse": "Collapse",
+    "close": "Close",
+    "discard": "Discard draft",
+    "draftSaved": "Draft saved",
+    "reopen": "Reopen",
+    "titlePlaceholder": "Issue title",
+    "descriptionPlaceholder": "Add description…",
+    "agentPlaceholder": "Message {name}…",
+    "devicePlaceholder": "What should we build on {device}?"
+  },
+  "presentation": {
+    "floatingWidth": 880,
+    "expandedWidth": 1120,
+    "topOffset": 120
+  },
+  "motion": {
+    "switchMs": 180
+  },
+  "tabs": {
+    "maxVisible": {
+      "wide": 7,
+      "phone": 3
+    }
+  },
+  "bottomRow": {
+    "issue": [
+      "teamBoard",
+      "status",
+      "priority",
+      "assignee",
+      "labels"
+    ],
+    "agent": [
+      "device",
+      "account",
+      "model"
+    ],
+    "device": [
+      "repository",
+      "model",
+      "account"
+    ]
+  },
+  "teamFilter": {
+    "allValue": "all"
+  },
+  "tabsCases": [
+    {
+      "name": "wide: Issue, the Assistant first, agents, a divider, the online coding device; the Assistant is the default",
+      "input": {
+        "agents": [
+          {
+            "id": "a0",
+            "name": "Assistant",
+            "role": "assistant",
+            "sortOrder": 0,
+            "ownerId": "u1"
+          },
+          {
+            "id": "a1",
+            "name": "Builder",
+            "sortOrder": 1,
+            "ownerId": "u2"
+          },
+          {
+            "id": "a2",
+            "name": "Bug hunter",
+            "sortOrder": 2,
+            "ownerId": "u2"
+          },
+          {
+            "id": "a3",
+            "name": "Release",
+            "sortOrder": 3,
+            "ownerId": "u2"
+          }
+        ],
+        "me": "u1",
+        "devices": [
+          {
+            "id": "d1",
+            "name": "niach-mint",
+            "online": true,
+            "coding": true
+          },
+          {
+            "id": "d2",
+            "name": "MacBook",
+            "online": false,
+            "coding": true
+          },
+          {
+            "id": "d3",
+            "name": "iPhone",
+            "online": true,
+            "coding": false
+          }
+        ],
+        "picked": null,
+        "formFactor": "wide"
+      },
+      "expected": {
+        "visible": [
+          {
+            "value": "issue",
+            "kind": "issue",
+            "label": "Issue",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a0",
+            "kind": "agent",
+            "label": "Assistant",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a1",
+            "kind": "agent",
+            "label": "Builder",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a2",
+            "kind": "agent",
+            "label": "Bug hunter",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a3",
+            "kind": "agent",
+            "label": "Release",
+            "separatorBefore": false
+          },
+          {
+            "value": "device:d1",
+            "kind": "device",
+            "label": "niach-mint",
+            "separatorBefore": true
+          }
+        ],
+        "overflow": [],
+        "selected": "agent:a0"
+      }
+    },
+    {
+      "name": "an opener seeds Issue",
+      "input": {
+        "agents": [
+          {
+            "id": "a0",
+            "name": "Assistant",
+            "role": "assistant",
+            "sortOrder": 0,
+            "ownerId": "u1"
+          },
+          {
+            "id": "a1",
+            "name": "Builder",
+            "sortOrder": 1,
+            "ownerId": "u2"
+          },
+          {
+            "id": "a2",
+            "name": "Bug hunter",
+            "sortOrder": 2,
+            "ownerId": "u2"
+          },
+          {
+            "id": "a3",
+            "name": "Release",
+            "sortOrder": 3,
+            "ownerId": "u2"
+          }
+        ],
+        "me": "u1",
+        "devices": [
+          {
+            "id": "d1",
+            "name": "niach-mint",
+            "online": true,
+            "coding": true
+          },
+          {
+            "id": "d2",
+            "name": "MacBook",
+            "online": false,
+            "coding": true
+          },
+          {
+            "id": "d3",
+            "name": "iPhone",
+            "online": true,
+            "coding": false
+          }
+        ],
+        "picked": "issue",
+        "formFactor": "wide"
+      },
+      "expected": {
+        "visible": [
+          {
+            "value": "issue",
+            "kind": "issue",
+            "label": "Issue",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a0",
+            "kind": "agent",
+            "label": "Assistant",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a1",
+            "kind": "agent",
+            "label": "Builder",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a2",
+            "kind": "agent",
+            "label": "Bug hunter",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a3",
+            "kind": "agent",
+            "label": "Release",
+            "separatorBefore": false
+          },
+          {
+            "value": "device:d1",
+            "kind": "device",
+            "label": "niach-mint",
+            "separatorBefore": true
+          }
+        ],
+        "overflow": [],
+        "selected": "issue"
+      }
+    },
+    {
+      "name": "an unknown pick falls back to the default",
+      "input": {
+        "agents": [
+          {
+            "id": "a0",
+            "name": "Assistant",
+            "role": "assistant",
+            "sortOrder": 0,
+            "ownerId": "u1"
+          },
+          {
+            "id": "a1",
+            "name": "Builder",
+            "sortOrder": 1,
+            "ownerId": "u2"
+          },
+          {
+            "id": "a2",
+            "name": "Bug hunter",
+            "sortOrder": 2,
+            "ownerId": "u2"
+          },
+          {
+            "id": "a3",
+            "name": "Release",
+            "sortOrder": 3,
+            "ownerId": "u2"
+          }
+        ],
+        "me": "u1",
+        "devices": [
+          {
+            "id": "d1",
+            "name": "niach-mint",
+            "online": true,
+            "coding": true
+          },
+          {
+            "id": "d2",
+            "name": "MacBook",
+            "online": false,
+            "coding": true
+          },
+          {
+            "id": "d3",
+            "name": "iPhone",
+            "online": true,
+            "coding": false
+          }
+        ],
+        "picked": "agent:gone",
+        "formFactor": "wide"
+      },
+      "expected": {
+        "visible": [
+          {
+            "value": "issue",
+            "kind": "issue",
+            "label": "Issue",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a0",
+            "kind": "agent",
+            "label": "Assistant",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a1",
+            "kind": "agent",
+            "label": "Builder",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a2",
+            "kind": "agent",
+            "label": "Bug hunter",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a3",
+            "kind": "agent",
+            "label": "Release",
+            "separatorBefore": false
+          },
+          {
+            "value": "device:d1",
+            "kind": "device",
+            "label": "niach-mint",
+            "separatorBefore": true
+          }
+        ],
+        "overflow": [],
+        "selected": "agent:a0"
+      }
+    },
+    {
+      "name": "phone: three tabs, the rest in ···",
+      "input": {
+        "agents": [
+          {
+            "id": "a0",
+            "name": "Assistant",
+            "role": "assistant",
+            "sortOrder": 0,
+            "ownerId": "u1"
+          },
+          {
+            "id": "a1",
+            "name": "Builder",
+            "sortOrder": 1,
+            "ownerId": "u2"
+          },
+          {
+            "id": "a2",
+            "name": "Bug hunter",
+            "sortOrder": 2,
+            "ownerId": "u2"
+          },
+          {
+            "id": "a3",
+            "name": "Release",
+            "sortOrder": 3,
+            "ownerId": "u2"
+          }
+        ],
+        "me": "u1",
+        "devices": [
+          {
+            "id": "d1",
+            "name": "niach-mint",
+            "online": true,
+            "coding": true
+          },
+          {
+            "id": "d2",
+            "name": "MacBook",
+            "online": false,
+            "coding": true
+          },
+          {
+            "id": "d3",
+            "name": "iPhone",
+            "online": true,
+            "coding": false
+          }
+        ],
+        "picked": null,
+        "formFactor": "phone"
+      },
+      "expected": {
+        "visible": [
+          {
+            "value": "issue",
+            "kind": "issue",
+            "label": "Issue",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a0",
+            "kind": "agent",
+            "label": "Assistant",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a1",
+            "kind": "agent",
+            "label": "Builder",
+            "separatorBefore": false
+          }
+        ],
+        "overflow": [
+          {
+            "value": "agent:a2",
+            "kind": "agent",
+            "label": "Bug hunter",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a3",
+            "kind": "agent",
+            "label": "Release",
+            "separatorBefore": false
+          },
+          {
+            "value": "device:d1",
+            "kind": "device",
+            "label": "niach-mint",
+            "separatorBefore": false
+          }
+        ],
+        "selected": "agent:a0"
+      }
+    },
+    {
+      "name": "phone: a picked device takes the last visible place, keeping its divider",
+      "input": {
+        "agents": [
+          {
+            "id": "a0",
+            "name": "Assistant",
+            "role": "assistant",
+            "sortOrder": 0,
+            "ownerId": "u1"
+          },
+          {
+            "id": "a1",
+            "name": "Builder",
+            "sortOrder": 1,
+            "ownerId": "u2"
+          },
+          {
+            "id": "a2",
+            "name": "Bug hunter",
+            "sortOrder": 2,
+            "ownerId": "u2"
+          },
+          {
+            "id": "a3",
+            "name": "Release",
+            "sortOrder": 3,
+            "ownerId": "u2"
+          }
+        ],
+        "me": "u1",
+        "devices": [
+          {
+            "id": "d1",
+            "name": "niach-mint",
+            "online": true,
+            "coding": true
+          },
+          {
+            "id": "d2",
+            "name": "MacBook",
+            "online": false,
+            "coding": true
+          },
+          {
+            "id": "d3",
+            "name": "iPhone",
+            "online": true,
+            "coding": false
+          }
+        ],
+        "picked": "device:d1",
+        "formFactor": "phone"
+      },
+      "expected": {
+        "visible": [
+          {
+            "value": "issue",
+            "kind": "issue",
+            "label": "Issue",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a0",
+            "kind": "agent",
+            "label": "Assistant",
+            "separatorBefore": false
+          },
+          {
+            "value": "device:d1",
+            "kind": "device",
+            "label": "niach-mint",
+            "separatorBefore": true
+          }
+        ],
+        "overflow": [
+          {
+            "value": "agent:a1",
+            "kind": "agent",
+            "label": "Builder",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a2",
+            "kind": "agent",
+            "label": "Bug hunter",
+            "separatorBefore": false
+          },
+          {
+            "value": "agent:a3",
+            "kind": "agent",
+            "label": "Release",
+            "separatorBefore": false
+          }
+        ],
+        "selected": "device:d1"
+      }
+    },
+    {
+      "name": "no agents: Issue is the default",
+      "input": {
+        "agents": [],
+        "me": "u1",
+        "devices": [],
+        "picked": null,
+        "formFactor": "wide"
+      },
+      "expected": {
+        "visible": [
+          {
+            "value": "issue",
+            "kind": "issue",
+            "label": "Issue",
+            "separatorBefore": false
+          }
+        ],
+        "overflow": [],
+        "selected": "issue"
+      }
+    }
+  ],
+  "bottomRowCases": [
+    {
+      "name": "issue: the property chips, team > board first, Create",
+      "input": {
+        "kind": "issue"
+      },
+      "expected": {
+        "fields": [
+          {
+            "id": "teamBoard",
+            "mode": "pick"
+          },
+          {
+            "id": "status",
+            "mode": "pick"
+          },
+          {
+            "id": "priority",
+            "mode": "pick"
+          },
+          {
+            "id": "assignee",
+            "mode": "pick"
+          },
+          {
+            "id": "labels",
+            "mode": "pick"
+          }
+        ],
+        "action": "create"
+      }
+    },
+    {
+      "name": "the Assistant: its device and account read-only, model pickable",
+      "input": {
+        "kind": "agent",
+        "assistant": true
+      },
+      "expected": {
+        "fields": [
+          {
+            "id": "device",
+            "mode": "read"
+          },
+          {
+            "id": "account",
+            "mode": "read"
+          },
+          {
+            "id": "model",
+            "mode": "pick"
+          }
+        ],
+        "action": "send"
+      }
+    },
+    {
+      "name": "an agent pinning a model: everything read-only",
+      "input": {
+        "kind": "agent",
+        "pinsModel": true
+      },
+      "expected": {
+        "fields": [
+          {
+            "id": "device",
+            "mode": "read"
+          },
+          {
+            "id": "account",
+            "mode": "read"
+          },
+          {
+            "id": "model",
+            "mode": "read"
+          }
+        ],
+        "action": "send"
+      }
+    },
+    {
+      "name": "a device: repository, model, account, all picks",
+      "input": {
+        "kind": "device"
+      },
+      "expected": {
+        "fields": [
+          {
+            "id": "repository",
+            "mode": "pick"
+          },
+          {
+            "id": "model",
+            "mode": "pick"
+          },
+          {
+            "id": "account",
+            "mode": "pick"
+          }
+        ],
+        "action": "send"
+      }
+    }
+  ],
+  "teamFilterCases": [
+    {
+      "name": "from All, a team checks just it",
+      "input": {
+        "current": "all",
+        "pick": "t2",
+        "teamIds": [
+          "t1",
+          "t2",
+          "t3"
+        ]
+      },
+      "expected": [
+        "t2"
+      ]
+    },
+    {
+      "name": "a second team adds it, in team order",
+      "input": {
+        "current": [
+          "t2"
+        ],
+        "pick": "t1",
+        "teamIds": [
+          "t1",
+          "t2",
+          "t3"
+        ]
+      },
+      "expected": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "name": "unchecking the last team returns to All",
+      "input": {
+        "current": [
+          "t2"
+        ],
+        "pick": "t2",
+        "teamIds": [
+          "t1",
+          "t2",
+          "t3"
+        ]
+      },
+      "expected": "all"
+    },
+    {
+      "name": "checking every team returns to All",
+      "input": {
+        "current": [
+          "t1",
+          "t2"
+        ],
+        "pick": "t3",
+        "teamIds": [
+          "t1",
+          "t2",
+          "t3"
+        ]
+      },
+      "expected": "all"
+    },
+    {
+      "name": "All teams resets",
+      "input": {
+        "current": [
+          "t1"
+        ],
+        "pick": "all",
+        "teamIds": [
+          "t1",
+          "t2",
+          "t3"
+        ]
+      },
+      "expected": "all"
+    },
+    {
+      "name": "an unknown team changes nothing",
+      "input": {
+        "current": [
+          "t1"
+        ],
+        "pick": "tx",
+        "teamIds": [
+          "t1",
+          "t2",
+          "t3"
+        ]
+      },
+      "expected": [
+        "t1"
+      ]
+    }
+  ],
+  "teamLabelCases": [
+    {
+      "name": "All",
+      "input": {
+        "current": "all",
+        "teams": [
+          {
+            "id": "t1",
+            "name": "Erechnung"
+          },
+          {
+            "id": "t2",
+            "name": "Exponential"
+          },
+          {
+            "id": "t3",
+            "name": "Nova"
+          }
+        ]
+      },
+      "expected": "All teams"
+    },
+    {
+      "name": "one team: its name",
+      "input": {
+        "current": [
+          "t2"
+        ],
+        "teams": [
+          {
+            "id": "t1",
+            "name": "Erechnung"
+          },
+          {
+            "id": "t2",
+            "name": "Exponential"
+          },
+          {
+            "id": "t3",
+            "name": "Nova"
+          }
+        ]
+      },
+      "expected": "Exponential"
+    },
+    {
+      "name": "several: a count",
+      "input": {
+        "current": [
+          "t1",
+          "t3"
+        ],
+        "teams": [
+          {
+            "id": "t1",
+            "name": "Erechnung"
+          },
+          {
+            "id": "t2",
+            "name": "Exponential"
+          },
+          {
+            "id": "t3",
+            "name": "Nova"
+          }
+        ]
+      },
+      "expected": "2 teams"
+    }
+  ],
+  "dismissCases": [
+    {
+      "name": "Escape with text keeps it and toasts",
+      "input": {
+        "how": "escape",
+        "hasContent": true
+      },
+      "expected": {
+        "keep": true,
+        "toast": true
+      }
+    },
+    {
+      "name": "a click outside with text keeps it",
+      "input": {
+        "how": "outside",
+        "hasContent": true
+      },
+      "expected": {
+        "keep": true,
+        "toast": true
+      }
+    },
+    {
+      "name": "close on an empty composer leaves silently",
+      "input": {
+        "how": "close",
+        "hasContent": false
+      },
+      "expected": {
+        "keep": false,
+        "toast": false
+      }
+    },
+    {
+      "name": "Discard drops it",
+      "input": {
+        "how": "discard",
+        "hasContent": true
+      },
+      "expected": {
+        "keep": false,
+        "toast": false
+      }
+    },
+    {
+      "name": "a send drops it",
+      "input": {
+        "how": "sent",
+        "hasContent": true
+      },
+      "expected": {
+        "keep": false,
+        "toast": false
+      }
+    }
+  ],
+  "contentCases": [
+    {
+      "name": "whitespace only is empty",
+      "input": {
+        "text": "  \n"
+      },
+      "expected": false
+    },
+    {
+      "name": "a title alone is content",
+      "input": {
+        "text": "",
+        "title": "Fix the dot"
+      },
+      "expected": true
+    },
+    {
+      "name": "a file alone is content",
+      "input": {
+        "text": "",
+        "attachmentIds": [
+          "f1"
+        ]
+      },
+      "expected": true
+    },
+    {
+      "name": "text is content",
+      "input": {
+        "text": "hi"
+      },
+      "expected": true
+    }
+  ],
+  "presentationCases": [
+    {
+      "name": "phones are always full screen",
+      "input": {
+        "formFactor": "phone",
+        "expanded": false
+      },
+      "expected": "fullscreen"
+    },
+    {
+      "name": "phones ignore expand",
+      "input": {
+        "formFactor": "phone",
+        "expanded": true
+      },
+      "expected": "fullscreen"
+    },
+    {
+      "name": "wide floats",
+      "input": {
+        "formFactor": "wide",
+        "expanded": false
+      },
+      "expected": "floating"
+    },
+    {
+      "name": "wide expanded",
+      "input": {
+        "formFactor": "wide",
+        "expanded": true
+      },
+      "expected": "expanded"
+    }
+  ]
+}

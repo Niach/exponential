@@ -64,7 +64,7 @@ describe(`composerDrafts`, () => {
   it(`upserts the caller's row for the key after a team read check`, async () => {
     const result = await caller.upsert({ teamId: TEAM, key: KEY, text: `half a thought` })
     expect(h.resolveTeamAccess).toHaveBeenCalledWith(`actor`, TEAM, `read`)
-    expect(h.inserted).toEqual([{ userId: `actor`, teamId: TEAM, key: KEY, text: `half a thought` }])
+    expect(h.inserted).toEqual([{ userId: `actor`, teamId: TEAM, key: KEY, text: `half a thought`, state: null }])
     expect(h.conflicts).toHaveLength(1)
     expect(result.txId).toBe(42)
   })
@@ -86,5 +86,16 @@ describe(`composerDrafts`, () => {
     expect(result).toEqual({ txId: 42, deleted: true })
     expect(h.deletes).toBe(1)
     expect(h.resolveTeamAccess).not.toHaveBeenCalled()
+  })
+
+  test(`#EXP-2696: a new: key keeps its state, and a title alone is content`, async () => {
+    const state = { tab: `issue`, issue: { title: `Fix the dot` } }
+    await caller.upsert({ teamId: TEAM, key: `new:actor`, text: ``, state })
+    expect(h.inserted).toEqual([{ userId: `actor`, teamId: TEAM, key: `new:actor`, text: ``, state }])
+  })
+
+  test(`#EXP-2696: state on another kind is dropped`, async () => {
+    await caller.upsert({ teamId: TEAM, key: KEY, text: `hi`, state: { tab: `issue` } })
+    expect(h.inserted).toEqual([{ userId: `actor`, teamId: TEAM, key: KEY, text: `hi`, state: null }])
   })
 })

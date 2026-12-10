@@ -5,6 +5,7 @@ import {
   COMPOSER_DRAFT_KEY_MAX,
   parseComposerDraftKey,
 } from "@exp/domain-contract/composer-draft"
+import { composerHasContent } from "@exp/domain-contract/new-composer"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
 import { composerDrafts } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/team-membership"
@@ -19,6 +20,9 @@ import { resolveTeamAccess } from "@/lib/team-membership"
 
 /** Long enough for any message a composer sends. */
 export const COMPOSER_DRAFT_TEXT_MAX = 100_000
+
+/** The New composer's state stays small (ids and a title). */
+export const COMPOSER_DRAFT_STATE_MAX = 16_000
 
 const keySchema = z
   .string()
@@ -36,11 +40,26 @@ export const composerDraftsRouter = router({
         teamId: z.string().uuid(),
         key: keySchema,
         text: z.string().max(COMPOSER_DRAFT_TEXT_MAX),
+        // #EXP-2696: the New composer's restorable state (`new:` keys only).
+        state: z
+          .record(z.string(), z.unknown())
+          .nullish()
+          .refine((state) => state == null || JSON.stringify(state).length <= COMPOSER_DRAFT_STATE_MAX, {
+            message: `Draft state too large`,
+          }),
       })
     )
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id
-      if (input.text.trim().length === 0) {
+      const state = parseComposerDraftKey(input.key)?.kind === `new` ? (input.state ?? null) : null
+      const issue = state?.issue as { title?: unknown } | null | undefined
+      const attachmentIds = state?.attachmentIds
+      const hasContent = composerHasContent({
+        text: input.text,
+        title: typeof issue?.title === `string` ? issue.title : null,
+        attachmentIds: Array.isArray(attachmentIds) ? (attachmentIds as string[]) : null,
+      })
+      if (!hasContent) {
         throw new TRPCError({
           code: `BAD_REQUEST`,
           message: `An empty draft is a delete`,
@@ -51,10 +70,10 @@ export const composerDraftsRouter = router({
         const txId = await generateTxId(tx)
         const [draft] = await tx
           .insert(composerDrafts)
-          .values({ userId, teamId: input.teamId, key: input.key, text: input.text })
+          .values({ userId, teamId: input.teamId, key: input.key, text: input.text, state })
           .onConflictDoUpdate({
             target: [composerDrafts.userId, composerDrafts.key],
-            set: { teamId: input.teamId, text: input.text, updatedAt: new Date() },
+            set: { teamId: input.teamId, text: input.text, state, updatedAt: new Date() },
           })
           .returning()
         return { draft, txId }

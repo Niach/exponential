@@ -1,0 +1,71 @@
+{
+  "testIds": {
+    "root": "new-composer",
+    "tabs": "new-composer-tabs",
+    "more": "new-composer-more",
+    "teamFilter": "new-composer-teams",
+    "expand": "new-composer-expand",
+    "close": "new-composer-close",
+    "title": "new-composer-title",
+    "field": "new-composer-field",
+    "bottomRow": "new-composer-row",
+    "plus": "new-composer-plus",
+    "action": "new-composer-action",
+    "dot": "new-button-draft-dot"
+  },
+  "copy": {
+    "issue": "Issue",
+    "createIssue": "Create issue",
+    "create": "Create",
+    "allTeams": "All teams",
+    "teams": "Teams",
+    "teamsCount": "{count} teams",
+    "more": "More",
+    "expand": "Expand",
+    "collapse": "Collapse",
+    "close": "Close",
+    "discard": "Discard draft",
+    "draftSaved": "Draft saved",
+    "reopen": "Reopen",
+    "titlePlaceholder": "Issue title",
+    "descriptionPlaceholder": "Add description…",
+    "agentPlaceholder": "Message {name}…",
+    "devicePlaceholder": "What should we build on {device}?"
+  },
+  "presentation": {
+    "floatingWidth": 880,
+    "expandedWidth": 1120,
+    "topOffset": 120
+  },
+  "motion": {
+    "switchMs": 180
+  },
+  "tabs": {
+    "maxVisible": {
+      "wide": 7,
+      "phone": 3
+    }
+  },
+  "bottomRow": {
+    "issue": [
+      "teamBoard",
+      "status",
+      "priority",
+      "assignee",
+      "labels"
+    ],
+    "agent": [
+      "device",
+      "account",
+      "model"
+    ],
+    "device": [
+      "repository",
+      "model",
+      "account"
+    ]
+  },
+  "teamFilter": {
+    "allValue": "all"
+  }
+}

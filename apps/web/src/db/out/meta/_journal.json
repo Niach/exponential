@@ -2402,6 +2402,13 @@
       "when": 1796905302862,
       "tag": "0342_exp2679_event_webhooks",
       "breakpoints": true
+    },
+    {
+      "idx": 343,
+      "version": "7",
+      "when": 1796920460282,
+      "tag": "0343_exp2696_composer_draft_state",
+      "breakpoints": true
     }
   ]
 }

@@ -4504,6 +4504,9 @@ export const composerDrafts = pgTable(
       .references(() => teams.id, { onDelete: `cascade` }),
     key: varchar({ length: 80 }).notNull(),
     text: text().notNull().default(``),
+    // #EXP-2696 (composer-draft.json `state`): what reopening the New
+    // composer restores besides the text; null for every other kind.
+    state: jsonb(),
     ...timestamps,
   },
   (table) => [
