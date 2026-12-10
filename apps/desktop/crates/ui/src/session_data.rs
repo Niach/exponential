@@ -1986,89 +1986,11 @@ fn derive_chats_model(team_id: &str, groups: &[ChatsListGroup], cx: &App) -> Cha
     ChatsModel { list, archived, agent_rows, app_rows }
 }
 
-/// #FEED-232 / #PERF-10: each team agent's unread replies in MY
-/// conversation with it (the Chats model's `agent_rows[].unread_count`),
-/// derived alone: the rail reads only these, and the whole model (every
-/// chat's preview and time) was most of a rail derive.
-/// #PERF-31: the ids of `me`'s root sessions with an agent, in the
-/// collection's order: [`agent_unread_counts`]' candidates, ONE pass per
-/// sessions write (each team's call walked every synced session).
-fn my_agent_roots(me: &str, cx: &App) -> Rc<Vec<String>> {
-    type Memo = Option<((gpui::EntityId, u64, String), Rc<Vec<String>>)>;
-    thread_local! {
-        static MEMO: std::cell::RefCell<Memo> = const { std::cell::RefCell::new(None) };
-    }
-    let Some(store) = Store::try_global(cx) else { return Rc::default() };
-    let sessions = &store.collections().sessions;
-    let key = (sessions.entity_id(), sessions.read(cx).revision(), me.to_string());
-    if let Some(hit) = MEMO.with(|memo| memo.borrow().as_ref().filter(|(at, _)| *at == key).map(|(_, ids)| ids.clone())) {
-        return hit;
-    }
-    let ids: Rc<Vec<String>> = Rc::new(
-        sessions
-            .read(cx)
-            .iter()
-            .filter(|session| session.parent_id.as_deref().is_none_or(str::is_empty) && session.user_id.as_deref() == Some(me) && session.agent_id.is_some())
-            .map(|session| session.id.clone())
-            .collect(),
-    );
-    MEMO.with(|memo| *memo.borrow_mut() = Some((key, ids.clone())));
-    ids
-}
-
-pub(crate) fn agent_unread_counts(team_id: &str, cx: &App) -> HashMap<String, usize> {
-    let Some(store) = Store::try_global(cx) else {
-        return HashMap::new();
-    };
-    let collections = store.collections();
-    let me = crate::queries::active_account(cx).map(|account| account.user_id);
-    let Some(me) = me else {
-        return agents_in_team(team_id, cx).into_iter().map(|agent| (agent.agent_id, 0)).collect();
-    };
-    let team_ids = synced_team_ids(cx);
-    let sessions = collections.sessions.read(cx);
-    // `agent_chat_rows`' conversation (`agent_chat_of`, #EXP-1990): the
-    // agent's group chat, else my first root with it.
-    let mut conversations: HashMap<&str, &SessionRow> = HashMap::new();
-    for session in my_agent_roots(&me, cx).iter().filter_map(|id| sessions.get(id)).filter(|session| in_team_or_personal(session, team_id, &team_ids, Some(me.as_str()))) {
-        if let Some(agent) = session.agent_id.as_deref() {
-            conversations.entry(agent).or_insert(session);
-        }
-    }
-    let session_reads = collections.session_reads.read(cx);
-    agents_in_team(team_id, cx)
-        .into_iter()
-        .map(|agent| {
-            let conversation = match agent.group_chat_id.as_deref() {
-                Some(group) => sessions.get(group).filter(|row| row.is_root()),
-                None => conversations.get(agent.agent_id.as_str()).copied(),
-            };
-            let count = conversation.map_or(0, |conversation| {
-                let keyed = digest_messages_of(&[conversation], cx);
-                let messages: Vec<&MessageRow> = keyed.iter().flat_map(|rows| rows.iter()).collect();
-                let reads: Vec<&SessionReadRow> = session_reads.iter().filter(|read| read.session_id == conversation.id).collect();
-                domain::chats::unread_count(&conversation.id, &messages, &reads)
-            });
-            (agent.agent_id, count)
-        })
-        .collect()
-}
-
 /// #EXP-1837: one agent conversation's badge (`row_badge`), what its
 /// sidebar Agents row carries: its unread agent replies, attention while a
 /// live conversation needs you.
 pub(crate) fn conversation_badge(conversation: &SessionRow, cx: &App) -> domain::nav_badges::CountBadgeValue {
     session_badge(conversation, domain::session_tree::session_asks(conversation), cx)
-}
-
-/// A placed root's badge: its chat row's (`row_badge`: its own unread agent
-/// messages, attention while any live session of its tree (`ids`) asks).
-pub(crate) fn root_badge(root: &SessionRow, ids: &[String], cx: &App) -> domain::nav_badges::CountBadgeValue {
-    let asks = Store::try_global(cx).is_some_and(|store| {
-        let sessions = store.collections().sessions.read(cx);
-        ids.iter().filter_map(|id| sessions.get(id)).any(domain::session_tree::session_asks)
-    });
-    session_badge(root, asks, cx)
 }
 
 fn session_badge(conversation: &SessionRow, needs_you: bool, cx: &App) -> domain::nav_badges::CountBadgeValue {

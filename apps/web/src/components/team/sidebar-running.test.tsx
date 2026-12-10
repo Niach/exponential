@@ -165,11 +165,12 @@ describe(`SidebarRunningSection`, () => {
 })
 
 describe(`the Chats badge (#FEED-232 chatsBadge)`, () => {
-  it(`counts chats needing you or unread, never a running one`, () => {
+  it(`counts chats needing you or unread, never a running one; always muted (#EXP-2666)`, () => {
     expect(chatsBadge([])).toEqual({ count: 0, tone: `muted` })
     // Running alone is not a count.
     expect(chatsBadge([groups[1]])).toEqual({ count: 0, tone: `muted` })
-    expect(chatsBadge(groups)).toEqual({ count: 1, tone: `attention` })
+    // A chat that needs the viewer counts, but never turns the badge yellow.
+    expect(chatsBadge(groups)).toEqual({ count: 1, tone: `muted` })
   })
 
   it(`counts an unread reply muted; an archived chat never`, () => {

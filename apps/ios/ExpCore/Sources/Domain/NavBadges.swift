@@ -37,9 +37,10 @@ public enum NavBadges {
     public static func ciBadge(runs: [CiPage.Run], jobs: [CiPage.Job]) -> Value { CiPage.runningJobs(runs: runs, jobs: jobs) }
 
     // #EXP-2553: the Chats destination (`chatsCases`) and every row's badge
-    // are the shared core's: `ChatsIndex.badges`.
+    // are the shared core's: `ChatsIndex.badges`. #EXP-2666: the Teams tree
+    // never badges (team, folder, agent, session rows, the Teams tab).
 
-    /// An agent row, an app row or a chat-list row (`rowCases`): its unread
+    /// The Assistant row or a chat-list row (`rowCases`): its unread
     /// agent messages, at least 1 while it waits on the viewer.
     public static func rowBadge(unreadCount: Int, needsYou: Bool) -> Value {
         let unread = Swift.max(0, unreadCount)
@@ -47,8 +48,8 @@ public enum NavBadges {
         return unread > 0 ? Value(count: unread, tone: .muted) : .none
     }
 
-    /// A parent's badge over the rows it hides (`sumCases`): a folded folder,
-    /// the phones' Teams tab. Attention while a counted row needs the viewer.
+    /// A parent's badge over the rows it holds (`sumCases`): the phones' More
+    /// cell. Attention while a counted row needs the viewer.
     public static func sumBadges(_ rows: [Value]) -> Value {
         let lit = rows.filter { $0.count > 0 }
         if lit.isEmpty { return .none }
@@ -56,13 +57,6 @@ public enum NavBadges {
             count: lit.reduce(0) { $0 + $1.count },
             tone: lit.contains { $0.tone == .attention } ? .attention : .muted
         )
-    }
-
-    /// A team row (`teamCases`): its share of Needs you, and while folded its
-    /// hidden rows' muted counts (the attention ones are in the share).
-    public static func teamBadge(needsYou: Int, open: Bool, rows: [Value]) -> Value {
-        let hidden = open ? [] : rows.filter { $0.tone == .muted }
-        return sumBadges([Value(count: needsYou, tone: .attention)] + hidden)
     }
 
     public struct NeedsYouCounts: Equatable, Sendable {

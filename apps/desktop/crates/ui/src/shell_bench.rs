@@ -475,11 +475,10 @@ fn sample() -> IdeSidebarInput {
                 mark: "ui-team".into(),
                 open: true,
                 owner: true,
-                needs_you: 0,
                 items: vec![item("board", "b1", "Mobile App"), item("board", "b2", "Launch Marketing"), item("board", "b3", "Product Feedback"), item("agent", "a1", "Triage"), item("agent", "a2", "Release"), item("app", "x1", "CRM"), item("app", "x2", "Release checklist"), item("session", "s1", "Store screenshots")],
                 layout: vec![entry("f1", "folder", None, None, Some("Mobile"), 1.), entry("e1", "item", Some("b1"), Some("f1"), None, 1.), entry("e2", "item", Some("a2"), Some("f1"), None, 2.), entry("e3", "item", Some("x2"), Some("f1"), None, 3.), entry("e4", "item", Some("s1"), Some("f1"), None, 4.)],
             },
-            IdeTeamInput { id: "t2".into(), name: "Side project".into(), mark: "ui-team".into(), open: false, owner: true, needs_you: 2, items: vec![item("board", "b9", "Site")], layout: Vec::new() },
+            IdeTeamInput { id: "t2".into(), name: "Side project".into(), mark: "ui-team".into(), open: false, owner: true, items: vec![item("board", "b9", "Site")], layout: Vec::new() },
         ],
         active: vec![IdeActiveInput { id: "r1".into(), title: "Fix the login redirect".into(), icon: "nav-chats".into(), session_ids: vec!["r1".into()], team_mark: Some("ide:team:t1".into()), team: Some("t1".into()) }],
         repos: vec![IdeRepoInput { id: "repo1".into(), name: "engine".into(), prs: vec![pr("p2", 2, "Faster sync", "sync → main", 0), pr("p3", 3, "Sync tests", "sync-tests → sync", 1)] }],
@@ -800,7 +799,7 @@ fn a_chats_row_drops_only_into_its_team_list() {
     let surface = cx.update(|cx| region.read(cx).surface());
     cx.update(|cx| surface.update(cx, |v, _| v.record_bounds(true)));
     let mut input = demo(Vec::new(), None);
-    input.teams.push(IdeTeamInput { id: "t2".into(), name: "Side project".into(), mark: "ui-team".into(), open: true, owner: true, needs_you: 0, items: vec![item("board", "b9", "Site")], layout: Vec::new() });
+    input.teams.push(IdeTeamInput { id: "t2".into(), name: "Side project".into(), mark: "ui-team".into(), open: true, owner: true, items: vec![item("board", "b9", "Site")], layout: Vec::new() });
     cx.update(|cx| region.update(cx, |region, cx| region.show(input, None, cx)));
     for _ in 0..3 {
         draw(window, &mut cx);
@@ -917,7 +916,6 @@ fn demo(closed: Vec<String>, editing: Option<&str>) -> IdeSidebarInput {
             mark: "ui-team".into(),
             open: true,
             owner: true,
-            needs_you: 0,
             items: vec![item("board", "b1", "Mobile App"), item("board", "b2", "Launch Marketing"), item("board", "b3", "Product Feedback"), item("agent", "a1", "Triage"), item("app", "x1", "Working hours"), item("app", "x2", "Team dashboard"), item("app", "x3", "Release checklist"), item("app", "x4", "CRM"), item("app", "x5", "Leave planner"), item("app", "x6", "Ops desk")],
             layout: vec![entry("e1", "item", Some("b1"), None, None, 1.), entry("fb", "folder", None, None, Some("Product"), 2.), entry("e2", "item", Some("b2"), Some("fb"), None, 1.), entry("e3", "item", Some("b3"), Some("fb"), None, 2.), entry("fa", "folder", None, None, Some("Ops tools"), 3.), entry("e4", "item", Some("x2"), Some("fa"), None, 1.), entry("e5", "item", Some("x1"), Some("fa"), None, 2.)],
         }],

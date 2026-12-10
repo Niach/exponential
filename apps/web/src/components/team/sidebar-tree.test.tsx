@@ -73,7 +73,6 @@ vi.mock(`@/hooks/use-sidebar-teams-data`, () => {
       { agentId: `a-x`, teamId: `t-acme`, name: `Assistant`, icon: ``, color: ``, busy: false, needsYou: false, assistant: true },
       { agentId: `a-1`, teamId: `t-acme`, name: `Triage`, icon: ``, color: ``, busy: false, needsYou: false, assistant: false },
     ],
-    badges: new Map(),
     sessions: [{ id: `s-1`, teamId: `t-acme`, parentId: null }],
     titles: new Map([[`s-1`, `Store screenshots`]]),
     chatRows: new Map(),
@@ -271,12 +270,11 @@ describe(`#EXP-2027 the root rows`, () => {
   })
 })
 
-function renderTeams(needsYou = 0) {
+function renderTeams() {
   return wrap(
     <SidebarTeamsGroup
       teams={[acme]}
       owners={new Set([acme.id])}
-      needsYou={new Map([[acme.id, needsYou]])}
       chatRows={new Map()}
       me="u-1"
       active={sidebarActive(`/t/acme/boards/mobile`)}
@@ -306,11 +304,11 @@ describe(`#EXP-2027 a team`, () => {
     expect(screen.getByTestId(`sidebar-session-row`).textContent).toContain(`Store screenshots`)
   })
 
-  it(`folds on a press (no link) and shows its needs-you count and the … menu`, () => {
-    renderTeams(2)
+  it(`folds on a press (no link), shows the … menu and never a count badge (#EXP-2666)`, () => {
+    renderTeams()
     const row = screen.getByTestId(`sidebar-team-row`)
     expect(row.querySelector(`a`)).toBeNull()
-    expect(within(row).getByTestId(`sidebar-team-badge`).textContent).toBe(`2`)
+    expect(row.querySelector(`[data-slot=badge]`)).toBeNull()
     expect(within(row).getByTestId(`sidebar-team-menu-button`)).toBeTruthy()
     fireEvent.click(within(row).getByText(`Acme`))
     expect(window.localStorage.getItem(sidebarTeamOpenKey(`t-acme`))).toBe(`0`)

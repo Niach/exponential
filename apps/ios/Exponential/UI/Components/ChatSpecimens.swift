@@ -197,7 +197,7 @@ struct ChatListSpecimens: View {
                 .padding(.bottom, 4)
             } else {
                 PhoneDock(
-                    selected: .chats, chatsBadge: NavBadges.Value(count: 2, tone: .attention), newOpen: .constant(false),
+                    selected: .chats, chatsBadge: NavBadges.Value(count: 2, tone: .muted), newOpen: .constant(false),
                     moreOpen: .constant(false)
                 )
             }
@@ -249,8 +249,7 @@ struct PhoneTabBarSpecimens: View {
     private func bar(_ selected: Chats.Shell.Tab, newOpen: Bool = false, moreOpen: Bool = false) -> some View {
         PhoneDock(
             selected: selected,
-            chatsBadge: NavBadges.Value(count: 2, tone: .attention),
-            teamsBadge: NavBadges.Value(count: 1, tone: .attention),
+            chatsBadge: NavBadges.Value(count: 2, tone: .muted),
             assistantBadge: NavBadges.Value(count: 3, tone: .muted),
             newOpen: .constant(newOpen),
             moreOpen: .constant(moreOpen),

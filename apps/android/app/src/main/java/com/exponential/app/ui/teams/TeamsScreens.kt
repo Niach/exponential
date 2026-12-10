@@ -68,7 +68,6 @@ import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.TeamEntity
 import com.exponential.app.domain.Chats
 import com.exponential.app.domain.EmptyStateCopy
-import com.exponential.app.domain.NavBadges
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.domain.SidebarMenus
 import com.exponential.app.domain.SidebarTree
@@ -83,7 +82,6 @@ import com.exponential.app.ui.components.BoardIcon
 import com.exponential.app.ui.components.BottomBarInset
 import com.exponential.app.ui.components.ChatMenuItem
 import com.exponential.app.ui.components.CircleIconButton
-import com.exponential.app.ui.components.CountBadge
 import com.exponential.app.ui.components.EmptyState
 import com.exponential.app.ui.components.FailedActionToast
 import com.exponential.app.ui.components.GlassPill
@@ -158,8 +156,6 @@ fun TeamsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     com.exponential.app.navigation.TabProbeMark(com.exponential.app.navigation.MainTabs.TEAMS, com.exponential.app.navigation.TabSwitchProbe.FRAME)
     com.exponential.app.navigation.TabProbeMark(com.exponential.app.navigation.MainTabs.TEAMS, com.exponential.app.navigation.TabSwitchProbe.CONTENT, state.loaded)
-    val needsYou by chats.needsYou.collectAsStateWithLifecycle()
-    val rowBadges by chats.rowBadges.collectAsStateWithLifecycle()
     val list by chats.chatList.collectAsStateWithLifecycle()
     val conversations by chats.conversations.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
@@ -172,8 +168,6 @@ fun TeamsScreen(
     var archiving by remember { mutableStateOf<BoardEntity?>(null) }
     var menuFor by remember { mutableStateOf<TeamTreeRow?>(null) }
 
-    val shares = remember(needsYou) { needsYou.counts(installs = 0).teams }
-    val badgeOf = leafBadges(rowBadges, conversations)
     val marks = remember(list) {
         list.rows.associate { it.sessionId to SessionTree.chatRowMarkState(it.needsYou, it.busy) }
     }
@@ -269,8 +263,6 @@ fun TeamsScreen(
                     )
                     state.rows.isNotEmpty() -> TeamsTree(
                         state = state,
-                        needsYou = shares,
-                        badgeOf = badgeOf,
                         marks = marks,
                         onOpen = open,
                         onMenu = { row ->
@@ -340,19 +332,13 @@ fun TeamsScreen(
     }
 }
 
-/** A leaf's `rowBadge`: a placed chat's, an agent's by its [conversations]. */
-internal fun leafBadges(
-    rowBadges: Map<String, NavBadges.Badge>,
-    conversations: Map<String, String>,
-): (leafId: String) -> NavBadges.Badge = { id -> rowBadges[conversations[id] ?: id] ?: NavBadges.NONE }
-
 /** The active account's tree: flat edge-to-edge rows like the Chats list
- *  (#EXP-2230: no group background), no hairlines, tree guides. */
+ *  (#EXP-2230: no group background), no hairlines, tree guides. No count
+ *  badge on any row (#EXP-2666, nav-badges.json: the Teams tree never
+ *  badges). */
 @Composable
 internal fun TeamsTree(
     state: TeamsState,
-    needsYou: Map<String, Int>,
-    badgeOf: (leafId: String) -> NavBadges.Badge,
     marks: Map<String, SessionTree.SessionState?>,
     onOpen: (TeamTreeRow) -> Unit,
     onMenu: (TeamTreeRow) -> Unit,
@@ -380,7 +366,6 @@ internal fun TeamsTree(
                     trailing = {
                         when {
                             row.row.kind == SidebarTree.ROW_TEAM -> {
-                                CountBadge(state.groupBadge(row.row, needsYou, badgeOf), testTag = "team-row-badge")
                                 // header-actions.json `rows.team`: + then `…`.
                                 MenuAnchor(groups = { newMenu(row) }) { open ->
                                     CircleIconButton(
@@ -402,12 +387,9 @@ internal fun TeamsTree(
                                 }
                                 FoldChevron(row, showCount = false)
                             }
-                            row.group -> {
-                                CountBadge(state.groupBadge(row.row, needsYou, badgeOf), testTag = "team-folder-badge")
-                                FoldChevron(row, showCount = true)
-                            }
+                            row.group -> FoldChevron(row, showCount = true)
                             row.target is TeamTarget.Repository -> RepositoryTrailing(row.target)
-                            else -> CountBadge(badgeOf(row.row.id), testTag = "team-item-badge")
+                            else -> Unit
                         }
                     },
                     mark = marks[row.row.id],

@@ -151,7 +151,6 @@ import com.exponential.app.ui.settings.SettingsScreen
 import com.exponential.app.ui.settings.SettingsPageHost
 import com.exponential.app.ui.teams.TeamsScreen
 import com.exponential.app.ui.teams.TeamsViewModel
-import com.exponential.app.ui.teams.leafBadges
 import com.exponential.app.ui.settings.SyncDiagnosticsScreen
 import com.exponential.app.ui.settings.TeamSettingsScreen
 import com.exponential.app.ui.settings.ThirdPartyLicensesScreen
@@ -1669,7 +1668,7 @@ private fun AuthenticatedNav(
             selected = lit.value,
             newOpen = newOpen,
             moreOpen = moreOpen,
-            badges = dockBadges(chatsVm, teamsVm, assistant, chatsBadge, ciBadge),
+            badges = dockBadges(chatsVm, assistant, chatsBadge, ciBadge),
             onSelect = { tab ->
                 if (tab == "new") {
                     moreOpen = false
@@ -1690,26 +1689,20 @@ private fun AuthenticatedNav(
     }
 }
 
-/** The dock's badges by tab; read only while the bar shows. */
+/** The dock's badges by tab; read only while the bar shows. No Teams tab
+ *  badge (#EXP-2666, nav-badges.json `teams-tab`: badge false); the Chats
+ *  badge is always muted ([ChatsViewModel.chatsBadge]). */
 @Composable
 private fun dockBadges(
     chats: ChatsViewModel,
-    teams: TeamsViewModel,
     assistant: kotlinx.coroutines.flow.StateFlow<AssistantRef?>,
     chatsBadge: NavBadges.Badge,
     ciBadge: NavBadges.Badge,
 ): Map<String, NavBadges.Badge> {
     val ref by assistant.collectAsStateWithLifecycle()
     val rows by chats.rowBadges.collectAsStateWithLifecycle()
-    val needsYou by chats.needsYou.collectAsStateWithLifecycle()
-    val conversations by chats.conversations.collectAsStateWithLifecycle()
-    val tree by teams.state.collectAsStateWithLifecycle()
-    val teamsBadge = remember(tree, needsYou, rows, conversations) {
-        tree.tabBadge(needsYou.counts(installs = 0).teams, leafBadges(rows, conversations))
-    }
     return mapOf(
         "chats" to chatsBadge,
-        "teams" to teamsBadge,
         "assistant" to (rows[ref?.sessionId] ?: NavBadges.NONE),
         // #EXP-2171 nav-badges.json `more`: the sum of its items' badges
         // (`shell.moreMenu.badges`, by destination; #EXP-2665 CI's running jobs).
