@@ -118,11 +118,12 @@ final class TabSwipeTests: XCTestCase {
         XCTAssertEqual(dx(m, "panel_2"), width, accuracy: 0.5)
         let n0 = try XCTUnwrap(m.index(of: "panel_0"))
         XCTAssertTrue(m.style(n0).pointerNone, "a neighbour is inert")
-        let thumb = try XCTUnwrap(m.index(of: "swipe_tabs.thumb"))
+        // #EXP-2696: FEED-200's `thumb` is the sliding `indicator`, placed by
+        // its frame (no transform).
+        let thumb = try XCTUnwrap(m.index(of: "swipe_tabs.indicator"))
         let tab1 = try XCTUnwrap(m.index(of: "swipe_tabs.tab.1"))
         XCTAssertTrue(m.style(thumb).pointerNone)
-        let list = try XCTUnwrap(m.index(of: "swipe_tabs.list"))
-        XCTAssertEqual(m.style(thumb).transform.tx, m.frame(tab1).minX - m.frame(list).minX, accuracy: 0.5)
+        XCTAssertEqual(m.frame(thumb).minX, m.frame(tab1).minX, accuracy: 0.5)
         XCTAssertEqual(m.frame(thumb).width, m.frame(tab1).width, accuracy: 0.5)
     }
 
@@ -213,6 +214,7 @@ final class TabSwipeTests: XCTestCase {
         let c = try XCTUnwrap(m.index(of: "plain_tabs.content"))
         XCTAssertFalse(m.isSwipeContent(c))
         XCTAssertNil(m.index(of: "plain_tabs.thumb"))
+        XCTAssertNotNil(m.index(of: "plain_tabs.indicator"), "#EXP-2696: every Tabs slides its indicator")
         m.tabSwipe(c, phase: "end", offset: -300, velocity: -1)
         XCTAssertTrue(m.node(id: "plain_tabs.tab.0")?.selected ?? false)
     }

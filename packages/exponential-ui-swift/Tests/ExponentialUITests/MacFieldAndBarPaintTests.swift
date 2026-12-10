@@ -85,7 +85,11 @@ final class MacFieldAndBarPaintTests: XCTestCase {
             .object(["label": .string("Settings"), "value": .string("settings"), "icon": .string("settings")]),
         ])
         let p = try paint(node("bar", "Segmented", ["variant": .string("bar"), "value": .string("chats"), "items": items]), name: "bar")
-        let bar = p.model.frame(try XCTUnwrap(p.model.index(of: "bar")))
+        let barIndex = try XCTUnwrap(p.model.index(of: "bar"))
+        // #EXP-2696: the items share the bar's width inside its padding.
+        let pad = p.model.style(barIndex).padding
+        let outer = p.model.frame(barIndex)
+        let bar = CGRect(x: outer.minX + pad[3], y: outer.minY, width: outer.width - pad[1] - pad[3], height: outer.height)
         let w = bar.width / 3
         for k in 0..<3 {
             let item = CGRect(x: bar.minX + CGFloat(k) * w, y: bar.minY, width: w, height: bar.height)

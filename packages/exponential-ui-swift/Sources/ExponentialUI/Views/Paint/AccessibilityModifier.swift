@@ -81,7 +81,7 @@ struct A11yInfo: Equatable {
         case ("Slider", "track"): return "slider"
         case ("NumberField", "input"): return "spinbutton"
         case ("ChipInput", "input"), ("Input", "field"), ("Textarea", "field"): return "textbox"
-        case ("Box", "indicator"): return "tablist"
+        case ("Box", "indicator") where owner == "Carousel": return "tablist"
         case ("List", "divider"): return "hidden"
         case ("Box", _) where n.pressable: return "button"
         // EXP-1605: a Motion with `on.press` is a button.
