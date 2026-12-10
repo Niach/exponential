@@ -87,7 +87,7 @@ export const ENUMS = {
   motionFit: ["contain","cover","fill"],
   calendarView: ["month","week"],
   stepperCollapse: ["never","auto","always"],
-  selectTrigger: ["field","row","pill","button","inline"],
+  selectTrigger: ["field","row","pill","button","inline","subtle"],
   inputVariant: ["field","row","bare","code","box"],
   inputSize: ["default","sm"],
   buttonTone: ["default","muted"],
@@ -327,7 +327,7 @@ export interface ComponentProps {
   Switch: { label: string | Dynamic; name: string; checked?: boolean | Dynamic; description?: string; disabled?: boolean; size?: SwitchSizeValue }
   Slider: { label?: string; min?: number | Dynamic; max: number | Dynamic; step?: number; value?: number | Dynamic; icon?: IconName; endLabel?: string | Dynamic; showValue?: boolean }
   Rating: { value?: number | Dynamic; max?: number; readOnly?: boolean; size?: ControlSizeValue }
-  Select: { label?: string; description?: string; name: string; options?: Shapes["option"][] | Dynamic; source?: string; placeholder?: string; value?: string | Dynamic; multiple?: boolean; presets?: Shapes["selectPreset"][] | Dynamic; countLabel?: string; open?: boolean | Dynamic; searchable?: boolean; emptyText?: string; searchPlaceholder?: string; title?: string; createLabel?: string; triggerVariant?: SelectTriggerValue; triggerIcon?: boolean; align?: OverlayAlignValue; popupWidth?: number; popupMinWidth?: number; loading?: boolean | Dynamic; disabled?: boolean; validateOn?: ValidateOnValue }
+  Select: { label?: string; description?: string; name: string; options?: Shapes["option"][] | Dynamic; source?: string; placeholder?: string; value?: string | Dynamic; multiple?: boolean; presets?: Shapes["selectPreset"][] | Dynamic; countLabel?: string; open?: boolean | Dynamic; searchable?: boolean; emptyText?: string; searchPlaceholder?: string; title?: string; createLabel?: string; triggerVariant?: SelectTriggerValue; triggerIcon?: boolean; align?: OverlayAlignValue; popupWidth?: number; popupMinWidth?: number; loading?: boolean | Dynamic; disabled?: boolean; readOnly?: boolean; validateOn?: ValidateOnValue }
   SearchList: { items: Shapes["searchItem"][] | Dynamic; query?: string | Dynamic; placeholder?: string; value?: string | Dynamic; emptyText?: string; maxRows?: number; showCount?: boolean }
   ChipInput: { label?: string; name: string; values?: string[] | Dynamic; suggestions?: Shapes["option"][] | Dynamic; placeholder?: string; max?: number; disabled?: boolean }
   KeyRecorder: { label: string; value?: string[] | Dynamic; recording?: boolean | Dynamic; pending?: string[] | Dynamic; placeholder?: string; error?: string }

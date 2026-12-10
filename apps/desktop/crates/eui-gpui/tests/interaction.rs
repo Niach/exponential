@@ -235,6 +235,34 @@ fn a_select_paints_identifiers_and_creates_from_its_search(cx: &mut TestAppConte
     assert!(view.read_with(cx, |v, _| v.layers().is_empty()), "a single Select closed");
 }
 
+/// #EXP-2668 (select-picker.json (13)): a `readOnly` Select is no tab stop,
+/// a click on it opens nothing and fires nothing; it reads as static text
+/// (a label role) named `<label>: <text>`. The editable twin still opens.
+#[gpui::test]
+fn a_read_only_select_never_opens(cx: &mut TestAppContext) {
+    let tree = json!({"id": "root", "component": "Box", "style": {"padding": 40, "display": "flex", "flexDirection": "column", "gap": 16}, "children": [
+        {"id": "ro", "component": "Select", "props": {"label": "Runs on", "name": "d", "readOnly": true, "triggerVariant": "subtle", "value": "d2",
+            "options": [{"label": "Alex's MacBook Pro", "value": "d1"}, {"label": "Acme build server", "value": "d2"}]},
+         "on": {"change": {"event": {"name": "change"}}, "open": {"event": {"name": "open"}}}},
+        {"id": "sel", "component": "Select", "props": {"label": "Account", "name": "a", "triggerVariant": "subtle", "options": [{"label": "demo@acme.dev", "value": "a1"}]}}
+    ]});
+    let (view, log, cx) = surface(cx, tree, false);
+    view.update(cx, |v, _| v.record_bounds(true));
+    draw(cx);
+    assert_eq!(tab(&view, cx).as_deref(), Some("sel.trigger"), "the read-only one is no tab stop");
+    let b = view.read_with(cx, |v, _| v.painted_bounds("ro.trigger")).expect("painted");
+    cx.simulate_click(b.center(), Modifiers::default());
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| v.layers().is_empty()), "a click opened nothing");
+    assert!(log.0.borrow().actions.is_empty(), "no change, no open");
+    let label = view.read_with(cx, |v, _| v.surface().layout_node(v.index_of("ro.trigger").unwrap()).and_then(|n| n.accessibility.clone()));
+    assert_eq!(label.and_then(|a| a.get("label").cloned()), Some(json!("Runs on: Acme build server")));
+    let b = view.read_with(cx, |v, _| v.painted_bounds("sel.trigger")).expect("painted");
+    cx.simulate_click(b.center(), Modifiers::default());
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| !v.layers().is_empty()), "the editable one opens");
+}
+
 /// #VAPP-252: a surface narrower than the window with one modal open; where
 /// its body painted, and the window's width.
 fn modal_in_a_narrow_surface(cx: &mut TestAppContext, modal: Value, lift_layers: bool) -> (f32, f32, f32) {

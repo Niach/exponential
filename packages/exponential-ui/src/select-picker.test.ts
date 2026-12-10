@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import fixture from "../fixtures/select-picker.json" with { type: "json" }
-import { SELECT_SEARCH_AFTER, selectAvatars, selectCreateRow, selectOptionMatches, selectPresentsAsSheet, selectPresetPress, selectPresetStates, selectShowsSearch, selectTriggerText, type SelectPreset } from "./select-picker"
+import { SELECT_SEARCH_AFTER, selectAvatars, selectCreateRow, selectOptionMatches, selectPresentsAsSheet, selectPresetPress, selectPresetStates, selectReadOnly, selectShowsSearch, selectTriggerText, type SelectPreset } from "./select-picker"
 
 describe(`#EXP-2625 fixtures/select-picker.json`, () => {
   test(`searchAfter`, () => expect(SELECT_SEARCH_AFTER).toBe(fixture.searchAfter))
@@ -23,6 +23,7 @@ describe(`#EXP-2625 fixtures/select-picker.json`, () => {
     for (const c of fixture.createCases) expect(selectCreateRow(c.createLabel, c.query, c.options), c.name).toBe(c.expected)
   })
   test(`match`, () => {
+    for (const c of fixture.readOnlyCases) expect(selectReadOnly({ multiple: c.multiple, options: c.options, value: c.value, presets: (c.presets ?? []) as SelectPreset[], countLabel: c.countLabel ?? null, placeholder: c.placeholder ?? null, label: c.label ?? null }), c.name).toEqual(c.expected)
     for (const c of fixture.matchCases) expect(selectOptionMatches(c.option, c.query), c.name).toBe(c.expected)
   })
   test(`sheet`, () => {

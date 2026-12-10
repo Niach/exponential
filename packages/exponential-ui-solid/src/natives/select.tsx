@@ -31,10 +31,14 @@
 // #EXP-2628 (React's): the sheet's `title`, the `create` row
 // (`selectCreateRow`, fires `create {query}`), an option's `identifier`
 // (the Menu's) and the local filter `selectOptionMatches`.
+// #EXP-2668 (fixtures/select-picker.json (12)/(13)): the `subtle` trigger
+// (the pill's parts, a single Select's chosen `icon` first) and `readOnly`:
+// the trigger's parts at rest, no chevron, static text named by
+// `selectReadOnly`, never opening.
 
 import { For, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, untrack, type Accessor, type JSX } from "solid-js"
 import { boundPath, propColor, firstEnabledIndex, listMoreBelow, openingCursorIndex, revealOption, selectClearSize, selectItemJoins, selectLoadingNode, selectOpensWithoutCursor, selectPopupGeometry, selectSectionHeading, selectSectionOrder } from "@exponential_app/eui/web"
-import { nativeRecipeProps, resolveRecipe, selectAvatars, selectCreateRow, selectOptionMatches, selectPresetPress, selectPresetStates, selectShowsSearch, selectTriggerText, type SelectPreset, type UiNode } from "@exponential_app/eui"
+import { nativeRecipeProps, resolveRecipe, selectAvatars, selectCreateRow, selectOptionMatches, selectPresetPress, selectPresetStates, selectReadOnly, selectShowsSearch, selectTriggerText, type SelectPreset, type UiNode } from "@exponential_app/eui"
 import { useSurfaceContext } from "../context"
 import { DEBOUNCE_MS } from "../inputs"
 import { FieldErrors, createField, joinIds, type FieldState } from "../form"
@@ -163,6 +167,8 @@ export function SelectNative(props: NativeProps): JSX.Element {
   const disabled = () => bool(props.props.disabled) || Boolean(f.form?.disabled)
   // #EXP-2625: `open` is bindable (a host opens it: a shortcut).
   const [open, setOpenBound] = createBoundState<boolean>(() => props.node, () => props.scope, `open`, () => bool(props.props.open))
+  // #EXP-2668: a `readOnly` Select never opens (an `open` write is ignored).
+  const readOnly = () => bool(props.props.readOnly)
   const setOpen = (next: boolean) => setOpenBound(next)
   const [query, setQuery] = createSignal(``)
   const source = () => str(props.props.source)
@@ -210,14 +216,14 @@ export function SelectNative(props: NativeProps): JSX.Element {
   // #EXP-1629: `open` as the popup opens (the IDE picker's lazy fetch).
   createEffect(
     on(open, (o) => {
-      if (o) void props.emit(`open`)
+      if (o && !untrack(readOnly)) void props.emit(`open`)
     }, { defer: true })
   )
 
   // `search {query}` debounced; a host source answers the same query.
   createEffect(
     on([query, open, searchable, source], ([q, o, s]) => {
-      if (!s || !o) return
+      if (!s || !o || untrack(readOnly)) return
       const t = setTimeout(() => {
         void props.emit(`search`, { query: q })
         askSource(q)
@@ -235,8 +241,9 @@ export function SelectNative(props: NativeProps): JSX.Element {
   const row = () => str(props.props.triggerVariant) === `row`
   // #EXP-1765: a `pill` shows no label (it names the trigger) and no hint;
   // #EXP-1778: nor does a `button` (the same parts, an outline button);
-  // #EXP-1629: nor an `inline` one (the same parts, no chrome).
-  const pill = () => [`pill`, `button`, `inline`].includes(str(props.props.triggerVariant))
+  // #EXP-1629: nor an `inline` one (the same parts, no chrome);
+  // #EXP-2668: nor a `subtle` one (a context row's quiet trigger).
+  const pill = () => [`pill`, `button`, `inline`, `subtle`].includes(str(props.props.triggerVariant))
   // A `description`: under a field trigger; in a row UNDER the label (the
   // `labels` column), the value and chevron in the trailing `control`.
   const description = () => str(props.props.description)
@@ -268,8 +275,9 @@ export function SelectNative(props: NativeProps): JSX.Element {
     </Show>
   )
   const describedBy = () => joinIds(!pill() && description() && `${id}-d`, f.describedBy)
-  // #EXP-1764: `triggerIcon`: the chosen option's `icon` leads the row's value.
-  const chosenIcon = () => (((row() && bool(props.props.triggerIcon)) || str(props.props.triggerVariant) === `button`) && !multiple() ? str(options().find((o) => o.value === str(value()))?.icon) : ``)
+  // #EXP-1764: `triggerIcon`: the chosen option's `icon` leads the row's value
+  // (a `button`'s and, #EXP-2668, a `subtle` one's always).
+  const chosenIcon = () => (((row() && bool(props.props.triggerIcon)) || [`button`, `subtle`].includes(str(props.props.triggerVariant))) && !multiple() ? str(options().find((o) => o.value === str(value()))?.icon) : ``)
   const ValueIcon = () => (
     <Show when={chosenIcon()} keyed>
       {(name) => <IconGlyph icons={ctx.host.icons} name={name} {...part(`valueIcon`, inButton())} style={propColor(options().find((o) => o.value === str(value()))?.iconColor) ? { color: propColor(options().find((o) => o.value === str(value()))?.iconColor) } : undefined} />}
@@ -285,7 +293,21 @@ export function SelectNative(props: NativeProps): JSX.Element {
   const skeleton = createMemo(() => selectLoadingNode(props.node.id))
   const searchPlaceholder = () => str(props.props.searchPlaceholder) || ctx.t(`search`)
   const state: SelectState = { ValueIcon, part, id, listId, multiple, searchable, placeholder, options, value, commit, open, setOpen, query, setQuery, disabled, setTrigger, trigger, source, localFilter: () => !optionsBound() && !source(), field: f, rowLabel, spacer, End, describedBy, setValueEl, valueEl, chevronSlot, inButton, geometry, ariaLabel, byPointer, bare, loading, skeleton, searchPlaceholder, props: () => props.props, sheet, menuPart, emit: props.emit }
+  // #EXP-2668: what a `readOnly` trigger reads and its accessible name.
+  const fixedInput = () => ({
+      multiple: multiple(),
+      options: options().map((o) => ({ value: o.value, label: str(o.label), ...(str(o.selectedLabel) ? { selectedLabel: str(o.selectedLabel) } : {}), disabled: bool(o.disabled) })),
+      value: multiple() ? (value() as string[]) : str(value()) === `` && !options().some((o) => o.value === ``) ? [] : [str(value())],
+      presets: multiple() ? objects<SelectPreset>(props.props.presets) : [],
+      countLabel: str(props.props.countLabel) || null,
+      placeholder: placeholder(),
+      label: str(props.props.label) || null,
+    })
+  const fixed = createMemo(() => selectReadOnly(fixedInput()))
+  // Nothing chosen (the text without a placeholder is empty): the `placeholder` part.
+  const fixedEmpty = createMemo(() => selectReadOnly({ ...fixedInput(), placeholder: null }).text === ``)
   return (
+    <Show when={!readOnly()} fallback={<ReadOnlyTrigger s={state} text={fixed().text} empty={fixedEmpty()} name={fixed().a11yName} tooltip={description()} rootProps={props.rootProps} label={!row() && !pill() ? props.props.label : undefined} rowLabel={row() ? props.props.label : undefined} />}>
     <div {...props.rootProps} data-source={source() || undefined}>
       <Show when={!row() && !pill()}>
         <TextPart part={part(`label`)} text={props.props.label} as="label" htmlFor={id} />
@@ -297,6 +319,32 @@ export function SelectNative(props: NativeProps): JSX.Element {
         <TextPart part={part(`description`)} text={description()} id={`${id}-d`} />
       </Show>
       <FieldErrors part={part} field={f} />
+    </div>
+    </Show>
+  )
+}
+
+/** #EXP-2668 (select-picker.json (13)): a `readOnly` Select = its trigger's
+ *  parts at rest (the row's label, the value icon, the text) WITHOUT the
+ *  chevron: static text (no button / combobox role, no tab stop, no hover,
+ *  press or focus state, never opens), named `<label>: <text>`; a
+ *  `description` is its tooltip. Not a disabled look. */
+function ReadOnlyTrigger(p: { s: SelectState; text: string; empty: boolean; name: string; tooltip: string; rootProps: NativeProps[`rootProps`]; label: unknown; rowLabel: unknown }): JSX.Element {
+  const s = p.s
+  const part = s.part
+  return (
+    <div {...p.rootProps}>
+      <Show when={p.label !== undefined}>
+        <TextPart part={{ ...part(`label`), "aria-hidden": `true` }} text={p.label} />
+      </Show>
+      <span {...part(`trigger`)} role="group" data-readonly="" aria-label={p.name} title={p.tooltip || undefined} style={css({ pointerEvents: `none`, cursor: `default` })}>
+        <Show when={p.rowLabel !== undefined}>
+          <TextPart part={{ ...part(`label`), "aria-hidden": `true` }} text={p.rowLabel} />
+          <span class="xui-Select-spacer" aria-hidden="true" />
+        </Show>
+        <s.ValueIcon />
+        <span {...part.with(p.empty ? `placeholder` : `value`, { disabled: false })} aria-hidden="true">{p.text}</span>
+      </span>
     </div>
   )
 }

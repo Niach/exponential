@@ -48,7 +48,7 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Popover as PopoverPrimitive, Select as SelectPrimitive } from "radix-ui"
-import { nativeRecipeProps, resolveRecipe, selectAvatars, selectCreateRow, selectOptionMatches, selectPresetPress, selectPresetStates, selectShowsSearch, selectTriggerText, type SelectPreset, type UiNode } from "@exponential_app/eui"
+import { nativeRecipeProps, resolveRecipe, selectAvatars, selectCreateRow, selectOptionMatches, selectPresetPress, selectPresetStates, selectReadOnly, selectShowsSearch, selectTriggerText, type SelectPreset, type SelectPickerOption, type UiNode } from "@exponential_app/eui"
 import { useSurfaceContext } from "../context"
 import { boundPath, propColor, insetPopupNudge, listMoreBelow, openingCursorIndex, revealOption, selectClearSize, selectItemJoins, selectLoadingNode, selectOpensWithoutCursor, selectPopupGeometry, selectSectionHeading, selectSectionOrder, valueAnchorOffsets } from "@exponential_app/eui/web"
 import { DEBOUNCE_MS } from "../inputs"
@@ -213,7 +213,7 @@ export function SelectNative({ node, props, rootProps, emit, scope, domId }: Nat
 
   // #EXP-1629: `open` as the popup opens (the IDE picker's lazy fetch).
   useEffect(() => {
-    if (open) void emit(`open`)
+    if (open && !bool(props.readOnly)) void emit(`open`)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
@@ -238,7 +238,7 @@ export function SelectNative({ node, props, rootProps, emit, scope, domId }: Nat
   // #EXP-1765: a `pill` shows no label (it names the trigger) and no hint;
   // #EXP-1778: nor does a `button` (the same parts, an outline button);
   // #EXP-1629: nor an `inline` one (the same parts, no chrome).
-  const pill = [`pill`, `button`, `inline`].includes(str(props.triggerVariant))
+  const pill = [`pill`, `button`, `inline`, `subtle`].includes(str(props.triggerVariant))
   const label = row || pill ? null : <TextPart part={part(`label`)} text={props.label} as="label" htmlFor={id} />
   const description = str(props.description)
   const described = row && description !== ``
@@ -263,7 +263,7 @@ export function SelectNative({ node, props, rootProps, emit, scope, domId }: Nat
       children
     )
   // #EXP-1764: `triggerIcon`: the chosen option's `icon` leads the row's value.
-  const chosenIcon = ((row && bool(props.triggerIcon)) || str(props.triggerVariant) === `button`) && !multiple ? str(options.find((o) => o.value === str(value))?.icon) : ``
+  const chosenIcon = ((row && bool(props.triggerIcon)) || [`button`, `subtle`].includes(str(props.triggerVariant))) && !multiple ? str(options.find((o) => o.value === str(value))?.icon) : ``
   const chosenTint = chosenIcon ? propColor(options.find((o) => o.value === str(value))?.iconColor) : undefined
   const hint: Hint = {
     end: (children) => (described ? <div {...(part(`control`) as Record<string, string>)}>{button(children)}</div> : button(children)),
@@ -279,6 +279,39 @@ export function SelectNative({ node, props, rootProps, emit, scope, domId }: Nat
   const loading = bool(props.loading)
   const skeleton = useMemo(() => selectLoadingNode(node.id), [node.id])
   const triggerStates = (o: boolean) => [o && `open`, disabled && `disabled`, f.invalid && `invalid`] as const
+
+  // #EXP-2668 (select-picker.json (13)): `readOnly` = the trigger's parts at
+  // rest without the chevron: no hover, press or focus, never opens; static
+  // text named `<label>: <text>`, its `description` the tooltip.
+  if (bool(props.readOnly)) {
+    const shown = selectReadOnly({
+      multiple,
+      options: options.map((o) => ({ value: o.value, label: str(o.label), ...(str(o.selectedLabel) ? { selectedLabel: str(o.selectedLabel) } : {}), disabled: bool(o.disabled) })) as SelectPickerOption[],
+      value: Array.isArray(value) ? (value as string[]) : str(value) ? [str(value)] : [],
+      presets: objects<SelectPreset>(props.presets),
+      countLabel: str(props.countLabel) || null,
+      placeholder: placeholder || null,
+      label: str(props.label) || null,
+    })
+    const empty = shown.text === (placeholder || ``) && !options.some((o) => (Array.isArray(value) ? (value as string[]) : [str(value)]).includes(o.value))
+    const textPart = (name: string) => part.with(name, { disabled: false }) as Record<string, string>
+    return (
+      <div {...(rootProps as Record<string, unknown>)}>
+        {/* The field's label stays (aria-hidden: the name already holds it). */}
+        {!row && !pill && str(props.label) ? <span {...(part(`label`) as Record<string, string>)} aria-hidden="true">{str(props.label)}</span> : null}
+        <span {...(part(`trigger`) as Record<string, string>)} role="group" style={{ pointerEvents: `none`, cursor: `default` }} aria-label={shown.a11yName} title={str(props.description) || undefined} data-readonly="">
+          {row && str(props.label) ? (
+            <>
+              <span {...(part(`label`) as Record<string, string>)} aria-hidden="true">{str(props.label)}</span>
+              <span className="xui-Select-spacer" aria-hidden="true" />
+            </>
+          ) : null}
+          {hint.valueIcon}
+          <span {...textPart(empty ? `placeholder` : `value`)} aria-hidden="true">{shown.text}</span>
+        </span>
+      </div>
+    )
+  }
 
   if (!multiple && !searchable && !sheet) {
     const geometry = selectPopupGeometry(props, `--radix-select-trigger-width`)

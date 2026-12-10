@@ -36676,6 +36676,86 @@
       }
     ]
   },
+  "Select\/readOnly=false" : {
+    "height" : 60,
+    "nodes" : [
+      {
+        "component" : "Select",
+        "frame" : [
+          0,
+          0,
+          390,
+          60
+        ],
+        "id" : "select"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          0,
+          0,
+          390,
+          20
+        ],
+        "id" : "select.label",
+        "part" : "label"
+      },
+      {
+        "bg" : "#ffffff0f",
+        "border" : 1,
+        "component" : "Select",
+        "frame" : [
+          0,
+          24,
+          390,
+          36
+        ],
+        "id" : "select.trigger",
+        "part" : "trigger",
+        "radius" : 12
+      }
+    ]
+  },
+  "Select\/readOnly=true" : {
+    "height" : 60,
+    "nodes" : [
+      {
+        "component" : "Select",
+        "frame" : [
+          0,
+          0,
+          390,
+          60
+        ],
+        "id" : "select"
+      },
+      {
+        "component" : "Text",
+        "frame" : [
+          0,
+          0,
+          390,
+          20
+        ],
+        "id" : "select.label",
+        "part" : "label"
+      },
+      {
+        "bg" : "#ffffff0f",
+        "border" : 1,
+        "component" : "Select",
+        "frame" : [
+          0,
+          24,
+          390,
+          36
+        ],
+        "id" : "select.trigger",
+        "part" : "trigger",
+        "radius" : 12
+      }
+    ]
+  },
   "Select\/searchable=false" : {
     "height" : 60,
     "nodes" : [
@@ -37072,6 +37152,34 @@
         "id" : "select.chevron",
         "opacity" : 0.699999988079071,
         "part" : "chevron"
+      }
+    ]
+  },
+  "Select\/triggerVariant=subtle" : {
+    "height" : 24,
+    "nodes" : [
+      {
+        "component" : "Select",
+        "frame" : [
+          0,
+          0,
+          390,
+          24
+        ],
+        "id" : "select"
+      },
+      {
+        "bg" : "#00000000",
+        "component" : "Select",
+        "frame" : [
+          0,
+          0,
+          160,
+          24
+        ],
+        "id" : "select.trigger",
+        "part" : "trigger",
+        "radius" : 10
       }
     ]
   },

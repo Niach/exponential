@@ -116,6 +116,9 @@ private val lMessageSquare = outline("message-square", "M22 17a2 2 0 0 1-2 2H6.8
 private val lMic = outline("mic", "M12 19v3", "M19 10v2a7 7 0 0 1-14 0v-2", "M12 2H12A3 3 0 0 1 15 5V12A3 3 0 0 1 12 15H12A3 3 0 0 1 9 12V5A3 3 0 0 1 12 2Z")
 private val lMicOff = outline("mic-off", "M12 19v3", "M15 9.34V5a3 3 0 0 0-5.68-1.33", "M16.95 16.95A7 7 0 0 1 5 12v-2", "M18.89 13.23A7 7 0 0 0 19 12v-2", "m2 2 20 20", "M9 9v3a3 3 0 0 0 5.12 2.12")
 private val lMinus = outline("minus", "M5 12h14")
+// #EXP-2668: the Select specimen's context row (device glyphs).
+private val lLaptop = outline("laptop", "M 18 5 C 19.105 5 20 5.895 20 7 L 20 15.526 C 20 15.837 20.072 16.145 20.212 16.423 L 21.28 18.55 C 21.437 18.861 21.42 19.231 21.237 19.527 C 21.053 19.823 20.728 20.002 20.38 20 L 3.62 20 C 3.272 20.002 2.947 19.823 2.763 19.527 C 2.58 19.231 2.563 18.861 2.72 18.55 L 3.788 16.423 C 3.928 16.145 4 15.837 4 15.526 L 4 7 C 4 5.895 4.895 5 6 5 Z", "M 20.054 15.987 L 3.946 15.987")
+private val lServer = outline("server", "M 4 2 L 20 2 C 21.105 2 22 2.895 22 4 L 22 8 C 22 9.105 21.105 10 20 10 L 4 10 C 2.895 10 2 9.105 2 8 L 2 4 C 2 2.895 2.895 2 4 2 Z", "M 4 14 L 20 14 C 21.105 14 22 14.895 22 16 L 22 20 C 22 21.105 21.105 22 20 22 L 4 22 C 2.895 22 2 21.105 2 20 L 2 16 C 2 14.895 2.895 14 4 14 Z", "M 6 6 L 6.01 6", "M 6 18 L 6.01 18")
 private val lMonitor = outline("monitor", "M4 3H20A2 2 0 0 1 22 5V15A2 2 0 0 1 20 17H4A2 2 0 0 1 2 15V5A2 2 0 0 1 4 3Z", "M8 21L16 21", "M12 17L12 21")
 private val lMusic = outline("music", "M9 18V5l12-2v13", "M3 18A3 3 0 1 0 9 18A3 3 0 1 0 3 18Z", "M15 16A3 3 0 1 0 21 16A3 3 0 1 0 15 16Z")
 private val lPackage = outline("package", "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z", "M12 22V12", "M3.29 7L12 12L20.71 7", "m7.5 4.27 9 5.15")
@@ -270,7 +273,9 @@ val sinkIcons: Map<String, ImageVector> = mapOf(
     "message-square" to lMessageSquare,
     "mic" to lMic,
     "mic-off" to lMicOff,
+    "laptop" to lLaptop,
     "monitor" to lMonitor,
+    "server" to lServer,
     "music" to lMusic,
     "nav-boards" to lFolderKanban,
     "nav-changelog" to lMegaphone,

@@ -1740,6 +1740,11 @@ pub fn select_trigger(cx: &LeafCx, text: &str, is_placeholder: bool, icon: &str)
     let value = cx.part("Select", "value", &states);
     let ph = cx.part("Select", "placeholder", &states);
     let color = if is_placeholder { ph.color.or_else(|| cx.theme_color("mutedForeground")).unwrap_or(cx.ink.opacity(0.6)) } else { value.color.unwrap_or(cx.ink) };
+    // #EXP-2668 (select-picker.json (12)): a `subtle` trigger's hover and
+    // open bring the foreground text (the trigger's own recipe ink).
+    let color = if variant == Some("subtle") && cx.states.iter().any(|s| matches!(s.as_str(), "hover" | "open")) { cx.ink } else { color };
+    // #EXP-2668 (13): a `readOnly` trigger paints no chevron.
+    let read_only = cx.owner_props.get("readOnly").and_then(Value::as_bool) == Some(true);
     let fade = if is_placeholder { ph.opacity } else { value.opacity };
     let chevron = cx.part_props("Select", "chevron", &[]);
     let size = px_prop(&chevron, "width").or_else(|| px_prop(&chevron, "height")).unwrap_or(16.0) * cx.scale;
@@ -1777,7 +1782,11 @@ pub fn select_trigger(cx: &LeafCx, text: &str, is_placeholder: bool, icon: &str)
         let ink = Some(cx.str("iconColor")).filter(|c| !c.is_empty()).and_then(|c| cx.prop_color(c)).unwrap_or(color);
         out = out.child(div().flex_none().child(icons::concept(cx.host, picked, picked_size, ink)));
     }
-    out.child(text_el).child(div().flex_none().opacity(glyph_fade).child(icons::concept(cx.host, icon, size, glyph_ink))).into_any_element()
+    let out = out.child(text_el);
+    if read_only {
+        return out.into_any_element();
+    }
+    out.child(div().flex_none().opacity(glyph_fade).child(icons::concept(cx.host, icon, size, glyph_ink))).into_any_element()
 }
 
 /// Slider geometry along the track: `(fill_x, fill_w, thumb_x)` (the fill

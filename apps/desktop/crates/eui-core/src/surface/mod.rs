@@ -1181,7 +1181,12 @@ impl Surface {
     /// closes on [`Self::hover_timeout`] unless the pointer came back
     /// (crossing the gap from trigger to content). The change events are in
     /// `take_events`.
-    pub fn set_states(&mut self, id: &str, states: Vec<String>) -> bool {
+    pub fn set_states(&mut self, id: &str, mut states: Vec<String>) -> bool {
+        // #EXP-2668 (select-picker.json (13)): a `readOnly` Select stays at
+        // rest: no hover, press or focus state reaches its recipe.
+        if self.read_only_select(id) {
+            states.retain(|s| !matches!(s.as_str(), "hover" | "hover-pending" | "hover-hold" | "pressed" | "focus" | "focus-visible"));
+        }
         let current = self.states.get(id);
         if current.is_some_and(|c| *c == states) || (current.is_none() && states.is_empty()) {
             return false;
@@ -2024,6 +2029,10 @@ impl Surface {
     /// after a theme switch.
     pub fn hover_styled(&self, index: u32) -> bool {
         let Some(n) = self.layout_node(index) else { return false };
+        // #EXP-2668: a `readOnly` Select never restyles on hover.
+        if self.read_only_select(&n.id) {
+            return false;
+        }
         if n.base_style.contains_key(":hover") {
             return true;
         }

@@ -2,6 +2,9 @@ package at.exponential.ui.measure
 
 import androidx.compose.ui.geometry.Size
 import at.exponential.ui.catalog.CatalogConstants
+import at.exponential.ui.compose.selectReadOnly
+import at.exponential.ui.compose.selectReadOnlyText
+import at.exponential.ui.compose.selectTriggerValueIcon
 import at.exponential.ui.extension.ExtensionLeaf
 import at.exponential.ui.extension.ExtensionRegistry
 import at.exponential.ui.ffi.FfiControlBox
@@ -680,12 +683,15 @@ class SurfaceMeasurer(
         if (leaf.component != "Select") return Content(line(shown(text, leaf), ts) + gap + 16f, ts.lineHeight, baseline(ts))
         // #EXP-1629: the `chevron` part's size (a `row` trigger is the core's container of parts).
         val glyph = part("Select", "chevron", leaf.props).let { it.width ?: it.height } ?: 16f
-        // #EXP-1629: a `button`'s picked-option glyph.
-        val picked = if (leaf.props.str("valueIcon").isEmpty()) 0f else (part("Select", "valueIcon", leaf.props).let { it.width ?: it.height } ?: 16f) + gap
+        // #EXP-1629: a `button`'s picked-option glyph (#EXP-2668: a `subtle`'s too).
+        val picked = if (selectTriggerValueIcon(leaf.props) == null) 0f else (part("Select", "valueIcon", leaf.props).let { it.width ?: it.height } ?: 16f) + gap
         // #EXP-1629: the `value` part's `marginTop` lifts the text off the
         // centre and shortens the box by as much (an `inline` trigger).
         val lift = part("Select", "value", leaf.props).px("marginTop") ?: 0f
-        val h = if (lift != 0f) max(ts.lineHeight + lift, glyph) else ts.lineHeight
+        // #EXP-2668: a `readOnly` trigger reads its own text and shows no chevron.
+        val readOnly = selectReadOnly(leaf.props)
+        val h = if (lift != 0f) max(ts.lineHeight + lift, if (readOnly) 0f else glyph) else ts.lineHeight
+        if (readOnly) return Content(line(shown(selectReadOnlyText(leaf.props, "").text, leaf), ts) + picked, h, baseline(ts) + lift)
         return Content(line(shown(text, leaf), ts) + gap + glyph + picked, h, baseline(ts) + lift)
     }
 
