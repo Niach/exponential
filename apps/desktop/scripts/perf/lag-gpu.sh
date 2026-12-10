@@ -28,9 +28,13 @@
 #   shipped eDE asks for itself since #4232; the installed compositor may
 #   predate that, and at nice 0 beside the busy loops it was starved
 #   (`LAG_COMP_NICE=0` keeps nice 0; `1` also applies it idle).
-# Binaries: EDE_BENCH_COMPOSITOR (default the installed
-# /usr/bin/exponential-compositor), EDE_BENCH_BIN (ede-latency-bench),
-# CHROME (default Playwright's newest chromium).
+# Binaries: EDE_BENCH_COMPOSITOR (required: a compositor built from the
+# same commit as the IDE under test, `cargo build --release -p
+# ede-compositor --features ede-compositor/udev` in apps/ede; the installed
+# /usr/bin one only with LAG_INSTALLED_COMPOSITOR=1: on mint it is 0.2.46,
+# older than #4199/#4232/#54, and its numbers are not today's eDE),
+# EDE_BENCH_BIN (ede-latency-bench), CHROME (default Playwright's newest
+# chromium). Each arm records the compositor it ran (<tag>.compositor.txt).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 
@@ -70,7 +74,7 @@ while [ $# -gt 0 ]; do
     --seed) seed="$2"; shift 2 ;;
     --cpus) cpus="$2"; shift 2 ;;
     --samples-scale) scale="$2"; shift 2 ;;
-    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo/{/^set -euo/!p}' "$0"; exit 0 ;;
     *) echo "lag-gpu: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -79,7 +83,13 @@ case "$mode" in idle|stressed) ;; *) echo "lag-gpu: --mode idle|stressed" >&2; e
 [ -n "$out" ] || { echo "lag-gpu: --out DIR" >&2; exit 2; }
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 [ -n "$label" ] || label="$app/$mode"
-comp="${EDE_BENCH_COMPOSITOR:-/usr/bin/exponential-compositor}"
+comp="${EDE_BENCH_COMPOSITOR:?EDE_BENCH_COMPOSITOR = an exponential-compositor built from the commit under test (cd apps/ede && cargo build --release -p ede-compositor --features ede-compositor/udev); the installed one needs LAG_INSTALLED_COMPOSITOR=1}"
+# #EXP-2555: the installed compositor is whatever eDE release mint has (0.2.46
+# on 2026-12-10, before #4199/#4232/#54), not the code under test.
+if [ "$(readlink -f "$comp")" = /usr/bin/exponential-compositor ]; then
+  [ "${LAG_INSTALLED_COMPOSITOR:-}" = 1 ] || { echo "lag-gpu: refusing the installed /usr/bin/exponential-compositor (an old release, not the code under test); build one from the same commit, or set LAG_INSTALLED_COMPOSITOR=1" >&2; exit 2; }
+  echo "lag-gpu: WARNING: the INSTALLED compositor ($(dpkg-query -W -f='${Version}' exponential-desktop 2>/dev/null || echo '?')), not one built from the commit under test" >&2
+fi
 ctl="${EDE_BENCH_CTL:-/usr/bin/exponential-ctl}"
 bench="${EDE_BENCH_BIN:?EDE_BENCH_BIN = ede-latency-bench (cd apps/ede && cargo build --release -p ede-bench)}"
 CHROME="${CHROME:-$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1)}"
@@ -101,7 +111,7 @@ if [ -z "${LAG_GPU_UNIT:-}" ]; then
   systemd-run --user --wait --pipe --collect --quiet --unit="$unit" --slice=app.slice \
     -p MemoryMax=6G -p MemorySwapMax=0 -p CPUQuota="$((ncpu * 100))%" \
     --setenv=LAG_GPU_UNIT="$unit" --setenv=EDE_BENCH_BIN="$bench" --setenv=EDE_BENCH_COMPOSITOR="$comp" \
-    --setenv=EDE_BENCH_CTL="$ctl" --setenv=LAG_COMP_NICE="${LAG_COMP_NICE:-}" --setenv=CHROME="$CHROME" --setenv=HOME="$HOME" \
+    --setenv=EDE_BENCH_CTL="$ctl" --setenv=LAG_INSTALLED_COMPOSITOR="${LAG_INSTALLED_COMPOSITOR:-}" --setenv=LAG_COMP_NICE="${LAG_COMP_NICE:-}" --setenv=CHROME="$CHROME" --setenv=HOME="$HOME" \
     taskset -c "$cpus" "$here/$(basename "$0")" "${args[@]}"
   rc=$?
   set -e
@@ -153,6 +163,7 @@ done
 c() { env -i "${envs[@]}" WAYLAND_DISPLAY="$sock" "$@"; }
 for _ in $(seq 1 120); do c "$ctl" windows 2>/dev/null | grep -q . && break; sleep 0.5; done
 c "$ctl" windows > "$out/$tag.windows.json" 2>&1 || true
+echo "$label $(readlink -f "$comp") $(sha256sum < "$comp" | cut -c1-16)" > "$out/$tag.compositor.txt"
 # #EXP-2555: the compositor's threads at nice -10 through rtkit (stressed
 # arms by default), recorded in <tag>.compositor-nice.txt.
 if [ "${LAG_COMP_NICE:-$([ "$mode" = stressed ] && echo 1 || echo 0)}" = 1 ]; then

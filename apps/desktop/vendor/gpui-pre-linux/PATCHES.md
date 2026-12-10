@@ -263,19 +263,11 @@ lag-gpu.sh`), 3-10 ms with the loop parked. Now `handle_input` marks the
 dispatch (`InputFrame`), and a `schedule_frame` during it, while the loop
 awaits the callback, draws at once through the frame ping, at most once per
 callback (`frame_callback_fired` opens the next one), so a burst of pointer
-motion never draws faster than the compositor takes frames. Not under CPU
-load (gpui-pre-wgpu's `under_load`, the partial-redraw `LoadSwitch`): there
-the early frame doubled the frames per callback period and a stressed wheel
-tick landed a refresh later (11 → 39 ms on the rig). Test:
+motion never draws faster than the compositor takes frames. Also under CPU
+load since #EXP-2555 (2026-12-10): the old load gate was measured on an eDE
+older than #4199; with a current one the early frame under load cut the
+stressed click and kept the wheel faster than with the gate. Test:
 `input_frame_tests`, in the gate's vendored patch test step.
-
-## The input a frame answers (#EXP-2555)
-
-Marked `Exponential patch (#EXP-2555)` in `src/linux/wayland/window.rs` and
-`src/linux/x11/window.rs`: `handle_input` tells gpui-pre-wgpu what the next
-frame answers (`note_input`: a pointer move, press or key = `Discrete`, a
-wheel, touch or pinch = `Scroll`). Under CPU load the renderer keeps a
-discrete input's frame partial and redraws the rest whole (its PATCHES.md).
 
 ## Packaging
 
