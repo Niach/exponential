@@ -1,0 +1,19 @@
+# exponential.at (apps/site; the Coolify app `exponential-marketing`,
+# dockerfile build pack, Dockerfile location /Dockerfile.site). #ERR-40: the
+# nixpacks image carried the whole monorepo, node_modules and the Nix toolchain
+# (4.24 GB on hetzner-1); this one ships dist/ and the static server only.
+FROM oven/bun:1.4.4-alpine AS build
+WORKDIR /app
+# The site reads repo markdown, shots/ and the eUI packages at build time.
+COPY . .
+RUN bun install --frozen-lockfile && cd apps/site && bun run build
+
+# The same server and flags as before: `serve` reads dist/serve.json (headers,
+# CSP hashes, 301s, trailing slashes).
+FROM node:24-alpine
+RUN npm install -g serve@14.2.8 && npm cache clean --force
+WORKDIR /site
+COPY --from=build /app/apps/site/dist dist
+USER node
+EXPOSE 80
+CMD ["serve", "dist", "-l", "80"]

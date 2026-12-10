@@ -20,7 +20,9 @@ retention, by count (#EXP-2147; since 2026-12-02): per platform (desktop, CLI, i
 Android, eDE) a debug file is kept while it belongs to one of the platform's
 last GLITCHTIP_DIF_KEEP releases (default 3) or to its floor release: the
 oldest release at or above CLIENT_MIN_VERSION (GET /api/version, public),
-the oldest build a client may still run. Everything between goes. eDE has
+the oldest build a client may still run. Everything between goes, and
+(#ERR-40, since 2026-12-09) everything below the floor release, even one of
+the last releases: every floor raise prunes what falls below it. eDE has
 no floor of its own: its floor release is the oldest ede-v* whose desktop
 component (apps/desktop/Cargo.toml at the tag) meets the desktop floor.
 GlitchTip stores no version with a debug file, so a file belongs to the
@@ -28,8 +30,9 @@ newest release tag at its upload (a tag's upload always comes after the
 tag; one within 3 h of a kept release's tag counts as that release too, as
 builds overlap). sentry-cli does not upload a file again whose build-id did
 not change, so the newest GLITCHTIP_DIF_KEEP of a family (file name, arch,
-format) also stay whatever their age. Kept too: every file whose platform or version is
-unknown, and everything younger than VERSION_MIN_AGE. The WHOLE run refuses,
+format) at or above the floor also stay whatever their age, and so does the
+newest file of a family with no upload since the floor release. Kept too:
+every file whose platform or version is unknown, and everything younger than VERSION_MIN_AGE. The WHOLE run refuses,
 deleting nothing, when a floor is missing or no version, a platform has
 fewer releases than it keeps, or a platform would lose all its files.
 """
@@ -97,8 +100,10 @@ class Refused(Exception):
 
 
 def floor_release(floor, versions):
-    """The oldest release at or above the floor: the oldest build a client may run."""
-    return min((version for version in versions if version >= floor), default=None)
+    """The oldest release at or above the floor: the oldest build a client may
+    run. A floor above every known release (the tag cache lags a new tag) =
+    the newest known release, whose uploads the newer one's count as."""
+    return min((version for version in versions if version >= floor), default=max(versions, default=None))
 
 
 def select_by_version(symbols, floors, tags, now, keep_releases=KEEP_RELEASES):
@@ -120,7 +125,16 @@ def select_by_version(symbols, floors, tags, now, keep_releases=KEEP_RELEASES):
         kept = set(sorted(versions, reverse=True)[:keep_releases])
         if not releases or len(kept) < keep_releases:
             raise Refused(f"{platform} has fewer than {keep_releases} known releases")
-        kept.add(floor_release(floor, versions))
+        # #ERR-40: nothing below the floor release stays, not even one of the
+        # last releases: a build below the floor gets HTTP 426 and sends no crashes.
+        lowest = floor_release(floor, versions)
+        kept = {version for version in kept if version >= lowest} | {lowest}
+
+        def version_of(symbol):
+            # The highest version, not the latest date: a tag cut on an older
+            # commit must not make a file look older than it is.
+            return max((v for at, v in releases if at <= symbol.created), default=None)
+
         families = defaultdict(list)
         for symbol in files:
             families[symbol.family].append(symbol)
@@ -129,18 +143,25 @@ def select_by_version(symbols, floors, tags, now, keep_releases=KEEP_RELEASES):
             for family in families.values()
             for symbol in sorted(family, key=lambda s: s.created, reverse=True)[:keep_releases]
         }
+        # sentry-cli does not upload a build-id again: a family with no upload
+        # since the floor release still serves it with its newest older file.
+        unchanged = {
+            max(family, key=lambda s: s.created).id
+            for family in families.values()
+            if not any((version_of(symbol) or ()) >= lowest for symbol in family)
+        }
         gone = []
         for symbol in files:
-            # The highest version, not the latest date: a tag cut on an older
-            # commit must not make a file look older than it is.
-            version = max((v for at, v in releases if at <= symbol.created), default=None)
+            version = version_of(symbol)
             if version is None or version in kept:
                 continue
             # Builds overlap: an upload that soon after a kept release's tag
             # may be that release's, not the newer tag's.
             if any(v in kept for at, v in releases if symbol.created - UPLOAD_WINDOW <= at <= symbol.created):
                 continue
-            if symbol.id in newest or symbol.created > now - VERSION_MIN_AGE:
+            if symbol.created > now - VERSION_MIN_AGE or symbol.id in unchanged:
+                continue
+            if version >= lowest and symbol.id in newest:
                 continue
             gone.append((symbol, version))
         if gone and len(gone) == len(files):
@@ -288,7 +309,7 @@ def retention(apply):
     tags = tags_by_platform(dated)
     floors = fetch_floors(tags)
     print("floors: " + ", ".join(f"{platform} {floors[platform]}" for platform in TAG_PLATFORMS))
-    print(f"keeping per platform: the last {KEEP_RELEASES} releases + the floor release")
+    print(f"keeping per platform: the last {KEEP_RELEASES} releases + the floor release, nothing below the floor")
     drop = select_by_version(symbols, floors, tags, now)
     gone = {symbol.id for symbol, _ in drop}
     for symbol, version in sorted(drop, key=lambda entry: entry[0].created):

@@ -28,7 +28,7 @@ host, `gh` and `git`; nothing here holds a secret or a host.
 | `land-deploy.sh <PR> <mig 0/1> <relay 0/1>` | waits for `(#PR)` on master, then the above (a migrations-only suite first when asked), then the push relay; one deploy at a time; `WAIT_EXACT=1` = that PR's own image only |
 | `hotfix-web.sh` | after a `release-suite -f only=migrations` dispatch: migrations job, image, `webdeploy.sh` |
 | `advert.sh KEY=VER…` | sets prod's `CLIENT_LATEST_VERSION_*`, redeploys prod's current image, then `glitchtip-retention.sh --apply` (a refusal only prints) |
-| `glitchtip-retention.sh [--apply]` | GlitchTip's debug-file retention on the deploy host now: per platform the last 3 releases + the floor release stay (`.github/hetzner/README.md`); without `--apply` a dry run, `DRY_RUN=1` prints the host command |
+| `glitchtip-retention.sh [--apply]` | GlitchTip's debug-file retention on the deploy host now: per platform the last 3 releases + the floor release stay, nothing below the floor (`.github/hetzner/README.md`); without `--apply` a dry run, `DRY_RUN=1` prints the host command |
 | `eui-tag.sh <ver> <PR>` | full release suite on master after the PR; tags `eui-v<ver>` only if every eUI leg is green |
 | `shares.sh` | `shares.sql` (= `lib/device-share-duplicates.ts`) via `docker exec psql` on the deploy host; exit 0 clean, 1 duplicates, 2 **could not run** (timeout/ssh/psql: never a result) |
 | `deploy.sh <uuid> <url>` · `verify.sh` | building blocks: deploy.sh fails unless Coolify ends `finished`; verify.sh = `require_rev` (the running container's revision label), `require_healthy` |

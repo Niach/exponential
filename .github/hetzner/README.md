@@ -8,7 +8,7 @@ on one disk. On 2026-11-12 GlitchTip's debug-file uploads filled it to 100%
 | --- | --- | --- |
 | Upload only what symbolication reads: an ELF with DWARF goes up as its zlib-compressed debug sections (`objcopy --only-keep-debug --compress-debug-sections=zlib`, same build-id, identical lookups in GlitchTip's `symbolic`) | `.github/scripts/glitchtip-debug-files.sh` | every upload |
 | Delete upload chunks an hour after the upload (GlitchTip waits 24 h) | Coolify service `glitchtip` → scheduled task `glitchtip-chunks`: `python /ops/glitchtip_maintenance.py chunks` in `worker` | hourly, :07 |
-| Keep, per platform (desktop, CLI, iOS, Android, eDE, each on its own), the debug files of the last 3 releases + the floor release (the oldest release at or above `CLIENT_MIN_VERSION_*` from `/api/version`; eDE: the oldest `ede-v*` whose desktop component meets the desktop floor). Unknown files stay; a missing floor refuses the run, and a refused or failed run mails GlitchTip's superusers (#EXP-2147, the rules are the script's docstring) | scheduled task `glitchtip-dif-retention`: `GLITCHTIP_DIF_KEEP=3 python /ops/glitchtip_maintenance.py retention --apply`; also `scripts/release/advert.sh` after every client advert (`glitchtip-retention.sh`) and disk-keeper's first aid | daily, 03:40 UTC; each advert; at 90% |
+| Keep, per platform (desktop, CLI, iOS, Android, eDE, each on its own), the debug files of the last 3 releases + the floor release (the oldest release at or above `CLIENT_MIN_VERSION_*` from `/api/version`; eDE: the oldest `ede-v*` whose desktop component meets the desktop floor), and nothing below the floor release, even one of the last 3: every floor raise prunes what falls below it (#ERR-40). Unknown files stay; a missing floor refuses the run, and a refused or failed run mails GlitchTip's superusers (#EXP-2147, the rules are the script's docstring) | scheduled task `glitchtip-dif-retention`: `GLITCHTIP_DIF_KEEP=3 python /ops/glitchtip_maintenance.py retention --apply`; also `scripts/release/advert.sh` after every client advert (`glitchtip-retention.sh`) and disk-keeper's first aid | daily, 03:40 UTC; each advert; at 90% |
 | Proguard mappings keep a `kind` (#ERR-24: GlitchTip 6.2.6 stores proguard rows without one, and its resolver's `exclude(data__kind__in=…)` then drops every mapping) | scheduled task `glitchtip-proguard-kind` in `postgres`: `UPDATE difs_debuginformationfile SET data = data \|\| '{"kind":"mapping"}' WHERE data->>'symbol_type'='proguard' AND NOT (data ? 'kind')` | every 5 min |
 | Alert at 80% used, to a person | prod web's memory watch (`MEMORY_WATCH=on`): `host-disk` at `MEMORY_WATCH_DISK_USED_PERCENT` (80) used, mailed to every instance admin (verified email) + `MEMORY_ALERT_EMAIL`, and to GlitchTip; Coolify → server `hetzner-1`: disk-usage notification threshold 80, mailed to the Coolify team's email notification recipients | every minute (3 in a row), at most one mail a day |
 | Build cache ≤ 5 GB, dangling images; first aid at 90% (debug-file retention + chunks now, unused images > 1 day, journal to 100 MB) | `disk-keeper.sh`, root systemd timer `exp-disk-keeper` (`install-disk-keeper.sh`) | every 15 min |
@@ -59,7 +59,8 @@ active superusers through GlitchTip's own mail settings (`EMAIL_URL`).
 
 A build below the floor gets HTTP 426, so its crashes lose only their
 symbols; a build between the floor release and the last 3 loses them too.
-Steady state per platform: 4 releases' debug files. Tests:
+Steady state per platform: at most 4 releases' debug files, fewer when the
+floor sits among the last 3 (#ERR-40). Tests:
 `python3 .github/hetzner/test_glitchtip_maintenance.py`.
 
 The memory watch (`MEMORY_WATCH=on` on prod web) mails the disk alert at 80%
