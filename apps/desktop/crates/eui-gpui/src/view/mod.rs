@@ -502,6 +502,9 @@ pub struct SurfaceView {
     sticky: HashMap<u32, (f32, f32)>,
     /// Round 2: when each animated node entered the tree (by painted id).
     anim_start: RefCell<HashMap<SharedString, Instant>>,
+    /// #EXP-2696: each single Segmented's sliding indicator (by node id):
+    /// its items' boxes from the last prepaint and the slide in flight.
+    seg_slides: Rc<RefCell<HashMap<String, motion::SegSlide>>>,
     /// Round 4 motion: when each leaving ghost began its exit (by id), and
     /// the exits painted to their end (`Surface::finish_exit` next pass).
     exit_start: RefCell<HashMap<SharedString, Instant>>,
@@ -777,6 +780,7 @@ impl SurfaceView {
             wheel_rest: None,
             sticky: HashMap::new(),
             anim_start: RefCell::new(HashMap::new()),
+            seg_slides: Rc::default(),
             exit_start: RefCell::new(HashMap::new()),
             exits_done: RefCell::new(Vec::new()),
             delay_armed: RefCell::new(HashSet::new()),
@@ -1587,8 +1591,18 @@ impl SurfaceView {
                     continue;
                 }
                 if let (Some(old), Some(style)) = (previous.get(i), self.styles.get(i)) {
-                    if let Some(t) = style.transition.filter(|_| old.w > 0.0 && (old.w != f.w || old.h != f.h)) {
-                        self.motion.frame_changed(i as u32, *old, *f, t, now);
+                    // #EXP-2696: a transitioned DECORATIVE box
+                    // (`pointerEvents: none`: the sliding indicator) tweens
+                    // its place in its parent too, not only its size.
+                    let parent = self.cache.nodes.get(i).and_then(|n| n.parent).map(|p| p as usize);
+                    let origin = |frames: &[Frame], p: Option<usize>| p.and_then(|p| frames.get(p)).map(|f| (f.x, f.y)).unwrap_or((0.0, 0.0));
+                    let (ox, oy) = origin(&previous, parent);
+                    let (nx, ny) = origin(&self.frames, parent);
+                    let old_rel = Frame { x: old.x - ox, y: old.y - oy, ..*old };
+                    let new_rel = Frame { x: f.x - nx, y: f.y - ny, ..*f };
+                    let slides = style.pointer_none && ((old_rel.x - new_rel.x).abs() > 0.01 || (old_rel.y - new_rel.y).abs() > 0.01);
+                    if let Some(t) = style.transition.filter(|_| old.w > 0.0 && (old.w != f.w || old.h != f.h || slides)) {
+                        self.motion.frame_changed(i as u32, old_rel, new_rel, t, now, slides);
                     }
                 }
             }

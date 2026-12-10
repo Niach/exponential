@@ -2368,7 +2368,19 @@
             "variant": "bar"
           },
           "style": {
-            "padding": 4
+            "paddingHorizontal": 4,
+            "paddingVertical": 2
+          }
+        },
+        {
+          "when": {
+            "variant": "bar",
+            "orientation": "vertical"
+          },
+          "style": {
+            "width": 80,
+            "paddingHorizontal": 4,
+            "paddingVertical": 4
           }
         }
       ],

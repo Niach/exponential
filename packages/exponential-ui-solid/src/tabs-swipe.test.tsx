@@ -79,7 +79,7 @@ describe(`Tabs.swipeable (web)`, () => {
     expect(next.hasAttribute(`inert`)).toBe(true)
     expect(next.style.transform).toBe(`translateX(100%)`)
     expect(prev.style.transform).toBe(`translateX(-100%)`)
-    expect(container.querySelector(`[data-xui-part="Tabs/thumb"]`)).not.toBeNull()
+    expect(container.querySelector(`[data-xui-part="Tabs/indicator"]`)).not.toBeNull()
   })
 
   it(`a touch swipe past half the width settles on the next tab and fires change`, () => {
@@ -148,18 +148,18 @@ describe(`Tabs.swipeable (web)`, () => {
     expect(changes()).toEqual([`c`])
   })
 
-  it(`the strip variant pages too, its thumb wearing the item recipe`, () => {
+  it(`the strip variant pages too, its sliding indicator wearing the item recipe`, () => {
     const { container, active, changes } = mount({ variant: `strip` })
-    const thumb = container.querySelector(`[data-xui-part="Tabs/thumb"]`) as HTMLElement
+    const thumb = container.querySelector(`[data-xui-part="Tabs/indicator"]`) as HTMLElement
     expect(thumb.className).toContain(`xui-Tabs-item`)
     expect(thumb.getAttribute(`data-xs`)).toBe(`selected`)
     swipe(active().firstElementChild!, 250, 1000)
     expect(changes()).toEqual([`a`])
   })
 
-  it(`a non-swipeable Tabs draws no pager, no neighbours, no thumb`, () => {
+  it(`a non-swipeable Tabs draws no pager, no neighbours`, () => {
     const root = reduceNested({ id: `tabs`, component: `Tabs`, props: { value: `b`, tabs: [`a`, `b`, `c`].map((v) => ({ label: v, value: v })) }, children: [`a`, `b`, `c`].map((v) => ({ id: v, component: `Text`, props: { text: v } })) } as NestedNode, { catalogId: CORE_CATALOG_ID }).root
     const { container } = render(() => <ExponentialSurface root={root} theme="neutral" id="ns" />)
-    expect(container.querySelector(`.xui-Tabs-pager, [data-xui-page], [data-xui-part="Tabs/thumb"], [data-xui-swipe]`)).toBeNull()
+    expect(container.querySelector(`.xui-Tabs-pager, [data-xui-page], [data-xui-swipe]`)).toBeNull()
   })
 })

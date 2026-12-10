@@ -1292,7 +1292,10 @@ impl<'a> GpuiMeasure<'a> {
             let iw = if it.get("icon").and_then(Value::as_str).is_some() { icon } else { 0.0 };
             w += lw.max(iw) + 2.0 * pad;
         }
-        (w, control(self.theme, "tabBar", 56.0))
+        // #EXP-2696: `$control.tabBar` is the bar's BORDER box (the web's
+        // `height`); a padded bar (the exponential theme's 4) holds its
+        // items inside it.
+        (w, (control(self.theme, "tabBar", 56.0) - insets(&leaf.control).1).max(0.0))
     }
 
     fn segmented(&mut self, leaf: &LeafRequest) -> (f32, f32) {
@@ -1302,7 +1305,10 @@ impl<'a> GpuiMeasure<'a> {
         if eui_core::segmented::is_rail(props) {
             let tab_bar = control(self.theme, "tabBar", 56.0);
             let w = px_prop(&self.part("Segmented", "root", props, &[]), "width").unwrap_or(72.0);
-            return (w, eui_core::segmented::rail_height(props, tab_bar));
+            // #EXP-2696: the recipe's width is the rail's BORDER box (the
+            // web's); the answer is the content the core pads around.
+            let (ih, iv) = insets(&leaf.control);
+            return ((w - ih).max(0.0), (eui_core::segmented::rail_height(props, tab_bar) - iv).max(0.0));
         }
         if str_prop(props, "variant") == "bar" {
             return self.segmented_bar(leaf);

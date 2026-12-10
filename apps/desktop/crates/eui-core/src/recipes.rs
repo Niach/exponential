@@ -215,7 +215,7 @@ mod tests {
         assert_eq!(parts["Meter"].props, ["tone"]);
         assert_eq!(parts["Row"].props, ["selected", "density", "surface", "depth", "revealTrailing", "open"]); // #VAPP-284: the foldIcon's `open`; #EXP-2685: + revealTrailing
         assert_eq!(parts["Section"].props, ["tint", "tree", "open", "collapsible"]);
-        assert_eq!(parts["Segmented"].parts, ["root", "item", "icon", "label", "badge"]);
+        assert_eq!(parts["Segmented"].parts, ["root", "item", "icon", "label", "badge", "indicator"]);
         assert_eq!(parts["Menu"].props, ["openOn", "destructive"]); // #EXP-1629: the item row's painter-supplied `destructive`
         assert!(parts["Switch"].parts.iter().any(|p| p == "track"));
         assert_eq!(parts["Button"].props, ["variant", "size", "disabled", "loading", "tone", "hasIcon"]); // #EXP-1629: + tone; #EXP-2421: + the derived hasIcon

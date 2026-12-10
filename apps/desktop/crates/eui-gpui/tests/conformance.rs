@@ -53,6 +53,10 @@ const COVERAGE_GAPS: &[(&str, &str, &str)] = &[
     ("audio.controls", "ref", "AudioPlayer controls row: painted inside the AudioPlayer leaf (its height is the core's)."),
     ("carousel.thumbnailImage.0", "gpui", "Carousel thumbnail picture: the web paints a bare <img> filling the thumbnail button (inset 0, no data-xui-id); its box is the thumbnail's, which is compared."),
     ("carousel.thumbnailImage.1", "gpui", "Carousel thumbnail picture: the web paints a bare <img> filling the thumbnail button (inset 0, no data-xui-id); its box is the thumbnail's, which is compared."),
+    // #EXP-2696: the sliding indicator is the core's own box; the web's is one
+    // absolutely placed element per list without a data-xui-id.
+    ("tabs.indicator", "gpui", "#EXP-2696: the Tabs' sliding indicator (decorative, out of flow at the selected header's box); the web paints it without data-xui-id, the header it sits on is compared."),
+    ("dash_tabs.indicator", "gpui", "#EXP-2696: the Tabs' sliding indicator (decorative, out of flow at the selected header's box); the web paints it without data-xui-id, the header it sits on is compared."),
     // EXP-1604: temporary, like the survivor above.
     ("motion", "gpui", "The kitchen sink's Motion: the web baseline predates the web Motion painter (EXP-1604); it goes when the baseline is regenerated."),
 ];

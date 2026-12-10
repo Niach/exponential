@@ -14259,7 +14259,8 @@
               "backgroundColor": "#ffffff",
               "borderTopWidth": 1,
               "borderColor": "#e5e5e5",
-              "padding": 4
+              "paddingHorizontal": 4,
+              "paddingVertical": 2
             }
           },
           "dark": {
@@ -14267,7 +14268,8 @@
               "backgroundColor": "#ffffff0f",
               "borderTopWidth": 1,
               "borderColor": "#ffffff1a",
-              "padding": 4
+              "paddingHorizontal": 4,
+              "paddingVertical": 2
             }
           }
         },
@@ -14293,7 +14295,8 @@
               "backgroundColor": "#ffffff",
               "borderTopWidth": 1,
               "borderColor": "#e5e5e5",
-              "padding": 4
+              "paddingHorizontal": 4,
+              "paddingVertical": 2
             }
           },
           "dark": {
@@ -14301,7 +14304,8 @@
               "backgroundColor": "#ffffff0f",
               "borderTopWidth": 1,
               "borderColor": "#ffffff1a",
-              "padding": 4
+              "paddingHorizontal": 4,
+              "paddingVertical": 2
             }
           }
         }

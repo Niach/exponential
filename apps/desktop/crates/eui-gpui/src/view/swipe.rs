@@ -6,7 +6,7 @@
 //! momentum included, → `Moved`). A horizontal-dominant one over a
 //! swipeable Tabs' content pages it like a finger: `swipe {phase:
 //! start|move|end, offset, velocity}` to the core (`surface::tabs`), which
-//! draws the panels and the thumb by paint-time transforms. Momentum after
+//! draws the panels by paint-time transforms and the `indicator` at its frame. Momentum after
 //! the fingers lift arrives as `Moved` without a gesture and never
 //! re-triggers (it is swallowed while it stays horizontal). A mouse wheel
 //! (`Lines`) and a platform without phases (no `Started`) never swipe.

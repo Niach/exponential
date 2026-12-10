@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use eui_core::style::Transition;
+use eui_core::tab_indicator::{indicator_at, IndicatorBox};
 use eui_core::surface::Frame;
 
 use crate::paint::{cubic_bezier, PaintStyle};
@@ -24,11 +25,15 @@ struct StyleAnim {
     easing: [f32; 4],
 }
 
+/// A frame tween. `from` is in the PARENT's coordinates (x/y from its
+/// origin) so a slide stays put when an ancestor moves; `position` = x/y
+/// tween too (#EXP-2696: the sliding indicator), else only the size.
 struct FrameAnim {
     from: Frame,
     start: Instant,
     duration_ms: f32,
     easing: [f32; 4],
+    position: bool,
 }
 
 /// The enter animation of an overlay layer (fade + a short rise): the
@@ -86,6 +91,38 @@ impl NodeEntrance {
     }
 }
 
+/// #EXP-2696: a single Segmented's sliding indicator (a painter leaf: the
+/// core has no item boxes, so the painter slides it by
+/// `eui_core::tab_indicator`). `items` = each item's box in the row's
+/// coordinates from the last prepaint (`placed` = where the indicator box
+/// was put in that paint: its prepainted origin minus `placed` is the
+/// row's); `from` → `to` = the slide in flight since `start`.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SegSlide {
+    pub items: Vec<IndicatorBox>,
+    pub placed: (f32, f32),
+    pub from: Option<IndicatorBox>,
+    pub to: Option<IndicatorBox>,
+    pub start: Option<Instant>,
+}
+
+impl SegSlide {
+    /// The box shown at `now` heading for `target` (a new target starts a
+    /// slide from what was shown; the first one shows at once). Second =
+    /// still sliding.
+    pub fn at(&mut self, target: IndicatorBox, now: Instant, duration_ms: f64, easing: [f64; 4], reduced: bool) -> (IndicatorBox, bool) {
+        let elapsed = |start: Option<Instant>| start.map_or(f64::MAX, |s| now.saturating_duration_since(s).as_secs_f64() * 1000.0);
+        if self.to != Some(target) {
+            let shown = self.to.map(|to| indicator_at(self.from, to, elapsed(self.start), duration_ms, easing, reduced));
+            self.from = shown;
+            self.to = Some(target);
+            self.start = Some(now);
+        }
+        let e = elapsed(self.start);
+        (indicator_at(self.from, target, e, duration_ms, easing, reduced), self.from.is_some() && !reduced && e < duration_ms)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Motion {
     styles: HashMap<u32, StyleAnim>,
@@ -135,21 +172,42 @@ impl Motion {
         }
     }
 
-    /// A transitioned node's frame size changed (a progress fill).
-    pub fn frame_changed(&mut self, index: u32, old: Frame, new: Frame, t: Transition, now: Instant) {
+    /// A transitioned node's frame changed: its size (a progress fill), or
+    /// with `position` its place in its parent too (#EXP-2696: the sliding
+    /// indicator). `old` / `new` are in the parent's coordinates; the tween
+    /// starts from the frame the node SHOWS now (a retarget mid-slide never
+    /// jumps).
+    pub fn frame_changed(&mut self, index: u32, old: Frame, new: Frame, t: Transition, now: Instant, position: bool) {
         if t.duration_ms <= 0.0 || old == new {
             return;
         }
-        let from = self.frame(index, old, now);
-        self.frames.insert(index, FrameAnim { from, start: now, duration_ms: t.duration_ms, easing: t.easing });
+        let from = self.shown_rel(index, old, now);
+        let position = position || self.frames.get(&index).is_some_and(|a| a.position && progress(a.start, a.duration_ms, a.easing, now).is_some());
+        self.frames.insert(index, FrameAnim { from, start: now, duration_ms: t.duration_ms, easing: t.easing, position });
     }
 
-    /// The frame node `index` shows at `now`.
-    pub fn frame(&self, index: u32, target: Frame, now: Instant) -> Frame {
+    /// The frame (parent coordinates) node `index` shows at `now` while
+    /// heading for `target` (parent coordinates).
+    fn shown_rel(&self, index: u32, target: Frame, now: Instant) -> Frame {
         match self.frames.get(&index).and_then(|a| progress(a.start, a.duration_ms, a.easing, now).map(|p| (a, p))) {
-            Some((a, p)) => Frame { x: target.x, y: target.y, w: a.from.w + (target.w - a.from.w) * p, h: a.from.h + (target.h - a.from.h) * p },
+            Some((a, p)) => {
+                let lerp = |from: f32, to: f32| from + (to - from) * p;
+                let (x, y) = if a.position { (lerp(a.from.x, target.x), lerp(a.from.y, target.y)) } else { (target.x, target.y) };
+                Frame { x, y, w: lerp(a.from.w, target.w), h: lerp(a.from.h, target.h) }
+            }
             None => target,
         }
+    }
+
+    /// The frame node `index` shows at `now` (surface coordinates), its
+    /// parent's frame origin at `origin`.
+    pub fn frame(&self, index: u32, target: Frame, origin: (f32, f32), now: Instant) -> Frame {
+        if !self.frames.contains_key(&index) {
+            return target;
+        }
+        let rel = Frame { x: target.x - origin.0, y: target.y - origin.1, ..target };
+        let f = self.shown_rel(index, rel, now);
+        Frame { x: f.x + origin.0, y: f.y + origin.1, ..f }
     }
 
     /// An overlay opened: it enters over `duration_ms`.
@@ -223,9 +281,19 @@ mod tests {
         let mut m = Motion::default();
         let t0 = Instant::now();
         let t = Transition { duration_ms: 100.0, easing: [0.0, 0.0, 1.0, 1.0] };
-        m.frame_changed(3, Frame { x: 0.0, y: 0.0, w: 0.0, h: 8.0 }, Frame { x: 0.0, y: 0.0, w: 100.0, h: 8.0 }, t, t0);
-        let f = m.frame(3, Frame { x: 0.0, y: 0.0, w: 100.0, h: 8.0 }, t0 + Duration::from_millis(50));
+        m.frame_changed(3, Frame { x: 0.0, y: 0.0, w: 0.0, h: 8.0 }, Frame { x: 0.0, y: 0.0, w: 100.0, h: 8.0 }, t, t0, false);
+        let f = m.frame(3, Frame { x: 0.0, y: 0.0, w: 100.0, h: 8.0 }, (0.0, 0.0), t0 + Duration::from_millis(50));
         assert!((f.w - 50.0).abs() < 5.0, "{}", f.w);
+        // #EXP-2696: a position tween slides x and y, in the parent's
+        // coordinates (the parent moving does not restart it), and a
+        // retarget mid-slide starts from the shown frame.
+        m.frame_changed(4, Frame { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, Frame { x: 100.0, y: 10.0, w: 60.0, h: 20.0 }, t, t0, true);
+        let f = m.frame(4, Frame { x: 1100.0, y: 510.0, w: 60.0, h: 20.0 }, (1000.0, 500.0), t0 + Duration::from_millis(50));
+        assert!((f.x - 1050.0).abs() < 1.0 && (f.y - 505.0).abs() < 1.0 && (f.w - 50.0).abs() < 1.0, "{f:?}");
+        let mid = t0 + Duration::from_millis(50);
+        m.frame_changed(4, Frame { x: 100.0, y: 10.0, w: 60.0, h: 20.0 }, Frame { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, t, mid, true);
+        let f = m.frame(4, Frame { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, (0.0, 0.0), mid);
+        assert!((f.x - 50.0).abs() < 1.0, "no jump on a retarget: {f:?}");
         m.layer_opened("dlg", 120.0, t0);
         assert!(m.layer_progress("dlg", t0 + Duration::from_millis(60)).is_some());
         assert!(m.layer_progress("dlg", t0 + Duration::from_millis(200)).is_none());

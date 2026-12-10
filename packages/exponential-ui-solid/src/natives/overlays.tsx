@@ -752,10 +752,15 @@ export interface MenuItem {
   identifier?: string
   detail?: string
   preview?: unknown
+  /** #EXP-2696: an action that fires `select` and keeps the menu open. */
+  keepOpen?: boolean
 }
 
 interface MenuRoot {
   close: () => void
+  /** #EXP-2696: in the phone sheet, opening a submenu REPLACES the rows
+   *  (its index at the shown level); null = submenus open beside. */
+  drill?: () => ((index: number) => void) | null
   dir: () => `ltr` | `rtl`
   overlay: string
   openOn: string
@@ -776,7 +781,7 @@ function MenuEntry(props: { item: MenuItem; raw: Record<string, unknown> | undef
         const k = kind()
         if (k === `separator`) return MenuSeparator
         if (k === `label`) return MenuLabel
-        if (k === `submenu`) return MenuSub
+        if (k === `submenu`) return root.drill?.() ? MenuDrill : MenuSub
         // FEED-316: a switch entry IS a checkbox entry with THE compact Switch at its end.
         if (k === `checkbox` || k === `switch`) return MenuCheckbox
         return MenuPlainItem
@@ -816,7 +821,11 @@ function Detail(props: { text?: unknown; part: PartFn }): JSX.Element {
 
 function MenuPlainItem(props: EntryProps): JSX.Element {
   const disabled = () => bool(props.item.disabled)
-  const row = createSelectable(disabled, () => void props.root.emit(`select`, { value: props.item.value ?? props.item.label }), props.root.close)
+  const row = createSelectable(disabled, (e) => {
+    void props.root.emit(`select`, { value: props.item.value ?? props.item.label })
+    // #EXP-2696: `keepOpen` = multi-pick, the menu stays.
+    if (bool(props.item.keepOpen)) e.preventDefault()
+  }, props.root.close)
   const pv = menuPreviewRow(useMenuPreviewApi(), props.path, hasPreview(props.item), isUsingKeyboard)
   return (
     <div
@@ -926,6 +935,74 @@ function MenuCheckbox(props: EntryProps): JSX.Element {
           <span class={sw().thumb.class} {...sw().thumb.attrs} />
         </span>
       </Show>
+    </div>
+  )
+}
+
+/** #EXP-2696: a submenu row in the phone sheet: picking it shows its
+ *  entries in place of the sheet's rows (`root.drill`). */
+function MenuDrill(props: EntryProps): JSX.Element {
+  const disabled = () => bool(props.item.disabled)
+  const row = createSelectable(disabled, (e) => {
+    e.preventDefault()
+    props.root.drill?.()?.(Number(props.path.split(`.`).pop()))
+  }, props.root.close)
+  return (
+    <div
+      ref={row.ref}
+      role="menuitem"
+      aria-haspopup="menu"
+      {...props.root.part(`item`, disabled() && `disabled`)}
+      {...row.attrs()}
+      onClick={row.handlers.onClick}
+      onPointerDown={row.handlers.onPointerDown}
+      onPointerUp={row.handlers.onPointerUp}
+      onPointerMove={row.handlers.onPointerMove}
+      onPointerLeave={row.handlers.onPointerLeave}
+      onKeyDown={row.handlers.onKeyDown}
+      onFocus={row.handlers.onFocus}
+      onBlur={row.handlers.onBlur}
+    >
+      <ItemIcon name={props.item.icon} color={props.item.iconColor} />
+      <Identifier text={props.item.identifier} part={props.root.part} />
+      <span class="xui-menu-label">{str(props.item.label)}</span>
+      <Detail text={props.item.detail} part={props.root.part} />
+      <span {...props.root.part(`submenuIndicator`)}>
+        <BuiltinIcon slot="Menu.submenuIndicator" />
+      </span>
+    </div>
+  )
+}
+
+/** #EXP-2696: the sheet's Back row (the `back` part on the `item` look, the
+ *  `Menu.back` glyph + `$string.back`): up one level, the sheet stays. */
+function SheetBack(props: { root: MenuRoot; onBack: () => void }): JSX.Element {
+  const ctx = useSurfaceContext()
+  const row = createSelectable(() => false, (e) => {
+    e.preventDefault()
+    props.onBack()
+  }, props.root.close)
+  const attrs = () => {
+    const a = props.root.part(`back`)
+    return { ...a, class: String(a.class).replace(`xui-Menu-back`, `xui-Menu-item xui-Menu-back`) }
+  }
+  return (
+    <div
+      ref={row.ref}
+      role="menuitem"
+      {...attrs()}
+      {...row.attrs()}
+      onClick={row.handlers.onClick}
+      onPointerDown={row.handlers.onPointerDown}
+      onPointerUp={row.handlers.onPointerUp}
+      onPointerMove={row.handlers.onPointerMove}
+      onPointerLeave={row.handlers.onPointerLeave}
+      onKeyDown={row.handlers.onKeyDown}
+      onFocus={row.handlers.onFocus}
+      onBlur={row.handlers.onBlur}
+    >
+      <BuiltinIcon slot="Menu.back" />
+      <span class="xui-menu-label">{ctx.t(`back`)}</span>
     </div>
   )
 }
@@ -1054,6 +1131,9 @@ function MenuSub(props: EntryProps): JSX.Element {
             }}
             onFocusOutside={(e) => {
               if (insidePreview(e)) return
+              // #EXP-2696: a nested submenu's search field takes the focus
+              // before its layer registers under this one: still inside.
+              if (inNestedSub(content(), e.target)) return e.preventDefault()
               if (e.target !== trigger()) setOpen(false)
             }}
             onInteractOutside={(e) => void insidePreview(e)}
@@ -1075,6 +1155,20 @@ function MenuSub(props: EntryProps): JSX.Element {
       </LayerPortal>
     </>
   )
+}
+
+/** #EXP-2696: whether `target` sits in a submenu opened (directly or
+ *  deeper) from a row of `content` (each sub content is labelled by its
+ *  trigger row). */
+function inNestedSub(content: HTMLElement | undefined, target: EventTarget | null): boolean {
+  let sub = target instanceof Element ? target.closest<HTMLElement>(`[data-xui-overlay$=".sub"]`) : null
+  while (sub && content && sub !== content) {
+    const trigger = document.getElementById(sub.getAttribute(`aria-labelledby`) ?? ``)
+    if (!trigger) return false
+    if (content.contains(trigger)) return true
+    sub = trigger.closest<HTMLElement>(`[data-xui-overlay$=".sub"]`)
+  }
+  return false
 }
 
 /** EXP-1259: a searchable submenu = the search list (head, the entries that
@@ -1122,7 +1216,8 @@ function MenuSearch(props: { item: MenuItem; i: string }): JSX.Element {
         leaveBubbles
         onPick={(picked) => {
           void root.emit(`select`, { value: picked.value })
-          root.close()
+          // #EXP-2696: a `keepOpen` entry keeps the menu open (multi-pick).
+          if (!objects<MenuItem>(props.item.items).some((entry) => bool(entry.keepOpen) && str(entry.value ?? entry.label) === picked.value)) root.close()
         }}
         rowPart={(_, __, active) => root.part(`item`, active && `selected`)}
         renderRow={(row) => (
@@ -1307,10 +1402,38 @@ export function PressMenu(props: {
   const hosted = createHostedPopup(() => props.hostAs ?? ``, `Menu`, () => !!props.hostAs && open(), trigger, () => props.side ?? `bottom`, () => props.align ?? `start`)
   closeOnAnchorLost(open, trigger, () => setOpen(false), hosted.follow)
   useKeyboardTracking()
-  const root: MenuRoot = { close: () => setOpen(false), dir: () => ctx.direction, overlay: `Menu`, openOn: `press`, part: props.part, emit: props.emit, scope: () => props.scope }
+  const sheet = () => props.sheet?.() ?? null
+  // #EXP-2696 (round-10 contract §3): the level the phone sheet shows: the
+  // trail of opened submenus (indexes from the top), each replacing the rows
+  // with its own; closing the menu returns to the top.
+  const [trail, setTrail] = createSignal<number[]>([])
+  createEffect(() => {
+    if (!open()) setTrail([])
+  })
+  const level = createMemo(() => {
+    let items = props.items
+    let raws = props.raws
+    let path = ``
+    let item: MenuItem | null = null
+    for (const i of trail()) {
+      const entry = items[i]
+      if (!entry || entry.kind !== `submenu`) break
+      item = entry
+      raws = objects<Record<string, unknown>>(raws[i]?.items)
+      items = objects<MenuItem>(entry.items)
+      path = `${path}${i}.`
+    }
+    return { item, items, raws, path }
+  })
+  let panel: HTMLElement | undefined
+  const move = (next: number[]) => {
+    setTrail(next)
+    queueMicrotask(() => panel?.querySelector<HTMLElement>(`[role^="menuitem"],input`)?.focus({ preventScroll: true }))
+  }
+  const drill = (i: number) => move([...untrack(trail), i])
+  const root: MenuRoot = { close: () => setOpen(false), drill: () => (sheet() ? drill : null), dir: () => ctx.direction, overlay: `Menu`, openOn: `press`, part: props.part, emit: props.emit, scope: () => props.scope }
   const preview = createMenuPreview(open)
   const presence = createPresence(open)
-  const sheet = () => props.sheet?.() ?? null
   const drag = createDragToDismiss(() => `bottom`, () => !!sheet(), () => setOpen(false), () => ctx.reducedMotion)
   let interactedOutside = false
   const triggerAttrs = (): Attrs => ({
@@ -1366,6 +1489,7 @@ export function PressMenu(props: {
             }}
             setContent={(el) => {
               if (!el) return
+              panel = el
               presence.ref(el)
               drag.setPanel(el)
             }}
@@ -1385,7 +1509,16 @@ export function PressMenu(props: {
             <Show when={sheet()}>
               {(s) => <div {...s()(`handle`)} aria-hidden="true" onPointerDown={drag.onPointerDown} onPointerMove={drag.onPointerMove} onPointerUp={drag.onPointerUp} on:pointercancel={drag.onPointerCancel} />}
             </Show>
-            <MenuEntries items={props.items} raws={props.raws} path="" />
+            <Show when={sheet() && level().item}>
+              <SheetBack root={root} onBack={() => move(untrack(trail).slice(0, -1))} />
+            </Show>
+            <For each={[level().path]}>
+              {(path) => (
+                <Show when={untrack(level).item?.searchable} fallback={<MenuEntries items={level().items} raws={level().raws} path={path} />}>
+                  <MenuSearch item={untrack(level).item!} i={path.slice(0, -1)} />
+                </Show>
+              )}
+            </For>
           </MenuContent>
         </Show>
       </LayerPortal>
