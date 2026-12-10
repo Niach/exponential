@@ -113,4 +113,25 @@ class IssueIndexTest {
         val kept = at.exponential.domain.ffi.DcFastCall.current().out.capacity()
         assertTrue("the frame kept $kept bytes", kept <= 256 * 1024)
     }
+    @Test
+    fun `a closed or lost index never throws and ranks in Kotlin`() {
+        // #ERR-49 (ANDROID-33): a call after close asked the core for index -1
+        // and its Stale answer escaped; a lost pool is rebuilt by the next sync.
+        val rows = (0 until 30).map { Row("i$it", "EXP-$it", "Cart page $it") }
+        val expected = IssueSearch.rank(rows, "cart").map { it.id }
+        IssueIndex<Row>().use { index ->
+            index.sync(rows)
+            val handle = IssueIndex::class.java.getDeclaredField("handle").apply { isAccessible = true }
+                .get(index) as java.util.concurrent.atomic.AtomicLong
+            assertTrue(at.exponential.domain.ffi.DcFast.issueIndexDrop(handle.get()))
+            assertEquals(expected, index.rank(rows, "cart").map { it.id })
+            index.sync(rows)
+            assertEquals(expected, index.rank("cart").map { it.id })
+        }
+        val closed = IssueIndex<Row>()
+        closed.sync(rows)
+        closed.close()
+        closed.sync(rows)
+        assertEquals(expected, closed.rank(rows, "cart").map { it.id })
+    }
 }

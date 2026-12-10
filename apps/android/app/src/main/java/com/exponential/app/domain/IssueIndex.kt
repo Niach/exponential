@@ -1,6 +1,7 @@
 package com.exponential.app.domain
 
-import at.exponential.domain.ffi.DcException
+import com.exponential.app.Observability
+
 import at.exponential.domain.ffi.DcFast.issueIndexApply
 import at.exponential.domain.ffi.DcFast.issueIndexDrop
 import at.exponential.domain.ffi.DcFast.issueIndexNew
@@ -27,15 +28,26 @@ import at.exponential.domain.ffi.DcSearchIssuesPatch
  */
 class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
     /** 0 = not made yet (the first call makes it, on its caller's
-     *  background thread), -1 = [close]d (the core answers Stale). */
+     *  background thread), [CLOSED] = [close]d. */
     private val handle = java.util.concurrent.atomic.AtomicLong(0)
 
-    private fun handle(): Long {
+    /** Null once [close]d: a call still running after its owner closed the
+     *  index never asks the core for index -1 (#ERR-49). */
+    private fun handle(): Long? {
         val held = handle.get()
+        if (held == CLOSED) return null
         if (held != 0L) return held
         val made = issueIndexNew()
         if (!handle.compareAndSet(0, made)) issueIndexDrop(made)
-        return handle.get()
+        return handle.get().takeIf { it > 0 }
+    }
+
+    /** Drops the core's pool: the next [sync] makes a new one, every row again. */
+    private fun rebuild() {
+        val held = handle.get()
+        if (held > 0 && handle.compareAndSet(held, 0)) runCatching { issueIndexDrop(held) }
+        synced = false
+        syncedRows = null
     }
 
     /** Held rows by tag; tags of rows that left are reused. */
@@ -47,16 +59,35 @@ class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
     /** The list the core holds exactly (by identity), once a [sync] of it finished. */
     @Volatile private var syncedRows: List<T>? = null
 
-    /** Makes the core's pool exactly [rows] (only the changed ones cross). */
+    /**
+     * Makes the core's pool exactly [rows] (only the changed ones cross).
+     * #ERR-49: a core error never escapes: it is reported, the pool rebuilt
+     * and sent once more; if that fails too, [rank] answers in Kotlin.
+     */
     @Synchronized
     fun sync(rows: List<T>) {
+        try {
+            push(rows)
+            return
+        } catch (e: Exception) {
+            if (handle.get() == CLOSED) return
+            Observability.nonFatal(TAG, "issue index sync failed; rebuilding it", e)
+        }
+        rebuild()
+        try {
+            push(rows)
+        } catch (e: Exception) {
+            if (handle.get() != CLOSED) android.util.Log.w(TAG, "issue index sync failed after a rebuild: ${e.message}")
+            rebuild()
+        }
+    }
+
+    private fun push(rows: List<T>) {
         val whole = !synced
         synced = false // a failure leaves the core unknown: the next call resends every row
-        try {
-            patch(rows, whole)?.let(::apply)
-        } catch (_: DcException.Stale) {
-            patch(rows, true)?.let(::apply)
-        }
+        syncedRows = null
+        val handle = handle() ?: return
+        patch(rows, whole)?.let { apply(handle, it) }
         synced = true
         syncedRows = rows
     }
@@ -98,12 +129,12 @@ class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
      * heap at start. The first crossing carries the reset and the removals,
      * the rest only add rows.
      */
-    private fun apply(patch: DcSearchIssuesPatch) {
+    private fun apply(handle: Long, patch: DcSearchIssuesPatch) {
         var chunk = ArrayList<DcSearchIssue>()
         var chars = 0L
         var first = true
         fun cross() {
-            issueIndexApply(handle(), DcSearchIssuesPatch(patch.reset && first, chunk, if (first) patch.removed else emptyList()))
+            issueIndexApply(handle, DcSearchIssuesPatch(patch.reset && first, chunk, if (first) patch.removed else emptyList()))
             first = false
             chunk = ArrayList()
             chars = 0L
@@ -129,7 +160,16 @@ class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
         now: Long = System.currentTimeMillis(),
     ): List<T> =
         if (rows.isNotEmpty() && syncedRows === rows) {
-            runCatching { rank(query, limit, exclude, now) }.getOrElse { IssueSearch.rank(rows, query, limit, exclude, now) }
+            try {
+                rank(query, limit, exclude, now)
+            } catch (e: Exception) {
+                // #ERR-49: the next sync fills a new pool; this keystroke ranks in Kotlin.
+                if (handle.get() != CLOSED) {
+                    Observability.nonFatal(TAG, "issue index rank failed; rebuilding it", e)
+                    synchronized(this) { rebuild() }
+                }
+                IssueSearch.rank(rows, query, limit, exclude, now)
+            }
         } else {
             IssueSearch.rank(rows, query, limit, exclude, now)
         }
@@ -143,7 +183,7 @@ class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
         now: Long = System.currentTimeMillis(),
     ): List<T> {
         val ranked = issueIndexRank(
-            handle(),
+            handle() ?: throw IllegalStateException("issue index closed"),
             DcIssueRankQuery(query, if (limit == Int.MAX_VALUE) 0 else limit, exclude.toList(), now),
         )
         val out = ArrayList<T>(ranked.size)
@@ -153,11 +193,14 @@ class IssueIndex<T : IssueSearch.Row> : AutoCloseable {
 
     override fun close() {
         syncedRows = null
-        val held = handle.getAndSet(-1)
+        val held = handle.getAndSet(CLOSED)
         if (held > 0) runCatching { issueIndexDrop(held) }
     }
 
     private companion object {
+        const val CLOSED = -1L
+        const val TAG = "IssueIndex"
+
         fun sameSearch(a: IssueSearch.Row, b: IssueSearch.Row): Boolean = a === b || (
             a.identifier == b.identifier && a.title == b.title && a.status == b.status &&
                 a.createdAt == b.createdAt && a.updatedAt == b.updatedAt && a.statusName == b.statusName &&

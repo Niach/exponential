@@ -221,4 +221,51 @@ class ChatsIndexTest {
         val kept = at.exponential.domain.ffi.DcFastCall.current().out.capacity()
         assertTrue("the frame kept $kept bytes", kept <= 256 * 1024)
     }
+    private fun twoChats(): ChatsIndex.Rows {
+        val t = "2026-11-27T10:00:00.000Z"
+        fun s(id: String) = SessionTree.Session(
+            id = id, teamId = "t", parentId = null, rootId = id, userId = "u", status = "idle", busy = false, needsInput = false,
+            blocked = null, shared = true, title = "Chat $id", guide = null, startedAt = null, endedAt = null, createdAt = t, updatedAt = t,
+        )
+        return ChatsIndex.Rows(listOf(s("a"), s("b")), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyMap(), emptyMap(), "u")
+    }
+
+    @Test
+    fun aReadAfterCloseKeepsItsLastAnswerAndNeverThrows() {
+        // #ERR-49 (ANDROID-33, Pixel 7, 0.14.171): a list read still running
+        // on Dispatchers.Default after ChatsViewModel.onCleared closed the
+        // index asked the core for index -1; its Stale answer ("session
+        // index: no index -1") was uncaught and crashed the app.
+        val now = ms("2026-11-27T10:00:00.000Z")
+        val index = ChatsIndex()
+        index.sync(twoChats())
+        val list = index.chats(Chats.ChatListView.List, now, 0)
+        val badges = index.badges(now)
+        index.close()
+        assertEquals(list, index.chats(Chats.ChatListView.List, now, 0))
+        assertEquals(badges, index.badges(now))
+        index.sync(twoChats())
+        index.close()
+    }
+
+    @Test
+    fun anIndexTheCoreLostIsRebuiltFromTheLastRows() {
+        // #ERR-49: any core error on a read rebuilds the index from the rows
+        // last synced and answers again (here the core dropped the handle).
+        val now = ms("2026-11-27T10:00:00.000Z")
+        ChatsIndex().use { index ->
+            index.sync(twoChats())
+            val list = index.chats(Chats.ChatListView.List, now, 0)
+            val badges = index.badges(now)
+            val handle = ChatsIndex::class.java.getDeclaredField("handle").apply { isAccessible = true }
+                .get(index) as java.util.concurrent.atomic.AtomicLong
+            assertTrue(at.exponential.domain.ffi.DcFast.sessionIndexDrop(handle.get()))
+            assertEquals(list.rows.map { it.sessionId }, index.chats(Chats.ChatListView.List, now, 0).rows.map { it.sessionId })
+            assertTrue(handle.get() > 0)
+            at.exponential.domain.ffi.DcFast.sessionIndexDrop(handle.get())
+            assertEquals(badges, index.badges(now))
+            index.sync(twoChats())
+            assertEquals(list.rows.map { it.sessionId }, index.chats(Chats.ChatListView.List, now, 0).rows.map { it.sessionId })
+        }
+    }
 }
