@@ -1078,6 +1078,10 @@ class AgentComposerViewModel @Inject constructor(
     private val agentComputerUsePick = agentComputerUseFlows(dbFlow, recipientAgent, auth.userId).let { (offered, seed) ->
         AgentComputerUsePick(viewModelScope, offered.flowOn(Dispatchers.Default), seed.flowOn(Dispatchers.Default), _recipient)
     }
+    /** #EXP-2668: the picked agent's definition (the context row reads its
+     *  device and login). */
+    val recipientDefinition: StateFlow<com.exponential.app.data.db.AgentDefinitionEntity?> =
+        recipientAgent.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val agentComputerUseOffered: StateFlow<Boolean> = agentComputerUsePick.offered
     val agentComputerUse: StateFlow<Boolean> = agentComputerUsePick.on
 

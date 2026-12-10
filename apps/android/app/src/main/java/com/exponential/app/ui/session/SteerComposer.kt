@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -49,7 +48,6 @@ import com.exponential.app.domain.McpServerOption
 import com.exponential.app.domain.mcpPickValue
 import com.exponential.app.domain.MAX_STEER_FILES
 import com.exponential.app.domain.MAX_STEER_IMAGES
-import com.exponential.app.ui.components.picker.DevicePicker
 import com.exponential.app.ui.components.picker.DevicePickerDevice
 import com.exponential.app.ui.components.picker.McpServerPicker
 import com.exponential.app.domain.PendingAttachment
@@ -243,6 +241,20 @@ internal data class SessionComposerMenu(
      *  (the next send's pick, [computerUse] its value, shown while
      *  [canComputerUse]); null = no row. */
     val onComputerUse: ((Boolean) -> Unit)? = null,
+    /** #EXP-2668: the context row under the card; null = none. */
+    val context: SessionComposerContext? = null,
+)
+
+/**
+ * #EXP-2668 (composer-context-row.json): a session's / an agent chat's
+ * context row: [start] = the Teams pick ([SessionComposerMenu.teams]) leads,
+ * then the device (move / pick / read) and the login (switch / pick / read).
+ */
+@Immutable
+internal data class SessionComposerContext(
+    val start: Boolean,
+    val device: com.exponential.app.ui.agent.ContextSelect?,
+    val account: com.exponential.app.ui.agent.ContextSelect?,
 )
 
 /**
@@ -383,13 +395,7 @@ private fun ExpandedSteerComposer(
                     onMenuOpenChange(COMPOSER_MENU_ATTACH, false)
                 }
             }
-            // #EXP-2249: the scope pill, right of the "+".
-            com.exponential.app.ui.agent.ComposerScopePill(
-                menu.teams,
-                enabled = !sending,
-                modifier = Modifier.widthIn(max = 128.dp),
-                onOpenChange = { onMenuOpenChange(COMPOSER_MENU_SCOPE, it) },
-            )
+            // #EXP-2668: the scope pill lives in the context row under the card.
         },
         // S-3 (composer-menu.json): the "+" is the card's ONLY tool; the
         // model is its Model › row, the device never moves here.
@@ -443,6 +449,25 @@ private fun ExpandedSteerComposer(
             bordered = false,
         )
     }
+    menu.context?.let { context ->
+        com.exponential.app.ui.agent.ComposerContextRowView(
+            start = menu.teams?.takeIf { context.start }?.let { binding ->
+                {
+                    com.exponential.app.ui.agent.ComposerScopePill(
+                        binding,
+                        enabled = !sending,
+                        subtle = true,
+                        onOpenChange = { onMenuOpenChange(COMPOSER_MENU_SCOPE, it) },
+                    )
+                }
+            },
+            device = context.device,
+            account = context.account,
+            enabled = !sending,
+            onOpenChange = { name, open -> onMenuOpenChange("context-$name", open) },
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+    }
     }
 
     if (plusOpen) {
@@ -456,9 +481,6 @@ private fun ExpandedSteerComposer(
                 // S-3: a session / an agent chat changes its model only (on a
                 // model-switching agent); its device only in an app editor.
                 ComposerMenuConditions(
-                    device = menu.device != null,
-                    // #EXP-1535: the login its NEXT turn runs on.
-                    account = menu.account != null,
                     model = model != null && (modelPickable || modelSwitches),
                     prompts = menu.prompts.isNotEmpty(),
                     mcp = menu.mcpServers.isNotEmpty(),
@@ -472,8 +494,6 @@ private fun ExpandedSteerComposer(
             // #EXP-1793: an agent chat's MCP pick rides its next send, which
             // continues an ended conversation: never read-only there.
             rowsReadOnly = menu.readOnly && menu.onToggleMcp == null,
-            // #EXP-1729: a refused Account › stays, disabled, saying why.
-            refusedRows = menu.account?.refusal?.let { mapOf(ComposerMenuRowId.Account to it) }.orEmpty(),
             mcpValue = if (menu.onToggleMcp != null) mcpPickValue(menu.mcpServerIds.size) else null,
             computerUse = menu.computerUse,
             canAttach = pendingImages.count { it.isImage } < MAX_STEER_IMAGES ||
@@ -503,10 +523,6 @@ private fun ExpandedSteerComposer(
                 )
             },
             values = mapOf(
-                ComposerMenuRowId.Device to menu.device?.label,
-                ComposerMenuRowId.Account to menu.account?.let { account ->
-                    account.options.firstOrNull { it.key == account.value }?.email
-                },
                 ComposerMenuRowId.Model to model?.let(::modelLabel),
             ),
             pages = mapOf(
@@ -518,28 +534,6 @@ private fun ExpandedSteerComposer(
                             menu.onPickPrompt(prompt)
                             close()
                         },
-                    )
-                },
-                // #FEED-204: THE device picker's rows (the launch composer's).
-                ComposerMenuRowId.Device to { close ->
-                    DevicePicker(
-                        devices = menu.device?.devices.orEmpty(),
-                        value = menu.device?.value,
-                        onChange = { id -> menu.device?.onPick?.invoke(id) },
-                        open = true,
-                        onOpenChange = { open -> if (!open) close() },
-                    )
-                },
-                // #EXP-1535: THE account picker's rows (the launch
-                // composer's); a pick = the session account switch.
-                ComposerMenuRowId.Account to { close ->
-                    val account = menu.account
-                    com.exponential.app.ui.components.picker.AccountPicker(
-                        options = account?.options.orEmpty(),
-                        value = account?.value,
-                        onChange = { key -> if (key != account?.value) account?.onPick?.invoke(key) },
-                        open = true,
-                        onOpenChange = { open -> if (!open) close() },
                     )
                 },
                 ComposerMenuRowId.Model to { close ->

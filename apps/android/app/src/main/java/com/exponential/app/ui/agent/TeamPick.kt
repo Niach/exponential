@@ -34,6 +34,9 @@ data class TeamsPickBinding(
     /** #EXP-2321: the `Only this team` shortcut's team (the Assistant's =
      *  the screen's team); a plain root's is its own. null = disabled. */
     val current: String? = null,
+    /** #EXP-2668 (composer-context-row.json `team-read`): a team agent's own
+     *  team, shown and never changed. */
+    val readOnly: Boolean = false,
 ) {
     val ids: List<String> get() = teams.map { it.id }
 
@@ -60,16 +63,19 @@ data class TeamsPickBinding(
     }
 }
 
-/** #EXP-2249 (composer-menu.json `scopePill`): the composer's scope pill,
- *  right of the "+"; only a viewer with more than one team sees one. */
+/** #EXP-2249 (composer-menu.json `scopePill`): the composer's scope pill;
+ *  only a viewer with more than one team sees one. #EXP-2668: it lives in
+ *  the context row under the card ([subtle]); a read-only binding (an
+ *  agent's team) always shows. */
 @Composable
 internal fun ComposerScopePill(
     binding: TeamsPickBinding?,
     enabled: Boolean,
     modifier: Modifier = Modifier,
     onOpenChange: (Boolean) -> Unit = {},
+    subtle: Boolean = false,
 ) {
-    if (binding == null || binding.teams.size < 2) return
+    if (binding == null || (binding.teams.size < 2 && !binding.readOnly)) return
     ScopeSelect(
         source = binding.source,
         mode = ScopePicker.Mode.TEAM,
@@ -84,6 +90,8 @@ internal fun ComposerScopePill(
         reason = if (binding.single) scopeReason(binding.resolved, binding.value) else null,
         description = binding.description(),
         onOpenChange = onOpenChange,
+        subtle = subtle,
+        readOnly = binding.readOnly,
     )
 }
 

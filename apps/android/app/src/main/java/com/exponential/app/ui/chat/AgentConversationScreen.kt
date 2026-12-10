@@ -106,6 +106,11 @@ class AgentConversationViewModel @Inject constructor(
         dbFlow.scopedQuery<AgentDefinitionEntity?>(null) { it.agentDefinitionDao().observeById(agentId) }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** #EXP-2668: the synced machines (the context row reads the agent's own). */
+    val devices: StateFlow<List<com.exponential.app.data.db.DeviceEntity>> =
+        dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.DeviceEntity>()) { it.deviceDao().observeAll() }
+            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /** #EXP-1849 (chats.json): an app's agent has no page of its own: its
      *  chat with me IS the app's root, so this page opens the app instead. */
     val ownApp: StateFlow<String?> =
@@ -455,6 +460,7 @@ fun AgentConversationScreen(
     val mcpServerIds by viewModel.mcpServerIds.collectAsStateWithLifecycle()
     val computerUse by viewModel.computerUse.collectAsStateWithLifecycle()
     val computerUseOffered by viewModel.computerUseOffered.collectAsStateWithLifecycle()
+    val syncedDevices by viewModel.devices.collectAsStateWithLifecycle()
     val promptFailure by viewModel.promptFailure.collectAsStateWithLifecycle()
     FailedActionToast(promptFailure, onShown = viewModel::clearPromptFailure)
 
@@ -701,6 +707,24 @@ fun AgentConversationScreen(
                                 },
                                 teams = teamsPickState?.let { state ->
                                     com.exponential.app.ui.agent.TeamsPickBinding(state.teams, state.picked, viewModel::setTeamsPick, current = state.current)
+                                },
+                                // #EXP-2668 (composer-context-row.json `agent`):
+                                // no conversation yet = nothing to switch: the
+                                // agent's own device and login, read-only.
+                                context = run {
+                                    val rule = com.exponential.app.domain.ComposerContextRow.contextRow(
+                                        com.exponential.app.domain.ComposerContextRow.Input(
+                                            surface = com.exponential.app.domain.ComposerContextRow.Surface.Agent,
+                                            multiTeam = (teamsPickState?.teams?.size ?: 0) > 1,
+                                            teamsPick = teamsPickState != null,
+                                        ),
+                                    )
+                                    val (device, account) = com.exponential.app.ui.agent.agentReadContext(row, emptyList(), syncedDevices)
+                                    com.exponential.app.ui.session.SessionComposerContext(
+                                        start = rule.start != null,
+                                        device = device,
+                                        account = account,
+                                    )
                                 },
                             ),
                             onRemoveImage = viewModel::removeImage,

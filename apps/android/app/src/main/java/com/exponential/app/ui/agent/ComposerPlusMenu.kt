@@ -45,7 +45,7 @@ import com.exponential.app.ui.theme.TextEmphasis
 /**
  * EXP-1249: the composer's ONE "+" menu on a phone (web `composer-plus-menu.tsx`
  * as its sheet arm): the rows of [ComposerMenu.composerMenuLayout] in a
- * bottom sheet — S-3: Photo or file, Issue › | Device ›, Account ›,
+ * bottom sheet — S-3: Photo or file, Issue › |
  * Model ›, Repository › | Effort › | MCP servers ›,
  * Skills › (#EXP-1661), Computer use, each only on its surface and while its condition holds.
  * #EXP-1434: Prompts › (after Issue, while the team has a prompt) pushes
@@ -75,7 +75,7 @@ internal fun ComposerPlusMenuSheet(
     onDismiss: () -> Unit,
     /** The Implement issue › page (the search list); its arg closes the menu. */
     issuePage: @Composable (close: () -> Unit) -> Unit,
-    /** S-3: the runner submenus (Device, Account, Model, Repository) PUSH
+    /** S-3: the runner submenus (Model, Repository) PUSH
      *  their page inside this sheet: THE existing picker's rows inline (the
      *  sheet hosts them, N-6); the arg closes the menu. */
     pages: Map<ComposerMenuRowId, @Composable (close: () -> Unit) -> Unit> = emptyMap(),
@@ -184,10 +184,7 @@ internal fun ComposerPlusMenuSheet(
 internal fun composerMenuGlyph(id: ComposerMenuRowId): ImageVector = when (id) {
     ComposerMenuRowId.ImplementIssue -> ExpIcons.editorIssueRef
     ComposerMenuRowId.Prompts -> ExpIcons.codingCommand
-    ComposerMenuRowId.Teams -> ExpIcons.uiTeam
     ComposerMenuRowId.AddFile -> ExpIcons.uiAttach
-    ComposerMenuRowId.Device -> ExpIcons.navDevices
-    ComposerMenuRowId.Account -> ExpIcons.settingsAccount
     ComposerMenuRowId.Model -> ExpIcons.codingAssistant
     ComposerMenuRowId.Repository -> ExpIcons.settingsRepositories
     ComposerMenuRowId.Effort -> ExpIcons.uiEstimate

@@ -5,9 +5,10 @@ import SwiftUI
 /// EXP-1249 / S-3: the launch composer's ONE "+" menu on a phone — a bottom
 /// sheet of the same rows web's dropdown draws
 /// (`ComposerMenu.composerMenuLayout(_, surface: .launch)`, fixture-locked
-/// ×4): Photo or file · Issue › | Device › · Account › · Model › ·
-/// Repository › | Effort › | MCP servers › · Computer use. The "+" is the
-/// composer's ONLY tool (no options line under the card). The runner submenus (Device, Account, Model, Repository) and
+/// ×4): Photo or file · Issue › | Model › · Repository › | Effort › |
+/// MCP servers › · Computer use. #EXP-2668: Teams, Device and Account live
+/// in the context row under the card (`ComposerContextRowView`). The runner
+/// submenus (Model, Repository) and
 /// Issue PUSH their page inside this sheet over THE existing pickers' rows,
 /// a back row on top; the value column names the pick. While the agent row
 /// (composer-home.json) picks an agent instead of Temporary session, the
@@ -41,8 +42,6 @@ struct ComposerPlusMenu: View {
         let temporary = model.agentId == nil
         return ComposerMenu.Conditions(
             temporary: temporary,
-            device: temporary && !model.candidateDevices.isEmpty,
-            account: temporary && model.device != nil,
             model: temporary,
             repositories: model.repos.count > 1,
             mcp: !mcpServers.isEmpty,
@@ -52,11 +51,7 @@ struct ComposerPlusMenu: View {
             // use, offered off the agent's own device.
             computerUse: temporary ? model.device?.canToggleComputerUse == true : model.agentComputerUseOffered,
             computerUsePick: temporary || model.agentComputerUse != nil,
-            prompts: !model.prompts.isEmpty,
-            // #EXP-1715: the agent row picks the viewer's own Assistant.
-            assistant: model.teamsPick != nil,
-            // #EXP-2263: the Teams pick left the "+" for the scope pill.
-            teams: false
+            prompts: !model.prompts.isEmpty
         )
     }
 
@@ -139,7 +134,7 @@ struct ComposerPlusMenu: View {
     /// The rows whose submenu is a page of this sheet (the rest hand off).
     static func pushes(_ id: ComposerMenu.RowId) -> Bool {
         switch id {
-        case .implementIssue, .prompts, .teams, .device, .account, .model, .repository: true
+        case .implementIssue, .prompts, .model, .repository: true
         default: false
         }
     }
@@ -149,29 +144,6 @@ struct ComposerPlusMenu: View {
     @ViewBuilder
     private func pageContent(_ id: ComposerMenu.RowId) -> some View {
         switch id {
-        case .device:
-            // THE device picker's rows (`DevicePicker.items`).
-            GlassPickerContent(
-                items: DevicePicker<EmptyView>.items(model.candidatePickerRows),
-                mode: .single,
-                value: model.device.map { [$0.deviceId] } ?? [],
-                onChange: { picked in picked.first.map { model.selectDevice($0) } }
-            )
-            .accessibilityIdentifier("agent-device-pill")
-        case .account:
-            // EXP-872: THE account picker's rows (brand mark, email, the
-            // EXP-992 limit bars); picking a login picks its agent too.
-            let options = launch.accountOptions(on: model.device)
-            AccountPickerContent(
-                options: options,
-                value: (launch.selectedAccount(in: options) ?? options.first)?.key,
-                onChange: { key in
-                    guard let picked = options.first(where: { $0.key == key }) else { return }
-                    model.selectAccount(picked)
-                },
-                mark: { AgentBrandMark.image($0) }
-            )
-            .accessibilityIdentifier("start-coding-agent-picker")
         case .model:
             GlassPickerContent(
                 items: ModelPicker<EmptyView>.items(agent: launch.agent),
@@ -191,9 +163,6 @@ struct ComposerPlusMenu: View {
                 searchPlaceholder: "Search repositories…",
                 renderItem: { item in byId[item.value].map { AnyView(RepositoryPickerRowBody(row: $0)) } }
             )
-        case .teams:
-            // #EXP-2263: the scope pill's (never a row here).
-            EmptyView()
         case .prompts:
             // #EXP-1434: the `/` menu's pick — the prompt becomes the new
             // session's subject.
@@ -223,13 +192,6 @@ struct ComposerPlusMenu: View {
     /// A submenu row's current value: the picked label.
     private func value(_ id: ComposerMenu.RowId) -> String? {
         switch id {
-        case .device:
-            model.device.map(LaunchVocabulary.deviceName)
-        case .account:
-            {
-                let options = launch.accountOptions(on: model.device)
-                return (launch.selectedAccount(in: options) ?? options.first)?.email
-            }()
         case .model:
             LaunchVocabulary.modelLabel(launch.model)
         case .repository:

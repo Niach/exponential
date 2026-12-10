@@ -102,8 +102,6 @@ internal fun AgentComposer(
     canSubmit: Boolean,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
-    /** #EXP-1715: the Assistant's Teams pick (its chips lead the strip). */
-    teams: TeamsPickBinding? = null,
     /** #EXP-2253: files dropped on the card (staged like a pick); null = no drop target. */
     onDrop: ((List<android.net.Uri>) -> Unit)? = null,
 ) {
@@ -147,8 +145,8 @@ internal fun AgentComposer(
                 )
                 attachMenu()
             }
-            // #EXP-2249: the scope pill, right of the "+".
-            ComposerScopePill(teams, enabled = !sending, modifier = Modifier.widthIn(max = 200.dp))
+            // #EXP-2668: the scope pill lives in the context row under the
+            // card ([ComposerContextRowView]).
         },
         submit = {
             // EXP-827: the round send glyph, icon-only ×4 — the chips above the

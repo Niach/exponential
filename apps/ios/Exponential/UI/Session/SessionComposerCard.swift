@@ -13,8 +13,8 @@ import UniformTypeIdentifiers
 // S-3 (composer-menu.json, surface session | agent): with `controls` the `+`
 // opens THE "+" sheet (`ChatComposerPlusMenu`): Photo or file (THE Camera | Photos
 // | File sub-choice), Issue › (a pick inserts `#IDENT` at the caret),
-// Account › (#EXP-1535: the usage wall's session account switch), Model ›
-// (`/model <alias>`). A bare box's `+` is Photo | File.
+// Model › (`/model <alias>`); #EXP-2668 the team, device and login are the
+// context row under the card. A bare box's `+` is Photo | File.
 
 /// The draft one composer edits: the session view's model (it outlives the
 /// screen, EXP-621) or a chat's own (`ChatComposerDraft`).
@@ -200,6 +200,17 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
     @State private var plusPick: ComposerMenu.RowId?
 
     var body: some View {
+        // #EXP-2668: the context row (team · device · account) under the card.
+        VStack(spacing: 0) {
+            card
+            if let controls {
+                contextRow(controls)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private var card: some View {
         // #EXP-1762: THE flat one-line card: `+` | field | ring + Send.
         GlassComposer(isOpaque: true, isFlat: true) {
             // EXP-802: a caret-bearing field, so `@` members, `#` issues and
@@ -224,16 +235,6 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(fieldIdentifier ?? "session-composer-field")
         } strip: {
-            // #EXP-2263: THE scope pill (the flat card's one row is the
-            // field's, so the pill leads the strip); #EXP-2321 the one place
-            // the pick shows (no chip row).
-            if let teams = controls?.teams, teams.teams.count > 1 {
-                ComposerScopePill(binding: teams, disabled: draft.steerSending)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
-                    .padding(.bottom, 4)
-            }
             if draft.hasPendingAttachments {
                 PendingAttachmentStrip(
                     items: PendingStripItem.steer(images: draft.pendingImages, files: draft.pendingFiles)
@@ -319,6 +320,59 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
         .composerFileDrop { urls in await draft.ingestFiles(urls) }
     }
 
+    /// #EXP-2668 (composer-context-row.json, surface session | agent): the
+    /// scope pill (the Assistant's / a plain chat's Teams pick), the device
+    /// (THE move while live and steerable; an app editor's pick) and the
+    /// login (THE session account switch; an editor's pick). A pick with
+    /// nothing to offer reads instead.
+    private func contextRow(_ controls: SessionComposerFooter.Controls) -> some View {
+        let context = controls.context
+        let teams = controls.teams
+        var row = ComposerContextRow.contextRow(ComposerContextRow.Input(
+            surface: controls.surface == .agent ? .agent : .session,
+            multiTeam: (teams?.teams.count ?? 0) > 1,
+            teamsPick: teams != nil,
+            editor: controls.editor,
+            live: context?.live ?? false,
+            canSteer: context?.canSteer ?? false,
+            deviceOnline: context?.deviceOnline ?? false
+        ))
+        let deviceRows = row.device == .pick ? controls.device?.devices ?? [] : context?.moveRows ?? []
+        if row.device != .read, deviceRows.isEmpty {
+            row = ComposerContextRow.Row(start: row.start, device: .read, account: row.account)
+        }
+        if row.account != .read, controls.account == nil {
+            row = ComposerContextRow.Row(start: row.start, device: row.device, account: .read)
+        }
+        let account = controls.account
+        let editorDevice = controls.device
+        let deviceId = row.device == .pick ? editorDevice?.current : context?.deviceId
+        let readLabel = row.device == .read && controls.editor
+            ? editorDevice?.value ?? context?.deviceLabel : context?.deviceLabel
+        let agent = context?.agent ?? controls.agent
+        return ComposerContextRowView(
+            row: row,
+            scope: teams.map { ComposerScopePill(binding: $0, disabled: draft.steerSending) },
+            device: ComposerContextRowView.DeviceValue(
+                rows: deviceRows,
+                current: deviceId,
+                label: readLabel,
+                icon: context?.deviceIcon,
+                disabled: context?.moving ?? false,
+                onPick: row.device == .pick ? editorDevice?.onPick ?? { _ in } : context?.onMove ?? { _ in }
+            ),
+            account: ComposerContextRowView.AccountValue(
+                options: account?.options ?? [],
+                current: account?.current?.key,
+                disabledKeys: account?.disabledKeys ?? [],
+                label: account?.current?.email ?? context?.accountLabel,
+                agent: account?.current?.agent ?? agent,
+                placeholder: LaunchVocabulary.agentLabel(agent),
+                onPick: { key in account?.onPick(key) }
+            )
+        )
+    }
+
     /// THE "+" sheet (composer-menu.json, surface session | agent).
     private func plusMenu(_ controls: SessionComposerFooter.Controls) -> ChatComposerPlusMenu {
         let editor = draft.draftEditor
@@ -328,8 +382,6 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
             agent: controls.agent,
             modelValue: controls.modelValue,
             onPickModel: controls.onPickModel,
-            account: controls.account,
-            device: controls.device,
             mcp: controls.mcp,
             computerUse: controls.computerUse,
             teamIds: controls.teamIds,

@@ -94,6 +94,8 @@ final class ComposerMenuTests: XCTestCase {
         // #EXP-2306: the Ultracode toggle row is gone.
         XCTAssertNil(ComposerMenu.RowId(rawValue: "ultracode"))
         XCTAssertNil(ComposerMenu.Condition(rawValue: "ultracode"))
+        // #EXP-2668: Teams, Device and Account left for the context row.
+        for gone in ["teams", "device", "account"] { XCTAssertNil(ComposerMenu.RowId(rawValue: gone), gone) }
     }
 
     /// #EXP-1899: the Computer use row shows only where the device's switch

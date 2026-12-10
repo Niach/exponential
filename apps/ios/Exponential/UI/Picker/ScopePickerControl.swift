@@ -47,6 +47,9 @@ public struct ScopePickerControl: View {
     public let title: String?
     /// The popup finished closing (a host-driven picker promotes its pick).
     public let onDismiss: (() -> Void)?
+    /// #EXP-2668: the trigger's look (`subtle` in the composer's context
+    /// row); nil = the ScopePicker's own (`button`).
+    public let triggerVariant: String?
     /// Single: the picked {teamId, boardId}; multi: `teamIds` in sidebar
     /// order (every team = nil).
     public let onPick: (ScopePicker.Value) -> Void
@@ -70,8 +73,10 @@ public struct ScopePickerControl: View {
         hideTrigger: Bool = false,
         title: String? = nil,
         onDismiss: (() -> Void)? = nil,
+        triggerVariant: String? = nil,
         onPick: @escaping (ScopePicker.Value) -> Void
     ) {
+        self.triggerVariant = triggerVariant
         self.world = world
         self.mode = mode
         self.multi = multi
@@ -107,6 +112,7 @@ public struct ScopePickerControl: View {
             title: title
         ).objectValue ?? [:]
         if disabled { props["disabled"] = .bool(true) }
+        if let triggerVariant { props["triggerVariant"] = .string(triggerVariant) }
         var select: [String: CardJSON] = [
             "id": .string(GenUISelectSurface.selectId),
             "component": .string("Select"),

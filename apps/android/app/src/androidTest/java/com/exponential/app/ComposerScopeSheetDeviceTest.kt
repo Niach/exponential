@@ -22,6 +22,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.TeamsPick
 import com.exponential.app.ui.agent.AgentComposer
+import com.exponential.app.ui.agent.ComposerContextRowView
+import com.exponential.app.ui.agent.ComposerScopePill
 import com.exponential.app.ui.agent.PickTeam
 import com.exponential.app.ui.agent.TeamsPickBinding
 import com.exponential.app.ui.theme.AppBackground
@@ -124,7 +126,12 @@ class ComposerScopeSheetDeviceTest {
                                     submitLabel = "Send",
                                     canSubmit = false,
                                     onSubmit = {},
-                                    teams = binding,
+                                )
+                                // #EXP-2668: the scope pill sits in the context row under the card.
+                                ComposerContextRowView(
+                                    start = { ComposerScopePill(binding, enabled = true, subtle = true) },
+                                    device = null,
+                                    account = null,
                                 )
                                 if (composerOnTop) Box(Modifier.weight(1f))
                             }

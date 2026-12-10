@@ -63,8 +63,9 @@ struct ComposerTeamsBinding {
     }
 }
 
-/// #EXP-2263 (composer-menu.json `teamsPick.scopePill`): THE scope pill in
-/// the composer's controls row, right of the "+", opening THE ScopePicker
+/// #EXP-2263 (composer-menu.json `teamsPick.scopePill`): THE scope pill,
+/// #EXP-2668 the context row's `start` under the card (composer-context-row.json,
+/// the subtle trigger: `inContextRow`), opening THE ScopePicker
 /// (scope-picker.json, mode `team`, surface `chat`). Home's plain chat = a
 /// SINGLE pick (its primary team); an existing plain root = checkboxes with
 /// its own team always checked; the Assistant = checkboxes, nil = every
@@ -77,6 +78,18 @@ struct ComposerScopePill: View {
     var flash = 0
     var flashUntil: Date?
     var disabled = false
+    /// #EXP-2668: the context row's subtle trigger and its 44pt hit box's
+    /// `open`; nil = the ScopePicker's own.
+    var triggerVariant: String?
+    var open: Binding<Bool>?
+
+    /// The pill as the context row's `start`.
+    func inContextRow(open: Binding<Bool>) -> ComposerScopePill {
+        var pill = self
+        pill.triggerVariant = "subtle"
+        pill.open = open
+        return pill
+    }
 
     private var single: Bool { binding.owner == .home }
 
@@ -117,7 +130,9 @@ struct ComposerScopePill: View {
                 currentTeamId: single ? nil : binding.current,
                 disabled: disabled,
                 flash: single ? flash : 0,
-                flashUntil: single ? flashUntil : nil
+                flashUntil: single ? flashUntil : nil,
+                open: open,
+                triggerVariant: triggerVariant
             ) { picked in
                 if single {
                     if let teamId = picked.teamId { binding.onChange([teamId]) }

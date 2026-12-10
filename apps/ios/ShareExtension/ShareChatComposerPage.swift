@@ -293,7 +293,7 @@ final class ShareComposerStrip: ComposerAttachmentStaging {
     }
 }
 
-/// The extension's `+`: THE Device row (composer-menu.json `device`) over the
+/// The extension's `+`: its Device row (#EXP-2668: no longer a composer-menu.json row) over the
 /// picker rows, the bottom sheet of a phone (the selected row's check
 /// trailing).
 private struct ShareComposerPlusSheet: View {
@@ -313,9 +313,9 @@ private struct ShareComposerPlusSheet: View {
                     picker
                 } label: {
                     HStack(spacing: 12) {
-                        AppIcon(AppIcons.conceptOrName(ComposerMenu.row(.device).icon) ?? AppIcons.uiDevice, size: 17)
+                        AppIcon(AppIcons.conceptOrName("nav-devices") ?? AppIcons.uiDevice, size: 17)
                             .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                        Text(ComposerMenu.row(.device).label)
+                        Text(ComposerContextRow.Copy.deviceTitle)
                             .foregroundStyle(.white)
                         Spacer(minLength: 8)
                         Text(current?.label ?? "")
@@ -323,7 +323,7 @@ private struct ShareComposerPlusSheet: View {
                             .lineLimit(1)
                     }
                 }
-                .accessibilityIdentifier(ComposerMenu.rowTestId(.device))
+                .accessibilityIdentifier("agent-composer-menu-device")
                 .listRowBackground(GlassTokens.opaqueCardFill)
             }
             .scrollContentBackground(.hidden)

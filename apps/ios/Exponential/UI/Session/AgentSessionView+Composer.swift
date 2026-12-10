@@ -442,7 +442,9 @@ extension AgentSessionView {
                 },
                 mcp: mcpMenu(model),
                 computerUse: computerUseMenu(model),
-                editor: editorPicks != nil
+                editor: editorPicks != nil,
+                // #EXP-2668: the context row's session facts.
+                context: model.composerContext
             ),
             attach: $attach,
             // EXP-1295: a message is a `messages` row, so sending never waits

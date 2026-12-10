@@ -28,12 +28,9 @@ public enum ComposerMenu {
         /// #EXP-1434: the team's prompts as THE search list (the `/` menu's
         /// rows); a pick = the `/` pick.
         case prompts
-        /// #EXP-1715: the Assistant's Teams pick (`teamsPick`), the multi
-        /// picker over the viewer's teams.
-        case teams
-        /// S-3 runner submenus over THE existing pickers.
-        case device
-        case account
+        /// S-3 runner submenus over THE existing pickers. #EXP-2668: Teams,
+        /// Device and Account left for the context row
+        /// (`ComposerContextRow`).
         case model
         case repository
         case effort
@@ -171,10 +168,7 @@ public enum ComposerMenu {
         Row(id: .addFile, kind: .item, label: "Photo or file", codexLabel: nil, icon: "ui-attach", surfaces: everywhere, when: []),
         Row(id: .implementIssue, kind: .submenu, label: "Issue", codexLabel: nil, icon: "editor-issue-ref", surfaces: everywhere, when: []),
         Row(id: .prompts, kind: .submenu, label: "Prompts", codexLabel: nil, icon: "coding-command", surfaces: everywhere, when: [.prompts]),
-        Row(id: .teams, kind: .submenu, label: "Teams", codexLabel: nil, icon: "ui-team", surfaces: everywhere, when: [.assistant, .teams]),
         nil,
-        Row(id: .device, kind: .submenu, label: "Device", codexLabel: nil, icon: "nav-devices", surfaces: everywhere, when: [.device]),
-        Row(id: .account, kind: .submenu, label: "Account", codexLabel: nil, icon: "settings-account", surfaces: everywhere, when: [.account]),
         Row(id: .model, kind: .submenu, label: "Model", codexLabel: nil, icon: "coding-assistant", surfaces: everywhere, when: [.model]),
         Row(id: .repository, kind: .submenu, label: "Repository", codexLabel: nil, icon: "settings-repositories", surfaces: [.launch], when: [.temporary, .repositories]),
         nil,

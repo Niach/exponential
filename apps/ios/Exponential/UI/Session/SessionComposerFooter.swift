@@ -6,9 +6,8 @@ import SwiftUI
 /// row: the `+` — the composer's ONLY tool — then the context ring beside
 /// Send ⇄ Stop. No options line, no inline device / model pins, no
 /// image/file/#/emoji/mention buttons: the model is the "+" Model row
-/// (surface session | agent), and #EXP-1535 the login is the "+" Account
-/// row (THE usage wall's session account switch); a running session never
-/// moves device here. With `controls` the `+` opens THE "+" sheet
+/// (surface session | agent); #EXP-2668 the team, device and login are the
+/// context row under the card (`SessionComposerCard`). With `controls` the `+` opens THE "+" sheet
 /// (`ChatComposerPlusMenu`, presented by `SessionComposerCard`); a bare
 /// box (no controls) opens the Camera | Photos | File sub-choice directly. The ring
 /// hides until context data lands and opens the Usage sheet (EXP-1150).
@@ -59,22 +58,46 @@ struct SessionComposerFooter: View {
         /// #EXP-1729: an app editor's composer: Account and Model always
         /// (an ended root's picks ride the next send).
         var editor = false
+        /// #EXP-2668: the context row's session facts
+        /// (`AgentSessionModel.composerContext`); nil = no root yet (an
+        /// agent's first message): every value reads.
+        var context: Context?
 
         /// composer-menu.json `model`: a session or an agent chat whose
         /// agent switches models (always for claude and codex), never ended;
         /// an app editor's composer always.
         var canPickModel: Bool { (editor || !ended) && (agent == "claude" || agent == "codex") }
 
-        /// The "+" conditions of this composer.
+        /// The "+" conditions of this composer (#EXP-2668: no Device,
+        /// Account or Teams row: the context row holds them).
         var menuConditions: ComposerMenu.Conditions {
             ComposerMenu.Conditions(
-                device: device != nil, account: (editor || !ended) && account != nil, model: canPickModel,
+                model: canPickModel,
                 mcp: !(mcp?.servers.isEmpty ?? true), mcpPick: mcp != nil,
                 computerUse: computerUse?.offered ?? false, computerUsePick: computerUse != nil,
-                prompts: !prompts.isEmpty,
-                assistant: teams != nil, teams: false
+                prompts: !prompts.isEmpty
             )
         }
+    }
+
+    /// #EXP-2668 (composer-context-row.json, surface session | agent): what
+    /// the context row reads off the session: the `contextRow` inputs, the
+    /// device it runs on (THE device move's rows) and the login it spends.
+    struct Context {
+        let live: Bool
+        let canSteer: Bool
+        let deviceOnline: Bool
+        let deviceId: String?
+        let deviceLabel: String?
+        let deviceIcon: String?
+        /// THE device move's rows (`SessionDeviceMove`), refused ones
+        /// disabled; empty = no move.
+        var moveRows: [DevicePickerDevice] = []
+        var onMove: (String) -> Void = { _ in }
+        var moving = false
+        let accountLabel: String?
+        /// The session's CLI (the login's brand, the placeholder's name).
+        let agent: String?
     }
 
     /// #FEED-204 (apps.json EDITOR DEVICE): what an app editor's "+" Device

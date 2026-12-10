@@ -53,9 +53,23 @@ fun ScopeSelect(
     open: Boolean = false,
     hidden: Boolean = false,
     onOpenChange: (Boolean) -> Unit = {},
+    /** #EXP-2668: the composer context row's quiet trigger (`triggerVariant: subtle`). */
+    subtle: Boolean = false,
+    /** #EXP-2668: the value shown, never changed (select-picker.json (13)). */
+    readOnly: Boolean = false,
 ) {
-    val props = remember(source, mode, value, multi, current, reason, title) {
-        ScopePicker.selectProps(source.world, mode, value, multi, current, source.teamIcons, reason, title)
+    val props = remember(source, mode, value, multi, current, reason, title, subtle, readOnly) {
+        val base = ScopePicker.selectProps(source.world, mode, value, multi, current, source.teamIcons, reason, title)
+        if (!subtle && !readOnly) {
+            base
+        } else {
+            kotlinx.serialization.json.JsonObject(
+                base + listOfNotNull(
+                    if (subtle) "triggerVariant" to kotlinx.serialization.json.JsonPrimitive("subtle") else null,
+                    if (readOnly) "readOnly" to kotlinx.serialization.json.JsonPrimitive(true) else null,
+                ),
+            )
+        }
     }
     val latest = rememberUpdatedState(onChange)
     val select = @Composable { m: Modifier ->

@@ -1961,7 +1961,9 @@ struct ChatComposer: View {
             // #EXP-1715: the viewer's Assistant chat's Teams pick.
             teams: teamsPick,
             mcp: mcpMenu,
-            computerUse: computerUseMenu
+            computerUse: computerUseMenu,
+            // #EXP-2668: the context row's session facts.
+            context: steerModel?.composerContext
         )
     }
 

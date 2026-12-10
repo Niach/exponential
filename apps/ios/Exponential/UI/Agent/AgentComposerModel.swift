@@ -180,6 +180,34 @@ final class AgentComposerModel {
         return devicesModel.devices?.first { $0.deviceId == deviceId }?.canToggleComputerUse == true
     }
 
+    // MARK: - #EXP-2668 the context row
+
+    /// The picked agent's definition (nil = Temporary session).
+    var pickedAgent: AgentDefinitionEntity? {
+        agentId.flatMap { id in agentRows.first { $0.id == id } }
+    }
+
+    /// One of the viewer's synced teams.
+    func team(_ id: String) -> TeamEntity? {
+        teamRows.first { $0.id == id }
+    }
+
+    /// The picked agent's OWN device (its definition's), read-only in the row.
+    var agentDevice: SteerDevice? {
+        guard let deviceId = pickedAgent?.defaults.deviceId else { return nil }
+        return devicesModel.devices?.first { $0.deviceId == deviceId }
+    }
+
+    /// The picked agent's login on its device (`AgentSettings.agentAccountValue`).
+    var agentAccount: AccountOption? {
+        guard let agent = pickedAgent else { return nil }
+        return AgentSettings.agentAccountValue(
+            options: AgentSettingsDraft.accountOptions(on: agentDevice).filter { !$0.id.isEmpty },
+            account: agent.defaults.account,
+            cli: agent.defaults.cli
+        )
+    }
+
     func setAgentComputerUse(_ on: Bool) {
         agentComputerUse?.picked = on
     }

@@ -68,13 +68,10 @@ import com.exponential.app.domain.ComposerMenuConditions
 import com.exponential.app.domain.ComposerMenuSurface
 import com.exponential.app.domain.ComposerAgentRow
 import com.exponential.app.domain.TeamsPick
-import com.exponential.app.ui.components.picker.AccountPicker
-import com.exponential.app.ui.components.picker.DevicePicker
-import com.exponential.app.ui.components.picker.DevicePickerDevice
+import com.exponential.app.domain.ComposerContextRow
 import com.exponential.app.ui.components.picker.ModelPicker
 import com.exponential.app.ui.components.picker.ModelPickerOption
 import com.exponential.app.ui.components.toPickerAccount
-import com.exponential.app.ui.components.deviceOptionLabel
 import com.exponential.app.ui.components.modelLabel
 import com.exponential.app.ui.components.modelOptionsFor
 import com.exponential.app.domain.ComposerMenuRowId
@@ -192,6 +189,8 @@ fun AgentScreen(
     // #FEED-316: a message to the picked agent's Computer use (the turn's pick).
     val agentComputerUse by viewModel.agentComputerUse.collectAsStateWithLifecycle()
     val agentComputerUseOffered by viewModel.agentComputerUseOffered.collectAsStateWithLifecycle()
+    // #EXP-2668: the picked agent's definition (the context row's read values).
+    val recipientDefinition by viewModel.recipientDefinition.collectAsStateWithLifecycle()
     // EXP-1270: whether Getting started still follows the card (no board yet).
     val teamHasBoard by viewModel.teamHasBoard.collectAsStateWithLifecycle()
     // EXP-1271: the start in flight, until its row lands or it times out.
@@ -728,8 +727,63 @@ fun AgentScreen(
                             submitLabel = submitLabel,
                             canSubmit = canSubmit,
                             onSubmit = { viewModel.submit(resumeCandidate != null) },
-                            teams = teamsPick,
                             onDrop = attach::drop,
+                        )
+                        // #EXP-2668 (composer-context-row.json): team · device ·
+                        // account under the card; the agent row's pick decides
+                        // what can change.
+                        val context = ComposerContextRow.contextRow(
+                            ComposerContextRow.Input(
+                                surface = ComposerContextRow.Surface.Launch,
+                                recipient = when {
+                                    recipientAgent == null -> ComposerContextRow.Recipient.Temporary
+                                    toMyAssistant -> ComposerContextRow.Recipient.Assistant
+                                    else -> ComposerContextRow.Recipient.Agent
+                                },
+                                multiTeam = pickTeamRows.size > 1,
+                            ),
+                        )
+                        val startBinding = when (context.start) {
+                            ComposerContextRow.Start.Teams -> teamsPick
+                            ComposerContextRow.Start.TeamRead -> recipientAgent?.let { agent ->
+                                TeamsPickBinding(pickTeamRows, listOf(agent.teamId), {}, TeamsPick.Owner.Home, readOnly = true)
+                            }
+                            null -> null
+                        }
+                        val (readDevice, readAccount) = agentReadContext(recipientDefinition, onlineDevices.orEmpty(), syncedDeviceRows)
+                        val contextDevice = if (context.device == ComposerContextRow.Device.Pick) {
+                            val options = steerDeviceOptions(candidateDevices.orEmpty())
+                            ContextSelect(
+                                options = options,
+                                value = device?.deviceId,
+                                // None online = the placeholder, never opening.
+                                placeholder = if (options.isEmpty()) ComposerContextRow.COPY_NO_DEVICE else ComposerContextRow.COPY_CHOOSE_DEVICE,
+                                readOnly = options.isEmpty(),
+                                onPick = viewModel::setDevice,
+                            )
+                        } else {
+                            readDevice
+                        }
+                        val contextAccount = if (context.account == ComposerContextRow.Account.Pick) {
+                            val accountOptions = accountOptionsFor(device, availableAgentsFor(device))
+                            val account = accountOptions.firstOrNull { it.key == launch.accountKey } ?: accountOptions.firstOrNull()
+                            ContextSelect(
+                                options = accountContextOptions(accountOptions.map { it.toPickerAccount() }),
+                                value = account?.key,
+                                placeholder = ComposerContextRow.COPY_CHOOSE_ACCOUNT,
+                                readOnly = accountOptions.isEmpty(),
+                                onPick = { key -> accountOptions.firstOrNull { it.key == key }?.let(viewModel::selectAccount) },
+                            )
+                        } else {
+                            readAccount
+                        }
+                        ComposerContextRowView(
+                            start = startBinding?.let { binding ->
+                                { ComposerScopePill(binding, enabled = !sending, subtle = true) }
+                            },
+                            device = contextDevice,
+                            account = contextAccount,
+                            enabled = !sending && starting == null,
                         )
                       }
                     }
@@ -807,8 +861,6 @@ fun AgentScreen(
         // S-3: Temporary session = today's launch (runner + work rows); an
         // agent picked runs on its definition (add-file and Issue only).
         val temporary = recipientAgent == null
-        val accountOptions = accountOptionsFor(device, availableAgentsFor(device))
-        val account = accountOptions.firstOrNull { it.key == launch.accountKey } ?: accountOptions.firstOrNull()
         // #EXP-1434: Prompts › = the `/` menu's prompts, in its order.
         // #EXP-2094: addressed to my Assistant = the chat teams' prompts.
         val teamPrompts = if (toMyAssistant) {
@@ -821,8 +873,6 @@ fun AgentScreen(
                 ComposerMenuSurface.Launch,
                 ComposerMenuConditions(
                     temporary = temporary,
-                    device = temporary,
-                    account = temporary,
                     model = temporary,
                     repositories = teamRepos.size > 1 || (multiRepo && teamRepos.isNotEmpty()),
                     // EXP-1291: actions no longer carry their own MCP list, so
@@ -885,8 +935,6 @@ fun AgentScreen(
             },
             values = mapOf(
                 ComposerMenuRowId.Skills to skillsMenuValue(skillIds.size),
-                ComposerMenuRowId.Device to device?.let(::deviceOptionLabel),
-                ComposerMenuRowId.Account to account?.toPickerAccount()?.email,
                 ComposerMenuRowId.Model to modelLabel(launch.model),
                 ComposerMenuRowId.Repository to teamRepos.firstOrNull { it.id == chatRepoId }?.fullName,
             ),
@@ -901,32 +949,6 @@ fun AgentScreen(
                             viewModel.pickPrompt(prompt.id)
                             close()
                         },
-                    )
-                },
-                ComposerMenuRowId.Device to { close ->
-                    DevicePicker(
-                        devices = candidateDevices.orEmpty().map { row ->
-                            DevicePickerDevice(
-                                id = row.deviceId,
-                                name = deviceOptionLabel(row),
-                                icon = row.icon,
-                                isServer = row.isServer,
-                                sandbox = com.exponential.app.domain.DeviceSandbox.badge(row),
-                            )
-                        },
-                        value = device?.deviceId,
-                        onChange = viewModel::setDevice,
-                        open = true,
-                        onOpenChange = { open -> if (!open) close() },
-                    )
-                },
-                ComposerMenuRowId.Account to { close ->
-                    AccountPicker(
-                        options = accountOptions.map { it.toPickerAccount() },
-                        value = account?.key,
-                        onChange = { key -> accountOptions.firstOrNull { it.key == key }?.let(viewModel::selectAccount) },
-                        open = true,
-                        onOpenChange = { open -> if (!open) close() },
                     )
                 },
                 ComposerMenuRowId.Model to { close ->

@@ -9,18 +9,15 @@ package com.exponential.app.domain
 // EXP-1259: the suggestion rows are gone (`composer-home.json` owns the page
 // around the card). NEW-2: the Run action row is gone (prompts live in the
 // `/` menu); the `mcp` condition = the team has a server. S-3: rows carry
-// `surfaces` (launch | session | agent) and `when` lists; Device / Account /
-// Model / Repository are + rows (no options line); `message-agent` is gone.
+// `surfaces` (launch | session | agent) and `when` lists; Model / Repository
+// are + rows; `message-agent` is gone. #EXP-2668: Teams, Device and Account
+// left the + for the context row under the card (`ComposerContextRow`).
 
 enum class ComposerMenuRowId(val wire: String) {
     AddFile("add-file"),
     ImplementIssue("implement-issue"),
     /** #EXP-1434: the team's prompts (the `/` menu's list) as a submenu. */
     Prompts("prompts"),
-    /** #EXP-1715: the viewer's Assistant's Teams pick (`teamsPick`), multi. */
-    Teams("teams"),
-    Device("device"),
-    Account("account"),
     Model("model"),
     Repository("repository"),
     Effort("effort"),
@@ -208,20 +205,7 @@ object ComposerMenu {
             ComposerMenuRowId.Prompts, ComposerMenuRowKind.Submenu, "Prompts",
             icon = "coding-command", surfaces = ALL, conditions = listOf(ComposerMenuCondition.Prompts),
         ),
-        ComposerMenuEntry.Row(
-            ComposerMenuRowId.Teams, ComposerMenuRowKind.Submenu, "Teams",
-            icon = "ui-team", surfaces = ALL,
-            conditions = listOf(ComposerMenuCondition.Assistant, ComposerMenuCondition.Teams),
-        ),
         ComposerMenuEntry.Separator,
-        ComposerMenuEntry.Row(
-            ComposerMenuRowId.Device, ComposerMenuRowKind.Submenu, "Device",
-            icon = "nav-devices", surfaces = ALL, conditions = listOf(ComposerMenuCondition.Device),
-        ),
-        ComposerMenuEntry.Row(
-            ComposerMenuRowId.Account, ComposerMenuRowKind.Submenu, "Account",
-            icon = "settings-account", surfaces = ALL, conditions = listOf(ComposerMenuCondition.Account),
-        ),
         ComposerMenuEntry.Row(
             ComposerMenuRowId.Model, ComposerMenuRowKind.Submenu, "Model",
             icon = "coding-assistant", surfaces = ALL, conditions = listOf(ComposerMenuCondition.Model),

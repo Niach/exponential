@@ -16,10 +16,11 @@ import UIKit
 /// - strip: the pending images (the steer composer's tiles + markers) and,
 ///   since wave D, the pending files (a file tile each);
 /// - tools: EXP-1249 / S-3 — the ONE "+" (`ComposerPlusMenu`, a bottom
-///   sheet: Photo or file · Issue › | Device › · Account › · Model › ·
-///   Repository › (pushed pages) | Effort › | MCP servers › ·
-///   Computer use) and NOTHING else: no options line under the
-///   card, no inline image/file/#/emoji buttons. The agent row above the
+///   sheet: Photo or file · Issue › | Model › · Repository › (pushed
+///   pages) | Effort › | MCP servers › · Computer use) and NOTHING else:
+///   no inline image/file/#/emoji buttons. #EXP-2668: the context row
+///   under the card (`ComposerContextRowView`) holds the team scope, the
+///   device and the login. The agent row above the
 ///   card (composer-home.json, the host's) picks the recipient through
 ///   `model.pickAgent` / `model.clearAgent`; while an agent is picked
 ///   (`model.agentId != nil`) the "+" hides its runner and work rows and
@@ -59,6 +60,15 @@ struct AgentComposerCard: View {
     @State private var startingShown = false
 
     var body: some View {
+        // #EXP-2668: the context row (team · device · account) under the card.
+        VStack(spacing: 0) {
+            card
+            contextRow
+                .padding(.horizontal, 4)
+        }
+    }
+
+    private var card: some View {
         GlassComposer {
             leading
         } field: {
@@ -161,17 +171,6 @@ struct AgentComposerCard: View {
                         Task { await model.ingestFiles(urls) }
                     }
             }
-            // #EXP-2263 (composer-menu.json `teamsPick.scopePill`): THE
-            // scope pill, right of the "+".
-            if let teamsPick = model.teamsPick {
-                ComposerScopePill(
-                    binding: teamsPick,
-                    resolved: model.scopeDefault,
-                    flash: model.scopeFlash,
-                    flashUntil: model.scopeFlashUntil,
-                    disabled: model.sending
-                )
-            }
         } submit: {
             // EXP-827: the round send GLYPH, icon-only ×4 — the subject chips
             // already say what a send starts, and the per-subject label
@@ -207,6 +206,66 @@ struct AgentComposerCard: View {
         }
     }
 
+    // MARK: - The context row (#EXP-2668)
+
+    /// composer-context-row.json, surface `launch`: the recipient is the
+    /// agent row's pick (Temporary session, my Assistant, a team agent).
+    private var contextRow: some View {
+        let teamsPick = model.teamsPick
+        let agent = model.pickedAgent
+        let recipient: ComposerContextRow.Recipient =
+            agent == nil ? .temporary : teamsPick?.owner == .assistant ? .assistant : .agent
+        let row = ComposerContextRow.contextRow(ComposerContextRow.Input(
+            surface: .launch, recipient: recipient, multiTeam: (teamsPick?.teams.count ?? 0) > 1
+        ))
+        let launch = model.launch
+        let options = launch.accountOptions(on: model.device)
+        let picked = launch.selectedAccount(in: options) ?? options.first
+        let agentDevice = model.agentDevice
+        let agentAccount = model.agentAccount
+        let team = agent.flatMap { model.team($0.teamId) }
+        return ComposerContextRowView(
+            row: row,
+            scope: teamsPick.map { binding in
+                ComposerScopePill(
+                    binding: binding,
+                    resolved: model.scopeDefault,
+                    flash: model.scopeFlash,
+                    flashUntil: model.scopeFlashUntil,
+                    disabled: model.sending
+                )
+            },
+            team: team.map { ComposerContextRowView.Team(id: $0.id, name: $0.name, iconUrl: $0.iconUrl) },
+            device: agent == nil
+                ? ComposerContextRowView.DeviceValue(
+                    rows: model.candidatePickerRows,
+                    current: model.device?.deviceId,
+                    disabled: model.sending,
+                    onPick: { model.selectDevice($0) }
+                )
+                : ComposerContextRowView.DeviceValue(
+                    current: agentDevice?.deviceId,
+                    label: agentDevice.map(LaunchVocabulary.deviceName),
+                    icon: agentDevice.map { DeviceIconDisplay.iconName(for: $0) }
+                ),
+            account: agent == nil
+                ? ComposerContextRowView.AccountValue(
+                    options: options,
+                    current: picked?.key,
+                    disabled: model.sending,
+                    onPick: { key in
+                        if let option = options.first(where: { $0.key == key }) { model.selectAccount(option) }
+                    }
+                )
+                : ComposerContextRowView.AccountValue(
+                    current: agentAccount?.key,
+                    label: agentAccount?.email,
+                    agent: agentAccount?.agent ?? agent?.defaults.cli,
+                    placeholder: LaunchVocabulary.agentLabel(agent?.defaults.cli ?? "claude")
+                )
+        )
+    }
+
     // MARK: - The "+" menu's pickers (EXP-1249)
 
     /// The row the menu closed on opens its picker now the sheet is gone.
@@ -222,7 +281,7 @@ struct AgentComposerCard: View {
         case .mcpServers: showMcpPicker = true
         case .skills: showSkillsPicker = true
         // Issue and the runner submenus are pages of the sheet itself.
-        case .implementIssue, .prompts, .teams, .device, .account, .model, .repository, .computerUse: break
+        case .implementIssue, .prompts, .model, .repository, .computerUse: break
         }
     }
 

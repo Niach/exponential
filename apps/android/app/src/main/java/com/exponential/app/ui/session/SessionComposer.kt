@@ -308,6 +308,68 @@ internal fun SessionComposer(
     // #ERR-45: one option per issue of the chat teams, built once per synced
     // read, never per recomposition (every keystroke recomposes the composer).
     val issueOptions = remember(issueRefCandidates) { issueRefCandidates.map(::issueOption) }
+    // #EXP-2668 (composer-context-row.json): the context row under the card.
+    val deviceMove by viewModel.deviceMove.collectAsStateWithLifecycle()
+    val contextRule = com.exponential.app.domain.ComposerContextRow.contextRow(
+        com.exponential.app.domain.ComposerContextRow.Input(
+            surface = if (agentChat) com.exponential.app.domain.ComposerContextRow.Surface.Agent else com.exponential.app.domain.ComposerContextRow.Surface.Session,
+            multiTeam = (teamsPickState?.teams?.size ?: 0) > 1,
+            teamsPick = teamsPickState != null,
+            editor = deviceMenu != null,
+            live = session?.isEnded == false,
+            canSteer = session?.let { SessionDeviceMove.canSteer(it.shared, it.userId, viewerId) } == true,
+            deviceOnline = accountSwitch.deviceOnline,
+        ),
+    )
+    val deviceLabel = deviceMove.label.ifEmpty { accountSwitch.deviceLabel }.ifEmpty { deviceMenu?.label.orEmpty() }
+    val deviceIconRow = deviceMove.rows.firstOrNull { it.current }
+    val contextDevice = when (contextRule.device) {
+        com.exponential.app.domain.ComposerContextRow.Device.Move -> com.exponential.app.ui.agent.ContextSelect(
+            options = deviceMove.rows.map { move ->
+                com.exponential.app.ui.agent.ContextOption(
+                    value = move.id,
+                    label = move.name,
+                    icon = com.exponential.app.ui.components.deviceIconName(move.icon, move.isServer),
+                    // #EXP-2473: a refusal, else a cloud device's state badge label.
+                    description = move.reason ?: move.badge,
+                    disabled = move.reason != null,
+                )
+            },
+            value = deviceMove.deviceId,
+            placeholder = com.exponential.app.domain.ComposerContextRow.COPY_NO_DEVICE,
+            readOnly = !deviceMove.visible || deviceMove.blockedReason != null,
+            onPick = viewModel::moveToDevice,
+        ).takeIf { deviceMove.visible } ?: com.exponential.app.ui.agent.readOnlyContext(deviceLabel, com.exponential.app.domain.ComposerContextRow.COPY_NO_DEVICE)
+        com.exponential.app.domain.ComposerContextRow.Device.Pick -> deviceMenu?.let { menu ->
+            com.exponential.app.ui.agent.ContextSelect(
+                options = com.exponential.app.ui.agent.devicePickerOptions(menu.devices),
+                value = menu.value,
+                placeholder = com.exponential.app.domain.ComposerContextRow.COPY_CHOOSE_DEVICE,
+                readOnly = false,
+                onPick = menu.onPick,
+            )
+        } ?: com.exponential.app.ui.agent.readOnlyContext(deviceLabel, com.exponential.app.domain.ComposerContextRow.COPY_NO_DEVICE)
+        com.exponential.app.domain.ComposerContextRow.Device.Read -> com.exponential.app.ui.agent.readOnlyContext(
+            deviceLabel,
+            com.exponential.app.domain.ComposerContextRow.COPY_NO_DEVICE,
+            deviceIconRow?.let { com.exponential.app.ui.components.deviceIconName(it.icon, it.isServer) },
+        )
+    }
+    val currentLogin = accountSwitch.options.firstOrNull { it.current }?.caption
+    val loginPlaceholder = com.exponential.app.ui.components.agentLabel(accountSwitch.agent?.takeIf { it.isNotBlank() } ?: composerAgent)
+    val contextAccount = when (contextRule.account) {
+        com.exponential.app.domain.ComposerContextRow.Account.Read -> null
+        else -> composerAccount?.let { account ->
+            com.exponential.app.ui.agent.ContextSelect(
+                options = com.exponential.app.ui.agent.accountContextOptions(account.options),
+                value = account.value,
+                placeholder = if (account.options.isEmpty()) loginPlaceholder else com.exponential.app.domain.ComposerContextRow.COPY_CHOOSE_ACCOUNT,
+                // #EXP-1729: a refused switch (an editor's live root) reads, never opens.
+                readOnly = account.refusal != null || account.options.isEmpty(),
+                onPick = account.onPick,
+            )
+        }
+    } ?: com.exponential.app.ui.agent.readOnlyContext(currentLogin, loginPlaceholder)
     val plusMenu = SessionComposerMenu(
         agent = composerAgent,
         effort = picks.effort ?: session?.effort.orEmpty(),
@@ -338,6 +400,11 @@ internal fun SessionComposer(
                 current = state.current,
             )
         },
+        context = SessionComposerContext(
+            start = contextRule.start != null,
+            device = contextDevice,
+            account = contextAccount,
+        ),
     )
 
     // Steer attach (EXP-511, wave D: ANY file, images included) — the system

@@ -121,7 +121,11 @@ import com.exponential.app.ui.components.userDisplayName
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.session.AgentSessionViewModel
 import com.exponential.app.ui.agent.ComposerPlusMenuSheet
-import com.exponential.app.ui.components.picker.DevicePicker
+import com.exponential.app.ui.agent.ComposerContextRowView
+import com.exponential.app.ui.agent.ContextSelect
+import com.exponential.app.ui.agent.accountContextOptions
+import com.exponential.app.ui.agent.devicePickerOptions
+import com.exponential.app.domain.ComposerContextRow
 import com.exponential.app.ui.session.SessionComposer
 import com.exponential.app.ui.session.SessionComposerDevice
 import com.exponential.app.ui.theme.GlassTokens
@@ -141,7 +145,6 @@ import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.domain.Chats
 import com.exponential.app.ui.components.toPickerAccount
 import com.exponential.app.ui.components.modelLabel
-import com.exponential.app.ui.components.picker.AccountPicker
 import com.exponential.app.ui.components.picker.ModelPicker
 import com.exponential.app.ui.components.picker.ModelPickerOption
 import com.exponential.app.ui.session.SessionComposerAccount
@@ -1154,8 +1157,9 @@ private fun AppChatPane(
                         }
                     }
                 }
+                Column {
                 GlassComposer(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
                     // #NEW-137 / #EXP-1762: the app editor's composer IS the
                     // session composer (apps.json): the flat one-line card.
                     flat = true,
@@ -1197,15 +1201,37 @@ private fun AppChatPane(
                         bordered = false,
                     )
                 }
+                // #EXP-2668 (composer-context-row.json): an app editor with no
+                // live root = device and login pick for the next send.
+                val contextDevice = editorDevice.composerDevice(viewModel::pickDevice)
+                val contextAccount = runner.composerAccount(viewModel::pickAccount)
+                ComposerContextRowView(
+                    start = null,
+                    device = ContextSelect(
+                        options = devicePickerOptions(contextDevice.devices),
+                        value = contextDevice.value,
+                        placeholder = ComposerContextRow.COPY_CHOOSE_DEVICE,
+                        readOnly = contextDevice.devices.isEmpty(),
+                        onPick = contextDevice.onPick,
+                    ),
+                    account = ContextSelect(
+                        options = accountContextOptions(contextAccount.options),
+                        value = contextAccount.value,
+                        placeholder = ComposerContextRow.COPY_CHOOSE_ACCOUNT,
+                        readOnly = contextAccount.options.isEmpty(),
+                        onPick = contextAccount.onPick,
+                    ),
+                    enabled = !sending,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
+                )
+                }
             }
         }
     }
     if (plusOpen) {
-        val menu = editorDevice.composerDevice(viewModel::pickDevice)
-        val account = runner.composerAccount(viewModel::pickAccount)
-        val editorRows = setOf(ComposerMenuRowId.Device, ComposerMenuRowId.Account, ComposerMenuRowId.Model)
+        val editorRows = setOf(ComposerMenuRowId.Model)
         ComposerPlusMenuSheet(
-            layout = ComposerMenu.composerMenuLayout(ComposerMenuSurface.Session, ComposerMenuConditions(device = true, account = true, model = true))
+            layout = ComposerMenu.composerMenuLayout(ComposerMenuSurface.Session, ComposerMenuConditions(model = true))
                 .filter { it is ComposerMenuEntry.Row && it.id in editorRows },
             codex = runner.agent == "codex",
             effortValue = null,
@@ -1217,30 +1243,9 @@ private fun AppChatPane(
             onDismiss = { plusOpen = false },
             issuePage = {},
             values = mapOf(
-                ComposerMenuRowId.Device to menu.label,
-                ComposerMenuRowId.Account to runner.account?.email,
                 ComposerMenuRowId.Model to runner.model.takeIf { it.isNotEmpty() }?.let(::modelLabel),
             ),
             pages = mapOf(
-                ComposerMenuRowId.Device to { close ->
-                    DevicePicker(
-                        devices = menu.devices,
-                        value = menu.value,
-                        onChange = menu.onPick,
-                        open = true,
-                        onOpenChange = { open -> if (!open) close() },
-                    )
-                },
-                // #EXP-1729: THE launch composer's account and model pickers.
-                ComposerMenuRowId.Account to { close ->
-                    AccountPicker(
-                        options = account.options,
-                        value = account.value,
-                        onChange = account.onPick,
-                        open = true,
-                        onOpenChange = { open -> if (!open) close() },
-                    )
-                },
                 ComposerMenuRowId.Model to { close ->
                     ModelPicker(
                         options = runner.modelOptions.map { ModelPickerOption(it, modelLabel(it)) },

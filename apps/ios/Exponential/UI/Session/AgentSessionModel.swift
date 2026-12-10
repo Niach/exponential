@@ -607,6 +607,30 @@ final class AgentSessionModel {
         )
     }
 
+    /// #EXP-2668 (composer-context-row.json): the composer's context row
+    /// off this session: live, steerable, its device online; the device it
+    /// runs on (THE move's rows while it may move) and the login it spends.
+    var composerContext: SessionComposerFooter.Context? {
+        guard let session else { return nil }
+        let pin = devicePin
+        let current = accountSwitchOptions.first(where: \.current)?.account
+        return SessionComposerFooter.Context(
+            live: session.isLive,
+            canSteer: SessionAccountSwitch.canSteer(
+                shared: session.shared, userId: session.userId, currentUserId: currentUserId
+            ),
+            deviceOnline: hostDevice.online == true,
+            deviceId: session.deviceId,
+            deviceLabel: pin?.label ?? hostSteerDevice.map(LaunchVocabulary.deviceName) ?? hostDevice.label,
+            deviceIcon: pin?.icon ?? hostSteerDevice.map { DeviceIconDisplay.iconName(for: $0) },
+            moveRows: pin?.blockedReason == nil ? pin?.rows ?? [] : [],
+            onMove: { [weak self] deviceId in Task { await self?.moveDevice(to: deviceId) } },
+            moving: movingDevice,
+            accountLabel: current?.email ?? runAccount?.email,
+            agent: session.cli
+        )
+    }
+
     // MARK: EXP-1252 — move the session to another device
 
     /// The launch composer's machines for the session's team (own +

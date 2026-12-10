@@ -17,10 +17,13 @@ struct GenUISelectSurface: View {
     static let changeEvent = "select.change"
     /// The width the surface lays its row out in (the trigger hugs its
     /// label, truncating past it).
-    static let layoutWidth: CGFloat = 320
+    static let defaultLayoutWidth: CGFloat = 320
 
     /// The surface's id (one per kind of pick).
     var surfaceId = "select"
+    /// #EXP-2668: the row's room for the trigger (a context row's value
+    /// ellipsizes past it).
+    var layoutWidth: CGFloat = Self.defaultLayoutWidth
     let tree: CardJSON
     let open: Binding<Bool>?
     let hideTrigger: Bool
@@ -45,7 +48,7 @@ struct GenUISelectSurface: View {
             .overlay(alignment: .topLeading) {
                 if let model {
                     ExponentialSurface(model: model)
-                        .frame(width: Self.layoutWidth)
+                        .frame(width: layoutWidth)
                         .onChange(of: model.passCount, initial: true) { measure(model) }
                 }
             }
@@ -144,6 +147,10 @@ private final class SelectSurfaceHost: HostPlugin {
     }
 
     func icon(_ name: String, size: CGFloat) -> AnyView? {
+        // #EXP-2668: a login's brand mark (`agent-<cli>`, the context row).
+        if name.hasPrefix("agent-"), let mark = AgentBrandMark.image(String(name.dropFirst(6))) {
+            return AnyView(mark.resizable().scaledToFit().frame(width: size, height: size))
+        }
         guard let resolved = AppIcons.conceptOrName(name) else { return nil }
         return AnyView(AppIcon(resolved, size: size))
     }
