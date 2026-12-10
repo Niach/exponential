@@ -1948,6 +1948,12 @@ async function messageAgent(
 ): Promise<SendOutcome> {
   const agent = await loadAgentForUser(userId, input.agentId!)
   assertAssistantHasDevice(agent)
+  // #EXP-2696 (new-composer.json `pinsModel`): an agent whose definition
+  // pins its model runs on it; another model is refused, never dropped.
+  const pickedModel = input.model?.trim()
+  if (agent.model && pickedModel && pickedModel !== agent.model) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: AGENT_MODEL_PINNED(agent.name, agent.model) })
+  }
   // #EXP-1714: the member's Assistant answers from every team (clients send
   // the team they are in; the global one lives in their personal team).
   if (input.teamId && input.teamId !== agent.teamId && agent.role !== `assistant`) {
@@ -1980,13 +1986,20 @@ async function messageAgent(
       ownerId: created?.ownerId ?? (await sessionDeviceOwner(session, tx)),
       sandboxed: session.sandboxed,
     })
-    if (mcpServerIds !== undefined || skillIds !== undefined || computerUse !== undefined) {
+    // #EXP-2696 (new-composer.json): the sender's model / effort pick = the
+    // conversation's from this turn on, created or resumed, written before
+    // the turn's message posts (the device reads the row when it picks the
+    // turn up); in the vocabulary of the agent it runs, like a message
+    // into a session (EXP-1376), a pick lifting a model wall.
+    const runner = await agentTurnRunnerPicks(tx, session, input)
+    if (mcpServerIds !== undefined || skillIds !== undefined || computerUse !== undefined || runner !== null) {
       await tx
         .update(sessions)
         .set({
           ...(mcpServerIds !== undefined ? { mcpServerIds } : {}),
           ...(skillIds !== undefined ? { skillIds } : {}),
           ...(computerUse !== undefined ? { computerUse } : {}),
+          ...(runner ?? {}),
           updatedAt: new Date(),
         })
         .where(eq(sessions.id, session.id))
@@ -2005,6 +2018,27 @@ async function messageAgent(
     await extras.within?.(tx, { sessionId: session.id, messageId, rootId: session.id })
     return { sessionId: session.id, messageId, status: session.status, txid, queued: created }
   })
+}
+
+export const AGENT_MODEL_PINNED = (name: string, model: string) => `${name} runs on ${model}; its model is set in the agent's settings.`
+
+/** #EXP-2696: a message to an agent's runner picks for its conversation
+ *  (null = none named): checked against the agent the conversation runs
+ *  (`assertAgentStays` + `assertRunnerVocabulary`), a model lifting its
+ *  model wall (`liftWallInTx`). */
+export async function agentTurnRunnerPicks(
+  tx: Tx,
+  session: Pick<Session, `id` | `cli` | `account` | `deviceId` | `userId` | `teamId`>,
+  input: Pick<SessionsSendInput, `model` | `effort` | `text` | `attachmentIds`>
+): Promise<{ model?: string; effort?: string | null } | null> {
+  const { model, effort } = runnerPicks({ model: input.model, effort: input.effort })
+  if (model === undefined && effort === undefined) return null
+  const cli = await effectiveCli(session)
+  assertAgentStays(cli, { model })
+  assertRunnerVocabulary({ cli, model, effort: effort ?? undefined })
+  const hasMessage = !!input.text?.trim() || !!input.attachmentIds?.length
+  await liftWallInTx(tx, session.id, { switching: false, model, hasMessage })
+  return { ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) }
 }
 
 /**

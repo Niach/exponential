@@ -1,4 +1,3 @@
-import { useState } from "react"
 import { BOARD_FALLBACK_COLOR, cn, useIsMobile } from "@exp/ui"
 import type { ComposerField } from "@exp/domain-contract/new-composer"
 import { SCOPE_SELECT_COPY } from "@exp/domain-contract/scope-picker"
@@ -12,8 +11,6 @@ import { useTeamUsers } from "@/hooks/use-team-data"
 import { useMyAgentConversation } from "@/hooks/use-agent-row"
 import { accountOptionKey, flattenAccounts } from "@/lib/accounts/account-option"
 import { agentEffortValues } from "@/lib/coding-launch-prefs"
-import { trpc } from "@/lib/trpc-client"
-import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import type { NewComposerModel } from "@/components/new-composer/use-new-composer"
 
 // #EXP-2696 (new-composer.json BOTTOM ROW): what the selected tab needs,
@@ -153,19 +150,10 @@ function AgentFields({ model, me, fields }: { model: NewComposerModel; me: strin
   const cli = recipient?.cli === `codex` ? `codex` : `claude`
   const conversation = useMyAgentConversation(recipient?.id ?? null, me)
   const pinned = recipient?.model ?? null
-  const [picked, setPicked] = useState<string | null>(null)
-  const current = picked ?? pinned ?? (conversation as { model?: string | null } | null)?.model ?? null
+  // The pick rides the message (`sessions.send({agentId, model})`): the
+  // conversation's model from that turn on, created or resumed.
+  const current = pinned ?? model.agentModel ?? (conversation as { model?: string | null } | null)?.model ?? null
   const choices = modelChoices(cli)
-  const pickModel = async (value: string) => {
-    if (!conversation || value === current) return
-    setPicked(value)
-    try {
-      await trpc.sessions.configure.mutate({ sessionId: conversation.id, model: value }, SKIP_ERROR_TOAST)
-    } catch (error) {
-      setPicked(null)
-      failedAction(`switch`, `the model`, error)
-    }
-  }
   const reason = recipient ? `${recipient.name}'s own` : undefined
   const picks: Record<string, FieldPick> = {
     device: {
@@ -191,7 +179,7 @@ function AgentFields({ model, me, fields }: { model: NewComposerModel; me: strin
     <>
       {fields.map((field) => {
         if (field.id === `model`) {
-          const readOnly = field.mode === `read` || !conversation
+          const readOnly = field.mode === `read`
           return (
             <FieldSelect
               key={field.id}
@@ -203,7 +191,7 @@ function AgentFields({ model, me, fields }: { model: NewComposerModel; me: strin
                 reason: pinned ? reason : undefined,
                 value: current,
                 options: choices.map((choice) => ({ value: choice.value, label: choice.label })),
-                onChange: (value) => void pickModel(value),
+                onChange: model.setAgentModel,
               }}
             />
           )

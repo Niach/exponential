@@ -284,6 +284,14 @@ describe(`buildSendInput`, () => {
     expect(buildSendInput({ ...send, agentComputerUse: false })).toMatchObject({ computerUse: false })
     expect(buildSendInput(send)).not.toHaveProperty(`computerUse`)
   })
+  // #EXP-2696: the agent tab's model pick rides the message (the
+  // conversation's from that turn on, created or resumed).
+  it(`#EXP-2696: a message to an agent carries its model pick, none = unchanged`, () => {
+    const send = { teamId: `t1`, deviceId: `dev-1`, options, text: `go`, attachmentIds: [], subject: null, repoId: ``, agentId: `ag-1` }
+    expect(buildSendInput({ ...send, agentModel: `sonnet` })).toMatchObject({ agentId: `ag-1`, model: `sonnet` })
+    expect(buildSendInput({ ...send, agentModel: null })).not.toHaveProperty(`model`)
+    expect(buildSendInput(send)).not.toHaveProperty(`model`)
+  })
 })
 
 describe(`useLaunchComposer subject`, () => {

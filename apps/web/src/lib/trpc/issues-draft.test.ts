@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
   ),
   linkIssues: vi.fn(async (..._args: unknown[]) => ({ linked: [] })),
   ownedAttachmentIds: [] as string[],
+  claimableIds: [] as string[],
   hasMarkdownImages: vi.fn((_text: string) => false),
   canonicalize: vi.fn((text: string) => text),
 }))
@@ -164,8 +165,12 @@ const tx = {
   })),
   update: vi.fn((table: unknown) => ({
     set: (values: Record<string, unknown>) => ({
-      where: async () => {
+      where: () => {
         if (table === attachments) attachmentUpdates.push(values)
+        // #EXP-2696: the early-upload claim reads what it took.
+        return Object.assign(Promise.resolve(), {
+          returning: async () => h.claimableIds.map((id) => ({ id })),
+        })
       },
     }),
   })),
@@ -399,5 +404,40 @@ describe(`issues.create with a draft's chat (EXP-1291)`, () => {
     await caller.create({ boardId: BOARD_ID, title: `Plain`, draftId: DRAFT_ID })
     expect(h.loadSessionForUser).not.toHaveBeenCalled()
     expect(h.linkIssues).not.toHaveBeenCalled()
+  })
+})
+
+// #EXP-2696 (new-composer.json): the New composer's Create hands its early
+// uploads over by id; the create claims them as the issue's Files in its
+// own transaction, every one or none.
+describe(`issues.create with the composer's early uploads (#EXP-2696)`, () => {
+  const UPLOAD_A = `55555555-5555-4555-8555-555555555555`
+  const UPLOAD_B = `66666666-6666-4666-8666-666666666666`
+  beforeEach(() => {
+    insertedIssues.length = 0
+    attachmentUpdates.length = 0
+    h.draftRows = []
+    h.claimableIds = []
+    transaction.mockClear()
+  })
+
+  it(`claims them as the issue's Files in the create's transaction`, async () => {
+    h.claimableIds = [UPLOAD_A, UPLOAD_B]
+    const result = await caller.create({ boardId: BOARD_ID, title: `With files`, attachmentIds: [UPLOAD_A, UPLOAD_B] })
+    expect(attachmentUpdates).toEqual([{ issueId: ISSUE_ID, boardId: BOARD_ID, teamId: `ws-1`, asFile: true }])
+    expect((result as { txId: number }).txId).toBe(42)
+    expect(transaction).toHaveBeenCalledTimes(1)
+  })
+
+  it(`refuses the create when one of them is not the caller's unsent upload of the team`, async () => {
+    h.claimableIds = [UPLOAD_A]
+    await expect(
+      caller.create({ boardId: BOARD_ID, title: `With files`, attachmentIds: [UPLOAD_A, UPLOAD_B] })
+    ).rejects.toThrow(/Attach files you uploaded to this team/)
+  })
+
+  it(`no ids: nothing is claimed`, async () => {
+    await caller.create({ boardId: BOARD_ID, title: `Plain` })
+    expect(attachmentUpdates).toEqual([])
   })
 })

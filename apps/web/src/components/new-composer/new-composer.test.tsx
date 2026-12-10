@@ -140,6 +140,8 @@ function fakeModel(selected: string | null, overrides: Partial<NewComposerModel>
     discard: vi.fn(),
     draftKey: `new:u1`,
     wantsDevice: false,
+    agentModel: null,
+    setAgentModel: vi.fn(),
     ...overrides,
   }
 }

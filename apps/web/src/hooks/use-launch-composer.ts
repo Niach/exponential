@@ -169,6 +169,9 @@ export function buildSendInput(args: {
   scopeTeamIds?: readonly string[] | null
   /** #FEED-316: a to-agent send's Computer use key (`computerUseSendKey`). */
   agentComputerUse?: boolean
+  /** #EXP-2696: a to-agent send's model pick (the conversation's from this
+   *  turn on; unset = as it is). */
+  agentModel?: string | null
 }): SessionsSendInput {
   const { options, subject } = args
   const text = args.text.trim()
@@ -189,6 +192,7 @@ export function buildSendInput(args: {
       // #FEED-316 (composer-menu.json `computerUse`): the turn's pick rides
       // to the agent, both ways; its new roots inherit it.
       ...(args.agentComputerUse !== undefined ? { computerUse: args.agentComputerUse } : {}),
+      ...(args.agentModel ? { model: args.agentModel } : {}),
       ...(args.scopeTeamIds !== undefined
         ? { scopeTeamIds: args.scopeTeamIds === null ? null : [...args.scopeTeamIds] }
         : {}),
@@ -371,6 +375,8 @@ export interface LaunchComposerModel {
   /** #EXP-2696: a reopened draft's files (already uploaded) join the strip
    *  behind what it holds; an id already there is skipped. */
   restoreImages?: (images: PendingAttachment[]) => void
+  /** #EXP-2696: the strip once the eager uploads in flight landed. */
+  settledImages?: () => Promise<PendingAttachment[]>
 }
 
 export function useLaunchComposer({
@@ -390,7 +396,10 @@ export function useLaunchComposer({
   keepImages,
   eagerUploads = false,
   onUploaded,
+  agentModel = null,
 }: {
+  /** #EXP-2696: the picked agent's model pick, sent with the message. */
+  agentModel?: string | null
   /** #EXP-2696: upload each picked file AT ONCE (an owner-less team upload
    *  `sessions.send` claims later), so a draft keeps its files by id. */
   eagerUploads?: boolean
@@ -971,6 +980,7 @@ export function useLaunchComposer({
         issuesRepoId: spansRepos ? repoId : undefined,
         agentId: recipient?.id ?? null,
         agentComputerUse: computerUseSendKey(`agent`, agentComputerUseAvailable, agentComputerUse, agentComputerUseSeed),
+        agentModel,
         issueIdentifiers: checkedIssues.map((issue) => issue.identifier),
         ...(toAssistant && teams
           ? { scopeTeamIds: teams.picked }
@@ -1067,6 +1077,10 @@ export function useLaunchComposer({
     clearImages: () => {
       for (const image of imagesRef.current) URL.revokeObjectURL(image.url)
       setImages([])
+    },
+    settledImages: async () => {
+      if (eagerRef.current.size > 0) await Promise.all([...eagerRef.current.values()])
+      return imagesRef.current
     },
     restoreImages: (restored) => {
       setImages((current) => {

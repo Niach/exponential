@@ -29,7 +29,7 @@ import { resolveIssueScope } from "@/lib/scope-world"
 import { writeScopeUse } from "@/lib/scope-recents"
 import { draftLandingNavigation } from "@/lib/issue-draft-page"
 import { clearPendingShare } from "@/lib/share/pending-share"
-import { classifyPendingFile, type PendingAttachment } from "@/lib/pending-images"
+import { classifyPendingFile, uploadFitsTeam, type PendingAttachment } from "@/lib/pending-images"
 import type { SteerDevice } from "@/lib/steer-devices"
 import {
   issueChips,
@@ -124,6 +124,9 @@ export interface NewComposerModel {
   /** The opener asked for a device (a launch, a device seed) and the tab
    *  row has none: the host says why (live steering off). */
   wantsDevice: boolean
+  /** The selected agent's model pick (null = its conversation's / default). */
+  agentModel: string | null
+  setAgentModel: (model: string) => void
 }
 
 export function useNewComposer({
@@ -168,6 +171,11 @@ export function useNewComposer({
   const [defaultTab, setDefaultTab] = useState<string | null>(null)
   const preTarget = tabTarget(tabPick ?? defaultTab)
   const [refIds, setRefIds] = useState<string[]>([])
+  // An agent tab's model pick, per agent: it rides the message
+  // (`sessions.send({agentId, model})`), conversation or not.
+  const [agentModels, setAgentModels] = useState<Readonly<Record<string, string>>>({})
+  const preAgentId = preTarget.kind === `agent` ? preTarget.id : null
+  const agentModel = preAgentId ? (agentModels[preAgentId] ?? null) : null
   const launch = useLaunchComposer({
     teamId: team.id,
     devices,
@@ -189,6 +197,7 @@ export function useNewComposer({
     // composer-draft.json `state.attachmentIds`: files upload as picked.
     eagerUploads: true,
     onUploaded: rememberUploadTeam,
+    agentModel,
   })
   useEffect(() => {
     if (!seedTeam) return
@@ -423,10 +432,16 @@ export function useNewComposer({
     }
     const picks = restored.picks
     if (picks.repositoryId) launch.setRepoId(picks.repositoryId)
-    applyPicks(picks)
+    // An agent tab's model is that agent's pick, not the device launcher's.
+    const restoredAgent = restored.tab?.startsWith(`agent:`) ? restored.tab.slice(`agent:`.length) : null
+    if (restoredAgent && picks.model) {
+      setAgentModels((current) => ({ ...current, [restoredAgent]: picks.model! }))
+      applyPicks({ ...picks, model: undefined })
+      if (picks.deviceId && launch.launch.device?.deviceId !== picks.deviceId) pendingPicks.current = { ...picks, model: undefined }
+    } else applyPicks(picks)
     // The device's own defaults seed once it settles: a restored pick for
     // that device goes on top of them then.
-    if (picks.deviceId && launch.launch.device?.deviceId !== picks.deviceId) pendingPicks.current = picks
+    if (!restoredAgent && picks.deviceId && launch.launch.device?.deviceId !== picks.deviceId) pendingPicks.current = picks
     // The files, back from their ids (this tab's kept ones are there).
     const have = new Set(launch.images.map((image) => image.uploadedId))
     const ids = restored.attachmentIds.filter((id) => !have.has(id))
@@ -459,7 +474,7 @@ export function useNewComposer({
         picks: {
           ...(launch.launch.device?.deviceId ? { deviceId: launch.launch.device.deviceId } : {}),
           ...(launch.launch.accountKey ? { account: launch.launch.accountKey } : {}),
-          ...(launch.launch.model ? { model: launch.launch.model } : {}),
+          ...(agentModel ? { model: agentModel } : preAgentId === null && launch.launch.model ? { model: launch.launch.model } : {}),
           ...(launch.launch.effortValue ? { effort: launch.launch.effortValue } : {}),
           ...(launch.repoId ? { repositoryId: launch.repoId } : {}),
         },
@@ -467,7 +482,7 @@ export function useNewComposer({
         expanded,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tabPick, teamFilter, title, issueTeamId, boardPick, statusId, priority, assignee.assigneeId, labelIds, launch.launch.device?.deviceId, launch.launch.accountKey, launch.launch.model, launch.launch.effortValue, launch.repoId, expanded, uploadedKey]
+    [tabPick, teamFilter, title, issueTeamId, boardPick, statusId, priority, assignee.assigneeId, labelIds, launch.launch.device?.deviceId, launch.launch.accountKey, launch.launch.model, launch.launch.effortValue, launch.repoId, expanded, uploadedKey, agentModel, preAgentId]
   )
   const stateJson = JSON.stringify(stateValue)
   // composer-draft.json: picks alone never keep a row. The state is written
@@ -516,6 +531,11 @@ export function useNewComposer({
     if (!canCreate || !board) return false
     setCreating(true)
     try {
+      // The files that already landed in the board's team ride as ids (the
+      // issue claims them as its Files); the rest upload after the create.
+      const pending = (await launch.settledImages?.()) ?? launch.images
+      const claimable = pending.filter((image) => image.uploadTeamId !== undefined && uploadFitsTeam(image, board.teamId))
+      const claimed = new Set(claimable.map((image) => image.url))
       const assigneePick = assigneeWrite(assignee)
       // The files ride as the issue's Files rows: their markers leave the text.
       const description = text.replace(/\[Image #\d+\]/g, ``).trim()
@@ -531,12 +551,13 @@ export function useNewComposer({
           labelIds: labelIds.length > 0 ? labelIds : undefined,
           // A chat's New issue files into that chat (EXP-1291).
           ...(origin.chatId ? { sessionId: origin.chatId } : {}),
+          ...(claimable.length > 0 ? { attachmentIds: claimable.map((image) => image.uploadedId!) } : {}),
         },
         SKIP_ERROR_TOAST
       )
       writeScopeUse(me, origin.share ? `share` : `issue`, { teamId: board.teamId, boardId: board.id })
       if (origin.share) void clearPendingShare()
-      const files = launch.images.map((image) => image.file)
+      const files = pending.filter((image) => !claimed.has(image.url)).map((image) => image.file)
       for (const file of files) {
         try {
           await uploadIssueAttachment(result.issue.id, file, { asFile: true })
@@ -637,5 +658,11 @@ export function useNewComposer({
     discard,
     draftKey,
     wantsDevice: wantDevice && target.kind !== `device`,
+    agentModel: target.kind === `agent` && target.id ? (agentModels[target.id] ?? null) : null,
+    setAgentModel: (next: string) => {
+      if (target.kind !== `agent` || !target.id) return
+      const id = target.id
+      setAgentModels((current) => ({ ...current, [id]: next }))
+    },
   }
 }
