@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from "react"
 import { openSettings } from "@/lib/settings-dialog-state"
 import type { ReactNode } from "react"
-import { useNavigate, useParams, useRouter, useRouterState } from "@tanstack/react-router"
+import { useNavigate, useRouterState } from "@tanstack/react-router"
 import { chatsBadge } from "@exp/domain-contract/nav-badges"
 import { sidebarTeams } from "@exp/domain-contract/sidebar-tree"
 import {
@@ -36,7 +36,7 @@ import { firstName } from "@/lib/user-display"
 import { useCiBadge } from "@/hooks/use-ci-badge"
 import type { Team } from "@/db/schema"
 import type { ChatsListRow } from "@/lib/session-tree"
-import { useBoardsForTeams, useTeamMemberships } from "@/hooks/use-team-data"
+import { useTeamMemberships } from "@/hooks/use-team-data"
 import { useSidebarOccupant } from "@/hooks/use-sidebar-occupant"
 import { JoinTeamDialog } from "@/components/join-team-dialog"
 import { AddDeviceDialog } from "@/components/add-device-dialog"
@@ -50,7 +50,6 @@ import {
   usePullRequestsByRootForTeams,
   useSidebarDevices,
 } from "@/hooks/use-sidebar-tree"
-import { useTeamPermissions } from "@/hooks/use-team-permissions"
 import type { SidebarOccupant } from "@/lib/detail-origin"
 import {
   SIDEBAR_HANDLE_WIDTH,
@@ -75,8 +74,9 @@ import {
   WHATS_NEW_CLEARANCE_CLASS,
   WhatsNewCard,
 } from "@/components/whats-new"
-import { newIssueNavigation } from "@/lib/scope-world"
-import { draftOriginFrom } from "@/lib/issue-draft-page"
+import { openNewComposer } from "@/lib/launch-dialog-store"
+import { useComposerDraftKeys } from "@/hooks/use-composer-draft"
+import { NEW_COMPOSER } from "@exp/domain-contract/new-composer"
 
 // EXP-317: the cross-client nav glyphs come from the shared registry
 // (packages/icons/icons.json) so web, desktop, iOS and Android agree.
@@ -117,12 +117,10 @@ export function TeamSidebar({
   const navigate = useNavigate()
   const [joinTeamOpen, setJoinTeamOpen] = useState(false)
   const [addDeviceOpen, setAddDeviceOpen] = useState(false)
-  const { canCreate } = useTeamPermissions(team)
-  // EXP-449: the header's New-issue button files onto the route's board,
-  // #EXP-2249 else where the resolver says (the phones' New alike); no board
-  // = no button. EXP-1170: it opens the New issue page on a fresh draft.
-  const router = useRouter()
-  const { teamSlug: onTeamSlug, boardSlug } = useParams({ strict: false }) as { teamSlug?: string; boardSlug?: string }
+  // #EXP-2696 (new-composer.json): THE one New button opens THE New
+  // composer (floating); its DOT while the `new:` draft has content.
+  const draftKeys = useComposerDraftKeys()
+  const newDraft = me ? draftKeys.has(`new:${me}`) : false
   const [whatsNewOpen, setWhatsNewOpen] = useState(false)
   // #EXP-2124: the account row's right-click opens its click menu.
   const [userMenuOpen, setUserMenuOpen] = useState(false)
@@ -147,19 +145,6 @@ export function TeamSidebar({
     [memberships]
   )
   const myTeamIds = useMemo(() => myTeams.map((t) => t.id), [myTeams])
-  const { boards: allBoards } = useBoardsForTeams(teamOrder)
-  const openNewIssue = () => {
-    const location = router.state.location
-    const from = (location.search as { from?: unknown }).from
-    const target = newIssueNavigation({
-      me,
-      teams: orderedTeams,
-      boards: allBoards,
-      onScreen: { teamSlug: onTeamSlug, boardSlug },
-      from: draftOriginFrom(location.pathname, typeof from === `string` ? from : undefined),
-    })
-    if (target) void navigate(target)
-  }
   const needsYou = useMemberNeedsYouCounts()
   const draftCount = useCrossTeamDraftCount(myTeamIds)
   const devices = useSidebarDevices(me, teamOrder)
@@ -239,22 +224,28 @@ export function TeamSidebar({
                 </TooltipTrigger>
                 <TooltipContent>Search</TooltipContent>
               </Tooltip>
-              {canCreate && allBoards.length > 0 && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="default"
-                      size="icon"
-                      className="size-8 shrink-0"
-                      aria-label="New issue"
-                      onClick={openNewIssue}
-                    >
-                      <NavCreateIssueIcon className="size-4" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>New issue</TooltipContent>
-                </Tooltip>
-              )}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="default"
+                    size="icon"
+                    className="relative size-8 shrink-0"
+                    aria-label="New"
+                    data-testid="sidebar-new"
+                    onClick={() => openNewComposer()}
+                  >
+                    <NavCreateIssueIcon className="size-4" />
+                    {newDraft && (
+                      <span
+                        data-testid={NEW_COMPOSER.testIds.dot}
+                        aria-label={NEW_COMPOSER.copy.draftSaved}
+                        className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-background bg-amber-400"
+                      />
+                    )}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>New</TooltipContent>
+              </Tooltip>
             </div>
           </SidebarHeader>
 

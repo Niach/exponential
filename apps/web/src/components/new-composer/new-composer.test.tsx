@@ -1,0 +1,269 @@
+import { act, fireEvent, render, screen } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
+import fixture from "@exp/domain-contract/fixtures/new-composer.json"
+import { composerBottomRow, composerTabs, type ComposerPresentation } from "@exp/domain-contract/new-composer"
+import type { LaunchComposerModel } from "@/hooks/use-launch-composer"
+import type { NewComposerModel } from "@/components/new-composer/use-new-composer"
+
+// #EXP-2696 (new-composer.json): THE New composer's chrome over a FAKE
+// model: the tabs, the Issue tab's title and Create, the one field and its
+// chips, the action cluster, the top row per presentation, and no title
+// line / "Implement …" line / implement button. The model has its own
+// suites (the contract fixtures, `new-composer-model.test.ts`).
+
+vi.mock(`@tanstack/react-db`, async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>
+  return { ...actual, useLiveQuery: () => ({ data: [] }) }
+})
+vi.mock(`@/lib/collections`, () => ({
+  promptCollection: {},
+  boardCollection: {},
+  issueCollection: {},
+  pullRequestCollection: {},
+  pullRequestIssueCollection: {},
+}))
+vi.mock(`@exp/ui`, async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useIsMobile: () => false,
+}))
+// THE genUI Tabs is hosted by `genui-tabs.tsx` (its own surface); here the
+// headers are plain buttons so the test reads them.
+vi.mock(`@/components/genui-tabs`, () => ({
+  GenuiTabs: ({ tabs, value, onChange, ...rest }: { tabs: { value: string; label: string; separatorBefore?: boolean }[]; value: string; onChange: (v: string) => void; "data-testid"?: string }) => (
+    <div data-testid={rest[`data-testid`]}>
+      {tabs.map((tab) => (
+        <button
+          key={tab.value}
+          type="button"
+          role="tab"
+          aria-selected={tab.value === value}
+          data-separator={tab.separatorBefore || undefined}
+          onClick={() => onChange(tab.value)}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  ),
+}))
+vi.mock(`@/components/new-composer/new-composer-fields`, () => ({
+  NewComposerFields: ({ model }: { model: NewComposerModel }) => (
+    <div data-testid="fields">{model.bottomRow.fields.map((field) => `${field.id}:${field.mode}`).join(` `)}</div>
+  ),
+}))
+vi.mock(`@/components/launch-dialog/composer-plus-menu`, () => ({
+  ComposerPlusMenu: () => <button type="button" data-testid="agent-composer-plus-button" />,
+}))
+vi.mock(`@/components/launch-dialog/launch-notes`, () => ({ LaunchNotes: () => null }))
+
+import { NewComposer } from "@/components/new-composer/new-composer"
+
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= ResizeObserverStub as never
+Element.prototype.scrollIntoView ??= function scrollIntoView() {}
+
+const agents = [
+  { id: `a0`, name: `Assistant`, role: `assistant`, sortOrder: 0, ownerId: `u1`, icon: null, color: null },
+  { id: `a1`, name: `Builder`, role: null, sortOrder: 1, ownerId: `u2`, icon: null, color: null },
+]
+
+function fakeModel(selected: string | null, overrides: Partial<NewComposerModel> = {}, text = ``): NewComposerModel {
+  const tabs = composerTabs({
+    agents,
+    me: `u1`,
+    devices: [{ id: `d1`, name: `niach-mint`, online: true, coding: true }],
+    picked: selected,
+    formFactor: `wide`,
+  })
+  const kind = tabs.selected === `issue` ? `issue` : tabs.selected.startsWith(`agent:`) ? `agent` : `device`
+  const launch = {
+    teamId: `t1`,
+    text,
+    setText: vi.fn(),
+    images: [],
+    addFiles: vi.fn(() => 0),
+    removeImage: vi.fn(() => 0),
+    prompts: [],
+    pickPrompt: vi.fn(),
+    agentRow: { agents, options: [], selected: `a0`, agent: agents[0], label: `` },
+    eligibleIssues: [],
+    submitLabel: `Send`,
+    blocked: false,
+    busy: false,
+  } as unknown as LaunchComposerModel
+  return {
+    launch,
+    tabs,
+    selectTab: vi.fn(),
+    target: { kind, id: kind === `issue` ? null : tabs.selected.split(`:`)[1]! },
+    bottomRow: composerBottomRow({ kind, assistant: tabs.selected === `agent:a0` }),
+    teams: [
+      { id: `t1`, name: `Exponential` },
+      { id: `t2`, name: `Nova` },
+    ] as never,
+    teamFilter: `all`,
+    pickTeam: vi.fn(),
+    expanded: false,
+    setExpanded: vi.fn(),
+    issue: {
+      title: ``,
+      teamId: `t1`,
+      boardId: `b1`,
+      statusId: null,
+      priority: `none`,
+      assigneeId: null,
+      assigneeAgentId: null,
+      labelIds: [],
+      board: null,
+      boards: [],
+      status: {} as never,
+      setTitle: vi.fn(),
+      setBoard: vi.fn(),
+      setStatus: vi.fn(),
+      setPriority: vi.fn(),
+      setAssignee: vi.fn(),
+      toggleLabel: vi.fn(),
+      creating: false,
+      canCreate: false,
+      create: vi.fn(async () => true),
+    },
+    toggleIssue: vi.fn(() => 0),
+    chippedIssues: [],
+    hasContent: text.length > 0,
+    submit: vi.fn(async () => {}),
+    busy: false,
+    blocked: false,
+    discard: vi.fn(),
+    draftKey: `new:u1`,
+    ...overrides,
+  }
+}
+
+function renderComposer(model: NewComposerModel, presentation: ComposerPresentation = `floating`, extra: { onClose?: () => void; onDiscard?: () => void } = {}) {
+  return render(<NewComposer model={model} users={[]} me="u1" presentation={presentation} {...extra} />)
+}
+
+describe(`NewComposer (new-composer.json)`, () => {
+  it(`shows Issue, the agents, a divider and the device; the Assistant selected`, () => {
+    renderComposer(fakeModel(null))
+    const tabs = screen.getAllByRole(`tab`)
+    expect(tabs.map((tab) => tab.textContent)).toEqual([`Issue`, `Assistant`, `Builder`, `niach-mint`])
+    expect(tabs[3]!.getAttribute(`data-separator`)).toBe(`true`)
+    expect(screen.getByRole(`tab`, { name: `Assistant` }).getAttribute(`aria-selected`)).toBe(`true`)
+  })
+
+  it(`a tab press selects it`, () => {
+    const model = fakeModel(null)
+    renderComposer(model)
+    fireEvent.click(screen.getByRole(`tab`, { name: `Issue` }))
+    expect(model.selectTab).toHaveBeenCalledWith(`issue`)
+  })
+
+  it(`an agent tab: no title, its placeholder, Enter sends, Shift+Enter breaks the line`, () => {
+    const model = fakeModel(`agent:a1`)
+    renderComposer(model)
+    expect(screen.queryByTestId(fixture.testIds.title)).toBeNull()
+    const field = screen.getByTestId(fixture.testIds.field)
+    expect(field.getAttribute(`placeholder`)).toBe(`Message Builder…`)
+    fireEvent.keyDown(field, { key: `Enter`, shiftKey: true })
+    expect(model.submit).not.toHaveBeenCalled()
+    fireEvent.keyDown(field, { key: `Enter` })
+    expect(model.submit).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId(fixture.testIds.action).getAttribute(`aria-label`)).toBe(`Send`)
+  })
+
+  it(`the Issue tab: the title over the one field, Create issue, Cmd+Enter files it`, () => {
+    const model = fakeModel(`issue`, {})
+    model.issue.canCreate = true
+    renderComposer(model)
+    const title = screen.getByTestId(fixture.testIds.title) as HTMLInputElement
+    expect(title.placeholder).toBe(fixture.copy.titlePlaceholder)
+    fireEvent.change(title, { target: { value: `Fix the dot` } })
+    expect(model.issue.setTitle).toHaveBeenCalledWith(`Fix the dot`)
+    expect(screen.getByTestId(fixture.testIds.field).getAttribute(`placeholder`)).toBe(fixture.copy.descriptionPlaceholder)
+    expect(screen.getByTestId(fixture.testIds.action).textContent).toBe(fixture.copy.createIssue)
+    // Enter alone is a new line in a description.
+    fireEvent.keyDown(screen.getByTestId(fixture.testIds.field), { key: `Enter` })
+    expect(model.submit).not.toHaveBeenCalled()
+    fireEvent.keyDown(screen.getByTestId(fixture.testIds.field), { key: `Enter`, metaKey: true })
+    expect(model.submit).toHaveBeenCalledTimes(1)
+  })
+
+  it(`Create is disabled until the issue can be filed`, () => {
+    renderComposer(fakeModel(`issue`))
+    expect((screen.getByTestId(fixture.testIds.action) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it(`the bottom row is the tab's (composerBottomRow), the action cluster after it`, () => {
+    renderComposer(fakeModel(null))
+    const row = screen.getByTestId(fixture.testIds.bottomRow)
+    expect(screen.getByTestId(`fields`).textContent).toBe(`device:read account:read model:pick`)
+    const plus = screen.getByTestId(fixture.testIds.plus)
+    const action = screen.getByTestId(fixture.testIds.action)
+    expect(row.contains(plus) && row.contains(action)).toBe(true)
+    // The cluster never shrinks.
+    expect(plus.parentElement!.className).toContain(`shrink-0`)
+  })
+
+  it(`has no title line, no "Implement …" line and no implement button`, () => {
+    const { container } = renderComposer(fakeModel(`device:d1`, {}, `Fix #EXP-1`))
+    expect(container.textContent).not.toMatch(/Start a session|Implement/)
+  })
+
+  it(`paints the issue refs and mentions in the text as chips`, () => {
+    renderComposer(fakeModel(null, {}, `Compare #EXP-2696 with @danny@example.com`))
+    const chips = screen.getByTestId(`new-composer-chips`).querySelectorAll(`[data-chip]`)
+    expect(Array.from(chips).map((chip) => chip.textContent)).toEqual([`#EXP-2696`, `@danny@example.com`])
+  })
+
+  it(`Backspace behind a chip removes the whole chip`, () => {
+    const model = fakeModel(null, {}, `See #EXP-12`)
+    renderComposer(model)
+    const field = screen.getByTestId(fixture.testIds.field) as HTMLTextAreaElement
+    field.setSelectionRange(11, 11)
+    fireEvent.keyDown(field, { key: `Backspace` })
+    expect(model.launch.setText).toHaveBeenCalledWith(`See `)
+  })
+
+  it(`floating: the team filter, expand and close on the right; close never discards`, () => {
+    const onClose = vi.fn()
+    const model = fakeModel(null)
+    renderComposer(model, `floating`, { onClose })
+    expect(screen.getByTestId(fixture.testIds.teamFilter).textContent).toContain(fixture.copy.allTeams)
+    fireEvent.click(screen.getByTestId(fixture.testIds.expand))
+    expect(model.setExpanded).toHaveBeenCalledWith(true)
+    fireEvent.click(screen.getByTestId(fixture.testIds.close))
+    expect(onClose).toHaveBeenCalled()
+    expect(model.discard).not.toHaveBeenCalled()
+  })
+
+  it(`inline (the home page): no close, no expand`, () => {
+    renderComposer(fakeModel(null), `inline`)
+    expect(screen.queryByTestId(fixture.testIds.close)).toBeNull()
+    expect(screen.queryByTestId(fixture.testIds.expand)).toBeNull()
+    expect(screen.getByTestId(fixture.testIds.teamFilter)).toBeTruthy()
+  })
+
+  it(`full screen (phones): the team filter lives in ···, Create reads short`, () => {
+    renderComposer(fakeModel(`issue`), `fullscreen`)
+    expect(screen.queryByTestId(fixture.testIds.teamFilter)).toBeNull()
+    expect(screen.queryByTestId(fixture.testIds.close)).toBeNull()
+    expect(screen.getByTestId(fixture.testIds.action).textContent).toBe(fixture.copy.create)
+  })
+
+  it(`··· › Discard draft discards`, () => {
+    const onDiscard = vi.fn()
+    const model = fakeModel(null, {}, `keep me`)
+    renderComposer(model, `floating`, { onDiscard })
+    act(() => {
+      fireEvent.pointerDown(screen.getByTestId(fixture.testIds.more), { button: 0, ctrlKey: false, pointerType: `mouse` })
+    })
+    fireEvent.click(screen.getByText(fixture.copy.discard))
+    expect(model.discard).toHaveBeenCalled()
+    expect(onDiscard).toHaveBeenCalled()
+  })
+})

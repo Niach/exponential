@@ -78,6 +78,9 @@ export interface IssuePropertiesPanelProps {
   /** EXP-1170 (the New issue page): only creatable statuses (no duplicate
    *  category — a new issue has nothing to duplicate). */
   creatableOnly?: boolean
+  /** #EXP-2696 (new-composer.json `bottomRow.issue`): the New composer's
+   *  row has no due date. */
+  hideDueDate?: boolean
   /** EXP-1170: no board chip at all (New issue: #EXP-2249 the scope pill is its first line). */
   hideBoard?: boolean
   /** Extra classes for the chip row's own container, so hosts can drop it
@@ -342,7 +345,7 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
       {priorityControl}
       {!isSolo && assigneeControl}
       {labelControl}
-      {dueDateControl}
+      {!props.hideDueDate && dueDateControl}
       {estimateControl}
       {boardChip}
       {sourceChip}

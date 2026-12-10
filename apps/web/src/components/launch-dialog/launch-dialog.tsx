@@ -1,189 +1,226 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { contract } from "@exp/domain-contract"
+import { createPortal } from "react-dom"
+import {
+  composerDismiss,
+  composerPresentation,
+  NEW_COMPOSER,
+  type ComposerDismiss,
+} from "@exp/domain-contract/new-composer"
 import {
   Dialog,
-  DialogBody,
   DialogContent,
-  DialogHeader,
   DialogTitle,
+  MobileDetailHeader,
+  cn,
+  toast,
+  useIsMobile,
 } from "@exp/ui"
 
-import { useSteerConfig } from "@/hooks/use-steer-config"
-import { LaunchComposer } from "@/components/launch-composer"
-import { launchHeadlineText } from "@/components/launch-dialog/launch-headline"
 import type { Team } from "@/db/schema"
 import { useEnsureAssistant } from "@/hooks/use-ensure-assistant"
-import { useLaunchComposer } from "@/hooks/use-launch-composer"
+import { useSteerConfig } from "@/hooks/use-steer-config"
 import { useSteerDevices } from "@/hooks/use-steer-devices"
 import { useSession } from "@/hooks/use-session"
 import { useTeamUsers } from "@/hooks/use-team-data"
 import { useTeamPermissions } from "@/hooks/use-team-permissions"
+import { NewComposer } from "@/components/new-composer/new-composer"
+import { formFactorOf, NEW_COMPOSER_COPY } from "@/components/new-composer/new-composer-model"
+import { useNewComposer, type NewComposerSeed } from "@/components/new-composer/use-new-composer"
 import {
   closeLaunchDialog,
+  openNewComposer,
   useLaunchDialogSeed,
   type LaunchDialogRequest,
 } from "@/lib/launch-dialog-store"
-import type { LaunchSeed } from "@/lib/launch-seed"
 
-// EXP-1019: the START-CODING DIALOG — the ONE launcher, opened over wherever
-// the click happened instead of navigating away from it.
+// EXP-1019 → #EXP-2696 (new-composer.json): the launcher IS THE New
+// composer. Every opener (the New button, New issue, a play button, an
+// agent's or a device's page) hands the ONE store a request (its seed and
+// tab), and this host opens the composer over wherever the click happened:
+// on md+ a FLOATING card (`presentation.floatingWidth` wide,
+// `presentation.topOffset` from the top over a dim scrim; `expand` grows it),
+// on phones ALWAYS a full-screen page (the tabs under the top bar, Back
+// closes). No "Start a session" title, no "Implement …" line.
 //
-// EXP-825 had made every play button a navigation to the Agent page with the
-// subject in the search params. That lost the context the person was in, and
-// the composer it landed on looked like a prompt box with a badge: the whole
-// point (your issues are loaded, press send) was the smallest thing on screen.
-// A subject-carrying start opens this dialog instead (`use-open-composer.ts`
-// decides; a subjectless chat still gets the Agent page, which is where a
-// chat belongs).
-//
-// It hosts the EXISTING `LaunchComposer` — the same component the Agent page
-// renders inline, with the same hook behind it. There is no second composer,
-// so the pickers, the options line, the image
-// plumbing and the per-subject submit label cannot drift between the two
-// surfaces. What the dialog adds is a shell: a title, a scroll body and the
-// rule that a started session shuts it (the composer opens its chat) and,
-// until then, that nothing ELSE shuts it: a dismissal while the start is in
-// flight (uploads + `sessions.send`) is refused rather than dropping it.
+// CLOSING (`composerDismiss`): Escape, close and a click outside NEVER
+// discard: a draft with content stays (the `new:` row) and the toast says
+// "Draft saved · Reopen"; `···` › Discard draft discards; a send / Create
+// deletes it. While a send is in flight nothing shuts it.
+
+const { floatingWidth, expandedWidth, topOffset } = NEW_COMPOSER.presentation
 
 /**
- * Mounted ONCE in the team layout. Renders nothing until something asks for
- * the launcher, so the composer's live queries and device plumbing only spin
- * up while it is open.
+ * Mounted ONCE in the app layout. Renders nothing until something asks for
+ * the composer, so its live queries and device plumbing only spin up while
+ * it is open.
  */
 export function LaunchDialogHost({ team }: { team: Team | null | undefined }) {
   const seed = useLaunchDialogSeed()
-  const { isMember } = useTeamPermissions(team)
-  const steerConfig = useSteerConfig()
-  const steerEnabled = Boolean(isMember && steerConfig?.enabled)
   const open = seed !== null && Boolean(team)
-  // Reported up by the body: a start is in flight.
-  // Every dismissal path Radix owns (✕, the overlay, the sheet drag's hidden
-  // Close) funnels through `onOpenChange(false)`, so the guard sits here; the
-  // body vetoes Escape and outside-pointer at the layer as well, so the
-  // gesture does not even flicker the overlay.
-  const [pendingStart, setPendingStart] = useState(false)
+  const isMobile = useIsMobile()
+  const [pending, setPending] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const contentRef = useRef<{ hasContent: boolean }>({ hasContent: false })
+  const presentation = composerPresentation(formFactorOf(isMobile), expanded, `dialog`)
+
+  const dismiss = useCallback(
+    (how: ComposerDismiss) => {
+      if (pending) return
+      const result = composerDismiss({ how, hasContent: contentRef.current.hasContent })
+      closeLaunchDialog()
+      if (result.toast) {
+        toast(NEW_COMPOSER_COPY.draftSaved, {
+          action: { label: NEW_COMPOSER_COPY.reopen, onClick: () => openNewComposer() },
+        })
+      }
+    },
+    [pending]
+  )
+
+  if (!open || !team || !seed) return null
+
+  const body = (
+    <NewComposerBody
+      key={seedKey(seed)}
+      team={team}
+      request={seed}
+      presentation={presentation}
+      onPendingChange={setPending}
+      onExpandedChange={setExpanded}
+      onContentChange={(hasContent) => {
+        contentRef.current.hasContent = hasContent
+      }}
+      onDismiss={dismiss}
+    />
+  )
+
+  if (presentation === `fullscreen`) {
+    // Phones: a pushed full-screen page, like the New issue page was.
+    return typeof document === `undefined`
+      ? null
+      : createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={NEW_COMPOSER_COPY.issue}
+            data-testid="launch-dialog"
+            className="fixed inset-0 z-50 flex flex-col bg-background pt-[env(safe-area-inset-top)] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          >
+            <MobileDetailHeader title={<span />} backLabel="Back" onBack={() => dismiss(`close`)} />
+            <div className="flex min-h-0 flex-1 flex-col px-3">{body}</div>
+          </div>,
+          document.body
+        )
+  }
+
   return (
     <Dialog
-      open={open}
+      open
       onOpenChange={(next) => {
-        if (!next && !pendingStart) closeLaunchDialog()
+        if (!next) dismiss(`outside`)
       }}
     >
-      {/* Keyed by seed identity: a second play button while the dialog is up
-          re-opens it on the new subject rather than merging into the old
-          draft. The body mounts only while open — the hook wires the team's
-          collections, the device list and the MCP rows.
-          Without a relay there is nothing to launch on: the dialog still
-          opens and says so, rather than the button doing nothing at all. */}
-      {open && team ? (
-        steerEnabled ? (
-          <LaunchDialogBody
-            key={seedKey(seed)}
-            team={team}
-            request={seed}
-            onPendingStartChange={setPendingStart}
-          />
-        ) : (
-          <DialogContent mobile="alert" data-testid="launch-dialog">
-            <DialogHeader>
-              <DialogTitle>{contract.composerUi.dialogTitle}</DialogTitle>
-            </DialogHeader>
-            <p className="text-sm text-muted-foreground">
-              Live steering is unavailable on this instance.
-            </p>
-          </DialogContent>
-        )
-      ) : null}
+      <DialogContent
+        showCloseButton={false}
+        className={cn(
+          `flex flex-col gap-0 p-3 sm:translate-y-0`,
+          expanded ? `sm:top-[4vh] sm:h-[92vh]` : `sm:max-h-[calc(100dvh-160px)]`
+        )}
+        style={{
+          maxWidth: expanded ? expandedWidth : floatingWidth,
+          ...(expanded ? {} : { top: topOffset }),
+        }}
+        data-testid="launch-dialog"
+        onEscapeKeyDown={(event) => {
+          event.preventDefault()
+          dismiss(`escape`)
+        }}
+        onInteractOutside={(event) => {
+          if (pending) event.preventDefault()
+        }}
+      >
+        <DialogTitle className="sr-only">{NEW_COMPOSER_COPY.issue}</DialogTitle>
+        {body}
+      </DialogContent>
     </Dialog>
   )
 }
 
 /** One mount per opening — the seed IS the identity of a launch. */
-function seedKey(seed: LaunchSeed): string {
-  return [seed.issueIds.join(`,`), seed.deviceId ?? ``].join(`|`)
+function seedKey(seed: LaunchDialogRequest): string {
+  return [seed.issueIds.join(`,`), seed.deviceId ?? ``, seed.tab ?? ``, seed.boardId ?? ``].join(`|`)
 }
 
-function LaunchDialogBody({
+/** Only a request that carries something seeds (a bare open restores the
+ *  draft as it was). */
+function seedOf(request: LaunchDialogRequest): NewComposerSeed | null {
+  const carries =
+    request.issueIds.length > 0 ||
+    Boolean(request.deviceId || request.text || request.files?.length || request.pick || request.tab || request.boardId || request.statusId)
+  return carries ? request : null
+}
+
+function NewComposerBody({
   team,
   request,
-  onPendingStartChange,
+  presentation,
+  onPendingChange,
+  onExpandedChange,
+  onContentChange,
+  onDismiss,
 }: {
   team: Team
   request: LaunchDialogRequest
-  /** `true` while the start is in flight. */
-  onPendingStartChange: (pending: boolean) => void
+  presentation: ReturnType<typeof composerPresentation>
+  /** `true` while a send / Create is in flight. */
+  onPendingChange: (pending: boolean) => void
+  onExpandedChange: (expanded: boolean) => void
+  onContentChange: (hasContent: boolean) => void
+  onDismiss: (how: ComposerDismiss) => void
 }) {
   const { data: authSession } = useSession()
-  const currentUserId = authSession?.user?.id
-  const { users } = useTeamUsers(team.id)
-  // EXP-1293: a start opens its CHAT, whatever surface the click came from.
-  const seed = request
+  const me = authSession?.user?.id ?? null
+  const isMobile = useIsMobile()
+  const { isMember } = useTeamPermissions(team)
+  const steerConfig = useSteerConfig()
   const { devices } = useSteerDevices({
-    enabled: true,
-    currentUserId,
+    enabled: Boolean(isMember && steerConfig?.enabled),
+    currentUserId: me ?? undefined,
     teamId: team.id,
   })
-  // The seed is one-shot here as well: the hook reports back once it has
-  // applied it, and re-handing it would re-check issues the person just
-  // removed. The dialog's own identity (`seedKey`) is what a REopening
-  // changes.
-  const seededRef = useRef<LaunchSeed | null>(seed)
+  // S-3: the viewer's Assistant exists before the tabs list it.
+  useEnsureAssistant(team.id)
+  // The seed is one-shot: the hook reports back once it has applied it.
+  const seededRef = useRef<NewComposerSeed | null>(seedOf(request))
   const onSeedConsumed = useCallback(() => {
     seededRef.current = null
   }, [])
-  // S-3: the viewer's Assistant exists before the agent row lists it.
-  useEnsureAssistant(team.id)
-  // The launcher gets out of the way once the session started (the composer
-  // then opens its chat); a failed start keeps the draft and the dialog.
-  const model = useLaunchComposer({
-    teamId: team.id,
+  const [initialSeed] = useState(() => seededRef.current)
+  const model = useNewComposer({
+    team,
+    me,
     devices,
-    seed: seededRef.current,
+    seed: initialSeed,
     onSeedConsumed,
-    onStarted: closeLaunchDialog,
-    // EXP-1451 (composer-home.json `agentRow`): the dialog IS the home's
-    // composer, agent row and all; the play button's seed starts it on
-    // Temporary session.
-    agentRow: true,
-    me: currentUserId ?? null,
+    // Sent or created: the composer gets out of the way (its chat / issue
+    // opens).
+    onDone: closeLaunchDialog,
+    formFactor: formFactorOf(isMobile),
   })
-  const sent = model.busy
-  useEffect(() => {
-    onPendingStartChange(sent)
-  }, [sent, onPendingStartChange])
-  // A remount on a new seed must not leave the host thinking a start is
-  // still pending.
-  useEffect(() => () => onPendingStartChange(false), [onPendingStartChange])
-
+  const { users } = useTeamUsers(model.launch.teamId)
+  const busy = model.busy
+  useEffect(() => onPendingChange(busy), [busy, onPendingChange])
+  useEffect(() => () => onPendingChange(false), [onPendingChange])
+  useEffect(() => onExpandedChange(model.expanded), [model.expanded, onExpandedChange])
+  useEffect(() => onContentChange(model.hasContent), [model.hasContent, onContentChange])
   return (
-    // N-14 (picker-presentation.json): the host grows DOWNWARD when a pin
-    // discloses its rows, so the dialog is top-anchored like the IDE's
-    // composer dialog (8% of the viewport), not centred.
-    <DialogContent
-      mobile="sheet-full"
-      className="flex max-h-[85vh] flex-col gap-0 sm:top-[8%] sm:max-w-2xl sm:translate-y-0"
-      data-testid="launch-dialog"
-      onEscapeKeyDown={(event) => {
-        if (sent) event.preventDefault()
-      }}
-      onInteractOutside={(event) => {
-        if (sent) event.preventDefault()
-      }}
-    >
-      <DialogHeader>
-        {/* The VISIBLE headline is the composer's own (chips and all); the
-            dialog's accessible name is the same line as plain text, so a
-            screen reader hears "Implement <issues>" rather than a generic
-            title. */}
-        <DialogTitle className="sr-only">
-          {model.subject === null
-            ? contract.composerUi.dialogTitle
-            : launchHeadlineText(model)}
-        </DialogTitle>
-      </DialogHeader>
-      <DialogBody className="pb-1">
-        <LaunchComposer model={model} users={users} />
-      </DialogBody>
-    </DialogContent>
+    <NewComposer
+      model={model}
+      users={users}
+      me={me}
+      presentation={presentation}
+      onClose={() => onDismiss(`close`)}
+      onDiscard={() => onDismiss(`discard`)}
+    />
   )
 }

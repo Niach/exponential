@@ -17,9 +17,14 @@ import {
   COMPOSER_DRAFT_DEBOUNCE_MS,
   composerDraftWrite,
 } from "@exp/domain-contract/composer-draft"
+import { composerHasContent } from "@exp/domain-contract/new-composer"
+
+/** #EXP-2696 (composer-draft.json `state`): the New composer's restorable
+ *  state, written beside its text (`new:` keys only; null = none). */
+export type ComposerDraftStateValue = Record<string, unknown> | null
 
 export interface ComposerDraftTransport {
-  upsert(input: { teamId: string; key: string; text: string }): Promise<{ txId: number }>
+  upsert(input: { teamId: string; key: string; text: string; state?: ComposerDraftStateValue }): Promise<{ txId: number }>
   delete(input: { key: string }): Promise<{ txId: number }>
   /** Resolves once the shape has delivered the write's transaction. */
   awaitTxId(txId: number): Promise<unknown>
@@ -29,6 +34,8 @@ interface Entry {
   teamId: string
   /** The newest text for the key, written or not. */
   text: string
+  /** #EXP-2696: the newest state (undefined = the key carries none). */
+  state: ComposerDraftStateValue | undefined
   timer: ReturnType<typeof setTimeout> | null
   /** A write is in flight; `dirty` = another one is due after it. */
   writing: boolean
@@ -49,20 +56,41 @@ export function localComposerDraft(key: string): string | null {
   return entries.get(key)?.text ?? null
 }
 
-/** Record the field's text; it is written `debounceMs` later, or at once. */
+/** #EXP-2696: the key's own state not yet echoed back (undefined = none). */
+export function localComposerDraftState(key: string): ComposerDraftStateValue | undefined {
+  return entries.get(key)?.state
+}
+
+/** What a write of `text` (+ `state`) does: a `new:` row with a title or a
+ *  file keeps its row even with no text (`composerHasContent`). */
+function draftWrite(text: string, state: ComposerDraftStateValue | undefined) {
+  if (!state) return composerDraftWrite(text)
+  const issue = state.issue as { title?: unknown } | null | undefined
+  const attachmentIds = Array.isArray(state.attachmentIds) ? (state.attachmentIds as string[]) : null
+  const content = composerHasContent({
+    text,
+    title: typeof issue?.title === `string` ? issue.title : null,
+    attachmentIds,
+  })
+  return content ? ({ op: `upsert`, text } as const) : ({ op: `delete` } as const)
+}
+
+/** Record the field's text; it is written `debounceMs` later, or at once.
+ *  `state` (#EXP-2696, `new:` keys) rides along; undefined keeps the last. */
 export function writeComposerDraft(
   key: string,
   teamId: string,
   text: string,
-  options: { now?: boolean } = {}
+  options: { now?: boolean; state?: ComposerDraftStateValue } = {}
 ): void {
   let entry = entries.get(key)
   if (!entry) {
-    entry = { teamId, text, timer: null, writing: false, dirty: false }
+    entry = { teamId, text, state: undefined, timer: null, writing: false, dirty: false }
     entries.set(key, entry)
   }
   entry.teamId = teamId
   entry.text = text
+  if (options.state !== undefined) entry.state = options.state
   entry.dirty = true
   if (entry.timer) clearTimeout(entry.timer)
   entry.timer = null
@@ -86,13 +114,19 @@ export async function flushComposerDraft(key: string): Promise<void> {
   }
   if (entry.writing || !entry.dirty || !transport) return
   const text = entry.text
+  const state = entry.state
   entry.dirty = false
   entry.writing = true
   try {
-    const write = composerDraftWrite(text)
+    const write = draftWrite(text, state)
     const { txId } =
       write.op === `upsert`
-        ? await transport.upsert({ teamId: entry.teamId, key, text: write.text })
+        ? await transport.upsert({
+            teamId: entry.teamId,
+            key,
+            text: write.text,
+            ...(state !== undefined ? { state } : {}),
+          })
         : await transport.delete({ key })
     await transport.awaitTxId(txId)
   } catch {
@@ -102,7 +136,7 @@ export async function flushComposerDraft(key: string): Promise<void> {
     entry.writing = false
   }
   if (entries.get(key) !== entry) return
-  if (entry.dirty && entry.text !== text) {
+  if (entry.dirty && (entry.text !== text || entry.state !== state)) {
     // Typed while the write was in flight: write the newer text.
     if (!entry.timer) void flushComposerDraft(key)
     return

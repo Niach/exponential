@@ -1,13 +1,14 @@
 import { useCallback } from "react"
 import { useNavigate, useRouter } from "@tanstack/react-router"
 import { draftOriginFrom, newDraftNavigation } from "@/lib/issue-draft-page"
-import type { StatusRowOption } from "@/lib/team-statuses"
+import { isFallbackStatusOption, type StatusRowOption } from "@/lib/team-statuses"
+import { openNewComposer } from "@/lib/launch-dialog-store"
 
 /**
- * EXP-1170: every "New issue" opener (sidebar button, phone compose arm,
- * board empty state, a group header's "+") runs this — a fresh draft id
- * minted at TAP time, the page opened on it, the list in force handed on as
- * `?from=`. Never a dialog.
+ * EXP-1170 → #EXP-2696 (new-composer.json): every "New issue" opener (a
+ * board's row menu, a group header's "+") opens THE New composer on its
+ * Issue tab, the board (and the group's status) seeded. A chat's New issue
+ * still files through the draft page (it links the issue into the chat).
  */
 export function useOpenNewDraft(teamSlug: string) {
   const navigate = useNavigate()
@@ -16,6 +17,14 @@ export function useOpenNewDraft(teamSlug: string) {
     (
       options: { boardId?: string; status?: StatusRowOption; chatId?: string } = {}
     ) => {
+      if (!options.chatId) {
+        openNewComposer({
+          tab: `issue`,
+          ...(options.boardId ? { boardId: options.boardId } : {}),
+          ...(options.status && !isFallbackStatusOption(options.status) ? { statusId: options.status.id } : {}),
+        })
+        return
+      }
       const location = router.state.location
       const fromParam = (location.search as { from?: unknown }).from
       const from = draftOriginFrom(

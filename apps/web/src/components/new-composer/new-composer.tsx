@@ -1,0 +1,430 @@
+import { useRef, type ReactNode } from "react"
+import { SESSIONS_SEND_TEXT_MAX } from "@exp/db-schema/domain"
+import { NEW_COMPOSER, teamFilterLabel, type ComposerPresentation, type ComposerTab } from "@exp/domain-contract/new-composer"
+import {
+  Button,
+  ComposerSubmit,
+  ComposerTool,
+  FEEDBACK_WORDS,
+  Menu,
+  Spinner,
+  conceptIcon,
+  cn,
+  useComposerFileDrop,
+  useDelayedFlag,
+  type MenuEntry,
+} from "@exp/ui"
+import type { User } from "@/db/schema"
+import type { MentionTextareaHandle } from "@/components/mention-textarea"
+import { GenuiTabs, type GenuiTab } from "@/components/genui-tabs"
+import { GenuiSelect } from "@/components/genui-select"
+import { ComposerAttachmentTiles } from "@/components/composer-attachments"
+import { ComposerInlineTools, type ComposerInlineToolsHandle } from "@/components/composer-inline-tools"
+import { ComposerPlusMenu } from "@/components/launch-dialog/composer-plus-menu"
+import { LaunchNotes } from "@/components/launch-dialog/launch-notes"
+import { SlashCommandMenu, useSlashCommandMenu } from "@/components/steer-command-menu"
+import type { SteerCommand } from "@/lib/steer-commands"
+import { ChipField } from "@/components/new-composer/chip-field"
+import { NewComposerFields } from "@/components/new-composer/new-composer-fields"
+import { NEW_COMPOSER_COPY, NEW_COMPOSER_TEST_IDS, newComposerPlaceholder } from "@/components/new-composer/new-composer-model"
+import type { NewComposerModel } from "@/components/new-composer/use-new-composer"
+
+// #EXP-2696 (new-composer.json): THE New composer, one for issues and chats
+// behind the one New button. TOP ROW: genUI Tabs `quiet` (Issue, the
+// viewer's agents, a divider, the online coding devices; the rest in `···`),
+// then on md+ the team filter, expand and close. THE CARD: the Issue tab's
+// title, then ONE field for every tab (chips inline), the pending files, and
+// the bottom row: the tab's fields (they shrink and scroll first) and the
+// action cluster pinned right (`+`, send / Create), which never shrinks.
+// No title line, no "Implement …" line, no implement button. The host
+// (`new-composer-host.tsx`, the home page) owns the presentation.
+
+const SubmitIcon = conceptIcon(`ui-submit`)
+const MoreIcon = conceptIcon(`ui-more`)
+const ExpandIcon = conceptIcon(`ui-maximize`)
+const CollapseIcon = conceptIcon(`ui-minimize`)
+const CloseIcon = conceptIcon(`ui-close`)
+const ChevronIcon = conceptIcon(`ui-chevron-down`)
+
+/** The tab's glyph: Issue's concept, an agent's icon, a device. */
+function tabIcon(tab: ComposerTab, model: NewComposerModel): string {
+  if (tab.kind === `issue`) return `nav-create-issue`
+  if (tab.kind === `device`) return `ui-device`
+  const id = tab.value.slice(`agent:`.length)
+  const agent = model.launch.agentRow?.agents.find((row) => row.id === id)
+  return agent?.icon ?? (agent?.role === `assistant` ? `ui-agent-source` : `settings-agents`)
+}
+
+const NO_COMMANDS: readonly SteerCommand[] = []
+
+export function NewComposer({
+  model,
+  users,
+  me,
+  presentation,
+  onClose,
+  onDiscard,
+  className,
+  autoFocus = true,
+}: {
+  model: NewComposerModel
+  /** The roster for `@` (the effective team's). */
+  users: User[]
+  me: string | null
+  presentation: ComposerPresentation
+  /** close (md+ floating/expanded); phones' Back is the host's. */
+  onClose?: () => void
+  /** `···` › Discard draft (the host closes too). */
+  onDiscard?: () => void
+  className?: string
+  autoFocus?: boolean
+}) {
+  const { launch, tabs, target, issue } = model
+  const fieldRef = useRef<MentionTextareaHandle>(null)
+  const toolsRef = useRef<ComposerInlineToolsHandle>(null)
+  const phone = presentation === `fullscreen`
+  const issueTab = target.kind === `issue`
+  const busy = model.busy
+  const pendingShown = useDelayedFlag(busy)
+  const all = [...tabs.visible, ...tabs.overflow]
+  const selectedTab = all.find((tab) => tab.value === tabs.selected) ?? null
+
+  const addFiles = (files: File[]) => {
+    if (files.length === 0) return
+    const caret = fieldRef.current?.caret() ?? launch.text.length
+    fieldRef.current?.setCaret(launch.addFiles(files, caret))
+  }
+  const drop = useComposerFileDrop(addFiles, {})
+
+  const send = () => {
+    if (model.blocked) return
+    void model.submit()
+  }
+
+  const menu = useSlashCommandMenu({
+    text: launch.text,
+    commands: NO_COMMANDS,
+    prompts: target.kind === `device` ? launch.prompts : [],
+    onAccept: launch.setText,
+    onPickPrompt: (prompt) => {
+      launch.pickPrompt(prompt.id)
+      launch.setText(``)
+    },
+  })
+
+  const genuiTabs: GenuiTab[] = tabs.visible.map((tab) => ({
+    value: tab.value,
+    label: tab.label,
+    icon: tabIcon(tab, model),
+    separatorBefore: tab.separatorBefore,
+  }))
+
+  // ── `···`: the overflow tabs, phones' team filter, Discard draft ─────────
+  const moreEntries: MenuEntry[] = [
+    ...tabs.overflow.map(
+      (tab): MenuEntry => ({
+        kind: `item`,
+        id: tab.value,
+        label: tab.label,
+        checked: tab.value === tabs.selected,
+        onSelect: () => model.selectTab(tab.value),
+      })
+    ),
+    ...(phone && model.teams.length > 1
+      ? [
+          { kind: `separator` } as MenuEntry,
+          {
+            kind: `submenu`,
+            id: `teams`,
+            label: NEW_COMPOSER_COPY.teams,
+            value: teamFilterLabel(model.teamFilter, model.teams),
+            entries: [
+              {
+                kind: `toggle`,
+                id: NEW_COMPOSER.teamFilter.allValue,
+                label: NEW_COMPOSER_COPY.allTeams,
+                checked: model.teamFilter === `all`,
+                onChange: () => model.pickTeam(NEW_COMPOSER.teamFilter.allValue),
+              },
+              ...model.teams.map(
+                (team): MenuEntry => ({
+                  kind: `toggle`,
+                  id: team.id,
+                  label: team.name,
+                  checked: model.teamFilter !== `all` && model.teamFilter.includes(team.id),
+                  onChange: () => model.pickTeam(team.id),
+                })
+              ),
+            ],
+          } as MenuEntry,
+        ]
+      : []),
+    { kind: `separator` },
+    {
+      kind: `item`,
+      id: `discard`,
+      label: NEW_COMPOSER_COPY.discard,
+      destructive: true,
+      disabled: !model.hasContent,
+      onSelect: () => {
+        model.discard()
+        onDiscard?.()
+      },
+    },
+  ]
+
+  const topRow = (
+    <div className="flex min-w-0 items-center gap-1" data-testid={NEW_COMPOSER_TEST_IDS.tabs + `-row`}>
+      <div className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
+        <GenuiTabs
+          surfaceId="new-composer-tabs"
+          data-testid={NEW_COMPOSER_TEST_IDS.tabs}
+          variant="quiet"
+          tabs={genuiTabs}
+          value={tabs.selected}
+          onChange={model.selectTab}
+        />
+      </div>
+      <Menu
+        align="end"
+        aria-label={NEW_COMPOSER_COPY.more}
+        data-testid={`${NEW_COMPOSER_TEST_IDS.more}-menu`}
+        entries={moreEntries}
+        trigger={
+          <ComposerTool aria-label={NEW_COMPOSER_COPY.more} title={NEW_COMPOSER_COPY.more} data-testid={NEW_COMPOSER_TEST_IDS.more}>
+            <MoreIcon />
+          </ComposerTool>
+        }
+      />
+      {!phone && (
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {model.teams.length > 1 && <TeamFilter model={model} />}
+          {presentation !== `inline` && (
+            <>
+              <ComposerTool
+                aria-label={model.expanded ? NEW_COMPOSER_COPY.collapse : NEW_COMPOSER_COPY.expand}
+                title={model.expanded ? NEW_COMPOSER_COPY.collapse : NEW_COMPOSER_COPY.expand}
+                data-testid={NEW_COMPOSER_TEST_IDS.expand}
+                onClick={() => model.setExpanded(!model.expanded)}
+              >
+                {model.expanded ? <CollapseIcon /> : <ExpandIcon />}
+              </ComposerTool>
+              <ComposerTool
+                aria-label={NEW_COMPOSER_COPY.close}
+                title={NEW_COMPOSER_COPY.close}
+                data-testid={NEW_COMPOSER_TEST_IDS.close}
+                onClick={onClose}
+              >
+                <CloseIcon />
+              </ComposerTool>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+
+  const createLabel = phone ? NEW_COMPOSER_COPY.create : NEW_COMPOSER_COPY.createIssue
+  const action: ReactNode = issueTab ? (
+    <Button
+      size="sm"
+      data-testid={NEW_COMPOSER_TEST_IDS.action}
+      disabled={!issue.canCreate}
+      aria-busy={issue.creating || undefined}
+      onClick={send}
+    >
+      {issue.creating ? <Spinner size={14} label={createLabel} className="text-current" /> : null}
+      {createLabel}
+    </Button>
+  ) : (
+    <ComposerSubmit
+      aria-label={launch.submitLabel}
+      title={launch.submitLabel}
+      data-testid={NEW_COMPOSER_TEST_IDS.action}
+      data-pending={pendingShown || undefined}
+      aria-busy={busy || undefined}
+      disabled={launch.blocked}
+      onClick={send}
+    >
+      {pendingShown ? (
+        <Spinner size={18} label={FEEDBACK_WORDS.pending.start} className="text-current" />
+      ) : (
+        <SubmitIcon className="!size-6" />
+      )}
+    </ComposerSubmit>
+  )
+
+  const grow = phone || presentation === `expanded`
+
+  return (
+    <div
+      data-testid={NEW_COMPOSER_TEST_IDS.root}
+      data-presentation={presentation}
+      data-tab={target.kind}
+      className={cn(`flex min-h-0 min-w-0 flex-col gap-2`, grow && `flex-1`, className)}
+    >
+      {topRow}
+      <div
+        data-slot="composer"
+        data-dragover={drop.over || undefined}
+        className={cn(
+          `flex min-h-0 min-w-0 flex-col rounded-xl border border-glass-stroke-card bg-glass-card-opaque transition-[height] duration-standard ease-standard`,
+          `data-[dragover]:border-ring data-[dragover]:bg-accent`,
+          grow && `flex-1`
+        )}
+        {...drop.props}
+      >
+        {issueTab && (
+          <input
+            data-testid={NEW_COMPOSER_TEST_IDS.title}
+            value={issue.title}
+            onChange={(event) => issue.setTitle(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== `Enter` || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              if (event.metaKey || event.ctrlKey) send()
+              else fieldRef.current?.setCaret(fieldRef.current.caret())
+            }}
+            placeholder={NEW_COMPOSER_COPY.titlePlaceholder}
+            readOnly={issue.creating}
+            autoFocus={autoFocus}
+            className="mx-4 mt-3.5 min-w-0 bg-transparent text-lg font-semibold outline-none placeholder:text-foreground/40"
+          />
+        )}
+        <div className={cn(`relative min-h-0 overflow-y-auto px-4`, issueTab ? `pt-1.5` : `pt-3.5`, grow && `flex-1`)}>
+          <ChipField
+            ref={fieldRef}
+            id="new-composer-field"
+            data-testid={NEW_COMPOSER_TEST_IDS.field}
+            caretKey={model.draftKey}
+            value={launch.text}
+            onValueChange={launch.setText}
+            users={users}
+            autoFocus={autoFocus && !issueTab}
+            placeholder={newComposerPlaceholder(selectedTab)}
+            maxLength={SESSIONS_SEND_TEXT_MAX}
+            className={cn(grow ? `min-h-40` : `min-h-16`, `max-h-[50vh]`)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
+              if (menu.handleKeyDown(event)) return
+              if (event.key !== `Enter`) return
+              if (issueTab) {
+                if (!(event.metaKey || event.ctrlKey)) return
+              } else if (event.shiftKey) return
+              event.preventDefault()
+              send()
+            }}
+            onPaste={(event) => {
+              if (event.clipboardData.files.length === 0) return
+              event.preventDefault()
+              addFiles(Array.from(event.clipboardData.files))
+            }}
+          />
+          {menu.open && (
+            <SlashCommandMenu
+              candidates={menu.candidates}
+              active={menu.active}
+              onSelect={menu.accept}
+              onHover={menu.setActive}
+            />
+          )}
+        </div>
+        {launch.images.length > 0 && (
+          <div className="flex flex-wrap gap-2 px-4 pt-2">
+            <ComposerAttachmentTiles
+              attachments={launch.images}
+              onRemove={(url) => {
+                const caret = fieldRef.current?.caret() ?? launch.text.length
+                fieldRef.current?.setCaret(launch.removeImage(url, caret))
+              }}
+              disabled={busy}
+            />
+          </div>
+        )}
+        <div className="flex min-w-0 items-center gap-2 px-3 pt-2 pb-3" data-testid={NEW_COMPOSER_TEST_IDS.bottomRow}>
+          {/* The fields shrink first: each ellipsizes, then the row scrolls
+              behind a fade; the action cluster never shrinks or clips. */}
+          <div className="relative min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] pr-6">
+              <NewComposerFields model={model} me={me} disabled={busy} />
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <span data-testid={NEW_COMPOSER_TEST_IDS.plus} className="inline-flex">
+              <ComposerPlusMenu
+                model={launch}
+                disabled={busy}
+                temporary={target.kind === `device`}
+                runner={{}}
+                issues={{
+                  kind: `implement`,
+                  teamId: launch.teamId,
+                  eligibleIssues: launch.eligibleIssues,
+                  checkedIssues: model.chippedIssues,
+                  checkedCount: model.chippedIssues.length,
+                  noImplementButton: true,
+                  toggleIssue: (issueId) => {
+                    const row =
+                      launch.eligibleIssues.find((candidate) => candidate.id === issueId) ??
+                      model.chippedIssues.find((candidate) => candidate.id === issueId)
+                    if (!row) return
+                    const caret = fieldRef.current?.caret() ?? launch.text.length
+                    const next = model.toggleIssue(row, caret)
+                    fieldRef.current?.setCaret(next)
+                  },
+                }}
+                onAttach={(choice) => toolsRef.current?.attach(choice)}
+              />
+            </span>
+            <ComposerInlineTools ref={toolsRef} onFiles={addFiles} />
+            {action}
+          </div>
+        </div>
+      </div>
+      {target.kind === `device` && <LaunchNotes model={launch} />}
+    </div>
+  )
+}
+
+/** md+: the team filter (`teamFilterPick`): THE Select, multiple, the
+ *  subtle trigger reading `teamFilterLabel`. All teams is the default and
+ *  the only checked row; a team picked from All checks just it. */
+function TeamFilter({ model }: { model: NewComposerModel }) {
+  const { teamFilter, teams } = model
+  const value = teamFilter === `all` ? [NEW_COMPOSER.teamFilter.allValue] : teamFilter
+  return (
+    <span data-testid={NEW_COMPOSER_TEST_IDS.teamFilter} className="inline-flex">
+      <GenuiSelect
+        surfaceId="new-composer-teams"
+        trigger={
+          <button
+            type="button"
+            className="inline-flex h-7 max-w-48 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <span className="truncate">{teamFilterLabel(teamFilter, teams)}</span>
+            <ChevronIcon className="size-3.5 shrink-0" />
+          </button>
+        }
+        props={{
+          name: `teams`,
+          label: NEW_COMPOSER_COPY.teams,
+          title: NEW_COMPOSER_COPY.teams,
+          multiple: true,
+          align: `end`,
+          popupMinWidth: 240,
+          value,
+          options: [
+            { value: NEW_COMPOSER.teamFilter.allValue, label: NEW_COMPOSER_COPY.allTeams },
+            ...teams.map((team) => ({ value: team.id, label: team.name, section: NEW_COMPOSER_COPY.teams })),
+          ],
+        }}
+        onChange={(next) => {
+          const picked = Array.isArray(next) ? next : [next]
+          const before = new Set(value)
+          const changed = picked.find((id) => !before.has(id)) ?? value.find((id) => !picked.includes(id))
+          if (changed) model.pickTeam(changed)
+        }}
+      />
+    </span>
+  )
+}

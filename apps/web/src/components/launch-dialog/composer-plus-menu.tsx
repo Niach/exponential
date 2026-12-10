@@ -156,6 +156,9 @@ export type ComposerIssueBinding =
       /** The picked issue ids' count (the subject's, ahead of the rows). */
       checkedCount: number
       toggleIssue: (issueId: string) => void
+      /** #EXP-2696: the New composer's picks are chips in the text: no
+       *  Implement button (the menu stays open while picking). */
+      noImplementButton?: boolean
     }
   | {
       kind: `insert`
@@ -326,7 +329,7 @@ export function ComposerOptionsMenu({
               checked={issues.checkedIssues}
               onToggle={issues.toggleIssue}
               footer={
-                checkedCount > 0 ? (
+                checkedCount > 0 && !issues.noImplementButton ? (
                   <div className="flex justify-end p-2">
                     {/* The picks already ARE the subject: this only closes
                         the menu, back to the field. */}
@@ -675,15 +678,24 @@ export function ComposerPlusMenu({
   model,
   onAttach,
   disabled,
+  issues: issuesOverride,
+  runner: runnerOverride,
+  temporary: temporaryOverride,
 }: {
   model: LaunchComposerModel
   /** Opens a file chooser (the composer owns the hidden inputs). */
   onAttach: (choice?: ComposerFileChoiceId) => void
   disabled?: boolean
+  /** #EXP-2696: the New composer's Context › issues (chips in the text). */
+  issues?: ComposerIssueBinding
+  /** #EXP-2696: the New composer's bottom row holds the runner picks. */
+  runner?: ComposerRunnerBinding
+  /** #EXP-2696: the work rows only on a device tab. */
+  temporary?: boolean
 }) {
   const { launch, subject, candidateDevices } = model
-  const temporary = model.recipient === null
-  const runner = useMemo<ComposerRunnerBinding>(() => {
+  const temporary = temporaryOverride ?? model.recipient === null
+  const launchRunner = useMemo<ComposerRunnerBinding>(() => {
     if (!temporary || candidateDevices.length === 0) return {}
     return {
       // #EXP-2668: Device and Account moved to the context row
@@ -711,8 +723,9 @@ export function ComposerPlusMenu({
         : {}),
     }
   }, [temporary, candidateDevices, launch, subject?.kind, model.spansRepos, model.repoId, model.repoOptions, model.setRepoId])
+  const runner = runnerOverride ?? launchRunner
 
-  const issues: ComposerIssueBinding = {
+  const issues: ComposerIssueBinding = issuesOverride ?? {
     kind: `implement`,
     teamId: model.teamId,
     eligibleIssues: model.eligibleIssues,

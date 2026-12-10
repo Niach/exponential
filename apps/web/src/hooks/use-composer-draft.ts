@@ -12,8 +12,10 @@ import {
   flushAllComposerDrafts,
   flushComposerDraft,
   localComposerDraft,
+  localComposerDraftState,
   setComposerDraftTransport,
   writeComposerDraft,
+  type ComposerDraftStateValue,
 } from "@/lib/composer-drafts"
 
 // #FEED-219 (fixture `composer-draft.json`): a composer field backed by the
@@ -37,8 +39,8 @@ function installTransport() {
   })
 }
 
-/** The synced draft text of one key (null = no row). */
-function useSyncedComposerDraft(key: string | null): string | null {
+/** The synced draft row of one key (null = no row). */
+function useSyncedComposerDraft(key: string | null): { text: string; state: ComposerDraftStateValue } | null {
   const { data } = useLiveQuery(
     (query) =>
       key
@@ -48,8 +50,10 @@ function useSyncedComposerDraft(key: string | null): string | null {
         : undefined
   )
   return useMemo(() => {
-    const row = (data ?? [])[0] as { text: string } | undefined
-    return row ? row.text : null
+    const row = (data ?? [])[0] as { text: string; state?: unknown } | undefined
+    if (!row) return null
+    const state = row.state && typeof row.state === `object` && !Array.isArray(row.state) ? (row.state as Record<string, unknown>) : null
+    return { text: row.text, state }
   }, [data])
 }
 
@@ -70,6 +74,11 @@ export interface ComposerDraftField {
   textRef: { readonly current: string }
   /** An edit; `now` writes at once (a send settled, a discard). */
   setText: (next: ComposerTextUpdate, options?: { now?: boolean }) => void
+  /** #EXP-2696 (composer-draft.json `state`): the `new:` row's restorable
+   *  state (null = none synced, or another kind). */
+  state: ComposerDraftStateValue
+  /** Write the state beside the text (`new:` keys only). */
+  setState: (next: ComposerDraftStateValue, options?: { now?: boolean }) => void
 }
 
 export function useComposerDraft(
@@ -78,7 +87,9 @@ export function useComposerDraft(
 ): ComposerDraftField {
   installTransport()
   const key = target && teamId ? composerDraftKey(target) : null
-  const synced = useSyncedComposerDraft(key)
+  const withState = target?.kind === `new`
+  const syncedRow = useSyncedComposerDraft(key)
+  const synced = syncedRow?.text ?? null
   const [state, setState] = useState({ key, field: ``, edited: false })
   // A new target is a new field (reset during render, no stale frame).
   const current = state.key === key ? state : { key, field: ``, edited: false }
@@ -91,6 +102,24 @@ export function useComposerDraft(
         synced,
       })
     : current.field
+  // #EXP-2696: the state follows the text's rule: once edited it is ours.
+  const [draftState, setDraftStateLocal] = useState<{ key: string | null; value: ComposerDraftStateValue; edited: boolean }>({
+    key,
+    value: null,
+    edited: false,
+  })
+  const currentState = draftState.key === key ? draftState : { key, value: null, edited: false }
+  if (currentState !== draftState) setDraftStateLocal(currentState)
+  const localState = key && withState ? localComposerDraftState(key) : undefined
+  const stateValue: ComposerDraftStateValue = !withState
+    ? null
+    : currentState.edited
+      ? currentState.value
+      : localState !== undefined
+        ? localState
+        : (syncedRow?.state ?? null)
+  const stateRef = useRef(stateValue)
+  stateRef.current = stateValue
   const textRef = useRef(text)
   textRef.current = text
   const keyRef = useRef(key)
@@ -104,7 +133,26 @@ export function useComposerDraft(
       textRef.current = value
       const at = keyRef.current
       setState({ key: at, field: value, edited: true })
-      if (at && teamRef.current) writeComposerDraft(at, teamRef.current, value, options)
+      if (at && teamRef.current) {
+        writeComposerDraft(at, teamRef.current, value, {
+          ...options,
+          ...(withStateRef.current ? { state: stateRef.current } : {}),
+        })
+      }
+    },
+    []
+  )
+  const withStateRef = useRef(withState)
+  withStateRef.current = withState
+
+  const setDraftState = useCallback(
+    (next: ComposerDraftStateValue, options?: { now?: boolean }) => {
+      const at = keyRef.current
+      stateRef.current = next
+      setDraftStateLocal({ key: at, value: next, edited: true })
+      if (at && teamRef.current && withStateRef.current) {
+        writeComposerDraft(at, teamRef.current, textRef.current, { ...options, state: next })
+      }
     },
     []
   )
@@ -115,5 +163,5 @@ export function useComposerDraft(
     return () => void flushComposerDraft(key)
   }, [key])
 
-  return { text, textRef, setText }
+  return { text, textRef, setText, state: stateValue, setState: setDraftState }
 }

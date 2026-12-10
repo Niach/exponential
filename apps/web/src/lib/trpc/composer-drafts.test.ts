@@ -88,13 +88,13 @@ describe(`composerDrafts`, () => {
     expect(h.resolveTeamAccess).not.toHaveBeenCalled()
   })
 
-  test(`#EXP-2696: a new: key keeps its state, and a title alone is content`, async () => {
+  it(`#EXP-2696: a new: key keeps its state, and a title alone is content`, async () => {
     const state = { tab: `issue`, issue: { title: `Fix the dot` } }
     await caller.upsert({ teamId: TEAM, key: `new:actor`, text: ``, state })
     expect(h.inserted).toEqual([{ userId: `actor`, teamId: TEAM, key: `new:actor`, text: ``, state }])
   })
 
-  test(`#EXP-2696: state on another kind is dropped`, async () => {
+  it(`#EXP-2696: state on another kind is dropped`, async () => {
     await caller.upsert({ teamId: TEAM, key: KEY, text: `hi`, state: { tab: `issue` } })
     expect(h.inserted).toEqual([{ userId: `actor`, teamId: TEAM, key: KEY, text: `hi`, state: null }])
   })

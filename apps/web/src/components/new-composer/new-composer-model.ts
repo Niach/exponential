@@ -1,0 +1,194 @@
+// #EXP-2696 (new-composer.json): the web's pure half of THE New composer:
+// the placeholder per tab, the inline chips the text carries (`#IDENT`,
+// `@<email>`, stored as GFM), Backspace taking a whole chip, the + menu's
+// issue toggle, the draft STATE (composer-draft.json `state`) and the
+// caret / scroll kept per key on this device. The rules themselves are the
+// contract's (`@exp/domain-contract/new-composer`).
+
+import { NEW_COMPOSER, type ComposerFormFactor, type ComposerTab, type TeamFilter } from "@exp/domain-contract/new-composer"
+import type { ComposerDraftState } from "@exp/domain-contract/composer-draft"
+import { contract } from "@exp/domain-contract"
+import { createIssueRefRegExp } from "@/lib/issue-refs"
+import { createMentionRegExp } from "@/lib/mention-refs"
+
+export const NEW_COMPOSER_COPY = NEW_COMPOSER.copy
+export const NEW_COMPOSER_TEST_IDS = NEW_COMPOSER.testIds
+
+export function formFactorOf(isMobile: boolean): ComposerFormFactor {
+  return isMobile ? `phone` : `wide`
+}
+
+/** What the one field asks for, per tab. */
+export function newComposerPlaceholder(tab: Pick<ComposerTab, `kind` | `label`> | null): string {
+  if (!tab || tab.kind === `issue`) return NEW_COMPOSER_COPY.descriptionPlaceholder
+  if (tab.kind === `agent`) return NEW_COMPOSER_COPY.agentPlaceholder.replace(`{name}`, () => tab.label)
+  return NEW_COMPOSER_COPY.devicePlaceholder.replace(`{device}`, () => tab.label)
+}
+
+/** The selected tab's agent or device id (`agent:<id>` / `device:<id>`). */
+export function tabTarget(value: string | null | undefined): { kind: `issue` | `agent` | `device`; id: string | null } {
+  if (!value || value === `issue`) return { kind: `issue`, id: null }
+  const at = value.indexOf(`:`)
+  const kind = value.slice(0, at)
+  return { kind: kind === `device` ? `device` : `agent`, id: value.slice(at + 1) }
+}
+
+// ── Inline chips ────────────────────────────────────────────────────────────
+
+export interface ChipSpan {
+  start: number
+  end: number
+  kind: `issue` | `mention`
+  /** The identifier (`EXP-12`) or the email. */
+  value: string
+}
+
+/** Every chip in the text, in order (issue refs and mentions). */
+export function chipSpans(text: string): ChipSpan[] {
+  const spans: ChipSpan[] = []
+  for (const match of text.matchAll(createIssueRefRegExp())) {
+    const start = match.index ?? 0
+    spans.push({ start, end: start + match[0].length, kind: `issue`, value: match[1]!.toUpperCase() })
+  }
+  for (const match of text.matchAll(createMentionRegExp())) {
+    const start = (match.index ?? 0) + match[0].indexOf(`@`)
+    spans.push({ start, end: start + 1 + match[1]!.length, kind: `mention`, value: match[1]! })
+  }
+  return spans.sort((a, b) => a.start - b.start)
+}
+
+export interface ChipSegment {
+  text: string
+  chip?: ChipSpan[`kind`]
+}
+
+/** The text cut at its chips; the segments join back to the text. */
+export function chipSegments(text: string): ChipSegment[] {
+  const out: ChipSegment[] = []
+  let at = 0
+  for (const span of chipSpans(text)) {
+    if (span.start < at) continue
+    if (span.start > at) out.push({ text: text.slice(at, span.start) })
+    out.push({ text: text.slice(span.start, span.end), chip: span.kind })
+    at = span.end
+  }
+  if (at < text.length) out.push({ text: text.slice(at) })
+  return out
+}
+
+/** Backspace right behind a chip removes the whole chip. null = a plain
+ *  Backspace (no chip ends at the caret, or a selection is up). */
+export function chipBackspace(text: string, caret: number, selectionEnd = caret): { text: string; caret: number } | null {
+  if (caret !== selectionEnd) return null
+  const span = chipSpans(text).find((candidate) => candidate.end === caret)
+  if (!span) return null
+  return { text: text.slice(0, span.start) + text.slice(span.end), caret: span.start }
+}
+
+/** The issue identifiers the text chips, uppercase, in order, once. */
+export function issueChips(text: string): string[] {
+  return [...new Set(chipSpans(text).filter((span) => span.kind === `issue`).map((span) => span.value))]
+}
+
+/** + › Context's issue row: a pick inserts the chip at the caret, a second
+ *  pick of the same issue removes every chip of it (the menu stays open). */
+export function toggleIssueChip(text: string, identifier: string, caret: number): { text: string; caret: number } {
+  const id = identifier.toUpperCase()
+  const spans = chipSpans(text).filter((span) => span.kind === `issue` && span.value === id)
+  if (spans.length > 0) {
+    let next = text
+    let at = caret
+    for (const span of [...spans].reverse()) {
+      // A space the chip brought goes with it.
+      const end = next[span.end] === ` ` ? span.end + 1 : span.end
+      next = next.slice(0, span.start) + next.slice(end)
+      if (at > span.start) at = Math.max(span.start, at - (end - span.start))
+    }
+    return { text: next, caret: at }
+  }
+  const at = Math.max(0, Math.min(caret, text.length))
+  const before = text.slice(0, at)
+  const lead = before.length > 0 && !/\s$/.test(before) ? ` ` : ``
+  const insert = `${lead}#${id} `
+  return { text: before + insert + text.slice(at), caret: at + insert.length }
+}
+
+// ── The draft's state (composer-draft.json `state`) ─────────────────────────
+
+const PRIORITIES = contract.issuePriority.values as readonly string[]
+
+/** The issue's priority as the state stores it (the contract's index). */
+export function priorityToState(priority: string): number {
+  return Math.max(0, PRIORITIES.indexOf(priority))
+}
+
+export function priorityFromState(priority: number | null | undefined): string {
+  return (priority !== null && priority !== undefined ? PRIORITIES[priority] : undefined) ?? `none`
+}
+
+export interface NewComposerIssueFields {
+  title: string
+  teamId: string | null
+  boardId: string | null
+  statusId: string | null
+  priority: string
+  assigneeId: string | null
+  labelIds: string[]
+}
+
+export function newComposerState(input: {
+  tab: string | null
+  teams: TeamFilter
+  issue: NewComposerIssueFields
+  picks: ComposerDraftState[`picks`]
+  expanded: boolean
+}): ComposerDraftState {
+  return {
+    tab: input.tab,
+    teams: input.teams,
+    issue: {
+      title: input.issue.title,
+      teamId: input.issue.teamId,
+      boardId: input.issue.boardId,
+      status: input.issue.statusId,
+      priority: priorityToState(input.issue.priority),
+      assigneeId: input.issue.assigneeId,
+      labelIds: input.issue.labelIds,
+    },
+    picks: input.picks,
+    // Files are never uploaded before a send: none to restore elsewhere.
+    attachmentIds: [],
+    expanded: input.expanded,
+  }
+}
+
+// ── Caret and scroll, per key, this device only ─────────────────────────────
+
+const CARET_PREFIX = `exp:new-composer:caret:`
+
+export interface ComposerCaret {
+  start: number
+  end: number
+  scroll: number
+}
+
+export function readComposerCaret(key: string): ComposerCaret | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(CARET_PREFIX + key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<ComposerCaret>
+    if (typeof parsed.start !== `number` || typeof parsed.end !== `number`) return null
+    return { start: parsed.start, end: parsed.end, scroll: typeof parsed.scroll === `number` ? parsed.scroll : 0 }
+  } catch {
+    return null
+  }
+}
+
+export function writeComposerCaret(key: string, caret: ComposerCaret | null): void {
+  try {
+    if (caret === null) globalThis.localStorage?.removeItem(CARET_PREFIX + key)
+    else globalThis.localStorage?.setItem(CARET_PREFIX + key, JSON.stringify(caret))
+  } catch {
+    // Private mode: the caret is a nicety.
+  }
+}

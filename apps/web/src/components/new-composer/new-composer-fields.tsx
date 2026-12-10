@@ -1,0 +1,276 @@
+import { useState } from "react"
+import { BOARD_FALLBACK_COLOR, cn, useIsMobile } from "@exp/ui"
+import type { ComposerField } from "@exp/domain-contract/new-composer"
+import { SCOPE_SELECT_COPY } from "@exp/domain-contract/scope-picker"
+import { GenuiSelect } from "@/components/genui-select"
+import { CONTEXT_COPY } from "@/components/composer-context-row"
+import { ScopePicker } from "@/components/scope-picker"
+import { IssuePropertiesPanel } from "@/components/issue-properties-panel"
+import { CLI_DEFAULT_EFFORT, effortLabel, modelChoices } from "@/components/launch-dialog/launch-options-pane"
+import { TeamStatusesProvider } from "@/hooks/use-team-statuses"
+import { useTeamUsers } from "@/hooks/use-team-data"
+import { useMyAgentConversation } from "@/hooks/use-agent-row"
+import { accountOptionKey, flattenAccounts } from "@/lib/accounts/account-option"
+import { agentEffortValues } from "@/lib/coding-launch-prefs"
+import { trpc } from "@/lib/trpc-client"
+import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import type { NewComposerModel } from "@/components/new-composer/use-new-composer"
+
+// #EXP-2696 (new-composer.json BOTTOM ROW): what the selected tab needs,
+// left to right (`composerBottomRow`): the Issue tab's team > board pick
+// FIRST, then the issue property chips; an agent's device and account (its
+// own, READ-ONLY) and its model; a device's repository, model + effort and
+// account. Every value is THE genUI Select `triggerVariant: subtle`;
+// read-only = the same Select `readOnly` (plain muted text, no chevron, no
+// lock, never opens). Each value ellipsizes; the row scrolls behind a fade
+// before the action cluster ever shrinks.
+
+/** The `.xui-container` of a content-sized surface has no intrinsic width
+ *  (#EXP-2663): lift it so the trigger hugs its text. */
+const HUG = `[&_.xui-container]:w-max! [&_.xui-container]:[container-type:normal]!`
+
+interface FieldOption {
+  value: string
+  label: string
+  icon?: string
+  hint?: string
+  description?: string
+  section?: string
+  disabled?: boolean
+}
+
+export interface FieldPick {
+  id: string
+  title: string
+  placeholder: string
+  value: string | null
+  options: readonly FieldOption[]
+  readOnly?: boolean
+  /** The read-only value's reason (tooltip / accessibility label). */
+  reason?: string
+  disabled?: boolean
+  onChange?: (value: string) => void
+}
+
+/** One bottom-row value: THE Select, subtle or read-only. */
+export function FieldSelect({ pick }: { pick: FieldPick }) {
+  const isMobile = useIsMobile()
+  return (
+    <span
+      className={cn(`inline-flex min-w-0 shrink`, isMobile && `min-h-11 items-center`, HUG)}
+      data-testid={`new-composer-field-${pick.id}`}
+      data-readonly={pick.readOnly || undefined}
+      title={pick.readOnly ? pick.reason : undefined}
+      aria-label={pick.readOnly && pick.reason ? `${pick.title}: ${pick.reason}` : undefined}
+    >
+      <GenuiSelect
+        surfaceId={`new-composer-${pick.id}`}
+        disabled={pick.disabled}
+        style={{ maxWidth: isMobile ? 132 : 200 }}
+        props={{
+          name: pick.id,
+          label: pick.title,
+          triggerVariant: `subtle`,
+          placeholder: pick.placeholder,
+          title: pick.title,
+          align: `start`,
+          popupMinWidth: 240,
+          searchable: pick.options.length > 8,
+          value: pick.value ?? ``,
+          options: pick.options.map((option) => ({ ...option })),
+          ...(pick.readOnly ? { readOnly: true } : {}),
+        }}
+        onChange={(value) => pick.onChange?.(Array.isArray(value) ? (value[0] ?? ``) : value)}
+      />
+    </span>
+  )
+}
+
+/** The fields of the selected tab, in `composerBottomRow` order. */
+export function NewComposerFields({ model, me, disabled }: { model: NewComposerModel; me: string | null; disabled?: boolean }) {
+  const { target, bottomRow } = model
+  if (target.kind === `issue`) return <IssueFields model={model} disabled={disabled} />
+  if (target.kind === `agent`) return <AgentFields model={model} me={me} fields={bottomRow.fields} />
+  return <DeviceFields model={model} fields={bottomRow.fields} disabled={disabled} />
+}
+
+function IssueFields({ model, disabled }: { model: NewComposerModel; disabled?: boolean }) {
+  const { issue, teams } = model
+  const teamId = issue.board?.teamId
+  const { users } = useTeamUsers(teamId)
+  return (
+    <>
+      <span className={cn(`inline-flex min-w-0 shrink-0`, HUG)} data-testid="new-composer-field-teamBoard">
+        <ScopePicker
+          mode="teamBoard"
+          teams={teams.filter((team) => issue.boards.some((board) => board.teamId === team.id))}
+          boards={issue.boards}
+          value={{ teamId: teamId ?? null, boardId: issue.boardId, teamIds: null }}
+          title={SCOPE_SELECT_COPY.createTitle}
+          disabled={disabled || issue.creating}
+          subtle
+          onPick={(option) => {
+            if (option.board) issue.setBoard(option.board)
+          }}
+        />
+      </span>
+      {teamId && (
+        <TeamStatusesProvider teamId={teamId}>
+          <IssuePropertiesPanel
+            className="flex-nowrap gap-1 px-0 py-0"
+            status={issue.status}
+            onStatusChange={issue.setStatus}
+            priority={issue.priority as never}
+            onPriorityChange={issue.setPriority}
+            assigneeId={issue.assigneeId}
+            assigneeAgentId={issue.assigneeAgentId}
+            onAssigneeChange={issue.setAssignee}
+            users={users}
+            teamId={teamId}
+            selectedLabelIds={issue.labelIds}
+            onToggleLabel={issue.toggleLabel}
+            dueDate={null}
+            onDueDateSelect={() => {}}
+            boardColor={issue.board?.color ?? BOARD_FALLBACK_COLOR}
+            boardPrefix={issue.board?.prefix ?? ``}
+            hideBoard
+            hideDueDate
+            creatableOnly
+            disabled={disabled || issue.creating}
+          />
+        </TeamStatusesProvider>
+      )}
+    </>
+  )
+}
+
+function AgentFields({ model, me, fields }: { model: NewComposerModel; me: string | null; fields: readonly ComposerField[] }) {
+  const { launch } = model
+  const recipient = launch.recipient
+  const device = launch.recipientDevice ?? null
+  const logins = device ? flattenAccounts(device) : []
+  const login = logins.find((option) => option.id === recipient?.account) ?? logins.find((option) => option.isLastUsed)
+  const cli = recipient?.cli === `codex` ? `codex` : `claude`
+  const conversation = useMyAgentConversation(recipient?.id ?? null, me)
+  const pinned = recipient?.model ?? null
+  const [picked, setPicked] = useState<string | null>(null)
+  const current = picked ?? pinned ?? (conversation as { model?: string | null } | null)?.model ?? null
+  const choices = modelChoices(cli)
+  const pickModel = async (value: string) => {
+    if (!conversation || value === current) return
+    setPicked(value)
+    try {
+      await trpc.sessions.configure.mutate({ sessionId: conversation.id, model: value }, SKIP_ERROR_TOAST)
+    } catch (error) {
+      setPicked(null)
+      failedAction(`switch`, `the model`, error)
+    }
+  }
+  const reason = recipient ? `${recipient.name}'s own` : undefined
+  const picks: Record<string, FieldPick> = {
+    device: {
+      id: `device`,
+      title: CONTEXT_COPY.deviceTitle,
+      placeholder: CONTEXT_COPY.noDevice,
+      readOnly: true,
+      reason,
+      value: device?.deviceId ?? null,
+      options: device ? [{ value: device.deviceId, label: device.deviceLabel, icon: device.kind === `server` ? `ui-server` : `ui-device` }] : [],
+    },
+    account: {
+      id: `account`,
+      title: CONTEXT_COPY.accountTitle,
+      placeholder: cli === `codex` ? `Codex` : `Claude`,
+      readOnly: true,
+      reason,
+      value: login ? `login` : null,
+      options: login ? [{ value: `login`, label: login.email, icon: `settings-account` }] : [],
+    },
+  }
+  return (
+    <>
+      {fields.map((field) => {
+        if (field.id === `model`) {
+          const readOnly = field.mode === `read` || !conversation
+          return (
+            <FieldSelect
+              key={field.id}
+              pick={{
+                id: `model`,
+                title: `Model`,
+                placeholder: `Default model`,
+                readOnly,
+                reason: pinned ? reason : undefined,
+                value: current,
+                options: choices.map((choice) => ({ value: choice.value, label: choice.label })),
+                onChange: (value) => void pickModel(value),
+              }}
+            />
+          )
+        }
+        const pick = picks[field.id]
+        return pick ? <FieldSelect key={field.id} pick={pick} /> : null
+      })}
+    </>
+  )
+}
+
+function DeviceFields({ model, fields, disabled }: { model: NewComposerModel; fields: readonly ComposerField[]; disabled?: boolean }) {
+  const { launch: launchModel } = model
+  const { launch } = launchModel
+  const efforts = [
+    { value: CLI_DEFAULT_EFFORT, label: `Default effort` },
+    ...agentEffortValues(launch.agent).map((value) => ({ value, label: effortLabel(value) })),
+  ]
+  const picks: Record<string, FieldPick[]> = {
+    repository: [
+      {
+        id: `repository`,
+        title: `Repository`,
+        placeholder: launchModel.repoOptions.length === 0 ? `No repository` : `Repository`,
+        value: launchModel.repoId || null,
+        disabled: disabled || launchModel.repoOptions.length === 0,
+        options: launchModel.repoOptions.map((option) => ({ value: option.value, label: option.label, icon: `ui-repository` })),
+        onChange: launchModel.setRepoId,
+      },
+    ],
+    model: [
+      {
+        id: `model`,
+        title: `Model`,
+        placeholder: `Model`,
+        value: launch.model || null,
+        disabled,
+        options: modelChoices(launch.agent).map((choice) => ({ value: choice.value, label: choice.label })),
+        onChange: launch.setModel,
+      },
+      {
+        id: `effort`,
+        title: `Effort`,
+        placeholder: `Effort`,
+        value: launch.effortValue || CLI_DEFAULT_EFFORT,
+        disabled,
+        options: efforts,
+        onChange: launch.setEffortValue,
+      },
+    ],
+    account: [
+      {
+        id: `account`,
+        title: CONTEXT_COPY.accountTitle,
+        placeholder: launch.accountOptions.length === 0 ? (launch.agent === `codex` ? `Codex` : `Claude`) : CONTEXT_COPY.chooseAccount,
+        value: launch.accountKey ?? null,
+        disabled,
+        options: launch.accountOptions.map((option) => ({
+          value: accountOptionKey(option),
+          label: option.email,
+          icon: `settings-account`,
+          hint: option.agent === `codex` ? `Codex` : `Claude`,
+          ...(option.health === `needs_relogin` ? { description: `Sign in again`, disabled: true } : {}),
+        })),
+        onChange: launch.setAccountKey,
+      },
+    ],
+  }
+  return <>{fields.flatMap((field) => (picks[field.id] ?? []).map((pick) => <FieldSelect key={pick.id} pick={pick} />))}</>
+}

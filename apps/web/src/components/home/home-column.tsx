@@ -1,14 +1,17 @@
 import type { CSSProperties } from "react"
-import { ExponentialLogo } from "@exp/ui"
+import { ExponentialLogo, useIsMobile } from "@exp/ui"
+import { composerPresentation } from "@exp/domain-contract/new-composer"
 import { HOME_GEOMETRY } from "@exp/domain-contract/home-greeting"
 import { HOME_TEST_IDS } from "@exp/domain-contract/home-greeting"
 import { GettingStartedSection } from "@/components/getting-started/getting-started-section"
-import { LaunchComposer } from "@/components/launch-composer"
-import { useLaunchComposer, type LaunchComposerHome } from "@/hooks/use-launch-composer"
+import type { LaunchComposerHome } from "@/hooks/use-launch-composer"
+import { NewComposer } from "@/components/new-composer/new-composer"
+import { formFactorOf } from "@/components/new-composer/new-composer-model"
+import { useNewComposer } from "@/components/new-composer/use-new-composer"
 import { useEnsureAssistant } from "@/hooks/use-ensure-assistant"
 import { useSession } from "@/hooks/use-session"
 import { useTeamBoardsWithReady, useTeamUsers } from "@/hooks/use-team-data"
-import type { Team, User } from "@/db/schema"
+import type { Team } from "@/db/schema"
 import type { SteerDevice } from "@/lib/steer-devices"
 import type { LaunchSeed } from "@/lib/launch-seed"
 
@@ -24,7 +27,6 @@ export function HomeColumn({
   isMember,
   steerEnabled,
   devices,
-  users,
   seed,
   onSeedConsumed,
   home = null,
@@ -34,30 +36,31 @@ export function HomeColumn({
   isMember: boolean
   steerEnabled: boolean
   devices: SteerDevice[] | null
-  /** The team roster for `@` (Home reads the effective team's itself). */
-  users: User[]
+  /** @deprecated the composer reads the effective team's roster itself. */
+  users?: unknown[]
   seed: LaunchSeed | null
   onSeedConsumed: () => void
   /** #EXP-2027: the team-less Home (every member team). */
   home?: LaunchComposerHome | null
 }) {
   const { boards, boardsReady } = useTeamBoardsWithReady(team.id)
+  const isMobile = useIsMobile()
   const gettingStarted =
     isMember && boardsReady && boards.length === 0 ? (
       <GettingStartedSection team={team} teamSlug={team.slug} />
     ) : null
   return (
-    <div className="flex flex-col">
-      <HomeDawn />
+    <div className={isMobile ? `flex min-h-0 flex-1 flex-col` : `flex flex-col`}>
+      {/* #EXP-2696: phones are the composer's full-screen page (no dawn). */}
+      {!isMobile && <HomeDawn />}
       {steerEnabled ? (
         // Keyed by team: the composer's repo pick and seed latches are
         // one-shot per mount, so a /t/a/agent → /t/b/agent navigation
         // remounts it instead of carrying team A's repo into team B.
         <ComposerPane
           key={team.id}
-          teamId={team.id}
+          team={team}
           devices={devices}
-          users={users}
           seed={seed}
           onSeedConsumed={onSeedConsumed}
           home={home}
@@ -106,39 +109,46 @@ export function HomeDawn() {
   )
 }
 
-/** Mounted only with steering on: the hook wires the synced collections and
- *  the options cluster. */
+/** Mounted only with steering on. #EXP-2696 (new-composer.json): md+ hosts
+ *  THE New composer INLINE in place of the agent row + card (no close, no
+ *  expand); phones its full-screen page. */
 export function ComposerPane({
-  teamId,
+  team,
   devices,
-  users,
   seed,
   onSeedConsumed,
   home = null,
 }: {
-  teamId: string
+  team: Team
   devices: SteerDevice[] | null
-  users: User[]
   seed: LaunchSeed | null
   onSeedConsumed: () => void
   home?: LaunchComposerHome | null
 }) {
   const { data: authSession } = useSession()
-  // S-3: the viewer's Assistant exists before the agent row lists it.
+  const me = authSession?.user?.id ?? null
+  const isMobile = useIsMobile()
+  // S-3: the viewer's Assistant exists before the tabs list it.
   // #EXP-2027: Home has no current team (an account-level ask).
-  useEnsureAssistant(home ? null : teamId)
-  const model = useLaunchComposer({
-    teamId,
+  useEnsureAssistant(home ? null : team.id)
+  const model = useNewComposer({
+    team,
+    me,
     devices,
     seed,
     onSeedConsumed,
-    // S-3 (composer-home.json `agentRow`): the New-chat composer picks its
-    // recipient, the viewer's Assistant preselected.
-    agentRow: true,
-    me: authSession?.user?.id ?? null,
-    home,
+    seedTeam: home?.seedTeam ?? null,
+    formFactor: formFactorOf(isMobile),
   })
   // #EXP-2027: `@` lists the roster of the team the send lands in.
-  const { users: effectiveUsers } = useTeamUsers(home ? model.teamId : undefined)
-  return <LaunchComposer model={model} users={home ? effectiveUsers : users} variant="home" />
+  const { users } = useTeamUsers(model.launch.teamId)
+  return (
+    <NewComposer
+      model={model}
+      users={users}
+      me={me}
+      presentation={composerPresentation(formFactorOf(isMobile), false, `home`)}
+      autoFocus={false}
+    />
+  )
 }

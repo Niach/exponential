@@ -631,7 +631,7 @@ async function focusComposer(page: Page): Promise<Locator> {
     .nth(1)
     .waitFor({ timeout: 15_000 })
     .catch(() => {})
-  const field = page.getByTestId(`agent-composer-field`)
+  const field = page.getByTestId(`new-composer-field`)
   await field.first().waitFor({ timeout: 30_000 })
   await field.first().click()
   return field.first()
@@ -772,7 +772,7 @@ async function recipeOpenShareTargets(page: Page): Promise<void> {
 
 /** NEW-2: the home composer's `/` menu — the team's prompts. */
 async function recipeTypeSlashInComposer(page: Page): Promise<void> {
-  const field = page.getByTestId(`agent-composer-field`).filter({ visible: true }).first()
+  const field = page.getByTestId(`new-composer-field`).filter({ visible: true }).first()
   await field.waitFor({ timeout: 30_000 })
   // Focus, never click: the composer's decorations can sit over the field.
   await field.focus()

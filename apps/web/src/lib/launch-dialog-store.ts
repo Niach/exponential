@@ -20,8 +20,15 @@ import type { LaunchSeed } from "@/lib/launch-seed"
 // `LaunchDialogHost` mounted in the team route.
 
 /** What a play button hands the launcher: the seed. EXP-1293: a start
- *  always opens its new chat, so the click's origin no longer rides. */
-export type LaunchDialogRequest = LaunchSeed
+ *  always opens its new chat, so the click's origin no longer rides.
+ *  #EXP-2696: the launcher IS the New composer; an opener may seed its tab
+ *  (`issue`, `agent:<id>`, `device:<id>`) and the Issue tab's board and
+ *  status. */
+export type LaunchDialogRequest = LaunchSeed & {
+  tab?: string
+  boardId?: string
+  statusId?: string
+}
 
 let pending: LaunchDialogRequest | null = null
 const listeners = new Set<() => void>()
@@ -34,6 +41,12 @@ function emit(): void {
 export function requestLaunchDialog(seed: LaunchDialogRequest): void {
   pending = seed
   emit()
+}
+
+/** #EXP-2696: open THE New composer (the New button, New issue, a
+ *  reopen): nothing seeded = the draft restores as it was. */
+export function openNewComposer(request: Omit<LaunchDialogRequest, `issueIds`> & { issueIds?: string[] } = {}): void {
+  requestLaunchDialog({ ...request, issueIds: request.issueIds ?? [] })
 }
 
 /** Shut it — on dismissal, and once a session has been started. */

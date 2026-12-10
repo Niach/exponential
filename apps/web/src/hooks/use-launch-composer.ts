@@ -1,7 +1,9 @@
 import { agentForwardText } from "@exp/domain-contract/session-brief"
 import { useWakeableDevices } from "@/components/devices/cloud-device"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useComposerDraft } from "@/hooks/use-composer-draft"
+import { useComposerDraft, type ComposerDraftField } from "@/hooks/use-composer-draft"
+import type { ComposerDraftTarget } from "@exp/domain-contract/composer-draft"
+import type { TeamFilter } from "@exp/domain-contract/new-composer"
 import { sendSessionMessage } from "@/lib/enet/send-sealed"
 import { inArray, useLiveQuery } from "@tanstack/react-db"
 import { useNavigate } from "@tanstack/react-router"
@@ -103,6 +105,8 @@ export interface ComposerAgent {
   /** #EXP-2668: its login (a profile id) and CLI, shown read-only. */
   account?: string | null
   cli?: string | null
+  /** #EXP-2696: the model its definition pins (null = none). */
+  model?: string | null
 }
 
 export type LaunchSubject =
@@ -359,6 +363,10 @@ export interface LaunchComposerModel {
   /** Uploading, or the start is in flight (the submit's pending spinner). */
   busy: boolean
   submit: () => Promise<void>
+  /** #EXP-2696: the synced draft behind the field (its `state` for `new:`). */
+  draft?: ComposerDraftField
+  /** #EXP-2696: drop the pending files (a discard). */
+  clearImages?: () => void
 }
 
 export function useLaunchComposer({
@@ -370,7 +378,28 @@ export function useLaunchComposer({
   agentRow: withAgentRow = false,
   me = null,
   home = null,
+  draftTarget,
+  teamFilter,
+  recipientPick,
+  issueRefIds,
+  initialImages,
+  keepImages,
 }: {
+  /** #EXP-2696: the draft the field writes (default: the team's New chat). */
+  draftTarget?: ComposerDraftTarget
+  /** #EXP-2696 (new-composer.json TEAM FILTER): the New composer's filter
+   *  drives the Assistant's teams and a Temporary session's. */
+  teamFilter?: TeamFilter
+  /** #EXP-2696: the New composer's selected tab owns the recipient (an
+   *  agent id or `TEMPORARY_PICK`): no subject moves it. */
+  recipientPick?: string | null
+  /** #EXP-2696: the issue chips in the text (their ids) ARE the issues
+   *  subject (a prompt picked off `/` still wins). */
+  issueRefIds?: readonly string[]
+  /** #EXP-2696: the pending files a remount picks up again. */
+  initialImages?: PendingAttachment[]
+  /** #EXP-2696: on unmount the pending files go here (kept, not revoked). */
+  keepImages?: (images: PendingAttachment[]) => void
   /** The composer's team (Home: the default team, which keys the draft and
    *  carries the Assistant's sends). */
   teamId: string
@@ -391,11 +420,20 @@ export function useLaunchComposer({
   onStarted?: (sessionId: string) => void
 }): LaunchComposerModel {
   const navigate = useNavigate()
-  const [subject, setSubject] = useState<LaunchSubject>(null)
+  const [subjectState, setSubject] = useState<LaunchSubject>(null)
+  // #EXP-2696: the New composer's chips are the issues subject.
+  const issueRefKey = issueRefIds?.join(`,`)
+  const subject = useMemo<LaunchSubject>(() => {
+    if (issueRefIds === undefined || subjectState?.kind === `prompt`) return subjectState
+    return issueRefIds.length > 0 ? { kind: `issues`, ids: [...issueRefIds] } : null
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subjectState, issueRefKey])
   // #FEED-219 (composer-draft.json): the field IS the team's New chat draft
   // (`newChat:<teamId>`, the home and the start dialog share it), synced.
-  const { text, setText } = useComposerDraft({ kind: `newChat`, id: teamId }, teamId)
-  const [images, setImages] = useState<PendingAttachment[]>([])
+  // #EXP-2696: the New composer's is the person's one `new:<userId>` row.
+  const draft = useComposerDraft(draftTarget ?? { kind: `newChat`, id: teamId }, teamId)
+  const { text, setText } = draft
+  const [images, setImages] = useState<PendingAttachment[]>(() => initialImages ?? [])
   const [repoId, setRepoId] = useState(``)
   const [sending, setSending] = useState(false)
   const imagesRef = useRef(images)
@@ -416,7 +454,8 @@ export function useLaunchComposer({
   )
   const teamAgents = useTeamAgentRows(withAgentRow ? (homeTeams ? homeTeamIds : [teamId]) : [], me)
   const agentRows = withAgentRow ? teamAgents : null
-  const [picked, setPicked] = useState<string | null>(null)
+  const [pickedState, setPicked] = useState<string | null>(null)
+  const picked = recipientPick !== undefined ? recipientPick : pickedState
   const agentRow = useMemo(
     () =>
       withAgentRow
@@ -437,11 +476,15 @@ export function useLaunchComposer({
     [myTeams]
   )
   const teamOf = useCallback((id: string) => pickTeams.find((team) => team.id === id) ?? null, [pickTeams])
-  const [teamsPicked, setTeamsPicked] = useState<string[] | null>(null)
+  const [teamsPickedState, setTeamsPicked] = useState<string[] | null>(null)
+  // #EXP-2696: the New composer's filter: All = every team (null).
+  const filterIds = teamFilter === undefined ? undefined : teamFilter === `all` ? null : teamFilter
+  const teamsPicked = filterIds !== undefined ? filterIds : teamsPickedState
   const toAssistant = recipient !== null && recipient.role === `assistant` && recipient.ownerId === me
   // #EXP-2027 (sidebar-tree.json HOME): a plain chat (Temporary session)
   // carries THE same Teams pick: at least one team, the first by default.
-  const [plainPicked, setPlainPicked] = useState<string[] | null>(null)
+  const [plainPickedState, setPlainPicked] = useState<string[] | null>(null)
+  const plainPicked = filterIds !== undefined ? filterIds : plainPickedState
   // The PRIMARY team (repos, prompts, skills, MCP servers, device) leads:
   // `?team=`'s preset while it stays picked, else the first in team order.
   const [primaryTeamId, setPrimaryTeamId] = useState<string | null>(null)
@@ -548,7 +591,9 @@ export function useLaunchComposer({
   // team agent's prompts and issues are its team's).
   const homeRef = useRef(homeTeams !== null)
   homeRef.current = homeTeams !== null
+  const fixedRecipient = recipientPick !== undefined
   useEffect(() => {
+    if (fixedRecipient) return
     if (homeRef.current && (subject?.kind === `issues` || subject?.kind === `prompt`)) {
       setPicked((current) => {
         const next = pickForSubject(subject?.kind, current)
@@ -558,6 +603,7 @@ export function useLaunchComposer({
       return
     }
     setPicked((current) => pickForSubject(subject?.kind, current))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subject])
   // #EXP-2027: a team change drops what belongs to the team left behind (a
   // prompt; issues of another team; an issue not synced yet stays).
@@ -793,8 +839,15 @@ export function useLaunchComposer({
     [text]
   )
 
+  const keepImagesRef = useRef(keepImages)
+  keepImagesRef.current = keepImages
   useEffect(
     () => () => {
+      // #EXP-2696: the New composer keeps its files for a reopen.
+      if (keepImagesRef.current) {
+        keepImagesRef.current(imagesRef.current)
+        return
+      }
       for (const image of imagesRef.current) URL.revokeObjectURL(image.url)
     },
     []
@@ -963,6 +1016,11 @@ export function useLaunchComposer({
     costHint: !overCap && !spansRepos && count > BATCH_COST_HINT_THRESHOLD,
     busy,
     submit,
+    draft,
+    clearImages: () => {
+      for (const image of imagesRef.current) URL.revokeObjectURL(image.url)
+      setImages([])
+    },
   }
 }
 
@@ -979,6 +1037,7 @@ interface ComposerAgentSource {
   deviceId?: string | null
   account?: string | null
   cli?: string | null
+  model?: string | null
 }
 
 function toComposerAgent(row: ComposerAgentSource): ComposerAgent {
@@ -994,5 +1053,6 @@ function toComposerAgent(row: ComposerAgentSource): ComposerAgent {
     ...(row.deviceId ? { deviceId: row.deviceId } : {}),
     ...(row.account ? { account: row.account } : {}),
     ...(row.cli ? { cli: row.cli } : {}),
+    ...(row.model ? { model: row.model } : {}),
   }
 }

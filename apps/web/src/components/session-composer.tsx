@@ -827,9 +827,11 @@ export function SessionComposer({
       <InlinePickerRow slotClassName="pt-1.5 text-sm text-foreground">
       <Composer
         opaque={opaque}
-        // #EXP-1762: the session screen's reply box is THE flat one-line
-        // card: `+` left, the context ring + send right, growing upward.
+        // #EXP-1762 / #EXP-2696 (new-composer.json): a session's reply box
+        // stays ONE rounded line: the text, then the device · account
+        // Selects, `+` and send, growing only while the text wraps.
         flat
+        className="rounded-3xl"
         strip={
           files.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
@@ -837,8 +839,15 @@ export function SessionComposer({
             </div>
           ) : undefined
         }
-        tools={
+        submit={
           <>
+            <span data-testid="session-composer-context" className="inline-flex min-w-0 max-w-[50vw] items-center pb-0.5">
+              <ComposerContextRow
+                className="px-0"
+                start={teamsPick ? <TeamScopePill pick={teamsPick} subtle disabled={sending || (row !== null && ended && appId === undefined)} /> : null}
+                picks={contextPicks}
+              />
+            </span>
             <ComposerOptionsMenu
               surface={surface}
               agent={agent}
@@ -872,10 +881,6 @@ export function SessionComposer({
               highlighted={files.length > 0}
             />
             <ComposerInlineTools ref={toolsRef} onFiles={addFiles} />
-          </>
-        }
-        submit={
-          <>
             {(percent !== null || weekly !== null) && (
               <MobilePopover open={usageOpen} onOpenChange={setUsageOpen}>
                 <MobilePopoverTrigger asChild>
@@ -941,7 +946,7 @@ export function SessionComposer({
             }}
             placeholder={placeholder}
             autoFocus={autoFocus}
-            className="max-h-60 min-h-0 resize-none border-0 bg-transparent px-1.5 py-2.5 shadow-none focus-visible:ring-0"
+            className="max-h-60 min-h-0 resize-none border-0 bg-transparent px-2 py-2.5 shadow-none focus-visible:ring-0"
             maxLength={SESSIONS_SEND_TEXT_MAX}
           />
           {menu.open && (
@@ -955,10 +960,6 @@ export function SessionComposer({
         </div>
       </Composer>
       </InlinePickerRow>
-      <ComposerContextRow
-        start={teamsPick ? <TeamScopePill pick={teamsPick} subtle disabled={sending || (row !== null && ended && appId === undefined)} /> : null}
-        picks={contextPicks}
-      />
       <Prompt
         open={confirming !== null}
         onOpenChange={(next) => {
