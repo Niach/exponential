@@ -1607,14 +1607,12 @@ mod tests {
         let mut branches: Vec<&str> = report.finished.iter().map(|swept| swept.branch.as_str()).collect();
         branches.sort();
         assert_eq!(branches, vec!["exp/EXP-61", "exp/session-aaaa1111"], "{report:?}");
-        assert_eq!(
-            report.leftovers(),
-            vec![(Some("aaaa1111-0000-0000-0000-000000000000"), "exp/leftover-aaaa1111")]
-        );
+        // #EXP-2694: its never-pushed branch takes the work; no leftover.
+        assert!(report.leftovers().is_empty(), "{report:?}");
         assert!(!stale.exists() && !orphan.exists());
         assert!(recent.exists() && young.exists() && foreign.exists());
-        assert!(origin_branch_exists(&origin, "exp/leftover-aaaa1111"));
-        assert!(!origin_branch_exists(&origin, "exp/session-aaaa1111"));
+        assert!(!origin_branch_exists(&origin, "exp/leftover-aaaa1111"));
+        assert!(origin_branch_exists(&origin, "exp/session-aaaa1111"));
         assert!(!origin_branch_exists(&origin, "exp/leftover-exp-EXP-62"));
         assert!(!branch_exists(&clone, "exp/session-aaaa1111"));
 

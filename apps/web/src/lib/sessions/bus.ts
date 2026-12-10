@@ -594,6 +594,11 @@ export const BUS_COPY = {
   session_offline_input: (label: string | null) =>
     `Waiting for ${label?.trim() || `its device`} to come back: it is offline, so its input waits there. A person sees it under Needs you.`,
   pr_opened: (number: number, url: string) => `Opened PR #${number}: ${url}`,
+  // #EXP-2694: its device kept unpushed work off the session's branch.
+  session_leftover: (ref: string) =>
+    ref.startsWith(`refs/exp-wip/`)
+      ? `Ended with unreleased work, kept on ${ref}: a message continues it with that work restored.`
+      : `Its device parked unpushed work on branch ${ref} (its own branch could not take it). Merge or cherry-pick it, or say it can go.`,
   // #EXP-2383: an unattended session nothing can wake (eagent watchdog.json DANGLING): the line on itself, then
   // its listeners' line once the turn that line caused left it dangling again.
   session_dangling: `Idle ${minutes.danglingMinutes} minutes with nothing left to wake you (no sub-session, no watch, no pending input). Continue the work, set a wakeOn, or end with exponential_sessions_write {op: "end", summary}.`,

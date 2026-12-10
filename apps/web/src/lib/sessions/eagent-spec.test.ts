@@ -87,6 +87,10 @@ describe(`eagent spec: the server's copy`, () => {
     expect(spec.danglingListenersText()).toBe(BUS_COPY.session_dangling_listeners)
     expect(DANGLING_WINDOW).toBe(spec.DANGLING_WINDOW)
     expect(spec.prOpenedText(7, `https://x.test/7`)).toBe(BUS_COPY.pr_opened(7, `https://x.test/7`))
+    // #EXP-2694: a parked leftover, and an ended session's hidden-ref keep.
+    for (const ref of [`exp/leftover-1a2b3c4d`, `refs/exp-wip/exp/EXP-2694`]) {
+      expect(spec.leftoverText(ref)).toBe(BUS_COPY.session_leftover(ref))
+    }
     for (const blocked of [
       { window: `weekly`, resetsAt: `2026-11-03T19:00:00.000Z` },
       { window: `session`, resetsAt: null },

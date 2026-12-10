@@ -65,6 +65,7 @@ import {
   loadCardForAnswer,
   stampAnsweredCard,
 } from "@/lib/sessions/answer"
+import { emitEventInTx } from "@/lib/events"
 import { BUS_COPY, busAsk, busLine, busListenerTrees, busRelayTurn, REPORT_REASONS, type ReportEndReason } from "@/lib/sessions/bus"
 import { lockBusRows } from "@/lib/sessions/locks"
 import { holdsWork } from "@/lib/sessions/park"
@@ -139,12 +140,25 @@ const uuid = z.string().uuid()
 const suggestionRef = z.object({ messageId: uuid, itemId: z.string().min(1).max(64) })
 
 /** #EXP-1618: a leftover branch the device names (`exp/leftover-<id8>`,
- *  maybe `-<n>`): nothing else reaches the line or the inbox. */
-const leftoverBranchSchema = z.string().regex(/^exp\/leftover-[a-z0-9]{1,8}(-[0-9])?$/)
+ *  maybe `-<n>`), or (#EXP-2694) the session's own hidden ref
+ *  `refs/exp-wip/<branch>` its work was handed to: nothing else reaches the
+ *  line or the inbox. */
+const leftoverBranchSchema = z
+  .string()
+  .max(255)
+  .regex(/^(exp\/leftover-[a-z0-9]{1,8}(-[0-9])?|refs\/exp-wip\/[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*)$/)
+  .refine((ref) => !ref.includes(`..`))
+
+/** #EXP-2694: the device kept the work on the session's own hidden ref,
+ *  which every later prepare of the session restores. */
+export const isWipRef = (ref: string) => ref.startsWith(`refs/exp-wip/`)
 
 /** #EXP-1618: the conversation's line for a leftover branch (the device's
  *  NEW-5 note, now the server's). */
-export const leftoverText = (branch: string) => `Unpushed work was kept on branch ${branch}.`
+export const leftoverText = (branch: string) =>
+  isWipRef(branch)
+    ? `Unreleased work was kept on ${branch}; it comes back when the session continues.`
+    : `Unpushed work was kept on branch ${branch}.`
 
 /** #EXP-1959: why a device's eNet gave up, so it holds no key holder
  *  (Rust `sealing::HolderOff::code`) → the line's words for it. */
@@ -1139,15 +1153,36 @@ export const sessionsRouter = router({
   /** #EXP-1618: the device parked a session's unpushed work on a leftover
    *  branch (its own branch refused the push). The session's conversation
    *  gets ONE server line naming it (`leftoverText`, never waking the
-   *  agent) and its starter an inbox row (`notifySessionLeftover`). */
+   *  agent) and its starter an inbox row (`notifySessionLeftover`).
+   *  #EXP-2694: so nothing is parked silently, its parent and watchers get a
+   *  WAKING bus line (`BUS_COPY.session_leftover`) and the team stream a
+   *  `session.leftover` event (an Assistant's trigger hears it). Work kept
+   *  on the session's own `refs/exp-wip/<branch>` comes back on its next
+   *  prepare: told only once the session has ENDED (nothing will continue
+   *  it unasked). */
   leftover: authedProcedure
     .input(z.object({ sessionId: uuid, branch: leftoverBranchSchema }))
     .mutation(async ({ ctx, input }) => {
       const session = await loadDeviceSession(ctx, input.sessionId)
       if (!session) return noOpTx(ctx.db)
+      if (isWipRef(input.branch) && session.status !== `ended`) return noOpTx(ctx.db)
       const txid = await ctx.db.transaction(async (tx) => {
         const txid = await generateTxId(tx)
         await postMovedMessage(tx, session, leftoverText(input.branch))
+        await busLine(tx, session, `session_interrupted`, BUS_COPY.session_leftover(input.branch), {
+          waking: true,
+          selfFallback: false,
+        })
+        const ids = { rootId: session.rootId, sessionId: session.id }
+        const full = { ...ids, branch: input.branch, title: session.title }
+        await emitEventInTx(tx, {
+          teamId: session.teamId,
+          name: `session.leftover`,
+          payload: session.shared ? full : ids,
+          ...(session.shared ? {} : { privateDetail: { origin: session, payload: full } }),
+          emittedBy: { server: true },
+          idempotencyKey: `session.leftover:${session.id}:${input.branch}`,
+        })
         return txid
       })
       void notifySessionLeftover(session.id, input.branch)
