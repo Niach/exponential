@@ -29,6 +29,9 @@ export async function replayRowReveal(serveScript: string): Promise<{ ran: numbe
     for (const c of (fixture as unknown as { cases: Case[] }).cases) {
       if (c.steps.some((s) => s.host)) continue
       ran++
+      // A pointer resting over a row is a real hover (CI's Chromium starts
+      // it at the top-left, over the first row): park it below the rows.
+      await page.mouse.move(470, 890)
       const forced = [...c.steps].reverse().find((s) => s.forced)?.forced
       await page.evaluate(([t, o]) => (window as unknown as { __xuiMount: (t: unknown, o: unknown) => Promise<void> }).__xuiMount(t, o), [c.tree, { width: 480, theme: `exponential`, forced }] as const)
       const painted = await page.evaluate((ids) => {

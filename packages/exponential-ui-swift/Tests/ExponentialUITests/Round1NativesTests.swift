@@ -95,7 +95,8 @@ final class Round1NativesTests: XCTestCase {
             m.setViewport(width: 390, height: 900)
             XCTAssertGreaterThan(m.nodes.count, 2, name)
             XCTAssertNil(m.nodes.first { $0.component == "Unknown" }, name)
-            let leaves = m.nodes.filter { $0.isLeaf && !$0.hidden && $0.layer == 0 }
+            // A `display: none` subtree (a reveal Row's hidden controls, #EXP-2685) paints no frame.
+            let leaves = m.nodes.filter { $0.isLeaf && !$0.hidden && $0.layer == 0 && !m.inDisplayNone($0.index) }
             XCTAssertFalse(leaves.isEmpty, name)
             for leaf in leaves {
                 XCTAssertGreaterThan(m.frame(leaf.index).width + m.frame(leaf.index).height, 0, "\(name) \(leaf.id) has a frame")
