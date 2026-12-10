@@ -315,6 +315,43 @@ impl PendingImages {
         }
     }
 
+    /// #EXP-2696 (composer-draft.json `state.attachmentIds`): the ids that
+    /// already landed, in strip order.
+    pub(crate) fn uploaded_ids(&self) -> Vec<String> {
+        self.pending.iter().filter_map(|item| item.uploaded_id.clone()).collect()
+    }
+
+    /// #EXP-2696: a kept draft's upload back on the strip (its marker is
+    /// already in the restored text, so none goes in), uploaded as `id`.
+    pub(crate) fn restore_uploaded(&mut self, id: String, filename: String, content_type: String, bytes: Vec<u8>) {
+        if self.pending.iter().any(|item| item.uploaded_id.as_deref() == Some(id.as_str())) {
+            return;
+        }
+        let is_file = !is_inline_image(&content_type);
+        let preview = pending_preview(&content_type, bytes);
+        self.pending.push(PendingImage {
+            key: self.next_key,
+            filename: filename.clone(),
+            content_type,
+            preview,
+            uploaded_id: Some(id),
+            uploaded_name: Some(filename),
+            is_file,
+        });
+        self.next_key += 1;
+    }
+
+    /// #EXP-2696: forget the uploads `keep_id` refuses (they landed in
+    /// another team than the send's): the next upload sends them again.
+    pub(crate) fn forget_uploads(&mut self, keep_id: impl Fn(&str) -> bool) {
+        for item in &mut self.pending {
+            if item.uploaded_id.as_deref().is_some_and(|id| !keep_id(id)) {
+                item.uploaded_id = None;
+                item.uploaded_name = None;
+            }
+        }
+    }
+
     /// The uploads to perform, in strip order.
     pub(crate) fn jobs(&self) -> Vec<UploadJob> {
         self.pending

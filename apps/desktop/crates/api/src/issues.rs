@@ -107,6 +107,11 @@ pub struct IssuesCreateInput {
     /// create's transaction. Skipped when absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// #EXP-2696 (new-composer.json): the New composer's early uploads
+    /// (the caller's owner-less files in the board's team), claimed as the
+    /// issue's Files in the create's transaction.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachment_ids: Option<Vec<String>>,
 }
 
 impl IssuesCreateInput {
@@ -125,6 +130,7 @@ impl IssuesCreateInput {
             parent_id: None,
             draft_id: None,
             session_id: None,
+            attachment_ids: None,
         }
     }
 }

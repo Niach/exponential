@@ -188,12 +188,75 @@ impl IssueDraft {
     }
 
     /// #EXP-2696 (new-composer.json `bottomRow.issue`): status · priority ·
-    /// assignee · labels; the team > board pick leads them (the host's),
-    /// the due date is not the New composer's.
-    pub(crate) fn property_chips(&self, prefix: &'static str, cx: &mut gpui::Context<Self>) -> Vec<AnyElement> {
-        let mut chips = self.chips(prefix, cx);
-        chips.pop();
-        chips
+    /// assignee · labels as THE genUI Select with the `subtle` trigger,
+    /// like every other bottom-row value (the team > board pick leads them,
+    /// the host's; the due date is not the New composer's). `prefix`
+    /// namespaces the kept Selects.
+    pub(crate) fn property_selects(&self, prefix: &str, disabled: bool, cx: &mut gpui::Context<Self>) -> Vec<AnyElement> {
+        let mut out = Vec::new();
+        // Status: the team's own rows (no duplicate row on a new issue).
+        let statuses = crate::queries::team_status_options(cx, &self.team_id);
+        let current = self.status.clone();
+        let resolved = statuses
+            .iter()
+            .find(|status| status.row_id.is_some() && status.row_id == current.status_id || (current.status_id.is_none() && status.anchor() == current.anchor))
+            .cloned()
+            .unwrap_or_else(|| domain::statuses::constructed_default(current.anchor));
+        let offered: Vec<domain::statuses::ResolvedStatus> =
+            crate::pickers::status_menu_options(&statuses, crate::pickers::StatusMenuScope::Assignable).into_iter().cloned().collect();
+        let mut props = domain::issue_property_select::status_select_props(&crate::property_select::status_rows(&offered), Some(&resolved.group_key), false, None);
+        let view = cx.entity().downgrade();
+        let picks = offered.clone();
+        out.push(subtle_select(prefix, "status", props.take(), disabled, Rc::new(move |value, _window, cx| {
+            let Some(status) = picks.iter().find(|status| status.group_key == value) else { return };
+            let pick = crate::pickers::StatusPick::from_resolved(status);
+            let _ = view.update(cx, |this, cx| {
+                this.status = pick;
+                cx.notify();
+            });
+        })));
+        // Priority.
+        let props = domain::issue_property_select::priority_select_props(self.priority.as_wire(), None);
+        let view = cx.entity().downgrade();
+        out.push(subtle_select(prefix, "priority", props, disabled, Rc::new(move |value, _window, cx| {
+            let priority = IssuePriority::from_wire(&value);
+            if priority == IssuePriority::Unknown {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| {
+                this.priority = priority;
+                cx.notify();
+            });
+        })));
+        // Assignee (#EXP-1383: a solo team with agents keeps it).
+        if self.solo_member_id.is_none() || self.has_agents || self.assignee_agent_id.is_some() {
+            let users = queries::team_users(cx, &self.team_id);
+            let agents = queries::team_agents(cx, &self.team_id);
+            let props = assignee_props(&users, &agents, self.assignee_id.as_deref(), self.assignee_agent_id.as_deref());
+            let view = cx.entity().downgrade();
+            out.push(subtle_select(prefix, "assignee", props, disabled, Rc::new(move |value, _window, cx| {
+                let value = (value != UNASSIGNED_OPTION).then_some(value);
+                let assignee = crate::picker::assignee_picker::assignee_from_value(value.as_deref());
+                let _ = view.update(cx, |this, cx| {
+                    this.assignee_id = assignee.user_id().map(str::to_string);
+                    this.assignee_agent_id = assignee.agent_id().map(str::to_string);
+                    cx.notify();
+                });
+            })));
+        }
+        // Labels (several).
+        let labels = queries::team_labels(cx, &self.team_id);
+        let props = labels_props(&labels, &self.selected_label_ids);
+        let view = cx.entity().downgrade();
+        let known: Vec<String> = labels.iter().map(|label| label.id.clone()).collect();
+        out.push(subtle_select(prefix, "labels", props, disabled, Rc::new(move |raw, _window, cx| {
+            let next: Vec<String> = raw.split(',').filter(|id| known.iter().any(|known| known == id)).map(str::to_string).collect();
+            let _ = view.update(cx, |this, cx| {
+                this.selected_label_ids = next;
+                cx.notify();
+            });
+        })));
+        out
     }
 
     fn status_chip(&self, prefix: &'static str, cx: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -430,6 +493,68 @@ impl IssueDraft {
     }
 }
 
+/// #EXP-2696: the assignee Select's `Unassigned` row (a Select reports no
+/// empty value).
+const UNASSIGNED_OPTION: &str = "unassigned";
+
+/// One bottom-row value: THE genUI Select, `subtle`, its own trigger.
+fn subtle_select(prefix: &str, slot: &str, mut props: serde_json::Value, disabled: bool, on_change: crate::select_host::OnSelectChange) -> AnyElement {
+    props["triggerVariant"] = serde_json::json!("subtle");
+    props["name"] = serde_json::json!(format!("{prefix}-{slot}"));
+    if disabled {
+        props["disabled"] = serde_json::json!(true);
+    }
+    let key = SharedString::from(format!("{prefix}-{slot}"));
+    crate::select_host::SelectHost { key: key.clone(), element_id: key, props, mount: None, style: None, open: false, open_on_mount: false, on_change }.render()
+}
+
+/// The assignee Select's props: Unassigned, the members, then the team's
+/// agents (an agent's value is its `agent:` key). Pure.
+fn assignee_props(users: &[User], agents: &[domain::agent_settings::AgentActorRow], assignee_id: Option<&str>, assignee_agent_id: Option<&str>) -> serde_json::Value {
+    let mut options = vec![serde_json::json!({"label": "Unassigned", "value": UNASSIGNED_OPTION, "icon": "ui-assignee"})];
+    options.extend(users.iter().map(|user| {
+        let mut option = serde_json::json!({"label": display_name(user), "value": user.id});
+        match user.image.as_deref().filter(|image| !image.is_empty()) {
+            Some(image) => option["image"] = serde_json::json!(image),
+            None => option["icon"] = serde_json::json!("ui-assignee"),
+        }
+        option
+    }));
+    options.extend(agents.iter().map(|agent| {
+        let mut option = serde_json::json!({
+            "label": agent.name,
+            "value": crate::picker::assignee_picker::agent_value(&agent.id),
+            "icon": crate::icons::agent_icon_name(agent.icon.as_deref()),
+            "section": "Agents",
+        });
+        if let Some(color) = agent.color.as_deref().filter(|color| !color.is_empty()) {
+            option["iconColor"] = serde_json::json!(color);
+        }
+        option
+    }));
+    let value = match crate::picker::assignee_picker::assignee_value(assignee_id, assignee_agent_id) {
+        value if value.is_empty() => UNASSIGNED_OPTION.to_string(),
+        value => value,
+    };
+    serde_json::json!({"name": "assignee", "label": "Assignee", "title": "Assignee", "placeholder": "Assignee", "searchable": true, "value": value, "options": options})
+}
+
+/// The labels Select's props (several, searchable). Pure.
+fn labels_props(labels: &[Label], selected: &[String]) -> serde_json::Value {
+    let options: Vec<serde_json::Value> = labels
+        .iter()
+        .map(|label| {
+            let mut option = serde_json::json!({"label": label.name, "value": label.id, "icon": "tag"});
+            if let Some(color) = label.color.as_deref().filter(|color| !color.is_empty()) {
+                option["iconColor"] = serde_json::json!(color);
+            }
+            option
+        })
+        .collect();
+    let value = selected.iter().filter(|id| labels.iter().any(|label| &label.id == *id)).cloned().collect::<Vec<_>>().join(",");
+    serde_json::json!({"name": "labels", "label": "Labels", "title": "Labels", "placeholder": "Labels", "multiple": true, "searchable": true, "countLabel": "{count} labels", "value": value, "options": options})
+}
+
 /// The entity never paints itself — the host arranges [`Self::chips`].
 impl Render for IssueDraft {
     fn render(&mut self, _window: &mut Window, _cx: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -617,4 +742,37 @@ pub(crate) fn spawn_create(
             let _ = window.update(|window, cx| on_done(Ok(issue_id), window, cx));
         })
         .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #EXP-2696: the assignee Select: Unassigned (a real value), the
+    /// members, then the agents under their own header.
+    #[test]
+    fn the_assignee_select_lists_unassigned_members_then_agents() {
+        let users: Vec<User> = vec![serde_json::from_value(serde_json::json!({"id": "u1", "name": "Ada"})).unwrap()];
+        let agents = vec![domain::agent_settings::AgentActorRow { id: "a1".into(), name: "Builder".into(), icon: None, color: Some("#ff0000".into()) }];
+        let props = assignee_props(&users, &agents, None, None);
+        assert_eq!(props["value"], UNASSIGNED_OPTION);
+        let values: Vec<&str> = props["options"].as_array().unwrap().iter().map(|o| o["value"].as_str().unwrap()).collect();
+        assert_eq!(values, [UNASSIGNED_OPTION, "u1", crate::picker::assignee_picker::agent_value("a1").as_str()]);
+        assert_eq!(props["options"][2]["section"], "Agents");
+        assert_eq!(assignee_props(&users, &agents, None, Some("a1"))["value"], crate::picker::assignee_picker::agent_value("a1"));
+    }
+
+    /// #EXP-2696: the labels Select is several, its value the picked ids
+    /// the team still has.
+    #[test]
+    fn the_labels_select_is_multiple() {
+        let labels: Vec<Label> = vec![
+            serde_json::from_value(serde_json::json!({"id": "l1", "team_id": "t", "name": "bug", "color": "#f00"})).unwrap(),
+            serde_json::from_value(serde_json::json!({"id": "l2", "team_id": "t", "name": "ui"})).unwrap(),
+        ];
+        let props = labels_props(&labels, &["l2".into(), "gone".into()]);
+        assert_eq!(props["multiple"], true);
+        assert_eq!(props["value"], "l2");
+        assert_eq!(props["options"][0]["iconColor"], "#f00");
+    }
 }

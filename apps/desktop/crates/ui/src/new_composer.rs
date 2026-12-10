@@ -24,7 +24,7 @@ use domain::new_composer::{
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, SharedString, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{h_flex, ActiveTheme as _, Icon, Sizable as _};
+use gpui_component::{h_flex, ActiveTheme as _, Icon};
 use serde_json::{json, Value};
 
 use crate::controls::WebControl as _;
@@ -374,12 +374,12 @@ pub(crate) fn draft_dot(cx: &App) -> AnyElement {
 
 /// "Draft saved · Reopen": a closing composer kept its draft; Reopen opens
 /// it again, floating, restored.
-pub(crate) fn draft_saved_toast(window: &mut Window, cx: &mut App) {
+pub(crate) fn draft_saved_toast(cx: &mut App) {
     let copy = &NEW_COMPOSER.copy;
     let toast = crate::toast::Toast::info(copy.draft_saved.clone()).action(copy.reopen.clone(), |window, cx| {
         crate::composer_dialog::open_new(window, cx, crate::navigation::ChatSeed::default());
     });
-    crate::toast::show(toast, window, cx);
+    crate::toast::show_in_active_window(toast, cx);
 }
 
 #[cfg(test)]

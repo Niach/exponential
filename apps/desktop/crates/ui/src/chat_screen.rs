@@ -507,8 +507,15 @@ pub(crate) struct ChatScreenView {
     pending_issue_seed: Option<domain::composer_draft::DraftIssue>,
     /// #EXP-2696: the Issue tab's board (team > board).
     issue_board: Option<String>,
-    /// #EXP-2696: an agent's model picked in the bottom row.
-    agent_model: Option<String>,
+    /// #EXP-2696: each agent's model picked in the bottom row (agent id →
+    /// model); it rides that agent's message (`sessions.send({agentId,
+    /// model})`).
+    agent_models: std::collections::HashMap<String, String>,
+    /// #EXP-2696: the team each early upload landed in (attachment id →
+    /// team): a send / Create in another team uploads it again.
+    upload_teams: std::collections::HashMap<String, String>,
+    /// #EXP-2696: an early upload is in flight.
+    uploading_early: bool,
     /// #EXP-2696: the floating composer is expanded.
     expanded: bool,
     /// #EXP-2696: an issue create is in flight.
@@ -599,20 +606,13 @@ impl ChatScreenView {
             // content keeps it as the draft and says so.
             cx.on_release(|this, cx| {
                 this.draft.leave(cx);
-                let content = {
-                    let text = this.input.read(cx).value().to_string();
-                    let title = this.title.read(cx).value().to_string();
-                    domain::new_composer::composer_has_content(&text, Some(&title), &[])
-                };
+                // Escape, close, a click outside: only a composer with
+                // content (text, a title, a file) says "Draft saved"; an
+                // empty one closes silently.
+                let content = this.has_content(cx);
                 let how = if this.sent_away { domain::new_composer::ComposerDismiss::Sent } else { domain::new_composer::ComposerDismiss::Close };
                 if this.in_dialog() && domain::new_composer::composer_dismiss(how, content).toast {
-                    cx.defer(|cx| {
-                        let copy = &domain::new_composer::NEW_COMPOSER.copy;
-                        let toast = crate::toast::Toast::info(copy.draft_saved.clone()).action(copy.reopen.clone(), |window, cx| {
-                            crate::composer_dialog::open_new(window, cx, ChatSeed::default());
-                        });
-                        crate::toast::show_in_active_window(toast, cx);
-                    });
+                    cx.defer(crate::new_composer::draft_saved_toast);
                 }
             }),
         ];
@@ -727,7 +727,9 @@ impl ChatScreenView {
             issue_props: None,
             pending_issue_seed: None,
             issue_board: None,
-            agent_model: None,
+            agent_models: std::collections::HashMap::new(),
+            upload_teams: std::collections::HashMap::new(),
+            uploading_early: false,
             expanded: false,
             creating: false,
             restored: false,
@@ -1968,7 +1970,7 @@ impl ChatScreenView {
     /// is the deleted dialog's: the machine, then the tooling, then the
     /// picked MCP servers, then the subject's own rules.
     fn launch_blocker(&self, cx: &mut App) -> Option<SharedString> {
-        if self.sending {
+        if self.sending || self.uploading_early {
             return Some("Uploading images…".into());
         }
         if self.team_id.is_none() {
@@ -2086,13 +2088,12 @@ impl ChatScreenView {
         }
         // #EXP-1714: a message to an agent uploads into ITS team (the global
         // Assistant's personal team, where its chat claims them).
-        let Some(team_id) = self
-            .selected_agent(cx)
-            .and_then(|agent| agent.team_id)
-            .or_else(|| self.team_id.clone())
-        else {
+        let Some(team_id) = self.send_team(cx) else {
             return;
         };
+        // #EXP-2696: an early upload of another team goes up again here.
+        let teams = self.upload_teams.clone();
+        self.images.forget_uploads(|id| teams.get(id).is_some_and(|team| *team == team_id));
         let Some(transport) = queries::attachment_transport(cx) else {
             crate::action_error::failed_action("upload", "the attachment", None, cx);
             return;
@@ -2227,7 +2228,7 @@ impl ChatScreenView {
             // #EXP-2696 (new-composer.json `bottomRow.agent`): a model picked
             // for an agent that pins none.
             if agent.model.is_none() {
-                input.model = self.agent_model.clone();
+                input.model = self.agent_models.get(&agent.id).cloned();
             }
             return Ok((input, StartRoute::Agent(agent.id)));
         }
@@ -2464,11 +2465,14 @@ impl ChatScreenView {
         cx: &mut gpui::Context<Self>,
     ) {
         self.notice = self.images.stage(images, &self.input, window, cx);
+        // #EXP-2696: a pick uploads AT ONCE so the draft keeps it by id.
+        self.upload_early(window, cx);
         cx.notify();
     }
 
     fn remove_image(&mut self, key: u64, window: &mut Window, cx: &mut gpui::Context<Self>) {
         self.images.remove(key, &self.input, window, cx);
+        self.save_state(cx);
         cx.notify();
     }
 

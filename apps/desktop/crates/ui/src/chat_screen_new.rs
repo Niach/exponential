@@ -36,6 +36,28 @@ fn priority_of(number: i64) -> domain::IssuePriority {
     }
 }
 
+/// A model list as Select options; a current model outside it (a pinned
+/// id) still reads as itself.
+fn model_options(choices: &[(&str, &str)], current: &str) -> Vec<ContextOption> {
+    let mut options: Vec<ContextOption> =
+        choices.iter().map(|(label, value)| ContextOption { value: (*value).to_string(), label: (*label).to_string(), ..Default::default() }).collect();
+    if !current.is_empty() && !options.iter().any(|option| option.value == current) {
+        options.push(ContextOption { value: current.to_string(), label: current.to_string(), ..Default::default() });
+    }
+    options
+}
+
+/// An issue description from the composer's text: the `[Image #N]`
+/// markers go (the files ride as the issue's Files).
+fn strip_image_markers(text: &str) -> String {
+    text.lines()
+        .map(|line| domain::plain_text::without_image_markers(line).map_or_else(|| line.to_string(), |out| out.trim_end().to_string()))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
 impl ChatScreenView {
     // ── tabs ──────────────────────────────────────────────────────────────
 
@@ -257,15 +279,29 @@ impl ChatScreenView {
         if let Some(props) = &self.issue_props {
             props.read(cx).apply_to_create(&mut input);
         }
-        let description = self.input.read(cx).value().trim().to_string();
+        // The files ride as the issue's Files: their markers leave the text.
+        let description = strip_image_markers(&self.input.read(cx).value());
         if !description.is_empty() {
             input.description = Some(description.clone());
         }
+        // The uploads that landed in the board's team are claimed by id
+        // (`issues.create({attachmentIds})`); the rest upload after it.
+        let board_team = self.issue_team(cx);
+        let mut claimed = Vec::new();
+        let mut staged_files = Vec::new();
+        for item in self.images.items() {
+            let fits = item.uploaded_id.as_ref().is_some_and(|id| board_team.is_some() && self.upload_teams.get(id) == board_team.as_ref());
+            match item.uploaded_id.clone().filter(|_| fits) {
+                Some(id) => claimed.push(id),
+                None => staged_files.push((item.filename.clone(), item.content_type.clone(), std::sync::Arc::new(item.preview.bytes.clone()), true)),
+            }
+        }
+        input.attachment_ids = (!claimed.is_empty()).then_some(claimed);
         self.creating = true;
         cx.notify();
         let view = cx.entity().downgrade();
         crate::issue_draft::spawn_create(
-            crate::issue_draft::CreateJob { input, markdown: description.clone(), stripped_description: description, staged_images: Vec::new(), staged_files: Vec::new() },
+            crate::issue_draft::CreateJob { input, markdown: description.clone(), stripped_description: description, staged_images: Vec::new(), staged_files },
             window,
             cx,
             move |result, window, cx| {
@@ -274,7 +310,7 @@ impl ChatScreenView {
                     this.creating = false;
                     match result {
                         Ok(issue_id) => {
-                            this.discard_draft(window, cx);
+                            this.discard(window, cx);
                             if this.in_dialog() {
                                 this.sent_away = true;
                                 clear_open_dialog(cx.entity().entity_id(), cx);
@@ -317,11 +353,16 @@ impl ChatScreenView {
             picks: DraftPicks {
                 device_id: self.device.picked.clone(),
                 account: self.launch.as_ref().map(|launch| launch.account_key()).filter(|key| !key.is_empty()),
-                model: self.launch.as_ref().map(|launch| launch.model_menu(cx).1).filter(|model| !model.is_empty()),
-                effort: None,
+                // An agent tab's model is that agent's pick, not the
+                // device launcher's (web `use-new-composer`).
+                model: match self.selected_tab(cx).filter(|tab| tab.kind == ComposerTabKind::Agent).and_then(|tab| tab.target_id().map(str::to_string)) {
+                    Some(agent) => self.agent_models.get(&agent).cloned(),
+                    None => self.launch.as_ref().map(|launch| launch.model_menu(cx).1).filter(|model| !model.is_empty()),
+                },
+                effort: self.launch.as_ref().map(|launch| launch.composer_menu(cx).effort_picked).filter(|effort| !effort.is_empty()),
                 repository_id: self.repo_picked.clone(),
             },
-            attachment_ids: Vec::new(),
+            attachment_ids: self.images.uploaded_ids(),
             expanded: self.expanded,
         }
     }
@@ -340,7 +381,7 @@ impl ChatScreenView {
     pub(super) fn has_content(&self, cx: &App) -> bool {
         let text = self.input.read(cx).value().to_string();
         let title = self.title.read(cx).value().to_string();
-        domain::new_composer::composer_has_content(&text, Some(&title), &[]) || !self.images.is_empty()
+        domain::new_composer::composer_has_content(&text, Some(&title), &self.images.uploaded_ids()) || !self.images.is_empty()
     }
 
     /// Restore the `new:` row once the shapes are in: its text follows the
@@ -397,6 +438,27 @@ impl ChatScreenView {
         if let Some(device) = state.picks.device_id.clone() {
             self.set_device(device, window, cx);
         }
+        // An agent tab's model goes back to that agent; a device tab's
+        // model and effort to the launcher.
+        let restored_agent = state.tab.as_deref().and_then(|tab| tab.strip_prefix("agent:")).map(str::to_string);
+        match (restored_agent, state.picks.model.clone()) {
+            (Some(agent), Some(model)) => {
+                self.agent_models.insert(agent, model);
+            }
+            (None, model) => {
+                let effort = state.picks.effort.clone();
+                if let Some(launch) = self.launch.as_mut() {
+                    if let Some(model) = model.as_deref() {
+                        launch.pick_model(model, window, cx);
+                    }
+                    if let Some(effort) = effort.as_deref() {
+                        launch.pick_effort(effort, window, cx);
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.restore_files(state.attachment_ids.clone(), window, cx);
         if let Some(repo) = state.picks.repository_id.clone() {
             self.repo_seed = Some(repo);
             self.apply_repo_seed();
@@ -421,6 +483,7 @@ impl ChatScreenView {
     pub(super) fn discard(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
         self.images = PendingImages::default();
+        self.upload_teams.clear();
         self.clear_subject(cx);
         self.discard_draft(window, cx);
         cx.notify();
@@ -554,37 +617,14 @@ impl ChatScreenView {
             match field.id.as_str() {
                 "device" => values.push(device.clone().render()),
                 "account" => values.push(account.clone().render()),
-                "model" => {
-                    let options: Vec<ContextOption> =
-                        runner.models.iter().map(|(label, value)| ContextOption { value: (*value).to_string(), label: (*label).to_string(), ..Default::default() }).collect();
-                    let select = match (field.mode, agent.as_ref()) {
-                        (ComposerFieldMode::Read, Some(agent)) => ContextSelect::read(key, ContextSlot::Model, agent.model.clone(), None, MENU_MODEL.to_string()),
-                        _ => {
-                            let view = view.clone();
-                            ContextSelect {
-                                key: key.into(),
-                                slot: ContextSlot::Model,
-                                value: options.iter().find(|o| o.value == runner.model_picked).map(|o| o.value.clone()),
-                                options,
-                                placeholder: MENU_MODEL.to_string(),
-                                disabled: self.sending,
-                                on_pick: Some(Rc::new(move |value, window, cx| {
-                                    if let Some(view) = view.upgrade() {
-                                        view.update(cx, |this, cx| {
-                                            if this.to_agent(cx) {
-                                                this.agent_model = Some(value.clone());
-                                            }
-                                            ChatScreenView::launch_access(this).pick_model(&value, window, cx);
-                                            this.save_state(cx);
-                                            cx.notify();
-                                        });
-                                    }
-                                })),
-                            }
-                        }
-                    };
-                    values.push(select.render());
-                }
+                "model" => match agent.as_ref() {
+                    Some(agent) => values.push(self.agent_model_select(key, agent, field.mode, cx).render()),
+                    None => {
+                        let (model, effort) = self.launch_model_selects(key, cx);
+                        values.push(model.render());
+                        values.extend(effort.map(ContextSelect::render));
+                    }
+                },
                 "repository" if !runner.repos.is_empty() => {
                     let repos = runner.repos.clone();
                     let view = view.clone();
@@ -651,9 +691,198 @@ impl ChatScreenView {
         };
         let mut values = vec![pill.render(cx)];
         if let Some(props) = self.issue_props.clone() {
-            values.extend(props.update(cx, |props, cx| props.property_chips("new-composer", cx)));
+            let creating = self.creating;
+            values.extend(props.update(cx, |props, cx| props.property_selects("new-composer", creating, cx)));
         }
         values
+    }
+
+    /// An agent tab's model value: the definition's pin (read-only), else
+    /// this composer's pick, else the conversation's model, else the
+    /// device default it runs with. Never a "Default" row: the list is
+    /// every model, explicitly.
+    fn agent_model_select(&self, key: &str, agent: &domain::rows::AgentDefRow, mode: ComposerFieldMode, cx: &gpui::Context<Self>) -> ContextSelect {
+        use coding::CodingAgentExt as _;
+        let cli = agent.cli.as_deref().and_then(coding::CodingAgent::parse).unwrap_or(coding::CodingAgent::Claude);
+        let conversation = crate::session_data::my_conversation(&agent.id, cx).and_then(|row| row.model).filter(|model| !model.is_empty());
+        let current = agent
+            .model
+            .clone()
+            .or_else(|| self.agent_models.get(&agent.id).cloned())
+            .or(conversation)
+            .unwrap_or_else(|| cli.default_model().to_string());
+        let options = model_options(crate::coding_selects::model_choices_for(cli), &current);
+        if mode == ComposerFieldMode::Read {
+            let label = options.iter().find(|option| option.value == current).map(|option| option.label.clone());
+            return ContextSelect::read(key, ContextSlot::Model, label, None, MENU_MODEL.to_string());
+        }
+        let agent_id = agent.id.clone();
+        let weak = cx.entity().downgrade();
+        ContextSelect {
+            key: key.to_string().into(),
+            slot: ContextSlot::Model,
+            options,
+            value: Some(current),
+            placeholder: MENU_MODEL.to_string(),
+            disabled: self.sending,
+            on_pick: Some(Rc::new(move |value, _window, cx| {
+                if let Some(view) = weak.upgrade() {
+                    view.update(cx, |this, cx| {
+                        this.agent_models.insert(agent_id.clone(), value);
+                        this.save_state(cx);
+                        cx.notify();
+                    });
+                }
+            })),
+        }
+    }
+
+    /// A device tab's model and effort values (the launcher's picks): the
+    /// model always explicit (the device default when nothing is picked),
+    /// the effort's levels without a "default" row.
+    fn launch_model_selects(&self, key: &str, cx: &gpui::Context<Self>) -> (ContextSelect, Option<ContextSelect>) {
+        use coding::CodingAgentExt as _;
+        let Some(launch) = self.launch.as_ref() else {
+            return (ContextSelect::read(key, ContextSlot::Model, None, None, MENU_MODEL.to_string()), None);
+        };
+        let (models, picked) = launch.model_menu(cx);
+        let current = Some(picked).filter(|model| !model.is_empty()).unwrap_or_else(|| launch.agent.default_model().to_string());
+        let weak = cx.entity().downgrade();
+        let model = ContextSelect {
+            key: key.to_string().into(),
+            slot: ContextSlot::Model,
+            options: model_options(models, &current),
+            value: Some(current),
+            placeholder: MENU_MODEL.to_string(),
+            disabled: self.sending,
+            on_pick: Some(Rc::new(move |value, window, cx| {
+                if let Some(view) = weak.upgrade() {
+                    view.update(cx, |this, cx| {
+                        ChatScreenView::launch_access(this).pick_model(&value, window, cx);
+                        this.save_state(cx);
+                        cx.notify();
+                    });
+                }
+            })),
+        };
+        let menu = launch.composer_menu(cx);
+        let options: Vec<ContextOption> = menu
+            .effort_choices
+            .iter()
+            .filter(|(_, value)| !value.is_empty())
+            .map(|(label, value)| ContextOption { value: (*value).to_string(), label: (*label).to_string(), ..Default::default() })
+            .collect();
+        let weak = cx.entity().downgrade();
+        let effort = (!options.is_empty()).then(|| ContextSelect {
+            key: key.to_string().into(),
+            slot: ContextSlot::Effort,
+            value: Some(menu.effort_picked.clone()).filter(|value| options.iter().any(|option| &option.value == value)),
+            options,
+            placeholder: menu.effort_label.to_string(),
+            disabled: self.sending,
+            on_pick: Some(Rc::new(move |value, window, cx| {
+                if let Some(view) = weak.upgrade() {
+                    view.update(cx, |this, cx| {
+                        ChatScreenView::launch_access(this).pick_effort(&value, window, cx);
+                        this.save_state(cx);
+                        cx.notify();
+                    });
+                }
+            })),
+        });
+        (model, effort)
+    }
+
+    // ── files ─────────────────────────────────────────────────────────────
+
+    /// The team a send's files upload into (#EXP-1714: an agent's own
+    /// team, the global Assistant's personal one; else the chat's).
+    pub(super) fn send_team(&self, cx: &App) -> Option<String> {
+        self.selected_agent(cx).and_then(|agent| agent.team_id).or_else(|| self.team_id.clone())
+    }
+
+    /// #EXP-2696 (composer-draft.json `state.attachmentIds`): every staged
+    /// file uploads AT ONCE as an owner-less upload of the team the send
+    /// (or the Issue tab's board) goes to, so the draft keeps it by id.
+    pub(super) fn upload_early(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        if self.uploading_early {
+            return;
+        }
+        let team = if self.on_issue_tab(cx) { self.issue_team(cx) } else { self.send_team(cx) };
+        let Some(team_id) = team else { return };
+        let jobs = self.images.jobs();
+        let fresh: Vec<u64> = jobs.iter().filter(|job| job.uploaded_id.is_none()).map(|job| job.key).collect();
+        if fresh.is_empty() {
+            return;
+        }
+        let Some(transport) = queries::attachment_transport(cx) else { return };
+        self.uploading_early = true;
+        cx.notify();
+        let upload_team = team_id.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    composer_images::upload_all(jobs, |filename, content_type, bytes| transport.upload_team_session_file(&upload_team, filename, content_type, bytes))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.uploading_early = false;
+                let (resolved, failed) = match &outcome {
+                    Ok(resolved) => (resolved.as_slice(), None),
+                    Err((resolved, error)) => (resolved.as_slice(), Some(error.clone())),
+                };
+                this.images.note_uploaded(resolved);
+                for (key, id, _) in resolved {
+                    if fresh.contains(key) {
+                        this.upload_teams.insert(id.clone(), team_id.clone());
+                    }
+                }
+                if let Some(error) = failed {
+                    log::warn!("[ui] new composer early upload failed: {error}");
+                } else {
+                    // A file staged while this ran goes up next.
+                    this.upload_early(window, cx);
+                }
+                this.save_state(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// A kept draft's files back from their ids, in their order (their
+    /// markers are in the restored text already).
+    fn restore_files(&mut self, ids: Vec<String>, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let have = self.images.uploaded_ids();
+        let ids: Vec<String> = ids.into_iter().filter(|id| !have.contains(id)).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let Some(trpc) = queries::trpc_client(cx) else { return };
+        cx.spawn_in(window, async move |this, cx| {
+            let fetched = cx
+                .background_executor()
+                .spawn(async move {
+                    ids.into_iter()
+                        .filter_map(|id| match api::attachments::fetch_attachment(&trpc, &id) {
+                            Ok((name, content_type, bytes)) => Some((id, name, content_type, bytes)),
+                            Err(err) => {
+                                log::warn!("[ui] new composer: draft file {id} is gone: {err}");
+                                None
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                for (id, name, content_type, bytes) in fetched {
+                    this.images.restore_uploaded(id, name, content_type, bytes);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// The device and account values (composer-context-row.json, launch):
@@ -757,5 +986,23 @@ mod tests {
             assert_eq!(priority_of(priority_number(priority).unwrap()), priority);
         }
         assert_eq!(priority_number(domain::IssuePriority::High), Some(2));
+    }
+
+    /// Create files the text without the file markers.
+    #[test]
+    fn the_description_drops_the_markers() {
+        assert_eq!(strip_image_markers("crop [Image #1] here\n[Image #2]\nthanks"), "crop here\n\nthanks");
+        assert_eq!(strip_image_markers("  plain  "), "plain");
+    }
+
+    /// Every model explicitly, never a "Default" row; a pinned id outside
+    /// the list still reads as itself.
+    #[test]
+    fn the_model_list_is_explicit() {
+        let options = model_options(crate::coding_selects::model_choices_for(coding::CodingAgent::Claude), "opus");
+        assert!(options.iter().all(|option| !option.value.is_empty() && !option.label.contains("Default")));
+        assert_eq!(options.len(), crate::coding_selects::model_choices_for(coding::CodingAgent::Claude).len());
+        let pinned = model_options(crate::coding_selects::model_choices_for(coding::CodingAgent::Claude), "claude-x-1");
+        assert_eq!(pinned.last().map(|option| option.label.as_str()), Some("claude-x-1"));
     }
 }
