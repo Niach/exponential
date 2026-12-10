@@ -50,7 +50,7 @@ describe(`new-composer.json`, () => {
   }
   for (const c of fixture.presentationCases) {
     test(`presentation: ${c.name}`, () => {
-      expect(composerPresentation(c.input.formFactor as ComposerFormFactor, c.input.expanded)).toBe(c.expected)
+      expect(composerPresentation(c.input.formFactor as ComposerFormFactor, c.input.expanded, c.input.host as `dialog` | `home`)).toBe(c.expected)
     })
   }
 })

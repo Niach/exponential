@@ -174,10 +174,16 @@ export function composerHasContent(draft: {
   )
 }
 
-export type ComposerPresentation = `fullscreen` | `floating` | `expanded`
+export type ComposerPresentation = `fullscreen` | `floating` | `expanded` | `inline`
 
-/** How the composer stands: phones always full screen. */
-export function composerPresentation(formFactor: ComposerFormFactor, expanded: boolean): ComposerPresentation {
+/** How the composer stands: phones always full screen; md+ the home page
+ *  hosts it inline, every other opener floats it. */
+export function composerPresentation(
+  formFactor: ComposerFormFactor,
+  expanded: boolean,
+  host: `dialog` | `home` = `dialog`
+): ComposerPresentation {
   if (formFactor === `phone`) return `fullscreen`
-  return expanded ? `expanded` : `floating`
+  if (expanded) return `expanded`
+  return host === `home` ? `inline` : `floating`
 }

@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2696 (owner 2026-12-10, plan v2 approved; SUPERSEDES the launch dialog's 'Start a session' title, its 'Implement …' subject line and implement button, composer-home.json's AGENT ROW (the round circles) and composer-context-row.json (#EXP-2668, parked), and REPLACES the New issue draft PAGE of issue-draft.json as the place a new issue is written): THE NEW COMPOSER, ONE for issues and chats behind the one New button, x4 the same (web components/new-composer/, desktop ui::new_composer, iOS NewComposerView, Android NewComposerScreen), Linear's composer look and flow. PRESENTATION (`composerPresentation`): phones ALWAYS full screen (a pushed full-screen page like today's New issue page and Agent tab, the tabs under the top bar, the text filling the page, the bottom row + actions standing on the keyboard); md+ = a FLOATING card `presentation.floatingWidth` px wide, `presentation.topOffset` px from the top over a dim scrim, `expand` grows it to `presentation.expandedWidth` x most of the height. TOP ROW (`composerTabs`): genUI Tabs `variant: quiet` (the selection slides, genUI's indicator): `issue` (concept issue-new, `copy.issue`), then the viewer's agents in agent-settings.json `orderedAgents` order (the Assistant first; each its agent icon in its colour), then a DIVIDER and the viewer's ONLINE CODING devices (desktop app / CLI daemon; concept device), a device = a Temporary session on it (the old dotted circle). At most `tabs.maxVisible[formFactor]` tabs show, the rest sit in the `···` menu (concept more) after the row; the SELECTED tab never hides (it takes the last visible place). The default pick: the Assistant, else the first agent, else Issue; an opener seeds it (New issue = `issue`, an agent's page = that agent, a device's page = that device). Right end on md+: the TEAM FILTER, `expand` and `close`; phones: the team filter lives in `···` and the page's Back closes. TEAM FILTER (`teamFilterPick`, `teamFilterLabel`): THE genUI Select (multiple, subtle trigger); its first row `copy.allTeams` (value `teamFilter.allValue`) is the default and the ONLY checked row; the single teams below it (header `copy.teams`) start UNCHECKED; picking a team from All checks JUST it, further picks toggle, unchecking the last or checking every team returns to All. There is no active team and no 'Only <team>' row. It scopes the chat (teams the Assistant may touch) and the issue's team options. BOTTOM ROW (`composerBottomRow`) = what the selected tab needs, left to right, then `+` (the ONE Menu, composer-menu.json) and the primary action pinned right: issue = `bottomRow.issue` (the team > board pick FIRST, #48, then status, priority, assignee, labels: the issue property chips) + `copy.createIssue` (phones `copy.create`); an agent = `bottomRow.agent` (device, account: the agent's own, READ-ONLY; model read-only when its definition pins one); a device = `bottomRow.device` (repository, model + effort, account, all picks) + send. Every value is THE genUI Select `triggerVariant: subtle`; read-only = the same Select `readOnly`: plain muted text, NO chevron, NO lock glyph, never opens (its reason only as the tooltip / long-press / accessibility label). Switching tabs animates: the indicator slides, the bottom row cross-fades and the card eases its height (`motion.switchMs`, $motion.standard; reduced motion = instant). The ACTION CLUSTER (`+`, send / Create) NEVER shrinks or clips: the field row shrinks first (each Select ellipsizes, then the row scrolls behind a fade). TEXT: ONE field for every tab, kept across switches (the issue's description IS the chat's prompt); the Issue tab adds the TITLE above it (kept while another tab shows). Issues, PRs, files, sessions and people are INLINE CHIPS anywhere in the text (`#`/`@` or + > Context, composer-menu.json), stored as GFM (`#IDENT`, `@<email>`), Backspace removes a whole chip. No title line ('Start a session'), no 'Implement …' line, no implement button. CLOSING (`composerDismiss`): Escape, close and a click outside NEVER discard: a draft with content (`composerHasContent`: text, a title or a file; picks alone never) stays (composer-draft.json `new:` key, its `state`), the New button shows its draft DOT and a toast `copy.draftSaved` · `copy.reopen`; reopening restores everything (tab, teams, picks, text and chips, files, caret, scroll, expanded); `copy.discard` in `···` discards; a send / Create deletes the draft. Session and comment composers are NOT this composer: a session's reply composer and the issue comment composer stay ONE LINE (growing only while the text wraps); the reply composer carries the device and account Selects inline before `+` and send.",
+  "$comment": "#EXP-2696 (owner 2026-12-10, plan v2 approved; SUPERSEDES the launch dialog's 'Start a session' title, its 'Implement …' subject line and implement button, composer-home.json's AGENT ROW (the round circles) and composer-context-row.json (#EXP-2668, parked), and REPLACES the New issue draft PAGE of issue-draft.json as the place a new issue is written): THE NEW COMPOSER, ONE for issues and chats behind the one New button, x4 the same (web components/new-composer/, desktop ui::new_composer, iOS NewComposerView, Android NewComposerScreen), Linear's composer look and flow. PRESENTATION (`composerPresentation`): phones ALWAYS full screen (owner 2026-12-10 'mobile always fullscreen, more like today': a pushed full-screen page like today's New issue page and Agent tab, the tabs under the top bar, the text filling the page, the bottom row + actions standing on the keyboard; the phone Agent tab IS this page); md+ the HOME page (composer-home.json) hosts the same composer INLINE in place of the agent row + card (no close, no expand); every other opener (New, a play button, an agent's or device's page) = a FLOATING card `presentation.floatingWidth` px wide, `presentation.topOffset` px from the top over a dim scrim, `expand` grows it to `presentation.expandedWidth` x most of the height. TOP ROW (`composerTabs`): genUI Tabs `variant: quiet` (the selection slides, genUI's indicator): `issue` (concept issue-new, `copy.issue`), then the viewer's agents in agent-settings.json `orderedAgents` order (the Assistant first; each its agent icon in its colour), then a DIVIDER and the viewer's ONLINE CODING devices (desktop app / CLI daemon; concept device), a device = a Temporary session on it (the old dotted circle). At most `tabs.maxVisible[formFactor]` tabs show, the rest sit in the `···` menu (concept more) after the row; the SELECTED tab never hides (it takes the last visible place). The default pick: the Assistant, else the first agent, else Issue; an opener seeds it (New issue = `issue`, an agent's page = that agent, a device's page = that device). Right end on md+: the TEAM FILTER, `expand` and `close`; phones: the team filter lives in `···` and the page's Back closes. TEAM FILTER (`teamFilterPick`, `teamFilterLabel`): THE genUI Select (multiple, subtle trigger); its first row `copy.allTeams` (value `teamFilter.allValue`) is the default and the ONLY checked row; the single teams below it (header `copy.teams`) start UNCHECKED; picking a team from All checks JUST it, further picks toggle, unchecking the last or checking every team returns to All. There is no active team and no 'Only <team>' row. It scopes the chat (teams the Assistant may touch) and the issue's team options. BOTTOM ROW (`composerBottomRow`) = what the selected tab needs, left to right, then `+` (the ONE Menu, composer-menu.json) and the primary action pinned right: issue = `bottomRow.issue` (the team > board pick FIRST, #48, then status, priority, assignee, labels: the issue property chips) + `copy.createIssue` (phones `copy.create`); an agent = `bottomRow.agent` (device, account: the agent's own, READ-ONLY; model read-only when its definition pins one); a device = `bottomRow.device` (repository, model + effort, account, all picks) + send. Every value is THE genUI Select `triggerVariant: subtle`; read-only = the same Select `readOnly`: plain muted text, NO chevron, NO lock glyph, never opens (its reason only as the tooltip / long-press / accessibility label). Switching tabs animates: the indicator slides, the bottom row cross-fades and the card eases its height (`motion.switchMs`, $motion.standard; reduced motion = instant). The ACTION CLUSTER (`+`, send / Create) NEVER shrinks or clips: the field row shrinks first (each Select ellipsizes, then the row scrolls behind a fade). TEXT: ONE field for every tab, kept across switches (the issue's description IS the chat's prompt); the Issue tab adds the TITLE above it (kept while another tab shows). Issues, PRs, files, sessions and people are INLINE CHIPS anywhere in the text (`#`/`@` or + > Context, composer-menu.json), stored as GFM (`#IDENT`, `@<email>`), Backspace removes a whole chip. No title line ('Start a session'), no 'Implement …' line, no implement button. CLOSING (`composerDismiss`): Escape, close and a click outside NEVER discard: a draft with content (`composerHasContent`: text, a title or a file; picks alone never) stays (composer-draft.json `new:` key, its `state`), the New button shows its draft DOT and a toast `copy.draftSaved` · `copy.reopen`; reopening restores everything (tab, teams, picks, text and chips, files, caret, scroll, expanded); `copy.discard` in `···` discards; a send / Create deletes the draft. Session and comment composers are NOT this composer: a session's reply composer and the issue comment composer stay ONE LINE (growing only while the text wraps); the reply composer carries the device and account Selects inline before `+` and send.",
   "testIds": {
     "root": "new-composer",
     "tabs": "new-composer-tabs",
@@ -948,7 +948,8 @@
       "name": "phones are always full screen",
       "input": {
         "formFactor": "phone",
-        "expanded": false
+        "expanded": false,
+        "host": "dialog"
       },
       "expected": "fullscreen"
     },
@@ -956,7 +957,8 @@
       "name": "phones ignore expand",
       "input": {
         "formFactor": "phone",
-        "expanded": true
+        "expanded": true,
+        "host": "dialog"
       },
       "expected": "fullscreen"
     },
@@ -964,7 +966,8 @@
       "name": "wide floats",
       "input": {
         "formFactor": "wide",
-        "expanded": false
+        "expanded": false,
+        "host": "dialog"
       },
       "expected": "floating"
     },
@@ -972,9 +975,28 @@
       "name": "wide expanded",
       "input": {
         "formFactor": "wide",
-        "expanded": true
+        "expanded": true,
+        "host": "dialog"
       },
       "expected": "expanded"
+    },
+    {
+      "name": "the home page hosts it inline on wide",
+      "input": {
+        "formFactor": "wide",
+        "expanded": false,
+        "host": "home"
+      },
+      "expected": "inline"
+    },
+    {
+      "name": "the phone home is the full-screen page too",
+      "input": {
+        "formFactor": "phone",
+        "expanded": false,
+        "host": "home"
+      },
+      "expected": "fullscreen"
     }
   ]
 }
