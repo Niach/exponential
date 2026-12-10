@@ -797,9 +797,18 @@ fun isFieldAnchor(component: String, part: String?): Boolean =
  */
 fun SurfaceModel.popupTakesFocus(layer: LayerInfo): Boolean = !isMenuPreviewLayer(layer) && !isTypeaheadLayer(layer)
 
-/** Close the open submenu of the Menu `owner` (its row toggles it), the menu stays open. */
-fun SurfaceModel.closeSubmenu(owner: String) {
-    val row = nodes.firstOrNull { it.owner == owner && it.ownerComponent == "Menu" && it.part == "item" && it.open && it.props.str("kind") == "submenu" } ?: return
+/**
+ * Close the open submenu of the Menu `owner` (its row toggles it), the menu
+ * stays open. #EXP-2696: submenus nest two levels; [layer] = the submenu
+ * layer to close (root `<owner>.content.<i>[.<j>]`, its row
+ * `<owner>.item.<i>[.<j>]`), only it and what it opened go; null = the
+ * deepest open one.
+ */
+fun SurfaceModel.closeSubmenu(owner: String, layer: LayerInfo? = null) {
+    val open = nodes.filter { !it.removed && it.owner == owner && it.ownerComponent == "Menu" && it.part == "item" && it.open && it.props.str("kind") == "submenu" }
+    val rootId = layer?.let { node(it.root)?.id }
+    val row = rootId?.let { id -> open.firstOrNull { it.id == id.replaceFirst("$owner.content.", "$owner.item.") } }
+        ?: open.maxByOrNull { it.id.count { c -> c == '.' } } ?: return
     fire(row.index, "press")
 }
 

@@ -88,9 +88,17 @@ impl Builder<'_, '_> {
     /// colour and shadow).
     fn tab_indicator(&mut self, list: u32, owner: &super::LNode, values: &[String], active: &str, header: &str) -> bool {
         self.style_default(list, &[("position", json!("relative"))]);
-        let Some(pager) = self.ctx.local.tab_pager.get(&owner.id).cloned() else { return false };
         let at = values.iter().position(|v| v == active).unwrap_or(0);
-        let Some((x0, y, w0, h)) = pager.spans.get(at).copied().flatten() else { return false };
+        let span = self.ctx.local.tab_pager.get(&owner.id).cloned().and_then(|pager| pager.spans.get(at).copied().flatten().map(|s| (pager, s)));
+        let Some((pager, (x0, y, w0, h))) = span else {
+            // Before the headers are measured (the first pass): the node
+            // already holds its place, not displayed, so its slot is in
+            // pre-order with the headers' (painters walk slots in
+            // pre-order) and it appears, without a slide, once measured.
+            let indicator = self.part_in(list, owner, "indicator", "Box", NodeKind::Container, json!({"display": "none", "position": "absolute", "pointerEvents": "none"}), json!({}), "");
+            self.nodes[indicator as usize].accessibility = Some(json!({"hidden": true}));
+            return false;
+        };
         let drag = self.ctx.local.tab_swipe.get(&owner.id).copied().filter(|_| bool_prop(&owner.props, "swipeable"));
         let (x, w) = match drag {
             Some(offset) => {
