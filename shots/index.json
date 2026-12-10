@@ -7201,8 +7201,8 @@
         "file": "shots/repo-runs/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 57026,
-        "sha256": "57877e9e3d9cd37b9108430e10673b11dc91d56293409103bc4e9069b79771f3"
+        "bytes": 65432,
+        "sha256": "c17e9a0e58a44497eaa99ef10ad4b97860d245e714620275cf52f37523b18b7f"
       },
       "web": {
         "file": "shots/repo-runs/web.webp",
