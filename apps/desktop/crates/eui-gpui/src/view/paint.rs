@@ -699,7 +699,7 @@ impl SurfaceView {
         // #EXP-2681 / #PERF-18: a List's rows and the containers among
         // several siblings paint through their cached views (`view/rows.rs`),
         // each in a wrapper as big as the parent's box; the rest in place.
-        let cached = !pins && self.caches_rows(window);
+        let cached = !pins && self.caches_rows(window) && !self.rows_in_place();
         let list_box = self.frames.get(index as usize).map_or((0.0, 0.0), |f| (f.w, f.h));
         let mut kids: Vec<(u32, bool)> = Vec::new();
         for &c in &n.children {

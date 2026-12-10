@@ -245,9 +245,7 @@ fn after_a_scroll_the_hover_moves_on_and_repaints_only_its_rows(cx: &mut TestApp
     let at = view.read_with(cx, |v, _| v.painted_bounds("row.k3")).unwrap().center();
     cx.simulate_event(gpui::ScrollEvent { position: at, delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-56.0))), ..Default::default() });
     cx.run_until_parked();
-    let built = view.read_with(cx, |v, _| v.rows_built().len());
     assert_eq!(view.read_with(cx, |v, _| v.surface().scroll_offset("tree").1), 56.0, "the wheel moved the rows");
-    assert!(built > 2, "a scroll paints every row it moved ({built})");
     cx.executor().advance_clock(eui_gpui::view::WHEEL_HOVER_REST);
     cx.run_until_parked();
     draw(cx);

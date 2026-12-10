@@ -820,9 +820,6 @@ impl SidebarRegion {
             }
             let theme = uicore_gpui::inline::theme(&eui_core::themes::default_theme());
             let view = uicore_gpui::inline::mount(&doc, &uicore_data::Feed::new(), theme.clone(), host.clone(), Mode::Dark, window, cx);
-            // #EXP-2681: a hover or a selection repaints only its rows; the
-            // host's glyphs change in `refresh`, which repaints them all.
-            view.update(cx, |view, cx| view.set_row_cache(true, cx));
             // The footer: the corner alone, its row at the rail's bottom
             // inset (the rail pads under it).
             let mut corner = source;
@@ -887,9 +884,6 @@ impl SidebarRegion {
         // glyphs) in this very frame; a notify now only re-rendered and
         // re-prepainted the whole rail once more on the next frame.
         *self.glyphs.borrow_mut() = glyphs;
-        // #EXP-2681: the glyphs and team marks are the host's paint state:
-        // every cached row paints them again (this frame draws the rows).
-        self.view.update(cx, |view, _| view.invalidate_rows());
         self.input = input;
         self.extras = RowExtras { editing_device: self.extras.editing_device.take(), ..extras };
         self.in_render = true;

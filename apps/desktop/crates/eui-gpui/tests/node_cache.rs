@@ -188,3 +188,75 @@ fn node_cache_bench(cx: &mut TestAppContext) {
         println!("[node-cache] cache {}: delta frame p50 {d50:.3} / p95 {d95:.3} ms · nothing-changed frame p50 {i50:.3} / p95 {i95:.3} ms", if cache { "on " } else { "off" });
     }
 }
+
+/// `cargo test -p eui-gpui --release --test node_cache unit_size_bench -- --ignored --nocapture`:
+/// what a unit's size is worth. 40 cards of `m` nodes (a Box and `m - 1`
+/// Texts), one card's text written per frame; the frame with the cache
+/// (every card a unit) against without, per card size. Where the cached
+/// frame stops winning is the unit threshold (`UNIT_MIN_NODES`).
+#[gpui::test]
+#[ignore = "a bench: run it by hand in release"]
+fn unit_size_bench(cx: &mut TestAppContext) {
+    for m in [2usize, 3, 4, 6, 8, 12, 16, 32] {
+        let mut line = format!("[unit-size] {m:>2} nodes/card:");
+        for cache in [false, true] {
+            let cards: Vec<Value> = (0..40)
+                .map(|i| {
+                    let texts: Vec<Value> = (0..m - 1).map(|k| json!({"id": format!("t{i}_{k}"), "component": "Text", "props": {"text": {"@path": format!("/t/{i}/{k}")}}})).collect();
+                    json!({"id": format!("c{i}"), "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": 140, "padding": 4}, "children": texts})
+                })
+                .collect();
+            let tree = json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "flexWrap": "wrap", "gap": 4, "width": 1200}, "children": cards});
+            let data: Value = Value::Array((0..40).map(|i| Value::Array((0..m - 1).map(|k| json!(format!("card {i} line {k}"))).collect())).collect());
+            let mut app = cx.clone();
+            app.update(gpui_component::init);
+            let options = SurfaceViewOptions { surface_id: "cards".into(), theme: eui_core::themes::builtin_theme("neutral"), mode: eui_core::theme::Mode::Dark, host: Rc::new(eui_gpui::host::NoHost), ..Default::default() };
+            let (pane, vcx) = app.add_window_view(move |window, cx| {
+                let view = cx.new(|cx| SurfaceView::new(options, window, cx));
+                view.update(cx, |v, cx| {
+                    v.set_row_cache(cache, cx);
+                    let out = v.set_nested(serde_json::from_value(tree).unwrap(), cx);
+                    assert!(out.issues.is_empty(), "{:?}", out.issues);
+                    v.set_data("/t", Some(data), cx).unwrap();
+                });
+                Pane { view }
+            });
+            let view = pane.read_with(vcx, |p, _| p.view.clone());
+            for _ in 0..20 {
+                draw(vcx);
+            }
+            let mut ms = Vec::new();
+            for k in 0..150 {
+                view.update(vcx, |v, cx| v.set_data("/t/17/0", Some(json!(format!("changed {k}"))), cx)).unwrap();
+                let t = std::time::Instant::now();
+                draw(vcx);
+                ms.push(t.elapsed().as_secs_f64() * 1000.0);
+            }
+            let mut ms = ms[30..].to_vec();
+            ms.sort_by(f64::total_cmp);
+            // A whole redraw (`Window::refresh`) and a notify of the view:
+            // every unit builds (in place, with the cache).
+            let mut refresh = Vec::new();
+            let mut notify = Vec::new();
+            for _ in 0..60 {
+                vcx.update(|window, _| window.refresh());
+                let t = std::time::Instant::now();
+                draw(vcx);
+                refresh.push(t.elapsed().as_secs_f64() * 1000.0);
+                view.update(vcx, |_, cx| cx.notify());
+                let t = std::time::Instant::now();
+                draw(vcx);
+                notify.push(t.elapsed().as_secs_f64() * 1000.0);
+                for _ in 0..6 {
+                    draw(vcx);
+                }
+            }
+            let med = |v: &mut Vec<f64>| {
+                v.sort_by(f64::total_cmp);
+                v[v.len() / 2]
+            };
+            line.push_str(&format!("  {}: one change {:.3} · refresh {:.3} · notify {:.3} ms", if cache { "cache" } else { "plain" }, ms[ms.len() / 2], med(&mut refresh), med(&mut notify)));
+        }
+        println!("{line}");
+    }
+}

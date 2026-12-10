@@ -69,16 +69,29 @@ impl Render for Pulse {
 }
 
 struct Slot {
+    /// The node the slot's view paints (a slot reused by another node
+    /// starts over).
+    id: SharedString,
     /// Made the first time the row paints cached.
     view: Option<Entity<RowView>>,
-    index: u32,
     place: Place,
     /// The wrapper's extra pixel (flipped to repaint).
     wide: bool,
     used: bool,
-    /// The view holds the row's place (false after a frame built it in place).
-    synced: bool,
+    /// The paint generation the view last painted in: an older one (a frame
+    /// built every row in place since) waits to paint cached again.
+    gen: u64,
 }
+
+/// #PERF-18: the fewest nodes a unit holds (a smaller subtree paints with
+/// its parent: replaying it costs about what building it does).
+/// `EXP_UNIT_MIN_NODES` overrides it (the measurements).
+pub(crate) fn unit_min_nodes() -> u32 {
+    static MIN: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MIN.get_or_init(|| std::env::var("EXP_UNIT_MIN_NODES").ok().and_then(|v| v.parse().ok()).unwrap_or(UNIT_MIN_NODES))
+}
+
+const UNIT_MIN_NODES: u32 = 4;
 
 /// Rows built in place that take their cached view per frame (the rest
 /// stay in place until a later frame).
@@ -86,7 +99,12 @@ const VIEWS_PER_FRAME: usize = 8;
 
 #[derive(Default)]
 pub(crate) struct Rows {
-    slots: RefCell<HashMap<SharedString, Slot>>,
+    /// By node slot.
+    slots: RefCell<HashMap<u32, Slot>>,
+    /// The paint generation (from 1; a slot's 0 = waiting): a frame that
+    /// builds every row in place starts a new one (every view waits to
+    /// paint cached again, untouched).
+    gen: u64,
     /// Node slots changed since the rows last painted.
     pub dirty: HashSet<u32>,
     /// Every row repaints in the next frame.
@@ -105,6 +123,10 @@ pub(crate) struct Rows {
     animated: HashSet<u32>,
     /// Rows built (repainted) in the last frame.
     built: RefCell<Vec<u32>>,
+    /// #PERF-18: the nodes under each slot, itself included, and the tree
+    /// shape they were counted for.
+    sizes: Vec<u32>,
+    sizes_key: Option<(u64, usize)>,
     probe: RefCell<Option<Entity<Probe>>>,
     /// Rows this frame may still give a view (a row built in place takes
     /// its view a few at a time, at a view's cost each).
@@ -129,7 +151,7 @@ impl SurfaceView {
         if on == self.rows.is_some() {
             return;
         }
-        self.rows = on.then(|| Rows { all: true, ..Default::default() });
+        self.rows = on.then(|| Rows { all: true, gen: 1, ..Default::default() });
         self.rows_observer = on.then(|| {
             cx.observe_self(|this, _| {
                 if let Some(rows) = this.rows.as_mut() {
@@ -193,10 +215,41 @@ impl SurfaceView {
         if n.hidden {
             return false;
         }
+        // A unit small enough costs more as a view than it saves: it
+        // paints with its parent (`unit_min_nodes`).
+        if self.rows.as_ref().and_then(|r| r.sizes.get(index as usize)).copied().unwrap_or(0) < unit_min_nodes() {
+            return false;
+        }
         if self.lists.contains_key(&p) {
             return true;
         }
         n.kind != eui_core::layout_tree::NodeKind::Leaf && !n.children.is_empty() && self.cache.node(p).is_some_and(|parent| parent.children.len() >= 2)
+    }
+
+    /// The nodes under every slot, itself included (a unit's size).
+    pub(crate) fn count_unit_sizes(&mut self) {
+        let Some(rows) = self.rows.as_mut() else { return };
+        let n = self.cache.nodes.len();
+        // Only a change of the tree's shape moves them.
+        let key = (self.cache.version, n);
+        if rows.sizes_key == Some(key) {
+            return;
+        }
+        rows.sizes_key = Some(key);
+        let mut sizes = vec![0u32; n];
+        // Post-order over every live root (the main tree, the layers).
+        let roots: Vec<u32> = self.cache.nodes.iter().filter(|x| !x.removed && x.parent.is_none()).map(|x| x.index).collect();
+        let mut stack: Vec<(u32, bool)> = roots.into_iter().map(|r| (r, false)).collect();
+        while let Some((i, done)) = stack.pop() {
+            let Some(node) = self.cache.node(i) else { continue };
+            if done {
+                sizes[i as usize] = 1 + node.children.iter().map(|c| sizes.get(*c as usize).copied().unwrap_or(0)).sum::<u32>();
+            } else {
+                stack.push((i, true));
+                stack.extend(node.children.iter().map(|c| (*c, false)));
+            }
+        }
+        rows.sizes = sizes;
     }
 
     /// The nearest unit holding node `index` (itself included; `None`:
@@ -220,36 +273,45 @@ impl SurfaceView {
 
     /// Before the element tree is built: which rows repaint this frame.
     pub(crate) fn plan_rows(&mut self, now: std::time::Instant) {
-        let Some(mut rows) = self.rows.take() else { return };
+        let Some(rows) = self.rows.as_mut() else { return };
         if std::mem::take(&mut rows.notified) || rows.probed.replace(false) {
             rows.all = true;
         }
+        let dirty = std::mem::take(&mut rows.dirty);
+        let mut all = rows.all;
+        // The units are read with the rows in place (their sizes).
         // An easing node's units, its own and every one holding it (an
         // inner view repaints only inside a repainted outer one).
         let animating: HashSet<u32> = self.motion.animating(now).into_iter().flat_map(|i| self.units_of(i).collect::<Vec<_>>()).collect();
         let mut repaint: HashSet<u32> = HashSet::new();
-        if !rows.all {
+        if !all {
             // Many changed nodes (a scroll, a resize): every row moved anyway.
-            if rows.dirty.len() > 512 {
-                rows.all = true;
+            if dirty.len() > 512 {
+                all = true;
             } else {
-                for &i in &rows.dirty {
+                for &i in &dirty {
                     repaint.extend(self.units_of(i));
                 }
             }
         }
+        let Some(rows) = self.rows.as_mut() else { return };
+        rows.all = all;
         repaint.extend(animating.iter().copied());
         repaint.extend(rows.animated.iter().copied());
-        rows.dirty.clear();
         rows.animated = animating.clone();
         rows.animating = animating;
         rows.repaint = repaint;
         rows.built.borrow_mut().clear();
         rows.views_left.set(VIEWS_PER_FRAME);
-        for slot in rows.slots.get_mut().values_mut() {
-            slot.used = false;
+        if rows.all {
+            // Every row builds in place: no slot is read or written (the
+            // generation moves on: each view waits to paint cached again).
+            rows.gen += 1;
+        } else {
+            for slot in rows.slots.get_mut().values_mut() {
+                slot.used = false;
+            }
         }
-        self.rows = Some(rows);
     }
 
     /// Every node easing at `now` sits in a row that repainted this frame
@@ -264,7 +326,9 @@ impl SurfaceView {
     /// After the element tree is built: the rows no List painted leave.
     pub(crate) fn finish_rows(&mut self) {
         if let Some(rows) = self.rows.as_mut() {
-            rows.slots.get_mut().retain(|_, s| s.used);
+            if !rows.all {
+                rows.slots.get_mut().retain(|_, s| s.used);
+            }
             rows.all = false;
         }
     }
@@ -286,8 +350,20 @@ impl SurfaceView {
     /// moved, it is new)? A row only waiting for its view does not count.
     pub(crate) fn row_stale(&self, index: u32, place: &Place) -> bool {
         let Some(rows) = self.rows.as_ref() else { return true };
+        if rows.all || rows.repaint.contains(&index) {
+            return true;
+        }
         let Some(id) = self.cache.ids.get(index as usize) else { return true };
-        rows.all || rows.repaint.contains(&index) || rows.slots.borrow().get(id).is_none_or(|s| s.index != index || !same_place(&s.place, place))
+        rows.slots.borrow().get(&index).is_some_and(|s| s.gen == rows.gen && s.id == *id && !same_place(&s.place, place))
+    }
+
+    /// Row `index` has no view that painted it in this generation (new,
+    /// another node's slot, or built in place since): it waits to paint
+    /// cached.
+    fn row_waiting(&self, index: u32) -> bool {
+        let Some(rows) = self.rows.as_ref() else { return true };
+        let Some(id) = self.cache.ids.get(index as usize) else { return true };
+        rows.slots.borrow().get(&index).is_none_or(|s| s.view.is_none() || s.gen != rows.gen || s.id != *id)
     }
 
     /// Row `index` of the List whose element box is `list` (w, h), at
@@ -298,27 +374,21 @@ impl SurfaceView {
     /// row repaints in them, as without the cache).
     pub(crate) fn cached_row(&self, index: u32, place: Place, list: (f32, f32), inline: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let rows = self.rows.as_ref()?;
-        let id = self.cache.ids.get(index as usize)?.clone();
-        // A row without its view yet that nothing changed: it takes its view
-        // while this frame's share lasts, else it stays in place.
-        let waiting = rows.slots.borrow().get(&id).is_some_and(|s| s.view.is_none() || !s.synced);
-        let changed = self.row_stale(index, &place);
+        // A row waiting for its view that nothing changed takes it while
+        // this frame's share lasts, else it stays in place.
         let inline = inline
-            || (waiting && !changed && {
+            || (self.row_waiting(index) && !self.row_stale(index, &place) && {
                 let left = rows.views_left.get();
                 rows.views_left.set(left.saturating_sub(1));
                 left == 0
             });
         if inline {
-            // Where it was built; its view (made the first time it paints
-            // cached) takes this place then.
-            {
-                let mut slots = rows.slots.borrow_mut();
-                let slot = slots.entry(id).or_insert_with(|| Slot { view: None, index, place, wide: false, used: false, synced: false });
-                slot.used = true;
-                slot.synced = false;
-                slot.index = index;
-                slot.place = place;
+            if !rows.all {
+                // Kept, waiting to paint cached again.
+                if let Some(slot) = rows.slots.borrow_mut().get_mut(&index) {
+                    slot.used = true;
+                    slot.gen = 0;
+                }
             }
             rows.built.borrow_mut().push(index);
             let el = self.paint_node(index, place, window, cx);
@@ -327,19 +397,21 @@ impl SurfaceView {
             }
             return el;
         }
+        let id = self.cache.ids.get(index as usize)?.clone();
         let surface = self.this.clone();
         let mut slots = rows.slots.borrow_mut();
-        let fresh = !slots.contains_key(&id);
-        let slot = slots.entry(id).or_insert_with(|| Slot { view: None, index, place, wide: false, used: false, synced: false });
-        let moved = slot.index != index || !same_place(&slot.place, &place);
-        let stale = fresh || rows.all || moved || rows.repaint.contains(&index) || !slot.synced || slot.view.is_none();
+        let slot = slots.entry(index).or_insert_with(|| Slot { id: id.clone(), view: None, place, wide: false, used: false, gen: 0 });
+        if slot.id != id {
+            slot.id = id;
+            slot.gen = 0;
+        }
+        let stale = slot.view.is_none() || slot.gen != rows.gen || !same_place(&slot.place, &place) || rows.repaint.contains(&index);
         slot.used = true;
         if stale {
             rows.built.borrow_mut().push(index);
-            slot.index = index;
             slot.place = place;
             slot.wide = !slot.wide;
-            slot.synced = true;
+            slot.gen = rows.gen;
         }
         let view = match &slot.view {
             Some(view) => {

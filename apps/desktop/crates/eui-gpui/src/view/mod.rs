@@ -1615,6 +1615,7 @@ impl SurfaceView {
         let base = default_ink(theme, mode);
         let old_inks = std::mem::take(&mut self.inks);
         self.compute_inks(base);
+        self.count_unit_sizes();
         // #EXP-2681: what this pass changed, by node: their rows repaint
         // (only a view with the row cache keeps count).
         if self.rows.is_some() {
