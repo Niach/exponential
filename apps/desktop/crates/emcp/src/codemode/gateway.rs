@@ -68,7 +68,6 @@ pub(crate) struct GatewayRun {
     label: String,
     upstream: Upstream,
     transform: Arc<dyn GatewayTransform>,
-    http: reqwest::blocking::Client,
     /// The transform's own client (connected once, on first use).
     lookups: Mutex<Option<Client>>,
 }
@@ -102,16 +101,11 @@ impl Gateways {
     /// run dies.
     pub fn grant(&self, session_id: &str, label: &str, upstream: Upstream, transform: Arc<dyn GatewayTransform>) -> String {
         let token = format!("gw{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
-        let http = crate::runtime::blocking_http_client()
-            .connect_timeout(Duration::from_secs(10))
-            .build()
-            .unwrap_or_else(|_| crate::runtime::blocking_http_client().build().expect("an HTTP client"));
         let run = GatewayRun {
             session_id: session_id.to_string(),
             label: label.to_string(),
             upstream,
             transform,
-            http,
             lookups: Mutex::new(None),
         };
         let mut runs = self.runs.lock().unwrap();
@@ -238,6 +232,25 @@ impl crate::RawRoute for Route {
     }
 }
 
+/// ERR-48: ONE forwarding client for every run. A client per run was a
+/// runtime thread, its poller and waker, and its own upstream connection per
+/// live coding session, and building one `expect`ed: a process out of file
+/// descriptors aborted at the next session start. Built on first use and
+/// again after a failed build, never a panic.
+fn forward_client() -> Result<reqwest::blocking::Client, String> {
+    static CLIENT: Mutex<Option<reqwest::blocking::Client>> = Mutex::new(None);
+    let mut slot = CLIENT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(client) = slot.as_ref() {
+        return Ok(client.clone());
+    }
+    let client = crate::runtime::blocking_http_client()
+        .connect_timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|err| err.to_string())?;
+    *slot = Some(client.clone());
+    Ok(client)
+}
+
 /// One POST from the agent: forward, transform, answer.
 pub(crate) fn handle(run: &GatewayRun, body: &str, passed: &Passed) -> Reply {
     let Ok(parsed) = serde_json::from_str::<Value>(body) else {
@@ -262,8 +275,14 @@ pub(crate) fn handle(run: &GatewayRun, body: &str, passed: &Passed) -> Reply {
         return Reply { status: 200, content_type: Some("application/json".into()), session: passed.session.clone(), body };
     }
     let upstream_body = if batch { Value::Array(forward).to_string() } else { forward.pop().unwrap_or(Value::Null).to_string() };
-    let mut request = run
-        .http
+    let http = match forward_client() {
+        Ok(http) => http,
+        Err(err) => {
+            log::warn!("[gateway] {}: no HTTP client: {err}", run.label);
+            return Reply::empty(503);
+        }
+    };
+    let mut request = http
         .post(&run.upstream.url)
         .timeout(FORWARD_TIMEOUT)
         .header("Content-Type", "application/json")

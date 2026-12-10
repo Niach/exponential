@@ -98,7 +98,7 @@ impl AvatarCache {
 /// Plain unauthenticated GET through the shared client (EXP-304: the ONE
 /// HTTP stack). Blocking — background executor only.
 fn fetch_avatar_bytes(url: &str) -> anyhow::Result<Vec<u8>> {
-    let response = api::http::shared().get(url).send()?.error_for_status()?;
+    let response = api::http::shared()?.get(url).send()?.error_for_status()?;
     Ok(response.bytes()?.to_vec())
 }
 

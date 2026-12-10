@@ -92,7 +92,7 @@ fn install_logger(command: &str, rest: &[String]) {
         product: observability::Product::Cli,
         version: cli_version().to_string(),
         data_dir: context::data_dir(),
-        http: api::http::shared,
+        http: || api::http::shared().ok(),
         // #ERR-12: the long-running daemon only (a monitor per one-shot
         // command would cost more than it catches).
         native_crashes: is_daemon,
@@ -236,6 +236,8 @@ fn main() -> ExitCode {
     // The CLI is its own 426-gated platform: every request must say
     // `cli/<version>`, never ride the desktop's gate. Before any HTTP.
     domain::client_version::set_client_identity("cli", cli_version());
+    // ERR-48: the soft open-file limit up to the hard one (macOS: 256).
+    api::fd_limit::raise_and_log();
     // The ONE process-wide blocking HTTP client (EXP-304) — main-thread init.
     api::http::init();
 

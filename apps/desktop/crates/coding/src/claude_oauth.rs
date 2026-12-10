@@ -755,6 +755,7 @@ pub fn post_refresh(
             .unwrap_or(CLAUDE_OAUTH_SCOPES),
     });
     let response = api::http::shared()
+        .map_err(|err| TokenError::Transient(err.to_string()))?
         .post(endpoint)
         // The CLI sends JSON here and NO `anthropic-beta` header; the endpoint
         // rejects a form-encoded body.

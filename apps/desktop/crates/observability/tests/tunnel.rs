@@ -7,8 +7,8 @@ use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::Duration;
 
-fn http() -> reqwest::blocking::Client {
-    exp_http::blocking().build().unwrap()
+fn http() -> Option<reqwest::blocking::Client> {
+    exp_http::blocking().build().ok()
 }
 
 #[test]

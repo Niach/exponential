@@ -37,9 +37,18 @@
 //! (fresh pool, fresh DNS) — which [`reset`] also does on demand. So
 //! [`shared`] hands out the CURRENT client: fetch it per request, never store
 //! it in a struct.
+//!
+//! ## Never a panic (ERR-48)
+//!
+//! Building a client opens file descriptors (its runtime's poller and
+//! waker), so a process out of them (EMFILE) cannot build one. That used to
+//! `expect` and abort the app. Now a failed build keeps the client in place
+//! (a rebuild) or leaves none (the first build), and [`shared`] answers
+//! [`Unavailable`]: every caller already treats a transport error as
+//! retryable, and the next [`shared`] tries the build again.
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, OnceLock, RwLock};
+use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use reqwest::blocking::Client;
@@ -90,7 +99,8 @@ const REBUILD_COOLDOWN: Duration = Duration::from_secs(15);
 /// Spread of [`jittered`]: ±30%.
 const JITTER_PERCENT: u64 = 30;
 
-static CLIENT: OnceLock<RwLock<Client>> = OnceLock::new();
+/// The current client; `None` until the first build succeeds.
+static CLIENT: RwLock<Option<Client>> = RwLock::new(None);
 static FAILURE_STREAK: AtomicU32 = AtomicU32::new(0);
 /// When the client was last rebuilt, and that rebuild's jittered cooldown.
 static LAST_REBUILD: Mutex<Option<(Instant, Duration)>> = Mutex::new(None);
@@ -109,7 +119,7 @@ fn jitter_at(base: Duration, roll: u64) -> Duration {
     base * percent as u32 / 100
 }
 
-fn build() -> Client {
+fn build() -> Result<Client, Unavailable> {
     // The keepalive pings live on the async builder only; the blocking
     // builder wraps one, so configure there and convert.
     let builder = exp_http::client()
@@ -133,24 +143,74 @@ fn build() -> Client {
     reqwest::blocking::ClientBuilder::from(builder)
         .timeout(DEFAULT_TIMEOUT)
         .build()
-        .expect("failed to build the shared HTTP client")
+        .map_err(|err| Unavailable(error_chain(&err)))
 }
 
-fn slot() -> &'static RwLock<Client> {
-    CLIENT.get_or_init(|| RwLock::new(build()))
+/// No shared client could be built (ERR-48: typically the process ran out of
+/// file descriptors). Transient: the next [`shared`] tries again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unavailable(pub String);
+
+impl std::fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the HTTP client could not be built: {}", self.0)
+    }
 }
+
+impl std::error::Error for Unavailable {}
+
+impl From<Unavailable> for crate::ApiError {
+    fn from(err: Unavailable) -> Self {
+        crate::ApiError::Transport { message: err.to_string(), offline: false }
+    }
+}
+
+fn current() -> Option<Client> {
+    CLIENT.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Build now and install the result, unless another thread got there first.
+fn build_into_empty_slot() -> Result<Client, Unavailable> {
+    let fresh = build()?;
+    let mut slot = CLIENT.write().unwrap_or_else(|e| e.into_inner());
+    Ok(slot.get_or_insert(fresh).clone())
+}
+
+/// Pauses between [`init`]'s attempts: descriptors a burst held may be free
+/// a moment later.
+const INIT_RETRY_DELAYS: [Duration; 2] = [Duration::from_millis(50), Duration::from_millis(250)];
 
 /// Build the shared client eagerly. Call once from `main`, on the foreground
-/// thread, before anything can reach [`shared`] from a tokio context.
+/// thread, before anything can reach [`shared`] from a tokio context. A
+/// failed build is retried briefly, then left to [`shared`]'s lazy retry.
 pub fn init() {
-    let _ = slot();
+    let mut delays = INIT_RETRY_DELAYS.iter();
+    loop {
+        match current().map(Ok).unwrap_or_else(build_into_empty_slot) {
+            Ok(_) => return,
+            Err(err) => match delays.next() {
+                Some(delay) => {
+                    log::warn!("[http] {err}; retrying");
+                    std::thread::sleep(*delay);
+                }
+                None => {
+                    log::error!("[http] {err}; requests fail until a build succeeds");
+                    return;
+                }
+            },
+        }
+    }
 }
 
 /// The process-wide HTTP client as of NOW. The handle is cheap (an `Arc`) and
 /// shares the connection pool; take one per request so a [`reset`] reaches
-/// every caller.
-pub fn shared() -> Client {
-    slot().read().unwrap_or_else(|e| e.into_inner()).clone()
+/// every caller. Before any build succeeded this tries one (the lazy
+/// backstop of [`init`]) and fails softly with [`Unavailable`].
+pub fn shared() -> Result<Client, Unavailable> {
+    match current() {
+        Some(client) => Ok(client),
+        None => build_into_empty_slot(),
+    }
 }
 
 /// Swap in a brand-new client: empty connection pool, fresh DNS and TLS. In
@@ -163,8 +223,9 @@ pub fn reset(reason: &str) {
     let _ = spawn_rebuild(reason);
 }
 
-/// [`reset`], returning only once the fresh client is in place, so the very
-/// next [`shared`] cannot hand out the old one. The wake watchdog restarts
+/// [`reset`], returning only once the fresh client is in place (or its build
+/// failed and the old one stays, ERR-48), so the very next [`shared`] cannot
+/// hand out the old one after a successful rebuild. The wake watchdog restarts
 /// every pipeline right behind this. Blocks for one client build: never call
 /// it on the UI thread.
 pub fn reset_blocking(reason: &str) {
@@ -182,9 +243,11 @@ fn spawn_rebuild(reason: &str) -> Option<std::thread::JoinHandle<()>> {
     log::info!("[http] rebuilding the shared client ({reason})");
     let spawned = std::thread::Builder::new()
         .name("http-client-rebuild".to_string())
-        .spawn(|| {
-            let fresh = build();
-            *slot().write().unwrap_or_else(|e| e.into_inner()) = fresh;
+        .spawn(|| match build() {
+            Ok(fresh) => *CLIENT.write().unwrap_or_else(|e| e.into_inner()) = Some(fresh),
+            // ERR-48: the old client (if any) stays; the next streak or
+            // Retry tries again.
+            Err(err) => log::warn!("[http] the client rebuild failed, keeping the old one: {err}"),
         });
     match spawned {
         Ok(handle) => Some(handle),

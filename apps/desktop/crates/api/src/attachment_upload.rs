@@ -288,7 +288,7 @@ impl HttpAttachmentTransport {
     pub fn delete_agent_voice_clip(&self, agent_id: &str) -> anyhow::Result<()> {
         let url = format!("{}{}", self.base_url, domain::agent_settings::agent_voice_clip_route(agent_id));
         let response = self
-            .authorize(crate::http::shared().delete(&url))
+            .authorize(crate::http::shared()?.delete(&url))
             .header("Accept", "application/json")
             .send()
             .map_err(|e| anyhow!("voice clip removal failed: {e}"))?;
@@ -331,7 +331,7 @@ impl HttpAttachmentTransport {
         let boundary = format!("----ExpMarkdownEditor{}", rand_ish());
         let body = build_multipart(&boundary, filename, content_type, bytes);
         let response = self
-            .authorize(crate::http::shared().post(url))
+            .authorize(crate::http::shared()?.post(url))
             // EXP-297: the total-request budget has to cover a 50 MB file
             // upload (the shared 60 s attachment cap aborted those on any
             // ordinary uplink — 50 MB in 60 s needs ~7 Mbit/s sustained), so
@@ -461,7 +461,7 @@ impl AttachmentTransport for HttpAttachmentTransport {
 
     fn fetch(&self, url: &str) -> anyhow::Result<Vec<u8>> {
         let absolute = self.absolute(url);
-        let request = crate::http::shared().get(&absolute);
+        let request = crate::http::shared()?.get(&absolute);
         // Only our own origin is authorized; a foreign image URL rides a
         // bare GET (the web renderer's `<img src>` sends nothing either).
         let request = if self.is_instance_url(&absolute) {

@@ -9,8 +9,8 @@ use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
-fn http() -> reqwest::blocking::Client {
-    exp_http::blocking().build().unwrap()
+fn http() -> Option<reqwest::blocking::Client> {
+    exp_http::blocking().build().ok()
 }
 
 /// A tunnel that reads each request and never answers it.

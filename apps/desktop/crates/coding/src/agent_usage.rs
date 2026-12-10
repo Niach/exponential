@@ -446,7 +446,8 @@ pub fn parse_retry_after(value: &str, now_secs: u64) -> Option<u64> {
 /// GET the OAuth usage endpoint with `access_token`. Blocking, 10 s, over
 /// the app's ONE shared HTTP client (EXP-304).
 pub fn fetch_oauth_usage(access_token: &str, user_agent: &str) -> UsageFetch {
-    let response = api::http::shared()
+    let Ok(client) = api::http::shared() else { return UsageFetch::Failed };
+    let response = client
         .get(CLAUDE_USAGE_URL)
         .header("Authorization", format!("Bearer {access_token}"))
         .header("anthropic-beta", "oauth-2025-04-20")

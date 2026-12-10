@@ -184,7 +184,8 @@ impl ShapeTransport for HttpTransport {
         bearer: &str,
         timeout: Duration,
     ) -> Result<TransportResponse, TransportError> {
-        let result = api::http::shared()
+        let client = api::http::shared().map_err(|e| TransportError(e.to_string()))?;
+        let result = client
             .get(url)
             // The shared client's 30s default is for ordinary calls; a live
             // long-poll MUST outlast the server's ~60s hold or every idle poll

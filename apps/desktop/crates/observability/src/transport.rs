@@ -18,8 +18,9 @@ use sentry::protocol::EnvelopeItem;
 use sentry::types::{Dsn, Uuid};
 use sentry::{ClientOptions, Envelope, Transport};
 
-/// The app's one HTTP client (`api::http::shared`).
-pub type HttpClient = fn() -> reqwest::blocking::Client;
+/// The app's one HTTP client (`api::http::shared`); `None` while none can
+/// be built (ERR-48: out of file descriptors), so the report waits.
+pub type HttpClient = fn() -> Option<reqwest::blocking::Client>;
 
 /// The event ids the tunnel last answered 2xx for (the newest).
 static DELIVERED: Mutex<VecDeque<Uuid>> = Mutex::new(VecDeque::new());
@@ -145,7 +146,8 @@ fn run(receiver: Receiver<Message>, url: String, dsn: Dsn, http: HttpClient) {
             Some(body) => body,
             None => continue,
         };
-        let response = http()
+        let Some(client) = http() else { continue };
+        let response = client
             .post(&url)
             .header("content-type", "application/x-sentry-envelope")
             .timeout(Duration::from_secs(15))

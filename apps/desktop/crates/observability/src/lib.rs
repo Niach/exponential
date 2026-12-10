@@ -334,7 +334,8 @@ pub fn connect(server: &str, user_id: Option<&str>) {
         .name("exp-diagnostics-config".into())
         .spawn(move || {
             let url = config::config_url(&server, platform);
-            let answer = http()
+            let Some(client) = http() else { return };
+            let answer = client
                 .get(&url)
                 .timeout(Duration::from_secs(15))
                 .send()
