@@ -179,6 +179,7 @@ pub mod coding_readiness;
 pub mod cloud_device;
 /// S-3: the New-chat composer's agent picker row (composer-home.json `agentRow`).
 pub mod composer_agent_row;
+pub mod composer_context_row;
 // #FEED-219: every composer's synced draft, fixture-locked ×4.
 pub mod composer_draft;
 // #EXP-1841: THE composer's attachment strip + `[Image #N]` placeholders, fixture-locked ×4.

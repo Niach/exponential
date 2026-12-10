@@ -1182,7 +1182,7 @@ impl AgentScreenView {
                 .render_strip("agent-pending-remove", self.first.sending, Self::remove_first_file, cx)
         });
         let notice = self.first.notice.clone();
-        let mut card = crate::composer::SessionComposerBox::new(self.first.mention.clone(), submit)
+        let card = crate::composer::SessionComposerBox::new(self.first.mention.clone(), submit)
             .strip(strip)
             // S-3: THE "+" (composer-menu.json, `agent` surface: Photo or
             // file, Issue ›), never an inline paperclip.
@@ -1192,15 +1192,9 @@ impl AgentScreenView {
             .on_files(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
                 this.stage_first_files(composer_images::dropped_files(paths), window, cx)
             }));
-        // #EXP-2249: THE scope pill, right of the +.
-        let pill = self
-            .to_assistant(cx)
-            .then(|| crate::teams_pick::multi_pill("agent", self.first.teams_picked.clone(), None, None, self.first.sending, self.teams_change(cx), cx))
-            .flatten();
-        if let Some(pill) = pill {
-            card = card.tool(pill.render(cx));
-        }
         let composer = crate::composer::session_composer_card(card, cx);
+        // #EXP-2668: the context row under the card.
+        let composer = v_flex().w_full().min_w_0().gap_2().child(composer).child(self.render_first_context_row(cx)).into_any_element();
         // #EXP-1841: a paste stages like the "+" pick (Home's launch
         // composer's handlers; the drop is the card's own, above).
         let composer = div()
@@ -1224,6 +1218,72 @@ impl AgentScreenView {
                 .into_any_element(),
             None => composer,
         }
+    }
+
+    /// #EXP-2668 (composer-context-row.json): the first composer's context
+    /// row. An agent chat: THE teams pick for the viewer's Assistant, its
+    /// device and login read-only (no conversation to switch yet). An app
+    /// editor (`session`, `editor`, no live root): THE editor's device and
+    /// login picks, riding the first send.
+    fn render_first_context_row(&self, cx: &mut gpui::Context<Self>) -> AnyElement {
+        use crate::composer_context_row::{self as row, ContextSelect, ContextSlot};
+        use domain::composer_context_row::{context_row, ContextAccount, ContextDevice, ContextRowInput, ContextStart, ContextSurface, COMPOSER_CONTEXT_ROW};
+        let copy = &COMPOSER_CONTEXT_ROW.copy;
+        let editor = matches!(self.subject, ChannelSubject::App(_));
+        let values = context_row(&ContextRowInput {
+            surface: if editor { ContextSurface::Session } else { ContextSurface::Agent },
+            multi_team: crate::teams_pick::several_teams(cx),
+            teams_pick: self.to_assistant(cx),
+            editor,
+            ..Default::default()
+        });
+        let start = match values.start {
+            Some(ContextStart::Teams) => crate::teams_pick::multi_pill("agent", self.first.teams_picked.clone(), None, None, self.first.sending, self.teams_change(cx), cx)
+                .map(|pill| crate::scope_pill::ScopePill { subtle: true, ..pill }.render(cx)),
+            Some(ContextStart::TeamRead) => Some(row::team_read("agent", self.agent.as_ref().and_then(|agent| agent.team_id.as_deref()), cx).render()),
+            None => None,
+        };
+        let (agent_device, agent_icon, agent_login) = self.agent.as_ref().filter(|_| !editor).map(|agent| row::agent_runner(agent, cx)).unwrap_or_default();
+        let cli = self.agent.as_ref().and_then(|agent| agent.cli.clone());
+        let device = match (values.device, &self.editor_device) {
+            (ContextDevice::Pick | ContextDevice::Move, Some(device)) => ContextSelect {
+                key: "agent".into(),
+                slot: ContextSlot::Device,
+                options: device
+                    .rows
+                    .iter()
+                    .map(|(id, label)| row::ContextOption { value: id.clone(), label: label.clone(), icon: Some(crate::launch_options::device_glyph_name(id, cx).to_string()), ..Default::default() })
+                    .collect(),
+                value: device.device_id.clone(),
+                placeholder: if device.rows.is_empty() { copy.no_device.clone() } else { copy.choose_device.clone() },
+                disabled: device.rows.is_empty() || self.first.sending,
+                on_pick: Some(device.on_pick.clone()),
+            },
+            (_, Some(device)) => ContextSelect::read("agent", ContextSlot::Device, device.value(), None, copy.no_device.clone()),
+            _ => ContextSelect::read("agent", ContextSlot::Device, agent_device, agent_icon, copy.no_device.clone()),
+        };
+        let runner = self.editor_runner.as_ref().filter(|_| editor);
+        let account = match (values.account, runner) {
+            (ContextAccount::Pick | ContextAccount::Switch, Some(runner)) => {
+                let accounts = runner.menu.accounts.clone();
+                let on_account = runner.on_account.clone();
+                ContextSelect {
+                    key: "agent".into(),
+                    slot: ContextSlot::Account,
+                    options: row::account_options(&accounts),
+                    value: row::account_value(&accounts, &runner.menu.account_picked),
+                    placeholder: copy.choose_account.clone(),
+                    disabled: accounts.is_empty() || self.first.sending,
+                    on_pick: Some(std::rc::Rc::new(move |key, window, cx| {
+                        if let Some(option) = accounts.iter().find(|option| option.account_option_key() == key).cloned() {
+                            on_account(option, window, cx);
+                        }
+                    })),
+                }
+            }
+            _ => ContextSelect::read("agent", ContextSlot::Account, agent_login, cli.as_deref().and_then(coding::CodingAgent::parse).map(|a| row::agent_mark(a).to_string()), row::login_placeholder(cli.as_deref())),
+        };
+        row::context_row("agent", start, Some(device.render()), Some(account.render()))
     }
 
     /// S-3: the first composer's "+" (the `agent` surface before the
@@ -1257,9 +1317,6 @@ impl AgentScreenView {
             mcp_pick: matches!(self.subject, ChannelSubject::Agent(_)),
             computer_use_pick: matches!(self.subject, ChannelSubject::Agent(_)),
             computer_use: computer_use.is_some(),
-            // #FEED-204: an app editor picks the device of its first send.
-            device: editor_device.is_some(),
-            account: editor_runner.is_some(),
             model: editor_runner.is_some(),
             prompts: !prompts.is_empty(),
             ..ComposerMenuConditions::default()
@@ -1287,17 +1344,6 @@ impl AgentScreenView {
             for row in composer_menu_rows(ComposerSurface::Agent, conditions) {
                 menu = match row {
                     Row::Separator => menu.separator(),
-                    // #FEED-204 (apps.json EDITOR DEVICE).
-                    Row::Device => match &editor_device {
-                        Some(device) => device.menu_row(menu, row, window, cx),
-                        None => menu,
-                    },
-                    // #EXP-1729: THE launch composer's rows; the pick rides
-                    // the first send.
-                    Row::Account => match &editor_runner {
-                        Some(runner) => runner.account_row(menu, "agent-menu-account", window, cx),
-                        None => menu,
-                    },
                     Row::Model => match &editor_runner {
                         Some(runner) => runner.model_row(menu, window, cx),
                         None => menu,

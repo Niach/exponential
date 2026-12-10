@@ -1180,21 +1180,6 @@ impl EditorRunner {
             && self.picks == other.picks
     }
 
-    /// The "+" Account › row: THE launch composer's rows (none while the
-    /// device reports no login).
-    pub(crate) fn account_row(
-        &self,
-        menu: gpui_component::menu::PopupMenu,
-        test_id: &'static str,
-        window: &mut Window,
-        cx: &mut gpui::Context<gpui_component::menu::PopupMenu>,
-    ) -> gpui_component::menu::PopupMenu {
-        if self.menu.accounts.is_empty() {
-            return menu;
-        }
-        self.menu.account_row(menu, test_id, self.on_account.clone(), window, cx)
-    }
-
     /// The "+" Model › row: THE launch composer's rows.
     pub(crate) fn model_row(
         &self,
