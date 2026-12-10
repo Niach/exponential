@@ -757,3 +757,61 @@ describe(`#EXP-2027 Home: the composer over every member team`, () => {
     expect(mockState.send.mock.calls[0]![0]).toEqual({ teamId: `t2`, agentId: `ag-2`, text: `status?` })
   })
 })
+
+// #EXP-2696 (composer-draft.json `state.attachmentIds`): the New composer
+// uploads each picked file AT ONCE, so its draft keeps the files by id; a
+// send reuses the upload when it lands in the same team, else uploads again
+// there (`sessions.send` claims an owner-less upload only in its own team).
+describe(`#EXP-2696 eager uploads`, () => {
+  const png = () => new File([`x`], `shot.png`, { type: `image/png` })
+  function mountEager(onUploaded = vi.fn()) {
+    const hook = renderHook(() =>
+      useLaunchComposer({
+        teamId: `t1`,
+        devices: [device],
+        seed: null,
+        onSeedConsumed: vi.fn(),
+        me: `u-me`,
+        eagerUploads: true,
+        onUploaded,
+      })
+    )
+    return { ...hook, onUploaded }
+  }
+
+  it(`a picked file uploads at once into the send's team and the send reuses it`, async () => {
+    mockState.upload.mockResolvedValue({ id: `att-1`, filename: `shot.png` })
+    const { result, onUploaded } = mountEager()
+    await act(async () => {
+      result.current.addFiles([png()], 0)
+    })
+    await act(async () => {})
+    expect(mockState.upload).toHaveBeenCalledTimes(1)
+    expect(mockState.upload.mock.calls[0]![0]).toBe(`t1`)
+    expect(onUploaded).toHaveBeenCalledWith(`att-1`, `t1`)
+    expect(result.current.images[0]).toMatchObject({ uploadedId: `att-1`, uploadTeamId: `t1` })
+    await act(() => result.current.submit())
+    expect(mockState.upload).toHaveBeenCalledTimes(1)
+    expect(mockState.send.mock.calls[0]![0]).toMatchObject({ attachmentIds: [`att-1`] })
+  })
+
+  it(`a restored file of another (or an unknown) team uploads again into the send's`, async () => {
+    mockState.upload.mockResolvedValue({ id: `att-2`, filename: `shot.png` })
+    const { result } = mountEager()
+    act(() => {
+      result.current.restoreImages?.([
+        { kind: `image`, file: png(), url: `blob:restored`, uploadedId: `att-old`, uploadedName: `shot.png`, uploadTeamId: `` },
+      ])
+    })
+    expect(result.current.images.map((image) => image.uploadedId)).toEqual([`att-old`])
+    // Restoring the same id again adds nothing.
+    act(() => {
+      result.current.restoreImages?.([{ kind: `image`, file: png(), url: `blob:again`, uploadedId: `att-old`, uploadTeamId: `` }])
+    })
+    expect(result.current.images).toHaveLength(1)
+    act(() => result.current.setText(`see [Image #1]`))
+    await act(() => result.current.submit())
+    expect(mockState.upload).toHaveBeenCalledTimes(1)
+    expect(mockState.send.mock.calls[0]![0]).toMatchObject({ attachmentIds: [`att-2`] })
+  })
+})

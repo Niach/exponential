@@ -11,8 +11,12 @@ import {
   priorityFromState,
   priorityToState,
   readComposerCaret,
+  rememberUploadTeam,
+  restoreDraftAttachment,
+  dispositionFilename,
   tabTarget,
   toggleIssueChip,
+  uploadTeamOf,
   writeComposerCaret,
 } from "@/components/new-composer/new-composer-model"
 
@@ -91,6 +95,7 @@ describe(`the draft state (composer-draft.json \`state\`)`, () => {
       teams: [`t2`],
       issue: { title: `Fix the dot`, teamId: `t2`, boardId: `b1`, statusId: `s1`, priority: `high`, assigneeId: null, labelIds: [`l1`] },
       picks: { deviceId: `d1`, model: `opus` },
+      attachmentIds: [`att-1`, `att-2`],
       expanded: true,
     })
     const restored = restoreComposerState(JSON.parse(JSON.stringify(state)), {
@@ -104,7 +109,8 @@ describe(`the draft state (composer-draft.json \`state\`)`, () => {
       teams: [`t2`],
       issue: { title: `Fix the dot`, teamId: `t2`, boardId: `b1`, status: `s1`, priority: 2, assigneeId: null, labelIds: [`l1`] },
       picks: { deviceId: `d1`, model: `opus` },
-      attachmentIds: [],
+      // The files upload as picked: a reopen restores them by id.
+      attachmentIds: [`att-1`, `att-2`],
       expanded: true,
     })
   })
@@ -123,5 +129,59 @@ describe(`caret and scroll per key`, () => {
     writeComposerCaret(`new:u1`, null)
     expect(readComposerCaret(`new:u1`)).toBeNull()
     vi.unstubAllGlobals()
+  })
+})
+
+describe(`the draft's files, back from their ids`, () => {
+  const memory = () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal(`localStorage`, {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    })
+  }
+
+  it(`remembers each upload's team on this device (unknown elsewhere)`, () => {
+    memory()
+    expect(uploadTeamOf(`att-1`)).toBe(``)
+    rememberUploadTeam(`att-1`, `t1`)
+    rememberUploadTeam(`att-2`, `t2`)
+    expect(uploadTeamOf(`att-1`)).toBe(`t1`)
+    expect(uploadTeamOf(`att-2`)).toBe(`t2`)
+    vi.unstubAllGlobals()
+  })
+
+  it(`reads the filename off Content-Disposition`, () => {
+    expect(dispositionFilename(`inline; filename="shot.png"`)).toBe(`shot.png`)
+    expect(dispositionFilename(`attachment; filename="a.txt"; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf`)).toBe(`résumé.pdf`)
+    expect(dispositionFilename(null)).toBeNull()
+  })
+
+  it(`fetches the bytes into a pending attachment that already landed`, async () => {
+    memory()
+    rememberUploadTeam(`att-1`, `t1`)
+    const fetcher = vi.fn(async () =>
+      new Response(new Blob([`png`], { type: `image/png` }), {
+        headers: { "Content-Type": `image/png`, "Content-Disposition": `inline; filename="shot.png"` },
+      })
+    ) as unknown as typeof fetch
+    const restored = await restoreDraftAttachment(`att-1`, {
+      fetcher,
+      classify: () => `image`,
+      createUrl: () => `blob:att-1`,
+    })
+    expect(fetcher).toHaveBeenCalledWith(`/api/attachments/att-1`, { credentials: `same-origin` })
+    expect(restored).toMatchObject({ kind: `image`, url: `blob:att-1`, uploadedId: `att-1`, uploadedName: `shot.png`, uploadTeamId: `t1` })
+    expect(restored?.file.name).toBe(`shot.png`)
+    expect(restored?.file.type).toBe(`image/png`)
+    vi.unstubAllGlobals()
+  })
+
+  it(`a file that is gone (swept, deleted) or refused restores nothing`, async () => {
+    const gone = vi.fn(async () => new Response(null, { status: 404 })) as unknown as typeof fetch
+    expect(await restoreDraftAttachment(`att-x`, { fetcher: gone, classify: () => `image` })).toBeNull()
+    const ok = vi.fn(async () => new Response(new Blob([`x`]))) as unknown as typeof fetch
+    expect(await restoreDraftAttachment(`att-y`, { fetcher: ok, classify: () => null })).toBeNull()
   })
 })

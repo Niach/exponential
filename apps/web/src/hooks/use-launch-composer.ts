@@ -41,6 +41,7 @@ import { byCreatedAtDesc } from "@/lib/ordering"
 import {
   dropPendingImage,
   markPendingImageUploaded,
+  uploadFitsTeam,
   stagePendingImages,
   stageToasts,
   type PendingAttachment,
@@ -367,6 +368,9 @@ export interface LaunchComposerModel {
   draft?: ComposerDraftField
   /** #EXP-2696: drop the pending files (a discard). */
   clearImages?: () => void
+  /** #EXP-2696: a reopened draft's files (already uploaded) join the strip
+   *  behind what it holds; an id already there is skipped. */
+  restoreImages?: (images: PendingAttachment[]) => void
 }
 
 export function useLaunchComposer({
@@ -384,7 +388,14 @@ export function useLaunchComposer({
   issueRefIds,
   initialImages,
   keepImages,
+  eagerUploads = false,
+  onUploaded,
 }: {
+  /** #EXP-2696: upload each picked file AT ONCE (an owner-less team upload
+   *  `sessions.send` claims later), so a draft keeps its files by id. */
+  eagerUploads?: boolean
+  /** #EXP-2696: an eager upload landed (its id, its team). */
+  onUploaded?: (id: string, teamId: string) => void
   /** #EXP-2696: the draft the field writes (default: the team's New chat). */
   draftTarget?: ComposerDraftTarget
   /** #EXP-2696 (new-composer.json TEAM FILTER): the New composer's filter
@@ -438,6 +449,7 @@ export function useLaunchComposer({
   const [sending, setSending] = useState(false)
   const imagesRef = useRef(images)
   imagesRef.current = images
+  const uploadTeamRef = useRef(``)
 
   // ── Data ──────────────────────────────────────────────────────────────────
 
@@ -516,6 +528,8 @@ export function useLaunchComposer({
     : teamId
   const effectiveTeamRef = useRef(effectiveTeamId)
   effectiveTeamRef.current = effectiveTeamId
+  // #EXP-2696: where an eager upload lands (the send's own team).
+  uploadTeamRef.current = recipient?.teamId ?? effectiveTeamId
   const teams: ComposerTeamsBinding | null = toAssistant
     ? { teams: pickTeams, picked: teamsPicked, onChange: setTeamsPicked, owner: { kind: `assistant` }, current: teamId }
     : homeTeams && recipient === null
@@ -853,6 +867,34 @@ export function useLaunchComposer({
     []
   )
 
+  // #EXP-2696: eager uploads. Each picked file uploads once, into the team
+  // its send would land in; a send waits for the ones in flight and
+  // uploads again whatever landed in another team (`uploadFitsTeam`).
+  const eagerRef = useRef(new Map<string, Promise<void>>())
+  const onUploadedRef = useRef(onUploaded)
+  onUploadedRef.current = onUploaded
+  useEffect(() => {
+    if (!eagerUploads) return
+    const teamId = uploadTeamRef.current
+    if (!teamId) return
+    for (const image of images) {
+      if (image.uploadedId || eagerRef.current.has(image.url)) continue
+      const task = uploadTeamSessionImageFile(teamId, image.file)
+        .then((uploaded) => {
+          setImages((current) => markPendingImageUploaded(current, image.url, uploaded.id, uploaded.filename, teamId))
+          onUploadedRef.current?.(uploaded.id, teamId)
+        })
+        .catch((error: unknown) => {
+          // The send uploads it again (and says so if that fails too).
+          failedAction(`upload`, `the attachment`, error)
+        })
+        .finally(() => {
+          eagerRef.current.delete(image.url)
+        })
+      eagerRef.current.set(image.url, task)
+    }
+  }, [eagerUploads, images])
+
   // ── Gate ──────────────────────────────────────────────────────────────────
 
   const count = checkedIds.length
@@ -892,16 +934,21 @@ export function useLaunchComposer({
     try {
       // Upload sequentially, keeping each id as it lands: a mid-batch
       // failure keeps the composer intact and a retry uploads the rest.
+      // #EXP-2696: the eager uploads still in flight land first.
+      if (eagerRef.current.size > 0) await Promise.all([...eagerRef.current.values()])
       let current = imagesRef.current
+      // #EXP-1714: into the Assistant's own (personal) team, where its chat claims them.
+      const uploadTeamId = recipient?.teamId ?? effectiveTeamId
       try {
         for (const image of current) {
-          if (image.uploadedId) continue
-          // #EXP-1714: into the Assistant's own (personal) team, where its chat claims them.
-          const uploaded = await uploadTeamSessionImageFile(recipient?.teamId ?? effectiveTeamId, image.file)
-          current = markPendingImageUploaded(current, image.url, uploaded.id, uploaded.filename)
+          if (uploadFitsTeam(image, uploadTeamId)) continue
+          const uploaded = await uploadTeamSessionImageFile(uploadTeamId, image.file)
+          const team = image.uploadTeamId === undefined ? undefined : uploadTeamId
+          current = markPendingImageUploaded(current, image.url, uploaded.id, uploaded.filename, team)
           // The live strip, not the snapshot: a pick added or removed
           // meanwhile keeps its edit (composer-send.json).
-          setImages((images) => markPendingImageUploaded(images, image.url, uploaded.id, uploaded.filename))
+          setImages((images) => markPendingImageUploaded(images, image.url, uploaded.id, uploaded.filename, team))
+          if (team) onUploadedRef.current?.(uploaded.id, team)
         }
       } catch (error) {
         failedAction(`upload`, `the attachment`, error, { retry })
@@ -1020,6 +1067,14 @@ export function useLaunchComposer({
     clearImages: () => {
       for (const image of imagesRef.current) URL.revokeObjectURL(image.url)
       setImages([])
+    },
+    restoreImages: (restored) => {
+      setImages((current) => {
+        const have = new Set(current.map((image) => image.uploadedId).filter(Boolean))
+        const fresh = restored.filter((image) => !have.has(image.uploadedId))
+        for (const image of restored) if (!fresh.includes(image)) URL.revokeObjectURL(image.url)
+        return fresh.length > 0 ? [...current, ...fresh] : current
+      })
     },
   }
 }

@@ -148,7 +148,7 @@ export function LaunchDialogHost({ team }: { team: Team | null | undefined }) {
 
 /** One mount per opening — the seed IS the identity of a launch. */
 function seedKey(seed: LaunchDialogRequest): string {
-  return [seed.issueIds.join(`,`), seed.deviceId ?? ``, seed.tab ?? ``, seed.boardId ?? ``].join(`|`)
+  return [seed.issueIds.join(`,`), seed.deviceId ?? ``, seed.tab ?? ``, seed.boardId ?? ``, seed.chatId ?? ``].join(`|`)
 }
 
 /** Only a request that carries something seeds (a bare open restores the
@@ -156,7 +156,18 @@ function seedKey(seed: LaunchDialogRequest): string {
 function seedOf(request: LaunchDialogRequest): NewComposerSeed | null {
   const carries =
     request.issueIds.length > 0 ||
-    Boolean(request.deviceId || request.text || request.files?.length || request.pick || request.tab || request.boardId || request.statusId)
+    Boolean(
+      request.deviceId ||
+        request.text ||
+        request.files?.length ||
+        request.pick ||
+        request.tab ||
+        request.boardId ||
+        request.statusId ||
+        request.title ||
+        request.chatId ||
+        request.share
+    )
   return carries ? request : null
 }
 
@@ -221,6 +232,8 @@ function NewComposerBody({
       presentation={presentation}
       onClose={() => onDismiss(`close`)}
       onDiscard={() => onDismiss(`discard`)}
+      // null = still loading: no notice yet.
+      steeringUnavailable={steerConfig?.enabled === false}
     />
   )
 }

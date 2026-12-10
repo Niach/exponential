@@ -827,3 +827,34 @@ describe(`SessionComposer attachments (#EXP-1841)`, () => {
     expect(mocks.toastError).toHaveBeenCalledWith(`Up to 4 images per message`)
   })
 })
+
+// #EXP-2696 (new-composer.json): the reply composer stays ONE rounded line:
+// the text, then the device · account context, `+` and send, all on the
+// field's row (bottom-aligned), so the card grows only while the text wraps.
+describe(`SessionComposer, one line (#EXP-2696)`, () => {
+  const row = (field: HTMLElement) => field.closest(`[data-layout="flat"]`) as HTMLElement | null
+
+  it(`the field, the context, + and send share the field's one row`, () => {
+    const field = renderComposer()
+    const card = field.closest(`[data-slot="composer"]`) as HTMLElement
+    expect(card.className).toContain(`rounded-3xl`)
+    const line = row(field)!
+    expect(line).toBeTruthy()
+    expect(line.className).toContain(`items-end`)
+    expect(line.contains(screen.getByTestId(`session-composer-context`))).toBe(true)
+    expect(line.contains(screen.getByTestId(`agent-composer-plus-button`))).toBe(true)
+    expect(line.contains(screen.getByRole(`button`, { name: `Send` }))).toBe(true)
+    // Nothing under the card's row: no tool row, no context row beneath.
+    expect(card.lastElementChild).toBe(line)
+    expect(card.parentElement?.querySelectorAll(`[data-testid="session-composer-context"]`)).toHaveLength(1)
+  })
+
+  it(`a wrapped text grows the field in place: send stays on its row`, () => {
+    const field = renderComposer()
+    type(field, `one\ntwo\nthree\nfour`)
+    const line = row(field)!
+    expect(line.contains(screen.getByRole(`button`, { name: `Send` }))).toBe(true)
+    expect(line.contains(screen.getByTestId(`session-composer-context`))).toBe(true)
+    expect((field.closest(`[data-slot="composer"]`) as HTMLElement).lastElementChild).toBe(line)
+  })
+})

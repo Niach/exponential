@@ -28,6 +28,12 @@ export type LaunchDialogRequest = LaunchSeed & {
   tab?: string
   boardId?: string
   statusId?: string
+  /** The Issue tab's title (the description rides as `text`). */
+  title?: string
+  /** A chat's New issue: filed into that chat, which opens on it. */
+  chatId?: string
+  /** A share's New issue: the pending share ends with the issue. */
+  share?: boolean
 }
 
 let pending: LaunchDialogRequest | null = null

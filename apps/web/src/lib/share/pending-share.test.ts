@@ -17,6 +17,7 @@ import {
   shareImages,
   shareIsEmpty,
   shareIssuePrefill,
+  shareIssueSeed,
   type PendingShare,
 } from "@/lib/share/pending-share"
 
@@ -131,6 +132,27 @@ describe(`shareIssuePrefill (the natives' mapping)`, () => {
 
   it(`caps the title at 120`, () => {
     expect(shareIssuePrefill(share({ text: `x`.repeat(200) })).title).toHaveLength(120)
+  })
+})
+
+// #EXP-2696: a share's New issue = THE New composer's Issue tab.
+describe(`shareIssueSeed`, () => {
+  it(`the Issue tab, the prefill's title and description, the files, the share mark`, () => {
+    const file = png()
+    expect(shareIssueSeed(share({ text: `Crash\nstack trace`, files: [file] }))).toEqual({
+      issueIds: [],
+      tab: `issue`,
+      title: `Crash`,
+      text: `stack trace`,
+      files: [file],
+      share: true,
+    })
+  })
+
+  it(`no text: no title or description keys`, () => {
+    expect(shareIssueSeed(share({ files: [png()] }))).toMatchObject({ tab: `issue`, share: true })
+    expect(shareIssueSeed(share({ files: [png()] }))).not.toHaveProperty(`title`)
+    expect(shareIssueSeed(share({ files: [png()] }))).not.toHaveProperty(`text`)
   })
 })
 

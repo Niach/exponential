@@ -56,6 +56,8 @@ function tabIcon(tab: ComposerTab, model: NewComposerModel): string {
 }
 
 const NO_COMMANDS: readonly SteerCommand[] = []
+/** The dialog's old notice, quiet: a device needs the relay. */
+export const STEERING_UNAVAILABLE = `Live steering is unavailable on this instance.`
 
 export function NewComposer({
   model,
@@ -66,6 +68,7 @@ export function NewComposer({
   onDiscard,
   className,
   autoFocus = true,
+  steeringUnavailable = false,
 }: {
   model: NewComposerModel
   /** The roster for `@` (the effective team's). */
@@ -78,6 +81,9 @@ export function NewComposer({
   onDiscard?: () => void
   className?: string
   autoFocus?: boolean
+  /** The instance runs no relay: a device tab (or an opener that asked
+   *  for a device) says so, quietly. */
+  steeringUnavailable?: boolean
 }) {
   const { launch, tabs, target, issue } = model
   const fieldRef = useRef<MentionTextareaHandle>(null)
@@ -382,6 +388,11 @@ export function NewComposer({
         </div>
       </div>
       {target.kind === `device` && <LaunchNotes model={launch} />}
+      {steeringUnavailable && (target.kind === `device` || model.wantsDevice) && (
+        <p data-testid="new-composer-steering-unavailable" className="px-3 pt-2 text-xs text-muted-foreground">
+          {STEERING_UNAVAILABLE}
+        </p>
+      )}
     </div>
   )
 }

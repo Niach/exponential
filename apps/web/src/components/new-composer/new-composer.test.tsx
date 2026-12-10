@@ -56,7 +56,7 @@ vi.mock(`@/components/launch-dialog/composer-plus-menu`, () => ({
 }))
 vi.mock(`@/components/launch-dialog/launch-notes`, () => ({ LaunchNotes: () => null }))
 
-import { NewComposer } from "@/components/new-composer/new-composer"
+import { NewComposer, STEERING_UNAVAILABLE } from "@/components/new-composer/new-composer"
 
 class ResizeObserverStub {
   observe() {}
@@ -139,11 +139,16 @@ function fakeModel(selected: string | null, overrides: Partial<NewComposerModel>
     blocked: false,
     discard: vi.fn(),
     draftKey: `new:u1`,
+    wantsDevice: false,
     ...overrides,
   }
 }
 
-function renderComposer(model: NewComposerModel, presentation: ComposerPresentation = `floating`, extra: { onClose?: () => void; onDiscard?: () => void } = {}) {
+function renderComposer(
+  model: NewComposerModel,
+  presentation: ComposerPresentation = `floating`,
+  extra: { onClose?: () => void; onDiscard?: () => void; steeringUnavailable?: boolean } = {}
+) {
   return render(<NewComposer model={model} users={[]} me="u1" presentation={presentation} {...extra} />)
 }
 
@@ -265,5 +270,22 @@ describe(`NewComposer (new-composer.json)`, () => {
     fireEvent.click(screen.getByText(fixture.copy.discard))
     expect(model.discard).toHaveBeenCalled()
     expect(onDiscard).toHaveBeenCalled()
+  })
+
+  // Live steering off: a device tab (or an opener that asked for a device)
+  // says so, quietly; the Issue and agent tabs never do.
+  it(`steering off: the quiet notice on a device tab only`, () => {
+    const notice = () => screen.queryByTestId(`new-composer-steering-unavailable`)
+    const { unmount } = renderComposer(fakeModel(`device:d1`), `floating`, { steeringUnavailable: true })
+    expect(notice()?.textContent).toBe(STEERING_UNAVAILABLE)
+    unmount()
+    const agent = renderComposer(fakeModel(`agent:a1`), `floating`, { steeringUnavailable: true })
+    expect(notice()).toBeNull()
+    agent.unmount()
+    const asked = renderComposer(fakeModel(`agent:a0`, { wantsDevice: true }), `floating`, { steeringUnavailable: true })
+    expect(notice()).toBeTruthy()
+    asked.unmount()
+    renderComposer(fakeModel(`device:d1`))
+    expect(notice()).toBeNull()
   })
 })

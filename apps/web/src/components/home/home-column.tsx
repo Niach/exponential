@@ -13,7 +13,7 @@ import { useSession } from "@/hooks/use-session"
 import { useTeamBoardsWithReady, useTeamUsers } from "@/hooks/use-team-data"
 import type { Team } from "@/db/schema"
 import type { SteerDevice } from "@/lib/steer-devices"
-import type { LaunchSeed } from "@/lib/launch-seed"
+import type { HomeSeed } from "@/components/home/use-home-seed"
 
 // EXP-1253 / #EXP-2027: THE home column (composer-home.json), shared by the
 // team-less `/home` (web md+) and the phones' `/t/$teamSlug/agent`: the
@@ -38,7 +38,7 @@ export function HomeColumn({
   devices: SteerDevice[] | null
   /** @deprecated the composer reads the effective team's roster itself. */
   users?: unknown[]
-  seed: LaunchSeed | null
+  seed: HomeSeed | null
   onSeedConsumed: () => void
   /** #EXP-2027: the team-less Home (every member team). */
   home?: LaunchComposerHome | null
@@ -121,7 +121,7 @@ export function ComposerPane({
 }: {
   team: Team
   devices: SteerDevice[] | null
-  seed: LaunchSeed | null
+  seed: HomeSeed | null
   onSeedConsumed: () => void
   home?: LaunchComposerHome | null
 }) {

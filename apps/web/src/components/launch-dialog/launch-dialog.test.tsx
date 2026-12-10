@@ -14,13 +14,14 @@ import type { Team } from "@/db/schema"
 const state = vi.hoisted(() => ({
   busy: false,
   hasContent: false,
+  steer: { enabled: true } as { enabled: boolean } | null,
   isMobile: false,
   onDone: undefined as (() => void) | undefined,
   calls: [] as { seed: unknown; formFactor: string; me: string | null }[],
   toasts: [] as { message: string; action?: { label: string; onClick: () => void } }[],
 }))
 
-vi.mock(`@/hooks/use-steer-config`, () => ({ useSteerConfig: () => ({ enabled: true }) }))
+vi.mock(`@/hooks/use-steer-config`, () => ({ useSteerConfig: () => state.steer }))
 vi.mock(`@/hooks/use-team-permissions`, () => ({ useTeamPermissions: () => ({ isMember: true }) }))
 vi.mock(`@/hooks/use-session`, () => ({ useSession: () => ({ data: { user: { id: `u1` } } }) }))
 vi.mock(`@/hooks/use-team-data`, () => ({ useTeamUsers: () => ({ users: [] }) }))
@@ -42,8 +43,18 @@ vi.mock(`@/components/new-composer/use-new-composer`, () => ({
 }))
 // The composer is stubbed: the host's job is to mount it and route closes.
 vi.mock(`@/components/new-composer/new-composer`, () => ({
-  NewComposer: ({ presentation, onClose, onDiscard }: { presentation: string; onClose?: () => void; onDiscard?: () => void }) => (
-    <div data-testid="new-composer" data-presentation={presentation}>
+  NewComposer: ({
+    presentation,
+    onClose,
+    onDiscard,
+    steeringUnavailable,
+  }: {
+    presentation: string
+    onClose?: () => void
+    onDiscard?: () => void
+    steeringUnavailable?: boolean
+  }) => (
+    <div data-testid="new-composer" data-presentation={presentation} data-steering-off={String(Boolean(steeringUnavailable))}>
       <button type="button" onClick={onClose}>
         {fixture.copy.close}
       </button>
@@ -63,6 +74,7 @@ beforeEach(() => {
   closeLaunchDialog()
   state.busy = false
   state.hasContent = false
+  state.steer = { enabled: true }
   state.isMobile = false
   state.onDone = undefined
   state.calls.length = 0
@@ -174,5 +186,29 @@ describe(`LaunchDialogHost = the New composer's host`, () => {
     })
     close()
     expect(screen.queryByTestId(`launch-dialog`)).toBeNull()
+  })
+
+  it(`relay off: the composer is told (its device tabs say so); loading or on: not`, () => {
+    const { unmount } = render(<LaunchDialogHost team={team} />)
+    act(() => openNewComposer())
+    expect(screen.getByTestId(`new-composer`).getAttribute(`data-steering-off`)).toBe(`false`)
+    unmount()
+    closeLaunchDialog()
+    state.steer = null
+    const loading = render(<LaunchDialogHost team={team} />)
+    act(() => openNewComposer())
+    expect(screen.getByTestId(`new-composer`).getAttribute(`data-steering-off`)).toBe(`false`)
+    loading.unmount()
+    closeLaunchDialog()
+    state.steer = { enabled: false }
+    render(<LaunchDialogHost team={team} />)
+    act(() => openNewComposer({ issueIds: [`i1`] }))
+    expect(screen.getByTestId(`new-composer`).getAttribute(`data-steering-off`)).toBe(`true`)
+  })
+
+  it(`a chat's New issue and a share's seed the Issue tab`, () => {
+    render(<LaunchDialogHost team={team} />)
+    act(() => openNewComposer({ tab: `issue`, boardId: `b1`, chatId: `root-1` }))
+    expect(state.calls.at(-1)?.seed).toMatchObject({ tab: `issue`, boardId: `b1`, chatId: `root-1` })
   })
 })

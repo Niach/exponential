@@ -18,9 +18,8 @@ import type { Team } from "@/db/schema"
 import { useEnsureAssistant } from "@/hooks/use-ensure-assistant"
 import { useTeamMemberships } from "@/hooks/use-team-data"
 import { agentCollection, teamCollection } from "@/lib/collections"
-import { newDraftNavigation } from "@/lib/issue-draft-page"
 import { readLastVisited } from "@/lib/last-visited"
-import type { PendingShare } from "@/lib/share/pending-share"
+import { SHARE_ISSUE_PICK, type PendingShare } from "@/lib/share/pending-share"
 import { SharePreview } from "@/components/share-preview"
 
 // EXP-1635 (share-targets.json): step 1 of a share into the app, the page the
@@ -28,6 +27,7 @@ import { SharePreview } from "@/components/share-preview"
 // then the agents in the agent row's order. A pick only navigates: step 2 is
 // today's New issue page or THE composer on the Agent page, each reading the
 // pending share (`lib/share/pending-share.ts`). Nothing is sent from here.
+// #EXP-2696: New issue is THE New composer's Issue tab (`?share=issue`).
 
 const { copy, icons, ids, testIds } = SHARE_TARGETS
 
@@ -122,7 +122,8 @@ function ShareRows({ team, me }: { team: Team; me: string }) {
           id={ids.newIssue}
           lead={<NewIssueIcon className="size-5 text-muted-foreground" />}
           title={copy.newIssue}
-          onPick={() => void navigate(newDraftNavigation({ teamSlug: team.slug, share: true }))}
+          // #EXP-2696: THE New composer's Issue tab, the share in it.
+          onPick={() => openChat(SHARE_ISSUE_PICK)}
         />
         <ShareRow
           id={ids.newChat}

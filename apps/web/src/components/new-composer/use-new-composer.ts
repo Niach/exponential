@@ -27,12 +27,16 @@ import { assigneeWrite, type IssueAssignee } from "@/lib/issue-assignee"
 import { uploadIssueAttachment } from "@/lib/storage/issue-image-upload"
 import { resolveIssueScope } from "@/lib/scope-world"
 import { writeScopeUse } from "@/lib/scope-recents"
-import type { PendingAttachment } from "@/lib/pending-images"
+import { draftLandingNavigation } from "@/lib/issue-draft-page"
+import { clearPendingShare } from "@/lib/share/pending-share"
+import { classifyPendingFile, type PendingAttachment } from "@/lib/pending-images"
 import type { SteerDevice } from "@/lib/steer-devices"
 import {
   issueChips,
   newComposerState,
   priorityFromState,
+  rememberUploadTeam,
+  restoreDraftAttachment,
   tabTarget,
   toggleIssueChip,
   writeComposerCaret,
@@ -55,10 +59,18 @@ export interface NewComposerSeed extends LaunchSeed {
   /** The Issue tab's board and status (a board's New issue, a group's +). */
   boardId?: string
   statusId?: string
+  /** The Issue tab's title (a share's first line); the description rides
+   *  as `text`, the files as `files`. */
+  title?: string
+  /** A chat's New issue: the issue files into this chat (`issues.create
+   *  ({sessionId})`) and the chat opens on it. */
+  chatId?: string
+  /** A share's New issue: the pending share is done once the issue is. */
+  share?: boolean
 }
 
-/** The pending files of a closed composer, kept for its reopen (this tab
- *  only: files are never uploaded before a send). */
+/** The pending files of a closed composer, kept for its reopen in this tab
+ *  (no refetch); the draft's `attachmentIds` restore them anywhere else. */
 let keptImages: PendingAttachment[] = []
 const keepImages = (images: PendingAttachment[]) => {
   keptImages = images
@@ -109,6 +121,9 @@ export interface NewComposerModel {
   /** `···` › Discard draft: the row, the files and the picks go. */
   discard: () => void
   draftKey: string | null
+  /** The opener asked for a device (a launch, a device seed) and the tab
+   *  row has none: the host says why (live steering off). */
+  wantsDevice: boolean
 }
 
 export function useNewComposer({
@@ -171,6 +186,9 @@ export function useNewComposer({
     issueRefIds: refIds,
     initialImages: keptImages,
     keepImages,
+    // composer-draft.json `state.attachmentIds`: files upload as picked.
+    eagerUploads: true,
+    onUploaded: rememberUploadTeam,
   })
   useEffect(() => {
     if (!seedTeam) return
@@ -297,9 +315,39 @@ export function useNewComposer({
     () => allBoards.filter((board) => filteredTeamIds.includes(board.teamId)),
     [allBoards, filteredTeamIds]
   )
-  const [title, setTitle] = useState(``)
+  const [title, setTitle] = useState(seed?.title ?? ``)
+  // The opener's chat / share, kept past the seed's hand-off.
+  const [origin, setOrigin] = useState(() => ({ chatId: seed?.chatId ?? null, share: Boolean(seed?.share) }))
   const [boardPick, setBoardPick] = useState<string | null>(seed?.boardId ?? null)
   const [statusId, setStatusId] = useState<string | null>(seed?.statusId ?? null)
+  // What an opener seeded wins over the draft's restored values, even once
+  // the seed itself is handed back (`onSeedConsumed`).
+  const seeded = useRef({ tab: Boolean(seed?.tab), title: Boolean(seed?.title), boardId: Boolean(seed?.boardId), statusId: Boolean(seed?.statusId) })
+  // A seed arriving after the mount (the home page's links, a share) applies
+  // like one present at it.
+  const firstSeed = useRef(seed)
+  useEffect(() => {
+    if (!seed || seed === firstSeed.current) return
+    firstSeed.current = seed
+    if (seed.tab) {
+      setTabPick(seed.tab)
+      setWantDevice(false)
+    } else if (seed.issueIds.length > 0 || seed.deviceId) {
+      setTabPick(null)
+      setWantDevice(true)
+    }
+    if (seed.issueIds.length > 0) setSeedIssueIds(seed.issueIds)
+    if (seed.title) setTitle(seed.title)
+    if (seed.boardId) setBoardPick(seed.boardId)
+    if (seed.statusId) setStatusId(seed.statusId)
+    if (seed.chatId || seed.share) setOrigin({ chatId: seed.chatId ?? null, share: Boolean(seed.share) })
+    seeded.current = {
+      tab: seeded.current.tab || Boolean(seed.tab),
+      title: seeded.current.title || Boolean(seed.title),
+      boardId: seeded.current.boardId || Boolean(seed.boardId),
+      statusId: seeded.current.statusId || Boolean(seed.statusId),
+    }
+  }, [seed])
   const [priority, setPriority] = useState<IssuePriority>(`none`)
   const [assignee, setAssigneeState] = useState<IssueAssignee>({ assigneeId: null, assigneeAgentId: null })
   const [labelIds, setLabelIds] = useState<string[]>([])
@@ -348,32 +396,60 @@ export function useNewComposer({
     [JSON.stringify(tabs), memberTeamIds, launch.candidateDevices, launch.repos]
   )
   const syncedState = draft?.state ?? null
+  const pendingPicks = useRef<ComposerDraftState[`picks`] | null>(null)
+  // The login first (it may switch the agent, reseeding its model), then
+  // the model and effort on top.
+  const applyPicks = (picks: ComposerDraftState[`picks`]) => {
+    if (picks.account) launch.launch.setAccountKey(picks.account)
+    if (picks.model) launch.launch.setModel(picks.model)
+    if (picks.effort) launch.launch.setEffortValue(picks.effort)
+  }
   // Restore once: what the row says, clamped to what the viewer has now.
   // An opener's seed (a tab, a board) wins over the restored values.
   useEffect(() => {
     if (restoredRef.current || !syncedState) return
     restoredRef.current = true
     const restored: ComposerDraftState = restoreComposerState(syncedState, available)
-    if (!seed?.tab && !wantDevice && restored.tab) setTabPick(restored.tab)
+    if (!seeded.current.tab && !wantDevice && restored.tab) setTabPick(restored.tab)
     setTeamFilter(restored.teams)
     setExpanded(restored.expanded)
     if (restored.issue) {
-      setTitle(restored.issue.title)
-      if (!seed?.boardId && restored.issue.boardId) setBoardPick(restored.issue.boardId)
-      if (!seed?.statusId) setStatusId(restored.issue.status)
+      if (!seeded.current.title) setTitle(restored.issue.title)
+      if (!seeded.current.boardId && restored.issue.boardId) setBoardPick(restored.issue.boardId)
+      if (!seeded.current.statusId) setStatusId(restored.issue.status)
       setPriority(priorityFromState(restored.issue.priority) as IssuePriority)
       setAssigneeState({ assigneeId: restored.issue.assigneeId, assigneeAgentId: null })
       setLabelIds(restored.issue.labelIds)
     }
     const picks = restored.picks
     if (picks.repositoryId) launch.setRepoId(picks.repositoryId)
-    if (picks.model) launch.launch.setModel(picks.model)
-    if (picks.effort) launch.launch.setEffortValue(picks.effort)
-    if (picks.account) launch.launch.setAccountKey(picks.account)
+    applyPicks(picks)
+    // The device's own defaults seed once it settles: a restored pick for
+    // that device goes on top of them then.
+    if (picks.deviceId && launch.launch.device?.deviceId !== picks.deviceId) pendingPicks.current = picks
+    // The files, back from their ids (this tab's kept ones are there).
+    const have = new Set(launch.images.map((image) => image.uploadedId))
+    const ids = restored.attachmentIds.filter((id) => !have.has(id))
+    if (ids.length > 0) {
+      void Promise.all(ids.map((id) => restoreDraftAttachment(id, { classify: classifyPendingFile }))).then((files) => {
+        const back = files.filter((file): file is PendingAttachment => file !== null)
+        if (back.length > 0) launch.restoreImages?.(back)
+      })
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncedState])
+  const restoredDeviceId = launch.launch.device?.deviceId
+  useEffect(() => {
+    const picks = pendingPicks.current
+    if (!picks || restoredDeviceId !== picks.deviceId) return
+    pendingPicks.current = null
+    applyPicks(picks)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restoredDeviceId])
 
   // Write the state beside the text whenever it changes (after a restore).
+  const uploadedIds = launch.images.flatMap((image) => (image.uploadedId ? [image.uploadedId] : []))
+  const uploadedKey = uploadedIds.join(`,`)
   const stateValue = useMemo(
     () =>
       newComposerState({
@@ -387,16 +463,18 @@ export function useNewComposer({
           ...(launch.launch.effortValue ? { effort: launch.launch.effortValue } : {}),
           ...(launch.repoId ? { repositoryId: launch.repoId } : {}),
         },
+        attachmentIds: uploadedIds,
         expanded,
       }),
-    [tabPick, teamFilter, title, issueTeamId, boardPick, statusId, priority, assignee.assigneeId, labelIds, launch.launch.device?.deviceId, launch.launch.accountKey, launch.launch.model, launch.launch.effortValue, launch.repoId, expanded]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tabPick, teamFilter, title, issueTeamId, boardPick, statusId, priority, assignee.assigneeId, labelIds, launch.launch.device?.deviceId, launch.launch.accountKey, launch.launch.model, launch.launch.effortValue, launch.repoId, expanded, uploadedKey]
   )
   const stateJson = JSON.stringify(stateValue)
   // composer-draft.json: picks alone never keep a row. The state is written
   // only beside content (text or a title), and once more as it empties (the
   // writer then deletes the row): a pick defaulting while the synced row is
   // still on its way never writes over it.
-  const written = composerHasContent({ text, title })
+  const written = composerHasContent({ text, title, attachmentIds: uploadedIds })
   const hasContent = composerHasContent({ text, title, attachmentIds: launch.images.map((image) => image.url) })
   const lastWritten = useRef<string | null>(null)
   const hadContent = useRef(false)
@@ -451,10 +529,13 @@ export function useNewComposer({
           assigneeAgentId: assigneePick.assigneeAgentId ?? undefined,
           description: toIssueDescription(description) ?? undefined,
           labelIds: labelIds.length > 0 ? labelIds : undefined,
+          // A chat's New issue files into that chat (EXP-1291).
+          ...(origin.chatId ? { sessionId: origin.chatId } : {}),
         },
         SKIP_ERROR_TOAST
       )
-      writeScopeUse(me, `issue`, { teamId: board.teamId, boardId: board.id })
+      writeScopeUse(me, origin.share ? `share` : `issue`, { teamId: board.teamId, boardId: board.id })
+      if (origin.share) void clearPendingShare()
       const files = launch.images.map((image) => image.file)
       for (const file of files) {
         try {
@@ -468,10 +549,16 @@ export function useNewComposer({
       onDoneRef.current?.()
       const teamSlug = memberTeams.find((row) => row.id === board.teamId)?.slug
       if (teamSlug) {
-        void navigate({
-          to: `/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier`,
-          params: { teamSlug, boardSlug: board.slug, issueIdentifier: result.issue.identifier },
-        })
+        // A chat's issue opens in its chat (its Issues tab), else its page.
+        void navigate(
+          draftLandingNavigation({
+            teamSlug,
+            chatId: origin.chatId,
+            boardSlug: board.slug,
+            issueId: result.issue.id,
+            identifier: result.issue.identifier,
+          }) as never
+        )
       }
       return true
     } catch (error) {
@@ -549,5 +636,6 @@ export function useNewComposer({
     blocked: target.kind === `issue` ? !canCreate : launch.blocked,
     discard,
     draftKey,
+    wantsDevice: wantDevice && target.kind !== `device`,
   }
 }

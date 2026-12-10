@@ -376,3 +376,35 @@ describe(`CommentComposer send in flight (EXP-1543)`, () => {
     expect(field.value).toBe(`ship it now`)
   })
 })
+
+// #EXP-2696 (new-composer.json): the issue comment composer stays ONE
+// rounded line: its buttons ride the field's row (bottom-aligned), never a
+// tool row under it, so the card grows only while the text wraps.
+describe(`CommentComposer, one line (#EXP-2696)`, () => {
+  const field = () => screen.getByPlaceholderText(`Leave a reply…`) as HTMLTextAreaElement
+  const lineOf = (element: HTMLElement) => {
+    const card = element.closest(`[data-slot="composer"]`) as HTMLElement
+    return [...card.children].find((child) => child.contains(element)) as HTMLElement
+  }
+
+  it(`the field and every button share one row`, () => {
+    renderComposer()
+    const card = field().closest(`[data-slot="composer"]`) as HTMLElement
+    expect(card.className).toContain(`rounded-3xl`)
+    const line = lineOf(field())
+    expect(line.className).toContain(`items-end`)
+    for (const label of [`Add image`, `Attach files`, `Insert issue reference`, `Insert emoji`, `Send comment`]) {
+      expect(line.contains(screen.getByLabelText(label))).toBe(true)
+    }
+    // The row is the card's last: no tool row beneath the field.
+    expect(card.lastElementChild).toBe(line)
+  })
+
+  it(`a wrapped text grows the field in place: send stays on its row`, () => {
+    renderComposer()
+    fireEvent.change(field(), { target: { value: `one\ntwo\nthree\nfour` } })
+    const line = lineOf(field())
+    expect(line.contains(screen.getByLabelText(`Send comment`))).toBe(true)
+    expect((field().closest(`[data-slot="composer"]`) as HTMLElement).lastElementChild).toBe(line)
+  })
+})

@@ -10,6 +10,7 @@ import type { ComposerDraftState } from "@exp/domain-contract/composer-draft"
 import { contract } from "@exp/domain-contract"
 import { createIssueRefRegExp } from "@/lib/issue-refs"
 import { createMentionRegExp } from "@/lib/mention-refs"
+import type { PendingAttachment } from "@/lib/pending-images"
 
 export const NEW_COMPOSER_COPY = NEW_COMPOSER.copy
 export const NEW_COMPOSER_TEST_IDS = NEW_COMPOSER.testIds
@@ -141,6 +142,8 @@ export function newComposerState(input: {
   teams: TeamFilter
   issue: NewComposerIssueFields
   picks: ComposerDraftState[`picks`]
+  /** The pending files that landed (eager uploads), in strip order. */
+  attachmentIds?: readonly string[]
   expanded: boolean
 }): ComposerDraftState {
   return {
@@ -156,8 +159,8 @@ export function newComposerState(input: {
       labelIds: input.issue.labelIds,
     },
     picks: input.picks,
-    // Files are never uploaded before a send: none to restore elsewhere.
-    attachmentIds: [],
+    // The files upload as they are picked: a reopen restores them by id.
+    attachmentIds: [...(input.attachmentIds ?? [])],
     expanded: input.expanded,
   }
 }
@@ -190,5 +193,81 @@ export function writeComposerCaret(key: string, caret: ComposerCaret | null): vo
     else globalThis.localStorage?.setItem(CARET_PREFIX + key, JSON.stringify(caret))
   } catch {
     // Private mode: the caret is a nicety.
+  }
+}
+
+// ── Files: restored by id ───────────────────────────────────────────────────
+
+const UPLOAD_TEAM_KEY = `exp:new-composer:upload-teams`
+
+function readUploadTeams(): Record<string, string> {
+  try {
+    const raw = globalThis.localStorage?.getItem(UPLOAD_TEAM_KEY)
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null
+    return parsed && typeof parsed === `object` && !Array.isArray(parsed) ? (parsed as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The team an eager upload landed in, remembered on this device so a
+ *  reopen here sends it as is (`sessions.send` claims an upload only in its
+ *  own team). The newest 50. */
+export function rememberUploadTeam(id: string, teamId: string): void {
+  try {
+    const entries = Object.entries(readUploadTeams()).filter(([key]) => key !== id)
+    entries.push([id, teamId])
+    globalThis.localStorage?.setItem(UPLOAD_TEAM_KEY, JSON.stringify(Object.fromEntries(entries.slice(-50))))
+  } catch {
+    // Private mode: the file uploads again at the send.
+  }
+}
+
+/** `` = not known here (the draft was written on another device). */
+export function uploadTeamOf(id: string): string {
+  return readUploadTeams()[id] ?? ``
+}
+
+/** The filename of a `Content-Disposition` header (RFC 5987 first). */
+export function dispositionFilename(header: string | null): string | null {
+  if (!header) return null
+  const star = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(header)
+  if (star) {
+    try {
+      return decodeURIComponent(star[1]!.trim())
+    } catch {
+      // Fall through to the plain parameter.
+    }
+  }
+  const plain = /filename\s*=\s*"?([^";]+)"?/.exec(header)
+  return plain ? plain[1]!.trim() : null
+}
+
+/** A draft's file back from its id: its bytes (`/api/attachments/{id}`) as
+ *  a pending attachment that already landed. null = gone (swept, deleted)
+ *  or refused. */
+export async function restoreDraftAttachment(
+  id: string,
+  {
+    fetcher = fetch,
+    classify,
+    createUrl = (file: File) => URL.createObjectURL(file),
+  }: {
+    fetcher?: typeof fetch
+    classify: (file: File) => PendingAttachment[`kind`] | null
+    createUrl?: (file: File) => string
+  }
+): Promise<PendingAttachment | null> {
+  try {
+    const response = await fetcher(`/api/attachments/${id}`, { credentials: `same-origin` })
+    if (!response.ok) return null
+    const blob = await response.blob()
+    const name = dispositionFilename(response.headers.get(`Content-Disposition`)) ?? `file`
+    const file = new File([blob], name, { type: response.headers.get(`Content-Type`) ?? blob.type })
+    const kind = classify(file)
+    if (!kind) return null
+    return { kind, file, url: createUrl(file), uploadedId: id, uploadedName: name, uploadTeamId: uploadTeamOf(id) }
+  } catch {
+    return null
   }
 }
