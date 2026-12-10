@@ -24,6 +24,7 @@ mod incremental;
 mod pass;
 mod reconcile;
 mod restyle;
+mod reveal;
 mod tabs;
 mod list_drag;
 pub use list_drag::{ListDragInput, ListDragPaint};
@@ -602,6 +603,10 @@ pub struct Surface {
     direction: Direction,
     rounding: bool,
     structure_version: u64,
+    /// #EXP-2685: per slot, the reveal Row a node is a control or rest item
+    /// of (`reveal.rs`), as of `reveal_roles.0` (the structure version and
+    /// slot count it was computed for).
+    reveal_roles: (u64, usize, Vec<Option<reveal::RevealRole>>),
     needs_build: bool,
     restyle_all: bool,
     style_dirty: BTreeSet<u32>,
@@ -758,6 +763,7 @@ impl Surface {
             direction: Direction::Ltr,
             rounding: options.rounding,
             structure_version: 0,
+            reveal_roles: (u64::MAX, 0, Vec::new()),
             needs_build: true,
             restyle_all: true,
             style_dirty: BTreeSet::new(),
@@ -1199,6 +1205,7 @@ impl Surface {
         if let Some(&slot) = self.slot_of.get(id) {
             self.style_dirty.insert(slot);
             self.lend_states(slot);
+            self.reveal_touch(slot);
             for target in self.hover_targets(slot) {
                 let open = self.local.open.get(&target).copied().unwrap_or(false);
                 let active = self.hover_active(&target);
@@ -2033,7 +2040,7 @@ impl Surface {
         if self.read_only_select(&n.id) {
             return false;
         }
-        if n.base_style.contains_key(":hover") {
+        if n.base_style.contains_key(":hover") || Self::reveals_on_hover(n) {
             return true;
         }
         // #EXP-1629: the pointer on a Menu item's preview holds it.

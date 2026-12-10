@@ -48,6 +48,7 @@ export const ENUMS = {
   tabsVariant: ["pill","strip"],
   groupType: ["single","multiple"],
   rowChevron: ["none","right","selector"],
+  rowReveal: ["hover","swap"],
   rowSurface: ["flat","card"],
   chipShape: ["pill","rect"],
   density: ["default","compact"],
@@ -121,6 +122,7 @@ export type TabClosableValue = (typeof ENUMS)["tabClosable"][number]
 export type TabsVariantValue = (typeof ENUMS)["tabsVariant"][number]
 export type GroupTypeValue = (typeof ENUMS)["groupType"][number]
 export type RowChevronValue = (typeof ENUMS)["rowChevron"][number]
+export type RowRevealValue = (typeof ENUMS)["rowReveal"][number]
 export type RowSurfaceValue = (typeof ENUMS)["rowSurface"][number]
 export type ChipShapeValue = (typeof ENUMS)["chipShape"][number]
 export type DensityValue = (typeof ENUMS)["density"][number]
@@ -339,7 +341,7 @@ export interface ComponentProps {
   FileUpload: { label?: string; name: string; accept?: string; multiple?: boolean; maxSize?: number; files?: Shapes["file"][] | Dynamic; hint?: string; disabled?: boolean }
   QrScanner: { hint?: string | Dynamic; formats?: string[]; label?: string; disabled?: boolean }
   Composer: { placeholder?: string; value?: string | Dynamic; submitLabel?: string; attachments?: boolean; busy?: boolean; layout?: "stacked" | "flat"; menuKeys?: boolean | Dynamic }
-  Row: { title: string | Dynamic; identifier?: string | Dynamic; subtitle?: string | Dynamic; meta?: string | Dynamic; value?: string | Dynamic; placeholder?: string; icon?: IconName | Dynamic; chevron?: RowChevronValue | Dynamic; selected?: boolean | Dynamic; density?: DensityValue; surface?: RowSurfaceValue; pressable?: boolean; href?: string; depth?: number | Dynamic; open?: boolean | Dynamic; highlight?: Shapes["highlight"] | Dynamic }
+  Row: { title: string | Dynamic; identifier?: string | Dynamic; subtitle?: string | Dynamic; meta?: string | Dynamic; value?: string | Dynamic; placeholder?: string; icon?: IconName | Dynamic; chevron?: RowChevronValue | Dynamic; selected?: boolean | Dynamic; density?: DensityValue; surface?: RowSurfaceValue; pressable?: boolean; href?: string; depth?: number | Dynamic; open?: boolean | Dynamic; highlight?: Shapes["highlight"] | Dynamic; revealTrailing?: RowRevealValue }
   Tree: { items: Shapes["treeItem"][]; expanded?: string[] | Dynamic; value?: string | Dynamic; label?: string }
   MessageBubble: { text: string | Dynamic; side?: MessageSideValue; tail?: MessageTailValue | Dynamic; time?: string | Dynamic; status?: MessageStatusValue | Dynamic; author?: string | Dynamic; pressable?: boolean; href?: string | Dynamic; highlight?: Shapes["highlight"] | Dynamic }
   TreeGuides: { depth: number; elbowAt?: number; tee?: boolean; passThrough?: number[] }

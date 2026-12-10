@@ -40142,6 +40142,254 @@
       }
     },
     {
+      "name": "Row/revealTrailing=hover",
+      "input": {
+        "id": "row",
+        "component": "Row",
+        "props": {
+          "title": "r/selfhosted",
+          "meta": "312 posts",
+          "pressable": true,
+          "revealTrailing": "hover"
+        }
+      },
+      "expected": {
+        "id": "row",
+        "component": "Box",
+        "props": {
+          "pressable": true
+        },
+        "children": [
+          {
+            "id": "row.body",
+            "component": "Box",
+            "props": {},
+            "children": [
+              {
+                "id": "row.body.title",
+                "component": "Text",
+                "props": {
+                  "text": "r/selfhosted",
+                  "variant": "body",
+                  "lines": 1
+                },
+                "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
+                "recipe": {
+                  "macro": "Row",
+                  "part": "title",
+                  "props": {
+                    "selected": false,
+                    "density": "default",
+                    "surface": "flat",
+                    "depth": 0,
+                    "revealTrailing": "hover"
+                  }
+                }
+              }
+            ],
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "gap": "$spacing.xxs",
+              "flexGrow": 1,
+              "minWidth": 0,
+              "paddingVertical": "$spacing.xs"
+            },
+            "recipe": {
+              "macro": "Row",
+              "part": "body",
+              "props": {
+                "selected": false,
+                "density": "default",
+                "surface": "flat",
+                "depth": 0,
+                "revealTrailing": "hover"
+              }
+            }
+          },
+          {
+            "id": "row.meta",
+            "component": "Text",
+            "props": {
+              "text": "312 posts",
+              "variant": "muted",
+              "lines": 1
+            },
+            "children": [],
+            "recipe": {
+              "macro": "Row",
+              "part": "meta",
+              "props": {
+                "selected": false,
+                "density": "default",
+                "surface": "flat",
+                "depth": 0,
+                "revealTrailing": "hover"
+              }
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "row",
+          "alignItems": "center",
+          "gap": "$spacing.sm",
+          "minHeight": "$control.row",
+          "paddingHorizontal": "$spacing.md",
+          "borderRadius": "$radius.md",
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
+          }
+        },
+        "recipe": {
+          "macro": "Row",
+          "part": "root",
+          "props": {
+            "selected": false,
+            "density": "default",
+            "surface": "flat",
+            "depth": 0,
+            "revealTrailing": "hover"
+          }
+        },
+        "accessibility": {
+          "role": "button",
+          "selected": false
+        }
+      }
+    },
+    {
+      "name": "Row/revealTrailing=swap",
+      "input": {
+        "id": "row",
+        "component": "Row",
+        "props": {
+          "title": "r/selfhosted",
+          "meta": "312 posts",
+          "pressable": true,
+          "revealTrailing": "swap"
+        }
+      },
+      "expected": {
+        "id": "row",
+        "component": "Box",
+        "props": {
+          "pressable": true
+        },
+        "children": [
+          {
+            "id": "row.body",
+            "component": "Box",
+            "props": {},
+            "children": [
+              {
+                "id": "row.body.title",
+                "component": "Text",
+                "props": {
+                  "text": "r/selfhosted",
+                  "variant": "body",
+                  "lines": 1
+                },
+                "children": [],
+                "style": {
+                  "@media (form-factor: phone)": {
+                    "fontSize": "$type.size.base",
+                    "lineHeight": "$type.lineHeight.base"
+                  }
+                },
+                "recipe": {
+                  "macro": "Row",
+                  "part": "title",
+                  "props": {
+                    "selected": false,
+                    "density": "default",
+                    "surface": "flat",
+                    "depth": 0,
+                    "revealTrailing": "swap"
+                  }
+                }
+              }
+            ],
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "gap": "$spacing.xxs",
+              "flexGrow": 1,
+              "minWidth": 0,
+              "paddingVertical": "$spacing.xs"
+            },
+            "recipe": {
+              "macro": "Row",
+              "part": "body",
+              "props": {
+                "selected": false,
+                "density": "default",
+                "surface": "flat",
+                "depth": 0,
+                "revealTrailing": "swap"
+              }
+            }
+          },
+          {
+            "id": "row.meta",
+            "component": "Text",
+            "props": {
+              "text": "312 posts",
+              "variant": "muted",
+              "lines": 1
+            },
+            "children": [],
+            "recipe": {
+              "macro": "Row",
+              "part": "meta",
+              "props": {
+                "selected": false,
+                "density": "default",
+                "surface": "flat",
+                "depth": 0,
+                "revealTrailing": "swap"
+              }
+            }
+          }
+        ],
+        "style": {
+          "display": "flex",
+          "flexDirection": "row",
+          "alignItems": "center",
+          "gap": "$spacing.sm",
+          "minHeight": "$control.row",
+          "paddingHorizontal": "$spacing.md",
+          "borderRadius": "$radius.md",
+          "@media (form-factor: phone)": {
+            "minHeight": 44,
+            "paddingHorizontal": "$spacing.lg"
+          }
+        },
+        "recipe": {
+          "macro": "Row",
+          "part": "root",
+          "props": {
+            "selected": false,
+            "density": "default",
+            "surface": "flat",
+            "depth": 0,
+            "revealTrailing": "swap"
+          }
+        },
+        "accessibility": {
+          "role": "button",
+          "selected": false
+        }
+      }
+    },
+    {
       "name": "Row/href",
       "input": {
         "id": "row",

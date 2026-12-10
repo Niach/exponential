@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- A Row's `revealTrailing` (#EXP-2685) needs no painter work: the core's `display: none` arrives as `visibilityHidden` (`RowRevealTest`).
 - A press Menu on a phone (no hover pointer, below `md`) opens as the core's bottom sheet layer, presented through the Drawer's `ModalBottomSheet` (#EXP-2460); a long press on a Row root with a press Menu in its trailing slot opens that Menu (the core's `contextmenu` on the row) and fires no `press`.
 - AudioPlayer plays one at a time per app (#FEED-346, `fixtures/audio-session.json`): every AudioPlayer (any surface, a Markdown audio) joins `AudioSession.app`; starting one pauses the one playing (it keeps its position). A host's own audio players can join it (`AudioSessionPlayer`, `start`); Video stays out.
 - `HostOptions.expressAction` (#VAPP-324, additive; the desktop host's `express_action` twin): a MARKED view (a package with `express: {actions}`, an App Express app's screens) runs its actions through the host's engine: a press `actions_<name>` or `Event(name)`, name one of them, asks the hook for an `ExpressActionPlan` (writes as ONE `records_batch`, surface sets, `after`); a failure is the usual EXECUTION_ERROR + `onActionFailed`. Unmarked packages run as before.

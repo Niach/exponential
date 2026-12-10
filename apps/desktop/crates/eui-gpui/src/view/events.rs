@@ -722,7 +722,7 @@ impl SurfaceView {
     }
 
     /// Whether the node or an ancestor has `display: none` in force.
-    fn in_display_none(&self, index: u32) -> bool {
+    pub(super) fn in_display_none(&self, index: u32) -> bool {
         let mut cur = Some(index);
         while let Some(i) = cur {
             if self.styles.get(i as usize).is_some_and(|s| s.display_none) {
