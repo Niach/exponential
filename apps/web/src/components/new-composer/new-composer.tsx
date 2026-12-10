@@ -16,7 +16,7 @@ import {
 } from "@exp/ui"
 import type { User } from "@/db/schema"
 import type { MentionTextareaHandle } from "@/components/mention-textarea"
-import { GenuiTabs, type GenuiTab } from "@/components/genui-tabs"
+import { ASSISTANT_MARK_ICON, GenuiTabs, type GenuiTab } from "@/components/genui-tabs"
 import { GenuiSelect } from "@/components/genui-select"
 import { ComposerAttachmentTiles } from "@/components/composer-attachments"
 import { ComposerInlineTools, type ComposerInlineToolsHandle } from "@/components/composer-inline-tools"
@@ -27,7 +27,7 @@ import type { SteerCommand } from "@/lib/steer-commands"
 import { ChipField } from "@/components/new-composer/chip-field"
 import { useFittedTabs } from "@/components/new-composer/use-fitted-tabs"
 import { NewComposerFields } from "@/components/new-composer/new-composer-fields"
-import { NEW_COMPOSER_COPY, NEW_COMPOSER_TEST_IDS, newComposerPlaceholder } from "@/components/new-composer/new-composer-model"
+import { NEW_COMPOSER_CONTEXT_LABEL, NEW_COMPOSER_COPY, NEW_COMPOSER_TEST_IDS, newComposerPlaceholder } from "@/components/new-composer/new-composer-model"
 import type { NewComposerModel } from "@/components/new-composer/use-new-composer"
 
 // #EXP-2696 (new-composer.json): THE New composer, one for issues and chats
@@ -53,7 +53,8 @@ function tabIcon(tab: ComposerTab, model: NewComposerModel): string {
   if (tab.kind === `device`) return `ui-device`
   const id = tab.value.slice(`agent:`.length)
   const agent = model.launch.agentRow?.agents.find((row) => row.id === id)
-  return agent?.icon ?? (agent?.role === `assistant` ? `ui-agent-source` : `settings-agents`)
+  if (agent?.role === `assistant`) return ASSISTANT_MARK_ICON
+  return agent?.icon ?? `settings-agents`
 }
 
 const NO_COMMANDS: readonly SteerCommand[] = []
@@ -378,6 +379,7 @@ export function NewComposer({
                   checkedIssues: model.chippedIssues,
                   checkedCount: model.chippedIssues.length,
                   noImplementButton: true,
+                  label: NEW_COMPOSER_CONTEXT_LABEL,
                   toggleIssue: (issueId) => {
                     const row =
                       launch.eligibleIssues.find((candidate) => candidate.id === issueId) ??

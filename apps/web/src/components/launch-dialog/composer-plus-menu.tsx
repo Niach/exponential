@@ -159,6 +159,8 @@ export type ComposerIssueBinding =
       /** #EXP-2696: the New composer's picks are chips in the text: no
        *  Implement button (the menu stays open while picking). */
       noImplementButton?: boolean
+      /** #EXP-2696: the row's own name there (+ › Context). */
+      label?: string
     }
   | {
       kind: `insert`
@@ -319,6 +321,7 @@ export function ComposerOptionsMenu({
         }
         return {
           ...base,
+          ...(issues.label ? { label: issues.label } : {}),
           kind: `submenu`,
           value: checkedCount > 0 ? String(checkedCount) : undefined,
           contentClassName: SUBMENU_LIST_CLASS,

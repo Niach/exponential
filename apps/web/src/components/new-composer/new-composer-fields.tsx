@@ -10,7 +10,7 @@ import { TeamStatusesProvider } from "@/hooks/use-team-statuses"
 import { useTeamUsers } from "@/hooks/use-team-data"
 import { useMyAgentConversation } from "@/hooks/use-agent-row"
 import { accountOptionKey, flattenAccounts } from "@/lib/accounts/account-option"
-import { agentEffortValues } from "@/lib/coding-launch-prefs"
+import { agentEffortValues, defaultModelFor } from "@/lib/coding-launch-prefs"
 import type { NewComposerModel } from "@/components/new-composer/use-new-composer"
 
 // #EXP-2696 (new-composer.json BOTTOM ROW): what the selected tab needs,
@@ -154,7 +154,10 @@ function AgentFields({ model, me, fields }: { model: NewComposerModel; me: strin
   const pinned = recipient?.model ?? null
   // The pick rides the message (`sessions.send({agentId, model})`): the
   // conversation's model from that turn on, created or resumed.
-  const current = pinned ?? model.agentModel ?? (conversation as { model?: string | null } | null)?.model ?? null
+  // Every model is named (owner 2026-10-15, contract `deviceAgentDefaults`):
+  // nothing picked yet = the model the agent's next turn runs on, the
+  // contract default when neither the definition nor its conversation pins one.
+  const current = pinned ?? model.agentModel ?? (conversation as { model?: string | null } | null)?.model ?? defaultModelFor(cli)
   const choices = modelChoices(cli)
   const reason = recipient ? `${recipient.name}'s own` : undefined
   const picks: Record<string, FieldPick> = {
@@ -188,7 +191,7 @@ function AgentFields({ model, me, fields }: { model: NewComposerModel; me: strin
               pick={{
                 id: `model`,
                 title: `Model`,
-                placeholder: `Default model`,
+                placeholder: `Model`,
                 readOnly,
                 reason: pinned ? reason : undefined,
                 value: current,

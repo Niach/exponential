@@ -14,6 +14,9 @@ import type { PendingAttachment } from "@/lib/pending-images"
 
 export const NEW_COMPOSER_COPY = NEW_COMPOSER.copy
 export const NEW_COMPOSER_TEST_IDS = NEW_COMPOSER.testIds
+/** new-composer.json TEXT: issues join the text as chips through `+ › Context`
+ *  (the composer menu's issue row, named for what it adds here), every tab. */
+export const NEW_COMPOSER_CONTEXT_LABEL = `Context`
 
 export function formFactorOf(isMobile: boolean): ComposerFormFactor {
   return isMobile ? `phone` : `wide`
@@ -75,6 +78,114 @@ export function chipSegments(text: string): ChipSegment[] {
   }
   if (at < text.length) out.push({ text: text.slice(at) })
   return out
+}
+
+// ── Chips as the field shows them ──────────────────────────────────────────
+// The field is a textarea painted by a mirror behind it, so a chip can only
+// be as wide as the characters it holds. A resolved issue chip therefore
+// SHOWS as more characters than its GFM `#IDENT`: a glyph slot (two figure
+// spaces and a thin one, the status glyph drawn over them), the identifier,
+// a space and the title cut to `CHIP_TITLE_MAX` (no-break spaces, so the
+// chip wraps whole). The draft keeps the GFM; the field edits
+// the display text, and these map between the two (text and offsets).
+
+/** The status glyph's place at the start of an issue chip. */
+export const CHIP_GLYPH_SLOT = `\u2007\u2007\u202f`
+export const CHIP_TITLE_MAX = 32
+
+/** An issue chip's display text (`resolve` hit). */
+export function issueChipDisplay(identifier: string, title: string): string {
+  const clean = title.replace(/\s+/g, ` `).trim()
+  const cut = clean.length > CHIP_TITLE_MAX ? `${clean.slice(0, CHIP_TITLE_MAX - 1).trimEnd()}\u2026` : clean
+  // No-break spaces: the chip wraps as one piece, like the mockup's.
+  // and a no-break hyphen keeps `APP-3` from splitting at its dash.
+  const shown = cut.replace(/ /g, `\u00a0`).replace(/-/g, `\u2011`)
+  const ident = identifier.replace(/-/g, `\u2011`)
+  return shown ? `${CHIP_GLYPH_SLOT}${ident}\u00a0${shown}` : `${CHIP_GLYPH_SLOT}${ident}`
+}
+
+export interface DisplaySegment {
+  /** In the GFM text. */
+  gfmStart: number
+  gfmEnd: number
+  /** In the display text. */
+  start: number
+  end: number
+  text: string
+  chip?: ChipSpan[`kind`]
+  /** An expanded issue chip (its identifier; the display text holds the title). */
+  issue?: string
+}
+
+export interface ChipDisplay {
+  display: string
+  segments: DisplaySegment[]
+}
+
+/** The GFM text as the field shows it. An issue chip expands when it
+ *  resolves and something follows it (a token still being typed at the very
+ *  end stays as typed until a space or more text closes it). */
+export function chipDisplay(text: string, resolveTitle: (identifier: string) => string | null): ChipDisplay {
+  const segments: DisplaySegment[] = []
+  let display = ``
+  const push = (gfmStart: number, gfmEnd: number, shown: string, extra: Partial<DisplaySegment> = {}) => {
+    segments.push({ gfmStart, gfmEnd, start: display.length, end: display.length + shown.length, text: shown, ...extra })
+    display += shown
+  }
+  let at = 0
+  for (const span of chipSpans(text)) {
+    if (span.start < at) continue
+    if (span.start > at) push(at, span.start, text.slice(at, span.start))
+    const title = span.kind === `issue` && span.end < text.length ? resolveTitle(span.value) : null
+    if (title !== null) push(span.start, span.end, issueChipDisplay(span.value, title), { chip: `issue`, issue: span.value })
+    else push(span.start, span.end, text.slice(span.start, span.end), { chip: span.kind })
+    at = span.end
+  }
+  if (at < text.length) push(at, text.length, text.slice(at))
+  return { display, segments }
+}
+
+/** The display text back to GFM: every expanded chip the field still holds
+ *  whole becomes its `#IDENT` again (an edited one is plain text now). */
+export function displayToGfm(display: string, view: ChipDisplay): string {
+  const chips = new Map<string, string>()
+  for (const segment of view.segments) if (segment.issue) chips.set(segment.text, `#${segment.issue}`)
+  let out = display
+  for (const shown of [...chips.keys()].sort((a, b) => b.length - a.length)) out = out.split(shown).join(chips.get(shown)!)
+  return out
+}
+
+/** A display offset in the GFM text (inside an expanded chip = its end). */
+export function displayOffsetToGfm(view: ChipDisplay, offset: number): number {
+  for (const segment of view.segments) {
+    if (offset > segment.end) continue
+    if (segment.issue) return offset <= segment.start ? segment.gfmStart : segment.gfmEnd
+    return segment.gfmStart + Math.max(0, offset - segment.start)
+  }
+  return view.segments.at(-1)?.gfmEnd ?? offset
+}
+
+/** A GFM offset in the display text (inside a chip = its end). */
+export function gfmOffsetToDisplay(view: ChipDisplay, offset: number): number {
+  for (const segment of view.segments) {
+    if (offset > segment.gfmEnd) continue
+    if (segment.issue) return offset <= segment.gfmStart ? segment.start : segment.end
+    return segment.start + Math.max(0, offset - segment.gfmStart)
+  }
+  return view.display.length
+}
+
+/** The expanded chip the offset sits strictly inside, if any. */
+export function chipAround(view: ChipDisplay, offset: number): DisplaySegment | null {
+  return view.segments.find((segment) => segment.chip && offset > segment.start && offset < segment.end) ?? null
+}
+
+/** Backspace right behind a shown chip removes it whole (display text). */
+export function displayChipBackspace(view: ChipDisplay, caret: number, selectionEnd = caret): { display: string; caret: number } | null {
+  if (caret !== selectionEnd) return null
+  const segment = view.segments.find((candidate) => candidate.chip && candidate.end === caret)
+  if (!segment) return null
+  return { display: view.display.slice(0, segment.start) + view.display.slice(segment.end), caret: segment.start }
 }
 
 /** Backspace right behind a chip removes the whole chip. null = a plain

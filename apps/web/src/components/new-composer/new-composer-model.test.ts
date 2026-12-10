@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/new-composer.json"
 import { restoreComposerState } from "@exp/domain-contract/composer-draft"
 import {
+  CHIP_GLYPH_SLOT,
+  chipAround,
+  chipDisplay,
+  displayChipBackspace,
+  displayOffsetToGfm,
+  displayToGfm,
+  gfmOffsetToDisplay,
+  issueChipDisplay,
   chipBackspace,
   chipSegments,
   chipSpans,
@@ -67,6 +75,46 @@ describe(`inline chips (GFM #IDENT and @<email>)`, () => {
     // Not behind a chip, or a selection: a plain Backspace.
     expect(chipBackspace(`See #EXP-12 now`, 3)).toBeNull()
     expect(chipBackspace(`See #EXP-12 now`, 4, at)).toBeNull()
+  })
+
+  describe(`as the field shows them`, () => {
+    const titles: Record<string, string> = { "EXP-12": `Fix the sidebar dot`, "APP-3": `Dark mode contrast pass across every settings screen` }
+    const resolve = (identifier: string) => titles[identifier] ?? null
+    const gfm = `See #EXP-12 and #APP-3, @danny@example.com #NOPE-1 end #EXP-12`
+
+    it(`expands a resolved issue chip into glyph slot, identifier and cut title`, () => {
+      expect(issueChipDisplay(`EXP-12`, `Fix the sidebar dot`)).toBe(`${CHIP_GLYPH_SLOT}EXP\u201112\u00a0Fix\u00a0the\u00a0sidebar\u00a0dot`)
+      const long = issueChipDisplay(`APP-3`, titles[`APP-3`]!)
+      expect(long.endsWith(`\u2026`)).toBe(true)
+      expect(long.length).toBeLessThanOrEqual(CHIP_GLYPH_SLOT.length + `APP-3 `.length + 32)
+      const view = chipDisplay(gfm, resolve)
+      expect(view.segments.filter((segment) => segment.issue).map((segment) => segment.issue)).toEqual([`EXP-12`, `APP-3`])
+      // Unknown issues and a token still at the very end stay as typed.
+      expect(view.display).toContain(`#NOPE-1`)
+      expect(view.display.endsWith(`#EXP-12`)).toBe(true)
+    })
+
+    it(`round-trips the text and the offsets`, () => {
+      const view = chipDisplay(gfm, resolve)
+      expect(displayToGfm(view.display, view)).toBe(gfm)
+      const and = gfm.indexOf(` and`)
+      expect(displayOffsetToGfm(view, gfmOffsetToDisplay(view, and))).toBe(and)
+      // Inside a chip = behind it.
+      const chip = view.segments.find((segment) => segment.issue === `EXP-12`)!
+      expect(displayOffsetToGfm(view, chip.start + 3)).toBe(chip.gfmEnd)
+      expect(chipAround(view, chip.start + 3)).toBe(chip)
+      expect(chipAround(view, chip.end)).toBeNull()
+    })
+
+    it(`an edited chip falls back to plain text, Backspace behind one takes it`, () => {
+      const view = chipDisplay(gfm, resolve)
+      const chip = view.segments.find((segment) => segment.issue === `EXP-12`)!
+      const edited = view.display.slice(0, chip.end - 1) + view.display.slice(chip.end)
+      expect(displayToGfm(edited, view)).not.toContain(`#EXP-12 and`)
+      const back = displayChipBackspace(view, chip.end)!
+      expect(displayToGfm(back.display, view)).toBe(gfm.replace(`#EXP-12 and`, ` and`))
+      expect(back.caret).toBe(chip.start)
+    })
   })
 
   it(`lists the issue chips once, uppercase`, () => {

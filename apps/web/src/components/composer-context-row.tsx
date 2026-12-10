@@ -88,17 +88,25 @@ export function ComposerContextRow({ start, picks, className }: { start?: ReactN
   if (!start && picks.length === 0) return null
   return (
     <div data-testid={TEST_IDS.row} className={cn(`flex min-w-0 items-center gap-2 px-1`, className)}>
-      <div data-testid={TEST_IDS.start} className={cn(`flex shrink-0 items-center`, HUG)}>
+      <div
+        data-testid={TEST_IDS.start}
+        // Phones: the one-line reply leaves the text its room; the scope
+        // reads short (it opens the same pick).
+        className={cn(`flex shrink-0 items-center`, isMobile && `max-w-24 overflow-hidden [mask-image:linear-gradient(to_right,black_calc(100%-12px),transparent)]`, HUG)}
+      >
         {start}
       </div>
       <div className="ml-auto flex min-w-0 items-center gap-0.5">
         {picks.map((pick) => (
-          <span key={pick.id} className={cn(`inline-flex min-w-0 shrink`, isMobile && `min-h-11 items-center`, HUG)} data-testid={TEST_IDS[pick.id]}>
+          // A value never paints over its neighbour: it keeps its (capped,
+          // ellipsized) width.
+          <span key={pick.id} className={cn(`inline-flex shrink-0`, isMobile && `min-h-11 items-center`, HUG)} data-testid={TEST_IDS[pick.id]}>
             <GenuiSelect
               surfaceId={`context-${pick.id}`}
               disabled={pick.disabled}
-              // Phones: each value ellipsizes so the row never wraps.
-              style={isMobile ? { maxWidth: 132 } : { maxWidth: 240 }}
+              // Phones: each value ellipsizes short so the row never wraps
+              // and the text keeps its line.
+              style={isMobile ? { maxWidth: 104 } : { maxWidth: 240 }}
               props={{
                 name: pick.id,
                 label: pick.title,

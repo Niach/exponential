@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef } from "react"
-import { BOARD_ICON_COMPONENTS, cn } from "@exp/ui"
+import { useEffect, useMemo, useRef, type CSSProperties } from "react"
+import { BOARD_ICON_COMPONENTS, cn, ExponentialLogo } from "@exp/ui"
 import { DEFAULT_THEME_ID, type NestedNode } from "@exponential_app/eui"
 import { ExponentialSurface, useSurface, type HostPlugin, type IconMap } from "@exponential_app/eui-react"
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
@@ -80,10 +80,23 @@ export function GenuiTabs({ surfaceId, tabs, value, variant = `pill`, onChange, 
 
 const CHANGE = `genui-tabs-change`
 
+/** The Assistant's tab glyph: THE brand mark (agent-settings.json
+ *  `assistant`: never its stored icon), in the tab's own colour. */
+export const ASSISTANT_MARK_ICON = `exp-assistant-mark`
+function AssistantMarkGlyph({ className, style }: { className?: string; style?: CSSProperties }) {
+  return (
+    <span aria-hidden className={className} style={{ display: `inline-flex`, ...style }}>
+      <ExponentialLogo variant="light" size={16} className="size-full" />
+    </span>
+  )
+}
+
 /** The host's icons plus the board / agent glyph names (`agentGlyph`). */
 const hostIcons = exponentialUiIcons as (name: string) => unknown
 const tabIcons = ((name: string) =>
-  hostIcons(name) ?? (BOARD_ICON_COMPONENTS as Record<string, unknown>)[name]) as IconMap
+  name === ASSISTANT_MARK_ICON
+    ? AssistantMarkGlyph
+    : (hostIcons(name) ?? (BOARD_ICON_COMPONENTS as Record<string, unknown>)[name])) as IconMap
 
 function TabsSurface({
   surfaceId,

@@ -29,6 +29,7 @@ vi.mock(`@exp/ui`, async (importOriginal) => ({
 // THE genUI Tabs is hosted by `genui-tabs.tsx` (its own surface); here the
 // headers are plain buttons so the test reads them.
 vi.mock(`@/components/genui-tabs`, () => ({
+  ASSISTANT_MARK_ICON: `exp-assistant-mark`,
   GenuiTabs: ({ tabs, value, onChange, ...rest }: { tabs: { value: string; label: string; separatorBefore?: boolean }[]; value: string; onChange: (v: string) => void; "data-testid"?: string }) => (
     <div data-testid={rest[`data-testid`]}>
       {tabs.map((tab) => (

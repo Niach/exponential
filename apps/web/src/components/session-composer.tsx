@@ -19,6 +19,7 @@ import {
   Prompt,
   Spinner,
   toast,
+  useIsMobile,
   type ValueChoice,
 } from "@exp/ui"
 import type { User } from "@/db/schema"
@@ -559,6 +560,7 @@ export function SessionComposer({
   // #EXP-1715 (composer-menu.json `teamsPick`): the viewer's Assistant's
   // Teams pick, seeded from its conversation root (null = every team).
   const { pick: teamsPick, scope: teamsScope } = useTeamsPick(row, agentId, teamId)
+  const isMobile = useIsMobile()
   // #EXP-2668 (composer-context-row.json): which values the row can change.
   const context = contextRow({
     surface,
@@ -829,8 +831,11 @@ export function SessionComposer({
         opaque={opaque}
         // #EXP-1762 / #EXP-2696 (new-composer.json): a session's reply box
         // stays ONE rounded line: the text, then the device · account
-        // Selects, `+` and send, growing only while the text wraps.
-        flat
+        // Selects, `+` and send, growing only while the text wraps. A phone
+        // is too narrow for the text beside them: its (opened) card keeps
+        // the same row, the device · account values ellipsized before `+`
+        // and send, under the text.
+        flat={!isMobile}
         className="rounded-3xl"
         strip={
           files.length > 0 ? (
@@ -841,7 +846,7 @@ export function SessionComposer({
         }
         submit={
           <>
-            <span data-testid="session-composer-context" className="inline-flex min-w-0 max-w-[50vw] items-center pb-0.5">
+            <span data-testid="session-composer-context" className="inline-flex min-w-0 max-w-[50vw] items-center overflow-hidden pb-0.5 max-md:max-w-[calc(100vw-9rem)]">
               <ComposerContextRow
                 className="px-0"
                 start={teamsPick ? <TeamScopePill pick={teamsPick} subtle disabled={sending || (row !== null && ended && appId === undefined)} /> : null}
