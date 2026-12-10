@@ -164,6 +164,7 @@ mod member_spaces;
 mod media_tile;
 mod tall_image;
 mod scope_pill;
+mod composer_context_row;
 // #EXP-2625 / #EXP-2628: THE genUI Select's desktop host (own trigger, under a chip, at the pointer).
 mod select_host;
 // #EXP-2628: an issue's Status / Priority / Estimate through THE genUI Select.

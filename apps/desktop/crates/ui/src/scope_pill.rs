@@ -366,6 +366,9 @@ pub(crate) struct ScopePill {
     pub(crate) host: Option<FocusHandle>,
     /// #EXP-2321 (`multiPick`): the multi arm's shortcuts and its lock.
     pub(crate) multi_pick: Option<MultiPick>,
+    /// #EXP-2668 (composer-context-row.json `start`): the composer's
+    /// context row draws it with THE Select's quiet `subtle` trigger.
+    pub(crate) subtle: bool,
     pub(crate) on_pick: OnScopePick,
 }
 
@@ -393,6 +396,7 @@ impl ScopePill {
 
     /// What the pill reads: #EXP-2625 the genUI Select's trigger (a picked
     /// option's name, a checked preset, `{count} teams`, else the placeholder).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn label(&self, cx: &App) -> String {
         let props = self.select_props(None, cx);
         select_trigger_text(&props)
@@ -454,6 +458,9 @@ impl ScopePill {
         let mut props = self.select_props(current, cx);
         if self.disabled {
             props["disabled"] = serde_json::json!(true);
+        }
+        if self.subtle {
+            props["triggerVariant"] = serde_json::json!("subtle");
         }
         let flash = self.flash;
         let state = window.use_keyed_state(SharedString::from(format!("{}-scope-state", self.id)), cx, |_, _| PillState { flashed: flash, flashing: false, open: false, return_focus: None, host: None, enabled: true, _flash: None });

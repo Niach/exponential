@@ -121,8 +121,6 @@ pub(crate) const MENU_IMPLEMENT_ISSUE: &str = "Issue";
 pub(crate) const MENU_PROMPTS: &str = "Prompts";
 /// #EXP-1715: the Assistant's Teams pick.
 pub(crate) const MENU_ADD_FILE: &str = "Photo or file";
-pub(crate) const MENU_DEVICE: &str = "Device";
-pub(crate) const MENU_ACCOUNT: &str = "Account";
 pub(crate) const MENU_MODEL: &str = "Model";
 pub(crate) const MENU_REPOSITORY: &str = "Repository";
 pub(crate) const MENU_MCP_SERVERS: &str = "MCP servers";
@@ -1473,7 +1471,7 @@ impl ChatScreenView {
                 }
             });
             let pill = crate::teams_pick::multi_pill("chat", self.teams_picked.clone(), None, None, self.sending, on_change, cx)?;
-            let pill = crate::scope_pill::ScopePill { host: Some(self.focus_handle.clone()), ..pill };
+            let pill = crate::scope_pill::ScopePill { host: Some(self.focus_handle.clone()), subtle: true, ..pill };
             return Some(pill.render(cx));
         }
         if self.to_agent(cx) || !crate::teams_pick::several_teams(cx) {
@@ -1492,6 +1490,7 @@ impl ChatScreenView {
             disabled: self.sending,
             flash: self.scope_flash,
             host: Some(self.focus_handle.clone()),
+            subtle: true,
             multi_pick: None,
             on_pick: Rc::new(move |team, window, cx| {
                 if let Some(view) = view.upgrade() {
@@ -2805,6 +2804,85 @@ impl ChatScreenView {
         )
     }
 
+    /// #EXP-2668 (composer-context-row.json, LAUNCH): the scope pill on the
+    /// left (THE teams pick, subtle), the device and the login on the right:
+    /// a Temporary session picks them (THE launch picks), the Assistant and
+    /// a team agent read their definition's.
+    fn render_context_row(&self, cx: &mut gpui::Context<Self>) -> AnyElement {
+        use crate::composer_context_row::{self as row, ContextSelect, ContextSlot};
+        use domain::composer_context_row::{context_row, ContextAccount, ContextDevice, ContextRecipient, ContextRowInput, ContextStart, COMPOSER_CONTEXT_ROW};
+        let copy = &COMPOSER_CONTEXT_ROW.copy;
+        let agent = self.selected_agent(cx);
+        let recipient = match &agent {
+            None => ContextRecipient::Temporary,
+            Some(agent) if crate::teams_pick::is_my_assistant(agent, cx) => ContextRecipient::Assistant,
+            Some(_) => ContextRecipient::Agent,
+        };
+        let values = context_row(&ContextRowInput { recipient, multi_team: crate::teams_pick::several_teams(cx), ..Default::default() });
+        let start = match values.start {
+            Some(ContextStart::Teams) => self.scope_pill(cx),
+            Some(ContextStart::TeamRead) => Some(row::team_read("chat", agent.as_ref().and_then(|agent| agent.team_id.as_deref()), cx).render()),
+            None => None,
+        };
+        let (agent_device, agent_icon, agent_login) = agent.as_ref().map(|agent| row::agent_runner(agent, cx)).unwrap_or_default();
+        let login_placeholder = row::login_placeholder(agent.as_ref().and_then(|agent| agent.cli.as_deref()));
+        let runner = self.runner_menu(cx);
+        let view = cx.entity().downgrade();
+        let device = match values.device {
+            ContextDevice::Pick | ContextDevice::Move => {
+                let options = row::launch_device_options(&runner.devices, cx);
+                let none = options.is_empty();
+                ContextSelect {
+                    key: "chat".into(),
+                    slot: ContextSlot::Device,
+                    options,
+                    value: runner.device_picked.clone(),
+                    placeholder: if none { copy.no_device.clone() } else { copy.choose_device.clone() },
+                    disabled: none || self.sending,
+                    on_pick: Some(Rc::new({
+                        let view = view.clone();
+                        move |id, window, cx| {
+                            if let Some(view) = view.upgrade() {
+                                view.update(cx, |this, cx| {
+                                    this.set_device(id, window, cx);
+                                    cx.notify();
+                                });
+                            }
+                        }
+                    })),
+                }
+            }
+            ContextDevice::Read => ContextSelect::read("chat", ContextSlot::Device, agent_device, agent_icon, copy.no_device.clone()),
+        };
+        let account = match values.account {
+            ContextAccount::Pick | ContextAccount::Switch => {
+                let accounts = runner.accounts.clone();
+                ContextSelect {
+                    key: "chat".into(),
+                    slot: ContextSlot::Account,
+                    options: row::account_options(&accounts),
+                    value: row::account_value(&accounts, &runner.account_picked),
+                    placeholder: copy.choose_account.clone(),
+                    disabled: accounts.is_empty() || self.sending,
+                    on_pick: Some(Rc::new(move |key, window, cx| {
+                        let Some(option) = accounts.iter().find(|option| option.account_option_key() == key).cloned() else { return };
+                        if let Some(view) = view.upgrade() {
+                            view.update(cx, |this, cx| {
+                                ChatScreenView::launch_access(this).set_account(&option, window, cx);
+                                cx.notify();
+                            });
+                        }
+                    })),
+                }
+            }
+            ContextAccount::Read => {
+                let mark = agent.as_ref().and_then(|agent| agent.cli.as_deref()).and_then(coding::CodingAgent::parse).map(|cli| row::agent_mark(cli).to_string());
+                ContextSelect::read("chat", ContextSlot::Account, agent_login, mark, login_placeholder)
+            }
+        };
+        row::context_row("chat", start, Some(device.render()), Some(account.render()))
+    }
+
     /// S-3: the Device / Account / Model / Repository submenus' state (the
     /// options line's pins moved into the "+").
     fn runner_menu(&self, cx: &mut gpui::Context<Self>) -> RunnerMenu {
@@ -2994,12 +3072,7 @@ impl ChatScreenView {
         .strip(strip)
         // EXP-1249: the ONE tool — the "+" menu (the `ui-add` plus ×4).
         .tool(self.plus_tool(window, cx))
-        .row_host("chat-controls");
-        // #EXP-2249: THE scope pill, right of the +.
-        let composer = match self.scope_pill(cx) {
-            Some(pill) => composer.tool(pill),
-            None => composer,
-        }
+        .row_host("chat-controls")
         .submit(submit)
         // #EXP-1841: a drop stages like a pick or a paste; #EXP-2253: the
         // card paints the drop look while files hover it.
@@ -3085,6 +3158,9 @@ impl ChatScreenView {
                 )
                 .children(slash),
             )
+            // #EXP-2668: the context row under the card (team · device ·
+            // account), composer-context-row.json.
+            .child(self.render_context_row(cx))
             .children(options)
             .child(notes)
             .into_any_element()
@@ -3278,16 +3354,15 @@ impl gpui::Global for OpenComposerDialog {}
 
 /// EXP-1249 — one row of the "+" menu, in `fixtures/composer-menu.json`
 /// `rows` order ([`composer_menu_rows`] decides which render). S-3: the
-/// runner submenus (Device, Account, Model, Repository) are rows now; the
-/// `message-agent` row is gone (the agent row above the card picks).
+/// runner submenus (Model, Repository) are rows; the `message-agent` row
+/// is gone (the agent row above the card picks). #EXP-2668: Device and
+/// Account left for the context row ([`crate::composer_context_row`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ComposerMenuRow {
     AddFile,
     ImplementIssue,
     Prompts,
     Separator,
-    Device,
-    Account,
     Model,
     Repository,
     Effort,
@@ -3305,8 +3380,6 @@ impl ComposerMenuRow {
             Self::ImplementIssue => registry::EDITOR_ISSUE_REF,
             Self::Prompts => registry::CODING_COMMAND,
             Self::Separator => return None,
-            Self::Device => registry::NAV_DEVICES,
-            Self::Account => registry::SETTINGS_ACCOUNT,
             Self::Model => registry::CODING_ASSISTANT,
             Self::Repository => registry::SETTINGS_REPOSITORIES,
             Self::Effort => registry::UI_ESTIMATE,
@@ -3328,8 +3401,6 @@ impl ComposerMenuRow {
             Self::ImplementIssue => MENU_IMPLEMENT_ISSUE,
             Self::Prompts => MENU_PROMPTS,
             Self::Separator => "",
-            Self::Device => MENU_DEVICE,
-            Self::Account => MENU_ACCOUNT,
             Self::Model => MENU_MODEL,
             Self::Repository => MENU_REPOSITORY,
             Self::Effort => "Effort",
@@ -3347,8 +3418,6 @@ impl ComposerMenuRow {
             | Self::ImplementIssue
             | Self::Prompts
             | Self::Separator
-            | Self::Device
-            | Self::Account
             | Self::Model => {
                 &[Launch, Session, Agent]
             }
@@ -3364,8 +3433,6 @@ impl ComposerMenuRow {
         match self {
             Self::AddFile | Self::ImplementIssue | Self::Separator => true,
             Self::Prompts => c.prompts,
-            Self::Device => c.device,
-            Self::Account => c.account,
             Self::Model => c.model,
             Self::Repository => c.temporary && c.repositories,
             Self::Effort => c.temporary,
@@ -3389,8 +3456,6 @@ pub(crate) enum ComposerSurface {
 pub(crate) struct ComposerMenuConditions {
     /// Launch: the agent row picks Temporary session.
     pub(crate) temporary: bool,
-    pub(crate) device: bool,
-    pub(crate) account: bool,
     pub(crate) model: bool,
     /// The team has more than one repository.
     pub(crate) repositories: bool,
@@ -3422,8 +3487,6 @@ impl ComposerMenuConditions {
     ) -> Self {
         Self {
             temporary,
-            device: temporary,
-            account: temporary,
             model: temporary,
             repositories: repositories > 1,
             mcp: !options.mcp_servers.is_empty(),
@@ -3442,13 +3505,11 @@ impl ComposerMenuConditions {
 /// the separators TIDIED (never leading, trailing or doubled). Pure.
 pub(crate) fn composer_menu_rows(surface: ComposerSurface, conditions: ComposerMenuConditions) -> Vec<ComposerMenuRow> {
     use ComposerMenuRow::*;
-    const ALL: [ComposerMenuRow; 15] = [
+    const ALL: [ComposerMenuRow; 13] = [
         AddFile,
         ImplementIssue,
         Prompts,
         Separator,
-        Device,
-        Account,
         Model,
         Repository,
         Separator,
@@ -3517,60 +3578,11 @@ impl RunnerMenu {
         hasher.finish()
     }
 
-    fn device_value(&self) -> Option<String> {
-        let picked = self.device_picked.as_deref()?;
-        self.devices.iter().find(|(id, _, _, _)| id == picked).map(|(_, label, _, _)| label.clone())
-    }
-
-    pub(crate) fn account_value(&self) -> Option<String> {
-        self.accounts
-            .iter()
-            .find(|option| option.account_option_key() == self.account_picked)
-            .or_else(|| self.accounts.first())
-            .map(|option| option.email.clone())
-    }
-
     fn model_value(&self) -> Option<String> {
         self.models
             .iter()
             .find(|(_, value)| *value == self.model_picked)
             .map(|(label, _)| (*label).to_string())
-    }
-
-    /// S-3: THE account picker's rows as the "+" Account › submenu (every
-    /// login the target machine reports, across agents; the EXP-992 usage
-    /// preview on hover), the pick checked. #EXP-1729: an app editor's
-    /// composer draws the same rows.
-    pub(crate) fn account_row(
-        &self,
-        menu: gpui_component::menu::PopupMenu,
-        test_id: &'static str,
-        on_pick: Rc<dyn Fn(coding::AccountOption, &mut Window, &mut App)>,
-        window: &mut Window,
-        cx: &mut gpui::Context<gpui_component::menu::PopupMenu>,
-    ) -> gpui_component::menu::PopupMenu {
-        let row = ComposerMenuRow::Account;
-        let accounts = self.accounts.clone();
-        let picked = self.account_picked.clone();
-        menu.submenu_with_value(Some(row.menu_icon()), row.label(), self.account_value(), window, cx, move |mut sub, _, _| {
-            for option in &accounts {
-                let checked = option.account_option_key() == picked;
-                let agent = option.agent;
-                let label = SharedString::from(option.email.clone());
-                let picked_option = option.clone();
-                let on_pick = on_pick.clone();
-                sub = sub.item(crate::controls::pointer_account_item(
-                    format!("{test_id}-{}", option.account_option_key()),
-                    move || crate::coding_selects::agent_mark(agent),
-                    label,
-                    option.health.badge_label(),
-                    checked,
-                    option.limits.clone(),
-                    move |window, cx| on_pick(picked_option.clone(), window, cx),
-                ));
-            }
-            sub
-        })
     }
 
     /// S-3: THE model list of the picked agent as the "+" Model › submenu.
@@ -3705,80 +3717,6 @@ pub(crate) fn plus_menu(
                 })
                 .icon(row.menu_icon())
             }),
-            // S-3: THE device picker's rows as a submenu (the options
-            // line's Device pin moved here).
-            (ComposerMenuRow::Device, _) => {
-                let devices = runner.devices.clone();
-                let picked = runner.device_picked.clone();
-                let view = view.clone();
-                menu.submenu_with_value(
-                    Some(row.menu_icon()),
-                    row.label(),
-                    runner.device_value(),
-                    window,
-                    cx,
-                    move |mut sub, _, _| {
-                        for (id, label, badge, line) in &devices {
-                            let view = view.clone();
-                            let id = id.clone();
-                            let checked = picked.as_deref() == Some(id.as_str());
-                            let on_pick = move |window: &mut Window, cx: &mut App| {
-                                if let Some(view) = view.upgrade() {
-                                    view.update(cx, |this, cx| {
-                                        this.set_device(id.clone(), window, cx);
-                                        cx.notify();
-                                    });
-                                }
-                            };
-                            // #EXP-2231: THE sandbox badge, then the check.
-                            // #EXP-2473: a cloud device's state line first.
-                            let badge = *badge;
-                            let line = line.clone();
-                            sub = sub.item(crate::controls::pointer_check_item_hinted(
-                                label.clone(),
-                                checked,
-                                move |cx| {
-                                    let sandbox = badge.map(|badge| crate::device_sandbox::sandbox_tag(badge, cx).into_any_element());
-                                    match line.clone() {
-                                        Some(line) => Some(
-                                            gpui_component::h_flex()
-                                                .gap_1()
-                                                .child(gpui::div().text_xs().text_color(cx.theme().muted_foreground).child(SharedString::from(line)))
-                                                .children(sandbox)
-                                                .into_any_element(),
-                                        ),
-                                        None => sandbox,
-                                    }
-                                },
-                                on_pick,
-                            ));
-                        }
-                        sub
-                    },
-                )
-            }
-            // S-3: THE account picker's rows (every login the target machine
-            // reports, across agents: picking a login picks its agent).
-            (ComposerMenuRow::Account, _) => {
-                if runner.accounts.is_empty() {
-                    continue;
-                }
-                let view = view.clone();
-                runner.account_row(
-                    menu,
-                    "chat-menu-account",
-                    Rc::new(move |option, window, cx| {
-                        if let Some(view) = view.upgrade() {
-                            view.update(cx, |this, cx| {
-                                ChatScreenView::launch_access(this).set_account(&option, window, cx);
-                                cx.notify();
-                            });
-                        }
-                    }),
-                    window,
-                    cx,
-                )
-            }
             // S-3: THE model list of the picked agent.
             (ComposerMenuRow::Model, _) => {
                 let view = view.clone();
@@ -4143,8 +4081,6 @@ mod tests {
             "add-file" => R::AddFile,
             "implement-issue" => R::ImplementIssue,
             "prompts" => R::Prompts,
-            "device" => R::Device,
-            "account" => R::Account,
             "model" => R::Model,
             "repository" => R::Repository,
             "effort" => R::Effort,
@@ -4167,11 +4103,6 @@ mod tests {
                 continue;
             }
             let id = row["id"].as_str().unwrap();
-            // #EXP-2262: the scope pill replaced it here (`scopePill`); the
-            // row goes ×4 once no client draws it.
-            if id == "teams" {
-                continue;
-            }
             let menu_row = row_of(id);
             assert_eq!(row["label"], menu_row.label(), "{id} label");
             use gpui_component::IconNamed as _;
@@ -4196,8 +4127,6 @@ mod tests {
         }
         let all = ComposerMenuConditions {
             temporary: true,
-            device: true,
-            account: true,
             model: true,
             repositories: true,
             mcp: true,
@@ -4214,8 +4143,6 @@ mod tests {
             let flag = |key: &str| when[key].as_bool().unwrap_or(false);
             let conditions = ComposerMenuConditions {
                 temporary: flag("temporary"),
-                device: flag("device"),
-                account: flag("account"),
                 model: flag("model"),
                 repositories: flag("repositories"),
                 mcp: flag("mcp"),
@@ -4229,7 +4156,6 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .filter(|id| **id != "teams")
                 .map(|id| row_of(id.as_str().unwrap()))
                 .collect();
             let surface = surface_of(case["surface"].as_str().unwrap());

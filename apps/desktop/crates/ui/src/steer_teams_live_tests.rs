@@ -86,9 +86,12 @@ impl Harness<'_> {
         self.steer.update(self.cx, |steer, cx| steer.scope_pill(cx)).map(|pill| pill.value.team_ids.unwrap_or_default())
     }
 
-    /// What the pill reads.
+    /// What the pill reads (#EXP-2668: in the context row, not the frame).
     fn label(&mut self) -> Option<String> {
-        self.steer.update(self.cx, |steer, cx| steer.composer_frame(cx).scope)
+        self.steer.update(self.cx, |steer, cx| {
+            assert_eq!(steer.composer_frame(cx).scope, None, "no pill beside the +");
+            steer.scope_pill(cx).map(|pill| pill.label(cx))
+        })
     }
 
     /// A row of the pill's popup, pressed.
