@@ -198,6 +198,26 @@ pub(crate) fn clear_corner(window: &mut Window, cx: &mut App) {
     set_corner(window, None, cx);
 }
 
+/// #EXP-2667 pictures: THE circle in the card's bottom-right corner,
+/// recording its corner like the live FAB (no store, no widget).
+#[cfg(test)]
+pub(crate) fn circle_for_picture() -> gpui::AnyElement {
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .justify_end()
+        .items_end()
+        .p(px(ASSISTANT_FAB.inset))
+        .child(
+            div()
+                .relative()
+                .child(FabCircle { selected: false, badge: CountBadgeValue::default(), entrance: false })
+                .child(canvas(|bounds, window, cx| set_corner(window, Some(bounds), cx), |_, _, _, _| {}).absolute().top_0().left_0().size(px(fab_px()))),
+        )
+        .into_any_element()
+}
+
 /// #EXP-1860: the end of a page's scroll content: a spacer the FAB's corner
 /// tall (`clearance`) while the FAB shows, so the last row scrolls clear of
 /// the circle; nothing otherwise. Append it as the scroll content's last

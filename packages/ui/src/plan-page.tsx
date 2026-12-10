@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react"
-import { PLAN_PAGE_COPY, PLAN_PAGE_LAYOUT, PLAN_PAGE_TEST_IDS, planBlocks, type PlanPicture } from "@exp/domain-contract/plan-page"
+import { PLAN_PAGE_COPY, PLAN_PAGE_LAYOUT, PLAN_PAGE_PANEL, PLAN_PAGE_TEST_IDS, planBlocks, type PlanPicture } from "@exp/domain-contract/plan-page"
 import { decisionCountsLine } from "@exp/domain-contract/decision-card"
 import type { SessionChatRow } from "@exp/domain-contract/session-tree"
 import { cn } from "./cn"
@@ -146,6 +146,10 @@ export function PlanPage({
   }, [])
   const wide = !mobile && (width === null || width >= PLAN_PAGE_LAYOUT.outlineWidth + PLAN_PAGE_LAYOUT.documentMinWidth)
   const padding = mobile ? PLAN_PAGE_LAYOUT.columnPadding.phone : PLAN_PAGE_LAYOUT.columnPadding.wide
+  // The footer's gap to the pane's right edge (the FAB clears what is left).
+  const pane = (width ?? 0) - (wide ? PLAN_PAGE_LAYOUT.outlineWidth : 0)
+  const footInset = padding + Math.max(0, (pane - 2 * padding - PLAN_PAGE_LAYOUT.columnMaxWidth) / 2)
+  const hasQuestion = Boolean(page?.question)
 
   return (
     <div
@@ -208,18 +212,33 @@ export function PlanPage({
               attachmentSrc={attachmentSrc}
               size="page"
               hideTitle={title}
+              part="content"
             />
           </div>
         </div>
-        {/* #EXP-1872: THE pinned foot ends beside the Assistant FAB (Next sat under it).
-            #EXP-2627: a full-width bar of the pane (as on phones), never the column's width. */}
-        <div
-          className="w-full shrink-0 border-t border-border"
-          style={{ padding: `12px ${padding}px`, [FAB_FOOT_INSET_VAR]: `${padding}px` } as CSSProperties}
-        >
-          <DecisionStrip decision={decision} busy={busy} className="pb-3 pt-0" />
-          <div className={FAB_FOOT_CLASS}>
-            <DecisionFooterBar decision={decision} row={row} busy={busy} />
+        {/* #EXP-2667: THE pinned footer = the page column's width, centred
+            under the step (never under the FAB): the step's question and its
+            options (at most `panel.maxHeightFraction` tall, scrolling inside),
+            then Back · dots · Next / Approve. The hairline spans the pane. */}
+        <div className="w-full shrink-0 border-t border-border" style={{ padding: `12px ${padding}px` }}>
+          <div
+            data-slot="plan-footer"
+            className="mx-auto flex w-full min-w-0 flex-col gap-3"
+            style={{ maxWidth: PLAN_PAGE_LAYOUT.columnMaxWidth, [FAB_FOOT_INSET_VAR]: `${footInset}px` } as CSSProperties}
+          >
+            {hasQuestion && (
+              <div
+                data-slot="plan-footer-question"
+                className="min-h-0 overflow-y-auto overscroll-contain"
+                style={{ maxHeight: `${PLAN_PAGE_PANEL.maxHeightFraction * 100}vh` }}
+              >
+                <DecisionStepBody decision={decision} row={row} renderText={renderText} attachmentSrc={attachmentSrc} size="page" part="question" />
+              </div>
+            )}
+            <DecisionStrip decision={decision} busy={busy} className="py-0" />
+            <div className={FAB_FOOT_CLASS}>
+              <DecisionFooterBar decision={decision} row={row} busy={busy} />
+            </div>
           </div>
         </div>
       </div>

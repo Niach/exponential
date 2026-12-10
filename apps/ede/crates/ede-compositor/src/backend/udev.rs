@@ -79,8 +79,11 @@ use crate::{config::Config, state::Ede};
 const COLOR_FORMATS: &[Fourcc] = &[Fourcc::Abgr2101010, Fourcc::Argb2101010, Fourcc::Abgr8888, Fourcc::Argb8888];
 
 type UdevRenderer<'a> = MultiRenderer<'a, 'a, GbmGlesBackend<GlesRenderer, DrmDeviceFd>, GbmGlesBackend<GlesRenderer, DrmDeviceFd>>;
-type GbmDrmOutput = DrmOutput<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
-type GbmDrmOutputManager = DrmOutputManager<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+/// A queued flip carries the presentation feedback of what it shows
+/// (#EXP-2568), marked presented at its vblank.
+type Feedback = Option<smithay::desktop::utils::OutputPresentationFeedback>;
+type GbmDrmOutput = DrmOutput<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, Feedback, DrmDeviceFd>;
+type GbmDrmOutputManager = DrmOutputManager<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, Feedback, DrmDeviceFd>;
 
 /// Which device + CRTC an [`Output`] is, kept in its user data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -522,8 +525,8 @@ fn device_added(udev: &Shared, state: &mut Ede, node: DrmNode, path: &Path) -> R
     let manager = DrmOutputManager::new(drm, allocator, exporter, Some(gbm), COLOR_FORMATS.iter().copied(), render_formats);
 
     let ud = udev.clone();
-    let token = state.loop_handle.insert_source(notifier, move |event, _, state| match event {
-        DrmEvent::VBlank(crtc) => vblank(&ud, state, node, crtc),
+    let token = state.loop_handle.insert_source(notifier, move |event, metadata, state| match event {
+        DrmEvent::VBlank(crtc) => vblank(&ud, state, node, crtc, metadata.as_ref()),
         DrmEvent::Error(e) => tracing::error!("DRM error on {node}: {e:?}"),
     })?;
 
@@ -761,14 +764,33 @@ fn drop_surface(state: &mut Ede, mut surface: Surface) {
     }
 }
 
-fn vblank(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Handle) {
+/// The queued flip is on screen. #EXP-2568: its surfaces' presentation
+/// feedback is marked presented, with the kernel's timestamp and sequence.
+fn vblank(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Handle, metadata: Option<&smithay::backend::drm::DrmEventMetadata>) {
+    use smithay::{reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind, wayland::presentation::Refresh};
     {
         let mut u = udev.borrow_mut();
         let Some(surface) = u.devices.get_mut(&node).and_then(|d| d.surfaces.get_mut(&crtc)) else { return };
-        if let Err(e) = surface.drm_output.frame_submitted() {
-            tracing::warn!("frame_submitted: {e:?}");
-        }
+        let feedback = match surface.drm_output.frame_submitted() {
+            Ok(feedback) => feedback.flatten(),
+            Err(e) => {
+                tracing::warn!("frame_submitted: {e:?}");
+                None
+            }
+        };
         surface.queued = false;
+        if let Some(mut feedback) = feedback {
+            let refresh = surface.output.current_mode().map(|m| m.refresh).filter(|r| *r > 0).map_or(Refresh::Unknown, |r| Refresh::fixed(Duration::from_nanos(1_000_000_000_000 / r as u64)));
+            let kernel = metadata.and_then(|m| match m.time {
+                smithay::backend::drm::DrmEventTime::Monotonic(t) if !t.is_zero() => Some(t),
+                _ => None,
+            });
+            let seq = metadata.map_or(0, |m| m.sequence as u64);
+            match kernel {
+                Some(t) => feedback.presented::<_, smithay::utils::Monotonic>(t, refresh, seq, Kind::Vsync | Kind::HwClock | Kind::HwCompletion),
+                None => feedback.presented(super::presentation_now(), refresh, seq, Kind::Vsync),
+            }
+        }
     }
     render_device(udev, state, node, false);
 }
@@ -907,7 +929,8 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
                 use smithay::backend::renderer::element::utils::select_dmabuf_feedback;
                 w.send_dmabuf_feedback(&output, |_, _| Some(output.clone()), |s, _| select_dmabuf_feedback(s, &frame.states, render_fb, scanout_fb));
             }
-            let queued = surface.drm_output.queue_frame(()).map_err(|e| format!("{}: queue_frame: {e:?}", output.name()));
+            let feedback = super::take_presentation_feedback(state, &output, &frame.states);
+            let queued = surface.drm_output.queue_frame(Some(feedback)).map_err(|e| format!("{}: queue_frame: {e:?}", output.name()));
             match u.health.flipped(queued) {
             Ok(()) => {
                 surface.queued = true;
