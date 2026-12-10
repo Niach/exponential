@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-10-local-genui-models`,
+    date: `2026-12-10`,
+    title: `Private local models for generated UI`,
+    summary: `Desktop and CLI 0.14.203: a device can generate UI with your own local model, shared only with you over P2P, with Claude Haiku as the fallback.`,
+    body: `- **Local genUI models**: import a model on your device; it runs on a pinned llama-server, always grammar-constrained, and only you can use it over P2P.
+- **Fallback**: when the local model can't answer, Claude Haiku takes over.
+- **Steadier sessions**: settings overlays stay on top, skills that are on by default reach every session, and an ended session is reported once.`,
+  },
+  {
     id: `2026-12-10-ci-runs-list`,
     date: `2026-12-10`,
     title: `CI as one runs list, issue links that open the right team, and steadier apps`,
