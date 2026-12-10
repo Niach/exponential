@@ -242,6 +242,12 @@ class DecisionCardTest {
             listOf(DecisionCard.Page(title = "T", text = "Intro.")),
             DecisionCard.withoutTitleHeading(listOf(DecisionCard.Page(text = "# T\n\nIntro."))),
         )
+        // #EXP-2667: a first page holding a question promotes its heading too,
+        // so its step reads the heading (web, iOS), never the prompt.
+        val asked = DecisionCard.PageQuestion("q", "Which endpoint?", emptyList(), false, true)
+        val promoted = DecisionCard.withoutTitleHeading(listOf(DecisionCard.Page(text = "# Plan: X\n\nIntro.", question = asked)))
+        assertEquals(listOf(DecisionCard.Page(title = "Plan: X", text = "Intro.", question = asked)), promoted)
+        assertEquals("Plan: X", DecisionCard.steps(DecisionCard.Kind.Plan, promoted).first().label)
         // A titled first page keeps its text as it is.
         val titled = listOf(DecisionCard.Page(title = "A", text = "# x"))
         assertEquals(titled, DecisionCard.withoutTitleHeading(titled))
