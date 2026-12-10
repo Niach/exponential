@@ -52,9 +52,18 @@ export function GenuiTabs({ surfaceId, tabs, value, variant = `pill`, onChange, 
     return out
   }, [tabs])
   return (
-    <div role="presentation" data-testid={rest[`data-testid`]} className={cn(`flex min-w-0 items-center gap-1`, className)}>
+    // The headers only: genUI Tabs keeps an (empty) panel per tab whose
+    // padding would stand under the row and push it off its neighbours'
+    // center line. A surface is an inline-size container, so its intrinsic
+    // width is 0: each group would collapse and the next one paint over it;
+    // here a group is as wide as its tabs.
+    <div
+      role="presentation"
+      data-testid={rest[`data-testid`]}
+      className={cn(`flex min-w-0 items-center gap-1 [&_.xui-Tabs-content]:!hidden [&_.xui-container]:![container-type:normal]`, className)}
+    >
       {groups.map((group, index) => (
-        <div key={group[0]!.value} className="flex min-w-0 items-center gap-1">
+        <div key={group[0]!.value} className="flex shrink-0 items-center gap-1">
           {index > 0 && <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />}
           <TabsSurface
             surfaceId={`${surfaceId}-${index}`}

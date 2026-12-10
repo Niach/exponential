@@ -25,6 +25,7 @@ import { LaunchNotes } from "@/components/launch-dialog/launch-notes"
 import { SlashCommandMenu, useSlashCommandMenu } from "@/components/steer-command-menu"
 import type { SteerCommand } from "@/lib/steer-commands"
 import { ChipField } from "@/components/new-composer/chip-field"
+import { useFittedTabs } from "@/components/new-composer/use-fitted-tabs"
 import { NewComposerFields } from "@/components/new-composer/new-composer-fields"
 import { NEW_COMPOSER_COPY, NEW_COMPOSER_TEST_IDS, newComposerPlaceholder } from "@/components/new-composer/new-composer-model"
 import type { NewComposerModel } from "@/components/new-composer/use-new-composer"
@@ -118,7 +119,11 @@ export function NewComposer({
     },
   })
 
-  const genuiTabs: GenuiTab[] = tabs.visible.map((tab) => ({
+  // The row never clips a tab: what does not fit its width joins `···`.
+  const tabsBoxRef = useRef<HTMLDivElement>(null)
+  const fitted = useFittedTabs(tabsBoxRef, tabs.visible, tabs.selected)
+  const overflowTabs = [...fitted.hidden, ...tabs.overflow]
+  const genuiTabs: GenuiTab[] = fitted.shown.map((tab) => ({
     value: tab.value,
     label: tab.label,
     icon: tabIcon(tab, model),
@@ -127,15 +132,19 @@ export function NewComposer({
 
   // ── `···`: the overflow tabs, phones' team filter, Discard draft ─────────
   const moreEntries: MenuEntry[] = [
-    ...tabs.overflow.map(
-      (tab): MenuEntry => ({
+    ...overflowTabs.flatMap((tab, index): MenuEntry[] => [
+      // The row's divider, in the menu: the devices after the agents.
+      ...(tab.kind === `device` && index > 0 && overflowTabs[index - 1]!.kind !== `device`
+        ? [{ kind: `separator`, id: `devices` } as MenuEntry]
+        : []),
+      {
         kind: `item`,
         id: tab.value,
         label: tab.label,
         checked: tab.value === tabs.selected,
         onSelect: () => model.selectTab(tab.value),
-      })
-    ),
+      },
+    ]),
     ...(phone && model.teams.length > 1
       ? [
           { kind: `separator` } as MenuEntry,
@@ -181,7 +190,7 @@ export function NewComposer({
 
   const topRow = (
     <div className="flex min-w-0 items-center gap-1" data-testid={NEW_COMPOSER_TEST_IDS.tabs + `-row`}>
-      <div className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
+      <div ref={tabsBoxRef} className="min-w-0 flex-1 overflow-hidden">
         <GenuiTabs
           surfaceId="new-composer-tabs"
           data-testid={NEW_COMPOSER_TEST_IDS.tabs}

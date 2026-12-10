@@ -124,7 +124,9 @@ export function LaunchDialogHost({ team }: { team: Team | null | undefined }) {
         showCloseButton={false}
         className={cn(
           `flex flex-col gap-0 p-3 sm:translate-y-0`,
-          expanded ? `sm:top-[4vh] sm:h-[92vh]` : `sm:max-h-[calc(100dvh-160px)]`
+          // Floating: the card's own Selects (team filter, bottom row) open
+          // in a layer the dialog contains, so the dialog must not clip them.
+          expanded ? `sm:top-[4vh] sm:h-[92vh]` : `sm:max-h-[calc(100dvh-160px)] sm:overflow-visible`
         )}
         style={{
           maxWidth: expanded ? expandedWidth : floatingWidth,

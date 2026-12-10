@@ -54,7 +54,9 @@ export function FieldSelect({ pick }: { pick: FieldPick }) {
   const isMobile = useIsMobile()
   return (
     <span
-      className={cn(`inline-flex min-w-0 shrink`, isMobile && `min-h-11 items-center`, HUG)}
+      // Never narrower than its (capped, ellipsized) trigger: the hugging
+      // trigger would paint over its neighbour; past the cap the row scrolls.
+      className={cn(`inline-flex shrink-0`, isMobile && `min-h-11 items-center`, HUG)}
       data-testid={`new-composer-field-${pick.id}`}
       data-readonly={pick.readOnly || undefined}
       title={pick.readOnly ? pick.reason : undefined}
