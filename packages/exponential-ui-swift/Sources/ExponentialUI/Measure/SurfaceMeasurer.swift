@@ -902,16 +902,18 @@ final class SurfaceMeasurer: Measurer, @unchecked Sendable {
         }
         // #EXP-1629: the glyph is the `chevron` part (a `row` trigger is a
         // container of parts, measured as its nodes).
-        let glyph = SelectTrigger.glyphSize(part("Select", "chevron", leaf.props))
+        // #EXP-2668: a `readOnly` trigger draws no chevron (nor its gap).
+        let readOnly = SelectTrigger.isReadOnly(leaf.props)
+        let glyph = readOnly ? 0 : SelectTrigger.glyphSize(part("Select", "chevron", leaf.props))
         // #EXP-1765: a pill's text and glyph sit its recipe `gap` apart (#EXP-1778: a `button`'s too).
         let gap = SelectTrigger.isPillLike(leaf.props) ? SelectTrigger.pillGap(leaf.control.gap, sm: spacing("sm")) : max(leaf.control.gap, spacing("sm"))
-        // #EXP-1629: a `button`'s picked-option glyph.
+        // #EXP-1629: a `button`'s picked-option glyph (#EXP-2668: a `subtle`'s too).
         let picked = leaf.props.str("valueIcon").isEmpty ? 0 : SelectTrigger.glyphSize(part("Select", "valueIcon", leaf.props)) + gap
         // #EXP-1629: the `value` part's `marginTop` lifts the text off the
         // centre and shortens the box by as much (an `inline` trigger).
         let lift = part("Select", "value", leaf.props).px("marginTop") ?? 0
         let height = lift != 0 ? max(ts.lineHeight + lift, glyph) : ts.lineHeight
-        return MeasuredContent(line(text, ts) + gap + glyph + picked, height, Self.baseline(ts) + lift)
+        return MeasuredContent(line(text, ts) + (readOnly ? 0 : gap + glyph) + picked, height, Self.baseline(ts) + lift)
     }
 
     /// The web's `<audio controls>` bar height (Chromium).
@@ -998,12 +1000,39 @@ enum SelectTrigger {
         variant(props, owner: owner) == "inline"
     }
 
+    /// #EXP-2668: `triggerVariant: subtle` (a context row's / filter bar's
+    /// quiet trigger: no border or fill at rest, the muted text, the
+    /// ghost wash with the foreground text on hover and open).
+    static func isSubtle(_ props: Props, owner: Props = [:]) -> Bool {
+        variant(props, owner: owner) == "subtle"
+    }
+
     /// #EXP-1778: a trigger painted as a pill's (`pill`, `button`, #EXP-1629
-    /// `inline`): no label part, the `Select.dropdown` glyph at opacity 1,
-    /// the recipe gap. The pointer-opened popup without a cursor and the
-    /// search clear button stay `isPill` alone.
+    /// `inline`, #EXP-2668 `subtle`): no label part, the `Select.dropdown`
+    /// glyph at opacity 1 unless the recipe fades it, the recipe gap. The
+    /// pointer-opened popup without a cursor and the search clear button
+    /// stay `isPill` alone.
     static func isPillLike(_ props: Props, owner: Props = [:]) -> Bool {
-        isPill(props, owner: owner) || isButton(props, owner: owner) || isInline(props, owner: owner)
+        isPill(props, owner: owner) || isButton(props, owner: owner) || isInline(props, owner: owner) || isSubtle(props, owner: owner)
+    }
+
+    /// #EXP-2668 (select-picker.json (13)): `readOnly` on the trigger (the
+    /// core copies the owner's props), else on its owner: the trigger at
+    /// rest WITHOUT the chevron, no hover / press / focus, never opens.
+    static func isReadOnly(_ props: Props, owner: Props = [:]) -> Bool {
+        props["readOnly"]?.bool ?? owner["readOnly"]?.bool ?? false
+    }
+
+    /// #EXP-2668: a node that is a read-only Select's trigger.
+    @MainActor
+    static func isReadOnlyTrigger(_ n: NodeInfo, model: SurfaceModel) -> Bool {
+        n.part == "trigger" && (n.component == "Select" || n.ownerComponent == "Select") && isReadOnly(n.props, owner: model.ownerProps(n.index))
+    }
+
+    /// #EXP-2668 (`readOnlyCases`): a read-only Select's accessible name,
+    /// `<label>: <text>`, the text alone without a label.
+    static func readOnlyName(text: String, label: String) -> String {
+        label.isEmpty ? text : "\(label): \(text)"
     }
 
     /// #EXP-1778: a `button`'s menu row (the core's `checkSlot: chosen`)

@@ -25,8 +25,7 @@ object NavBadges {
     }
 
 
-    /** An agent row, a placed session row, an app row or a chat-list row
-     *  (`rowCases`; the Assistant's disc too): its unread
+    /** A chat-list row (`rowCases`; the Assistant's disc too): its unread
      *  agent messages, at least 1 while it waits on the viewer. */
     fun rowBadge(unreadCount: Int, needsYou: Boolean): Badge {
         val unread = maxOf(0, unreadCount)
@@ -34,18 +33,11 @@ object NavBadges {
         return if (unread > 0) Badge(unread, Tone.Muted) else NONE
     }
 
-    /** A parent's badge over the rows it hides (`sumCases`): a folded folder,
-     *  the phones' Teams tab. Attention while a counted row needs the viewer. */
+    /** A parent's badge over the rows it hides (`sumCases`): the phones' More
+     *  cell. Attention while a counted row needs the viewer. */
     fun sumBadges(rows: List<Badge>): Badge {
         val lit = rows.filter { it.count > 0 }
         return badge(lit.sumOf { it.count }, attention = lit.any { it.tone == Tone.Attention })
-    }
-
-    /** A team row (`teamCases`): its share of Needs you, and while folded its
-     *  hidden rows' muted counts (the attention ones are in the share). */
-    fun teamBadge(needsYou: Int, open: Boolean, rows: List<Badge>): Badge {
-        val hidden = if (open) emptyList() else rows.filter { it.tone == Tone.Muted }
-        return sumBadges(hidden + Badge(needsYou, Tone.Attention))
     }
 
     /** [total] = the Needs you badge; [teams] = each team's share. */
@@ -81,10 +73,4 @@ object NavBadges {
     /** [count] things, attention when one of them needs the viewer. */
     fun badge(count: Int, attention: Boolean): Badge =
         if (count <= 0) NONE else Badge(count, if (attention) Tone.Attention else Tone.Muted)
-
-    /** #EXP-2172 destination `ci` (the sidebar's root row after Devices, the
-     *  phones' More menu entry). #EXP-2665: ci-page.json `ciRunningJobs`
-     *  ([CiPage.runningJobs]): the in-progress jobs of the pending runs,
-     *  `muted` (never the attention tone); 0 = no badge. */
-    fun ciBadge(input: CiPage.Input): Badge = CiPage.runningJobs(input)
 }

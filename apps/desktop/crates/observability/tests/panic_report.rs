@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-fn http() -> reqwest::blocking::Client {
-    exp_http::blocking().build().unwrap()
+fn http() -> Option<reqwest::blocking::Client> {
+    exp_http::blocking().build().ok()
 }
 
 fn kept_panics(dir: &Path) -> Vec<String> {

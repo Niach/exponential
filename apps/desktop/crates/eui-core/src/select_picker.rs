@@ -138,3 +138,20 @@ pub fn create_row(create_label: Option<&str>, query: &str, options: &[PickerOpti
     }
     Some(template.replace("{query}", q))
 }
+
+/// #EXP-2668 (`readOnlyCases`): a `readOnly` Select's text (what its
+/// trigger would read; nothing chosen = the placeholder) and its accessible
+/// name (`<label>: <text>`, the text alone without a label).
+pub fn read_only(multiple: bool, options: &[PickerOption], value: &[String], presets: &[SelectPreset], count_label: Option<&str>, placeholder: Option<&str>, label: Option<&str>) -> (String, String) {
+    let shown = if multiple {
+        trigger_text(presets, options, value, count_label)
+    } else {
+        value.first().and_then(|v| options.iter().find(|o| &o.value == v)).map(|o| o.selected_label.clone().or_else(|| o.label.clone()).unwrap_or_else(|| o.value.clone()))
+    };
+    let text = shown.unwrap_or_else(|| placeholder.unwrap_or_default().to_string());
+    let name = match label.filter(|l| !l.is_empty()) {
+        Some(l) => format!("{l}: {text}"),
+        None => text.clone(),
+    };
+    (text, name)
+}

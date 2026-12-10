@@ -21,44 +21,25 @@ import at.exponential.domain.ffi.DcFast.agentWakeListeners
 import at.exponential.domain.ffi.DcFast.agentWakeRow
 import at.exponential.domain.ffi.DcFast.agentWakeToggle
 import at.exponential.domain.ffi.DcFast.agentWithCheckIn
-import at.exponential.domain.ffi.DcFast.ciPageBadge
 import at.exponential.domain.ffi.DcFast.ciPageCopy
-import at.exponential.domain.ffi.DcFast.ciPageDayTitle
-import at.exponential.domain.ffi.DcFast.ciPageIsMine
-import at.exponential.domain.ffi.DcFast.ciPageKindFilterLabel
-import at.exponential.domain.ffi.DcFast.ciPageNeedsYou
-import at.exponential.domain.ffi.DcFast.ciPageQueue
 import at.exponential.domain.ffi.DcFast.ciPageRepoName
-import at.exponential.domain.ffi.DcFast.ciPageRepoOptions
 import at.exponential.domain.ffi.DcFast.ciPageRunContext
-import at.exponential.domain.ffi.DcFast.ciPageRunGroups
 import at.exponential.domain.ffi.DcFast.ciPageRunKind
-import at.exponential.domain.ffi.DcFast.ciPageRunList
 import at.exponential.domain.ffi.DcFast.ciPageRunRow
-import at.exponential.domain.ffi.DcFast.ciPageRunnerChip
-import at.exponential.domain.ffi.DcFast.ciPageRunnerLabels
-import at.exponential.domain.ffi.DcFast.ciPageRunnerRows
 import at.exponential.domain.ffi.DcFast.ciPageRunningJobs
-import at.exponential.domain.ffi.DcFast.ciPageRunningNow
 import at.exponential.domain.ffi.DcFast.ciPageRuns
 import at.exponential.domain.ffi.DcFast.ciPageRunsBranchOptions
 import at.exponential.domain.ffi.DcFast.ciPageRunsRepoOptions
 import at.exponential.domain.ffi.DcFast.ciPageRunsSnapshot
 import at.exponential.domain.ffi.DcFast.ciPageScenario
-import at.exponential.domain.ffi.DcFast.ciPageSnapshot
 import at.exponential.domain.ffi.DcFast.ciPageSource
 import at.exponential.domain.ffi.DcFast.ciPageStatusTone
-import at.exponential.domain.ffi.DcFast.ciPageTabCounts
-import at.exponential.domain.ffi.DcFast.ciPageTabLabel
 import at.exponential.domain.ffi.DcFast.ciPageTestId
-import at.exponential.domain.ffi.DcFast.ciPageTrainEta
-import at.exponential.domain.ffi.DcFast.ciPageTypicalTrainMs
 import at.exponential.domain.ffi.DcFast.ciRunActions
 import at.exponential.domain.ffi.DcFast.ciRunChips
 import at.exponential.domain.ffi.DcFast.ciRunCopy
 import at.exponential.domain.ffi.DcFast.ciRunDefaultJob
 import at.exponential.domain.ffi.DcFast.ciRunFailureSummary
-import at.exponential.domain.ffi.DcFast.ciRunFixPrompt
 import at.exponential.domain.ffi.DcFast.ciRunJobGraph
 import at.exponential.domain.ffi.DcFast.ciRunJobRows
 import at.exponential.domain.ffi.DcFast.ciRunJobStatus
@@ -201,22 +182,17 @@ class DomainFfiSmokeTest {
 
     // #EXP-2452: the index (rows patched in, one call per recompute) answers what the one-shot snapshot
     // answers over the same rows.
-    private val anyFilter = DcCiRunFilter(status = null, repositoryId = null, source = null)
-    private fun query(tab: DcCiTab, input: DcCiPageInput = scenario) = DcCiPageQuery(tab, anyFilter, null, null, input.now, input.utcOffsetMinutes)
     private fun whole(i: DcCiPageInput) = DcCiPagePatch(
-        viewerId = i.viewerId,
         runs = DcCiRunsPatch(i.runs.map { it.id }, emptyList(), i.runs, emptyList()),
         jobs = DcCiJobsPatch(i.jobs.map { it.id }, emptyList(), i.jobs, emptyList()),
         repos = DcCiReposPatch(i.repos.map { it.id }, emptyList(), i.repos, emptyList()),
         pullRequests = DcCiPullRequestsPatch(i.pullRequests.map { it.id }, emptyList(), i.pullRequests, emptyList()),
-        sessions = DcCiSessionsPatch(i.sessions.map { it.id }, emptyList(), i.sessions, emptyList()),
-        runners = DcCiRunnersPatch(i.runners.map { it.id }, emptyList(), i.runners, emptyList()),
         users = DcCiUsersPatch(i.users.map { it.id }, emptyList(), i.users, emptyList()),
         trains = DcCiTrainsPatch(i.trains.map { it.id }, emptyList(), i.trains, emptyList()),
         trainEvents = DcCiTrainEventsPatch(i.trainEvents.map { it.id }, emptyList(), i.trainEvents, emptyList()),
     )
     private val allRuns = DcCiRunsFilter(status = DcCiRunsStatus.ALL, repositoryId = null, branch = null, event = null)
-    private val noPatch = DcCiPagePatch(null, null, null, null, null, null, null, null, null, null)
+    private val noPatch = DcCiPagePatch(null, null, null, null, null, null, null)
 
     // #EXP-2493 (P5a): the settings group.
     private val schedule = DcAgentTrigger(id = "t1", enabled = true, kind = DcTriggerKind.SCHEDULE, cron = "0 9 * * *", tz = null, name = null, record = null, op = null, preset = null, run = null)
@@ -398,14 +374,8 @@ class DomainFfiSmokeTest {
         // ── ci_page ──
         "ci_page_copy" to { assertEquals("CI", ciPageCopy("title")) },
         "ci_page_test_id" to { assertEquals("ci-page", ciPageTestId("page")) },
-        "ci_page_tab_label" to { assertEquals("Queue", ciPageTabLabel(DcCiTab.TRAIN, true)) },
-        "ci_page_kind_filter_label" to {
-            assertEquals("All kinds", ciPageKindFilterLabel(null))
-            assertEquals("Pull requests", ciPageKindFilterLabel(DcCiRunKind.PULL_REQUEST))
-        },
         "ci_page_source" to { assertEquals(DcCiSource.GITHUB, ciPageSource("github")) },
         "ci_page_status_tone" to { assertEquals(DcCiStatusTone(glyph = "ci-running", tone = "info"), ciPageStatusTone(DcCiRunStatus.RUNNING)) },
-        "ci_page_is_mine" to { assertFalse(ciPageIsMine(run("r483"), "nobody", scenario.pullRequests, scenario.sessions)) },
         "ci_page_run_kind" to { assertEquals(DcCiRunKind.PULL_REQUEST, ciPageRunKind(run("r483"), scenario.repos)) },
         "ci_page_repo_name" to { assertEquals("acme/engine", ciPageRepoName(scenario.repos, "repo-engine")) },
         "ci_page_run_row" to {
@@ -414,43 +384,12 @@ class DomainFfiSmokeTest {
             assertEquals("exp/APP-32", row.refName)
             assertEquals(DcCiRunKind.PULL_REQUEST, row.kind)
         },
-        "ci_page_run_list" to {
-            val all = ciPageRunList(scenario, DcCiRunFilter(status = null, repositoryId = null, source = null), null)
-            assertEquals(scenario.runs.size, all.size)
-            val failed = ciPageRunList(scenario, DcCiRunFilter(status = DcCiFilter.FAILED, repositoryId = null, source = null), null)
-            assertTrue(failed.isNotEmpty() && failed.all { it.status == "failed" })
-        },
-        "ci_page_day_title" to { assertEquals("Today", ciPageDayTitle("2026-11-27", now, 60)) },
-        "ci_page_run_groups" to {
-            val groups = ciPageRunGroups(scenario, DcCiRunFilter(status = null, repositoryId = null, source = null), listOf(DcCiRunKind.RELEASE))
-            assertTrue(groups.isNotEmpty() && groups.all { it.rows.all { row -> row.kind == DcCiRunKind.RELEASE } })
-        },
-        "ci_page_repo_options" to { assertEquals(DcOption(label = "All repositories", value = "all"), ciPageRepoOptions(scenario).first()) },
-        "ci_page_runner_chip" to { assertEquals(DcCiRunnerChip(label = "2 of 3 runners", online = true), ciPageRunnerChip(scenario)) },
-        "ci_page_runner_labels" to { assertTrue(ciPageRunnerLabels(scenario.runners.first()).contains("linux")) },
-        "ci_page_runner_rows" to { assertEquals(scenario.runners.size, ciPageRunnerRows(scenario).size) },
-        "ci_page_tab_counts" to { assertEquals(DcCiTabCounts(overview = 2, train = 5, runners = 3), ciPageTabCounts(scenario)) },
-        "ci_page_needs_you" to { assertEquals(2, ciPageNeedsYou(scenario).size) },
-        "ci_page_badge" to { assertEquals(DcCountBadge(count = 2, tone = "attention"), ciPageBadge(scenario)) },
-        "ci_page_running_now" to { assertEquals("train.train-91", ciPageRunningNow(scenario, null).first().id) },
-        "ci_page_typical_train_ms" to {
-            assertEquals(420_000L, ciPageTypicalTrainMs(scenario, "repo-engine"))
-            assertNull(ciPageTypicalTrainMs(scenario, "repo-mobile"))
-        },
-        "ci_page_train_eta" to { assertEquals(DcCiTrainEta(eta = "about 6 min left", progress = 23), ciPageTrainEta(420_000L, 100_000L)) },
-        "ci_page_queue" to { assertTrue(ciPageQueue(scenario).any { it.repositoryId == "repo-engine" }) },
         "ci_page_run_context" to {
             val context = ciPageRunContext(run("r91"), scenario)
             assertEquals(DcCiRunKind.TRAIN, context.kind)
             assertEquals("Testing #211, #212, #213 together", context.title)
         },
-        "ci_page_scenario" to { assertEquals("u-me", scenario.viewerId) },
-        "ci_page_snapshot" to {
-            val snap = ciPageSnapshot(scenario, DcCiTab.RUNNERS, DcCiRunFilter(status = null, repositoryId = null, source = null), null, null)
-            assertEquals(scenario.runners.size, snap.runnerRows.size)
-            assertEquals(ciPageTabCounts(scenario), snap.tabCounts)
-            assertTrue(snap.queue.isEmpty() && snap.needsYou.isEmpty())
-        },
+        "ci_page_scenario" to { assertEquals(now, scenario.now) },
         // #EXP-2665: THE runs list, its pickers, the running-jobs badge.
         "ci_page_runs" to {
             val rows = ciPageRuns(scenario, allRuns)
@@ -466,26 +405,12 @@ class DomainFfiSmokeTest {
             assertTrue(snap.repoOptions.isEmpty() && snap.rows.all { it.row.repositoryId == "repo-engine" })
         },
         "ci_page_running_jobs" to { assertEquals(DcCountBadge(count = 2, tone = "muted"), ciPageRunningJobs(scenario.runs, scenario.jobs)) },
+        "DcCiPageIndex.new" to {
+            DcCiPageIndex().use { assertTrue(it.runs(DcCiRunsQuery(allRuns, null, now), noPatch).rows.isEmpty()) }
+        },
         "DcCiPageIndex.runs" to {
             DcCiPageIndex().use { index ->
                 assertEquals(ciPageRunsSnapshot(scenario, allRuns, null), index.runs(DcCiRunsQuery(allRuns, null, scenario.now), whole(scenario)))
-            }
-        },
-        "DcCiPageIndex.new" to {
-            DcCiPageIndex().use { assertEquals(0L, it.snapshot(query(DcCiTab.RUNNERS), noPatch).tabCounts.runners) }
-        },
-        "DcCiPageIndex.snapshot" to {
-            DcCiPageIndex().use { index ->
-                // Whole, then a clock tick with no rows, then one run changed in place.
-                for (tab in DcCiTab.entries) {
-                    assertEquals(ciPageSnapshot(scenario, tab, anyFilter, null, null), index.snapshot(query(tab), if (tab == DcCiTab.OVERVIEW) whole(scenario) else noPatch))
-                }
-                val later = scenario.copy(now = "2026-11-27T10:31:00.000Z", runs = scenario.runs.mapIndexed { i, r -> if (i == 0) r.copy(state = "failure") else r })
-                val flip = noPatch.copy(runs = DcCiRunsPatch(null, emptyList(), listOf(later.runs[0]), listOf(-1L)))
-                assertEquals(ciPageSnapshot(later, DcCiTab.OVERVIEW, anyFilter, null, null), index.snapshot(query(DcCiTab.OVERVIEW, later), flip))
-                // A row it does not hold: Stale, nothing applied.
-                val stale = noPatch.copy(runs = DcCiRunsPatch(null, listOf("nope"), emptyList(), emptyList()))
-                try { index.snapshot(query(DcCiTab.OVERVIEW, later), stale); throw AssertionError("not stale") } catch (_: DcException.Stale) {}
             }
         },
         // ── ci_run ──
@@ -544,9 +469,8 @@ class DomainFfiSmokeTest {
             assertEquals(DcCiFailureSummary(title = "Failed in test (linux)", message = "Error: boom"), page.failureSummary)
         },
         "ci_run_actions" to {
-            assertEquals(DcCiRunActions(primary = DcCiPrimary.RERUN_FAILED, fix = true, menu = listOf("rerunAll")), ciRunActions(ciRun))
+            assertEquals(DcCiRunActions(primary = DcCiPrimary.RERUN_FAILED, menu = listOf("rerunAll")), ciRunActions(ciRun))
         },
-        "ci_run_fix_prompt" to { assertTrue(ciRunFixPrompt(ciRun, "acme/engine", "test (linux)", "boom").startsWith("CI run #12 (ci) failed on acme/engine")) },
         "ci_run_link" to {
             assertEquals(DcCiRunLink(teamSlug = "acme", runId = "r1", jobId = "j2"), ciRunLink("/t/acme/ci/r1?job=j2"))
             assertNull(ciRunLink("/t/acme/issues"))

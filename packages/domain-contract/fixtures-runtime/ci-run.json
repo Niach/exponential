@@ -4,24 +4,15 @@
     "jobs": "Jobs",
     "filterJobs": "Filter jobs",
     "noJobMatches": "No job matches",
-    "steps": "Steps",
-    "log": "Log",
     "rerunFailed": "Re-run failed",
     "cancel": "Cancel",
     "rerunAll": "Re-run all jobs",
-    "fix": "Fix with an agent",
     "openExternal": "Open on GitHub",
     "breadcrumbRoot": "CI",
     "pullRequest": "Pull request #{number}",
     "sources": {
       "exponential": "Exponential",
       "github": "GitHub Actions"
-    },
-    "fixPrompt": {
-      "head": "CI run #{number} ({name}) failed on {repository} at {ref} ({sha}).",
-      "job": "Failing job: {job}.",
-      "read": "Read its whole log with exponential_repositories {op: \"run_log\", runId: \"{runId}\"}, find the cause, fix it on {ref} and push.",
-      "tail": "The end of its log:"
     },
     "emptyLog": "No log yet.",
     "pipelineError": "The pipeline file did not plan",
@@ -69,12 +60,10 @@
   "testIds": {
     "page": "ci-run",
     "jobRow": "ci-run-job",
-    "steps": "ci-run-steps",
     "log": "ci-run-log",
     "rerun": "ci-run-rerun",
     "cancel": "ci-run-cancel",
     "rerunAll": "ci-run-rerun-all",
-    "fix": "ci-run-fix",
     "openExternal": "ci-run-open-external",
     "breadcrumb": "ci-run-breadcrumb",
     "source": "ci-run-source",
@@ -502,7 +491,6 @@
       "externalUrl": null,
       "expected": {
         "primary": "cancel",
-        "fix": false,
         "menu": [
           "rerunAll"
         ]
@@ -517,7 +505,6 @@
       "externalUrl": null,
       "expected": {
         "primary": "rerunFailed",
-        "fix": true,
         "menu": [
           "rerunAll"
         ]
@@ -532,7 +519,6 @@
       "externalUrl": null,
       "expected": {
         "primary": "rerunFailed",
-        "fix": true,
         "menu": [
           "rerunAll"
         ]
@@ -547,7 +533,6 @@
       "externalUrl": null,
       "expected": {
         "primary": "rerunAll",
-        "fix": false,
         "menu": []
       }
     },
@@ -560,7 +545,6 @@
       "externalUrl": "https://github.com/acme/mobile/actions/runs/1",
       "expected": {
         "primary": "rerunFailed",
-        "fix": true,
         "menu": [
           "rerunAll",
           "openExternal"
@@ -576,7 +560,6 @@
       "externalUrl": "https://github.com/acme/mobile/actions/runs/1",
       "expected": {
         "primary": "cancel",
-        "fix": false,
         "menu": [
           "rerunAll",
           "openExternal"
@@ -592,7 +575,6 @@
       "externalUrl": "https://github.com/acme/mobile/actions/runs/1",
       "expected": {
         "primary": null,
-        "fix": true,
         "menu": [
           "openExternal"
         ]
@@ -607,46 +589,10 @@
       "externalUrl": "https://github.com/acme/mobile/actions/runs/1",
       "expected": {
         "primary": null,
-        "fix": false,
         "menu": [
           "openExternal"
         ]
       }
-    }
-  ],
-  "fixLogLines": 40,
-  "fixPrompt": [
-    {
-      "name": "a failing job with its log: the last fixLogLines lines",
-      "input": {
-        "run": {
-          "id": "r482",
-          "number": 482,
-          "name": "gate",
-          "sha": "8f3c2a9d1e7b4c6a5f0e9d8c7b6a5f4e3d2c1b0a",
-          "ref": "exp/APP-33"
-        },
-        "repository": "acme/engine",
-        "job": "test (linux)",
-        "log": "##[group]Run bun test\nok 1\nok 2\nok 3\nok 4\nok 5\nok 6\nok 7\nok 8\nok 9\nok 10\nok 11\nok 12\nok 13\nok 14\nok 15\nok 16\nok 17\nok 18\nok 19\nok 20\nok 21\nok 22\nok 23\nok 24\nok 25\nok 26\nok 27\nok 28\nok 29\nok 30\nok 31\nok 32\nok 33\nok 34\nok 35\nok 36\nok 37\nok 38\nok 39\nok 40\nok 41\n##[endgroup]\n##[error]Process completed with exit code 1.\n"
-      },
-      "expected": "CI run #482 (gate) failed on acme/engine at exp/APP-33 (8f3c2a9).\nFailing job: test (linux).\nRead its whole log with exponential_repositories {op: \"run_log\", runId: \"r482\"}, find the cause, fix it on exp/APP-33 and push.\n\nThe end of its log:\n```text\nok 3\nok 4\nok 5\nok 6\nok 7\nok 8\nok 9\nok 10\nok 11\nok 12\nok 13\nok 14\nok 15\nok 16\nok 17\nok 18\nok 19\nok 20\nok 21\nok 22\nok 23\nok 24\nok 25\nok 26\nok 27\nok 28\nok 29\nok 30\nok 31\nok 32\nok 33\nok 34\nok 35\nok 36\nok 37\nok 38\nok 39\nok 40\nok 41\nError: Process completed with exit code 1.\n```"
-    },
-    {
-      "name": "no job named, no log read, no ref",
-      "input": {
-        "run": {
-          "id": "g57",
-          "number": 57,
-          "name": "deploy",
-          "sha": "abcdef0123456789",
-          "ref": null
-        },
-        "repository": "acme/site",
-        "job": null,
-        "log": null
-      },
-      "expected": "CI run #57 (deploy) failed on acme/site at — (abcdef0).\nRead its whole log with exponential_repositories {op: \"run_log\", runId: \"g57\"}, find the cause, fix it on — and push."
     }
   ],
   "specimen": {
@@ -902,7 +848,9 @@
         "ref": "exp/APP-33",
         "provider": "exponential",
         "externalUrl": null,
-        "externalAccess": null
+        "externalAccess": null,
+        "title": "Mirror prunes deleted branches",
+        "createdAt": "2026-11-13T09:59:50.000Z"
       },
       "jobs": [
         {
@@ -915,7 +863,9 @@
           "runnerLabel": "mint",
           "startedAt": "2026-11-13T10:00:00.000Z",
           "completedAt": "2026-11-13T10:04:10.000Z",
-          "steps": []
+          "steps": [],
+          "key": "build",
+          "needs": []
         },
         {
           "id": "j2",
@@ -956,6 +906,10 @@
               "startedAt": null,
               "completedAt": null
             }
+          ],
+          "key": "test",
+          "needs": [
+            "build"
           ]
         },
         {
@@ -968,7 +922,11 @@
           "runnerLabel": null,
           "startedAt": null,
           "completedAt": "2026-11-13T10:12:40.000Z",
-          "steps": []
+          "steps": [],
+          "key": "deploy",
+          "needs": [
+            "test"
+          ]
         }
       ],
       "pullRequest": {
@@ -1036,7 +994,9 @@
         "ref": "main",
         "provider": "exponential",
         "externalUrl": null,
-        "externalAccess": null
+        "externalAccess": null,
+        "title": "Mirror prunes deleted branches",
+        "createdAt": "2026-11-13T09:59:50.000Z"
       },
       "jobs": [
         {
@@ -1049,7 +1009,9 @@
           "runnerLabel": null,
           "startedAt": "2026-11-13T10:00:00.000Z",
           "completedAt": "2026-11-13T10:04:10.000Z",
-          "steps": []
+          "steps": [],
+          "key": "build",
+          "needs": []
         },
         {
           "id": "j2",
@@ -1090,6 +1052,10 @@
               "startedAt": null,
               "completedAt": null
             }
+          ],
+          "key": "test",
+          "needs": [
+            "build"
           ]
         },
         {
@@ -1102,7 +1068,11 @@
           "runnerLabel": null,
           "startedAt": null,
           "completedAt": "2026-11-13T10:12:40.000Z",
-          "steps": []
+          "steps": [],
+          "key": "deploy",
+          "needs": [
+            "test"
+          ]
         }
       ],
       "pullRequest": null,
@@ -1149,7 +1119,9 @@
         "ref": "exp/APP-33",
         "provider": "exponential",
         "externalUrl": null,
-        "externalAccess": null
+        "externalAccess": null,
+        "title": "Mirror prunes deleted branches",
+        "createdAt": "2026-11-13T09:59:50.000Z"
       },
       "jobs": [
         {
@@ -1162,7 +1134,9 @@
           "runnerLabel": null,
           "startedAt": "2026-11-13T10:00:00.000Z",
           "completedAt": "2026-11-13T10:04:10.000Z",
-          "steps": []
+          "steps": [],
+          "key": "build",
+          "needs": []
         },
         {
           "id": "j2",
@@ -1203,6 +1177,10 @@
               "startedAt": null,
               "completedAt": null
             }
+          ],
+          "key": "test",
+          "needs": [
+            "build"
           ]
         },
         {
@@ -1215,7 +1193,11 @@
           "runnerLabel": null,
           "startedAt": null,
           "completedAt": "2026-11-13T10:12:40.000Z",
-          "steps": []
+          "steps": [],
+          "key": "deploy",
+          "needs": [
+            "test"
+          ]
         }
       ],
       "pullRequest": null,

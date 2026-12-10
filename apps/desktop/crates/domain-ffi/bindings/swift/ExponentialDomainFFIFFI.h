@@ -264,11 +264,6 @@ uint64_t uniffi_domain_ffi_fn_constructor_dccipageindex_new(RustCallStatus *_Non
 RustBuffer uniffi_domain_ffi_fn_method_dccipageindex_runs(uint64_t ptr, RustBuffer query, RustBuffer patch, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SNAPSHOT
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SNAPSHOT
-RustBuffer uniffi_domain_ffi_fn_method_dccipageindex_snapshot(uint64_t ptr, RustBuffer query, RustBuffer patch, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_ACCOUNT_VALUE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_ACCOUNT_VALUE
 RustBuffer uniffi_domain_ffi_fn_func_agent_account_value(RustBuffer options, RustBuffer account, RustBuffer cli, RustCallStatus *_Nonnull out_status
@@ -370,39 +365,9 @@ RustBuffer uniffi_domain_ffi_fn_func_agent_wake_toggle(RustBuffer input, RustBuf
 RustBuffer uniffi_domain_ffi_fn_func_agent_with_check_in(RustBuffer triggers, RustBuffer id, RustBuffer tz, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_BADGE
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_BADGE
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_badge(RustBuffer input, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_COPY
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_COPY
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_copy(RustBuffer path, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_DAY_TITLE
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_DAY_TITLE
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_day_title(RustBuffer day, RustBuffer now, int64_t utc_offset_minutes, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_IS_MINE
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_IS_MINE
-int8_t uniffi_domain_ffi_fn_func_ci_page_is_mine(RustBuffer run, RustBuffer viewer_id, RustBuffer pull_requests, RustBuffer sessions, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_KIND_FILTER_LABEL
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_KIND_FILTER_LABEL
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_kind_filter_label(RustBuffer kind, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_NEEDS_YOU
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_NEEDS_YOU
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_needs_you(RustBuffer input, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_QUEUE
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_QUEUE
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_queue(RustBuffer input, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_REPO_NAME
@@ -410,19 +375,9 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_page_queue(RustBuffer input, RustCallSta
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_repo_name(RustBuffer repos, RustBuffer id, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_REPO_OPTIONS
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_REPO_OPTIONS
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_repo_options(RustBuffer input, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUN_CONTEXT
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUN_CONTEXT
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_run_context(RustBuffer run, RustBuffer input, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUN_GROUPS
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUN_GROUPS
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_run_groups(RustBuffer input, RustBuffer filter, RustBuffer kinds, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUN_KIND
@@ -430,39 +385,14 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_page_run_groups(RustBuffer input, RustBu
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_run_kind(RustBuffer run, RustBuffer repos, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUN_LIST
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUN_LIST
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_run_list(RustBuffer input, RustBuffer filter, RustBuffer kinds, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUN_ROW
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUN_ROW
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_run_row(RustBuffer run, RustBuffer input, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUNNER_CHIP
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUNNER_CHIP
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_runner_chip(RustBuffer input, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUNNER_LABELS
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUNNER_LABELS
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_runner_labels(RustBuffer runner, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUNNER_ROWS
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUNNER_ROWS
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_runner_rows(RustBuffer input, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUNNING_JOBS
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUNNING_JOBS
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_running_jobs(RustBuffer runs, RustBuffer jobs, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUNNING_NOW
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUNNING_NOW
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_running_now(RustBuffer input, RustBuffer repository_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_RUNS
@@ -491,11 +421,6 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_page_scenario(RustCallStatus *_Nonnull o
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SNAPSHOT
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SNAPSHOT
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_snapshot(RustBuffer input, RustBuffer tab, RustBuffer filter, RustBuffer kinds, RustBuffer repository_id, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SOURCE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SOURCE
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_source(RustBuffer provider, RustCallStatus *_Nonnull out_status
@@ -506,29 +431,9 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_page_source(RustBuffer provider, RustCal
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_status_tone(RustBuffer status, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_TAB_COUNTS
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_TAB_COUNTS
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_tab_counts(RustBuffer input, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_TAB_LABEL
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_TAB_LABEL
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_tab_label(RustBuffer tab, int8_t phone, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_TEST_ID
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_TEST_ID
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_test_id(RustBuffer key, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_TRAIN_ETA
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_TRAIN_ETA
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_train_eta(RustBuffer typical_ms, int64_t elapsed_ms, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_TYPICAL_TRAIN_MS
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_TYPICAL_TRAIN_MS
-RustBuffer uniffi_domain_ffi_fn_func_ci_page_typical_train_ms(RustBuffer input, RustBuffer repository_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_ACTIONS
@@ -554,11 +459,6 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_run_default_job(RustBuffer jobs, RustBuf
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_FAILURE_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_FAILURE_SUMMARY
 RustBuffer uniffi_domain_ffi_fn_func_ci_run_failure_summary(RustBuffer check, RustBuffer log, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_FIX_PROMPT
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_FIX_PROMPT
-RustBuffer uniffi_domain_ffi_fn_func_ci_run_fix_prompt(RustBuffer run, RustBuffer repository, RustBuffer job, RustBuffer log, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_JOB_GRAPH
@@ -1403,45 +1303,9 @@ uint16_t uniffi_domain_ffi_checksum_func_agent_with_check_in(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_BADGE
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_BADGE
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_badge(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_COPY
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_COPY
 uint16_t uniffi_domain_ffi_checksum_func_ci_page_copy(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_DAY_TITLE
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_DAY_TITLE
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_day_title(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_IS_MINE
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_IS_MINE
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_is_mine(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_KIND_FILTER_LABEL
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_KIND_FILTER_LABEL
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_kind_filter_label(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_NEEDS_YOU
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_NEEDS_YOU
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_needs_you(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_QUEUE
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_QUEUE
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_queue(void
     
 );
 #endif
@@ -1451,21 +1315,9 @@ uint16_t uniffi_domain_ffi_checksum_func_ci_page_repo_name(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_REPO_OPTIONS
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_REPO_OPTIONS
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_repo_options(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUN_CONTEXT
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUN_CONTEXT
 uint16_t uniffi_domain_ffi_checksum_func_ci_page_run_context(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUN_GROUPS
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUN_GROUPS
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_run_groups(void
     
 );
 #endif
@@ -1475,45 +1327,15 @@ uint16_t uniffi_domain_ffi_checksum_func_ci_page_run_kind(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUN_LIST
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUN_LIST
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_run_list(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUN_ROW
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUN_ROW
 uint16_t uniffi_domain_ffi_checksum_func_ci_page_run_row(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUNNER_CHIP
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUNNER_CHIP
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_runner_chip(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUNNER_LABELS
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUNNER_LABELS
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_runner_labels(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUNNER_ROWS
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUNNER_ROWS
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_runner_rows(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUNNING_JOBS
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUNNING_JOBS
 uint16_t uniffi_domain_ffi_checksum_func_ci_page_running_jobs(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUNNING_NOW
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_RUNNING_NOW
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_running_now(void
     
 );
 #endif
@@ -1547,12 +1369,6 @@ uint16_t uniffi_domain_ffi_checksum_func_ci_page_scenario(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SNAPSHOT
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SNAPSHOT
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_snapshot(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SOURCE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SOURCE
 uint16_t uniffi_domain_ffi_checksum_func_ci_page_source(void
@@ -1565,33 +1381,9 @@ uint16_t uniffi_domain_ffi_checksum_func_ci_page_status_tone(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_TAB_COUNTS
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_TAB_COUNTS
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_tab_counts(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_TAB_LABEL
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_TAB_LABEL
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_tab_label(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_TEST_ID
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_TEST_ID
 uint16_t uniffi_domain_ffi_checksum_func_ci_page_test_id(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_TRAIN_ETA
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_TRAIN_ETA
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_train_eta(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_TYPICAL_TRAIN_MS
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_TYPICAL_TRAIN_MS
-uint16_t uniffi_domain_ffi_checksum_func_ci_page_typical_train_ms(void
     
 );
 #endif
@@ -1622,12 +1414,6 @@ uint16_t uniffi_domain_ffi_checksum_func_ci_run_default_job(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_RUN_FAILURE_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_RUN_FAILURE_SUMMARY
 uint16_t uniffi_domain_ffi_checksum_func_ci_run_failure_summary(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_RUN_FIX_PROMPT
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_RUN_FIX_PROMPT
-uint16_t uniffi_domain_ffi_checksum_func_ci_run_fix_prompt(void
     
 );
 #endif
@@ -2174,12 +1960,6 @@ uint16_t uniffi_domain_ffi_checksum_func_session_index_new(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_RUNS
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_RUNS
 uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_runs(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SNAPSHOT
-#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SNAPSHOT
-uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_snapshot(void
     
 );
 #endif

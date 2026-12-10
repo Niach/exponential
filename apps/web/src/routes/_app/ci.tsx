@@ -40,11 +40,11 @@ function CiRoute() {
   const isMobile = useIsMobile()
   const { byId } = useMemberTeams(user.id)
   const repos = useCiRepos()
-  const rows = useCiPageRows(user.id)
+  const rows = useCiPageRows()
   const running = rows.runs.some((run) => run.state === `pending`)
   const now = useNow(running ? 1_000 : 60_000)
   const input = useMemo<CiPageInput>(
-    () => ({ ...rows, repos, now: now.toISOString(), utcOffsetMinutes: -now.getTimezoneOffset() }),
+    () => ({ ...rows, repos, now: now.toISOString() }),
     [rows, repos, now]
   )
   const filter: CiRunsFilter = {

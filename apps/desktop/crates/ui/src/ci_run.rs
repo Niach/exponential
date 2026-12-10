@@ -463,29 +463,23 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
 }
 
 /// The specimen's data: ci-run.json `specimen`; DEV-ONLY
-/// `EXP_DEV_CI_RUN_SOURCE=github` = ci-run-view.json's GitHub run (the
-/// grant not accepted: Open on GitHub and Fix), `=train` (#EXP-2214) its
-/// merge queue run (the batch title, What happened, Open log), for their
-/// pictures.
+/// `EXP_DEV_CI_RUN_SOURCE=train` (#EXP-2214) = ci-run-view.json's merge
+/// queue run (the batch title, What happened, Open log), for its picture.
 fn specimen_model() -> &'static Value {
     fn view_case(pick: fn(&Value) -> bool) -> Value {
         let view: Value = serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/ci-run-view.json")).unwrap_or_default();
-        // #EXP-2665: the detail cases first (their jobs carry key + needs).
-        let case = ["detailCases", "ciRun"]
-            .iter()
-            .find_map(|key| view[*key].as_array().and_then(|cases| cases.iter().find(|case| pick(case) && case["phone"] != true)))
-            .cloned()
-            .unwrap_or_default();
+        // #EXP-2665: the detail cases (their jobs carry key + needs).
+        let Some(case) = view["detailCases"].as_array().and_then(|cases| cases.iter().find(|case| pick(case) && case["phone"] != true)) else {
+            return Value::Null;
+        };
         let mut model = case["model"].clone();
         for key in ["selected", "log", "now"] {
             model[key] = case[key].clone();
         }
         model
     }
-    static GITHUB: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| view_case(|case| case["model"]["run"]["provider"] == "github"));
     static TRAIN: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| view_case(|case| case["model"]["context"]["kind"] == "train"));
     match std::env::var("EXP_DEV_CI_RUN_SOURCE").as_deref() {
-        Ok("github") if GITHUB.is_object() => &GITHUB,
         Ok("train") if TRAIN.is_object() => &TRAIN,
         _ => &model::CI_RUN["specimen"],
     }

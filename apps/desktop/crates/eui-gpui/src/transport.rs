@@ -366,10 +366,12 @@ mod net {
         reqwest::blocking::Client::builder()
     }
 
-    fn client() -> reqwest::blocking::Client {
+    /// ERR-48: a build fails when the process is out of file descriptors;
+    /// the caller reports `Error`, never a panic.
+    fn client() -> Result<reqwest::blocking::Client, String> {
         // No total timeout: a live stream stays open for as long as the
         // server keeps it.
-        http_client().timeout(None::<Duration>).build().unwrap_or_else(|_| http_client().build().expect("an HTTP client"))
+        http_client().timeout(None::<Duration>).build().map_err(|e| format!("no HTTP client: {e}"))
     }
 
     /// A stream transport's generation, bumped by every `start`/`close`
@@ -410,8 +412,8 @@ mod net {
     const POST_TIMEOUT: Duration = Duration::from_secs(30);
 
     /// The POST side's client: bounded, unlike the stream's [`client`].
-    fn post_client(connect: Duration, total: Duration) -> reqwest::blocking::Client {
-        http_client().connect_timeout(connect).timeout(total).build().unwrap_or_else(|_| http_client().build().expect("an HTTP client"))
+    fn post_client(connect: Duration, total: Duration) -> Result<reqwest::blocking::Client, String> {
+        http_client().connect_timeout(connect).timeout(total).build().map_err(|e| format!("no HTTP client: {e}"))
     }
 
     /// The POST side: one thread sends client messages in order. Like the
@@ -428,13 +430,16 @@ mod net {
         let handle = std::thread::Builder::new()
             .name("exponential-ui post".into())
             .spawn(move || {
-                let client = post_client(connect, total);
                 let report = |status: TransportStatus, detail: Option<String>| {
                     if let Some(sink) = &sink {
                         if live.is() {
                             sink.status(status, detail);
                         }
                     }
+                };
+                let client = match post_client(connect, total) {
+                    Ok(client) => client,
+                    Err(detail) => return report(TransportStatus::Error, Some(detail)),
                 };
                 let mut failed = false;
                 while let Ok(message) = rx.recv() {
@@ -613,7 +618,10 @@ mod net {
     /// (status `Closed`) unless `resumable` or the SSE stream sent `retry:`.
     /// `live` is checked after every blocking step.
     fn run_stream(options: HttpTransportOptions, accept: &'static str, kind: Kind, sink: TransportSink, live: Live) {
-        let client = client();
+        let client = match client() {
+            Ok(client) => client,
+            Err(detail) => return sink.status(TransportStatus::Error, Some(detail)),
+        };
         let deliver = |d: Decoded| {
             if live.is() {
                 sink.decoded(d);
@@ -957,7 +965,11 @@ mod net {
             std::thread::Builder::new()
                 .name("exponential-ui mcp".into())
                 .spawn(move || {
-                    let mut rpc = Rpc { client: post_client(POST_CONNECT_TIMEOUT, MCP_CALL_TIMEOUT), options: options.clone(), id: 0, session: None };
+                    let client = match post_client(POST_CONNECT_TIMEOUT, MCP_CALL_TIMEOUT) {
+                        Ok(client) => client,
+                        Err(detail) => return sink.status(TransportStatus::Error, Some(detail)),
+                    };
+                    let mut rpc = Rpc { client, options: options.clone(), id: 0, session: None };
                     let deliver = |result: &Value| {
                         if !closed.load(Ordering::SeqCst) {
                             sink.decoded(messages_from_mcp_result(result));
@@ -1127,7 +1139,7 @@ mod net {
         #[test]
         fn a_hung_mcp_call_errors_within_the_timeout() {
             let total = Duration::from_millis(300);
-            let mut rpc = Rpc { client: post_client(Duration::from_millis(300), total), options: McpTransportOptions::new(silent_server(), "surface"), id: 0, session: None };
+            let mut rpc = Rpc { client: post_client(Duration::from_millis(300), total).unwrap(), options: McpTransportOptions::new(silent_server(), "surface"), id: 0, session: None };
             let began = Instant::now();
             let result = rpc.call("tools/call", json!({"name": "a2ui_event", "arguments": {}}));
             assert!(result.is_err(), "a never-answering server returned {result:?}");

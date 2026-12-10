@@ -146,9 +146,14 @@ impl Ede {
         let now = self.start_time.elapsed();
         let Some(space) = self.spaces.get_mut(id) else { return };
         let output = space.output.clone();
+        // #EXP-2568: a space shows its scene at its tick (no display).
+        use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
+        let mut feedback = smithay::desktop::utils::OutputPresentationFeedback::new(&output);
         for window in space.desk.space.elements() {
+            window.take_presentation_feedback(&mut feedback, |_, _| Some(output.clone()), |_, _| Kind::empty());
             window.send_frame(&output, now, None, |_, _| Some(output.clone()));
         }
+        feedback.presented(crate::backend::presentation_now(), smithay::wayland::presentation::Refresh::Unknown, space.ticks, Kind::empty());
         space.desk.space.refresh();
         self.popups.cleanup();
         let _ = self.display_handle.flush_clients();

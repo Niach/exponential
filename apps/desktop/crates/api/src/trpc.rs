@@ -270,14 +270,14 @@ impl HttpTransport {
     /// The process-wide client, read per request: same connection pool as
     /// sync (tRPC rides the HTTP/2 connection it already has open), and a
     /// rebuilt client (FEED-69) is picked up by the very next call.
-    fn client(&self) -> reqwest::blocking::Client {
-        http::shared()
+    fn client(&self) -> Result<reqwest::blocking::Client, ApiError> {
+        http::shared().map_err(ApiError::from)
     }
 
     fn get_blob_within(&self, path: &str, timeout: Duration) -> Result<Blob, ApiError> {
         let url = format!("{}{path}", self.base_url);
         let response = self
-            .authorize(self.client().get(&url))
+            .authorize(self.client()?.get(&url))
             .timeout(timeout)
             .send()
             .map_err(transport_error)?;
@@ -357,13 +357,13 @@ impl Transport for HttpTransport {
                     Some(json) => format!("{}/api/trpc/{path}?input={}", self.base_url, percent_encode(json)),
                     None => format!("{}/api/trpc/{path}", self.base_url),
                 };
-                let request = self.authorize(self.client().get(&url).header("Accept", "application/json"));
+                let request = self.authorize(self.client()?.get(&url).header("Accept", "application/json"));
                 self.send(request, path)
             }
             CallKind::Mutation => {
                 let url = format!("{}/api/trpc/{path}", self.base_url);
                 let mut request = self
-                    .client()
+                    .client()?
                     .post(&url)
                     .header("Accept", "application/json")
                     .header("Content-Type", "application/json");
@@ -383,7 +383,7 @@ impl Transport for HttpTransport {
     fn put_bytes(&self, path: &str, body: Vec<u8>, content_type: &str) -> Result<(), ApiError> {
         let url = format!("{}{path}", self.base_url);
         let response = self
-            .authorize(self.client().put(&url).header("Content-Type", content_type))
+            .authorize(self.client()?.put(&url).header("Content-Type", content_type))
             .body(body)
             .timeout(TRANSFER_TIMEOUT)
             .send()
@@ -401,7 +401,7 @@ impl Transport for HttpTransport {
         let url = format!("{}{path}", self.base_url);
         let response = self
             .authorize(
-                self.client()
+                self.client()?
                     .post(&url)
                     .header("Accept", accept)
                     .header("Content-Type", "application/json"),

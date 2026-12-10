@@ -3,7 +3,7 @@
 
 use eui_core::conditions::{FormFactor, DEFAULT_FORM_FACTOR_BREAKPOINT};
 use eui_core::overlay::menu_presents_as_sheet;
-use eui_core::select_picker::{avatars, create_row, option_matches, preset_press, preset_states, shows_search, trigger_text, PickerOption, SelectPreset, SELECT_SEARCH_AFTER};
+use eui_core::select_picker::{avatars, create_row, option_matches, preset_press, preset_states, read_only, shows_search, trigger_text, PickerOption, SelectPreset, SELECT_SEARCH_AFTER};
 use serde_json::Value;
 
 const FIXTURE: &str = include_str!("../../../../../packages/exponential-ui/fixtures/select-picker.json");
@@ -73,6 +73,11 @@ fn the_select_picker_cases_replay() {
     for c in fx["createCases"].as_array().unwrap() {
         let got = create_row(c["createLabel"].as_str(), c["query"].as_str().unwrap(), &options(&c["options"]));
         assert_eq!(got.as_deref(), c["expected"].as_str(), "{}", c["name"]);
+    }
+    for c in fx["readOnlyCases"].as_array().unwrap() {
+        let (text, name) = read_only(c["multiple"].as_bool().unwrap(), &options(&c["options"]), &strings(&c["value"]), &(if c["presets"].is_null() { Vec::new() } else { presets(&c["presets"]) }), c["countLabel"].as_str(), c["placeholder"].as_str(), c["label"].as_str());
+        assert_eq!(text, c["expected"]["text"].as_str().unwrap(), "{}", c["name"]);
+        assert_eq!(name, c["expected"]["a11yName"].as_str().unwrap(), "{}", c["name"]);
     }
     for c in fx["matchCases"].as_array().unwrap() {
         let o = &c["option"];

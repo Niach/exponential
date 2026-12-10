@@ -413,6 +413,7 @@ export function DecisionStepBody({
   attachmentSrc,
   hideTitle,
   size = `card`,
+  part = `all`,
 }: {
   decision: ReturnType<typeof useDecision>
   row: DecisionRow
@@ -421,6 +422,9 @@ export function DecisionStepBody({
   /** The card's own title (a page with the same title omits it). */
   hideTitle?: string
   size?: `card` | `page`
+  /** #EXP-2667: the plan page draws a page's question in its pinned footer:
+   *  `content` = the step without its question, `question` = only that. */
+  part?: `all` | `content` | `question`
 }) {
   const { steps, step, pages, draft, update, interactive, answers, decided, setStep, surfaceData, canAttach, attach, decide, answer } = decision
   // #EXP-2550 (decision-card.json INLINE ANSWER FIELD): the card's answer
@@ -440,6 +444,7 @@ export function DecisionStepBody({
   const current = steps[step]
   if (!current) return null
   if (current.kind === `review`) {
+    if (part === `question`) return null
     const rows = reviewRows(
       pages.map((page) => ({ question: page.question })),
       answers
@@ -498,6 +503,29 @@ export function DecisionStepBody({
       : (draft.picks[question.id] ?? [])
     : []
   const showTitle = page.title && page.title !== hideTitle
+  const questionBlock = question ? (
+    <div className="flex flex-col gap-1.5" data-question={question.id}>
+      {row.type === `plan` && <div className="text-xs font-semibold">{question.prompt}</div>}
+      <DecisionOptions
+        options={question.options}
+        multi={question.multi}
+        picked={picked}
+        onPick={interactive ? (next) => update((d) => ({ ...d, picks: { ...d.picks, [question.id]: next } })) : undefined}
+        attachmentSrc={attachmentSrc}
+        label={question.prompt}
+      />
+      {interactive && question.custom && (
+        <AnswerField
+          key={`${row.id}:${question.id}`}
+          {...fieldProps({ kind: `custom`, questionId: question.id })}
+          placeholder={PLAN_CARD_COPY.custom}
+          label={`${question.prompt}: ${PLAN_CARD_COPY.custom}`}
+        />
+      )}
+      {decided && row.type === `question` && <AnsweredAttachments row={row} attachmentSrc={attachmentSrc} />}
+    </div>
+  ) : null
+  if (part === `question`) return questionBlock
   return (
     <div className="flex flex-col gap-3" data-testid={DECISION_CARD_TEST_IDS.step} data-step={step}>
       {(showTitle || page.text) && (
@@ -518,28 +546,7 @@ export function DecisionStepBody({
       )}
       {/* #EXP-2374: the page's own view, live but never answered. */}
       {page.surface && <PlanCardSurface key={`page-${step}`} surface={page.surface} disabled={!interactive} testKey={`${row.id}-page-${step}`} />}
-      {question && (
-        <div className="flex flex-col gap-1.5" data-question={question.id}>
-          {row.type === `plan` && <div className="text-xs font-semibold">{question.prompt}</div>}
-          <DecisionOptions
-            options={question.options}
-            multi={question.multi}
-            picked={picked}
-            onPick={interactive ? (next) => update((d) => ({ ...d, picks: { ...d.picks, [question.id]: next } })) : undefined}
-            attachmentSrc={attachmentSrc}
-            label={question.prompt}
-          />
-          {interactive && question.custom && (
-            <AnswerField
-              key={`${row.id}:${question.id}`}
-              {...fieldProps({ kind: `custom`, questionId: question.id })}
-              placeholder={PLAN_CARD_COPY.custom}
-              label={`${question.prompt}: ${PLAN_CARD_COPY.custom}`}
-            />
-          )}
-          {decided && row.type === `question` && <AnsweredAttachments row={row} attachmentSrc={attachmentSrc} />}
-        </div>
-      )}
+      {part === `all` && questionBlock}
     </div>
   )
 }

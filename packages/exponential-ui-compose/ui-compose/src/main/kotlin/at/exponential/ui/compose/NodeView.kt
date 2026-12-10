@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import at.exponential.ui.ffi.FfiFrame
 import at.exponential.ui.ffi.listDragStyle
 import at.exponential.ui.model.isListDragPath
+import at.exponential.ui.model.isReadOnlySelectTrigger
 import at.exponential.ui.model.isListDragRow
 import at.exponential.ui.model.isReorderRow
 import at.exponential.ui.model.listDrag
@@ -239,7 +240,9 @@ private fun NodeBody(index: Int, node: NodeInfo, model: SurfaceModel, modifier: 
     // taps and no focus.
     val invisible = LocalInvisible.current || base.visibilityHidden
     val inert = base.pointerEventsNone || invisible
-    val pressable = node.pressable && !selfHandling(node) && !inert
+    // #EXP-2668: a `readOnly` Select's trigger takes no press, focus or hover.
+    val readOnlyTrigger = model.isReadOnlySelectTrigger(node)
+    val pressable = node.pressable && !selfHandling(node) && !inert && !readOnlyTrigger
     val tooltip = tooltipTarget(node, model)
     val style = transitionedTranslate(transitioned(base, model.reducedMotion), model.reducedMotion)
     val entered = rememberAnimationFrame(node.id, base.animation, model.reducedMotion)
@@ -297,7 +300,7 @@ private fun NodeBody(index: Int, node: NodeInfo, model: SurfaceModel, modifier: 
         }
         // Self-handling controls (picker triggers, a slider track, carousel
         // dots) still take keyboard focus for their keys.
-        node.pressable && !node.isTextField && selfHandling(node) && node.ownerComponent != "Resizable" && node.component != "Canvas" && node.component != "LogLines" && node.component != "JobGraph" && !invisible -> Modifier
+        node.pressable && !readOnlyTrigger && !node.isTextField && selfHandling(node) && node.ownerComponent != "Resizable" && node.component != "Canvas" && node.component != "LogLines" && node.component != "JobGraph" && !invisible -> Modifier
             .focusRequester(focusRequester)
             .onFocusChanged { model.focus(node.id, it.isFocused, inputMode.inputMode == InputMode.Keyboard) }
             .focusable(enabled = !disabled)
@@ -323,7 +326,7 @@ private fun NodeBody(index: Int, node: NodeInfo, model: SurfaceModel, modifier: 
     // styles, hover cards), on the nodes gpui tracks: pressables, nodes the
     // core marks `hoverStyled`, triggers, text fields and nodes with a
     // transition.
-    val hoverable = (pressable || node.hoverStyled || node.triggerFor != null || node.isTextField || base.transitionMs != null) && !invisible
+    val hoverable = (pressable || node.hoverStyled || node.triggerFor != null || node.isTextField || base.transitionMs != null) && !invisible && !readOnlyTrigger
     val hover = if (hoverable) {
         Modifier.pointerInput(node.id) {
             awaitPointerEventScope {

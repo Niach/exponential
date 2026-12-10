@@ -1308,6 +1308,45 @@
             "fontSize": 14,
             "lineHeight": 22.65
           }
+        },
+        {
+          "when": {
+            "triggerVariant": "subtle"
+          },
+          "style": {
+            "height": 24,
+            "minHeight": 24,
+            "paddingHorizontal": 6,
+            "paddingVertical": 0,
+            "gap": 4,
+            "borderWidth": 0,
+            "borderRadius": "$radius.md",
+            "backgroundColor": "#00000000",
+            "boxShadow": "$shadow.none",
+            "color": "$color.mutedForeground",
+            "fontSize": 13,
+            "lineHeight": 18
+          }
+        },
+        {
+          "when": {
+            "triggerVariant": "subtle",
+            "state": "hover"
+          },
+          "style": {
+            "backgroundColor": "$color.ghostHover",
+            "color": "$color.foreground"
+          }
+        },
+        {
+          "when": {
+            "triggerVariant": "subtle",
+            "state": "open"
+          },
+          "style": {
+            "backgroundColor": "$color.ghostHover",
+            "color": "$color.foreground"
+          }
         }
       ],
       "label": [
@@ -1376,6 +1415,14 @@
           "style": {
             "marginTop": -1
           }
+        },
+        {
+          "when": {
+            "triggerVariant": "subtle"
+          },
+          "style": {
+            "color": "$color.mutedForeground"
+          }
         }
       ],
       "placeholder": [
@@ -1396,6 +1443,14 @@
           },
           "style": {
             "color": "$color.accentForeground"
+          }
+        },
+        {
+          "when": {
+            "triggerVariant": "subtle"
+          },
+          "style": {
+            "color": "$color.mutedForeground"
           }
         }
       ],
@@ -1458,6 +1513,17 @@
             "width": 12,
             "height": 12
           }
+        },
+        {
+          "when": {
+            "triggerVariant": "subtle"
+          },
+          "style": {
+            "width": 12,
+            "height": 12,
+            "color": "$color.mutedForeground",
+            "opacity": 0.8
+          }
         }
       ],
       "valueIcon": [
@@ -1468,6 +1534,15 @@
           "style": {
             "width": 16,
             "height": 16
+          }
+        },
+        {
+          "when": {
+            "triggerVariant": "subtle"
+          },
+          "style": {
+            "width": 14,
+            "height": 14
           }
         }
       ],
@@ -1551,6 +1626,19 @@
             "backgroundClip": "padding-box",
             "borderColor": "#ffffff19"
           }
+        },
+        {
+          "when": {
+            "triggerVariant": "subtle"
+          },
+          "style": {
+            "padding": 4,
+            "gap": 0,
+            "borderRadius": "$radius.md",
+            "boxShadow": "$shadow.popover",
+            "backgroundClip": "padding-box",
+            "borderColor": "#ffffff19"
+          }
         }
       ],
       "itemIcon": [
@@ -1613,6 +1701,21 @@
             "paddingBottom": 4,
             "gap": 4,
             "fontSize": 14,
+            "borderBottomWidth": 1,
+            "borderColor": "#ffffff0d"
+          }
+        },
+        {
+          "when": {
+            "triggerVariant": "subtle"
+          },
+          "style": {
+            "height": 37.14,
+            "paddingHorizontal": 8,
+            "paddingVertical": 0,
+            "paddingBottom": 4,
+            "gap": 6,
+            "fontSize": 13,
             "borderBottomWidth": 1,
             "borderColor": "#ffffff0d"
           }
@@ -1736,6 +1839,21 @@
             "fontSize": 14,
             "lineHeight": 20
           }
+        },
+        {
+          "when": {
+            "triggerVariant": "subtle"
+          },
+          "style": {
+            "height": 32,
+            "minHeight": 32,
+            "paddingVertical": 6,
+            "paddingHorizontal": 8,
+            "gap": 8,
+            "borderRadius": "$radius.sm",
+            "fontSize": 13,
+            "lineHeight": 18
+          }
         }
       ],
       "button": [
@@ -1794,6 +1912,15 @@
         {
           "when": {
             "triggerVariant": "button"
+          },
+          "style": {
+            "width": 14,
+            "height": 14
+          }
+        },
+        {
+          "when": {
+            "triggerVariant": "subtle"
           },
           "style": {
             "width": 14,

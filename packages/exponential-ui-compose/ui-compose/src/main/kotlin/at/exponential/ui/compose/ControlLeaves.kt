@@ -285,13 +285,18 @@ internal fun TriggerContent(cx: LeafContext, modifier: Modifier = Modifier) {
  * glyph the `Select.dropdown` slot at the `chevron` part's size and colour
  * (opacity 1 unless the recipe fades it); the trigger's `disabled` reaches
  * the value / placeholder parts. Its `label` is the trigger's accessible
- * name only ([triggerGestures]).
+ * name only ([triggerGestures]). #EXP-2668: a `subtle` trigger is the same
+ * parts (its own recipe), its value led by the chosen option's `icon`; a
+ * `readOnly` one keeps its variant's parts at rest WITHOUT the chevron and
+ * reads [selectReadOnlyText] (no disabled look).
  */
 @Composable
 private fun SelectTriggerContent(cx: LeafContext, modifier: Modifier, placeholderInk: Color?) {
     // #EXP-1778: a `button` trigger paints as a pill does (its own recipe);
     // #EXP-1629: so does an `inline` one (no chrome).
-    val pill = selectPillVariant(cx.props, cx.ownerProps) || selectButtonVariant(cx.props, cx.ownerProps) || selectInlineVariant(cx.props, cx.ownerProps)
+    // #EXP-2668: so does a `subtle` one (the quiet context-row trigger).
+    val pill = selectPillVariant(cx.props, cx.ownerProps) || selectButtonVariant(cx.props, cx.ownerProps) || selectInlineVariant(cx.props, cx.ownerProps) || selectSubtleVariant(cx.props, cx.ownerProps)
+    val readOnly = selectReadOnly(cx.props, cx.ownerProps)
     val states = if (cx.model.isDisabled(cx.index)) listOf("disabled") else emptyList()
     val value = cx.part("Select", "value", states)
     val chevron = cx.part("Select", "chevron")
@@ -310,17 +315,24 @@ private fun SelectTriggerContent(cx: LeafContext, modifier: Modifier, placeholde
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // #EXP-1629: a `button` leads with the picked option's glyph, in its tint.
-            cx.props["valueIcon"]?.string?.takeIf { it.isNotEmpty() }?.let { picked ->
+            // #EXP-2668: a `subtle` one too.
+            selectTriggerValueIcon(cx.props, cx.ownerProps)?.let { (picked, tint) ->
                 val size = cx.part("Select", "valueIcon").let { it.width ?: it.height } ?: 16f
-                IconView(picked, size, cx.props["iconColor"]?.string?.let(cx::propColor) ?: valueInk, cx.model, rtl = cx.rtl)
+                IconView(picked, size, tint?.let(cx::propColor) ?: valueInk, cx.model, rtl = cx.rtl)
             }
             // #EXP-1629: the `value` part's `marginTop` lifts the text off
             // the centre (the measurer shortened the box by as much: half
             // of it is the centring, half this offset).
             val lift = value.px("marginTop") ?: 0f
-            LeafLine(cx, cx.props.shownText("text"), Modifier.weight(1f).then(if (lift != 0f) Modifier.offset(y = (lift / 2f).dp) else Modifier), color = valueInk)
-            if (pill) IconOrGlyph(cx.props.str("icon").ifEmpty { builtinIcon("Select.dropdown", "ui-chevron-down") }, Glyph.ChevronDown, glyphSize, cx, glyphInk)
-            else GlyphView(Glyph.ChevronsUpDown, glyphSize, glyphInk)
+            val text = if (readOnly) selectReadOnlyText(cx.props, cx.ownerProps.str("label")).text else cx.props.shownText("text")
+            LeafLine(cx, text, Modifier.weight(1f).then(if (lift != 0f) Modifier.offset(y = (lift / 2f).dp) else Modifier), color = valueInk)
+            // #EXP-2668: a `readOnly` trigger shows no chevron.
+            if (!readOnly) {
+                // #EXP-2668: a `subtle` one's glyph is always the `Select.dropdown` slot.
+                val dropdown = builtinIcon("Select.dropdown", "ui-chevron-down")
+                if (pill) IconOrGlyph(if (selectSubtleVariant(cx.props, cx.ownerProps)) dropdown else cx.props.str("icon").ifEmpty { dropdown }, Glyph.ChevronDown, glyphSize, cx, glyphInk)
+                else GlyphView(Glyph.ChevronsUpDown, glyphSize, glyphInk)
+            }
         }
     }
 }
@@ -341,6 +353,10 @@ internal fun selectButtonVariant(props: Props, ownerProps: Props = emptyMap()): 
 internal fun selectInlineVariant(props: Props, ownerProps: Props = emptyMap()): Boolean =
     props.str("triggerVariant").ifEmpty { ownerProps.str("triggerVariant") } == "inline"
 
+/** #EXP-2668: is this Select a `subtle` trigger (the trigger's props, else the owner's)? */
+internal fun selectSubtleVariant(props: Props, ownerProps: Props = emptyMap()): Boolean =
+    props.str("triggerVariant").ifEmpty { ownerProps.str("triggerVariant") } == "subtle"
+
 /** The gap between a Select trigger's text and glyph (the recipe's, at least `$spacing.sm`; the measurer's rule). */
 internal fun selectTriggerGap(recipeGap: Float, sm: Float): Float = max(recipeGap, max(sm, 0f))
 
@@ -351,11 +367,20 @@ internal fun selectValues(v: JsonValue): List<String> = when (v) {
     else -> listOf(v.displayText)
 }
 
-/** The tap and the ONE TalkBack node of a picker trigger (its text is not a stop of its own). */
+/**
+ * The tap and the ONE TalkBack node of a picker trigger (its text is not a
+ * stop of its own). #EXP-2668: a `readOnly` Select's is static text named
+ * `<label>: <text>` (no button / dropdown role, no tap; its `description`
+ * tooltip is a pointer's, none on touch).
+ */
 private fun Modifier.triggerGestures(cx: LeafContext): Modifier {
     val model = cx.model
     val index = cx.index
     val owner = cx.ownerProps
+    if (cx.node.recipeComponent == "Select" && selectReadOnly(cx.props, owner)) {
+        val name = selectReadOnlyText(cx.props, owner.str("label")).a11yName
+        return clearAndSetSemantics { contentDescription = name }
+    }
     val disabled = model.isDisabled(index)
     val text = cx.props.str("text")
     return pointerInput(index, disabled) { detectTapGestures { if (!disabled) model.press(index) } }

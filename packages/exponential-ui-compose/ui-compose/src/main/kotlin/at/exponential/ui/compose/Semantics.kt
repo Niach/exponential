@@ -37,6 +37,7 @@ import at.exponential.ui.model.SurfaceModel
 import at.exponential.ui.model.checked
 import at.exponential.ui.model.holdInput
 import at.exponential.ui.model.isHoldButton
+import at.exponential.ui.model.isReadOnlySelectTrigger
 import at.exponential.ui.model.mixed
 import at.exponential.ui.model.nodeKey
 import at.exponential.ui.model.press
@@ -146,6 +147,11 @@ internal fun Modifier.nodeSemantics(node: NodeInfo, model: SurfaceModel): Modifi
         if (node.isSelectRowTrigger) {
             val index = node.index
             val owner = model.ownerProps(index)
+            // #EXP-2668: a `readOnly` row Select reads as static text `<label>: <text>`.
+            if (model.isReadOnlySelectTrigger(node)) {
+                val name = selectReadOnlyText(owner, owner.str("label")).a11yName
+                return clearAndSetSemantics { contentDescription = name }
+            }
             val disabledNow = model.isDisabled(index)
             val text = node.props.str("text")
             return clearAndSetSemantics {

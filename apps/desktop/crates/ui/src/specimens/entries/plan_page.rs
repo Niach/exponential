@@ -190,8 +190,9 @@ mod tests {
         cx.update(|cx| {
             gpui_component::init(cx);
             theme::init(cx);
-            // The question step (page 6: "How should clients address…").
-            crate::plan_card::seed_draft(MESSAGE_ID, 5, &[], cx);
+            // The question step (#EXP-2667: page 1 carries "How should
+            // clients address…", drawn in THE pinned footer).
+            crate::plan_card::seed_draft(MESSAGE_ID, 0, &[], cx);
         });
         let window = cx.open_window(gpui::size(px(WIDE.0), px(WIDE.1)), |_, cx| cx.new(|_| Host)).expect("a headless window");
         let frames = |cx: &mut gpui::HeadlessAppContext| {
@@ -221,6 +222,72 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(domain::decision_card::DECISION_CARD.layout.field_expand_ms + 50));
         frames(&mut cx);
         cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-plan-page-field.png")).expect("saved");
+        std::mem::forget(cx);
+    }
+
+    /// #EXP-2667: in a pane narrow enough that the centred column runs into
+    /// the Assistant FAB's corner, the footer's controls end beside the
+    /// circle (THE pinned foot), never under it.
+    #[gpui::test]
+    #[cfg_attr(not(debug_assertions), ignore = "debug_bounds reads gpui debug selectors (debug_assertions only)")]
+    async fn the_footer_controls_end_beside_the_fab(cx: &mut gpui::TestAppContext) {
+        use gpui::{IntoElement, Render};
+
+        struct Host;
+        impl Render for Host {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                div().relative().size_full().child(render(window, cx)).child(crate::assistant_fab::circle_for_picture())
+            }
+        }
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let (_view, cx) = cx.add_window_view(|_, _| Host);
+        cx.simulate_resize(gpui::size(px(900.), px(720.)));
+        for _ in 0..4 {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        }
+        let circle = cx.debug_bounds(crate::assistant_fab::TEST_IDS.0).expect("the FAB paints");
+        let controls = cx.debug_bounds(crate::plan_page::PLAN_FOOTER_CONTROLS).expect("the footer paints");
+        assert!(controls.bottom() > circle.top(), "the controls sit level with the circle: {controls:?} {circle:?}");
+        assert!(
+            controls.right() + px(domain::agent_settings::ASSISTANT_FAB.inset) <= circle.left(),
+            "Next ends beside the FAB: {controls:?} {circle:?}"
+        );
+    }
+
+    /// #EXP-2667 pictures: THE plan page in a narrow pane (900 px) with the
+    /// Assistant FAB in its corner. Run with `EXP_PLAN_SHOTS=/tmp/plan cargo
+    /// test -p ui -- --ignored plan_page_fab_pictures --nocapture`.
+    #[test]
+    #[ignore]
+    fn plan_page_fab_pictures() {
+        use gpui::{AppContext as _, IntoElement, Render};
+
+        let dir = std::env::var("EXP_PLAN_SHOTS").expect("EXP_PLAN_SHOTS = the output folder");
+        struct Host;
+        impl Render for Host {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                div().relative().size_full().child(render(window, cx)).child(crate::assistant_fab::circle_for_picture())
+            }
+        }
+        let mut cx = gpui::HeadlessAppContext::with_platform(crate::test_text_system(), std::sync::Arc::new(crate::shell_bench::Assets), gpui_platform::current_headless_renderer);
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let window = cx.open_window(gpui::size(px(900.), px(720.)), |_, cx| cx.new(|_| Host)).expect("a headless window");
+        for _ in 0..6 {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .expect("a frame draws");
+            cx.run_until_parked();
+        }
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-plan-page-fab.png")).expect("saved");
         std::mem::forget(cx);
     }
 

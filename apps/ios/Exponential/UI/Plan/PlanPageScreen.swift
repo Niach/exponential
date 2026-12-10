@@ -28,6 +28,9 @@ struct PlanPageBody: View {
     @Environment(\.motion) private var motion
 
     @State private var lightbox: PictureViewerSet?
+    /// The pane's height (the footer's question takes at most a share of it).
+    @State private var paneHeight: CGFloat = 0
+    @State private var questionHeight: CGFloat = 0
 
     private var drafts: DecisionDrafts { .shared }
 
@@ -57,6 +60,7 @@ struct PlanPageBody: View {
                                 model: model, step: model.steps[step], draft: draft,
                                 editable: canAnswer && !decided && !busy, markdownContext: markdownContext,
                                 large: true, closedAnswers: decided ? (card.answers ?? [:]) : nil,
+                                part: .content,
                                 onJump: { go($0, count: count) }
                             )
                             // A picture opens THE plan lightbox.
@@ -84,8 +88,17 @@ struct PlanPageBody: View {
                     go(step + (dx < 0 ? 1 : -1), count: count)
                 }
             )
-            // #EXP-2324: THE strip over the pinned footer.
+            // #EXP-2667: THE pinned footer = the page column's width, centred
+            // (never under the FAB): the step's question (at most
+            // `panel.maxHeightFraction` of the pane tall, scrolling inside),
+            // then #EXP-2324's strip, then Back · dots · Next / Approve. The
+            // hairline spans the pane.
             VStack(alignment: .leading, spacing: CGFloat(DecisionCard.Layout.gap)) {
+                if model.steps.indices.contains(step), model.steps[step].kind == .page,
+                   model.pages[model.steps[step].index].question != nil {
+                    footerQuestion(model, step: step, draft: draft, decided: decided, count: count)
+                        .id(step)
+                }
                 if answering {
                     DecisionAttachmentStrip(attachments: attachments)
                 }
@@ -100,11 +113,37 @@ struct PlanPageBody: View {
             .frame(maxWidth: .infinity)
             .overlay(alignment: .top) { GlassSheetDivider() }
         }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { paneHeight = $0 }
         .pictureViewer($lightbox)
         .modifier(PlanPageDropState())
         .decisionFileDrop(attachments, field: model.fieldKey(step), enabled: answering && !busy)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(PlanPage.TestIds.page)
+    }
+
+    /// #EXP-2667: the page's question in the pinned footer: its own height
+    /// up to `panel.maxHeightFraction` of the pane, then it scrolls inside.
+    private func footerQuestion(_ model: DecisionModel, step: Int, draft: PlanCardDraft, decided: Bool, count: Int) -> some View {
+        let cap = paneHeight * CGFloat(PlanPage.Panel.maxHeightFraction)
+        return ScrollViewReader { proxy in
+            ScrollView {
+                DecisionStepBody(
+                    model: model, step: model.steps[step], draft: draft,
+                    editable: canAnswer && !decided && !busy, markdownContext: markdownContext,
+                    large: true, closedAnswers: decided ? (card.answers ?? [:]) : nil,
+                    part: .question,
+                    onJump: { go($0, count: count) }
+                )
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { questionHeight = $0 }
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: paneHeight > 0 ? min(questionHeight, cap) : questionHeight)
+            .environment(\.decisionRevealField, DecisionRevealField { id in
+                proxy.scrollTo(id, anchor: .bottom)
+            })
+        }
+        .accessibilityIdentifier("plan-footer-question")
     }
 
     /// The plan's title over the muted counts line (`Needs you` + the dot

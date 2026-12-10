@@ -12197,6 +12197,29 @@
       }
     },
     {
+      "name": "Select/triggerVariant=subtle",
+      "node": {
+        "id": "select",
+        "component": "Select",
+        "props": {
+          "label": "Board",
+          "name": "board",
+          "options": [
+            {
+              "label": "Backlog",
+              "value": "backlog"
+            },
+            {
+              "label": "Sprint",
+              "value": "sprint"
+            }
+          ],
+          "value": "sprint",
+          "triggerVariant": "subtle"
+        }
+      }
+    },
+    {
       "name": "Select/triggerIcon=true",
       "node": {
         "id": "select",
@@ -12400,6 +12423,52 @@
           ],
           "value": "sprint",
           "disabled": false
+        }
+      }
+    },
+    {
+      "name": "Select/readOnly=true",
+      "node": {
+        "id": "select",
+        "component": "Select",
+        "props": {
+          "label": "Board",
+          "name": "board",
+          "options": [
+            {
+              "label": "Backlog",
+              "value": "backlog"
+            },
+            {
+              "label": "Sprint",
+              "value": "sprint"
+            }
+          ],
+          "value": "sprint",
+          "readOnly": true
+        }
+      }
+    },
+    {
+      "name": "Select/readOnly=false",
+      "node": {
+        "id": "select",
+        "component": "Select",
+        "props": {
+          "label": "Board",
+          "name": "board",
+          "options": [
+            {
+              "label": "Backlog",
+              "value": "backlog"
+            },
+            {
+              "label": "Sprint",
+              "value": "sprint"
+            }
+          ],
+          "value": "sprint",
+          "readOnly": false
         }
       }
     },

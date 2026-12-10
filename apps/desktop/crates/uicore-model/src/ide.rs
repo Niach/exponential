@@ -3,8 +3,6 @@
 //! `$comment` is the spec, `packages/uicore/src/ide.ts` the TypeScript
 //! reference). The document binds the result under `/shell/ide`.
 
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
 const SOURCE: &str = include_str!("../../../../../packages/uicore/fixtures/ide-sidebar.json");
@@ -37,33 +35,13 @@ pub fn count_label(count: usize) -> Option<String> {
     }
 }
 
-/// An agent row's, a placed session's or the Assistant's badge (`rowCases`):
-/// its unread, at least 1 while it needs you, attention when it does.
+/// The Assistant's badge (`rowCases`): its unread, at least 1 while it needs you, attention when it does.
 pub fn row_badge(unread: usize, needs_you: bool) -> IdeCount {
     if needs_you {
         IdeCount { count: unread.max(1), tone: IdeTone::Attention }
     } else {
         IdeCount { count: unread, tone: IdeTone::Muted }
     }
-}
-
-/// A folded folder's badge over the rows it hides (`sumCases`).
-pub fn sum_badges(rows: impl IntoIterator<Item = IdeCount>) -> IdeCount {
-    let mut out = IdeCount::default();
-    for row in rows.into_iter().filter(|row| row.count > 0) {
-        out.count += row.count;
-        if row.tone == IdeTone::Attention {
-            out.tone = IdeTone::Attention;
-        }
-    }
-    out
-}
-
-/// A team row's badge (`teamCases`): its share of Needs you, and while folded
-/// its hidden rows' muted counts.
-pub fn team_badge(needs_you: usize, open: bool, rows: impl IntoIterator<Item = IdeCount>) -> IdeCount {
-    let share = IdeCount { count: needs_you, tone: IdeTone::Attention };
-    sum_badges(std::iter::once(share).chain(rows.into_iter().filter(|row| !open && row.tone == IdeTone::Muted)))
 }
 
 /// What a row binds: the label and the tone, both `None` without a count.
@@ -87,12 +65,6 @@ pub struct IdeItemInput {
     /// An app's slug (its row lights on it too).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slug: Option<String>,
-    /// An agent or a placed session: needs you.
-    #[serde(default)]
-    pub needs_you: bool,
-    /// An agent or a placed session: its unread agent messages.
-    #[serde(default)]
-    pub unread: usize,
     /// A session: every session of its tree (its row lights on any).
     #[serde(default)]
     pub session_ids: Vec<String>,
@@ -112,9 +84,6 @@ pub struct IdeTeamInput {
     /// Owners get New › Board | Agent | App and the board gears.
     #[serde(default)]
     pub owner: bool,
-    /// The team's share of Needs you (nav-badges.json `needsYouCounts`).
-    #[serde(default)]
-    pub needs_you: usize,
     pub items: Vec<IdeItemInput>,
     /// The member's synced `sidebar_layout` rows of the team's `team` list.
     #[serde(default)]
@@ -278,6 +247,7 @@ pub struct IdeRow {
     pub title: String,
     pub icon: String,
     pub selected: bool,
+    /// #EXP-2666: the Teams tree never badges (nav-badges.json): always `None`.
     pub count: Option<String>,
     pub tone: Option<IdeTone>,
     /// The row's hover gear: agents and apps for every member, boards for
@@ -295,8 +265,8 @@ pub struct IdeRow {
 }
 
 impl IdeRow {
-    fn item(kind: &str, id: &str, title: &str, icon: &str, selected: bool, count: Option<String>, tone: Option<IdeTone>, gear: bool) -> Self {
-        Self { kind: "item".into(), item: Some(kind.into()), id: id.into(), depth: 1, group: false, open: false, title: title.into(), icon: icon.into(), selected, count, tone, gear, meta: None, fold_icon: None, editing: false, new_items: Vec::new() }
+    fn item(kind: &str, id: &str, title: &str, icon: &str, selected: bool, gear: bool) -> Self {
+        Self { kind: "item".into(), item: Some(kind.into()), id: id.into(), depth: 1, group: false, open: false, title: title.into(), icon: icon.into(), selected, count: None, tone: None, gear, meta: None, fold_icon: None, editing: false, new_items: Vec::new() }
     }
 }
 
@@ -364,7 +334,7 @@ fn sidebar_tree(items: &[&str], entries: &[IdeLayoutEntry], editing: Option<&str
 /// `sidebarRows` + `sidebarTeamRows` over one team's item rows: a folder
 /// row heads its items one level deeper; a folded folder's items are left
 /// out (its `meta` = their count). Every row sits one level under the team.
-pub fn folder_rows(rows: Vec<IdeRow>, counts: &HashMap<String, IdeCount>, entries: &[IdeLayoutEntry], closed: &[String], editing: Option<&str>) -> Vec<IdeRow> {
+pub fn folder_rows(rows: Vec<IdeRow>, entries: &[IdeLayoutEntry], closed: &[String], editing: Option<&str>) -> Vec<IdeRow> {
     let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
     let tree = sidebar_tree(&ids, entries, editing);
     let take = |id: &str, depth: u8| rows.iter().find(|r| r.id == id).cloned().map(|r| IdeRow { depth, ..r });
@@ -374,8 +344,6 @@ pub fn folder_rows(rows: Vec<IdeRow>, counts: &HashMap<String, IdeCount>, entrie
             Node::Item(id) => out.extend(take(&id, 1)),
             Node::Folder { id, name, children } => {
                 let open = !closed.contains(&id);
-                let hidden = children.iter().filter(|_| !open).filter_map(|child| counts.get(child).copied());
-                let (count, tone) = bound(sum_badges(hidden));
                 out.push(IdeRow {
                     kind: "folder".into(),
                     item: None,
@@ -385,8 +353,8 @@ pub fn folder_rows(rows: Vec<IdeRow>, counts: &HashMap<String, IdeCount>, entrie
                     title: name,
                     icon: FOLDER_ICON.into(),
                     selected: false,
-                    count,
-                    tone,
+                    count: None,
+                    tone: None,
                     gear: false,
                     meta: (!open).then(|| children.len().to_string()),
                     fold_icon: fold_icon(open),
@@ -548,17 +516,10 @@ pub fn ide_sidebar(input: &IdeSidebarInput) -> IdeSidebar {
         .teams
         .iter()
         .map(|team| {
-            let counts: HashMap<String, IdeCount> = team
-                .items
-                .iter()
-                .filter(|item| matches!(item.kind.as_str(), "agent" | "session"))
-                .map(|item| (item.id.clone(), row_badge(item.unread, item.needs_you)))
-                .collect();
             let items = team
                 .items
                 .iter()
                 .map(|item| {
-                    let (count, tone) = bound(counts.get(&item.id).copied().unwrap_or_default());
                     let selected = match item.kind.as_str() {
                         "app" => on("app", &item.id) || item.slug.as_deref().is_some_and(|slug| on("app", slug)),
                         // #EXP-2171: a repository lights on its page.
@@ -571,11 +532,10 @@ pub fn ide_sidebar(input: &IdeSidebarInput) -> IdeSidebar {
                         "board" => team.owner,
                         _ => false,
                     };
-                    IdeRow::item(&item.kind, &item.id, &item.name, &item.icon, selected, count, tone, gear)
+                    IdeRow::item(&item.kind, &item.id, &item.name, &item.icon, selected, gear)
                 })
                 .collect();
-            let nodes = folder_rows(items, &counts, &team.layout, &input.closed, editing);
-            let (count, tone) = bound(team_badge(team.needs_you, team.open, counts.values().copied()));
+            let nodes = folder_rows(items, &team.layout, &input.closed, editing);
             let head = IdeRow {
                 kind: "team".into(),
                 item: None,
@@ -586,8 +546,8 @@ pub fn ide_sidebar(input: &IdeSidebarInput) -> IdeSidebar {
                 title: team.name.clone(),
                 icon: team.mark.clone(),
                 selected: false,
-                count,
-                tone,
+                count: None,
+                tone: None,
                 gear: false,
                 meta: None,
                 fold_icon: fold_icon(team.open),

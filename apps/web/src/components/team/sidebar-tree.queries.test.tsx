@@ -154,7 +154,6 @@ function oneWrite(teamCount: number): { queries: number; sections: number } {
   const teams = seed(teamCount)
   const active = sidebarActive(`/home`)
   const owners = new Set<string>()
-  const needsYou = new Map<string, number>()
   const chatRows = new Map()
   const view = render(
     <TooltipProvider>
@@ -162,7 +161,6 @@ function oneWrite(teamCount: number): { queries: number; sections: number } {
         <SidebarTeamsGroup
           teams={teams}
           owners={owners}
-          needsYou={needsYou}
           chatRows={chatRows}
           me={ME}
           active={active}

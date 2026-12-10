@@ -183,6 +183,11 @@ impl Surface {
     /// Menu, Select, the pickers, Toast).
     pub fn set_open(&mut self, id: &str, open: bool) -> Vec<OutEvent> {
         self.ensure_reduced();
+        // #EXP-2668 (select-picker.json (13)): a `readOnly` Select never
+        // opens: the write is ignored, no `change` or `open` fires.
+        if self.read_only_select(id) {
+            return vec![];
+        }
         let opening = open && !self.is_open_now(id);
         self.local.open.insert(id.to_string(), open);
         if !open {
@@ -271,6 +276,17 @@ impl Surface {
     // ------------------------------------------------------------------
     // Lookup
     // ------------------------------------------------------------------
+
+    /// #EXP-2668: `id` is a `readOnly` Select or one of its parts.
+    pub(super) fn read_only_select(&self, id: &str) -> bool {
+        let Some(n) = self.node_by_id(id) else { return false };
+        let owner = match &n.owner {
+            Some(o) if n.owner_component.as_deref() == Some("Select") => self.node_by_id(o),
+            None if n.component == "Select" => Some(n),
+            _ => None,
+        };
+        owner.is_some_and(|o| o.props.get("readOnly").and_then(Value::as_bool) == Some(true))
+    }
 
     pub(super) fn node_by_id(&self, id: &str) -> Option<&LNode> {
         self.slot_of.get(id).map(|s| &self.nodes[*s as usize])
@@ -914,6 +930,10 @@ impl Surface {
         let select = n.component == "Select" || n.owner_component.as_deref() == Some("Select");
         let flagged = |p: &crate::types::Props| p.get("disabled").and_then(Value::as_bool) == Some(true) || (!select && p.get("loading").and_then(Value::as_bool) == Some(true));
         if flagged(&n.props) || self.states.get(&n.id).is_some_and(|s| s.iter().any(|x| x == "disabled")) {
+            return true;
+        }
+        // #EXP-2668: a `readOnly` Select takes no press, key or pick.
+        if select && self.read_only_select(&n.id) {
             return true;
         }
         n.owner.as_ref().and_then(|o| self.node_by_id(o)).is_some_and(|o| flagged(&o.props))

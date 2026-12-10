@@ -135,6 +135,10 @@ struct SelectSearchClearButton: View {
 /// (opacity 1 unless the recipe fades it), the recipe `gap` apart; the
 /// trigger's `disabled` reaches the value / placeholder parts. Its `label`
 /// is the trigger's accessible name only (the core's).
+/// #EXP-2668: a `subtle` trigger is pill-like too (its recipe: no chrome at
+/// rest, the trigger's own ink, muted at rest and the foreground on hover /
+/// open); a `readOnly` one keeps its variant's parts WITHOUT the chevron
+/// (static text, `A11yInfo`), its `description` the pointer tooltip.
 struct PickerTriggerLeaf: View {
     let cx: LeafContext
 
@@ -142,8 +146,10 @@ struct PickerTriggerLeaf: View {
         let isPlaceholder = cx.props["placeholder"]?.bool ?? cx.props.text("text").isEmpty
         let select = cx.node.recipeComponent == "Select"
         // #EXP-1778: a `button` trigger paints as a pill does (its own recipe);
-        // #EXP-1629: so does an `inline` one (no chrome).
+        // #EXP-1629: so does an `inline` one (no chrome); #EXP-2668: and a `subtle` one.
         let pill = select && SelectTrigger.isPillLike(cx.props, owner: cx.ownerProps)
+        let subtle = select && SelectTrigger.isSubtle(cx.props, owner: cx.ownerProps)
+        let readOnly = select && SelectTrigger.isReadOnly(cx.props, owner: cx.ownerProps)
         let states = pill && cx.model.isDisabled(cx.index) ? ["disabled"] : []
         let ph = cx.part(cx.node.recipeComponent, "placeholder", states: states)
         let value = select ? cx.part("Select", "value", states: states) : .empty
@@ -153,7 +159,9 @@ struct PickerTriggerLeaf: View {
         let glyphView = ConceptIcon(name: icon, size: glyph, color: chevron.color ?? cx.ink, model: cx.model)
             .opacity(chevron.style.opacity ?? (pill ? 1 : 0.6))
             .frame(width: glyph, height: glyph)
-        let ink = isPlaceholder ? (ph.color ?? cx.muted) : (value.color ?? cx.ink)
+        // #EXP-2668: a `subtle` text takes the trigger's state ink (the
+        // recipe's muted at rest, the foreground on hover and open).
+        let ink = subtle ? cx.ink : isPlaceholder ? (ph.color ?? cx.muted) : (value.color ?? cx.ink)
         let inkOpacity = isPlaceholder ? (pill ? ph.style.opacity ?? 1 : 1) : (value.style.opacity ?? 1)
         HStack(spacing: pill ? SelectTrigger.pillGap(cx.style.gap, sm: cx.spacing("sm")) : cx.spacing("sm")) {
             // #EXP-1629: a `button` leads with the picked option's glyph, in its tint.
@@ -171,10 +179,14 @@ struct PickerTriggerLeaf: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: cx.textStyle.lineHeight)
                 .offset(y: lift / 2)
-            glyphView
+            // #EXP-2668: a `readOnly` trigger never shows the chevron.
+            if !readOnly {
+                glyphView
+            }
         }
         .frame(width: cx.inner.width, height: cx.inner.height)
         .offset(x: cx.inner.minX, y: cx.inner.minY)
+        .modifier(ReadOnlyTooltip(text: readOnly ? cx.ownerProps.str("description") : ""))
     }
 
     private func text(_ isPlaceholder: Bool) -> String {
@@ -188,6 +200,20 @@ struct PickerTriggerLeaf: View {
             return "\(start) – \(cx.model.formatDate(cx.props.str("end")) ?? "…")"
         default:
             return text
+        }
+    }
+}
+
+/// #EXP-2668: a read-only Select's `description` (why it is fixed, `Set by
+/// Triage`) as the pointer tooltip (macOS, an iPad pointer); none = no tooltip.
+private struct ReadOnlyTooltip: ViewModifier {
+    let text: String
+
+    func body(content: Content) -> some View {
+        if text.isEmpty {
+            content
+        } else {
+            content.help(text)
         }
     }
 }

@@ -408,7 +408,8 @@
       "row",
       "pill",
       "button",
-      "inline"
+      "inline",
+      "subtle"
     ],
     "inputVariant": [
       "field",
@@ -6071,7 +6072,7 @@
           "type": "enum",
           "enum": "selectTrigger",
           "default": "field",
-          "description": "`row` = Group row; `pill` = capsule; `inline` = text + chevron."
+          "description": "`row` = Group row; `pill` = capsule; `inline` = text + chevron; `subtle` = quiet muted text + chevron."
         },
         "triggerIcon": {
           "type": "boolean",
@@ -6101,6 +6102,11 @@
           "type": "boolean",
           "default": false,
           "description": "Shows it inert."
+        },
+        "readOnly": {
+          "type": "boolean",
+          "default": false,
+          "description": "Shows the value only: no chevron, no hover; never opens."
         },
         "checks": {
           "type": "array",

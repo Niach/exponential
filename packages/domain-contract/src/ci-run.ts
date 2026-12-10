@@ -186,8 +186,6 @@ export function ciLogView(text: string): { code: string; highlight: number[] } {
   return { code: out.join(`\n`), highlight }
 }
 
-export const CI_RUN_FIX_LOG_LINES: number = fixture.fixLogLines
-
 export type CiRunAction = `rerunFailed` | `rerunAll` | `cancel` | `openExternal`
 
 export interface CiRunActions {
@@ -195,8 +193,6 @@ export interface CiRunActions {
    *  after a failure, Re-run all after a pass; null when the run is not
    *  ours to change (a GitHub run without Actions: write). */
   primary: `rerunFailed` | `rerunAll` | `cancel` | null
-  /** Fix with an agent (outline), after a failure. */
-  fix: boolean
   /** The ⋯ menu, in order: Re-run all jobs (when it is not the primary),
    *  Open on GitHub. Empty = no menu. */
   menu: Array<`rerunAll` | `openExternal`>
@@ -218,7 +214,7 @@ export function ciRunActions(run: {
   const menu: CiRunActions[`menu`] = []
   if (writable && primary !== `rerunAll`) menu.push(`rerunAll`)
   if (github && run.externalUrl) menu.push(`openExternal`)
-  return { primary, fix: run.state === `failure`, menu }
+  return { primary, menu }
 }
 
 export interface CiRunChip {
@@ -271,35 +267,6 @@ export function ciFailureSummary(job: { check: string } | null, log: string | nu
   if (first === undefined) return null
   const line = view.code.split(`\n`)[first - 1] ?? ``
   return { title: CI_RUN_COPY.failure.title.replace(`{job}`, job.check), message: line.replace(/^Error: /, ``) }
-}
-
-/** The first message of Fix with an agent (the composer's text). */
-export function ciFixPrompt(input: {
-  run: { id: string; number: number; name: string; sha: string; ref: string | null }
-  repository: string
-  job: string | null
-  log: string | null
-}): string {
-  const copy = CI_RUN_COPY.fixPrompt
-  const ref = input.run.ref ?? CI_RUN_COPY.none
-  const fill = (text: string) =>
-    text
-      .replaceAll(`{number}`, String(input.run.number))
-      .replaceAll(`{name}`, input.run.name)
-      .replaceAll(`{repository}`, input.repository)
-      .replaceAll(`{ref}`, ref)
-      .replaceAll(`{sha}`, input.run.sha.slice(0, 7))
-      .replaceAll(`{runId}`, input.run.id)
-      .replaceAll(`{job}`, input.job ?? ``)
-  const lines = [fill(copy.head)]
-  if (input.job) lines.push(fill(copy.job))
-  lines.push(fill(copy.read))
-  const code = input.log ? ciLogView(input.log).code : ``
-  if (code !== ``) {
-    const tail = code.split(`\n`).slice(-CI_RUN_FIX_LOG_LINES)
-    lines.push(``, copy.tail, `\`\`\`text`, ...tail, `\`\`\``)
-  }
-  return lines.join(`\n`)
 }
 
 /** The specimen every platform's shot renders. */

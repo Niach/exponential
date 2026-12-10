@@ -116,39 +116,23 @@ extension RepositoryEntity {
 
 extension CiPage {
     /// The page's synced input, every member team at once: runs, jobs, pull
-    /// requests, root sessions (their starters), the runs' authors (users),
-    /// the runner devices (runner enabled, never a member space), the
-    /// repositories (#EXP-2214: names and default branches) and the merge
-    /// queue's trains and history. `now` and `utcOffsetMinutes` are the
-    /// caller's.
-    public static func fetchRows(_ db: Database, viewerId: String) throws -> Input {
+    /// requests, the runs' authors (users), the repositories (#EXP-2214:
+    /// names and default branches) and the merge queue's trains and
+    /// history. `now` is the caller's.
+    public static func fetchRows(_ db: Database) throws -> Input {
         let runs = try CiRunEntity.fetchAll(db)
         let jobs = try CiJobEntity.fetchAll(db)
         let prs = try PullRequestEntity.fetchAll(db)
-        let roots = Set(prs.compactMap(\.rootSessionId))
-        let sessions = roots.isEmpty ? [] : try SessionEntity.filter(keys: Array(roots)).fetchAll(db)
-        let devices = try DeviceEntity.fetchAll(db)
-        // The queue's members' starters are authors too (Testing now).
-        let authors = Set(runs.compactMap(\.createdByUserId) + sessions.map(\.userId))
+        let authors = Set(runs.compactMap(\.createdByUserId))
         let users = authors.isEmpty ? [] : try UserEntity.filter(keys: Array(authors)).fetchAll(db)
         return Input(
             runs: runs.map(\.pageRun),
             jobs: jobs.map(\.pageJob),
             repos: try RepositoryEntity.fetchAll(db).map(\.pageRepo),
             pullRequests: prs.map(\.pagePr),
-            sessions: sessions.filter { $0.rootId == $0.id }.map { Session(id: $0.id, userId: $0.userId) },
-            runners: devices.compactMap { device in
-                let settings = RunnerSettings.Settings(json: device.runner)
-                guard settings.enabled, device.spaceHostId == nil else { return nil }
-                return Runner(
-                    id: device.id, label: device.label.isEmpty ? device.deviceId : device.label, platform: device.platform,
-                    labels: settings.labels, slots: settings.slots, lastSeenAt: device.lastSeenAt
-                )
-            },
             users: users.map { User(id: $0.id, name: ($0.name ?? "").isEmpty ? $0.email : $0.name ?? "", image: $0.image) },
             trains: try MergeTrainEntity.fetchAll(db).map(\.pageTrain),
             trainEvents: try MergeTrainEventEntity.fetchAll(db).map(\.pageEvent),
-            viewerId: viewerId,
             now: ""
         )
     }

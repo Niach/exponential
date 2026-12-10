@@ -3,7 +3,7 @@ import { CloudPresenceBadge } from "@/components/devices/cloud-device"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { CHATS_COPY, railAgents } from "@exp/domain-contract/chats"
 import { NEEDS_YOU_COPY, NEEDS_YOU_TEST_IDS } from "@exp/domain-contract/needs-you"
-import { sumBadges, teamBadge, type CountBadgeValue } from "@exp/domain-contract/nav-badges"
+import type { CountBadgeValue } from "@exp/domain-contract/nav-badges"
 import type { SidebarEntry } from "@exp/domain-contract/sidebar-folders"
 import { SIDEBAR_MENU_COPY, sidebarMoveTargets, type SidebarMenuKind } from "@exp/domain-contract/sidebar-menus"
 import {
@@ -105,7 +105,6 @@ import { useAgentSends } from "@/components/chat/chat-menu"
 // right-click.
 
 const NavHomeIcon = conceptIcon(`nav-home`)
-const NO_BADGE: CountBadgeValue = { count: 0, tone: `muted` }
 const NavNeedsYouIcon = conceptIcon(`nav-needs-you`)
 const NavChatsIcon = conceptIcon(`nav-chats`)
 const NavDevicesIcon = conceptIcon(`nav-devices`)
@@ -180,7 +179,7 @@ export function SidebarRootRows({
   needsYou: number
   drafts: number
   chatsBadge: CountBadgeValue
-  /** #EXP-2172: nav-badges.json `ci` (ci-page.json `ciBadge`). */
+  /** #EXP-2665: nav-badges.json `ci` (ci-page.json `ciRunningJobs`). */
   ciBadge: CountBadgeValue
   devices: readonly SidebarDevice[]
   /** Member teams by id: a teammate's server wears its team's mark. */
@@ -500,7 +499,6 @@ function SidebarDevicesRows({
 export function SidebarTeamsGroup({
   teams,
   owners,
-  needsYou,
   chatRows,
   me,
   active,
@@ -511,8 +509,6 @@ export function SidebarTeamsGroup({
   teams: readonly Team[]
   /** The teams the viewer owns. */
   owners: ReadonlySet<string>
-  /** Needs you per team (nav-badges.json). */
-  needsYou: ReadonlyMap<string, number>
   /** Every member team's Chats rows by session (a placed session's mark). */
   chatRows: ReadonlyMap<string, ChatsListRow>
   me: string | null | undefined
@@ -545,7 +541,7 @@ export function SidebarTeamsGroup({
         }
       />
       <SidebarGroupContent className="flex flex-col gap-1">
-        <SidebarTeamSections teams={teams} owners={owners} needsYou={needsYou} chatRows={chatRows} me={me} active={active} />
+        <SidebarTeamSections teams={teams} owners={owners} chatRows={chatRows} me={me} active={active} />
       </SidebarGroupContent>
     </SidebarGroup>
   )
@@ -557,7 +553,6 @@ export function SidebarTeamsGroup({
 export function SidebarTeamSections({
   teams,
   owners,
-  needsYou,
   chatRows,
   me,
   active,
@@ -565,7 +560,6 @@ export function SidebarTeamSections({
 }: {
   teams: readonly Team[]
   owners: ReadonlySet<string>
-  needsYou: ReadonlyMap<string, number>
   chatRows: ReadonlyMap<string, ChatsListRow>
   me: string | null | undefined
   active: SidebarActive
@@ -581,7 +575,6 @@ export function SidebarTeamSections({
       team={team}
       repositories={sidebarRepositoriesOf(repositories, team.id)}
       owner={owners.has(team.id)}
-      needsYou={needsYou.get(team.id) ?? 0}
       data={sidebarTeamSlice(data, team.id)}
       active={active}
       onCount={onCount}
@@ -637,7 +630,6 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
   team,
   repositories,
   owner,
-  needsYou,
   data,
   active,
   onCount,
@@ -646,7 +638,6 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
   /** #EXP-2171: the team's repositories (read once for every team). */
   repositories: SidebarRepository[]
   owner: boolean
-  needsYou: number
   data: SidebarTeamSlice
   active: SidebarActive
   onCount?: (teamId: string, count: number) => void
@@ -656,7 +647,7 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
   const touch = density === `touch`
   const [open, setOpen] = useSidebarOpenFlag(sidebarTeamOpenKey(team.id))
   const { boards, boardsReady } = useTeamBoardsWithReady(team.id)
-  const { agents, badges, titles, chatRows } = data
+  const { agents, titles, chatRows } = data
   const { apps } = useApps(team.id)
   // #EXP-2171: the team's repositories, an item kind of the list.
   const repositoryInputs = useMemo(
@@ -695,7 +686,6 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
   )
   const folders = useSidebarFolders(team.id, `team`, itemsOf)
 
-  const badgeOf = (id: string): CountBadgeValue => badges.get(id) ?? NO_BADGE
   const count = boardsReady ? folders.items.length : null
   useEffect(() => {
     if (count !== null) onCount?.(team.id, count)
@@ -837,8 +827,7 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
     }
   }
 
-  // nav-badges.json `teamCases` / `sumCases`.
-  const badge = teamBadge({ needsYou, open, rows: folders.items.map(badgeOf) })
+  // #EXP-2666 (nav-badges.json `team`: badge false): no count on the row.
   const renderTeamRow = (itemProps: SidebarRowItemProps) => (
     <SidebarMenuItem {...itemProps} data-testid="sidebar-team-row" data-team-slug={team.slug}>
       <SidebarMenuButton
@@ -852,17 +841,6 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
         <span className="min-w-0 flex-1 truncate">{team.name}</span>
       </SidebarMenuButton>
       <SidebarMenuTrailing className={cn(`pointer-events-none gap-1 text-muted-foreground`, touch && `right-4 justify-end`)}>
-        {badge.count > 0 && (
-          <Badge
-            count={badge.count}
-            tone={badge.tone}
-            title={needsYou > 0 ? NEEDS_YOU_COPY.entry : undefined}
-            data-testid="sidebar-team-badge"
-            className={
-              touch ? `mr-18` : `group-hover/menu-item:invisible group-has-[[data-state=open]]/menu-item:invisible`
-            }
-          />
-        )}
         <ChevronIcon className={cn(`size-4 transition-transform`, open && `rotate-90`)} />
       </SidebarMenuTrailing>
       {/* header-actions.json `rows.team`: the +, then the `…`. */}
@@ -933,7 +911,6 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
             teamSlug={team.slug}
             menu={itemMenuProps(agent.agentId)}
             active={here && active.agent === agent.agentId}
-            badge={badges.get(agent.agentId)}
             itemProps={itemProps}
             guides={guides}
           />
@@ -976,7 +953,6 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
             menu={itemMenuProps(id)}
             title={titles.get(id) ?? chatRows.get(id)?.title ?? ``}
             row={chatRows.get(id)}
-            badge={badges.get(id)}
             active={here && active.session === id}
             itemProps={itemProps}
             guides={guides}
@@ -992,7 +968,6 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
         teamId={team.id}
         section="team"
         team={{ open, render: renderTeamRow }}
-        folderBadge={(ids) => sumBadges(ids.map(badgeOf))}
         renderItem={renderItem}
         menus={{ [sidebarTeamMenuKind(team.id)]: teamMenu, [sidebarItemMenuKind(team.id)]: itemMenu }}
         testId="sidebar-team-items"
@@ -1101,7 +1076,6 @@ function SidebarSessionRow({
   menu,
   title,
   row,
-  badge,
   active,
   itemProps,
   guides,
@@ -1111,7 +1085,6 @@ function SidebarSessionRow({
   menu: ReturnType<typeof menuProps>
   title: string
   row: SidebarChatMark | undefined
-  badge?: CountBadgeValue
   active: boolean
   itemProps: SidebarRowItemProps
   guides: ReactNode
@@ -1131,11 +1104,6 @@ function SidebarSessionRow({
           </span>
         </Link>
       </SidebarMenuButton>
-      {badge && badge.count > 0 && (
-        <SidebarMenuTrailing className={cn(`pointer-events-none`, density === `touch` && `right-4`)}>
-          <Badge count={badge.count} tone={badge.tone} />
-        </SidebarMenuTrailing>
-      )}
     </SidebarMenuItem>
   )
 }

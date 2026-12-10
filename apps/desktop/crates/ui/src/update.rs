@@ -911,6 +911,7 @@ fn fetch_from_api() -> Result<Option<UpdateInfo>, ()> {
     // from the instance, so this just gets its own pooled connection — but it
     // is still one client, one TLS stack, one place to configure.
     let response = api::http::shared()
+        .map_err(|err| log::warn!("[ui] update: release check failed: {err}"))?
         .get(releases_api())
         .timeout(Duration::from_secs(10))
         .header("User-Agent", USER_AGENT)

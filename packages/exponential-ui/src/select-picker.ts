@@ -112,3 +112,26 @@ export function selectCreateRow(createLabel: string | null | undefined, query: s
   if (options.some((o) => !o.disabled && (o.label ?? o.value).toLowerCase() === lower)) return null
   return createLabel.split(`{query}`).join(q)
 }
+
+/** #EXP-2668 (`readOnlyCases`): a `readOnly` Select's text (what its trigger
+ *  would read; nothing chosen = the placeholder) and its accessible name
+ *  (`<label>: <text>`, the text alone without a label). */
+export function selectReadOnly(input: {
+  multiple: boolean
+  options: readonly SelectPickerOption[]
+  value: readonly string[]
+  presets?: readonly SelectPreset[]
+  countLabel?: string | null
+  placeholder?: string | null
+  label?: string | null
+}): { text: string; a11yName: string } {
+  const { options, value } = input
+  const shown = input.multiple
+    ? selectTriggerText(input.presets ?? [], options, value, input.countLabel)
+    : (() => {
+        const o = options.find((x) => x.value === value[0])
+        return o ? (o.selectedLabel ?? o.label ?? o.value) : null
+      })()
+  const text = shown ?? input.placeholder ?? ``
+  return { text, a11yName: input.label ? `${input.label}: ${text}` : text }
+}

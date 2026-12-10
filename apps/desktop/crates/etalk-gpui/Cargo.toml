@@ -9,8 +9,9 @@ repository = "https://github.com/Niach/exponential"
 readme = "README.md"
 
 [dependencies]
-# #EXP-2653: the main thread's waits name themselves in a hang.
-main-wait = { path = "../main-wait" }
+# #EXP-2653: the main thread's waits name themselves in a hang (src/wait.rs;
+# not the app's `main-wait` crate: no path dependency outside eTalk, #EXP-2683).
+tracing = "0.1"
 # #EXP-1422: the surfaces Exponential and spezl share. The host (the IDE, or a
 # serverless app) plugs in through `TalkHost`/`CallLink` (src/host.rs); this
 # crate never links Exponential's server or app crates (ui, sync, api, coding,

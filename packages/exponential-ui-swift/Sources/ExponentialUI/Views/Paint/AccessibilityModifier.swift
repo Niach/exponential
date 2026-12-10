@@ -44,6 +44,9 @@ struct A11yInfo: Equatable {
     /// macro root reads its macro's), else the part's semantics (the gpui
     /// painter's `role_of`, in ARIA names).
     static func role(of n: NodeInfo, model: SurfaceModel) -> String? {
+        // #EXP-2668: a `readOnly` Select's trigger is static text (no
+        // button / combobox role).
+        if SelectTrigger.isReadOnlyTrigger(n, model: model) { return "text" }
         if let r = n.a11y.role, !r.isEmpty { return r }
         let owner = n.ownerComponent ?? ""
         switch (n.component, n.part) {
@@ -104,6 +107,18 @@ struct A11yInfo: Equatable {
         info.autoFocus = a.autoFocus
         if style.invisible || a.hidden || role == "hidden" || role == "separator" {
             info.hidden = true
+            return info
+        }
+        if role == "text", SelectTrigger.isReadOnlyTrigger(n, model: model) {
+            // #EXP-2668 (select-picker.json `readOnlyCases`): one static
+            // text element named `<label>: <text>` (the text alone without a
+            // label); the `description` is its hint; no expanded state.
+            let owner = model.ownerProps(n.index)
+            let text = n.props.text("text")
+            info.label = SelectTrigger.readOnlyName(text: text.isEmpty ? owner.str("placeholder") : text, label: owner.str("label"))
+            let d = a.description ?? owner.str("description")
+            info.hint = d.isEmpty ? nil : d
+            info.traits = Self.traits(role: role)
             return info
         }
         switch (n.component, n.part) {

@@ -28,7 +28,7 @@ f.jobSummary = [
   { name: `skipped with a reason`, job: job({ conclusion: `skipped`, reason: `needs`, startedAt: null, completedAt: null }) },
 ].map((c) => ({ ...c, now: `2026-11-13T10:10:00.000Z`, expected: ciJobSummary(c.job as never, `2026-11-13T10:10:00.000Z`) }))
 f.chips = [
-  { name: `the specimen with its PR and author`, run: s.run, jobs, pullRequest: { number: s.pullRequestNumber, base: `main` }, author: `Mara Lind`, now: s.now },
+  { name: `the specimen with its PR and author`, run: s.run, jobs, pullRequest: { number: s.pullRequest.number, base: `main` }, author: `Mara Lind`, now: s.now },
   { name: `a GitHub run: no PR, no author, no runner`, run: { ...s.run, ref: `main` }, jobs: jobs.map((j) => ({ ...j, runnerLabel: null })), pullRequest: null, author: null, now: s.now },
   { name: `queued: no duration yet`, run: { ...s.run, state: `pending`, startedAt: null, completedAt: null }, jobs: jobs.map((j) => ({ ...j, status: `queued`, conclusion: null, runnerLabel: null })), pullRequest: null, author: null, now: s.now },
 ].map((c) => ({ ...c, expected: ciRunChips(c as never) }))

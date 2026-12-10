@@ -35,12 +35,17 @@ class Selection(unittest.TestCase):
         self.assertEqual(dropped(ALL, "0.14.2"), [0, 2])
 
     def test_a_floor_between_tags_keeps_the_oldest_release_above_it(self):
-        self.assertEqual(dropped(ALL, "0.14.6"), [0, 1, 2])
+        self.assertEqual(dropped(ALL, "0.14.6"), [0, 1, 2, 3, 4])
         self.assertEqual(dropped(ALL, "0.14.1"), [1, 2])
 
-    def test_the_floor_at_or_above_the_newest_keeps_the_last_three(self):
-        self.assertEqual(dropped(ALL, "0.14.10"), [0, 1, 2])
-        self.assertEqual(dropped(ALL, "0.15.0"), [0, 1, 2])
+    def test_nothing_below_the_floor_stays(self):
+        # ERR-40: a raised floor prunes even the last releases below it.
+        self.assertEqual(dropped(ALL, "0.14.10"), [0, 1, 2, 3, 4])
+        self.assertEqual(dropped(ALL, "0.14.5"), [0, 1, 2, 3])
+
+    def test_a_floor_above_every_known_release_keeps_the_newest(self):
+        # The tag cache lags a new release: its uploads count as the newest known one.
+        self.assertEqual(dropped(ALL, "0.15.0"), [0, 1, 2, 3, 4])
 
     def test_a_static_floor_no_longer_keeps_every_release_above_it(self):
         # ERR-40: one release a day under a floor that stays put.
@@ -49,7 +54,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(dropped(files, "0.14.2", many), [0, 2, 3, 4, 5, 6])
 
     def test_versions_compare_as_numbers(self):
-        self.assertEqual(dropped(ALL, "0.14.9"), [0, 1, 2])
+        self.assertEqual(dropped(ALL, "0.14.9"), [0, 1, 2, 3, 4])
         self.assertGreater(m.parse_version("0.14.10"), m.parse_version("0.14.9"))
 
     def test_reports_the_version(self):
@@ -69,14 +74,14 @@ class Selection(unittest.TestCase):
 
     def test_a_hotfix_tag_on_an_older_commit_never_makes_a_file_older(self):
         tag_map = {"desktop": TAGS["desktop"] + [("0.14.0", DAY0 + timedelta(days=5, hours=1))]}
-        self.assertEqual(dropped(ALL, "0.14.5", tag_map), [0, 1, 2])
+        self.assertEqual(dropped(ALL, "0.14.5", tag_map), [0, 1, 2, 3])
 
     def test_an_unchanged_library_uploaded_once_long_ago_is_kept(self):
         # sentry-cli skips a build-id the server has: the one upload serves every later version.
         library = symbol(97, 0, project="android", name="libfoo.so")
         apps = [symbol(100 + i, i, project="android", name="libapp.so") for i in range(6)]
         got = m.select_by_version([library] + apps, {"android": "0.14.10"}, {"android": TAGS["desktop"]}, NOW)
-        self.assertEqual([s.id for s, _ in got], [100, 101, 102])
+        self.assertEqual([s.id for s, _ in got], [100, 101, 102, 103, 104])
 
     def test_unknown_files_and_projects_are_kept(self):
         strange = [symbol(90, 0, name="libmystery.so"), symbol(91, 0, project="web")]
@@ -84,7 +89,7 @@ class Selection(unittest.TestCase):
 
     def test_a_fresh_upload_is_kept(self):
         now = DAY0 + timedelta(days=3, hours=4)
-        self.assertEqual(dropped(ALL[:4], "0.14.10", now=now), [0])
+        self.assertEqual(dropped(ALL[:4], "0.14.10", now=now), [0, 1, 2])
         self.assertEqual(dropped([symbol(i, 0, hours=20 + i) for i in range(4)] + ALL[4:], "0.15.0", now=DAY0 + timedelta(hours=24)), [])
 
 
@@ -103,9 +108,9 @@ class Refusal(unittest.TestCase):
             with self.assertRaises(m.Refused):
                 dropped(ALL, "0.14.3", tag_map)
 
-    def test_everything_of_a_platform(self):
-        with self.assertRaises(m.Refused):
-            m.select_by_version(ALL, {"desktop": "9.0.0"}, TAGS, NOW, keep_releases=0)
+    def test_a_platform_never_loses_its_last_file(self):
+        # Every file below the floor: the newest of the family still serves the floor release.
+        self.assertEqual(dropped(ALL[:4], "0.14.5"), [0, 1, 2])
 
 
 class Platforms(unittest.TestCase):

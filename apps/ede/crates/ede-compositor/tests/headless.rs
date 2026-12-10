@@ -545,6 +545,43 @@ fn hidden_windows_get_frame_callbacks_at_most_once_a_second() {
     assert!(locked <= 2, "behind the lock: {locked} in 1.5 s");
 }
 
+/// #EXP-2568: wp_presentation. Each frame's feedback is marked presented
+/// at the vblank that shows it (headless: the virtual one, on its 60 Hz
+/// grid), after its commit, never discarded; one vblank per frame.
+#[test]
+fn each_frame_gets_its_presentation_time() {
+    use common::Paced;
+    let h = harness(&[(1280, 800)]);
+    let mut c = Session::connect(h.connect());
+    let t = c.toplevel("app");
+    c.draw(&t, 300, 200, BLUE);
+    wait_for(&mut c, |_| windows(&h).len() == 1);
+    let mut shown = Vec::new();
+    for i in 0..8 {
+        let committed = monotonic_ns();
+        let events = c.draw_paced(&t, 300, 200, if i % 2 == 0 { RED } else { BLUE });
+        let presented: Vec<_> = events.iter().filter(|e| !matches!(e, Paced::Done)).collect();
+        let [Paced::Presented { at_ns, refresh_ns, seq }] = presented[..] else {
+            panic!("frame {i}: one presented feedback: {events:?}");
+        };
+        assert_eq!(*refresh_ns, 16_666_667, "the headless refresh");
+        assert!(*at_ns >= committed, "frame {i}: presented after its commit");
+        shown.push((*at_ns, *seq));
+    }
+    for pair in shown.windows(2) {
+        let ((t0, s0), (t1, s1)) = (pair[0], pair[1]);
+        assert!(s1 > s0, "one vblank each: {shown:?}");
+        assert!(t1 - t0 >= 12_000_000, "at least a refresh apart: {shown:?}");
+    }
+}
+
+fn monotonic_ns() -> u64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // Safety: a valid out pointer.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
+}
+
 /// #EDE-100: a capture on GLES (what udev and winit capture on, so GPU
 /// clients' dmabufs are in it) is the software capture, pixel for pixel:
 /// same scene, same orientation, same colours. Runs on Mesa's software EGL

@@ -1,6 +1,6 @@
 // #EXP-2423 (perf audit item 8): hooks that read the sessions shape for a
 // fact a digest write cannot change (has the team started a session, a
-// root's starter) must not re-derive when an agent streams into a session.
+// ...) must not re-derive when an agent streams into a session.
 // Real TanStack DB live queries over local collections; counts each hook's
 // renders and its derive per session digest write.
 import { act, renderHook } from "@testing-library/react"
@@ -65,7 +65,6 @@ vi.mock(`@/lib/trpc-client`, () => {
 
 import * as collections from "@/lib/collections"
 import { useGettingStartedProgress } from "@/hooks/use-getting-started-progress"
-import { useCiPageRows } from "@/hooks/use-ci-page"
 
 const SESSIONS = 2000
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -84,19 +83,13 @@ describe(`session digest writes`, () => {
     collections.sessionCollection.insert(rows)
 
     const team = { id: `t1` } as never
-    const renders = { gettingStarted: 0, ciPage: 0 }
+    const renders = { gettingStarted: 0 }
     const started = renderHook(() => {
       renders.gettingStarted++
       return useGettingStartedProgress(team)
     })
-    const ci = renderHook(() => {
-      renders.ciPage++
-      return useCiPageRows(`u-viewer`)
-    })
     await flush()
     expect(started.result.current.signals.hasCodingSession).toBe(true)
-    expect(ci.result.current.sessions).toHaveLength(SESSIONS / 4)
-    const ciRowsBefore = ci.result.current
 
     const before = { ...renders, derive: calls.derive }
     const WRITES = 100
@@ -108,16 +101,8 @@ describe(`session digest writes`, () => {
       writes: WRITES,
       gettingStartedRenders: renders.gettingStarted - before.gettingStarted,
       gettingStartedDerives: calls.derive - before.derive,
-      ciPageRenders: renders.ciPage - before.ciPage,
-      ciPageRowsRebuilt: ci.result.current !== ciRowsBefore,
     }
     process.stderr.write(`[session-writes perf] ${JSON.stringify(out)}\n`)
     expect(out.gettingStartedDerives).toBe(0)
-    expect(out.ciPageRenders).toBe(0)
-
-    // A real change still lands: a new root shows on the CI page.
-    collections.sessionCollection.insert({ id: `new`, rootId: `new`, parentId: null, teamId: `t1`, userId: `u-viewer`, digest: null } as Row)
-    await flush()
-    expect(ci.result.current.sessions).toContainEqual({ id: `new`, userId: `u-viewer` })
   }, 120_000)
 })

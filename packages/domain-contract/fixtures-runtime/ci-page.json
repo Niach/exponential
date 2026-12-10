@@ -1,25 +1,6 @@
 {
   "copy": {
     "title": "CI",
-    "tabs": {
-      "overview": "Overview",
-      "train": "Merge queue",
-      "runners": "Runners"
-    },
-    "filters": {
-      "all": "Any status",
-      "running": "Running",
-      "failed": "Failed",
-      "mine": "Mine"
-    },
-    "filterLabels": {
-      "kind": "Kind",
-      "status": "Status",
-      "repository": "Repository"
-    },
-    "repositories": {
-      "all": "All repositories"
-    },
     "pullRequest": "Pull request #{number}",
     "triggers": {
       "push": "Push",
@@ -30,88 +11,13 @@
       "schedule": "Schedule"
     },
     "unknownRepository": "Repository",
-    "runners": {
-      "busy": "{busy} of {slots} busy",
-      "queue": "{count} queued",
-      "offlineSince": "Last seen {time}",
-      "noLabels": "No labels"
-    },
-    "empty": {
-      "runs": "No runs yet",
-      "filtered": "No runs match",
-      "train": "Nothing in the merge queue",
-      "runners": "No runners"
-    },
-    "today": "Today",
-    "yesterday": "Yesterday",
-    "months": [
-      "Jan",
-      "Feb",
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Oct",
-      "Nov",
-      "Dec"
-    ],
-    "queued": "queued",
     "batchTitle": "Testing {numbers} together",
-    "runnerChip": "{online} of {total} runners",
     "waitingForRunner": "waiting for a runner",
-    "phoneTabs": {
-      "overview": "Overview",
-      "train": "Queue",
-      "runners": "Runners"
-    },
     "queue": {
       "base": "{base} @ {sha}",
-      "rerun": "re-run",
-      "split": "split: {count} more to test",
-      "untested": "Merge now, untested",
-      "runningFor": "Running for {duration}",
-      "left": "about {n} min left",
-      "almostDone": "almost done",
-      "openRun": "Open run",
-      "upNext": "Up next",
-      "position": "{ordinal} in line",
-      "mergeNow": "Merge now · skips CI, lands next",
-      "notReady": "Not ready yet",
-      "sentBack": "Sent back",
-      "failedIn": "Failed in {checks}",
-      "conflictIn": "Conflict in {files}",
       "tries": "{n} of {max} tries",
-      "landed": "Landed",
-      "landedWith": "with {numbers}",
-      "mergedNow": "Merged untested",
-      "openLog": "Open log",
-      "resume": "Resume",
-      "more": "More",
-      "menu": {
-        "mergeNow": "Merge now",
-        "hold": "Hold"
-      },
-      "into": "into {base}",
-      "waits": {
-        "checks": "Checks running",
-        "session": "Session working",
-        "approval": "Needs approval",
-        "stack": "Waiting for its base",
-        "draft": "Draft",
-        "failing": "Checks failing",
-        "conflict": "Conflict"
-      },
-      "holds": {
-        "person": "On hold",
-        "bounces": "On hold after 3 tries",
-        "timeout": "On hold after 24 hours",
-        "no_checks": "On hold: no checks",
-        "conflict": "On hold: conflict"
-      },
       "whatHappened": "What happened",
+      "openLog": "Open log",
       "outcome": {
         "landed": "Landed as {sha}",
         "untested": "Merge now, landed untested",
@@ -119,11 +25,7 @@
         "conflict": "Sent back: conflict in {files} · {tries}",
         "testing": "Being tested",
         "requeued": "Back in the queue"
-      },
-      "landedToday": "{n} landed today",
-      "typicalRun": "typical run {duration}",
-      "quiet": "Nothing queued",
-      "quietTitle": "Quiet"
+      }
     },
     "kinds": {
       "train": "Merge queue",
@@ -132,31 +34,16 @@
       "branch": "Branch"
     },
     "batchOne": "Testing {number}",
-    "kindFilters": {
-      "all": "All kinds",
-      "pull_request": "Pull requests",
-      "train": "Merge queue",
-      "release": "Releases",
-      "branch": "Branches"
-    },
     "kindWords": {
       "train": "merge queue",
       "pull_request": "pull request",
       "release": "release"
     },
-    "needsYou": "Needs you",
-    "runningNow": "Running now",
     "sources": {
-      "all": "Every source",
       "exponential": "Exponential",
       "github": "GitHub Actions"
     },
     "queueRun": "Merge queue: {numbers}",
-    "flakes": {
-      "title": "Flaky checks",
-      "one": "1 flake",
-      "other": "{count} flakes"
-    },
     "runs": {
       "filterLabels": {
         "status": "Status",
@@ -191,50 +78,22 @@
     }
   },
   "limits": {
-    "runs": 100,
-    "runnerOnlineMs": 120000,
-    "history": 10,
-    "historyHours": 48,
-    "etaSamples": 3,
-    "flakes": 20,
     "runsList": 300,
     "recentDays": 14,
     "branchOptions": 30
   },
   "testIds": {
     "page": "ci-page",
-    "tabs": "ci-tabs",
-    "filters": "ci-filters",
     "statusFilter": "ci-filter-status",
     "repoFilter": "ci-filter-repo",
-    "runs": "ci-runs",
-    "runRow": "ci-run-row",
-    "runners": "ci-runners",
-    "runnerRow": "ci-runner-row",
-    "runnerChip": "ci-runner-chip",
-    "queue": "ci-queue",
-    "queueRepo": "ci-queue-repo",
-    "queueNow": "ci-queue-now",
-    "queueRow": "ci-queue-row",
-    "overview": "ci-overview",
-    "needs": "ci-needs",
-    "needsRow": "ci-needs-row",
-    "running": "ci-running",
-    "liveRow": "ci-live-row",
-    "kindFilter": "ci-filter-kind",
-    "queueQuiet": "ci-queue-quiet",
-    "queueFlakes": "ci-queue-flakes",
-    "flakeRow": "ci-flake-row",
-    "runsList": "ci-runs-list",
-    "runsFilters": "ci-runs-filters",
-    "runsRow": "ci-runs-row",
     "branchFilter": "ci-filter-branch",
-    "eventFilter": "ci-filter-event"
+    "eventFilter": "ci-filter-event",
+    "runsFilters": "ci-runs-filters",
+    "runsList": "ci-runs-list",
+    "runsRow": "ci-runs-row"
   },
   "scenario": {
-    "viewerId": "u-me",
     "now": "2026-11-27T10:30:00.000Z",
-    "utcOffsetMinutes": 60,
     "users": [
       {
         "id": "u-me",
@@ -262,16 +121,6 @@
         "id": "repo-site",
         "fullName": "acme/site",
         "defaultBranch": "main"
-      }
-    ],
-    "sessions": [
-      {
-        "id": "s-mine",
-        "userId": "u-me"
-      },
-      {
-        "id": "s-other",
-        "userId": "u-other"
       }
     ],
     "pullRequests": [
@@ -986,34 +835,6 @@
         "provider": "github"
       }
     ],
-    "runners": [
-      {
-        "id": "dev-mint",
-        "label": "mint",
-        "platform": "linux",
-        "labels": [
-          "GPU"
-        ],
-        "slots": 2,
-        "lastSeenAt": "2026-11-27T10:29:40.000Z"
-      },
-      {
-        "id": "dev-mac",
-        "label": "Alex's MacBook Pro",
-        "platform": "macos",
-        "labels": [],
-        "slots": 1,
-        "lastSeenAt": "2026-11-27T10:29:55.000Z"
-      },
-      {
-        "id": "dev-old",
-        "label": "build-box",
-        "platform": null,
-        "labels": [],
-        "slots": 4,
-        "lastSeenAt": "2026-11-26T22:00:00.000Z"
-      }
-    ],
     "trains": [
       {
         "id": "train-91",
@@ -1305,62 +1126,6 @@
       }
     ]
   },
-  "repoOptions": [
-    {
-      "label": "All repositories",
-      "value": "all"
-    },
-    {
-      "label": "Repository",
-      "value": "repo-gone"
-    },
-    {
-      "label": "acme/engine",
-      "value": "repo-engine"
-    },
-    {
-      "label": "acme/mobile",
-      "value": "repo-mobile"
-    },
-    {
-      "label": "acme/site",
-      "value": "repo-site"
-    }
-  ],
-  "tabCounts": {
-    "overview": 2,
-    "train": 5,
-    "runners": 3
-  },
-  "runners": [
-    {
-      "id": "dev-mac",
-      "title": "Alex's MacBook Pro",
-      "subtitle": "mac",
-      "online": true,
-      "busy": "0 of 1 busy",
-      "queue": "1 queued",
-      "offlineSince": null
-    },
-    {
-      "id": "dev-mint",
-      "title": "mint",
-      "subtitle": "linux, gpu",
-      "online": true,
-      "busy": "2 of 2 busy",
-      "queue": "1 queued",
-      "offlineSince": null
-    },
-    {
-      "id": "dev-old",
-      "title": "build-box",
-      "subtitle": "No labels",
-      "online": false,
-      "busy": null,
-      "queue": null,
-      "offlineSince": "2026-11-26T22:00:00.000Z"
-    }
-  ],
   "statusTones": {
     "passed": {
       "glyph": "ci-passed",
@@ -1382,39 +1147,5 @@
       "glyph": "ci-skipped",
       "tone": "neutral"
     }
-  },
-  "runnerChip": {
-    "label": "2 of 3 runners",
-    "online": true
-  },
-  "typicalTrainMs": {
-    "repo-engine": 420000,
-    "repo-mobile": null
-  },
-  "specimenFlakes": [
-    {
-      "repositoryId": "repo-engine",
-      "name": "desktop",
-      "flakes": 16,
-      "lastSeenAt": "2026-11-27T06:00:00.000Z"
-    },
-    {
-      "repositoryId": "repo-mobile",
-      "name": "web / unit (2/4)",
-      "flakes": 4,
-      "lastSeenAt": "2026-11-26T08:00:00.000Z"
-    },
-    {
-      "repositoryId": "repo-engine",
-      "name": "ede",
-      "flakes": 4,
-      "lastSeenAt": "2026-11-27T07:00:00.000Z"
-    },
-    {
-      "repositoryId": "repo-engine",
-      "name": "android",
-      "flakes": 1,
-      "lastSeenAt": "2026-11-20T08:00:00.000Z"
-    }
-  ]
+  }
 }

@@ -5,7 +5,7 @@ import fixture from "../fixtures/ide-sidebar.json" with { type: "json" }
 // The badges (nav-badges.json) and the folder tree (#EXP-1832
 // sidebar-folders.json) are domain-contract's, by path: uicore takes no
 // package dependencies.
-import { countBadgeLabel, rowBadge, sumBadges, teamBadge, type CountBadgeTone, type CountBadgeValue } from "../../domain-contract/src/nav-badges"
+import { countBadgeLabel, rowBadge, type CountBadgeTone, type CountBadgeValue } from "../../domain-contract/src/nav-badges"
 import { SIDEBAR_FOLDER_DEFAULT_NAME, sidebarRows, sidebarTree, type SidebarEntry, type SidebarNode } from "../../domain-contract/src/sidebar-folders"
 
 /** #FEED-232 (`nav-badges.json`): a nav row's count badge tone; no dots. */
@@ -23,9 +23,6 @@ export interface IdeItemInput {
   icon: string
   /** An app's slug (its row lights on it too). */
   slug?: string
-  /** An agent or a placed session: needs you / its unread agent messages. */
-  needsYou?: boolean
-  unread?: number
   /** A session: every session of its tree (its row lights on any). */
   sessionIds?: string[]
 }
@@ -39,8 +36,6 @@ export interface IdeTeamInput {
   open?: boolean
   /** Owners get New › Board | Agent | App and the board gears. */
   owner?: boolean
-  /** The team's share of Needs you (`needsYouCounts(...).teams`). */
-  needsYou?: number
   items: IdeItemInput[]
   /** The member's `sidebar_layout` rows of the team's `team` list. */
   layout?: SidebarEntry[]
@@ -57,7 +52,7 @@ export interface IdeSidebarInput {
   /** #EXP-2027: the Devices row's children in `sidebarDeviceRows` order, and whether it is open. */
   devices?: { id: string; name: string; icon: string; online: boolean; teamMark?: string | null }[]
   devicesOpen?: boolean
-  /** #EXP-2172: the CI row's badge (nav-badges.json `ci`, ci-page.json `ciBadge`). */
+  /** #EXP-2665: the CI row's badge (nav-badges.json `ci`, ci-page.json `ciRunningJobs`). */
   ci?: IdeCount
   /** #EXP-2027: one entry per team (`sidebarTeams`). */
   teams?: IdeTeamInput[]
@@ -110,11 +105,12 @@ export interface IdeRow {
   title: string
   icon: string
   selected: boolean
-  count: string | null
-  tone: IdeTone | null
+  /** #EXP-2666: the Teams tree never badges (nav-badges.json): always null. */
+  count: null
+  tone: null
   /** The hover gear: agents and apps for every member, boards for owners. */
   gear: boolean
-  /** A FOLDED folder's item count; null otherwise (its count badge sits left of it). */
+  /** A FOLDED folder's item count; null otherwise. */
   meta: string | null
   /** A team's or folder's fold glyph: ui-chevron-down open, ui-chevron-right folded. */
   foldIcon: string | null
@@ -142,7 +138,7 @@ export interface IdeDeviceRow {
   foldIcon: string | null
 }
 
-type IdeRowBase = Pick<IdeRow, `item` | `id` | `title` | `icon` | `selected` | `count` | `tone` | `gear`>
+type IdeRowBase = Pick<IdeRow, `item` | `id` | `title` | `icon` | `selected` | `gear`>
 
 const foldIcon = (open: boolean) => (open ? `ui-chevron-down` : `ui-chevron-right`)
 
@@ -167,13 +163,12 @@ const compareEntries = (a: SidebarEntry, b: SidebarEntry) => (a.sortOrder !== b.
 
 /** A team's rows as the member arranged them, one level under the team
  *  row: a folded folder's items left out. */
-export function folderRows(rows: IdeRowBase[], counts: ReadonlyMap<string, IdeCount>, entries: readonly SidebarEntry[], closed: readonly string[], editing: string | null): IdeRow[] {
+export function folderRows(rows: IdeRowBase[], entries: readonly SidebarEntry[], closed: readonly string[], editing: string | null): IdeRow[] {
   const byId = new Map(rows.map((row) => [row.id, row]))
   const shut = new Set(closed)
   const tree = teamTree(rows.map((row) => row.id), entries, editing)
-  const hidden = new Map(tree.flatMap((n) => (n.kind === `folder` && shut.has(n.id) ? [[n.id, sumBadges(n.children.flatMap((id) => counts.get(id) ?? []))] as const] : [])))
   return sidebarRows(tree, (id) => !shut.has(id)).map((r): IdeRow => {
-    const node = { kind: r.kind, id: r.id, depth: (r.depth + 1) as 1 | 2, group: r.group, open: r.open, newItems: [] }
+    const node = { kind: r.kind, id: r.id, depth: (r.depth + 1) as 1 | 2, group: r.group, open: r.open, count: null, tone: null, newItems: [] }
     if (r.kind === `item`) return { ...node, ...(byId.get(r.id) as IdeRowBase), meta: null, foldIcon: null, editing: false }
     return {
       ...node,
@@ -181,7 +176,6 @@ export function folderRows(rows: IdeRowBase[], counts: ReadonlyMap<string, IdeCo
       title: r.name ?? ``,
       icon: FOLDER_ICON,
       selected: false,
-      ...badge(hidden.get(r.id) ?? NONE),
       gear: false,
       meta: r.open ? null : String(r.count),
       foldIcon: foldIcon(r.open),
@@ -275,7 +269,6 @@ export function ideSidebar(input: IdeSidebarInput): IdeSidebar {
   const teams = (input.teams ?? []).map((team) => {
     const open = team.open ?? true
     const owner = team.owner ?? false
-    const counts = new Map(team.items.filter((i) => i.kind === `agent` || i.kind === `session`).map((i) => [i.id, rowBadge({ unreadCount: i.unread ?? 0, needsYou: i.needsYou ?? false })]))
     const items = team.items.map((item): IdeRowBase => {
       const selected =
         item.kind === `app`
@@ -284,7 +277,7 @@ export function ideSidebar(input: IdeSidebarInput): IdeSidebar {
             ? on(`chat`, item.id) || on(`session`, item.id) || (item.sessionIds ?? []).some((id) => on(`session`, id))
             : on(item.kind, item.id)
       const gear = item.kind === `agent` || item.kind === `app` || (item.kind === `board` && owner)
-      return { item: item.kind, id: item.id, title: item.name, icon: item.icon, selected, ...badge(counts.get(item.id) ?? NONE), gear }
+      return { item: item.kind, id: item.id, title: item.name, icon: item.icon, selected, gear }
     })
     const head: IdeRow = {
       kind: `team`,
@@ -296,14 +289,15 @@ export function ideSidebar(input: IdeSidebarInput): IdeSidebar {
       title: team.name,
       icon: team.mark,
       selected: false,
-      ...badge(teamBadge({ needsYou: team.needsYou ?? 0, open, rows: [...counts.values()] })),
+      count: null,
+      tone: null,
       gear: false,
       meta: null,
       foldIcon: foldIcon(open),
       editing: false,
       newItems: newItems(owner),
     }
-    return { id: team.id, rows: open ? [head, ...folderRows(items, counts, team.layout ?? [], input.closed ?? [], input.editingFolder ?? null)] : [head] }
+    return { id: team.id, rows: open ? [head, ...folderRows(items, team.layout ?? [], input.closed ?? [], input.editingFolder ?? null)] : [head] }
   })
   return {
     nav: rows,

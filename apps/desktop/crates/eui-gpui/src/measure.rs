@@ -1407,7 +1407,9 @@ impl<'a> GpuiMeasure<'a> {
         let gap = if leaf.control.gap > 0.0 { leaf.control.gap } else { spacing(self.theme, "sm") };
         let chevron = self.part("Select", "chevron", leaf.props, &[]);
         let glyph = px_prop(&chevron, "width").or_else(|| px_prop(&chevron, "height")).unwrap_or(16.0);
-        let mut w = self.line(text, ts) + gap + glyph;
+        // #EXP-2668: a `readOnly` trigger has no chevron.
+        let read_only = leaf.props.get("readOnly").and_then(Value::as_bool) == Some(true);
+        let mut w = self.line(text, ts) + if read_only { 0.0 } else { gap + glyph };
         // #EXP-1629: a `button`'s picked-option glyph.
         if !str_prop(leaf.props, "valueIcon").is_empty() {
             let picked = self.part("Select", "valueIcon", leaf.props, &[]);

@@ -114,9 +114,9 @@ export function CiRunSpecimen() {
 }
 
 /** DEV-ONLY `?dev=ci-run-queue` (#EXP-2214): a merge queue run, its batch
- *  and What happened, over ci-run-view.json's queue case. */
+ *  and What happened, over ci-run-view.json's `queueSpecimen`. */
 export function CiRunQueueSpecimen() {
-  const c = runViewFixture.ciRun.find((x) => x.name.startsWith(`#EXP-2214 a merge queue run:`))!
+  const c = runViewFixture.queueSpecimen
   const model = c.model as unknown as CiRunModel
   const [job, setJob] = useState<string>(c.selected as string)
   return (

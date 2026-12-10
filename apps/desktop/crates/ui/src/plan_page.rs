@@ -322,6 +322,9 @@ fn stepper(message_id: &str, step: usize, steps: &[DecisionStep], cx: &App) -> A
         .into_any_element()
 }
 
+/// #EXP-2667: the footer's controls row (Back · dots · Next / Approve).
+pub(crate) const PLAN_FOOTER_CONTROLS: &str = "plan-footer-controls";
+
 /// THE plan page body (plan-page.json #EXP-2293): PAGED like the decision
 /// card. The header (the plan's title over the counts line, `Needs you`
 /// with the status dot leading it while it waits); wide = THE outline
@@ -460,6 +463,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         .child(line);
 
     // ── the step ──
+    let mut footer_question: Option<AnyElement> = None;
     let mut content = v_flex().w_full().min_w_0().gap(px(layout.block_gap));
     match steps.get(step).map(|step| step.kind) {
         Some(DecisionStepKind::Review) => {
@@ -499,9 +503,10 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
             if let Some(raw) = page.surface.as_ref() {
                 content = content.children(crate::plan_card::page_surface_block(message_id, step, raw, decided, window, cx));
             }
+            // #EXP-2667: the page's question sits in THE pinned footer.
             if let Some(question) = crate::decision_card::page_question(&questions, page) {
                 let closed = decided.then(|| facts.answers.and_then(|answers| answers.get(&question.id).cloned()).unwrap_or_default());
-                content = content.child(crate::decision_card::question_block(
+                footer_question = Some(crate::decision_card::question_block(
                     message_id,
                     &question.id,
                     Some(&question.prompt),
@@ -513,7 +518,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                     props.images,
                     window,
                     cx,
-                ));
+                ).into_any_element());
             }
         }
         None => {}
@@ -557,21 +562,46 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                 .bottom_0()
                 .child(Scrollbar::new(scroll).axis(ScrollbarAxis::Vertical)),
         );
-    // The footer pinned under the scroll, a hairline over it (as web, iOS,
-    // Android): Back · dots · Next / Request changes · Approve; a full-width
-    // bar of the pane, never the column's width (#EXP-2627).
-    // #EXP-2324 ATTACH: THE strip over the pinned footer.
+    // #EXP-2667: THE footer pinned under the scroll, a hairline over it
+    // spanning the pane (as web, iOS, Android); its content = the page
+    // column's width CENTRED under the step, its controls THE pinned foot
+    // (never under the FAB): the page's question (at most `panel.maxHeightFraction`
+    // of the pane, scrolling inside), THE attach strip (#EXP-2324), then
+    // Back · dots · Next / Request changes · Approve.
     let strip = interactive.then(|| crate::answer_attachments::strip(message_id, cx)).flatten();
+    let question_cap = f32::from(window.viewport_size().height) * PLAN_PAGE.panel.max_height_fraction;
+    let footer_question = footer_question.map(|question| {
+        v_flex()
+            .id(SharedString::from(format!("plan-footer-question-{message_id}-{step}")))
+            .w_full()
+            .min_w_0()
+            .max_h(px(question_cap))
+            .overflow_y_scroll()
+            .child(question)
+    });
     let foot = v_flex()
         .flex_shrink_0()
         .w_full()
+        .items_center()
         .border_t_1()
         .border_color(border)
         .px(px(pad))
         .py_3()
-        .gap_3()
-        .children(strip)
-        .child(footer);
+        .child(
+            v_flex()
+                .w_full()
+                .max_w(px(layout.column_max_width))
+                .min_w_0()
+                .gap_3()
+                .children(footer_question)
+                .children(strip)
+                // THE pinned foot: where the column runs into the FAB's
+                // corner (a narrow pane), the controls end beside the circle.
+                .child(
+                    crate::assistant_fab::foot(format!("plan-footer-{message_id}"), px(0.), window, cx)
+                        .child(div().w_full().min_w_0().debug_selector(|| PLAN_FOOTER_CONTROLS.into()).child(footer)),
+                ),
+        );
     // #EXP-2324 ATTACH: a drop on the page stages into the current step's
     // field (THE composer card's drop look on the document).
     let drop_field = interactive.then(|| {

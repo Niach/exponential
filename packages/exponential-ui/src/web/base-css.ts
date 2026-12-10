@@ -366,8 +366,9 @@ ${TOUCH_CSS}
 .xui-Select-button>svg{width:16px;height:16px;flex-shrink:0}
 .xui-Select-search{display:flex;align-items:center;box-sizing:border-box;width:100%;min-width:0;flex-shrink:0;margin:0;padding:var(--xui-spacing-xs) var(--xui-spacing-sm);gap:var(--xui-spacing-xs);border:0;border-bottom:1px solid var(--xui-color-border);background:transparent;color:inherit;font:inherit}
 .xui-Select-check{display:inline-flex;margin-inline-start:auto;flex-shrink:0}
-.xui-Select-trigger:is([data-r-trigger-variant="pill"],[data-r-trigger-variant="inline"]){width:auto;max-width:100%;align-self:flex-start;justify-content:flex-start}
-.xui-Select-trigger:is([data-r-trigger-variant="pill"],[data-r-trigger-variant="button"],[data-r-trigger-variant="inline"])>svg{opacity:1}
+.xui-Select-trigger:is([data-r-trigger-variant="pill"],[data-r-trigger-variant="inline"],[data-r-trigger-variant="subtle"]){width:auto;max-width:100%;align-self:flex-start;justify-content:flex-start}
+[data-xui-c="Select"][data-r-trigger-variant="subtle"]{min-width:0}
+.xui-Select-trigger:is([data-r-trigger-variant="pill"],[data-r-trigger-variant="button"],[data-r-trigger-variant="inline"],[data-r-trigger-variant="subtle"])>svg{opacity:1}
 .xui-Select-item[data-mono]{font-family:var(--xui-font-mono)}
 .xui-Select-clear{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;margin:0;padding:0;border:0;background:transparent;cursor:pointer;color:var(--xui-color-mutedForeground)}
 .xui-Select-clear>svg{flex-shrink:0}

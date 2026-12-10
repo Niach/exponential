@@ -148,7 +148,7 @@ pub fn run(mode: Mode) {
         product: observability::Product::Desktop,
         version: domain::client_version::current_version().to_string(),
         data_dir: log_data_dir.clone(),
-        http: api::http::shared,
+        http: || api::http::shared().ok(),
         native_crashes: true,
     });
     observability::lag::mark_main_thread();
@@ -161,6 +161,9 @@ pub fn run(mode: Mode) {
     // async context, and `crates/steer` reaches the api crate from tokio's
     // `spawn_blocking` — doing it eagerly means no code path can ever build it
     // on a runtime thread.
+    // ERR-48: macOS starts a GUI app at 256 open files; lift the soft limit
+    // first, before the client and every session take their descriptors.
+    api::fd_limit::raise_and_log();
     api::http::init();
 
     // OAuth-callback channel (exponential:// → §5.7): filled by the macOS

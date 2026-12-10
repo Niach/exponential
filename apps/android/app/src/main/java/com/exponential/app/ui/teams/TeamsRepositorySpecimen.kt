@@ -13,7 +13,6 @@ import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.RepositoryEntity
 import com.exponential.app.data.db.TeamEntity
 import com.exponential.app.domain.Chats
-import com.exponential.app.domain.NavBadges
 import com.exponential.app.domain.SidebarFolders
 import com.exponential.app.domain.SidebarMenus
 import com.exponential.app.domain.SidebarTree
@@ -76,8 +75,6 @@ fun TeamsRepositorySpecimenScreen(menuOpen: Boolean = false) {
             Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 TeamsTree(
                     state = state,
-                    needsYou = emptyMap(),
-                    badgeOf = { NavBadges.NONE },
                     marks = emptyMap(),
                     onOpen = {},
                     onMenu = {},

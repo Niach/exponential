@@ -910,18 +910,12 @@ impl Held {
 
     fn badges(&mut self, now_ms: i64) -> DcChatsBadges {
         let derived = self.derived();
-        let mut count = 0usize;
-        let mut attention = false;
         // `chatsBadge`: a kept row that needs the viewer, or an unread one
         // outside the archive (`archived` is never set on the former).
-        for (_, fact) in Self::kept(&derived.facts, now_ms) {
-            if fact.needs_you || (fact.unread && !fact.archived) {
-                count += 1;
-                attention |= fact.needs_you;
-            }
-        }
+        // Always muted (#EXP-2666).
+        let count = Self::kept(&derived.facts, now_ms).filter(|(_, fact)| fact.needs_you || (fact.unread && !fact.archived)).count();
         DcChatsBadges {
-            chats: DcRowBadge { session_id: String::new(), count: int(count), attention: attention && count > 0 },
+            chats: DcRowBadge { session_id: String::new(), count: int(count), attention: false },
             rows: derived.badges.clone(),
         }
     }

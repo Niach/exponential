@@ -282,7 +282,7 @@ fun RepoPageScreen(
                         SkeletonRows(rowHeight = 52.dp)
                     } else {
                         val clocked = remember(input, now) {
-                            input.copy(now = Instant.ofEpochMilli(now).toString(), utcOffsetMinutes = utcOffsetMinutes(now))
+                            input.copy(now = Instant.ofEpochMilli(now).toString())
                         }
                         RepoRunsTab(clocked, repo.id, runsFilter) { name, context, payload ->
                             viewModel.onRunsEvent(name, context, payload)?.let(onOpen)

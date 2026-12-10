@@ -11,7 +11,6 @@ import at.exponential.domain.ffi.DcCiRun
 import at.exponential.domain.ffi.DcCiRunStatus
 import at.exponential.domain.ffi.DcCiStep
 import at.exponential.domain.ffi.DcCiTone
-import at.exponential.domain.ffi.DcCiTraceStatus
 import at.exponential.domain.ffi.DcException
 import at.exponential.domain.ffi.DcRunnerDevice
 import at.exponential.domain.ffi.DcRunnerNotice
@@ -21,7 +20,6 @@ import at.exponential.domain.ffi.DcFast.ciRunChips
 import at.exponential.domain.ffi.DcFast.ciRunCopy
 import at.exponential.domain.ffi.DcFast.ciRunDefaultJob
 import at.exponential.domain.ffi.DcFast.ciRunFailureSummary
-import at.exponential.domain.ffi.DcFast.ciRunFixPrompt
 import at.exponential.domain.ffi.DcFast.ciRunJobGraph
 import at.exponential.domain.ffi.DcFast.ciRunJobRows
 import at.exponential.domain.ffi.DcFast.ciRunJobStatus
@@ -31,10 +29,8 @@ import at.exponential.domain.ffi.DcFast.ciRunLimits
 import at.exponential.domain.ffi.DcFast.ciRunLink
 import at.exponential.domain.ffi.DcFast.ciRunLogLines
 import at.exponential.domain.ffi.DcFast.ciRunLogSections
-import at.exponential.domain.ffi.DcFast.ciRunLogView
 import at.exponential.domain.ffi.DcFast.ciRunStatus
 import at.exponential.domain.ffi.DcFast.ciRunStatusTone
-import at.exponential.domain.ffi.DcFast.ciRunSteps
 import at.exponential.domain.ffi.DcFast.ciRunStepsOf
 import at.exponential.domain.ffi.DcFast.ciRunTestId
 import at.exponential.domain.ffi.DcFast.ciRunTitle
@@ -64,8 +60,6 @@ object CiRun {
     object Copy {
         val TITLE = ciRunCopy("title")
         val JOBS = ciRunCopy("jobs")
-        val STEPS = ciRunCopy("steps")
-        val LOG = ciRunCopy("log")
         val RERUN_FAILED = ciRunCopy("rerunFailed")
         val CANCEL = ciRunCopy("cancel")
         val RERUN_ALL = ciRunCopy("rerunAll")
@@ -80,15 +74,10 @@ object CiRun {
         val SUMMARY_SKIPPED = ciRunCopy("jobSummary.skipped")
         val SUMMARY_ON = ciRunCopy("jobSummary.on")
         val FAILURE_TITLE = ciRunCopy("failure.title")
-        val FIX = ciRunCopy("fix")
         val OPEN_EXTERNAL = ciRunCopy("openExternal")
         val BREADCRUMB_ROOT = ciRunCopy("breadcrumbRoot")
         val PULL_REQUEST = ciRunCopy("pullRequest")
         val SOURCES: Map<String, String> = listOf("exponential", "github").associateWith { ciRunCopy("sources.$it") }
-        val FIX_HEAD = ciRunCopy("fixPrompt.head")
-        val FIX_JOB = ciRunCopy("fixPrompt.job")
-        val FIX_READ = ciRunCopy("fixPrompt.read")
-        val FIX_TAIL = ciRunCopy("fixPrompt.tail")
         /** #EXP-2439: the jobs filter field. */
         const val FILTER_JOBS = "Filter jobs"
         const val NO_JOB_MATCHES = "No job matches"
@@ -106,12 +95,10 @@ object CiRun {
     object TestIds {
         val PAGE = ciRunTestId("page")
         val JOB_ROW = ciRunTestId("jobRow")
-        val STEPS = ciRunTestId("steps")
         val LOG = ciRunTestId("log")
         val RERUN = ciRunTestId("rerun")
         val CANCEL = ciRunTestId("cancel")
         val RERUN_ALL = ciRunTestId("rerunAll")
-        val FIX = ciRunTestId("fix")
         val OPEN_EXTERNAL = ciRunTestId("openExternal")
         val BREADCRUMB = ciRunTestId("breadcrumb")
         val SOURCE = ciRunTestId("source")
@@ -130,9 +117,6 @@ object CiRun {
     val LOG_MAX_LINES_WIDE: Int = limits.logMaxLinesWide.toInt()
     val LOG_MAX_LINES_PHONE: Int = limits.logMaxLinesPhone.toInt()
 
-    /** ci-run.json `fixLogLines`: the log tail Fix with an agent quotes. */
-    val FIX_LOG_LINES: Int = limits.fixLogLines.toInt()
-
     /** #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs. */
     val JOB_FILTER_ABOVE: Int = limits.jobFilterAbove.toInt()
 
@@ -141,10 +125,6 @@ object CiRun {
     }
 
     enum class Tone(val wire: String) { Neutral("neutral"), Info("info"), Success("success"), Danger("danger") }
-
-    enum class StepStatus(val wire: String) {
-        Pending("pending"), Running("running"), Done("done"), Skipped("skipped"), Error("error")
-    }
 
     /** One step of a job as the runner reports it (epoch ms). */
     data class Step(
@@ -205,19 +185,15 @@ object CiRun {
         val statusTone: Tone = Tone.Neutral,
     )
 
-    data class TraceItem(val title: String, val status: StepStatus, val description: String?)
-
-    data class LogView(val code: String, val highlight: List<Int>)
-
     /** #EXP-2665 one JobGraph job; [status] = the catalogue's ciStatus. */
     data class GraphJob(val id: String, val name: String, val status: String, val duration: String?, val needs: List<String>)
 
     /** #EXP-2665 one LogView section (a `##[group]` of the log). */
     data class LogSection(val status: String, val duration: String?)
 
-    /** THE one default button ([primary], null = not ours to change), Fix
-     *  with an agent, and the ⋯ menu (`rerunAll`, `openExternal`). */
-    data class Actions(val primary: String?, val fix: Boolean, val menu: List<String>)
+    /** THE one default button ([primary], null = not ours to change) and
+     *  the ⋯ menu (`rerunAll`, `openExternal`). */
+    data class Actions(val primary: String?, val menu: List<String>)
 
     /** One chip under the title (`dot` = the status chip's colour token). */
     data class Chip(val id: String, val label: String, val icon: String?, val dot: String?)
@@ -286,14 +262,6 @@ object CiRun {
         DcCheckTone.RED -> PrChecks.Tone.Red
     }
 
-    private fun DcCiTraceStatus.toStepStatus(): StepStatus = when (this) {
-        DcCiTraceStatus.PENDING -> StepStatus.Pending
-        DcCiTraceStatus.RUNNING -> StepStatus.Running
-        DcCiTraceStatus.DONE -> StepStatus.Done
-        DcCiTraceStatus.SKIPPED -> StepStatus.Skipped
-        DcCiTraceStatus.ERROR -> StepStatus.Error
-    }
-
     /** A job row of the binding (the run page). */
     internal fun jobRowOf(row: DcCiJobListRow) = JobRow(
         id = row.id,
@@ -350,10 +318,6 @@ object CiRun {
     /** The selected job: the requested one, else the first failing, running, any. */
     fun defaultJob(jobs: List<Job>, requested: String?): String? = ciRunDefaultJob(jobs.map { it.toDc() }, requested)
 
-    /** A job's steps as trace items. */
-    fun steps(steps: List<Step>, nowMs: Long): List<TraceItem> =
-        ciRunSteps(steps.map { it.toDc() }, nowMs).map { TraceItem(it.title, it.status.toStepStatus(), it.description) }
-
     /** #EXP-2665 `ciJobGraph` (ci-run.json `jobGraphCases`): the run's jobs
      *  as the JobGraph's, planner order, `needs` = job ids. */
     fun jobGraph(jobs: List<Job>, nowMs: Long): List<GraphJob> =
@@ -367,10 +331,6 @@ object CiRun {
      *  section per `##[group]`, its step's status and duration. */
     fun logSections(text: String, steps: List<Step>, jobRunning: Boolean, nowMs: Long): List<LogSection> =
         ciRunLogSections(text, steps.map { it.toDc() }, jobRunning, nowMs).map { LogSection(it.status, it.duration) }
-
-    /** The log as shown: the runner's markers become plain lines; error lines
-     *  are highlighted (1-based, displayed lines). */
-    fun logView(text: String): LogView = ciRunLogView(text).let { LogView(it.code, it.highlight.map(Long::toInt)) }
 
     /** Which buttons the run shows (#EXP-2172: a GitHub run re-runs and
      *  cancels only once its installation accepted Actions: write; it always
@@ -399,12 +359,8 @@ object CiRun {
             DcCiPrimary.CANCEL -> "cancel"
             null -> null
         }
-        return Actions(primary, fix = actions.fix, menu = actions.menu)
+        return Actions(primary, menu = actions.menu)
     }
-
-    /** The first message of Fix with an agent (the composer's text). */
-    fun fixPrompt(run: Run, repository: String, job: String?, log: String?): String =
-        ciRunFixPrompt(run.toDc(), repository, job?.takeIf { it.isNotEmpty() }, log)
 
     /** `/t/<team>/ci/<runId>` (query + hash ignored) → (team, runId); null = another path. */
     fun parsePath(path: String): Pair<String, String>? = ciRunLink(path)?.let { it.teamSlug to it.runId }

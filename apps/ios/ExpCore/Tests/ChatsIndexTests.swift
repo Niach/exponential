@@ -202,7 +202,7 @@ final class ChatsIndexTests: XCTestCase {
         XCTAssertEqual(second.rows.first { $0.sessionId == "a" }, first.rows.first { $0.sessionId == "a" })
         XCTAssertEqual(second.rows.first { $0.sessionId == "b" }?.title, "Beta 2")
         let badges = try index.badges(nowMs: ms(t))
-        XCTAssertEqual(badges.chats, NavBadges.Value(count: 1, tone: .attention))
+        XCTAssertEqual(badges.chats, NavBadges.Value(count: 1, tone: .muted))
         XCTAssertEqual(badges.rows, ["b": NavBadges.Value(count: 1, tone: .attention)])
         try index.sync(rows([a]))
         XCTAssertEqual(try index.chats(view: .list, nowMs: ms(t), utcOffsetMinutes: 0).rows.map(\.sessionId), ["a"])

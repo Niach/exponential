@@ -1,5 +1,7 @@
 package com.exponential.app.domain
 
+import com.exponential.app.Observability
+
 import at.exponential.domain.ffi.DcBlocked
 import at.exponential.domain.ffi.DcChatDigest
 import at.exponential.domain.ffi.DcChatDigestsPatch
@@ -14,7 +16,6 @@ import at.exponential.domain.ffi.DcChatSession
 import at.exponential.domain.ffi.DcChatSessionsPatch
 import at.exponential.domain.ffi.DcChatsGroupKey
 import at.exponential.domain.ffi.DcChatsQuery
-import at.exponential.domain.ffi.DcException
 import at.exponential.domain.ffi.DcFast.sessionIndexApply
 import at.exponential.domain.ffi.DcFast.sessionIndexBadges
 import at.exponential.domain.ffi.DcFast.sessionIndexChats
@@ -80,17 +81,53 @@ class ChatsIndex : AutoCloseable {
      *  (the background threads that feed and read it), never by the
      *  constructor: the owner is built on the main thread while the shell
      *  composes, and the first domain-ffi call there would also register
-     *  the native library on it. 0 = not made yet, -1 = [close]d (the core
-     *  answers Stale, as for any dropped handle). */
+     *  the native library on it. 0 = not made yet, [CLOSED] = [close]d. */
     private val handle = java.util.concurrent.atomic.AtomicLong(0)
 
-    /** Lock-free: [close] on the main thread never waits behind a [sync]. */
-    private fun handle(): Long {
+    /** Lock-free: [close] on the main thread never waits behind a [sync].
+     *  Null once [close]d: #ERR-49 (ANDROID-33) was a read still running on
+     *  a background thread after the owner closed it, which asked the core
+     *  for index -1 and crashed the app on its Stale answer. */
+    private fun handle(): Long? {
         val held = handle.get()
+        if (held == CLOSED) return null
         if (held != 0L) return held
         val made = sessionIndexNew()
         if (!handle.compareAndSet(0, made)) sessionIndexDrop(made)
-        return handle.get()
+        return handle.get().takeIf { it > 0 }
+    }
+
+    /** Drops the core's index (the next call makes a new one and sends every
+     *  row again); nothing once [close]d. */
+    private fun rebuild() {
+        val held = handle.get()
+        if (held > 0 && handle.compareAndSet(held, 0)) runCatching { sessionIndexDrop(held) }
+        synced = false
+        generation = 0
+    }
+
+    /**
+     * #ERR-49: a core error on a read never takes the app down. It is
+     * reported, the index is rebuilt from the last rows [sync]ed and asked
+     * once more; if that fails too (or the index is [close]d) the caller
+     * keeps its last answer ([fallback]).
+     */
+    private inline fun <R> recovering(what: String, fallback: R, call: () -> R?): R {
+        try {
+            return call() ?: fallback
+        } catch (e: Exception) {
+            if (handle.get() == CLOSED) return fallback
+            Observability.nonFatal(TAG, "chats index $what failed; rebuilding it", e)
+        }
+        rebuild()
+        return try {
+            if (what != "sync") lastRows?.let(::push)
+            call() ?: fallback
+        } catch (e: Exception) {
+            if (handle.get() != CLOSED) android.util.Log.w(TAG, "chats index $what failed after a rebuild: ${e.message}")
+            rebuild()
+            fallback
+        }
     }
 
     /** One table: what the core holds, by key (the instances sent). */
@@ -137,18 +174,26 @@ class ChatsIndex : AutoCloseable {
     private var viewer: String? = null
     private var synced = false
 
-    /** Sends what changed since the last call: the core's data version. */
+    /** The rows last [sync]ed: what a rebuild sends again (#ERR-49). */
+    private var lastRows: Rows? = null
+    private var version = 0L
+
+    /** Sends what changed since the last call: the core's data version
+     *  (the last one when the core failed: #ERR-49). */
     @Synchronized
     fun sync(rows: Rows): Long {
+        lastRows = rows
+        return recovering("sync", version) { push(rows) }
+    }
+
+    /** Null once [close]d. */
+    private fun push(rows: Rows): Long? {
         val whole = !synced
         synced = false // a failure leaves the core unknown: the next call sends every table whole
-        val version = try {
-            apply(patch(rows, whole))
-        } catch (_: DcException.Stale) {
-            apply(patch(rows, true))
-        }
+        val pushed = apply(patch(rows, whole)) ?: return null
         synced = true
-        return version
+        version = pushed
+        return pushed
     }
 
     /**
@@ -159,7 +204,8 @@ class ChatsIndex : AutoCloseable {
      * carries the viewer, each table's reset and removals; the rest only
      * upsert rows (the core's `apply` upserts by key).
      */
-    private fun apply(patch: DcSessionIndexPatch): Long {
+    private fun apply(patch: DcSessionIndexPatch): Long? {
+        val handle = handle() ?: return null
         val sessions = patch.sessions?.let { p ->
             slices(p.rows) { r -> 160 + (r.title?.length ?: 0) + r.watching.sumOf { 64 + it.label.length + (it.subjectId?.length ?: 0) } }
         }
@@ -176,7 +222,7 @@ class ChatsIndex : AutoCloseable {
             val first = k == 0
             fun removed(list: List<String>) = if (first) list else emptyList()
             version = sessionIndexApply(
-                handle(),
+                handle,
                 DcSessionIndexPatch(
                     viewer = if (first) patch.viewer else null,
                     sessions = patch.sessions?.let { p -> sessions!!.getOrNull(k)?.let { DcChatSessionsPatch(p.reset && first, it, removed(p.removed)) } },
@@ -241,32 +287,42 @@ class ChatsIndex : AutoCloseable {
     /** The Chats list ([Chats.ChatList]) at [nowMs]: only the rows that
      *  differ from the last list cross. */
     @Synchronized
-    fun chats(view: Chats.ChatListView, nowMs: Long, utcOffsetMinutes: Int): Chats.ChatList {
+    fun chats(view: Chats.ChatListView, nowMs: Long, utcOffsetMinutes: Int): Chats.ChatList =
+        recovering("chats", heldList) { list(view, nowMs, utcOffsetMinutes) }
+
+    /** The last list [chats] answered: the answer while the core fails. */
+    private var heldList = Chats.ChatList(emptyList())
+
+    private fun list(view: Chats.ChatListView, nowMs: Long, utcOffsetMinutes: Int): Chats.ChatList? {
+        val handle = handle() ?: return null
         val query = DcChatsQuery(
             if (view == Chats.ChatListView.Archived) DcChatListView.ARCHIVED else DcChatListView.LIST,
             nowMs,
             utcOffsetMinutes,
             generation,
         )
-        val list = sessionIndexChats(handle(), query)
+        val list = sessionIndexChats(handle, query)
         val previous = held
         var fresh = 0
         val rows = ArrayList<Chats.ChatRow>(list.keep.size)
         for (i in list.keep) rows += if (i >= 0) previous[i] else list.fresh[fresh++].fromDc()
         generation = list.generation
         held = rows
-        return Chats.ChatList(rows, list.archived.toInt())
+        return Chats.ChatList(rows, list.archived.toInt()).also { heldList = it }
     }
 
+    private var heldBadges = Badges()
+
     /** The Chats tab's badge and every root's row badge at [nowMs]. */
-    fun badges(nowMs: Long): Badges {
-        val b = sessionIndexBadges(handle(), nowMs)
-        return Badges(b.chats.toBadge(), b.rows.associate { it.sessionId to it.toBadge() })
+    @Synchronized
+    fun badges(nowMs: Long): Badges = recovering("badges", heldBadges) {
+        val b = sessionIndexBadges(handle() ?: return@recovering null, nowMs)
+        Badges(b.chats.toBadge(), b.rows.associate { it.sessionId to it.toBadge() }).also { heldBadges = it }
     }
 
     override fun close() {
-        val made = handle.getAndSet(-1)
-        if (made > 0) sessionIndexDrop(made)
+        val made = handle.getAndSet(CLOSED)
+        if (made > 0) runCatching { sessionIndexDrop(made) }
     }
 
     private fun DcRowBadge.toBadge() = NavBadges.badge(count.toInt(), attention)
@@ -346,5 +402,8 @@ class ChatsIndex : AutoCloseable {
     private companion object {
         /** The most text one table carries per [sync] crossing (#ERR-45). */
         const val CROSSING_CHARS = 64 * 1024L
+
+        const val CLOSED = -1L
+        const val TAG = "ChatsIndex"
     }
 }

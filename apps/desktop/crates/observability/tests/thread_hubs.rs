@@ -10,8 +10,8 @@ use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-fn http() -> reqwest::blocking::Client {
-    exp_http::blocking().build().unwrap()
+fn http() -> Option<reqwest::blocking::Client> {
+    exp_http::blocking().build().ok()
 }
 
 /// A tunnel that answers every POST 200 and hands its body over; the

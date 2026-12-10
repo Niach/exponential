@@ -675,7 +675,6 @@ impl RepoPage {
             jobs: jobs.iter().map(crate::ci_page::page_job).collect(),
             repos,
             now,
-            utc_offset_minutes: i64::from(chrono::Local::now().offset().local_minus_utc() / 60),
             ..Default::default()
         }
     }

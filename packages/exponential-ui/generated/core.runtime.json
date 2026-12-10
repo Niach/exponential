@@ -406,7 +406,8 @@
       "row",
       "pill",
       "button",
-      "inline"
+      "inline",
+      "subtle"
     ],
     "inputVariant": [
       "field",
@@ -4697,6 +4698,10 @@
           "bindable": true
         },
         "disabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "readOnly": {
           "type": "boolean",
           "default": false
         },

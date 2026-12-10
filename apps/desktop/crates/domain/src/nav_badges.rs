@@ -46,7 +46,7 @@ pub fn count_badge_label(count: i64) -> String {
 
 /// The Chats destination (`chatsCases`): distinct depth-0 chats that need
 /// the viewer or hold an unread reply; an archived root counts only while
-/// it needs the viewer. Attention when one of them needs the viewer.
+/// it needs the viewer. Always muted (#EXP-2666: never the yellow tone).
 pub fn chats_badge(groups: &[ChatsListGroup], reads: &[&SessionReadRow]) -> CountBadgeValue {
     let archived: HashSet<&str> = reads
         .iter()
@@ -54,15 +54,13 @@ pub fn chats_badge(groups: &[ChatsListGroup], reads: &[&SessionReadRow]) -> Coun
         .map(|read| read.session_id.as_str())
         .collect();
     let mut counted: HashSet<&str> = HashSet::new();
-    let mut attention = false;
     for row in groups.iter().flat_map(|group| &group.rows) {
         if row.depth != 0 || !(row.needs_you || (row.unread && !archived.contains(row.session_id.as_str()))) {
             continue;
         }
         counted.insert(row.session_id.as_str());
-        attention |= row.needs_you;
     }
-    CountBadgeValue { count: counted.len(), tone: if attention { CountBadgeTone::Attention } else { CountBadgeTone::Muted } }
+    CountBadgeValue { count: counted.len(), tone: CountBadgeTone::Muted }
 }
 
 /// An agent row, an app row or a chat-list row (`rowCases`): its unread
@@ -75,7 +73,7 @@ pub fn row_badge(unread_count: usize, needs_you: bool) -> CountBadgeValue {
     }
 }
 
-/// A parent's badge over the rows it hides (`sumCases`): a folded folder.
+/// A parent's badge over the rows it hides (`sumCases`): the phones' More cell.
 /// Attention while a counted row needs the viewer.
 pub fn sum_badges(rows: impl IntoIterator<Item = CountBadgeValue>) -> CountBadgeValue {
     let mut out = CountBadgeValue::default();
@@ -86,14 +84,6 @@ pub fn sum_badges(rows: impl IntoIterator<Item = CountBadgeValue>) -> CountBadge
         }
     }
     out
-}
-
-/// A team row (`teamCases`): its share of Needs you, and while folded its
-/// hidden rows' muted counts (the attention ones are in the share).
-pub fn team_badge(needs_you: usize, open: bool, rows: impl IntoIterator<Item = CountBadgeValue>) -> CountBadgeValue {
-    let share = CountBadgeValue { count: needs_you, tone: CountBadgeTone::Attention };
-    let hidden = rows.into_iter().filter(|row| !open && row.tone == CountBadgeTone::Muted);
-    sum_badges(std::iter::once(share).chain(hidden))
 }
 
 /// [`needs_you_counts`]' answer.
@@ -253,18 +243,6 @@ mod tests {
     }
 
     #[test]
-    fn team_cases_match_the_fixture() {
-        let f = fixture();
-        let cases = f["teamCases"].as_array().unwrap();
-        assert!(!cases.is_empty());
-        for case in cases {
-            let input = &case["input"];
-            let badge = team_badge(input["needsYou"].as_u64().unwrap() as usize, input["open"].as_bool().unwrap(), badges(&input["rows"]));
-            assert_eq!(badge, expected(&case["expected"]), "{}", case["name"]);
-        }
-    }
-
-    #[test]
     fn needs_you_cases_match_the_fixture() {
         let f = fixture();
         let cases = f["needsYouCases"].as_array().unwrap();
@@ -311,7 +289,7 @@ mod tests {
         let ids = |badge: bool| -> Vec<&str> {
             f["destinations"].as_array().unwrap().iter().filter(|d| d["badge"].as_bool() == Some(badge)).map(|d| d["id"].as_str().unwrap()).collect()
         };
-        assert_eq!(ids(true), ["assistant", "needs-you", "team", "folder", "agent", "session", "teams-tab", "chats", "chat-row", "inbox", "drafts", "ci", "app-icon", "more"]);
-        assert_eq!(ids(false), ["home", "devices", "device", "board", "repository", "app", "new", "settings", "search", "work-tab", "active-row"]);
+        assert_eq!(ids(true), ["assistant", "needs-you", "chats", "chat-row", "inbox", "drafts", "ci", "app-icon", "more"]);
+        assert_eq!(ids(false), ["team", "folder", "agent", "session", "teams-tab", "home", "devices", "device", "board", "repository", "app", "new", "settings", "search", "work-tab", "active-row"]);
     }
 }
