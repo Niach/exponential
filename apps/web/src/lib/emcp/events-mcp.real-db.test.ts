@@ -27,6 +27,11 @@ const { eventDispatcher } = await import(`@/lib/events-dispatcher`)
 
 const MODERN = `2026-07-28`
 const id8 = () => crypto.randomUUID().slice(0, 8)
+// #EXP-2701: CI runs the real-DB files side by side on ONE database. A row
+// is read only once every transaction older than it has finished (the
+// horizon, events-feed.ts), so another file's open transaction delays it by
+// seconds: wait for rows, never assume the next read has them.
+vi.setConfig({ testTimeout: 60_000 })
 const made = { teams: [] as string[], users: [] as string[], clients: [] as string[] }
 
 async function world() {
@@ -94,20 +99,39 @@ async function emit(teamId: string, name: string, payload: Record<string, unknow
 }
 
 /** Reads SSE frames off a stream until `until` holds (or 10 s pass). */
+/** events/poll until it returns rows (the horizon may lag, see above). */
+async function pollUntil(token: string, params: Record<string, unknown>) {
+  const deadline = Date.now() + 45_000
+  for (;;) {
+    const answer = await rpc(token, `events/poll`, params)
+    if (answer.error || answer.result!.events.length > 0 || Date.now() > deadline) return answer
+    // An empty page keeps the cursor at or before the rows still to come.
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+}
+
+/** Reads SSE frames off a stream until `until` holds; throws with what it
+ *  saw after 45 s. #EXP-2701: ONE read is in flight per reader across calls
+ *  (a timed-out `read()` raced and dropped used to swallow the next chunk,
+ *  the very frame the test waited for), and a partial frame carries over. */
+const readerState = new WeakMap<ReadableStreamDefaultReader<Uint8Array>, { buffer: string; pending: ReturnType<ReadableStreamDefaultReader<Uint8Array>[`read`]> | null; decoder: TextDecoder }>()
 async function frames(reader: ReadableStreamDefaultReader<Uint8Array>, until: (all: any[]) => boolean): Promise<any[]> {
-  const decoder = new TextDecoder()
+  let state = readerState.get(reader)
+  if (!state) readerState.set(reader, (state = { buffer: ``, pending: null, decoder: new TextDecoder() }))
   const all: any[] = []
-  let buffer = ``
-  const deadline = Date.now() + 10_000
-  while (!until(all) && Date.now() < deadline) {
-    const chunk = await Promise.race([reader.read(), new Promise<null>((resolve) => setTimeout(() => resolve(null), 500))])
+  const deadline = Date.now() + 45_000
+  while (!until(all)) {
+    if (Date.now() > deadline) throw new Error(`no matching SSE frame within 45 s; saw ${JSON.stringify(all.map((f) => f.method ?? Object.keys(f)))}`)
+    state.pending ??= reader.read()
+    const chunk = await Promise.race([state.pending, new Promise<null>((resolve) => setTimeout(() => resolve(null), 200))])
     if (!chunk) continue
+    state.pending = null
     if (chunk.done) break
-    buffer += decoder.decode(chunk.value, { stream: true })
+    state.buffer += state.decoder.decode(chunk.value, { stream: true })
     let at: number
-    while ((at = buffer.indexOf(`\n\n`)) >= 0) {
-      const frame = buffer.slice(0, at)
-      buffer = buffer.slice(at + 2)
+    while ((at = state.buffer.indexOf(`\n\n`)) >= 0) {
+      const frame = state.buffer.slice(0, at)
+      state.buffer = state.buffer.slice(at + 2)
       const data = frame.split(`\n`).find((line) => line.startsWith(`data: `))
       if (data) all.push(JSON.parse(data.slice(6)))
     }
@@ -144,10 +168,10 @@ describe.skipIf(!ready.ok)(`/api/mcp events (real db, #EXP-2678)`, () => {
     const a = await emit(w.teamId, `issue.updated`, { issueId: crypto.randomUUID(), boardId: w.boardId, fields: [`title`] })
     await emit(w.teamId, `issue.updated`, { issueId: crypto.randomUUID(), boardId: other, fields: [`title`] })
     const b = await emit(w.teamId, `issue.updated`, { issueId: crypto.randomUUID(), boardId: w.boardId, fields: [`priority`] })
-    const next = await rpc(w.token, `events/poll`, { name: `issue.updated`, arguments: { boardId: w.boardId }, cursor: first.result!.cursor, maxEvents: 1 })
+    const next = await pollUntil(w.token, { name: `issue.updated`, arguments: { boardId: w.boardId }, cursor: first.result!.cursor, maxEvents: 1 })
     expect(next.result!.events.map((e: any) => e.eventId)).toEqual([a.id])
     expect(next.result!.hasMore).toBe(true)
-    const rest = await rpc(w.token, `events/poll`, { name: `issue.updated`, arguments: { boardId: w.boardId }, cursor: next.result!.cursor })
+    const rest = await pollUntil(w.token, { name: `issue.updated`, arguments: { boardId: w.boardId }, cursor: next.result!.cursor })
     expect(rest.result!.events.map((e: any) => e.eventId)).toEqual([b.id])
     expect(rest.result!.events[0]).toMatchObject({ name: `issue.updated`, data: { fields: [`priority`] } })
     expect(typeof rest.result!.events[0].timestamp).toBe(`string`)

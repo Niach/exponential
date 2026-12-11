@@ -12,6 +12,14 @@
 // The issue, device and inbox views ride the same harness (<view>.html): their
 // nouns answer list ops the way /api/mcp does outside a session (the model's
 // summary + structuredContent, lib/emcp/view-results.ts).
+//
+// #VAPP-347: the live board kanban (samples/apps/live/board-kanban): call
+// exponential_apps {op: "get", slug: "board-kanban"}, open a board, then
+// change an issue the way a teammate would elsewhere:
+//   curl -X POST 'http://localhost:3001/demo/issues/LCH-3?status=done'
+// The harness logs `issue.updated` and the view's app-only
+// `exponential_events_poll` (`_meta.ui.visibility: ["app"]`) hands it over;
+// the kanban re-reads and the card moves.
 
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -19,6 +27,7 @@ import { randomUUID } from "node:crypto"
 import { McpServer, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server"
 import { z } from "zod"
 import { inlineShowResult } from "../src/genui/result"
+import { matchHandlers } from "../../eengine/src/express-events"
 import { compactViewResult } from "../../../apps/web/src/lib/emcp/view-results"
 
 const PORT = Number(process.env.PORT ?? 3001)
@@ -33,6 +42,8 @@ const MEMBERS = [
   { id: `user-ana`, memberId: `m2`, name: `Ana`, email: `ana@example.com`, image: null, role: `member`, placeholder: false },
 ]
 const APP = { id: `5b0c2f7e-0000-4000-8000-0000000000aa`, slug: `standup`, name: `Standup`, teamId: TEAM, icon: `users`, color: `#f59e0b`, headVersion: 1, publishedVersion: 1, grantedTools: [] as string[] }
+const kanban = JSON.parse(readFileSync(fileURLToPath(new URL(`../../../samples/apps/live/board-kanban/package.json`, import.meta.url)), `utf8`))
+const KANBAN = { id: `5b0c2f7e-0000-4000-8000-0000000000ab`, slug: `board-kanban`, name: `Board kanban`, teamId: TEAM, icon: `square-kanban`, color: `#6366f1`, headVersion: 1, publishedVersion: 1, grantedTools: [] as string[] }
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
 const RECORDS: Array<Record<string, unknown>> = [
   { id: randomUUID(), kind: `update`, data: { date: day(0), yesterday: `Wired the genUI view into MCP Apps`, today: `Screenshots in the basic host`, blockers: null }, createdBy: `user-ana`, authorId: `user-ana`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
@@ -115,7 +126,42 @@ const listed = (noun: string, rows: unknown[], args: Record<string, unknown>) =>
   const offset = num(args.offset, 0)
   return compactViewResult(noun, { limit, offset }, ok(rows.slice(offset, offset + limit)))
 }
+// The launch board: a small one for the kanban.
+const LAUNCH = `5b0c2f7e-0000-4000-8000-0000000000b2`
+const BOARDS = [
+  { id: LAUNCH, teamId: TEAM, name: `Launch`, slug: `launch`, prefix: `LCH`, icon: null, color: null, sortOrder: 0, deletedAt: null },
+  { id: BOARD, teamId: TEAM, name: `Exponential`, slug: `exp`, prefix: `EXP`, icon: null, color: null, sortOrder: 1, deletedAt: null },
+]
+const LAUNCH_ISSUES: Array<[string, string, string]> = [
+  [`Pricing page copy`, `done`, `high`],
+  [`Onboarding checklist`, `in_review`, `medium`],
+  [`Changelog for 1.0`, `in_progress`, `high`],
+  [`Status page`, `in_progress`, `medium`],
+  [`Press kit`, `backlog`, `low`],
+  [`Launch tweet thread`, `backlog`, `medium`],
+  [`Docs: quick start`, `backlog`, `high`],
+]
+LAUNCH_ISSUES.forEach(([title, status, priority], i) =>
+  ISSUES.push({ ...ISSUES[0]!, id: `5b0c2f7e-0000-4000-8000-${String(2000 + i).padStart(12, `0`)}`, identifier: `LCH-${i + 1}`, title, description: title, status: status as (typeof STATUSES)[number], priority: priority as (typeof PRIORITIES)[number], boardId: LAUNCH, assigneeId: i % 2 ? `user-ana` : ME, dueDate: null, prNumber: null, prState: null })
+)
 const findIssue = (id: unknown) => ISSUES.find((issue) => issue.id === id || issue.identifier === id)
+
+// #VAPP-347: the team's event log (seq = the cursor), as /api/mcp keeps it.
+const EVENTS: Array<{ seq: number; name: string; boardId: string | null; timestamp: string; data: Record<string, unknown> }> = []
+function emitIssueEvent(issue: (typeof ISSUES)[number], name: string, data: Record<string, unknown> = {}) {
+  EVENTS.push({ seq: EVENTS.length + 1, name, boardId: issue.boardId, timestamp: new Date().toISOString(), data: { issueId: issue.id, identifier: issue.identifier, title: issue.title, boardId: issue.boardId, status: issue.status, ...data } })
+}
+/** `exponential_events_poll` (app-only): the app's events for the open
+ *  screen after the cursor (SEP-3415 `events/poll`'s result). */
+function pollEvents(args: Record<string, unknown>) {
+  const head = String(EVENTS.length)
+  if (args.cursor === null || args.cursor === undefined) return { events: [], cursor: head, truncated: false, hasMore: false, nextPollMs: 1000 }
+  const after = Number(args.cursor)
+  const body = args.slug === KANBAN.slug ? kanban.body : {}
+  const params = (args.params ?? {}) as Record<string, unknown>
+  const events = EVENTS.filter((e) => e.seq > after && matchHandlers({ app: { slug: String(args.slug) }, body, event: { seq: e.seq, name: e.name, boardId: e.boardId, payload: e.data }, params }).length > 0)
+  return { events: events.map((e) => ({ eventId: String(e.seq), name: e.name, timestamp: e.timestamp, data: e.data })), cursor: head, truncated: false, hasMore: false, nextPollMs: 1000 }
+}
 
 function registerTracker(s: McpServer) {
   for (const view of Object.keys(VIEWS) as Array<keyof typeof VIEWS>) {
@@ -145,6 +191,7 @@ function registerTracker(s: McpServer) {
         if (!issue) return err(`Issue not found`)
         if (typeof args.status === `string`) (issue as { status: string }).status = args.status
         if (typeof args.title === `string`) issue.title = args.title
+        emitIssueEvent(issue, `issue.updated`, { fields: [typeof args.status === `string` ? `status` : `title`] })
         return ok(issue)
       }
       default:
@@ -157,7 +204,9 @@ function registerTracker(s: McpServer) {
   s.registerTool(`exponential_notifications`, { description: `Notifications: list, mark_read.`, inputSchema: z.object(noun).passthrough(), _meta: { ui: { resourceUri: VIEWS.inbox } } }, async (args: Record<string, unknown>) =>
     args.op === `list` ? listed(`notifications`, NOTIFICATIONS, args) : ok({ ok: true })
   )
-  s.registerTool(`exponential_boards`, { description: `Boards.`, inputSchema: z.object(noun).passthrough() }, async () => ok({ id: BOARD, teamId: TEAM, name: `Exponential`, slug: `exp` }))
+  s.registerTool(`exponential_boards`, { description: `Boards.`, inputSchema: z.object(noun).passthrough() }, async (args: Record<string, unknown>) => (args.op === `list` ? ok(BOARDS) : ok(BOARDS[1])))
+  // #VAPP-347: app-only (MCP Apps `_meta.ui.visibility`): the view calls it, the model never sees it.
+  s.registerTool(`exponential_events_poll`, { description: `An app view's live events.`, inputSchema: z.object({}).passthrough(), _meta: { ui: { visibility: [`app`] } } }, async (args: Record<string, unknown>) => ok(pollEvents(args)))
   s.registerTool(`exponential_comments`, { description: `Comments.`, inputSchema: z.object(noun).passthrough() }, async (args: Record<string, unknown>) =>
     args.op === `create` ? ok({ id: randomUUID(), authorId: ME, parentId: null, source: `user`, body: String(args.body ?? ``), createdAt: new Date().toISOString(), editedAt: null }) : ok([])
   )
@@ -175,8 +224,9 @@ function server(): McpServer {
   s.registerTool(`exponential_apps`, { description: `Exponential apps: list, get, records_list, records_upsert, records_delete.`, inputSchema: z.object(noun).passthrough(), _meta: GENUI }, async (args: Record<string, unknown>) => {
     switch (args.op) {
       case `list`:
-        return ok([APP])
+        return ok([APP, KANBAN])
       case `get`:
+        if (args.slug === KANBAN.slug) return ok({ ...KANBAN, url: `${ORIGIN}/t/acme/apps/board-kanban`, version: 1, package: kanban, linkableScreens: [], viewer: { id: ME, access: `write` } })
         if (args.slug !== APP.slug) return err(`App not found`)
         return ok({ ...APP, url: `${ORIGIN}/t/acme/apps/standup`, version: 1, package: standup.package, linkableScreens: [], viewer: { id: ME, access: `write` } })
       case `records_list`:
@@ -219,6 +269,16 @@ Bun.serve({
     if (url.pathname.startsWith(`/fonts/`)) {
       const file = Bun.file(`${WEB_PUBLIC}${url.pathname.slice(1)}`)
       return (await file.exists()) ? new Response(file, { headers: CORS }) : new Response(`not found`, { status: 404 })
+    }
+    // #VAPP-347: a change made elsewhere (a teammate on the web): the issue moves, the log says so.
+    const moved = /^\/demo\/issues\/([A-Z]+-\d+)$/.exec(url.pathname)
+    if (moved && request.method === `POST`) {
+      const issue = findIssue(moved[1])
+      if (!issue) return new Response(`not found`, { status: 404 })
+      const status = url.searchParams.get(`status`)
+      if (status) (issue as { status: string }).status = status
+      emitIssueEvent(issue, `issue.updated`, { fields: [`status`] })
+      return new Response(JSON.stringify({ ok: true, seq: EVENTS.length }), { headers: { "content-type": `application/json`, ...CORS } })
     }
     if (url.pathname !== `/mcp`) return new Response(`not found`, { status: 404 })
     // Stateless, like /api/mcp: a fresh server + transport per request.

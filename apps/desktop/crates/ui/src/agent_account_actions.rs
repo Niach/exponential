@@ -152,25 +152,32 @@ fn confirmed_account_change(change: AccountChange, window: &mut Window, cx: &mut
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |window, cx| {
             if own {
-                let outcome = if remove {
+                // #EXP-2659: the change runs off the main thread; its toast
+                // follows when it is done.
+                let change = if remove {
                     crate::device_sync::remove_agent_profile_here(agent, &profile_id, cx)
                 } else {
                     crate::device_sync::sign_out_agent_profile_here(agent, &profile_id, cx)
                 };
-                match outcome {
-                    Ok(()) => {
-                        crate::toast::success(format!("{account_label} {local_done}"), window, cx)
-                    }
-                    Err(err) => crate::toast::show(
-                        crate::action_error::failed_toast(
-                            if remove { "remove" } else { "sign out" },
-                            &account_label,
-                            Some(err.to_string()),
+                let account_label = account_label.clone();
+                cx.spawn(async move |cx| {
+                    let outcome = change.await;
+                    let _ = handle.update(cx, |_, window, cx| match outcome {
+                        Ok(()) => {
+                            crate::toast::success(format!("{account_label} {local_done}"), window, cx)
+                        }
+                        Err(err) => crate::toast::show(
+                            crate::action_error::failed_toast(
+                                if remove { "remove" } else { "sign out" },
+                                &account_label,
+                                Some(err.to_string()),
+                            ),
+                            window,
+                            cx,
                         ),
-                        window,
-                        cx,
-                    ),
-                }
+                    });
+                })
+                .detach();
                 return true;
             }
             let Some(trpc) = queries::trpc_client(cx) else {

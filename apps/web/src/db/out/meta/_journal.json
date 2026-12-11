@@ -2406,8 +2406,15 @@
     {
       "idx": 343,
       "version": "7",
-      "when": 1796920460282,
-      "tag": "0343_exp2696_composer_draft_state",
+      "when": 1796905716430,
+      "tag": "0344_vapp347_app_event_handlers",
+      "breakpoints": true
+    },
+    {
+      "idx": 344,
+      "version": "7",
+      "when": 1796951665016,
+      "tag": "0345_exp2696_composer_draft_state",
       "breakpoints": true
     }
   ]

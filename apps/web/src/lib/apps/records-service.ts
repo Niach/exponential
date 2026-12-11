@@ -16,7 +16,7 @@
 // #VAPP-215 (R4): every write appends its `app_record_events` row in the
 // same transaction under the same role (`logEvents`); history, restore and
 // undo read those rows back (app-records.json `history`).
-import { afterRecordWrite, type RecordTriggerOp } from "@/lib/apps/automation-scope"
+import { emitRecordEventsInTx, type RecordLogEvent } from "@/lib/apps/record-events"
 import { TRPCError } from "@trpc/server"
 import { randomUUID } from "crypto"
 import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm"
@@ -447,7 +447,8 @@ export async function upsertRecord(
   const members = onBehalf ? await teamMemberIds(executor, app.teamId) : []
   const scope = { teamId: app.teamId, appIds: [app.id], write: viewer.access === `write` }
   await assertTeamRefs(executor, app, input.kind, input.data)
-  let written: Record<string, unknown> | null = null
+  // #VAPP-347: the committed writes, as `app.<slug>.record.<op>` events.
+  const logged: RecordLogEvent[] = []
   const out = await executor.transaction(async (tx) => {
     const txId = await generateTxId(tx)
     // VAPP-235: an outbox replay answers the first write's result.
@@ -488,9 +489,9 @@ export async function upsertRecord(
           [{ recordId: existing.id, kind: existing.kind, op: `update`, author: reassign ? input.author! : recordAuthor(existing), patch: input.data, before: existing.data }],
           input.writeId
         )
-        written = data
+        logged.push({ kind: existing.kind, op: `update`, recordId: existing.id })
         return { txid: txId, id: existing.id, created: false, eventId: eventId! }
-      })
+      }).then((res) => emitRecordEventsInTx(tx, app, logged, userId).then(() => res))
     }
     assertRecordOp(app, input.kind, `create`, viewer)
     // VAPP-206: a create's null field is absent.
@@ -520,13 +521,13 @@ export async function upsertRecord(
         [{ recordId: row.id, kind: input.kind, op: `create`, author: input.author ?? userId, patch: data, before: null }],
         input.writeId
       )
-      written = data
+      logged.push({ kind: input.kind, op: `create`, recordId: row.id })
       return { txid: txId, id: row.id, created: true, eventId: eventId! }
-    })
+    }).then((res) => emitRecordEventsInTx(tx, app, logged, userId).then(() => res))
   })
-  // #VAPP-220: a committed write fires the app's record automations (a
-  // VAPP-235 replay wrote nothing: it fires nothing).
-  if (written) afterRecordWrite(app, input.kind, out.created ? `create` : `update`, { ...(written as Record<string, unknown>), id: out.id })
+  // #VAPP-220 + #VAPP-347: the write's `app.<slug>.record.<op>` event fires
+  // the app's record automations and handlers once committed (a VAPP-235
+  // replay wrote nothing: it fires nothing).
   return out
 }
 
@@ -542,7 +543,7 @@ export async function deleteRecord(
   const app = await loadApp(executor, ref)
   const viewer = await viewerOf(executor, app, userId)
   assertCanWrite(viewer)
-  let gone: { kind: string; data: Record<string, unknown> } | null = null
+  const logged: RecordLogEvent[] = []
   const out = await executor.transaction(async (tx) => {
     const txId = await generateTxId(tx)
     const prior = await priorWrite(tx, app.id, userId, writeId)
@@ -569,12 +570,10 @@ export async function deleteRecord(
         [{ recordId: existing.id, kind: existing.kind, op: `delete`, author: recordAuthor(existing), patch: null, before: existing.data }],
         writeId
       )
-      gone = { kind: existing.kind, data: existing.data }
+      logged.push({ kind: existing.kind, op: `delete`, recordId })
       return { txid: txId, eventId: eventId! }
-    })
+    }).then((res) => emitRecordEventsInTx(tx, app, logged, userId).then(() => res))
   })
-  const deleted = gone as { kind: string; data: Record<string, unknown> } | null
-  if (deleted) afterRecordWrite(app, deleted.kind, `delete`, { ...deleted.data, id: recordId })
   return out
 }
 
@@ -621,7 +620,7 @@ export async function commitRecordBatch(
   for (const [i, w] of writes.entries()) if (w.op === `upsert`) await assertTeamRefs(executor, app, w.kind, w.data).catch((e) => at(i, e))
   const creates = writes.filter((w) => w.op === `upsert` && w.id === undefined).length
   const scope = { teamId: app.teamId, appIds: [app.id], write: viewer.access === `write` }
-  const fired: { kind: string; op: RecordTriggerOp; record: Record<string, unknown> }[] = []
+  const fired: RecordLogEvent[] = []
   const out = await executor.transaction(async (tx) => {
     const txId = await generateTxId(tx)
     // VAPP-235: an outbox replay answers the first write's ids and events.
@@ -645,7 +644,7 @@ export async function commitRecordBatch(
             assertReadable(app, viewer, existing)
             assertRecordOp(app, existing.kind, `delete`, viewer, existing)
             await tx.update(appRecords).set({ deletedAt: sql`now()`, updatedBy: userId, updatedAt: new Date() }).where(eq(appRecords.id, existing.id))
-            fired.push({ kind: existing.kind, op: `delete`, record: { ...existing.data, id: existing.id } })
+            fired.push({ kind: existing.kind, op: `delete`, recordId: existing.id })
             ids.push(existing.id)
             events.push({ recordId: existing.id, kind: existing.kind, op: `delete`, author: recordAuthor(existing), patch: null, before: existing.data })
             continue
@@ -665,7 +664,7 @@ export async function commitRecordBatch(
             assertTransition(app, w.kind, viewer, existing.data as Record<string, unknown>, data, existing)
             await assertRecordRefs(tx, app, w.kind, w.data)
             await tx.update(appRecords).set({ data, schemaVersion: app.publishedVersion, updatedBy: userId, updatedAt: new Date() }).where(eq(appRecords.id, existing.id))
-            fired.push({ kind: w.kind, op: `update`, record: { ...data, id: existing.id } })
+            fired.push({ kind: existing.kind, op: `update`, recordId: existing.id })
             ids.push(existing.id)
             events.push({ recordId: existing.id, kind: existing.kind, op: `update`, author: recordAuthor(existing), patch: w.data, before: existing.data })
             continue
@@ -682,7 +681,7 @@ export async function commitRecordBatch(
             .onConflictDoNothing({ target: appRecords.id })
             .returning({ id: appRecords.id })
           if (!row) throw idTaken()
-          fired.push({ kind: w.kind, op: `create`, record: { ...data, id: row.id } })
+          fired.push({ kind: w.kind, op: `create`, recordId: row.id })
           ids.push(row.id)
           events.push({ recordId: row.id, kind: w.kind, op: `create`, author, patch: data, before: null })
         } catch (e) {
@@ -691,9 +690,8 @@ export async function commitRecordBatch(
       }
       const eventIds = await logEvents(tx, app, userId, via, events, writeId)
       return { txid: txId, ids, eventIds }
-    })
+    }).then((res) => emitRecordEventsInTx(tx, app, fired, userId).then(() => res))
   })
-  for (const f of fired) afterRecordWrite(app, f.kind, f.op, f.record)
   return out
 }
 
@@ -902,6 +900,17 @@ export const RECORDS_SERVER_READ_MAX = FREE_APP_RECORDS
 /** The keys of a JSON query a tool may not set: the kind is the tool's, and
  *  a tool reads only its own app. */
 const SERVER_QUERY_FIXED = [`from`, `app`]
+
+/** #VAPP-347: a record event's row as the app's record triggers read it
+ *  (`lib/apps/app-events.ts`): its data now, a deleted row's last data. */
+export async function recordForEvent(app: { id: string; teamId: string }, recordId: string, executor: Executor = defaultDb): Promise<Record<string, unknown> | null> {
+  const [row] = await inRecordsScope(
+    { teamId: app.teamId, appIds: [app.id] },
+    (tx) => tx.select({ data: appRecords.data }).from(appRecords).where(and(eq(appRecords.id, recordId), eq(appRecords.appId, app.id))).limit(1),
+    executor
+  )
+  return row ? ((row.data ?? {}) as Record<string, unknown>) : null
+}
 
 /** The app's live rows of `kind` the member may read, as the evaluator takes
  *  them, capped at `RECORDS_SERVER_READ_MAX` (`truncated` = the cap cut). */

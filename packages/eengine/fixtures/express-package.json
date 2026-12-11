@@ -91,7 +91,9 @@
           "share": { "type": "array" },
           "exposes": { "type": "array", "$comment": "VAPP-315: format 6 records READ exposes (run.records list/get), served by the records service as in Part II §8" },
           "queryTests": { "type": "array", "$comment": "VAPP-315: format 6 expression and query tests (Part II §11, exponential-ui host/tests.ts), kept for the UI side the format 6 runner checks" },
-          "catalogs": { "type": "array", "items": { "type": "object" }, "$comment": "#VAPP-316: the catalog envelopes (kind catalog) the app's `uses` pin, delivered with it (resolveCatalogUses)" }
+          "catalogs": { "type": "array", "items": { "type": "object" }, "$comment": "#VAPP-316: the catalog envelopes (kind catalog) the app's `uses` pin, delivered with it (resolveCatalogUses)" },
+          "events": { "type": "array", "items": { "type": "object", "required": ["name"], "additionalProperties": false, "properties": { "name": { "type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9_]{0,47}(\\.[a-z][a-z0-9_]{0,47}){0,3}$" }, "payloadSchema": { "type": "object" } } }, "$comment": "#VAPP-347: what the app emits (express-events.json `eventDecls`, `emitName`); the hosts and the server read it, the engine never does" },
+          "on": { "type": "array", "items": { "type": "object", "required": ["event"], "additionalProperties": false, "properties": { "event": { "type": "string", "minLength": 1, "maxLength": 128 }, "args": { "type": "object" }, "run": { "$ref": "#/$defs/ident" } } }, "$comment": "#VAPP-347: what the app listens to (express-events.json `matchHandlers`)" }
         }
       },
       "record": {

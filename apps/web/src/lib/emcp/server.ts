@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server"
+import { registerAppEventsPoll } from "./app-events-poll"
 import { users } from "@/db/auth-schema"
 import { registerNounTools } from "./nouns"
 import { registerExponentialApps } from "./apps"
@@ -80,6 +81,8 @@ export function createExponentialMcpServer(
     registerTasks(server, context)
     // #EXP-2678: SEP-3415 events/list + events/poll (events/stream: gate.ts).
     registerEvents(server, access, context)
+    // #VAPP-347: an app view's live events (app-only, app-events-poll.ts).
+    registerAppEventsPoll(server, user.id, access)
   }
   return server
 }

@@ -118,13 +118,16 @@ export interface ExpressRunDeps {
   now?: () => Date
   rand?: () => string
   writeId?: () => string
+  /** #VAPP-347: the run's origin (default `gesture`: a press; an app
+   *  handler the server runs on an event is `trigger`). */
+  origin?: Invocation[`origin`]
 }
 
 export type ExpressRunResult = { ok: true; writes: CommitWrite[]; calls: HostCall[] } | { error: string }
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? []) === JSON.stringify(b ?? [])
 
-/** Run one press of `action` (origin `gesture`) to the end: engine, commit, ui. */
+/** Run one press of `action` (origin `gesture`, or `deps.origin`) to the end: engine, commit, ui. */
 export async function runExpressAction(app: ExpressApp, appId: string, action: string, args: Record<string, unknown>, deps: ExpressRunDeps): Promise<ExpressRunResult> {
   const fail = (message: string): ExpressRunResult => {
     deps.failed(message)
@@ -135,7 +138,7 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
   const invocation: Invocation = {
     action,
     args: hostArgs({ body: app.body, action, args, rows: deps.rows, inputs: { now: now.toISOString(), ...deps.inputs?.(now) } }),
-    origin: `gesture`,
+    origin: deps.origin ?? `gesture`,
     now: now.toISOString(),
     rand: deps.rand?.() ?? randHex(),
     device: deps.device,

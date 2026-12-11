@@ -17,6 +17,12 @@
 //     else asks: `consent`);
 //   - app_navigate → the view's screen shell; a link → `ui/open-link`.
 // Every write re-reads the bindings (the web host repaints off sync).
+// #VAPP-347: a format 7 app with `on` handlers is LIVE here too: while a
+// handler is active for the open screen's params, the view polls the
+// app-only `exponential_events_poll` (MCP Apps `_meta.ui.visibility:
+// ["app"]`, SEP-3415 `events/poll` semantics: an opaque cursor, `hasMore` =
+// poll again now, `nextPollMs` behind a 1 s floor) and re-reads every
+// binding when one of its events arrives (`pollAppEvents`).
 
 import { ExponentialHost, type AppPackage, type FunctionCallInfo, type HostFunction, type HostOptions, type MediaRequest, type ParsedSource, type SourceEmit } from "@exponential_app/eui"
 import { RECORDS_SCHEME, kindComputed, kindRefs, parseRecordsQuery, recordsValue, type RecordRow } from "@exponential_app/eui/host/query"
@@ -27,6 +33,7 @@ import { confirmFor } from "@exp/emcp/elicitation"
 import { appMediaAllowed } from "@exp/domain-contract/apps"
 import { hostZone, zoneDay } from "@exp/domain-contract/team-zone"
 import { appExtensionCatalog } from "@exp/ui"
+import { handlerParams } from "@exp/eengine/express-events"
 import { toolJson, type GenuiAppRead } from "./result"
 
 export interface ToolAnswer {
@@ -120,7 +127,10 @@ export class McpDataStore {
       if (name === `members`) return (await this.members()) as unknown as Record<string, unknown>[]
       const [tool, args] = SOURCE_READS[name]
       const rows = await callJson<unknown>(this.call, tool, { op: `list`, teamId: this.teamId, ...args }).catch(() => [])
-      return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : []
+      // #VAPP-347: a view noun's list (issues) answers `{items, page}` outside
+      // a session (lib/emcp/view-results.ts), every other one the bare rows.
+      const items = Array.isArray(rows) ? rows : rows && typeof rows === `object` && Array.isArray((rows as { items?: unknown }).items) ? (rows as { items: unknown[] }).items : []
+      return items as Record<string, unknown>[]
     })
   }
 
@@ -388,4 +398,71 @@ export function createMcpAppHost(options: McpAppHostOptions): McpAppHost {
     options.origin,
     store
   )
+}
+
+// ── #VAPP-347: live events ────────────────────────────────────────────────
+
+/** The app-only tool the view polls (never listed to the model). */
+export const EVENTS_POLL_TOOL = `exponential_events_poll`
+/** SEP-3415 `### Poll-Based Delivery`: a client floor under `nextPollMs`. */
+export const POLL_FLOOR_MS = 1_000
+/** The wait when the server names none, and after a failed poll. */
+export const POLL_IDLE_MS = 3_000
+export const POLL_RETRY_MS = 10_000
+
+/** Does any of the app's handlers listen while a screen with `params` is
+ *  open (express-events.json: a `$params` it does not bind = inactive)? */
+export function handlersActive(on: unknown[] | undefined, params: Record<string, unknown>): boolean {
+  return (on ?? []).some((h) => {
+    if (!h || typeof h !== `object` || typeof (h as { event?: unknown }).event !== `string`) return false
+    return handlerParams(h as { args?: unknown }).every((p) => params[p] !== undefined && params[p] !== null && params[p] !== ``)
+  })
+}
+
+export interface EventsPollAnswer {
+  events?: Array<{ eventId: string; name: string; timestamp: string; data: unknown }>
+  cursor?: string | null
+  hasMore?: boolean
+  truncated?: boolean
+  nextPollMs?: number
+}
+
+/** Polls the app's events for the open screen until stopped: every batch
+ *  with an event (or a `truncated` gap: something was missed) calls
+ *  `onEvents`. A first poll without a cursor starts at now. A refused tool
+ *  (a server before P4) ends the loop. */
+export function pollAppEvents(options: {
+  call: CallTool
+  app: Pick<GenuiAppRead, `slug` | `teamId`>
+  params: Record<string, string>
+  onEvents: (events: NonNullable<EventsPollAnswer[`events`]>) => void
+  sleep?: (ms: number) => Promise<void>
+}): () => void {
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  let live = true
+  void (async () => {
+    let cursor: string | null = null
+    while (live) {
+      let wait = POLL_IDLE_MS
+      try {
+        const answer = toolJson(await options.call(EVENTS_POLL_TOOL, { slug: options.app.slug, teamId: options.app.teamId, params: options.params, cursor }))
+        if (!answer.ok) {
+          if (/unknown tool|not found|undeclared/i.test(answer.message)) return
+          throw new Error(answer.message)
+        }
+        const data = (answer.data ?? {}) as EventsPollAnswer
+        const events = Array.isArray(data.events) ? data.events : []
+        if (!live) return
+        if (events.length > 0 || (data.truncated && cursor !== null)) options.onEvents(events)
+        cursor = typeof data.cursor === `string` ? data.cursor : cursor
+        wait = data.hasMore ? 0 : Math.max(POLL_FLOOR_MS, typeof data.nextPollMs === `number` ? data.nextPollMs : POLL_IDLE_MS)
+      } catch {
+        wait = POLL_RETRY_MS
+      }
+      if (wait > 0) await sleep(wait)
+    }
+  })()
+  return () => {
+    live = false
+  }
 }

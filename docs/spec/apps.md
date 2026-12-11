@@ -78,6 +78,8 @@ Danny's calls (2026-12-02): all ten in v1; unsafe components first-party and rev
 | `actions` | `{name: {params, requires?, uses: [port], on?: [Trigger], expose?, steps: [Step], ensures?}}` |
 | `screens` | format 6 A2UI 1.0 screens, unchanged; `Event("name")` runs action `name` with origin `gesture` |
 | `tests` | `[{name, given, run, expect}]`, the same shape as `express-actions.json` cases |
+| `events` | `[{name, payloadSchema?}]`: what the app emits on the team event log (§7.0; hosts and the server read it, the engine never does) |
+| `on` | `[{event, args?, run?}]`: what the app listens to on the team event log (§7.0) |
 
 **Types** are strings in one small grammar: `Int`, `Dec`, `Money`, `Text`, `Bool`, `Date`, `DateTime`, `File`, `enum(a, b, …)`, `Ref<Kind>`, `List<T>`, `T?`, a record kind name (an embedded value), and in port signatures a port-kind shape name. `Money` is `Dec` with a display hint (typing treats them as one type).
 
@@ -770,6 +772,26 @@ The complete list: records writes, MCP operations, toasts, navigation and links.
 
 > Rule: **one trigger runs one binding.** No chains, no branches, no loops. Anything with judgement is handed to an agent. This keeps clear of the dead "standalone automations / workflows" (decided 2026-11-01).
 
+### 7.0 Listen and emit on the team event log (✅ #VAPP-347, event core P4 of #VAPP-346)
+
+An app is a citizen of the team event log (`@exp/emcp` `events.json`: every row has `seq`, `name`, `board_id`, `subject`, `origin`). The contract is `packages/eengine/fixtures/express-events.json` (its `$comment` is the spec; TS `@exp/eengine/express-events`, Rust `eengine::events`, Swift and Kotlin through eengine-ffi `expressEvents`); the server half is `apps/web/src/lib/apps/app-events.ts`.
+
+```jsonc
+// body of a format 7 app
+"events": [{ "name": "card_moved", "payloadSchema": { "type": "object", "required": ["issueId", "to"], "properties": { "issueId": { "type": "string" }, "to": { "type": "string" } } } }],
+"on": [
+  { "event": "issue.*", "args": { "boardId": "$params.board" } },          // a screen handler: views on that board re-read
+  { "event": "issue.created", "run": "triage" },                            // an app handler: the server runs `triage`
+  { "event": "hook.$app.stripe", "run": "paid" }                            // its own webhook, body as the `body` arg
+]
+```
+
+- **Emit.** An action's `exponential` port call `events.emit(name, payload)` lands as `app.<slug>.<name>` once the payload holds the declared schema (`undeclaredEvent`, `badPayload`); a body without `events` keeps today's free names. Every committed record write is `app.<slug>.record.<create|update|delete>` (ids only), every verified webhook delivery `hook.<slug>.<hook>` (ids only; the body stays with the delivery). They are listed beside the builtins (`appEventDescriptors`, SEP-3415 `events/list`).
+- **Listen.** `event` is a pattern (`*` one segment, a trailing `*` one or more, `$app` = the app's slug); `args` filter by equality on the row's `boardId`/`subject` or a payload field; `$params.<p>` binds an open screen's param. A handler without `$params` and with `run` is an **app handler**: the server runs that action (engine, origin `trigger`, the app's owner, the published version, its `exponential` calls behind the app's grants like any automation) once per event, no agent and no session, audited `automation:on_<index>`, counted in the app's 30 a minute. A handler with `$params` is a **screen handler**: a view whose open screen binds it re-reads its bindings on a match.
+- **One subscribe → run.** The record triggers of §7.1 fire from the app's own `app.<slug>.record.<op>` events, not from the write; webhook deliveries are `hook.` events whose handlers run with the delivery. Each (app, seq, handler) runs once (`app_event_runs`); the watchdog's catch-up re-reads each app's log from its cursor in the log's reading order (`(tx_id, seq)` of P1). **Loop guard:** whatever a handler or trigger run writes or emits carries origin `run:<appId>` and runs nothing (no chaining, as before); an app's own presses (`app:<id>`) still do.
+- **Live views elsewhere.** Our clients stay live through Electric. The same app in an MCP Apps host (Claude, ChatGPT) runs in the genUI view (`ui://exponential/genui`, `packages/mcp-apps/src/genui/mcp-host.ts`), which polls the app-only `exponential_events_poll` (`_meta.ui.visibility: ["app"]`: the host never lists it to the model) while a handler listens on the open screen and re-reads on events: MCP Apps' own live-data pattern (a view calling app-only tools, SEP-1865 `#### Visibility:`, `#### 3. Interactive Updates`) with SEP-3415 `### Poll-Based Delivery` semantics (opaque cursor, `hasMore` = poll again now, `nextPollMs` behind a 1 s floor). The example is `samples/apps/live/board-kanban`.
+- **Client floor:** none. `events` and `on` are not engine keys (`ENGINE_BODY_KEYS`): every host and engine before P4 ignores them and runs the app as before; only a desktop's local-file install validates the envelope schema, which takes them from this version on. The new tables are server-only.
+
 ### 7.1 Triggers
 
 ✅ #EXP-1829 (ONE trigger system, replacing A1's package `automations`): an app's automations are **its agent's triggers** (`agents.triggers`, the same list as every agent's, Settings › Agents and the app's Events tab ×4). They are not part of the package any more: `apps upsert` refuses `automations`, and an old app file's `automations` become the new agent's triggers on import. The agent is created with the app (`apps.agent_id`); its root session is the app's editor. ✅ #FEED-364: every app has it: an app created before #EXP-1829 gets one through `apps.ensureAgent` / `exponential_apps_write {op: "ensure_agent"}` and the boot backfill; a new app's agent slot is its creator's default device when that device is shared with the team (`apps.json` `agentSlot`). Its Device, Account and Model are the app Settings' Agent group ×4.
@@ -790,7 +812,7 @@ The contract is `packages/emcp/fixtures/automations.json` (TS `@exp/emcp/automat
 - **When** (a trigger's `kind`):
   - `schedule {cron, tz?}`: a 5-field cron (names, ranges, steps), read in `tz` (UTC when absent). The watchdog tick runs the latest due minute since its last check, caught up once after downtime (24 h), never twice. A schedule that runs a binding fires at most every 15 minutes.
   - `event {name}`: the team stream (`issue.created`, `pr.merged`, `session.ended`… or any `events_emit` name). A run starts once the event is committed.
-  - `record {record, op}` (an app's agent only): a committed create/update/delete of a declared kind (members' writes, package actions, tools). A write the app's own agent made never wakes it.
+  - `record {record, op}` (an app's agent only): a committed create/update/delete of a declared kind (members' writes, package actions, tools). A write the app's own agent made never wakes it. #VAPP-347: it fires from the write's `app.<slug>.record.<op>` event (§7.0), once per event.
   - `webhook {name}` (an app's agent only, §7.2): a signed `POST` to the app's hook URL; the body is `${event.body.<path>}`.
 - **What it does:**
   - By default it **wakes the agent**: a `trigger_fired` card into its owner's conversation (the app's root), `prompt` (optional, any agent) as the card's text with its templates filled, record and webhook data in a fenced block marked as data.

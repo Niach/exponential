@@ -409,6 +409,50 @@ do { _ = try expressHostState(requestJson: "{\"rows\": 1}"); check(false, "malfo
 catch EngineError.Invalid { check(true, "") }
 catch { check(false, "malformed host state: \(error)") }
 
+// #VAPP-347 express-events: an app's events on the team log, every section through `expressEvents`.
+let ev = fixture("express-events.json")
+func events(_ id: String, _ req: J) -> J { call(id) { try expressEvents(requestJson: req.text) } }
+check(events("limits", obj(("fn", .str("limits")))) == ev["limits"], "events limits")
+for c in ev["nameCases"].l {
+    let a = c["args"].l
+    let fn = c["fn"].s ?? ""
+    let req: J
+    switch fn {
+    case "appEventName": req = obj(("fn", .str("names")), ("slug", a[0]), ("name", a[1]))
+    case "recordEventName": req = obj(("fn", .str("names")), ("slug", a[0]), ("op", a[1]))
+    case "hookEventName": req = obj(("fn", .str("names")), ("slug", a[0]), ("hook", a[1]))
+    default: req = obj(("fn", .str("names")), ("appId", a[0]))
+    }
+    check(events(fn, req)[fn] == c["expect"], "events name \(fn)")
+}
+for c in ev["declareCases"].l {
+    let got = events(c["id"].s ?? "", obj(("fn", .str("decls")), ("body", c["body"])))
+    check(got == c["expect"], "\(c["id"].text): decls \(got.text)")
+}
+for c in ev["emitCases"].l {
+    let got = events(c["id"].s ?? "", obj(("fn", .str("emit")), ("slug", c["slug"]), ("body", c["body"]), ("name", c["emit"]["name"]), ("payload", c["emit"]["payload"])))
+    check(got == c["expect"], "\(c["id"].text): emit \(got.text)")
+}
+for c in ev["descriptorCases"].l {
+    let got = events(c["id"].s ?? "", obj(("fn", .str("descriptors")), ("slug", c["slug"]), ("body", c["body"])))
+    check(got == c["expect"], "\(c["id"].text): descriptors \(got.text)")
+}
+for c in ev["patternCases"].l {
+    let got = events("pattern", obj(("fn", .str("pattern")), ("pattern", c["pattern"]), ("name", c["name"]), ("slug", c["slug"])))
+    check(got == obj(("matches", c["expect"])), "pattern \(c["pattern"].text) ~ \(c["name"].text): \(got.text)")
+}
+for c in ev["matchCases"].l {
+    let got = events(c["id"].s ?? "", obj(("fn", .str("match")), ("app", obj(("slug", c["slug"]))), ("body", c["body"]), ("event", c["event"]), ("params", c["params"])))
+    check(got == c["expect"], "\(c["id"].text): match \(got.text)")
+}
+for c in ev["replayCases"].l {
+    let got = events(c["id"].s ?? "", obj(("fn", .str("replay")), ("app", obj(("slug", c["slug"]))), ("body", c["body"]), ("cursor", c["cursor"]), ("events", c["events"])))
+    check(got == c["expect"], "\(c["id"].text): replay \(got.text)")
+}
+do { _ = try expressEvents(requestJson: "{\"fn\": \"nope\"}"); check(false, "unknown events fn") }
+catch EngineError.Invalid { check(true, "") }
+catch { check(false, "unknown events fn: \(error)") }
+
 // The app's wrapper (AppExpress): the i64 case commits through it, `end` exact.
 final class WrapperPorts: AppExpressPorts {
     func call(package: String, port: String, op: String, argsJson: String) throws -> String {

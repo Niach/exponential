@@ -180,6 +180,20 @@ const subscribe = (w: { token: string }, path: string, extra: Record<string, unk
   })
 
 const at = (path: string) => received.filter((r) => r.path === path)
+
+// #EXP-2701: CI runs the real-DB files side by side on ONE database; a row is
+// read only once every older transaction has finished (the horizon,
+// events-feed.ts), so another file's open transaction delays it. Enqueue
+// until the user's outbox has the rows, never assume one pass sees them.
+vi.setConfig({ testTimeout: 60_000 })
+async function enqueueFor(userId: string, count = 1): Promise<void> {
+  const deadline = Date.now() + 45_000
+  while ((await deliveriesOf(userId)).length < count && Date.now() < deadline) {
+    await enqueueWebhookEvents()
+    if ((await deliveriesOf(userId)).length >= count) return
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+}
 const deliveriesOf = async (userId: string) =>
   db
     .select({ status: eventWebhookDeliveries.status, attempts: eventWebhookDeliveries.attempts, kind: eventWebhookDeliveries.kind, lastError: eventWebhookDeliveries.lastError })
@@ -213,7 +227,7 @@ describe.skipIf(!ready.ok || !openssl)(`/api/mcp events/subscribe (real db, #EXP
 
     // The rotation dual-signs: a delivery verifies under either secret.
     await emit(w.teamId, `issue.updated`, { issueId: crypto.randomUUID(), boardId: w.boardId, fields: [`title`] })
-    await enqueueWebhookEvents()
+    await enqueueFor(w.userId)
     await deliverDueWebhooks()
     const event = at(path).find((r) => r.json.eventId)!
     expect(event.headers[`webhook-signature`]!.split(` `)).toHaveLength(2)
@@ -250,7 +264,7 @@ describe.skipIf(!ready.ok || !openssl)(`/api/mcp events/subscribe (real db, #EXP
     expect(sub.error).toBeUndefined()
     const row = await emit(w.teamId, `issue.updated`, { issueId: crypto.randomUUID(), boardId: w.boardId, fields: [`priority`] })
     await emit(w.teamId, `issue.updated`, { issueId: crypto.randomUUID(), boardId: crypto.randomUUID(), fields: [`title`] })
-    expect(await enqueueWebhookEvents()).toBeGreaterThanOrEqual(1)
+    await enqueueFor(w.userId)
     await deliverDueWebhooks()
     const events = at(path).filter((r) => !r.json.type)
     expect(events).toHaveLength(1)
@@ -277,7 +291,7 @@ describe.skipIf(!ready.ok || !openssl)(`/api/mcp events/subscribe (real db, #EXP
     script.set(path, [503, 410])
     await subscribe(w, path)
     await emit(w.teamId, `issue.updated`, { issueId: crypto.randomUUID(), boardId: w.boardId, fields: [`title`] })
-    await enqueueWebhookEvents()
+    await enqueueFor(w.userId)
     await deliverDueWebhooks()
     expect(await deliveriesOf(w.userId)).toEqual([{ status: `pending`, attempts: 1, kind: `event`, lastError: `http_5xx` }])
     await deliverDueWebhooks() // not due yet (30 s)
@@ -300,7 +314,7 @@ describe.skipIf(!ready.ok || !openssl)(`/api/mcp events/subscribe (real db, #EXP
     await db.delete(teamMembers).where(and(eq(teamMembers.teamId, w.teamId), eq(teamMembers.userId, w.userId)))
     invalidateMembershipCaches()
     await emit(w.teamId, `issue.updated`, { issueId: crypto.randomUUID(), boardId: w.boardId, fields: [`title`] })
-    await enqueueWebhookEvents()
+    await enqueueFor(w.userId)
     await deliverDueWebhooks()
     const bodies = at(path).filter((r) => r.json.type !== `verification`)
     expect(bodies.map((r) => r.json)).toEqual([
@@ -326,21 +340,28 @@ describe.skipIf(!ready.ok || !openssl)(`/api/mcp events/subscribe (real db, #EXP
   })
 })
 
-/** Reads SSE frames off a stream until `until` holds (or 10 s pass). */
+/** Reads SSE frames off a stream until `until` holds; throws with what it
+ *  saw after 45 s. #EXP-2701: ONE read is in flight per reader across calls
+ *  (a timed-out `read()` raced and dropped used to swallow the next chunk,
+ *  the very frame the test waited for), and a partial frame carries over. */
+const readerState = new WeakMap<ReadableStreamDefaultReader<Uint8Array>, { buffer: string; pending: ReturnType<ReadableStreamDefaultReader<Uint8Array>[`read`]> | null; decoder: TextDecoder }>()
 async function frames(reader: ReadableStreamDefaultReader<Uint8Array>, until: (all: any[]) => boolean): Promise<any[]> {
-  const decoder = new TextDecoder()
+  let state = readerState.get(reader)
+  if (!state) readerState.set(reader, (state = { buffer: ``, pending: null, decoder: new TextDecoder() }))
   const all: any[] = []
-  let buffer = ``
-  const deadline = Date.now() + 10_000
-  while (!until(all) && Date.now() < deadline) {
-    const chunk = await Promise.race([reader.read(), new Promise<null>((resolve) => setTimeout(() => resolve(null), 200))])
+  const deadline = Date.now() + 45_000
+  while (!until(all)) {
+    if (Date.now() > deadline) throw new Error(`no matching SSE frame within 45 s; saw ${JSON.stringify(all.map((f) => f.method ?? Object.keys(f)))}`)
+    state.pending ??= reader.read()
+    const chunk = await Promise.race([state.pending, new Promise<null>((resolve) => setTimeout(() => resolve(null), 200))])
     if (!chunk) continue
+    state.pending = null
     if (chunk.done) break
-    buffer += decoder.decode(chunk.value, { stream: true })
+    state.buffer += state.decoder.decode(chunk.value, { stream: true })
     let at: number
-    while ((at = buffer.indexOf(`\n\n`)) >= 0) {
-      const frame = buffer.slice(0, at)
-      buffer = buffer.slice(at + 2)
+    while ((at = state.buffer.indexOf(`\n\n`)) >= 0) {
+      const frame = state.buffer.slice(0, at)
+      state.buffer = state.buffer.slice(at + 2)
       const data = frame.split(`\n`).find((line) => line.startsWith(`data: `))
       if (data) all.push(JSON.parse(data.slice(6)))
     }

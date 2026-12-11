@@ -12,7 +12,7 @@
 //!   claude/codex — plus `git`, EXP-201) and re-runs whenever the settings
 //!   change.
 //! - [`LocalSessions`] — the sessions THIS process hosts, keyed by their
-//!   `sessions` row id (EXP-1294). [`host_prepared`] registers one when the
+//!   `sessions` row id (EXP-1294). [`begin_host`] registers one when the
 //!   pickup ([`crate::session_pickup`]) launches a queued row; the engine's
 //!   exit edge drops it. EXP-105: app quit ends every hosted session
 //!   ([`install_quit_hook`]).
@@ -24,7 +24,7 @@
 //!
 //! EXP-1294: there is no local launch path any more. Every start is a
 //! `sessions.send` row; the hosting device picks it up from its shapes
-//! (`coding::pickup`) and [`host_prepared`] is the engine start plus its
+//! (`coding::pickup`) and [`begin_host`] is the engine start plus its
 //! registration.
 
 use std::collections::HashMap;
@@ -85,6 +85,116 @@ pub struct CodingHub {
     pub agent_status: Option<coding::agent_usage::AgentStatusPayload>,
 }
 
+/// #EXP-2659: the ONE writer of the hub's settings.json saves. A save sets
+/// the hub's settings at once and queues the file write here: the
+/// `settings-writer` thread takes `settings.json.lock` (shared with the CLI
+/// daemon, whose holders rewrite and fsync it) and fsyncs, off the main
+/// thread. Saves coalesce to the newest.
+///
+/// The generations keep the disk readers honest: while a save is queued
+/// ([`Self::is_current`] = false) the file is OLDER than the hub, so the
+/// beat never takes it for another writer's change and never adopts it
+/// back over the hub (that would undo the edit).
+#[derive(Clone)]
+pub(crate) struct SettingsWriter {
+    inner: Arc<SettingsWriterInner>,
+}
+
+struct SettingsWriterInner {
+    /// The newest save queued (0 = none).
+    queued: std::sync::atomic::AtomicU64,
+    /// The newest save on disk (or failed: it stays the hub's copy).
+    written: std::sync::atomic::AtomicU64,
+    tx: std::sync::Mutex<std::sync::mpsc::Sender<(u64, PathBuf, Settings)>>,
+    /// A failed write's message, for the foreground's failure toast
+    /// ([`SettingsWriter::toast_failures`]).
+    failures: (flume::Sender<String>, flume::Receiver<String>),
+}
+
+impl SettingsWriter {
+    pub(crate) fn new() -> Self {
+        let (tx, rx) = std::sync::mpsc::channel::<(u64, PathBuf, Settings)>();
+        let inner = Arc::new(SettingsWriterInner {
+            queued: std::sync::atomic::AtomicU64::new(0),
+            written: std::sync::atomic::AtomicU64::new(0),
+            tx: std::sync::Mutex::new(tx),
+            failures: flume::unbounded(),
+        });
+        let weak = Arc::downgrade(&inner);
+        let _ = std::thread::Builder::new().name("settings-writer".into()).spawn(move || {
+            while let Ok(mut next) = rx.recv() {
+                // Coalesce: only the newest queued save is written.
+                while let Ok(newer) = rx.try_recv() {
+                    next = newer;
+                }
+                let (generation, path, mut settings) = next;
+                keep_last_used_agent(&mut settings, &path);
+                let saved = settings.save(&path);
+                let Some(inner) = weak.upgrade() else { return };
+                if let Err(err) = saved {
+                    log::warn!("[ui] saving the settings failed: {err}");
+                    let _ = inner.failures.0.send(err.to_string());
+                }
+                inner.written.fetch_max(generation, Ordering::SeqCst);
+            }
+        });
+        Self { inner }
+    }
+
+    /// Queue `settings` for `path`; never waits on the file.
+    pub(crate) fn save(&self, path: &Path, settings: Settings) {
+        let generation = self.inner.queued.fetch_add(1, Ordering::SeqCst) + 1;
+        let sent = self.inner.tx.lock().unwrap_or_else(|e| e.into_inner()).send((generation, path.to_path_buf(), settings));
+        if sent.is_err() {
+            // No writer thread: nothing is pending.
+            self.inner.written.fetch_max(generation, Ordering::SeqCst);
+        }
+    }
+
+    /// Every queued save has landed: settings.json is at least as new as
+    /// the hub's copy.
+    pub(crate) fn is_current(&self) -> bool {
+        self.inner.written.load(Ordering::SeqCst) >= self.inner.queued.load(Ordering::SeqCst)
+    }
+
+    /// A failed write's message, as the writer thread reports it.
+    pub(crate) fn failures(&self) -> flume::Receiver<String> {
+        self.inner.failures.1.clone()
+    }
+
+    /// feedback-states.json: a failed action is a toast. A write that failed
+    /// on the writer thread is toasted on the active window, on the main
+    /// thread. Once per process (the hub's creation).
+    pub(crate) fn toast_failures(&self, cx: &mut App) {
+        let failures = self.failures();
+        cx.spawn(async move |cx| {
+            while let Ok(err) = failures.recv_async().await {
+                let _ = cx.update(|cx| crate::toast::show_in_active_window(settings_save_failed(&err), cx));
+            }
+        })
+        .detach();
+    }
+
+    /// The process's writer.
+    pub(crate) fn global() -> Self {
+        static WRITER: std::sync::OnceLock<SettingsWriter> = std::sync::OnceLock::new();
+        WRITER.get_or_init(SettingsWriter::new).clone()
+    }
+}
+
+/// The failed-save toast (the app's failed-action toast).
+pub(crate) fn settings_save_failed(err: &str) -> crate::toast::Toast {
+    crate::action_error::failed_toast("save", "the settings", Some(err.to_string()))
+}
+
+/// #EXP-2659: whether settings.json moved under the hub (another writer:
+/// the launcher's last used stamp, the CLI daemon), so the hub adopts it.
+/// Never while one of the hub's own saves is still queued: the file is then
+/// simply older than the hub.
+pub(crate) fn settings_moved_on_disk(writer: &SettingsWriter, path: &Path, hub: &Settings) -> bool {
+    writer.is_current() && Settings::load(path) != *hub
+}
+
 struct CodingHubGlobal(Entity<CodingHub>);
 
 impl gpui::Global for CodingHubGlobal {}
@@ -122,6 +232,7 @@ impl CodingHub {
             agent_status: None,
         });
         cx.set_global(CodingHubGlobal(hub.clone()));
+        SettingsWriter::global().toast_failures(cx);
         Self::refresh_doctor(&hub, cx);
         hub
     }
@@ -198,9 +309,11 @@ impl CodingHub {
         cx: &mut App,
     ) -> Result<(), String> {
         let (result, settings_path) = hub.update(cx, |this, cx| {
-            keep_last_used_agent(&mut settings, &this.settings_path);
-            let result = main_wait::waited("settings.save", || settings.save(&this.settings_path))
-                .map_err(|err| format!("Could not save settings: {err}"));
+            // #EXP-2659: the file write is the settings writer's (off the
+            // main thread); the hub's copy is the truth at once.
+            settings.default_agent = this.settings.default_agent;
+            SettingsWriter::global().save(&this.settings_path, settings.clone());
+            let result: Result<(), String> = Ok(());
             coding::computer::set_work_display(settings.computer_use_display_id.clone());
             this.settings = settings.clone();
             cx.notify();
@@ -238,16 +351,13 @@ impl CodingHub {
     ///
     /// [`save_settings`]: Self::save_settings
     pub fn save_ui_prefs(hub: &Entity<CodingHub>, mut settings: Settings, cx: &mut App) {
-        let result = hub.update(cx, |this, cx| {
-            keep_last_used_agent(&mut settings, &this.settings_path);
-            let result = main_wait::waited("settings.save", || settings.save(&this.settings_path));
+        hub.update(cx, |this, cx| {
+            // #EXP-2659: written by the settings writer, off the main thread.
+            settings.default_agent = this.settings.default_agent;
+            SettingsWriter::global().save(&this.settings_path, settings.clone());
             this.settings = settings;
             cx.notify();
-            result
         });
-        if let Err(err) = result {
-            log::warn!("[ui] persisting the ui prefs failed: {err}");
-        }
     }
 
     /// EXP-484: re-collect this machine's agent status (who each CLI is
@@ -983,21 +1093,28 @@ impl engine::EngineHost for DesktopEngineHost {
 /// ([`crate::session_pickup`]). It never touches a window: whoever started
 /// the session already navigated to it (the composer lands on its root).
 ///
-/// The ORDER below is the whole function: every step is an invariant some
-/// earlier bug bought.
+/// #EXP-2659: three hops, so the engine start (the run registry's
+/// machine-wide flock, the worktree's git calls, a codex spawn) never runs
+/// on the main thread: [`begin_host`] on the foreground, [`HostStart::run`]
+/// on the background executor, [`finish_host`] on the foreground.
+///
+/// The ORDER is the whole flow: every step is an invariant some earlier bug
+/// bought.
 ///
 /// 1. `launch_hold` comes out first (EXP-478) — anything that consumes
 ///    `prepared` afterwards would drop the gate pre-spawn.
 /// 2. The kill watch is registered BEFORE `engine::start` (D14) so no
 ///    `ended` edge can land in the gap between the row existing and the
 ///    engine reading its feed.
-/// 3. The exit drain is spawned before the start for the same reason.
+/// 3. The exit channel exists before the start; its drain starts once the
+///    session is registered (an exit that lands meanwhile waits in it, so
+///    its `LocalSessions::remove` never runs before the insert).
 /// 4. The hold is dropped only after `LocalSessions` registered the session,
 ///    so the auto-prune never sees an unheld worktree.
-pub(crate) fn host_prepared(
+pub(crate) fn begin_host(
     mut prepared: coding::PreparedLaunch,
     cx: &mut App,
-) -> Result<engine::EngineSession, String> {
+) -> Result<(HostStart, HostFinish), String> {
     // EXP-478, before anything can consume `prepared`.
     let launch_hold = prepared.launch_hold.take();
 
@@ -1010,10 +1127,6 @@ pub(crate) fn host_prepared(
     let agent = prepared.agent;
     // EXP-444: the row's starter (a teammate's start on this shared machine).
     let started_by_id = crate::session_data::session(&session_id, cx).and_then(|row| row.user_id);
-    // EXP-1292: a team agent's ROOT never ends — its engine idles the row on
-    // exit. `prepare` recorded the kind in the run record a moment ago.
-    let persistent = coding::run_registry::get(&coding_data_dir(cx), &session_id)
-        .is_some_and(|record| record.kind.is_persistent());
     let run_cleanup = prepared.run_cleanup.clone();
     // EXP-792: the team MCP servers this run starts WITHOUT — logged; the
     // run's own transcript carries the warning.
@@ -1046,12 +1159,121 @@ pub(crate) fn host_prepared(
 
     let sessions = LocalSessions::global(cx);
     let (exit_tx, exit_rx) = flume::bounded::<engine::EngineExit>(1);
+
+    // D14: registered with our `cx` before the engine exists, so an `ended`
+    // row that lands during the handshake is not lost.
+    let kill = crate::steer_wiring::register_kill_feed(&session_id, cx);
+    let start = engine::EngineStart {
+        prepared,
+        trpc: Arc::clone(&trpc),
+        runtime,
+        data_dir: coding_data_dir(cx),
+        account_id: account.id,
+        own_user_id: Some(account.user_id),
+        // REV2-17 + the agent's MCP bearer.
+        personal_key: crate::steer_wiring::personal_key(cx),
+        // [`HostStart::run`] reads it (the run registry, off the main thread).
+        persistent: false,
+        foreign_host: crate::steer_wiring::foreign_host(started_by_id.as_deref(), cx),
+        // EXP-1005: the desktop runs the account-rotation beat.
+        rotation_host: true,
+        publish: true,
+        kill,
+        // The session screen reads the feed through `EngineSession::subscribe`;
+        // the sink's PRESENCE tells the engine this host renders locally.
+        local_sink: Some(Arc::new(|_| {})),
+    };
+
+    let host = Arc::new(DesktopEngineHost {
+        exits: exit_tx,
+        worktree: worktree.clone(),
+    });
+    Ok((
+        HostStart { start, host },
+        HostFinish { launch_hold, session_id, clone, repository_id, branch, worktree, agent, run_cleanup, issue_ids, trpc, sessions, exit_rx },
+    ))
+}
+
+/// #EXP-2659: [`begin_host`]'s engine start, for the background executor.
+pub(crate) struct HostStart {
+    start: engine::EngineStart,
+    host: Arc<DesktopEngineHost>,
+}
+
+impl HostStart {
+    /// The run registry (a machine-wide flock taken four times), the
+    /// worktree's git calls, the adapter (a codex spawn): off the main
+    /// thread.
+    pub(crate) fn run(self) -> Result<engine::EngineSession, engine::EngineError> {
+        let HostStart { mut start, host } = self;
+        // EXP-1292: a team agent's ROOT never ends — its engine idles the row
+        // on exit. `prepare` recorded the kind in the run record a moment ago.
+        start.persistent = coding::run_registry::get(&start.data_dir, &start.prepared.session_id)
+            .is_some_and(|record| record.kind.is_persistent());
+        engine::start(start, host)
+    }
+}
+
+/// #EXP-2659: what [`finish_host`] registers on the foreground.
+pub(crate) struct HostFinish {
+    launch_hold: Option<coding::launch_gate::LaunchHold>,
+    session_id: String,
+    clone: PathBuf,
+    repository_id: Option<String>,
+    branch: String,
+    worktree: PathBuf,
+    agent: coding::CodingAgent,
+    run_cleanup: Option<coding::RunCleanup>,
+    issue_ids: Vec<String>,
+    trpc: Arc<api::TrpcClient>,
+    sessions: Entity<LocalSessions>,
+    exit_rx: flume::Receiver<engine::EngineExit>,
+}
+
+/// #EXP-2659: the started engine's foreground half — registered, then its
+/// exit drain (an exit that landed during the start waits in the channel).
+pub(crate) fn finish_host(
+    finish: HostFinish,
+    started: Result<engine::EngineSession, engine::EngineError>,
+    cx: &mut App,
+) -> Result<engine::EngineSession, String> {
+    let HostFinish { launch_hold, session_id, clone, repository_id, branch, worktree, agent, run_cleanup, issue_ids, trpc, sessions, exit_rx } = finish;
+    let result = match started {
+        Ok(session) => {
+            // P9: keep the clone's embedded token fresh for the session's life
+            // (released via `LocalSessions::remove` on the exit edge).
+            if let Some(repository_id) = &repository_id {
+                TokenRefreshers::retain(&clone, repository_id, cx);
+            }
+            LocalSessions::insert(
+                &sessions,
+                LocalSession {
+                    session_id: session_id.clone(),
+                    issue_ids,
+                    clone,
+                    branch,
+                    host: LocalSessionHost {
+                        session: session.clone(),
+                    },
+                    agent,
+                    worktree,
+                    run_cleanup,
+                },
+                cx,
+            );
+            Ok(session)
+        }
+        Err(err) => {
+            crate::steer_wiring::unwatch_kill(&session_id, cx);
+            end_row_best_effort(&trpc, &session_id);
+            Err(format!("Could not start the coding session: {err}"))
+        }
+    };
     // The exit edge lands on the engine's thread; this is its foreground half
     // (EXP-283's ordering, verbatim: unwatch before our own `ended` flip can
     // sync back and read as a remote kill).
     {
         let sessions = sessions.downgrade();
-        let session_id = session_id.clone();
         cx.spawn(async move |cx| {
             let Ok(exit) = exit_rx.recv_async().await else {
                 return;
@@ -1079,71 +1301,9 @@ pub(crate) fn host_prepared(
         })
         .detach();
     }
-
-    // D14: registered with our `cx` before the engine exists, so an `ended`
-    // row that lands during the handshake is not lost.
-    let kill = crate::steer_wiring::register_kill_feed(&session_id, cx);
-    let start = engine::EngineStart {
-        prepared,
-        trpc: Arc::clone(&trpc),
-        runtime,
-        data_dir: coding_data_dir(cx),
-        account_id: account.id,
-        own_user_id: Some(account.user_id),
-        // REV2-17 + the agent's MCP bearer.
-        personal_key: crate::steer_wiring::personal_key(cx),
-        persistent,
-        foreign_host: crate::steer_wiring::foreign_host(started_by_id.as_deref(), cx),
-        // EXP-1005: the desktop runs the account-rotation beat.
-        rotation_host: true,
-        publish: true,
-        kill,
-        // The session screen reads the feed through `EngineSession::subscribe`;
-        // the sink's PRESENCE tells the engine this host renders locally.
-        local_sink: Some(Arc::new(|_| {})),
-    };
-
-    let host = Arc::new(DesktopEngineHost {
-        exits: exit_tx,
-        worktree: worktree.clone(),
-    });
-    // #EXP-2653: the run registry (a machine-wide flock), the worktree's
-    // git calls and a codex spawn, all on the main thread.
-    let started = main_wait::waited("engine.start", || engine::start(start, host));
-    let session = match started {
-        Ok(session) => session,
-        Err(err) => {
-            crate::steer_wiring::unwatch_kill(&session_id, cx);
-            end_row_best_effort(&trpc, &session_id);
-            // `launch_hold` releases via RAII with this return.
-            return Err(format!("Could not start the coding session: {err}"));
-        }
-    };
-
-    // P9: keep the clone's embedded token fresh for the session's life
-    // (released via `LocalSessions::remove` on the exit edge).
-    if let Some(repository_id) = &repository_id {
-        TokenRefreshers::retain(&clone, repository_id, cx);
-    }
-    LocalSessions::insert(
-        &sessions,
-        LocalSession {
-            session_id: session_id.clone(),
-            issue_ids,
-            clone,
-            branch,
-            host: LocalSessionHost {
-                session: session.clone(),
-            },
-            agent,
-            worktree,
-            run_cleanup,
-        },
-        cx,
-    );
-    // EXP-478: only now.
+    // EXP-478: only now (an `Err` releases it with the start).
     drop(launch_hold);
-    Ok(session)
+    result
 }
 
 /// End `session_id`'s row off the foreground, best effort: `prepare` already
@@ -1789,6 +1949,115 @@ impl Render for StartCodingControl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2659: the race the settings writer's generations close. A save
+    /// lands in the hub at once and on disk later (the writer waits on
+    /// `settings.json.lock`, here held by the test as another holder would).
+    /// Meanwhile the file is OLDER than the hub: the beat must not read it
+    /// as another writer's change, or adopting it undoes the edit. Once the
+    /// write landed, a real change by another writer is adopted again.
+    #[test]
+    fn the_beat_never_adopts_a_file_older_than_the_hub() {
+        let dir = std::env::temp_dir().join(format!("exp-settings-writer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let with_model = |root: &str| Settings { repos_root: format!("~/{root}"), ..Settings::default() };
+        with_model("old").save(&path).unwrap();
+
+        let writer = SettingsWriter::new();
+        let held = api::settings_lock::locked(&dir);
+        let hub = with_model("new");
+        writer.save(&path, hub.clone());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(Settings::load(&path).repos_root, "~/old", "the write waits on the lock");
+        assert!(!writer.is_current());
+        assert!(!settings_moved_on_disk(&writer, &path, &hub), "a file older than the hub is no move");
+
+        drop(held);
+        wait_current(&writer);
+        assert_eq!(Settings::load(&path).repos_root, "~/new");
+        assert!(!settings_moved_on_disk(&writer, &path, &hub));
+
+        // Another writer (the launcher, the CLI daemon) moves the file.
+        with_model("theirs").save(&path).unwrap();
+        assert!(settings_moved_on_disk(&writer, &path, &hub));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Saves coalesce: the newest queued one is what lands.
+    #[test]
+    fn queued_saves_land_the_newest() {
+        let dir = std::env::temp_dir().join(format!("exp-settings-coalesce-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let writer = SettingsWriter::new();
+        let held = api::settings_lock::locked(&dir);
+        for model in ["a", "b", "c"] {
+            writer.save(&path, Settings { repos_root: format!("~/{model}"), ..Settings::default() });
+        }
+        drop(held);
+        wait_current(&writer);
+        assert_eq!(Settings::load(&path).repos_root, "~/c");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// feedback-states.json: a write that fails on the writer thread comes
+    /// back for the failure toast (`Couldn't save the settings`).
+    #[test]
+    fn a_failed_write_comes_back_for_the_toast() {
+        let dir = std::env::temp_dir().join(format!("exp-settings-fail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // The settings' directory is a file: the save cannot create it.
+        let blocker = dir.join("not-a-dir");
+        std::fs::write(&blocker, "x").unwrap();
+        let writer = SettingsWriter::new();
+        writer.save(&blocker.join("settings.json"), Settings::default());
+        let err = writer.failures().recv_timeout(std::time::Duration::from_secs(5)).expect("the failure is reported");
+        wait_current(&writer);
+        assert!(writer.failures().try_recv().is_err(), "once");
+        let toast = settings_save_failed(&err);
+        assert_eq!(toast.title.as_ref(), "Couldn't save the settings");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #EXP-2659: a save (here an emoji pick's `save_ui_prefs`) never
+    /// waits on `settings.json.lock` on the main thread, however long
+    /// another holder (the CLI daemon, the beat) keeps it.
+    #[gpui::test]
+    fn a_save_never_waits_on_the_settings_lock(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("exp-settings-main-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings_path = dir.join("settings.json");
+        Settings::default().save(&settings_path).unwrap();
+        let (held, holding) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn({
+            let dir = dir.clone();
+            move || {
+                let _lock = api::settings_lock::locked(&dir);
+                held.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+            }
+        });
+        holding.recv().unwrap();
+        let waited = cx.update(|cx| {
+            let hub = cx.new(|_| CodingHub { settings: Settings::default(), settings_path: settings_path.clone(), doctor: DoctorState::default(), agent_status: None });
+            let settings = Settings { repos_root: "~/picked".into(), ..Settings::default() };
+            let started = std::time::Instant::now();
+            CodingHub::save_ui_prefs(&hub, settings, cx);
+            started.elapsed()
+        });
+        holder.join().unwrap();
+        assert!(waited < std::time::Duration::from_millis(500), "the save waited {waited:?} on the lock");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn wait_current(writer: &SettingsWriter) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !writer.is_current() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(writer.is_current(), "the queued save landed");
+    }
 
     /// EXP-758: ⌘Q waits for the ACP engines it just killed, on ONE shared
     /// budget, and never skips a wait outright, or the codex children the

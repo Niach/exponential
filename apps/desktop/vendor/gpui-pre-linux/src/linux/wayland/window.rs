@@ -738,12 +738,11 @@ mod input_frame_tests {
     #[test]
     fn an_input_draws_without_waiting_for_the_callback_once_per_frame() {
         let input = InputFrame { dispatching: true, spent: false };
-        assert!(input.draws_now(FrameLoop::AwaitingCallback, false), "an input's frame does not wait for the callback");
-        assert!(!InputFrame { spent: true, ..input }.draws_now(FrameLoop::AwaitingCallback, false), "one early frame per callback");
-        assert!(!InputFrame::default().draws_now(FrameLoop::AwaitingCallback, false), "an animation's frame waits for the callback");
-        assert!(!input.draws_now(FrameLoop::AwaitingCallback, true), "under CPU load it waits for the callback (#EXP-2619)");
+        assert!(input.draws_now(FrameLoop::AwaitingCallback), "an input's frame does not wait for the callback");
+        assert!(!InputFrame { spent: true, ..input }.draws_now(FrameLoop::AwaitingCallback), "one early frame per callback");
+        assert!(!InputFrame::default().draws_now(FrameLoop::AwaitingCallback), "an animation's frame waits for the callback");
         for other in [FrameLoop::Unconfigured, FrameLoop::Ticking, FrameLoop::RescheduleRequested, FrameLoop::PresentationFailed, FrameLoop::Scheduled, FrameLoop::RetryScheduled, FrameLoop::Parked] {
-            assert!(!input.draws_now(other, false), "{other:?} keeps its own path");
+            assert!(!input.draws_now(other), "{other:?} keeps its own path");
         }
     }
 }
@@ -801,13 +800,8 @@ struct InputFrame {
 impl InputFrame {
     /// Whether a frame asked for in this state draws now (true) or waits
     /// for what the loop already waits for.
-    ///
-    /// Exponential patch (#EXP-2619): never under CPU load (`under_load`,
-    /// gpui-pre-wgpu's `LoadSwitch`). There the early frame doubled the
-    /// frames per callback period beside busy cores, and a stressed wheel
-    /// tick landed a refresh later on the GPU rig (11 → 39 ms).
-    fn draws_now(self, frame_loop: FrameLoop, under_load: bool) -> bool {
-        frame_loop == FrameLoop::AwaitingCallback && self.dispatching && !self.spent && !under_load
+    fn draws_now(self, frame_loop: FrameLoop) -> bool {
+        frame_loop == FrameLoop::AwaitingCallback && self.dispatching && !self.spent
     }
 }
 
@@ -1121,7 +1115,7 @@ impl WaylandWindowStatePtr {
                 self.frame_loop.set(FrameLoop::RescheduleRequested);
             }
             // Exponential patch (#EXP-2619): an input's frame draws now.
-            state if self.input_frame.get().draws_now(state, gpui_wgpu::under_load()) => {
+            state if self.input_frame.get().draws_now(state) => {
                 self.input_frame.set(InputFrame { spent: true, ..self.input_frame.get() });
                 self.frame_loop.set(FrameLoop::Scheduled);
                 self.scheduled_frame_at
@@ -1652,14 +1646,6 @@ impl WaylandWindowStatePtr {
     }
 
     pub fn handle_input(&self, input: PlatformInput) {
-        // Exponential patch (#EXP-2555): what the next frame answers
-        // (gpui-pre-wgpu `FrameInput`: under load, a pointer move, a click
-        // or a key keeps a partial redraw).
-        gpui_wgpu::note_input(match &input {
-            PlatformInput::Scroll(_) | PlatformInput::Touch(_) | PlatformInput::TouchDrag(_) | PlatformInput::Pinch(_) => gpui_wgpu::FrameInput::Scroll,
-            PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) | PlatformInput::MouseUp(_) | PlatformInput::KeyDown(_) | PlatformInput::KeyUp(_) | PlatformInput::ModifiersChanged(_) => gpui_wgpu::FrameInput::Discrete,
-            _ => gpui_wgpu::FrameInput::None,
-        });
         if self.is_blocked() {
             return;
         }

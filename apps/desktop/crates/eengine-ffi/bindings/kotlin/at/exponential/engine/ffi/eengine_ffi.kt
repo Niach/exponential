@@ -1052,6 +1052,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_eval(
     ): Int
+    external fun uniffi_eengine_ffi_checksum_func_express_events(
+    ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_host_args(
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_host_changes(
@@ -1437,6 +1439,8 @@ internal object UniffiLib {
     external fun uniffi_eengine_ffi_fn_func_express_entry_hash(`entryJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_express_eval(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_eengine_ffi_fn_func_express_events(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_express_host_args(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -9569,6 +9573,29 @@ public object FfiConverterSequenceTypeCapability: FfiConverterRustBuffer<List<Ca
             return FfiConverterString.lift(
     uniffiRustCallWithError(EngineException) { _status ->
     UniffiLib.uniffi_eengine_ffi_fn_func_express_eval(
+    
+        
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * #VAPP-347: an app's events on the team log (packages/eengine/fixtures/
+         * express-events.json), one JSON request dispatching on `fn` (crate eengine
+         * `events::express_events`): `decls` {body} → `{ok}` | `{errors}`; `emit`
+         * {slug, body, name, payload?} → `{name}` | `{error, path?}`; `descriptors`
+         * {slug, body} → `[{name, payloadSchema?}]`; `pattern` {pattern, name, slug}
+         * → `{matches}`; `match` {app: {slug}, body, event, params} → `[{handler,
+         * run, args}]` (params null = the server); `replay` {app: {slug}, body,
+         * cursor, events} → `{fires, cursor}`; `names` {slug, name, op, hook, appId}
+         * → `{appEventName, recordEventName, hookEventName, runOrigin}`; `limits`.
+         */
+    @Throws(EngineException::class) fun `expressEvents`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_func_express_events(
     
         
         FfiConverterString.lower(`requestJson`),_status)

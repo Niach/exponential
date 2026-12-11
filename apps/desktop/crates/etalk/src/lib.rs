@@ -72,7 +72,7 @@ pub mod voice;
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -729,7 +729,14 @@ type Callback = Arc<dyn Fn(Event) + Send + Sync>;
 struct Worker {
     /// Shared with the reader, which reads the exit status (#ERR-29).
     child: Arc<Mutex<Child>>,
-    stdin: ChildStdin,
+    /// #EXP-2659: the lines for its stdin, written by its own `talk-stdin`
+    /// thread: the host's threads (the UI's) never wait on the pipe, which
+    /// fills while the worker runs a request inline (opening an audio
+    /// device, joining a device thread).
+    stdin: std::sync::mpsc::Sender<String>,
+    /// Set by the `talk-stdin` thread when a write failed: the worker is
+    /// gone, the next request replaces it.
+    broken: Arc<AtomicBool>,
     /// #NEW-66: set by [`SpeechClient::shutdown`] before the kill: the
     /// exit was asked for, so no `Exited` goes out (a quick off/on never
     /// counts the old worker's end as a crash of the new setting). #ERR-29:
@@ -1040,7 +1047,7 @@ impl SpeechClient {
         // Never spawn a worker for these: there is nothing to end.
         let Ok(mut guard) = self.worker.lock() else { return };
         if let Some(worker) = guard.as_mut() {
-            if write_line(&mut worker.stdin, request).is_err() {
+            if worker.queue(request).is_err() {
                 worker.gone = true;
                 *guard = None;
             }
@@ -1130,7 +1137,7 @@ impl SpeechClient {
                 }
             }
             let worker = guard.as_mut().expect("spawned above");
-            match write_line(&mut worker.stdin, request) {
+            match worker.queue(request) {
                 Ok(()) => return,
                 Err(err) => {
                     log::info!("talk: speech worker gone ({err}); restarting");
@@ -1162,7 +1169,7 @@ impl SpeechClient {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let stdin = child.stdin.take().expect("piped");
+        let mut pipe = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
         let stderr = child.stderr.take().expect("piped");
         let on_event = self.on_event.clone();
@@ -1209,12 +1216,41 @@ impl SpeechClient {
                 }
             }
         })?;
+        let (stdin, lines) = std::sync::mpsc::channel::<String>();
+        let broken = Arc::new(AtomicBool::new(false));
+        let writer_broken = broken.clone();
+        std::thread::Builder::new().name("talk-stdin".into()).spawn(move || {
+            for line in lines.iter() {
+                if let Err(err) = pipe.write_all(line.as_bytes()).and_then(|()| pipe.flush()) {
+                    log::info!("talk: speech worker's stdin closed ({err})");
+                    writer_broken.store(true, Ordering::SeqCst);
+                    return;
+                }
+            }
+        })?;
         log::info!("talk: speech worker started (pid {pid})");
-        Ok(Worker { child, stdin, ended, gone: false, reader: Some(reader) })
+        Ok(Worker { child, stdin, broken, ended, gone: false, reader: Some(reader) })
     }
 }
 
 impl Worker {
+    /// #EXP-2659: hand `request` to the `talk-stdin` thread; never waits on
+    /// the pipe. `Err` = the worker is gone (a write failed, or it exited):
+    /// the caller replaces it.
+    fn queue(&mut self, request: &Request) -> std::io::Result<()> {
+        if self.broken.load(Ordering::SeqCst) || self.exited() {
+            return Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the speech worker is gone"));
+        }
+        let mut line = serde_json::to_string(request).map_err(std::io::Error::other)?;
+        line.push('\n');
+        self.stdin.send(line).map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the speech worker's writer ended"))
+    }
+
+    /// The process exited (non-blocking: a busy lock reads as running).
+    fn exited(&self) -> bool {
+        self.child.try_lock().is_ok_and(|mut child| matches!(child.try_wait(), Ok(Some(_))))
+    }
+
     /// Kill and reap it (the status stays readable for its reader).
     fn reap(&self) {
         if let Ok(mut child) = self.child.lock() {
@@ -1247,12 +1283,6 @@ fn strips_env(key: &str, case_insensitive: bool) -> bool {
     }
 }
 
-fn write_line(stdin: &mut ChildStdin, request: &Request) -> std::io::Result<()> {
-    let mut line = serde_json::to_string(request).map_err(std::io::Error::other)?;
-    line.push('\n');
-    stdin.write_all(line.as_bytes())?;
-    stdin.flush()
-}
 
 /// #ERR-29: every `log` record of a test binary (one logger per process):
 /// only an `error!` becomes a GlitchTip event, so the tests of a dead end
@@ -1743,6 +1773,33 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
+    }
+
+    /// #EXP-2659: a worker busy with a request (here: one that never reads
+    /// its stdin) lets its pipe fill; the host's requests (the UI thread's)
+    /// still return at once. Before, the write blocked under the worker lock.
+    #[cfg(unix)]
+    #[test]
+    fn a_full_pipe_never_blocks_a_request() {
+        let dir = std::env::temp_dir().join(format!("talk-full-pipe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("deaf");
+        fake_worker(&exe, "exec sleep 30");
+        let client = SpeechClient::new(exe, dir.clone(), |_| {});
+        let (done, finished) = std::sync::mpsc::channel();
+        let sender = client.clone();
+        std::thread::spawn(move || {
+            // 64 × 64 KiB: far past any pipe buffer.
+            let text = "x".repeat(64 * 1024);
+            for n in 0..64 {
+                sender.speak(format!("say-{n}"), text.clone());
+            }
+            let _ = done.send(());
+        });
+        let returned = finished.recv_timeout(std::time::Duration::from_secs(10)).is_ok();
+        client.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(returned, "a request waited on the worker's full pipe");
     }
 
     #[cfg(unix)]

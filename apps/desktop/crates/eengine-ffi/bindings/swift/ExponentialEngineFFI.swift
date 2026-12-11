@@ -6299,6 +6299,25 @@ public func expressEval(requestJson: String)throws  -> String  {
 })
 }
 /**
+ * #VAPP-347: an app's events on the team log (packages/eengine/fixtures/
+ * express-events.json), one JSON request dispatching on `fn` (crate eengine
+ * `events::express_events`): `decls` {body} → `{ok}` | `{errors}`; `emit`
+ * {slug, body, name, payload?} → `{name}` | `{error, path?}`; `descriptors`
+ * {slug, body} → `[{name, payloadSchema?}]`; `pattern` {pattern, name, slug}
+ * → `{matches}`; `match` {app: {slug}, body, event, params} → `[{handler,
+ * run, args}]` (params null = the server); `replay` {app: {slug}, body,
+ * cursor, events} → `{fires, cursor}`; `names` {slug, name, op, hook, appId}
+ * → `{appEventName, recordEventName, hookEventName, runOrigin}`; `limits`.
+ */
+public func expressEvents(requestJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_events(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
  * #VAPP-324: an action's arguments in the engine's JSON forms (`{body,
  * action, args}` → the args: a screen's Dec numbers → text, stored uuids → Refs).
  */
@@ -6515,6 +6534,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_func_express_eval() != 35083) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_events() != 47933) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_func_express_host_args() != 8634) {

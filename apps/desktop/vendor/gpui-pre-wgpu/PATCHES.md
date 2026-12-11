@@ -153,26 +153,16 @@ input's frame waited behind it (#EXP-2619).
   the kept frame.
 - **`src/wgpu_atlas.rs`:** `WgpuAtlas` counts removals and clears (`epoch`).
 
-**Under CPU load, whole frames again** (`LoadSwitch`, `LoadProbe`). A frame
-that redraws only a spinner leaves the GPU idle. An integrated GPU sharing its
-package with busy cores then wakes and clocks up too late for the next input:
-on mint's iGPU, a stressed wheel tick landed a refresh later (11 → 41 ms). An
-unshown full render per frame brought it back, so the cause is the idle GPU,
-not the copy or a stall. `/proc/stat` (every 250 ms, the CPUs in
-`Cpus_allowed_list`) gives the busy share: on the GPU rig 0.10 idle vs 1.00
-stressed. PSI `some avg10` and the load average did not separate the two.
-Whole frames turn on above 75 % for 0.75 s and off below 50 % for 8 s, and
-each mode holds at least 5 s, so hogs going on and off every 2 or 6 s switch
-it once. Other platforms keep partial redraw. With `EXP_FRAME_STATS=1` the
-mode joins the frame stats block, and each switch logs at info level.
-`EXP_REDRAW_LOAD_SWITCH=0` keeps partial redraw on regardless. Under load,
-a frame that answers a pointer move, a click or a key still redraws only
-what changed (`FrameInput`, `note_input` from the platform window,
-`whole_frame`); the animation frames' whole redraws keep the GPU clocked.
-A wheel or scroll frame stays whole: partial slowed a stressed wheel tick.
-On the GPU rig, stressed hover went 64.1 → 48.7 ms and key 55.2 → 48.9 ms
-(to_paint), with click and wheel equal.
-`apps/desktop/crates/eui-gpui/tests/partial_redraw.rs` feeds it load series.
+**Partial at every load (#EXP-2555, 2026-12-10).** #EXP-2629 once redrew
+whole frames while the CPUs were busy (`LoadSwitch`, `/proc/stat`), so the
+iGPU stayed clocked. On the GPU rig with a compositor built from the same
+master (`apps/desktop/scripts/perf/lag-gpu.sh`), those whole frames cost
+~13 ms of GPU each, and an input arriving during an animation waited for the
+previous whole frame's fence before its own frame could start. Without them
+(8 interleaved rounds against master 483a50fc run twice), stressed click p50
+went 41-42 → 33 ms and the wheel 18 → 14 ms (p95 33-34 → 25), with hover, key
+and every idle row level or better. The switch and the input-kind plumbing
+(`FrameInput`, `note_input`) are gone.
 
 The damage's rectangles never overlap: every batch draws once per rectangle,
 so an overlap would blend translucent primitives twice

@@ -14,6 +14,8 @@ import { emitEventInTx } from "@/lib/events"
 import { TRIGGER_EVENT } from "@/lib/agents/triggers"
 import { noteReportedFailure } from "@/lib/agents/trigger-failures"
 import { err, ok } from "../helpers"
+import { viaAppOf } from "../via-app"
+import { emitName } from "@exp/eengine/express-events"
 import { assertTeamFullyGranted, assertTeamVisible } from "../scope"
 import { caller, page, pageInput, READ_ONLY, strictInput, uuidString } from "./shared"
 import type { ToolScope } from "./scope"
@@ -192,8 +194,22 @@ export function registerAgentTools(scope: ToolScope) {
         if (!teamId) throw new Error(`Pass teamId: this call runs outside a session.`)
         await assertTeamMember(user.id, teamId)
         if (!access.full) assertTeamFullyGranted(access, teamId)
-        const parsedName = eventNameSchema.parse(name)
+        let parsedName = eventNameSchema.parse(name)
         const parsedPayload = eventPayloadSchema.parse(payload ?? {})
+        // #VAPP-347 (express-events.json `emitName`): an app that declares
+        // `events` emits only those, as `app.<slug>.<name>`.
+        const viaApp = viaAppOf(request)
+        if (viaApp) {
+          const [app] = await db.select({ slug: apps.slug, teamId: apps.teamId, express: apps.express, expressDraft: apps.expressDraft }).from(apps).where(and(eq(apps.id, viaApp), isNull(apps.deletedAt))).limit(1)
+          const bodyOf = (env: unknown) => (env && typeof env === `object` ? ((env as { body?: Record<string, unknown> }).body ?? {}) : {})
+          if (app && app.teamId === teamId) {
+            // The published version's events, else the editor's draft's (its preview).
+            let named = emitName({ slug: app.slug, body: bodyOf(app.express), name: parsedName, payload: parsedPayload })
+            if (`error` in named && named.error === `undeclaredEvent` && app.expressDraft) named = emitName({ slug: app.slug, body: bodyOf(app.expressDraft), name: parsedName, payload: parsedPayload })
+            if (`error` in named) throw new Error(named.error === `undeclaredEvent` ? `undeclaredEvent: ${app.slug} declares no event ${JSON.stringify(parsedName)} (the package's events)` : `badPayload at ${named.path || `/`}: the payload does not hold ${parsedName}'s payloadSchema`)
+            parsedName = named.name
+          }
+        }
         const event = await db.transaction((tx) =>
           emitEventInTx(tx, {
             teamId,

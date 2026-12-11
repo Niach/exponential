@@ -276,10 +276,12 @@ object DecisionCard {
     private val H1 = Regex("""^#\s+(.+?)\s*#*\s*$""")
 
     /** decision-card.json: an untitled FIRST page whose text opens with a
-     *  `# ` h1 line takes that h1 as its title and drops the line. */
+     *  `# ` h1 line takes that h1 as its title and drops the line, with or
+     *  without a question (web `decisionPagesOf`, iOS `DecisionCard.pages`;
+     *  #EXP-2667: its step is labelled by the heading, never the prompt). */
     fun withoutTitleHeading(pages: List<Page>): List<Page> {
         val first = pages.firstOrNull() ?: return pages
-        if (first.title != null || first.question != null) return pages
+        if (first.title != null) return pages
         val lines = first.text.orEmpty().lines()
         val at = lines.indexOfFirst { it.isNotBlank() }
         if (at < 0) return pages

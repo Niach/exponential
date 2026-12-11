@@ -26,6 +26,8 @@ const APP_STAMPED: Record<string, string> = {
   // #EXP-1616: every ref move is the CAS in lib/ecode/git-store.ts, which
   // sets updated_at itself (no other writer).
   repo_refs: `git-store's compare-and-swap stamps it`,
+  // #VAPP-347: the catch-up is the one writer and sets it with the cursor.
+  app_event_cursors: `lib/apps/app-events.ts catch-up stamps it`,
   users: `better-auth adapter stamps it`,
   auth_sessions: `better-auth adapter stamps it`,
   accounts: `better-auth adapter stamps it`,

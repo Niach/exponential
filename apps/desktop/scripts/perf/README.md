@@ -40,7 +40,7 @@ You can also run the headless bench alone: `EXP_LAG_STRESS=<threads|all> cargo t
 
 ## GPU real window: `lag-gpu.sh` (#EXP-2611)
 
-On Xvfb every IDE frame is a ~45 ms software redraw of the whole window, so `lag-window.sh` can't tell one frame from two. `lag-gpu.sh` runs one arm per call: one app, idle or stressed. It needs the bench client `ede-latency-bench` (`apps/ede`, `cargo build --release -p ede-bench`) and the installed `exponential-compositor`.
+On Xvfb every IDE frame is a ~45 ms software redraw of the whole window, so `lag-window.sh` can't tell one frame from two. `lag-gpu.sh` runs one arm per call: one app, idle or stressed. It needs the bench client `ede-latency-bench` (`apps/ede`, `cargo build --release -p ede-bench`) and an `exponential-compositor` built from the same commit as the IDE under test (`EDE_BENCH_COMPOSITOR`, required).
 
 - **Compositor:** a PRIVATE headless one at 1920x1200 with `EDE_HEADLESS_GLES=/dev/dri/renderD128`, so the Intel iGPU draws it. It has its own `XDG_RUNTIME_DIR`, HOME and session bus, and no `DISPLAY`.
 - **Apps:** the IDE runs on Vulkan (`intel_icd.json`), on a fresh copy of a `lag_seed_db` data dir (`--seed`), offline. Chromium runs with `--ozone-platform=wayland` and its GPU process on the same render node. Each arm records the render node per process (`<tag>.gpu.txt`) and a picture (`<tag>.png`).
@@ -48,10 +48,13 @@ On Xvfb every IDE frame is a ~45 ms software redraw of the whole window, so `lag
 - **Scenarios:** the same points as `lag-window.sh`, relative to the window. Hover and click alternate Board 0 and Board 1 of Team 0. Wheel ticks ±30 on the rail. Type alternates `a` and backspace in the Home composer, because the Assistant widget doesn't open on Wayland. Each sample waits 150 ms + a random 0..1 refresh first.
 - **Isolation:** each arm is ONE `systemd-run --user --wait` unit (app.slice, MemoryMax 6G, no swap, CPUQuota 100 % per CPU) pinned to `--cpus` (default 8-15). Stressed adds one same-weight busy loop per CPU. The unit ends with the arm, and processes are killed by their recorded group only. The script refuses to start while a game runs.
 
+**Compositor = the commit under test (from 2026-12-10, #EXP-2555).** The script refuses the installed `/usr/bin/exponential-compositor` unless `LAG_INSTALLED_COMPOSITOR=1`, and warns loudly when it is allowed; each arm writes the compositor it ran into `<tag>.compositor.txt`. On mint the installed one is eDE 0.2.46, older than #4199 (an idle output renders as soon as damage arrives), #4232 (the compositor's own nice −10) and #54 (wp_presentation). **Every stressed table of this rig before 2026-12-10 ran on 0.2.46**, including the tables below and the IDE ~43 / ~33 / ~64 ms (hover / type / click). On a compositor built from master 483a50fc the IDE's frame is on screen ~3 ms after its commit (fence ~2 ms + render ~1.2 ms, rendered at once); see the #EXP-2555 sub-issue for the tables.
+
 ```sh
 cd apps/ede && CARGO_TARGET_DIR=~/.cache/exp-<session>/target-ede \
-  ../../scripts/lanes/lane.sh heavy <owner> -- cargo build --release -p ede-bench
+  ../../scripts/lanes/lane.sh heavy <owner> -- cargo build --release -p ede-bench -p ede-compositor --features ede-compositor/udev
 export EDE_BENCH_BIN=~/.cache/exp-<session>/target-ede/release/ede-latency-bench
+export EDE_BENCH_COMPOSITOR=~/.cache/exp-<session>/target-ede/release/exponential-compositor
 P=apps/desktop/scripts/perf/lag-gpu.sh
 ../../scripts/lanes/lane.sh heavy <owner> -- $P --app ide --bin target/release/exp-desktop --seed <data dir> --mode idle|stressed --out runs --label master/idle/r1
 ../../scripts/lanes/lane.sh heavy <owner> -- $P --app chrome --mode idle|stressed --out runs --label chrome/idle/r1
@@ -59,6 +62,28 @@ $P --table runs   # net p50 / p95 per scenario × arm (labels <arm>/r<N>, median
 ```
 
 **Compositor priority (from 2026-12-09, #EXP-2555).** Stressed arms run the private compositor's threads at nice −10 through rtkit (`LAG_COMP_NICE`, default on for `--mode stressed`), which is what a shipped eDE asks for itself since #4232. The installed compositor on mint (0.2.46) predates that, and at nice 0 beside the busy loops it was starved: on master, stressed hover went from 46.2 to 40.2 ms, key from 47.1 to 34.8 and wheel from 12.2 to 5.6 with only the compositor reniced. **Every stressed table before 2026-12-09 ran with the starved compositor, Chrome's included.** With it at −10, Chrome's stressed hover, key and click are ~19 ms.
+
+### Whole frames under load removed (#EXP-2693), 2026-12-10, mint
+
+Compositor and IDE built from master 483a50fc; the branch drops the
+whole-frames-under-load switch (gpui-pre-wgpu `LoadSwitch`) and lets the early
+input frame (#EXP-2619) draw under load too. to_paint p50 / p95 in ms, 8
+interleaved rounds in alternating order (480 hover and wheel, 320 key and 240
+click samples per arm), master run twice; idle rows from 6 more rounds at 2×
+samples.
+
+| scenario | branch stressed | master stressed (×2) | Chrome stressed | branch idle | master idle (×2) |
+|---|---|---|---|---|---|
+| hover | 22.4 / 28.1 | 22.3–22.6 / 29.9–33.2 | 21.4 / 30.8 | 14.6 / 16.1 | 14.6–14.7 / 16.1–25.8 |
+| wheel | 13.8 / 25.2 | 18.3–18.5 / 33.2–34.1 | 46.4 / 60.1 | 14.9 / 25.2 | 15.0 / 25.4–25.5 |
+| type | 16.4 / 31.3 | 16.4–16.7 / 33.8–34.2 | 18.5 / 31.8 | 11.4 / 16.6 | 11.5 / 16.6–21.8 |
+| click | 33.3 / 53.8 | 41.0–42.0 / 52.7–54.6 | 24.8 / 34.8 | 22.9 / 32.6 | 21.8–26.1 / 32.4–32.6 |
+
+Traced, a stressed click landed while the previous animation frame's whole
+redraw (~13 ms of iGPU) was still in flight in about half the samples, and the
+IDE could not start the click's frame before that frame's callback. Commit →
+on screen is ~3 ms for the IDE on this compositor (fence ~2 ms, render ~1.2 ms);
+the click's remaining gap to Chrome is its own ~16 ms of CPU.
 
 **Clicks carry one extra frame (until #EDE-290).** On a stressed click the first frame the compositor presents after the IDE's commit is still the old picture: the bench's dump of the region is byte-identical to before the click, and the change lands one presented frame later. The IDE drew that frame right (`EXP_REDRAW_CHECK` finds the kept frame equal to a full redraw). With `EXP_REDRAW_CHECK=1`, which delays the IDE's present by a readback, the click lands in the first frame (to_paint 64 → 32 ms). The cause is open in #EDE-290: offering drm-syncobj on the headless rig did not fix it. Until #EDE-290 lands, read every click row of this rig, master's and branches', as one frame (~17-30 ms) late; hover, key and wheel mostly land in the first frame.
 

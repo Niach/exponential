@@ -22,7 +22,7 @@ The contract is `packages/emcp/fixtures/automations.json` (TS `@exp/emcp/automat
 - **When** (a trigger's `kind`):
   - `schedule {cron, tz?}`: a 5-field cron (names, ranges, steps), read in `tz` (UTC when absent). The watchdog tick runs the latest due minute since its last check, caught up once after downtime (24 h), never twice. A schedule that runs a binding fires at most every 15 minutes.
   - `event {name}`: the team stream (`issue.created`, `pr.merged`, `session.ended`… or any `events_emit` name). A run starts once the event is committed.
-  - `record {record, op}` (an app's agent only): a committed create/update/delete of a declared kind (members' writes, package actions, tools). A write the app's own agent made never wakes it.
+  - `record {record, op}` (an app's agent only): a committed create/update/delete of a declared kind (members' writes, package actions, tools). A write the app's own agent made never wakes it. #VAPP-347: it fires from the write's `app.<slug>.record.<op>` event (§7.0), once per event.
   - `webhook {name}` (an app's agent only, §7.2): a signed `POST` to the app's hook URL; the body is `${event.body.<path>}`.
 - **What it does:**
   - By default it **wakes the agent**: a `trigger_fired` card into its owner's conversation (the app's root), `prompt` (optional, any agent) as the card's text with its templates filled, record and webhook data in a fenced block marked as data.

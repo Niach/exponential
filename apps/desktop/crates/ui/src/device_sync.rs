@@ -968,7 +968,13 @@ fn beat(
             coding::upgrade_display_pick(&snapshot.settings_path);
             // `ok: false` (row removed) heals via the control channel's own
             // register on its next re-dial; the beat keeps running.
-            if result.launch_defaults.is_some() || result.launch_defaults_updated_at.is_some() {
+            // #EXP-2659: while one of the hub's saves is queued the file
+            // is older than the hub: no reconcile reads it (the next beat
+            // does, the stamps unchanged).
+            let file_current = crate::coding_flow::SettingsWriter::global().is_current();
+            if !file_current {
+                log::debug!("[device-sync] a settings save is queued; the defaults reconcile waits a beat");
+            } else if result.launch_defaults.is_some() || result.launch_defaults_updated_at.is_some() {
                 defaults_changed = reconcile_server_defaults(
                     snapshot,
                     result.launch_defaults.as_ref(),
@@ -1011,8 +1017,10 @@ fn beat(
 
     lap("commands", &mut phases);
     inventory.request(snapshot, scan_due, rescan);
-    let settings_moved =
-        !defaults_changed && coding::Settings::load(&snapshot.settings_path) != snapshot.settings;
+    // #EXP-2659: a file older than the hub (its own save still queued) is
+    // no move.
+    let settings_moved = !defaults_changed
+        && crate::coding_flow::settings_moved_on_disk(&crate::coding_flow::SettingsWriter::global(), &snapshot.settings_path, &snapshot.settings);
     BeatOutcome {
         defaults_changed,
         settings_moved,
@@ -1700,7 +1708,7 @@ pub(crate) fn remove_agent_profile_here(
     agent: coding::CodingAgent,
     profile: &str,
     cx: &mut App,
-) -> Result<(), String> {
+) -> gpui::Task<Result<(), String>> {
     change_agent_profile_here(agent, profile, true, cx)
 }
 
@@ -1711,7 +1719,7 @@ pub(crate) fn sign_out_agent_profile_here(
     agent: coding::CodingAgent,
     profile: &str,
     cx: &mut App,
-) -> Result<(), String> {
+) -> gpui::Task<Result<(), String>> {
     change_agent_profile_here(agent, profile, false, cx)
 }
 
@@ -1719,45 +1727,61 @@ pub(crate) fn sign_out_agent_profile_here(
 /// [`sign_out_agent_profile_here`]. After a change the hub's doctor is
 /// re-run (EXP-1137): the login's row in the cached report is stale the
 /// moment it signs out, and the runnable-agent gates read that report.
+///
+/// #EXP-2659: the body runs on the background executor: it waits on the
+/// usage pass (`agent_usage`'s `PASS`, held across keychain reads, HTTPS
+/// and a `codex app-server` spawn), may run the doctor, parses the run
+/// registry and signs the CLI out. Only the hub mirror lands on the main
+/// thread.
 fn change_agent_profile_here(
     agent: coding::CodingAgent,
     profile: &str,
     remove: bool,
     cx: &mut App,
-) -> Result<(), String> {
+) -> gpui::Task<Result<(), String>> {
     let data_dir = crate::coding_flow::coding_data_dir(cx);
     let hub = crate::coding_flow::CodingHub::global(cx);
     let (settings, report) =
         hub.read_with(cx, |hub, _| (hub.settings.clone(), hub.doctor.report.clone()));
-    let report = match report {
-        Some(report) => report,
-        None => coding::run_doctor(&settings, &data_dir),
-    };
-    let live = LocalSessions::global(cx);
-    let live_session_ids = live.read(cx).running_session_ids();
-    let live_accounts = live_run_accounts(&data_dir, &live_session_ids);
+    let live_session_ids = LocalSessions::global(cx).read(cx).running_session_ids();
+    let profile = profile.to_string();
+    let body = cx.background_executor().spawn(async move {
+        change_agent_profile_body(&data_dir, &settings, report, agent, &profile, remove, &live_session_ids)
+    });
+    cx.spawn(async move |cx| {
+        let status = body.await?;
+        cx.update(|cx| {
+            // #FEED-211: the beat ships the worker's payload — this one is newer.
+            state(cx).read(cx).usage.publish(status.clone());
+            hub.update(cx, |hub, cx| {
+                hub.agent_status = Some(status);
+                cx.notify();
+            });
+            crate::coding_flow::CodingHub::refresh_doctor(&hub, cx);
+        });
+        Ok(())
+    })
+}
+
+/// [`change_agent_profile_here`]'s blocking half (no gpui).
+fn change_agent_profile_body(
+    data_dir: &std::path::Path,
+    settings: &coding::Settings,
+    report: Option<coding::DoctorReport>,
+    agent: coding::CodingAgent,
+    profile: &str,
+    remove: bool,
+    live_session_ids: &[String],
+) -> Result<coding::agent_usage::AgentStatusPayload, String> {
+    let report = report.unwrap_or_else(|| coding::run_doctor(settings, data_dir));
+    let live_accounts = live_run_accounts(data_dir, live_session_ids);
     let body = if remove {
         coding::agent_usage::remove_profile
     } else {
         coding::agent_usage::sign_out_profile
     };
-    let (status, _) = body(
-        &data_dir,
-        &settings,
-        &report,
-        agent,
-        profile,
-        &live_accounts,
-        now_unix_secs(),
-    )?;
-    // #FEED-211: the beat ships the worker's payload — this one is newer.
-    state(cx).read(cx).usage.publish(status.clone());
-    hub.update(cx, |hub, cx| {
-        hub.agent_status = Some(status);
-        cx.notify();
-    });
-    crate::coding_flow::CodingHub::refresh_doctor(&hub, cx);
-    Ok(())
+    let (status, _) = body(data_dir, settings, &report, agent, profile, &live_accounts, now_unix_secs())?;
+    Ok(status)
 }
 
 /// #EXP-2248: one `model_*` command (`action` = its action) on this
@@ -1937,6 +1961,11 @@ fn report_worktrees(snapshot: &BeatSnapshot, last_fp: Option<u64>) -> Option<u64
 /// on the foreground so a UI save racing the beat is never undone. No doctor
 /// refresh: the beat already pushed the moved value to the devices row.
 fn adopt_disk_settings(cx: &mut App) {
+    // #EXP-2659: a save of the hub's queued since the beat looked: the file
+    // is older than the hub.
+    if !crate::coding_flow::SettingsWriter::global().is_current() {
+        return;
+    }
     let auth = crate::session::AuthContext::global(cx);
     let settings = coding::Settings::load(&coding::Settings::default_path(&auth.data_dir));
     let hub = CodingHub::global(cx);
@@ -1950,6 +1979,11 @@ fn adopt_disk_settings(cx: &mut App) {
 }
 
 fn reload_hub_settings(cx: &mut App) {
+    // #EXP-2659: the hub's own save is queued and writes over the server's
+    // copy; the next beat applies the server's again.
+    if !crate::coding_flow::SettingsWriter::global().is_current() {
+        return;
+    }
     let auth = crate::session::AuthContext::global(cx);
     let settings_path = coding::Settings::default_path(&auth.data_dir);
     let hub = CodingHub::global(cx);
@@ -1966,6 +2000,35 @@ fn reload_hub_settings(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2659: the profile change's blocking half runs without gpui (on
+    /// the background executor) and answers the dialog's sentence.
+    #[test]
+    fn a_profile_change_body_runs_off_gpui() {
+        let check = |tool| coding::ToolCheck {
+            tool,
+            ok: true,
+            version: None,
+            error: None,
+            authed: None,
+            account: None,
+            usage_eligible: false,
+            acp: None,
+            acp_note: None,
+            signed_in_profile: None,
+            profiles: Vec::new(),
+        };
+        let report = coding::DoctorReport { claude: check(coding::Tool::Claude), codex: check(coding::Tool::Codex), git: check(coding::Tool::Git) };
+        let data_dir = std::env::temp_dir().join(format!("exp-profile-body-{}", std::process::id()));
+        let outcome = std::thread::spawn({
+            let data_dir = data_dir.clone();
+            move || change_agent_profile_body(&data_dir, &coding::Settings::default(), Some(report), coding::CodingAgent::Claude, "nobody", true, &[])
+        })
+        .join()
+        .unwrap();
+        assert_eq!(outcome.err().as_deref(), Some("No such claude account on this machine."));
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
 
     /// #EXP-2653: the heartbeat's ids join the sibling's off the main
     /// thread, deduped and sorted; past the cap they are left out.
