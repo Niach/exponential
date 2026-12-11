@@ -78,6 +78,7 @@ import com.exponential.app.ui.components.GlassAlert
 import com.exponential.app.ui.components.GlassAlertAction
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.GenUiTabsBar
+import com.exponential.app.ui.components.GenUiTabsVariant
 import com.exponential.app.ui.components.GroupDivider
 import com.exponential.app.ui.components.PickerRow
 import com.exponential.app.ui.components.PrList
@@ -701,8 +702,9 @@ private fun formatBytes(bytes: Long): String = when {
     else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 }
 
-/** #EXP-2227 / #EXP-2696: the repo page's six tabs = THE genUI Tabs (`pill`,
- *  hugging), testId `repo-tabs`; the CI specimens draw the same row. */
+/** #EXP-2227 / #EXP-2696: the repo page's six tabs = THE genUI Tabs
+ *  (`quiet`: six don't fit a phone and a pill row can't scroll; quiet
+ *  scrolls sideways), testId `repo-tabs`; the CI specimens draw the same row. */
 @Composable
 internal fun RepoTabsBar(selected: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
     GenUiTabsBar(
@@ -711,6 +713,7 @@ internal fun RepoTabsBar(selected: String, modifier: Modifier = Modifier, onSele
         label = { id -> RepoPage.TABS.firstOrNull { it.id == id }?.label ?: id },
         onSelect = onSelect,
         modifier = modifier.fillMaxWidth().testTag("repo-tabs"),
+        variant = GenUiTabsVariant.QUIET,
         surfaceId = "repo-tabs",
     )
 }
