@@ -18,7 +18,7 @@ import { CHATS_LIST_COPY, type SessionRow } from "@/lib/session-tree"
 // `/sessions/$id` of a ROOT renders THE session screen (#EXP-1732,
 // session-screen.json ×4, `components/chat/chat-screen.tsx`): the header
 // (the lead disc, the title over ONE subtitle line, the merge pill, the
-// `…`) and THE SegmentedControl Chat · Issues · Sessions · Results; wide =
+// `…`) and THE genUI Tabs Chat · Issues · Sessions · Results; wide =
 // the chat beside the tab's pane. The search:
 //
 //   tab=chat|issues|sessions|results   the active tab (legacy ids map

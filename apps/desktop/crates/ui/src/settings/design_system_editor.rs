@@ -5,7 +5,7 @@
 //! not dirty with a draft, the `…` without publish) over two panes — THE
 //! CHAT ([`DesignSystemChat`]: the viewer's in-place editor session over THE
 //! composer, its first send `sessions.send {designSystemId}`) : the TAB pane
-//! (`5 : 7`, a hairline between) whose Segmented picks Preview (the mode
+//! (`5 : 7`, a hairline between) whose genUI Tabs pick Preview (the mode
 //! Segmented over the specimen of the EDITED document, THE THEMED RENDER),
 //! Tokens (THE TOKEN EDITOR, data-driven from `tokenGroups`) or Details
 //! (name, description, guidance, the extensions and sources, a linked
@@ -468,9 +468,7 @@ impl DesignSystemEditor {
             self.specimen.sync(document, &self.system_id, &name, VersionPick::Draft, self.preview_mode, window, cx);
         }
         let (sources, extensions) = document.as_ref().map(sources_state).unwrap_or((json!([]), json!([])));
-        let tabs: Vec<Value> = spec::editor_tabs(false).into_iter().map(|tab| json!({"label": tab.label(), "value": tab.id()})).collect();
         json!({
-            "tabs": tabs,
             "tab": self.tab.id(),
             "isPreview": self.tab == EditorTab::Preview,
             "isTokens": self.tab == EditorTab::Tokens,
@@ -628,9 +626,11 @@ fn details_nodes() -> Value {
     ]})
 }
 
-/// The tab pane: THE Segmented of `tabs.wide`, then the shown tab.
+/// The tab pane: THE genUI Tabs of `tabs.wide` (header only), then the
+/// shown tab.
 fn tab_document(ink: &Ink) -> Value {
-    let tabs = json!({"id": spec::test_id("tabs"), "component": "Segmented", "props": {"items": path("/pane/tabs"), "value": path("/pane/tab")}, "on": {"change": {"event": {"name": "tab"}}}});
+    let tabs: Vec<Value> = spec::editor_tabs(false).into_iter().map(|tab| json!({"label": tab.label(), "value": tab.id()})).collect();
+    let tabs = json!({"id": spec::test_id("tabs"), "component": "Tabs", "props": {"tabs": tabs, "value": path("/pane/tab")}, "on": {"change": {"event": {"name": "tab"}}}});
     let preview = json!({"id": "preview", "component": "Stack", "visible": and_ready("/pane/isPreview"), "props": {"gap": "lg"}, "children": [toolbar_nodes("ed_", false), specimen_nodes("ed_", json!(true))]});
     let loading = json!({"id": "loading", "component": "Skeleton", "visible": path("/pane/loading"), "props": {"rows": 4, "rowHeight": 40}});
     let failed = json!({"id": "failed", "component": "EmptyState", "visible": path("/pane/failed"), "props": {"icon": GLYPH, "title": spec::copy("/empty"), "size": "list"}});

@@ -523,9 +523,16 @@ impl Surface {
         match (owner_component.as_str(), part.as_deref(), event) {
             ("Tabs", Some("tab"), "press") => {
                 let value = n.props.get("value").map(js).unwrap_or_default();
-                self.local.tabs.insert(owner_id.clone(), value.clone());
                 self.subtree_pending.insert(owner_id.clone());
-                out.extend(self.write_through(&owner_id, "value", Value::String(value.clone())));
+                // A bound `value` is the host's: the binding holds the pick
+                // (a host write later moves it); unbound, the local state.
+                let written = self.write_through(&owner_id, "value", Value::String(value.clone()));
+                if written.is_empty() {
+                    self.local.tabs.insert(owner_id.clone(), value.clone());
+                } else {
+                    self.local.tabs.remove(&owner_id);
+                }
+                out.extend(written);
                 out.extend(self.fire(&owner_id, "change", Some(json!({"value": value}))));
                 out.push(OutEvent::Relayout);
             }

@@ -1553,17 +1553,13 @@ impl Render for RepoPage {
         });
         let tab = self.binding.read(cx).state()["tab"].as_str().unwrap_or_default().to_string();
         let binding = self.binding.clone();
-        let on_pick: Rc<dyn Fn(String, &mut Window, &mut App)> = Rc::new(move |value, _, cx| {
+        let on_event = crate::genui_tabs::GenuiTabs::on_change(move |value, _, cx| {
             let tab = domain::repo_page::repo_tab(Some(&value), None);
             binding.update(cx, |binding, cx| binding.update_state(|state| state["tab"] = json!(tab), cx));
         });
-        let tabs: Vec<crate::controls::PageTab> = REPO_PAGE
-            .tabs
-            .iter()
-            .map(|tab| crate::controls::PageTab { value: tab.id.clone(), label: tab.label.clone(), count: None })
-            .collect();
+        let tabs: Vec<crate::genui_tabs::TabHeader> = REPO_PAGE.tabs.iter().map(|tab| crate::genui_tabs::TabHeader::new(tab.id.clone(), tab.label.clone())).collect();
         let ready = self.repo().is_some() && (tab != "code" || !code_tabs_hidden);
-        let tabs = ready.then(|| crate::controls::page_tabs("repo-tabs", tabs, &tab, on_pick, cx));
+        let tabs = ready.then(|| crate::genui_tabs::GenuiTabs::new(format!("repo-tabs-{}", cx.entity_id()), "repo-tabs", tabs, tab, on_event).render());
         gpui_component::v_flex()
             .w_full()
             .min_w_0()

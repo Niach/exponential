@@ -80,6 +80,8 @@ mod composer_images;
 mod commit_graph;
 mod context_layout;
 mod controls;
+// #EXP-2696 follow-up: THE genUI Tabs every app tab bar hosts.
+mod genui_tabs;
 mod create_board_dialog;
 mod create_team_dialog;
 mod debug_board;

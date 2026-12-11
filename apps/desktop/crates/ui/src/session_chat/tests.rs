@@ -88,9 +88,9 @@ fn an_agent_chats_plan_opens_as_its_own_page(cx: &mut gpui::TestAppContext) {
     };
     draw(cx);
     // The chat full width; #FEED-271: an agent's chat has no tabs at
-    // all (no Segmented), no plan tab.
+    // all (no Tabs), no plan tab.
     view.read_with(cx, |view, _| assert_eq!((view.tab, view.opened.clone()), (SessionScreenTab::Chat, None)));
-    assert!(cx.debug_bounds(SESSION_SCREEN.test_ids.tabs.as_str()).is_none(), "no Segmented for an agent");
+    assert!(cx.debug_bounds(SESSION_SCREEN.test_ids.tabs.as_str()).is_none(), "no Tabs for an agent");
     assert!(cx.debug_bounds(beside).is_none(), "Chat alone = the chat full width");
     assert!(cx.debug_bounds(domain::plan_page::PLAN_PAGE.test_ids.tab.as_str()).is_none(), "no plan tab");
 

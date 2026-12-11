@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react"
+import type { ReactNode } from "react"
 import {
   SESSION_SCREEN_BESIDE,
   SESSION_SCREEN_COPY,
@@ -12,11 +12,11 @@ import {
   MOBILE_DETAIL_SCREEN_CLASS,
   MobileDetailHeader,
   PhoneHeaderTitle,
-  SegmentedControl,
   useHeaderCollapse,
   useIsMobile,
 } from "@exp/ui"
 import { BackStackButton } from "@/components/chat/session-body"
+import { GenuiTabs } from "@/components/genui-tabs"
 import { cn } from "@/lib/utils"
 
 // #EXP-1732 (fixtures/session-screen.json, its `$comment` = the spec): THE
@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils"
 // or the Assistant's conversation, an app's editor session). It draws:
 //
 //   HEADER   the lead avatar, the title over ONE subtitle line, then the
-//            tabs (#EXP-1762: ONE SegmentedControl `session-tabs` ON the
+//            tabs (#EXP-1762: ONE genUI Tabs `session-tabs` ON the
 //            title row on wide, each label followed by its muted count;
 //            phones keep it under the header, scrolling sideways), the
 //            trailing slot (merge pill / Publish / call) and THE `…` (THE
@@ -91,10 +91,11 @@ export interface SessionScreenFrameProps {
   itemFind?: { open: boolean; wide: ReactNode; compact: ReactNode }
 }
 
-/** THE tab strip: the existing SegmentedControl, each label followed by its
- *  count as a muted number (none for null). #FEED-239: pressing ANY tab,
- *  the active one too, closes the opened item; a wide app's strip has no
- *  Chat segment, so while the chat is full width none is selected. */
+/** THE tab strip: THE genUI Tabs (`pill`, header only), each label followed
+ *  by its count (none for null). #FEED-239: pressing ANY tab, the active one
+ *  too, closes the opened item; a wide app's strip has no Chat tab, so while
+ *  the chat is full width none is selected. #EXP-1834: an empty tab is
+ *  never opened (the screen falls back; `strict` snaps the press back). */
 export function SessionScreenTabs({
   screen,
   onTab,
@@ -104,37 +105,27 @@ export function SessionScreenTabs({
   onTab: (tab: SessionScreenTab) => void
   phone: boolean
 }) {
-  // The SegmentedControl reports a CHANGE only: the active segment's press
-  // reaches the host here (it closes an item over it).
-  const pressActive = (event: MouseEvent<HTMLDivElement>) => {
-    if (screen.open === null) return
-    const trigger = (event.target as HTMLElement).closest(`[role="tab"]`)
-    const id = trigger?.querySelector(`[data-tab]`)?.getAttribute(`data-tab`)
-    if (id && id === screen.active) onTab(id as SessionScreenTab)
-  }
+  const disabled = new Set(screen.tabs.filter((tab) => tab.disabled).map((tab) => tab.id))
   return (
     <div
       data-testid={SESSION_SCREEN_TEST_IDS.tabs}
       className={cn(`min-w-0`, phone && `-mx-3 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`)}
-      onClick={pressActive}
     >
-      <SegmentedControl
+      <GenuiTabs
+        surfaceId="session-screen-tabs"
         value={screen.active}
-        onValueChange={onTab}
-        className={phone ? `w-max` : undefined}
-        options={screen.tabs.map((tab) => ({
+        strict
+        // The active tab's press closes an item over it.
+        onReselect={(id) => {
+          if (screen.open !== null && id === screen.active) onTab(id as SessionScreenTab)
+        }}
+        onChange={(id) => {
+          if (!disabled.has(id as SessionScreenTab)) onTab(id as SessionScreenTab)
+        }}
+        tabs={screen.tabs.map((tab) => ({
           value: tab.id,
-          disabled: tab.disabled,
-          label: (
-            <span className="flex items-center gap-1.5 whitespace-nowrap" data-tab={tab.id}>
-              {tab.label}
-              {tab.count !== null && (
-                <span data-slot="session-tab-count" className="text-muted-foreground tabular-nums">
-                  {tab.count}
-                </span>
-              )}
-            </span>
-          ),
+          label: tab.label,
+          ...(tab.count !== null ? { count: tab.count } : {}),
         }))}
       />
     </div>

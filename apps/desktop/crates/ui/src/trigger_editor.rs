@@ -20,13 +20,13 @@
 
 use crate::controls::PointerMenuButtonExt as _;
 use gpui::{
-    App, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled, Window,
+    App, AppContext as _, Context, Div, Entity, IntoElement,
+    ParentElement, Render, SharedString, Styled, Window,
 };
 use gpui_component::{
     button::{Button, ButtonVariants as _},
     input::InputState,
-    v_flex, ActiveTheme as _, Sizable as _,
+    v_flex, ActiveTheme as _,
 };
 use serde_json::{json, Value};
 
@@ -356,36 +356,36 @@ impl TriggerEditorState {
             .into_any_element()
     }
 
-    /// The trigger card's first row: the Schedule · On event segments.
+    /// The trigger card's first row: THE genUI Tabs, Schedule · On event,
+    /// spanning the row.
     fn render_mode_strip<V: Render>(
         &self,
         prefix: &'static str,
         access: fn(&mut V) -> &mut Self,
         cx: &mut Context<V>,
     ) -> Div {
-        let segment = |label: &'static str, mode: TriggerMode, id: SharedString| {
-            surface::glass_tab_item(self.mode == mode, cx)
-                .id(id)
-                .child(label)
-                .on_click(cx.listener(move |view: &mut V, _: &ClickEvent, _, cx| {
-                    let state = access(view);
-                    if state.mode != mode {
-                        state.mode = mode;
-                        cx.notify();
-                    }
-                }))
+        use crate::genui_tabs::{GenuiTabs, TabHeader, TabsOpts, TabsSizing};
+        let headers = vec![TabHeader::new("schedule", "Schedule"), TabHeader::new("event", "On event")];
+        let value = match self.mode {
+            TriggerMode::Schedule => "schedule",
+            TriggerMode::Event => "event",
         };
-        surface::glass_tabs_row()
-            .child(segment(
-                "Schedule",
-                TriggerMode::Schedule,
-                format!("{prefix}-mode-schedule").into(),
-            ))
-            .child(segment(
-                "On event",
-                TriggerMode::Event,
-                format!("{prefix}-mode-event").into(),
-            ))
+        let view = cx.entity().downgrade();
+        let on_event = GenuiTabs::on_change(move |value, _, cx| {
+            let mode = if value == "event" { TriggerMode::Event } else { TriggerMode::Schedule };
+            let _ = view.update(cx, |view, cx| {
+                let state = access(view);
+                if state.mode != mode {
+                    state.mode = mode;
+                    cx.notify();
+                }
+            });
+        });
+        let tabs = GenuiTabs::new(format!("{prefix}-mode-{}", cx.entity_id()), format!("{prefix}-mode"), headers, value, on_event)
+            .opts(TabsOpts { fill: true, ..TabsOpts::default() })
+            .sizing(TabsSizing::Fill)
+            .render();
+        gpui::div().w_full().p_2().child(tabs)
     }
 
     /// The `When` row: the builtin events by their copy

@@ -86,7 +86,7 @@ import { PLAN_PAGE_COPY, planTabTarget } from "@exp/domain-contract/plan-page"
 // (a root session), a team agent's conversation and the Assistant's. The
 // frame (`session-screen-frame.tsx`) draws the header (the lead avatar,
 // the title over ONE subtitle line, the merge pill, THE `…`) and
-// THE SegmentedControl of `sessionScreen().tabs` (Chat · Issues · Sessions
+// THE genUI Tabs of `sessionScreen().tabs` (Chat · Issues · Sessions
 // · Results with their counts); this host builds the bodies:
 //
 //   chat       the ROOT's own session view (`InPlaceSession`: its raw

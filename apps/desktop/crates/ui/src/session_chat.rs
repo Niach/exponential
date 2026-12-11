@@ -16,7 +16,7 @@
 //! * #EXP-2295 NO RIGHT SIDEBAR: an opened item is a PUSHED PAGE: its own
 //!   header ([`item_header`], ‹ + its title) replaces the screen header and
 //!   the tabs.
-//! * ON THE TITLE ROW (#EXP-1762), THE Segmented ([`screen_tabs`], the app
+//! * ON THE TITLE ROW (#EXP-1762), THE genUI Tabs ([`screen_tabs`], the app
 //!   editor's): Chat · Issues · Sessions · Results, each with its muted count.
 //! * THE BODY (#EXP-2295): the Chat tab = the chat full width; any other
 //!   tab = its body as the whole content; an opened item = its pushed page
@@ -45,6 +45,8 @@ use gpui::{
     Window,
 };
 use gpui_component::{button::ButtonVariants as _, h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _};
+
+use crate::genui_tabs::{GenuiTabs, TabHeader};
 use sync::Store;
 
 use domain::rows::{Issue, MessageRow, PullRequestRow, SessionIssueRow, SessionRow};
@@ -2654,7 +2656,7 @@ pub(crate) fn issue_chats_row(issue_id: &str, cx: &App) -> Option<AnyElement> {
 // ---------------------------------------------------------------------------
 // #EXP-1732 THE session screen's chrome (session-screen.json ×4): a chat, an
 // agent's or the Assistant's conversation and an app's editor draw the SAME
-// header, THE Segmented under it, the beside split and the tree rows.
+// header, THE Tabs under it, the beside split and the tree rows.
 // ---------------------------------------------------------------------------
 
 /// A press with no payload (a menu entry, the pane's collapse).
@@ -2667,9 +2669,6 @@ pub(crate) type OnTreePick = Rc<dyn Fn(&TreeItem, &mut Window, &mut App)>;
 /// #EXP-1785: how long a chip's pick waits for the opened session's feed
 /// to hold its card before it rings alone.
 const WAITING_REVEAL_WAIT: Duration = Duration::from_secs(5);
-
-/// The Segmented's height (the app editor's).
-const SCREEN_TABS_H: f32 = 32.;
 
 /// THE header's inputs.
 pub(crate) struct ScreenHeader {
@@ -2693,13 +2692,13 @@ pub(crate) struct ScreenHeader {
     pub(crate) menu: Option<AnyElement>,
     /// A session link's Back, THE round back leading the row (chats.json THE WAY BACK).
     pub(crate) back: Option<AnyElement>,
-    /// THE Segmented ([`screen_tabs`]); `None` = no strip (#FEED-271: an
+    /// THE genUI Tabs ([`screen_tabs`]); `None` = no strip (#FEED-271: an
     /// agent, the Assistant).
     pub(crate) tabs: Option<AnyElement>,
 }
 
 /// THE session screen header: THE round Back (a link opened it), the avatar, the
-/// title over its subtitle, THE Segmented (#EXP-1762: ON the title row,
+/// title over its subtitle, THE Tabs (#EXP-1762: ON the title row,
 /// web `session-screen-frame.tsx`), the trailing slot, the `…`; the
 /// hairline spans the content card.
 pub(crate) fn screen_header(header: ScreenHeader, cx: &App) -> AnyElement {
@@ -2798,67 +2797,27 @@ pub(crate) fn screen_page(pane: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-/// THE Segmented under the header (the app editor's, every kind's): the
-/// kind's tabs in order, each its label then its count as a muted number;
-/// it scrolls sideways when it overflows, never wraps. #FEED-271: no tabs
-/// (an agent, the Assistant) = no strip at all (`None`).
+/// THE genUI Tabs under the header (the app editor's, every kind's): the
+/// kind's tabs in order, each its label then its count; header only, the
+/// pane below stays the screen's. #FEED-271: no tabs (an agent, the
+/// Assistant) = no strip at all (`None`). `key` = the screen's entity.
 pub(crate) fn screen_tabs(
+    key: gpui::EntityId,
     tabs: &[SessionScreenTabEntry],
     active: SessionScreenTab,
     on_pick: OnTabPick,
-    cx: &App,
 ) -> Option<AnyElement> {
     if tabs.is_empty() {
         return None;
     }
-    let muted = cx.theme().muted_foreground;
-    let segments: Vec<AnyElement> = tabs
-        .iter()
-        .map(|tab| {
-            let id = tab.id;
-            let count = tab.count.map(|count| count.to_string());
-            let name = eui_core::segmented::item_accessibility_label(&tab.label, count.as_deref());
-            let on_pick = on_pick.clone();
-            // TAB SIZING ×4: sized to its label (+ count), never stretched
-            // to equal widths, never squeezed.
-            let disabled = tab.disabled;
-            let item = crate::controls::segmented_item(active == id, cx)
-                .flex_none()
-                .px_3()
-                .id(SharedString::from(format!("{}-{}", SESSION_SCREEN.test_ids.tabs, id.as_str())))
-                .role(gpui::Role::Tab)
-                .aria_label(SharedString::from(name))
-                .aria_selected(active == id)
-                .child(SharedString::from(tab.label.clone()))
-                .children(count.map(|count| div().text_color(muted).child(SharedString::from(count))));
-            // #EXP-1834: an empty counted tab is disabled (web's disabled
-            // trigger: half opacity, not pressable), never opened.
-            if disabled {
-                item.opacity(0.5).cursor_default().into_any_element()
-            } else {
-                item.on_click(move |_, window, cx| on_pick(id, window, cx)).into_any_element()
-            }
-        })
-        .collect();
-    // The strip scrolls sideways when it overflows (the capsule keeps its
-    // content width inside the scrolling row).
-    h_flex()
-        .id(SharedString::from(format!("{}-scroll", SESSION_SCREEN.test_ids.tabs)))
-        .w_full()
-        .min_w_0()
-        .overflow_x_scroll()
-        .child(
-            crate::controls::segmented(cx)
-                .id(SharedString::from(SESSION_SCREEN.test_ids.tabs.clone()))
-                .debug_selector(|| SESSION_SCREEN.test_ids.tabs.clone())
-                .flex_shrink_0()
-                .w_auto()
-                .justify_start()
-                .h(px(SCREEN_TABS_H))
-                .children(segments),
-        )
-        .into_any_element()
-        .into()
+    // #EXP-1834: an empty counted tab is disabled, never opened.
+    let headers = tabs.iter().map(|tab| TabHeader::new(tab.id.as_str(), tab.label.clone()).count(tab.count).disabled(tab.disabled)).collect();
+    let on_event = GenuiTabs::on_change(move |value, window, cx| {
+        if let Some(tab) = SessionScreenTab::parse(&value) {
+            on_pick(tab, window, cx);
+        }
+    });
+    Some(GenuiTabs::new(format!("session-screen-tabs-{key}"), SESSION_SCREEN.test_ids.tabs.clone(), headers, active.as_str(), on_event).render())
 }
 
 /// #EXP-2295: the ONE beside left, an app editor's Preview (the IDE is
@@ -4103,7 +4062,7 @@ impl SessionChatScreenView {
 
     /// #EXP-1732 THE header (session-screen.json): the lead avatar, the
     /// title over its subtitle, the merge status pill, an agent's telephone,
-    /// THE `…` (#FEED-239 `sessionScreenMenu`, no gear); THE Segmented.
+    /// THE `…` (#FEED-239 `sessionScreenMenu`, no gear); THE Tabs.
     fn render_header(
         &mut self,
         model: &ChatModel,
@@ -4131,7 +4090,7 @@ impl SessionChatScreenView {
         let on_tab: OnTabPick = Rc::new(move |tab, window, cx| {
             let _ = this.update(cx, |this, cx| this.set_tab(tab, window, cx));
         });
-        let tabs = screen_tabs(&screen.tabs, screen.active, on_tab, cx);
+        let tabs = screen_tabs(cx.entity_id(), &screen.tabs, screen.active, on_tab);
         // #FEED-239: THE `…`'s settings entry opens the settings in the pane.
         let this = cx.entity().downgrade();
         let on_settings: OnPress = Rc::new(move |window, cx| {

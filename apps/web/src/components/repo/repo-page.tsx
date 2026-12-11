@@ -26,7 +26,6 @@ import {
   PrList,
   Prompt,
   SETTINGS_LIST_CLASS,
-  SegmentedControl,
   Select,
   SelectContent,
   SelectItem,
@@ -37,6 +36,7 @@ import {
   useIsMobile,
 } from "@exp/ui"
 import { pullRequestCollection, repositoryCollection } from "@/lib/collections"
+import { GenuiTabs } from "@/components/genui-tabs"
 import { cachedQuery } from "@/lib/cached-query"
 import type { SyncedRepository } from "@/db/schema"
 import { trpc } from "@/lib/trpc-client"
@@ -222,11 +222,11 @@ export function RepoPage({
         {!pushed && (
           // #EXP-2227: six tabs; on phones the switcher scrolls sideways.
           <div className="max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:[scrollbar-width:none]" data-testid="repo-tabs">
-            <SegmentedControl
-              className="max-md:w-max"
+            <GenuiTabs
+              surfaceId="repo-tabs"
               value={shown}
-              onValueChange={(value) => setTab(value as RepoTab)}
-              options={REPO_TABS.map((t) => ({ value: t.id, label: t.label }))}
+              onChange={(value) => setTab(value as RepoTab)}
+              tabs={REPO_TABS.map((t) => ({ value: t.id, label: t.label }))}
             />
           </div>
         )}

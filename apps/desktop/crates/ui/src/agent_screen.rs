@@ -3,7 +3,7 @@
 //! the CALLER's own conversation with it (a root session with that
 //! `agent_id` and `user_id` = me). #EXP-1732: once it exists the page IS THE
 //! session screen ([`crate::session_chat::SessionChatScreenView`]); before,
-//! the same chrome (THE header with THE `…`, THE Segmented, the beside rule)
+//! the same chrome (THE header with THE `…`, THE Tabs, the beside rule)
 //! over an empty chat whose composer opens one with
 //! `sessions.send({agentId})`. The header is the `agents` row's tinted icon
 //! and name. #EXP-1732: the Chat tab = the ROOT's own session view (its
@@ -1490,7 +1490,7 @@ impl AgentScreenView {
 
     /// #EXP-1732 THE header (session-screen.json), the chat's own: the
     /// agent's disc, its NAME over the subtitle, the telephone, THE `…`
-    /// (#FEED-239 `sessionScreenMenu`, no gear), THE Segmented on the row.
+    /// (#FEED-239 `sessionScreenMenu`, no gear), THE Tabs on the row.
     fn render_header(&self, screen: &SessionScreen, window: &Window, cx: &mut gpui::Context<Self>) -> AnyElement {
         use crate::session_chat::{screen_header, screen_tabs, OnPress, OnTabPick, ScreenHeader};
         let panel = self.call_panel.read(cx).focus_handle(cx);
@@ -1514,7 +1514,7 @@ impl AgentScreenView {
                 cx.notify();
             });
         });
-        let tabs = screen_tabs(&screen.tabs, screen.active, on_tab, cx);
+        let tabs = screen_tabs(cx.entity_id(), &screen.tabs, screen.active, on_tab);
         let title = crate::session_chat::title_row(&name, &[], cx).into_any_element();
         let subtitle = crate::session_chat::screen_subtitle(None, &[], agent, &[], cx);
         screen_header(

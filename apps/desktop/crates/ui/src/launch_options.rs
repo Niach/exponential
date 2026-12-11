@@ -18,18 +18,15 @@
 //!
 //! EXP-694: the cluster renders as ONE inset-grouped stack
 //! ([`crate::surface::glass_group`]) — the tabs are its first ROW, the
-//! model/effort selects are picker rows, the toggles are switch rows. The
-//! capsule strip ([`agent_tabs`]) survives only for the surfaces that have not
-//! moved onto a group yet.
+//! model/effort selects are picker rows, the toggles are switch rows.
 //!
 //! The state-owning half follows the [`crate::trigger_editor`] idiom: the
 //! host keeps a plain field and passes a `fn(&mut V) -> &mut Self` accessor,
 //! so the callbacks reach back into it without a second entity.
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    div, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement,
-    Render, SharedString, StatefulInteractiveElement as _, Stateful, Styled, Window,
+    div, App, Context, Div, IntoElement, ParentElement,
+    Render, SharedString, Styled, Window,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{select::Select, ActiveTheme as _, Icon};
@@ -241,10 +238,6 @@ pub(crate) struct AgentPill {
     pub(crate) label: SharedString,
     /// The agent's brand mark; `None` for an unknown newer-contract id.
     pub(crate) icon: Option<ExpIcon>,
-    /// EXP-409: installed but signed out — greyed, still clickable (picking
-    /// it puts the sign-in fix in the footer blocker instead of dead UI).
-    pub(crate) dimmed: bool,
-    pub(crate) note: Option<SharedString>,
 }
 
 /// The agents a LAUNCH strip offers (EXP-206): the ones the doctor found
@@ -275,51 +268,11 @@ pub(crate) fn cannot_run_session(acp_agents: &[CodingAgent], agent: CodingAgent)
     !acp_agents.contains(&agent)
 }
 
-/// The segments of an agent strip — the pills themselves, container-free, so
-/// the free-floating capsule ([`agent_tabs`]) and the EMBEDDED group row
-/// ([`agent_tabs_row`]) draw the exact same tabs.
-fn agent_segments<V: Render>(
-    id: &'static str,
-    pills: Vec<AgentPill>,
-    active: Option<usize>,
-    on_select: impl Fn(&mut V, usize, &mut Window, &mut Context<V>) + 'static,
-    embedded: bool,
-    cx: &mut Context<V>,
-) -> Vec<Stateful<Div>> {
-    let muted = cx.theme().muted_foreground;
-    let on_select = std::rc::Rc::new(on_select);
-    pills
-        .into_iter()
-        .enumerate()
-        .map(|(ix, pill)| {
-            let on_select = on_select.clone();
-            let selected = active == Some(ix);
-            let segment = if embedded {
-                surface::glass_tab_item(selected, cx)
-            } else {
-                crate::controls::segmented_item(selected, cx)
-            };
-            segment
-                .id((id, ix))
-                .when(pill.dimmed, |this| this.opacity(0.45))
-                .children(pill.icon.map(|icon| {
-                    crate::coding_selects::mark_icon(icon).size_3p5()
-                }))
-                .child(pill.label)
-                .when_some(pill.note, |this, note| {
-                    this.child(div().text_xs().text_color(muted).child(note))
-                })
-                .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
-                    on_select(this, ix, window, cx);
-                }))
-        })
-        .collect()
-}
-
-/// EXP-694 — the same strip as the FIRST ROW of a
-/// [`crate::surface::glass_group`]: no capsule of its own, 8px padding, the
-/// hairline below drawn by the group. This is what every grouped agent picker
-/// (launch, trigger pins, device defaults) leads with.
+/// EXP-694 — the agent strip as the FIRST ROW of a
+/// [`crate::surface::glass_group`]: THE genUI Tabs spanning the row (8px
+/// padding, the hairline below drawn by the group), each agent's brand mark
+/// before its label. This is what every grouped agent picker (launch,
+/// trigger pins, device defaults) leads with.
 pub(crate) fn agent_tabs_row<V: Render>(
     id: &'static str,
     pills: Vec<AgentPill>,
@@ -327,7 +280,38 @@ pub(crate) fn agent_tabs_row<V: Render>(
     on_select: impl Fn(&mut V, usize, &mut Window, &mut Context<V>) + 'static,
     cx: &mut Context<V>,
 ) -> Div {
-    surface::glass_tabs_row().children(agent_segments(id, pills, active, on_select, true, cx))
+    use crate::genui_tabs::{GenuiTabs, TabHeader, TabsOpts, TabsSizing};
+    let headers = pills
+        .into_iter()
+        .enumerate()
+        .map(|(ix, pill)| {
+            let mut header = TabHeader::new(ix.to_string(), pill.label.to_string());
+            if let Some(icon) = pill.icon {
+                header = match icon {
+                    ExpIcon::Claude | ExpIcon::BrandClaude => header.icon("brand-claude"),
+                    ExpIcon::BrandCodex => header.icon("brand-codex"),
+                    _ => header,
+                };
+                // EXP-877: Claude's mark in Anthropic's brand orange.
+                if header.icon.as_deref() == Some("brand-claude") {
+                    let c = theme::CLAUDE_BRAND.to_rgb();
+                    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+                    header.icon_color = Some(format!("#{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b)));
+                }
+            }
+            header
+        })
+        .collect();
+    let view = cx.entity().downgrade();
+    let on_event = GenuiTabs::on_change(move |value, window, cx| {
+        let Ok(ix) = value.parse::<usize>() else { return };
+        let _ = view.update(cx, |this, cx| on_select(this, ix, window, cx));
+    });
+    let tabs = GenuiTabs::new(format!("{id}-agents-{}", cx.entity_id()), format!("{id}-agents"), headers, active.map(|ix| ix.to_string()).unwrap_or_default(), on_event)
+        .opts(TabsOpts { fill: true, ..TabsOpts::default() })
+        .sizing(TabsSizing::Fill)
+        .render();
+    div().w_full().p_2().child(tabs)
 }
 
 /// The label a pin shows for `picked` — the choice's own label, or the

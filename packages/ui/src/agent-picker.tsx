@@ -3,8 +3,7 @@ import { contract } from "@exp/domain-contract"
 import { ClaudeIcon, CodexIcon } from "./brand-icons"
 import { Button } from "./button"
 import { Menu, type MenuEntry } from "./menu"
-import { SegmentedControl } from "./segmented-control"
-import { SEGMENTED_ROW } from "./tabs"
+import { GenuiTabs } from "./genui-tabs"
 import {
   Tooltip,
   TooltipContent,
@@ -157,47 +156,31 @@ export function AgentPicker({
   )
 }
 
-/** The same picker as a segmented STRIP — the launch-options pane, where the
+/** The same picker as a STRIP of tabs — the launch-options pane, where the
  * agents sit side by side rather than behind a chevron. Same marks, same
- * labels, the app's one segmented control (`SEGMENTED_ROW`/`SEGMENTED_TAB`). */
+ * labels: THE genUI Tabs (`fill`), each brand mark a host glyph. */
 export function AgentPickerTabs({
   value,
   onChange,
   agents,
-  disabled = false,
   className,
 }: {
   value: string
   onChange: (agent: string) => void
   agents: string[]
-  disabled?: boolean
   className?: string
 }) {
   if (agents.length === 0) return null
+  const glyphs = Object.fromEntries(agents.map((agent) => [`agent-mark:${agent}`, <AgentMark agent={agent} className="size-3.5" />]))
   return (
-    // `*:w-full` stretches the strip's root across the row, which is what the
-    // launch-options pane's first group row wants — the shared control sizes
-    // its LIST, and the list can only fill a root that already fills the row.
-    <div
-      className={cn(SEGMENTED_ROW, `*:w-full`, className)}
-      data-slot="agent-picker-tabs"
-    >
-      <SegmentedControl
+    <div className={cn(`w-full`, className)} data-slot="agent-picker-tabs">
+      <GenuiTabs
+        surfaceId="agent-picker-tabs"
+        fill
         value={value}
-        onValueChange={onChange}
-        disabled={disabled}
-        className="w-full"
-        options={agents.map((agent) => ({
-          value: agent,
-          // The brand mark is NOT a concept glyph (`icon` takes those), so it
-          // rides in the label — same mark, same 14px, same order as before.
-          label: (
-            <>
-              <AgentMark agent={agent} className="size-3.5" />
-              {agentLabel(agent)}
-            </>
-          ),
-        }))}
+        onChange={onChange}
+        glyphs={glyphs}
+        tabs={agents.map((agent) => ({ value: agent, label: agentLabel(agent), icon: `agent-mark:${agent}` }))}
       />
     </div>
   )

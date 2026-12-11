@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import type { Issue } from "@/db/schema"
 
@@ -159,7 +159,7 @@ describe(`WorkTabsStrip middle click (EXP-907)`, () => {
     tabs.value = [{ kind: `chat`, chatId: `t1`, from: null, ...T }]
     renderStrip()
     const tab = screen.getByTestId(`work-tab-chat:t1`)
-    expect(screen.getAllByLabelText(`Close tab`).length).toBeGreaterThan(0)
+    expect(screen.getByRole(`button`, { name: `Close Reduce cold start` })).toBeTruthy()
     auxClick(tab, 1)
     expect(updateWorkTabs).toHaveBeenCalledTimes(1)
   })
@@ -178,16 +178,16 @@ describe(`WorkTabsStrip New run (EXP-1255)`, () => {
     pathname.value = `/t/acme/inbox`
   })
 
-  it(`hides every × until the tab is hovered or the × is focused`, () => {
+  it(`gives every tab its × (genUI \`closable: hover\`), and the × closes it`, () => {
     tabs.value = [issueTab]
     pathname.value = `/t/acme/boards/web/issues/EXP-1`
     renderStrip()
     const tab = screen.getByTestId(`work-tab-issue:i1`)
-    expect(tab.getAttribute(`data-active`)).toBe(`true`)
-    const close = tab.querySelector(`[aria-label="Close tab"]`)!
-    expect(close.className).toContain(`opacity-0`)
-    expect(close.className).toContain(`group-hover/tab:opacity-100`)
-    expect(close.className).toContain(`focus-visible:opacity-100`)
+    expect(tab.getAttribute(`aria-selected`)).toBe(`true`)
+    const close = screen.getByRole(`button`, { name: `Close EXP-1 Fix the sync loop` })
+    expect(close.getAttribute(`data-xui-part`)).toBe(`Tabs/close`)
+    fireEvent.click(close)
+    expect(updateWorkTabs).toHaveBeenCalledTimes(1)
   })
 
   it(`puts the "+" after the last tab and the "+N"`, () => {
@@ -207,8 +207,8 @@ describe(`WorkTabsStrip New run (EXP-1255)`, () => {
     const chip = screen.getByTestId(`work-tab-new`)
     expect(chip.textContent).toContain(`Home`)
     expect(chip.textContent).not.toContain(`New session`)
-    expect(chip.getAttribute(`data-active`)).toBe(`true`)
-    expect(screen.getByTestId(`work-tab-issue:i1`).getAttribute(`data-active`)).toBeNull()
+    expect(chip.getAttribute(`aria-selected`)).toBe(`true`)
+    expect(screen.getByTestId(`work-tab-issue:i1`).getAttribute(`aria-selected`)).toBe(`false`)
   })
 })
 
@@ -235,7 +235,7 @@ describe(`WorkTabsStrip session-tree chips (EXP-1293)`, () => {
     renderStrip()
     const chip = screen.getByTestId(`work-tab-chat:th1`)
     expect(chip.textContent).toContain(`Reduce cold start`)
-    expect(chip.getAttribute(`data-active`)).toBe(`true`)
+    expect(chip.getAttribute(`aria-selected`)).toBe(`true`)
     expect(chip.querySelector(`[data-slot="run-mark"]`)?.getAttribute(`data-state`)).toBe(
       `needs_input`
     )
@@ -247,7 +247,7 @@ describe(`WorkTabsStrip session-tree chips (EXP-1293)`, () => {
     renderStrip()
     const chip = screen.getByTestId(`work-tab-agent:ag1`)
     expect(chip.textContent).toContain(`Triage`)
-    expect(chip.getAttribute(`data-active`)).toBe(`true`)
+    expect(chip.getAttribute(`aria-selected`)).toBe(`true`)
   })
 })
 
@@ -259,15 +259,13 @@ describe(`WorkTabsStrip unloaded subject (D8)`, () => {
     pathname.value = `/t/acme/inbox`
   })
 
-  it(`keeps the tab and draws the placeholder bar instead of text`, () => {
+  it(`keeps the tab (the muted dot, no title) and never says "Loading…"`, () => {
     tabs.value = [
       { kind: `issue`, issueId: `i9`, from: null, ...T },
     ]
     renderStrip()
     const tab = screen.getByTestId(`work-tab-issue:i9`)
-    expect(
-      tab.querySelector(`[data-testid=work-tab-title-placeholder]`)
-    ).not.toBeNull()
+    expect(tab.textContent).toBe(``)
     expect(screen.queryByText(`Loading…`)).toBeNull()
   })
 })
@@ -295,14 +293,14 @@ describe(`WorkTabsStrip across teams (#EXP-2027)`, () => {
       { kind: `chat`, chatId: `c2`, from: null, teamId: `t2`, teamSlug: `old-beta` },
     ]
     renderStrip()
-    fireEvent.click(within(screen.getByTestId(`work-tab-chat:c2`)).getByText(`Beta chat`))
+    fireEvent.mouseDown(screen.getByTestId(`work-tab-chat:c2`), { button: 0 })
     expect(navigate).toHaveBeenCalledWith({
       to: `/t/$teamSlug/sessions/$sessionId`,
       params: { teamSlug: `beta`, sessionId: `c2` },
       search: {},
     })
     navigate.mockClear()
-    fireEvent.click(within(screen.getByTestId(`work-tab-issue:i1`)).getByText(`Fix the sync loop`))
+    fireEvent.mouseDown(screen.getByTestId(`work-tab-issue:i1`), { button: 0 })
     expect(navigate).toHaveBeenCalledWith({
       to: `/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier`,
       params: { teamSlug: `acme`, boardSlug: `web`, issueIdentifier: `EXP-1` },
@@ -314,7 +312,7 @@ describe(`WorkTabsStrip across teams (#EXP-2027)`, () => {
     tabs.value = [{ kind: `issue`, issueId: `i1`, from: null, ...T }]
     pathname.value = `/t/beta/boards/web/issues/EXP-1`
     renderStrip()
-    expect(screen.getByTestId(`work-tab-issue:i1`).getAttribute(`data-active`)).toBeNull()
+    expect(screen.getByTestId(`work-tab-issue:i1`).getAttribute(`aria-selected`)).toBe(`false`)
   })
 })
 
@@ -340,7 +338,7 @@ describe(`WorkTabsStrip new-tab menu (#EXP-2124)`, () => {
 
   function openPlus() {
     renderStrip()
-    fireEvent.pointerDown(screen.getByTestId(`work-tabs-new-run`), { button: 0, pointerType: `mouse` })
+    fireEvent.click(screen.getByTestId(`work-tabs-new-run`))
   }
 
   function submenuRows(teamId: string): string[] {
@@ -407,9 +405,10 @@ describe(`WorkTabsStrip page chips (#EXP-2124)`, () => {
     renderWithBoard()
     const chip = screen.getByTestId(`work-tab-board:b1`)
     expect(chip.textContent).toContain(`Web`)
-    expect(chip.getAttribute(`data-active`)).toBe(`true`)
+    expect(chip.getAttribute(`aria-selected`)).toBe(`true`)
     expect(chip.querySelector(`svg`)?.getAttribute(`style`)).toContain(`color`)
-    fireEvent.click(within(chip).getByText(`Web`))
+    fireEvent.mouseDown(chip, { button: 0 })
+    fireEvent.click(chip)
     expect(navigate).toHaveBeenCalledWith({
       to: `/t/$teamSlug/boards/$boardSlug`,
       params: { teamSlug: `acme`, boardSlug: `web` },
@@ -423,8 +422,9 @@ describe(`WorkTabsStrip page chips (#EXP-2124)`, () => {
     renderWithBoard()
     const chip = screen.getByTestId(`work-tab-app:a1`)
     expect(chip.textContent).toContain(`Notes`)
-    expect(chip.getAttribute(`data-active`)).toBe(`true`)
-    fireEvent.click(within(chip).getByText(`Notes`))
+    expect(chip.getAttribute(`aria-selected`)).toBe(`true`)
+    fireEvent.mouseDown(chip, { button: 0 })
+    fireEvent.click(chip)
     expect(navigate).toHaveBeenCalledWith({
       to: `/t/$teamSlug/apps/$appSlug`,
       params: { teamSlug: `acme`, appSlug: `notes` },
@@ -439,9 +439,10 @@ describe(`WorkTabsStrip page chips (#EXP-2124)`, () => {
     const chip = screen.getByTestId(`work-tab-repository:r1`)
     expect(chip.textContent).toContain(`web`)
     expect(chip.textContent).not.toContain(`acme/web`)
-    expect(chip.getAttribute(`data-active`)).toBe(`true`)
+    expect(chip.getAttribute(`aria-selected`)).toBe(`true`)
     expect(chip.querySelector(`svg`)?.getAttribute(`class`)).toContain(`text-muted-foreground`)
-    fireEvent.click(within(chip).getByText(`web`))
+    fireEvent.mouseDown(chip, { button: 0 })
+    fireEvent.click(chip)
     expect(navigate).toHaveBeenCalledWith({
       to: `/t/$teamSlug/repos/$name`,
       params: { teamSlug: `acme`, name: `web-repo` },
@@ -455,8 +456,9 @@ describe(`WorkTabsStrip page chips (#EXP-2124)`, () => {
     renderWithBoard()
     const chip = screen.getByTestId(`work-tab-device:d1`)
     expect(chip.textContent).toContain(`Studio Mac`)
-    expect(chip.getAttribute(`data-active`)).toBe(`true`)
-    fireEvent.click(within(chip).getByText(`Studio Mac`))
+    expect(chip.getAttribute(`aria-selected`)).toBe(`true`)
+    fireEvent.mouseDown(chip, { button: 0 })
+    fireEvent.click(chip)
     expect(navigate).toHaveBeenCalledWith({
       to: `/devices/$deviceId`,
       params: { deviceId: `d1` },
@@ -476,8 +478,8 @@ describe(`WorkTabsStrip page chips (#EXP-2124)`, () => {
     expect(screen.getByTestId(`work-tab-page:drafts`).textContent).toContain(`Drafts`)
     const chats = screen.getByTestId(`work-tab-page:chats`)
     expect(chats.textContent).toContain(`Chats`)
-    expect(chats.getAttribute(`data-active`)).toBe(`true`)
-    expect(screen.getByTestId(`work-tab-page:drafts`).getAttribute(`data-active`)).toBeNull()
+    expect(chats.getAttribute(`aria-selected`)).toBe(`true`)
+    expect(screen.getByTestId(`work-tab-page:drafts`).getAttribute(`aria-selected`)).toBe(`false`)
   })
 
   it(`keeps an unknown board, app or device as a placeholder`, () => {
@@ -491,10 +493,7 @@ describe(`WorkTabsStrip page chips (#EXP-2124)`, () => {
     ]
     renderWithBoard()
     for (const key of [`board:b9`, `app:a9`, `device:d9`, `repository:r9`]) {
-      expect(
-        screen.getByTestId(`work-tab-${key}`).querySelector(`[data-testid=work-tab-title-placeholder]`),
-        key
-      ).not.toBeNull()
+      expect(screen.getByTestId(`work-tab-${key}`).textContent, key).toBe(``)
     }
   })
 })

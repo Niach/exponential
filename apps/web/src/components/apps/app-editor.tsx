@@ -37,7 +37,6 @@ import {
   type MenuEntry,
   Pill,
   Prompt,
-  SegmentedControl,
   Select,
   SelectContent,
   SelectItem,
@@ -70,6 +69,7 @@ import {
   type SessionScreenTab,
 } from "@exp/domain-contract/session-screen"
 import { SessionScreenFrame } from "@/components/chat/session-screen-frame"
+import { GenuiTabs } from "@/components/genui-tabs"
 import { SessionScreenMenuButton, sessionMenuLine } from "@/components/chat/chat-menu"
 import { CHAT_HEADER_TONE_CLASS } from "@/components/chat/chat-header"
 import { useEditorRunner } from "@/components/apps/editor-runner"
@@ -105,7 +105,7 @@ import type { ConversationDigest } from "@exp/domain-contract/chats"
 // the name + the version pill over ONE subtitle line, Publish, THE `…` =
 // THE session screen menu: Compact · New conversation (sent into the
 // editor session), App settings (the opened item), Export, Delete app;
-// #FEED-239: no gear) and THE SegmentedControl Chat · Preview · Data ·
+// #FEED-239: no gear) and THE genUI Tabs Chat · Preview · Data ·
 // Versions (wide drops Chat: the chat sits beside Preview); #EXP-2295: wide
 // = the chat (the member's editor session: THE chat conversation rows + THE
 // session composer) beside the PREVIEW only; Data, Events, Versions and the
@@ -627,10 +627,11 @@ export function AppEditor({
   const toolbar = isMobile ? null : (
     <div className="flex shrink-0 items-center gap-3" data-testid={APPS_TEST_IDS.previewToolbar}>
       <div className="shrink-0" data-testid={APPS_TEST_IDS.previewFrame}>
-        <SegmentedControl
+        <GenuiTabs
+          surfaceId="app-preview-frame"
           value={frame}
-          onValueChange={setFrame}
-          options={(APPS_PREVIEW.frames as PreviewFrame[]).map((id) => ({ value: id, label: APPS_COPY.frame[id] }))}
+          onChange={(id) => setFrame(id as PreviewFrame)}
+          tabs={(APPS_PREVIEW.frames as PreviewFrame[]).map((id) => ({ value: id, label: APPS_COPY.frame[id] }))}
         />
       </div>
       {runAsChoices && (
