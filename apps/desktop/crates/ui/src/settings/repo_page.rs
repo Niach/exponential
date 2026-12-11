@@ -646,7 +646,9 @@ impl RepoPage {
         #[cfg(test)]
         self.count(2);
         let state = crate::ci_page::RunsState { filter: key.filter.clone(), phone: false, repository_id: Some(repo.id.clone()) };
-        let tree = crate::ci_page::runs_tree(&self.ci_input(repo, &rows.runs, &rows.jobs, cx), &state);
+        // The list's own filter: its one repository.
+        let filter = domain::ci_page::CiRunsFilter { repository_id: Some(repo.id.clone()), ..key.filter.clone() };
+        let tree = crate::ci_page::runs_tree(&self.ci_input(repo, &rows.runs, &rows.jobs, &filter, cx), &state);
         *self.runs_built.borrow_mut() = Some((key, tree.clone()));
         tree
     }
@@ -654,7 +656,7 @@ impl RepoPage {
     /// #EXP-2169: the CI page's data for the Runs tab (web `RepoRunsTab`):
     /// the synced rows (a pinned page: its own runs and jobs), `repos` =
     /// this repository alone.
-    fn ci_input(&self, repo: &RepoRow, runs: &[CiRunRow], jobs: &[CiJobRow], cx: &App) -> domain::ci_page::CiPageInput {
+    fn ci_input(&self, repo: &RepoRow, runs: &[CiRunRow], jobs: &[CiJobRow], filter: &domain::ci_page::CiRunsFilter, cx: &App) -> domain::ci_page::CiPageInput {
         let own = domain::ci_page::CiPageRepo { id: repo.id.clone(), full_name: repo.full_name.clone(), default_branch: None };
         if !self.pinned() {
             // #EXP-2214: the synced repositories (the default branch decides
@@ -663,7 +665,7 @@ impl RepoPage {
             if !repos.iter().any(|known| known.id == repo.id) {
                 repos.push(own.clone());
             }
-            if let Some(input) = crate::ci_page::synced_input(repos.clone(), Some(&repo.id), cx) {
+            if let Some(input) = crate::ci_page::runs_input(repos.clone(), Some(&repo.id), filter, cx) {
                 return input;
             }
         }

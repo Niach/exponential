@@ -333,25 +333,22 @@ pub(crate) fn page_job(job: &domain::rows::CiJobRow) -> CiPageJob {
     }
 }
 
-/// Every synced row the runs read, as [`CiPageInput`] (`None` = no store).
-pub(crate) fn live_input(cx: &App) -> Option<CiPageInput> {
-    synced_input(page_repos(cx), None, cx)
+/// Every synced row the runs list under `filter` reads, as [`CiPageInput`]
+/// (`None` = no store).
+pub(crate) fn live_input(filter: &CiRunsFilter, cx: &App) -> Option<CiPageInput> {
+    runs_input(page_repos(cx), None, filter, cx)
 }
 
-/// [`live_input`] over the given `repos`; #EXP-2652: `only` = the runs and
-/// jobs of that repository alone (its page shows no other's), its jobs by
-/// the run index.
-pub(crate) fn synced_input(repos: Vec<CiPageRepo>, only: Option<&str>, cx: &App) -> Option<CiPageInput> {
+/// [`live_input`] over the given `repos`; #EXP-2652: `only` = the runs of
+/// that repository alone (its page shows no other's). #EXP-2658: every run,
+/// but only the jobs the list under `filter` reads ([`cut_to_runs_list`]),
+/// by the run index.
+pub(crate) fn runs_input(repos: Vec<CiPageRepo>, only: Option<&str>, filter: &CiRunsFilter, cx: &App) -> Option<CiPageInput> {
     let store = Store::try_global(cx)?;
     let collections = store.collections().clone();
-    let (runs, jobs): (Vec<CiPageRun>, Vec<CiPageJob>) = match only {
-        None => (collections.ci_runs.read(cx).iter().map(page_run).collect(), collections.ci_jobs.read(cx).iter().map(page_job).collect()),
-        Some(repository_id) => {
-            let runs: Vec<CiPageRun> = collections.ci_runs.read(cx).iter().filter(|run| run.repository_id.as_deref() == Some(repository_id)).map(page_run).collect();
-            let all_jobs = collections.ci_jobs.read(cx);
-            let jobs = runs.iter().flat_map(|run| all_jobs.in_group(&run.id)).map(page_job).collect();
-            (runs, jobs)
-        }
+    let runs: Vec<CiPageRun> = match only {
+        None => collections.ci_runs.read(cx).iter().map(page_run).collect(),
+        Some(repository_id) => collections.ci_runs.read(cx).iter().filter(|run| run.repository_id.as_deref() == Some(repository_id)).map(page_run).collect(),
     };
     let pull_requests: Vec<CiPagePr> = collections.pull_requests.read(cx).iter().map(page_pr).collect();
     let trains: Vec<CiPageTrain> = collections.merge_trains.read(cx).iter().map(page_train).collect();
@@ -366,7 +363,31 @@ pub(crate) fn synced_input(repos: Vec<CiPageRepo>, only: Option<&str>, cx: &App)
         })
         .collect();
     let now = crate::exponential_ui_host::now_iso();
-    Some(CiPageInput { runs, jobs, repos, pull_requests, users, trains, now, ..Default::default() })
+    let mut input = CiPageInput { runs, repos, pull_requests, users, trains, now, ..Default::default() };
+    let job_rows = collections.ci_jobs.read(cx);
+    cut_to_runs_list(&mut input, filter, |run| job_rows.in_group(run).map(page_job).collect());
+    Some(input)
+}
+
+/// #EXP-2658: `input`'s jobs (none yet) = those of the runs whose status
+/// the runs list under `filter` reads: a run's jobs decide its status only
+/// while it is not `success` (ci-run.json `runStatus`), and only a pending
+/// run's (running or queued: the order, the window) or a shown row's (its
+/// glyph) matter, every unfinished-and-not-green one's under a failed or
+/// cancelled filter (Failed or Cancelled). The same list, without mapping
+/// and indexing every job on each CI write.
+pub(crate) fn cut_to_runs_list(input: &mut CiPageInput, filter: &CiRunsFilter, run_jobs: impl Fn(&str) -> Vec<CiPageJob>) {
+    let by_status = matches!(filter.status, model::CiRunsStatus::Failed | model::CiRunsStatus::Cancelled);
+    let deciding: std::collections::HashSet<String> =
+        input.runs.iter().filter(|run| run.state == "pending" || (by_status && run.state != "success")).map(|run| run.id.clone()).collect();
+    input.jobs = deciding.iter().flat_map(|run| run_jobs(run)).collect();
+    let shown: Vec<String> = model::ci_runs(input, filter).into_iter().map(|row| row.row.id).collect();
+    let unfinished: std::collections::HashSet<&str> = input.runs.iter().filter(|run| run.state != "success").map(|run| run.id.as_str()).collect();
+    let more: Vec<CiPageJob> =
+        shown.iter().filter(|id| !deciding.contains(*id) && unfinished.contains(id.as_str())).flat_map(|run| run_jobs(run)).collect();
+    input.jobs.extend(more);
+    #[cfg(test)]
+    RUNS_LIST_JOBS.with(|count| count.set(count.get() + input.jobs.len()));
 }
 
 #[cfg(test)]
@@ -374,6 +395,8 @@ thread_local! {
     /// #EXP-2665: the badge's derives and the jobs they read (the gate).
     static BADGE_DERIVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static BADGE_JOBS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// #EXP-2658: the jobs a runs list's input read.
+    static RUNS_LIST_JOBS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The sidebar row's badge (nav-badges.json destination `ci`).
@@ -439,7 +462,7 @@ struct TreeKey {
     second: i64,
 }
 
-/// #EXP-2441: the revision of every synced table [`synced_input`] reads
+/// #EXP-2441: the revision of every synced table [`runs_input`] reads
 /// (empty = no store).
 pub(crate) fn synced_revisions(cx: &App) -> Vec<u64> {
     let Some(store) = Store::try_global(cx) else { return Vec::new() };
@@ -500,7 +523,7 @@ impl CiPageView {
     fn input(&self, cx: &mut Context<Self>) -> Option<CiPageInput> {
         match self.source {
             Source::Specimen => Some(model::scenario()),
-            Source::Live => live_input(cx),
+            Source::Live => live_input(&self.state.filter, cx),
         }
     }
 }
@@ -614,6 +637,77 @@ mod tests {
                 panic!("{}: {drift}", case["name"]);
             }
         }
+    }
+
+    /// #EXP-2658: the runs list over the input cut to the jobs it reads
+    /// (`cut_to_runs_list`) is the list over every job: every runsCase, every
+    /// status filter, and a long history (the scenario 60 times over the
+    /// window, past `limits.runsList`), where it reads a fraction of the jobs.
+    #[test]
+    fn the_runs_list_reads_only_its_jobs() {
+        let fixture: Value = serde_json::from_str(VIEW_FIXTURE).unwrap();
+        let mut states: Vec<(String, RunsState)> = fixture["runsCases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|case| {
+                let state = RunsState {
+                    filter: serde_json::from_value(case["filter"].clone()).unwrap(),
+                    phone: case["phone"].as_bool() == Some(true),
+                    repository_id: case["repositoryId"].as_str().map(str::to_string),
+                };
+                (case["world"].as_str().unwrap().to_string(), state)
+            })
+            .collect();
+        for status in model::CI_RUNS_STATUSES {
+            for world in ["scenario", "long"] {
+                let filter = CiRunsFilter { status, ..Default::default() };
+                states.push((world.to_string(), RunsState { filter: filter.clone(), phone: false, repository_id: None }));
+                states.push((world.to_string(), RunsState { filter, phone: true, repository_id: Some("repo-engine".into()) }));
+            }
+        }
+        let shifted = |at: &str, hours: i64| {
+            chrono::DateTime::parse_from_rfc3339(at).map(|at| (at - chrono::Duration::hours(hours)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)).unwrap_or_else(|_| at.to_string())
+        };
+        let mut long = world("scenario");
+        let (runs, jobs) = (long.runs.clone(), long.jobs.clone());
+        for k in 1..=60 {
+            for run in &runs {
+                let mut old = run.clone();
+                old.id = format!("{}-h{k}", run.id);
+                old.created_at = shifted(&run.created_at, 3 * k);
+                old.started_at = run.started_at.as_deref().map(|at| shifted(at, 3 * k));
+                old.completed_at = run.completed_at.as_deref().map(|at| shifted(at, 3 * k));
+                // An old run is finished: green, or red on its jobs.
+                if old.state == "pending" {
+                    old.state = if k % 2 == 0 { "success" } else { "failure" }.into();
+                }
+                long.runs.push(old);
+            }
+            long.jobs.extend(jobs.iter().map(|job| CiPageJob { id: format!("{}-h{k}", job.id), run_id: format!("{}-h{k}", job.run_id), ..job.clone() }));
+        }
+        let mut long_checked = 0;
+        for (name, state) in states {
+            let whole = if name == "long" { long.clone() } else { world(&name) };
+            let mut filter = state.filter.clone();
+            if let Some(repository_id) = &state.repository_id {
+                filter.repository_id = Some(repository_id.clone());
+            }
+            let mut cut = whole.clone();
+            cut.jobs.clear();
+            RUNS_LIST_JOBS.with(|count| count.set(0));
+            cut_to_runs_list(&mut cut, &filter, |run| whole.jobs.iter().filter(|job| job.run_id == run).cloned().collect());
+            if name == "long" && !matches!(filter.status, CiRunsStatus::Failed | CiRunsStatus::Cancelled) {
+                long_checked += 1;
+                let read = RUNS_LIST_JOBS.with(|count| count.get());
+                assert!(read * 2 < whole.jobs.len(), "{filter:?}: read {read} of {} jobs", whole.jobs.len());
+            }
+            let got = normalized(&runs_tree(&cut, &state));
+            if let Some(drift) = first_drift("", &got, &normalized(&runs_tree(&whole, &state))) {
+                panic!("{name} {filter:?} phone={}: {drift}", state.phone);
+            }
+        }
+        assert!(long_checked > 0, "a history past the cap");
     }
 
     #[test]
