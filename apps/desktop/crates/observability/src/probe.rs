@@ -24,7 +24,14 @@ static MAIN: AtomicU64 = AtomicU64::new(0);
 /// Called on the main thread ([`crate::lag::mark_main_thread`]).
 pub(crate) fn mark_main_thread() {
     MAIN.store(current_thread_id(), Ordering::Relaxed);
+    let _ = NATIVE.set(crate::native_stack::Target::current());
 }
+
+/// #EXP-2653: the main thread's native stack target (macOS), set once.
+static NATIVE: std::sync::OnceLock<Option<crate::native_stack::Target>> = std::sync::OnceLock::new();
+
+/// Native stacks kept per hang (a 10 s hang samples ~500 times).
+const MAX_NATIVE_SAMPLES: u32 = 512;
 
 /// The scheduler's word for a thread at one instant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -124,6 +131,10 @@ pub struct HangProbe {
     /// #EXP-2653: what the kernel says it waited in (Linux `wchan`, else
     /// the syscall), samples per answer, most first; empty elsewhere.
     pub waits: Vec<(String, u32)>,
+    /// #EXP-2653: the main thread's native stacks (return addresses, leaf
+    /// first), samples per stack, most first; macOS only, unnamed
+    /// ([`crate::native_stack::name`] names them off the main thread).
+    pub native: Vec<(Vec<u64>, u32)>,
     pub system: SystemSample,
 }
 
@@ -201,6 +212,8 @@ pub struct HangProbeBuilder {
     last: Option<ThreadCounters>,
     states: std::collections::BTreeMap<ThreadState, u32>,
     waits: std::collections::BTreeMap<String, u32>,
+    native: std::collections::HashMap<Vec<u64>, u32>,
+    native_samples: u32,
 }
 
 impl HangProbeBuilder {
@@ -212,6 +225,12 @@ impl HangProbeBuilder {
         if state == ThreadState::Waiting || state == ThreadState::Disk {
             if let Some(wait) = main_id().and_then(read_wait) {
                 *self.waits.entry(wait).or_default() += 1;
+            }
+        }
+        if self.native_samples < MAX_NATIVE_SAMPLES {
+            if let Some(frames) = NATIVE.get().copied().flatten().and_then(crate::native_stack::sample) {
+                self.native_samples += 1;
+                *self.native.entry(frames.as_slice().to_vec()).or_default() += 1;
             }
         }
     }
@@ -232,7 +251,9 @@ impl HangProbeBuilder {
         states.sort_by(|a, b| b.1.cmp(&a.1));
         let mut waits: Vec<(String, u32)> = self.waits.into_iter().collect();
         waits.sort_by(|a, b| b.1.cmp(&a.1));
-        HangProbe { wall, cpu, major_faults, states, waits, system: sample_system() }
+        let mut native: Vec<(Vec<u64>, u32)> = self.native.into_iter().collect();
+        native.sort_by(|a, b| b.1.cmp(&a.1));
+        HangProbe { wall, cpu, major_faults, states, waits, native, system: sample_system() }
     }
 }
 
@@ -396,7 +417,7 @@ mod tests {
         // `running` and a hidden wchan read nothing.
         assert_eq!(wait_name(None, Some("running")), None);
         assert_eq!(wait_name(Some(""), Some("-1 0x0")), None);
-        let probe = HangProbe { wall: Duration::from_secs(2), cpu: Some(Duration::from_millis(20)), major_faults: Some(0), states: vec![(ThreadState::Waiting, 90)], waits: vec![("futex_wait_queue".into(), 88), ("do_epoll_wait".into(), 2)], system: SystemSample::default() };
+        let probe = HangProbe { wall: Duration::from_secs(2), cpu: Some(Duration::from_millis(20)), major_faults: Some(0), states: vec![(ThreadState::Waiting, 90)], waits: vec![("futex_wait_queue".into(), 88), ("do_epoll_wait".into(), 2)], native: Vec::new(), system: SystemSample::default() };
         assert_eq!(probe.thread_line(), "cpu 20 of 2000 ms · S 90 · major faults 0 · in futex_wait_queue 88, do_epoll_wait 2");
     }
 
@@ -410,14 +431,14 @@ mod tests {
     #[test]
     fn the_cause_follows_the_counters() {
         let wall = Duration::from_secs(2);
-        let probe = |cpu_ms: u64, faults: Option<u64>, states: Vec<(ThreadState, u32)>| HangProbe { wall, cpu: Some(Duration::from_millis(cpu_ms)), major_faults: faults, states, waits: Vec::new(), system: SystemSample::default() };
+        let probe = |cpu_ms: u64, faults: Option<u64>, states: Vec<(ThreadState, u32)>| HangProbe { wall, cpu: Some(Duration::from_millis(cpu_ms)), major_faults: faults, states, waits: Vec::new(), native: Vec::new(), system: SystemSample::default() };
         assert_eq!(probe(1900, Some(0), vec![(ThreadState::Running, 90)]).cause(), "busy");
         assert_eq!(probe(150, Some(0), vec![(ThreadState::Running, 90)]).cause(), "starved");
         assert_eq!(probe(150, Some(3), vec![(ThreadState::Disk, 60), (ThreadState::Running, 30)]).cause(), "disk");
         assert_eq!(probe(150, Some(4000), vec![(ThreadState::Running, 90)]).cause(), "paging");
         assert_eq!(probe(20, Some(0), vec![(ThreadState::Waiting, 90)]).cause(), "blocked");
         // #PERF-34: Windows reads CPU time only.
-        let stateless = |cpu_ms: u64| HangProbe { wall, cpu: Some(Duration::from_millis(cpu_ms)), major_faults: None, states: vec![(ThreadState::Other, 90)], waits: Vec::new(), system: SystemSample::default() };
+        let stateless = |cpu_ms: u64| HangProbe { wall, cpu: Some(Duration::from_millis(cpu_ms)), major_faults: None, states: vec![(ThreadState::Other, 90)], waits: Vec::new(), native: Vec::new(), system: SystemSample::default() };
         assert_eq!(stateless(1900).cause(), "busy");
         assert_eq!(stateless(30).cause(), "waiting");
         assert_eq!(stateless(30).thread_line(), "cpu 30 of 2000 ms");

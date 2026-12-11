@@ -14,6 +14,9 @@ serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
 libc.workspace = true
+# #EXP-2653: names the hung main thread's native frames (already in the
+# lock through sentry's `backtrace`).
+backtrace = "0.3"
 # #ERR-12: native crashes (signals, aborts, SEH) as events on the next launch.
 crash-monitor = { path = "../crash-monitor" }
 # #EXP-2091: the thread stacks of a process that stopped, without the logger.

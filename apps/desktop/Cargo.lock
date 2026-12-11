@@ -9526,6 +9526,7 @@ dependencies = [
 name = "observability"
 version = "0.14.203"
 dependencies = [
+ "backtrace",
  "crash-monitor",
  "exp-http",
  "libc",
