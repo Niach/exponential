@@ -1238,6 +1238,10 @@ export const sessionsRouter = router({
         // EXP-1458: a sealed question/plan card's ask text, sealed to this
         // tree (what its parent's agent reads; absent = the neutral line).
         askText: z.string().max(sealedBodyMax(MESSAGE_BODY_MAX)).optional(),
+        // #FEED-370 (eagent bus.json): the device's own notice about the
+        // session (a unit it started outside its run), not a turn: only
+        // its parent hears it, never a session that watches it.
+        notice: z.boolean().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -1337,7 +1341,7 @@ export const sessionsRouter = router({
           })
         } else if (!card && !edited) {
           // NEW-1: the turn's reply reaches the parent and watchers.
-          await busRelayTurn(tx, session, input.body, messageId, input.listenerCopies)
+          await busRelayTurn(tx, session, input.body, messageId, input.listenerCopies, input.notice === true)
         }
         // EXP-1458: the listeners in other trees a sealed line reaches,
         // so the device knows whom it seals copies for.

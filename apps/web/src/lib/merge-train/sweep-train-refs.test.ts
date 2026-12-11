@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { planTrainRefSweep, SWEEP_MAX_LIMIT, SWEEP_MIN_AGE_MS, type TrainRefEntry } from "./sweep-train-refs"
+import { planTrainRefSweep, resetSweepsForTests, sweepDue, sweepTrainRefs, SWEEP_MAX_LIMIT, SWEEP_MIN_AGE_MS, type TrainRefEntry } from "./sweep-train-refs"
 
 // #EXP-2334: the backlog sweep never touches a running train: live ids and
 // young refs stay, undated ones too; bounded, oldest first.
@@ -37,5 +37,35 @@ describe(`planTrainRefSweep`, () => {
     expect(() => planTrainRefSweep([], { now, live: new Set(), minAgeMs: 3_600_000 })).toThrow(/age guard/)
     // The default guard is 4× the worker's run timeout (6 h).
     expect(SWEEP_MIN_AGE_MS).toBe(4 * 6 * 3_600_000)
+  })
+})
+
+// #EXP-2719: the mirror's standing sweep: what a finished run's own release
+// left behind goes on the next hourly pass; a live or young ref never does,
+// and one failed delete never stops the rest.
+describe(`sweepTrainRefs`, () => {
+  it(`deletes the stale refs the plan names, keeps live and young ones, goes on past a failure`, async () => {
+    const removed: string[] = []
+    const deleted = await sweepTrainRefs({
+      list: async () => [ref(`old`, 200), ref(`stuck`, 90), ref(`live`, 400), ref(`young`, 2)],
+      remove: async (branch) => {
+        removed.push(branch)
+        if (branch === `exp-train/stuck`) throw new Error(`GitHub 500`)
+      },
+      live: new Set([`live`]),
+      now,
+    })
+    expect(removed).toEqual([`exp-train/old`, `exp-train/stuck`])
+    expect(deleted).toEqual([`exp-train/old`])
+  })
+})
+
+describe(`sweepDue`, () => {
+  it(`lets one sweep per repository through an hour`, () => {
+    resetSweepsForTests()
+    expect(sweepDue(`repo-a`, now)).toBe(true)
+    expect(sweepDue(`repo-a`, new Date(now.getTime() + 59 * 60_000))).toBe(false)
+    expect(sweepDue(`repo-b`, now)).toBe(true)
+    expect(sweepDue(`repo-a`, new Date(now.getTime() + 60 * 60_000))).toBe(true)
   })
 })

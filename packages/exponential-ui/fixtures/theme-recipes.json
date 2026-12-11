@@ -91427,15 +91427,13 @@
           "light": {
             "default": {
               "color": "#737373",
-              "fontWeight": 400,
-              "textDecoration": "line-through"
+              "fontWeight": 400
             }
           },
           "dark": {
             "default": {
               "color": "#a1a1a1",
-              "fontWeight": 400,
-              "textDecoration": "line-through"
+              "fontWeight": 400
             }
           }
         },
@@ -91443,15 +91441,13 @@
           "light": {
             "default": {
               "color": "#737373",
-              "fontWeight": 400,
-              "textDecoration": "line-through"
+              "fontWeight": 400
             }
           },
           "dark": {
             "default": {
               "color": "#a1a1a1",
-              "fontWeight": 400,
-              "textDecoration": "line-through"
+              "fontWeight": 400
             }
           }
         },
@@ -91459,15 +91455,13 @@
           "light": {
             "default": {
               "color": "#6b5b8a",
-              "fontWeight": 400,
-              "textDecoration": "line-through"
+              "fontWeight": 400
             }
           },
           "dark": {
             "default": {
               "color": "#c4b5fd",
-              "fontWeight": 400,
-              "textDecoration": "line-through"
+              "fontWeight": 400
             }
           }
         },
@@ -91475,15 +91469,13 @@
           "light": {
             "default": {
               "color": "#737373",
-              "fontWeight": 400,
-              "textDecoration": "line-through"
+              "fontWeight": 400
             }
           },
           "dark": {
             "default": {
               "color": "#a1a1a1",
-              "fontWeight": 400,
-              "textDecoration": "line-through"
+              "fontWeight": 400
             }
           }
         }

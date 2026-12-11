@@ -3513,6 +3513,14 @@ describe(`pull request tools (EXP-1291)`, () => {
     expect(train.resumePullRequest).toHaveBeenCalledWith(PR_ID)
   })
 
+  it(`#FEED-371: a hold beside a body edit answers the queue state it left`, async () => {
+    prs.updatePullRequest.mockResolvedValue(undefined)
+    train.queueReport.mockResolvedValueOnce({ state: `checks`, wait: null, position: 0, testingWith: 0, behind: [], holdReason: null, attempts: 0 })
+    const resumed = parseOk(await tool(`exponential_pr_update`)({ pullRequestId: PR_ID, hold: false, body: `table` }))
+    expect(train.resumePullRequest).toHaveBeenCalledWith(PR_ID)
+    expect(resumed).toMatchObject({ mergeQueue: { state: `checks`, holdReason: null } })
+  })
+
   it(`pr_close closes the named PR without merging`, async () => {
     prs.closePullRequestTx.mockResolvedValue({ txid: 1 })
     const result = await tool(`exponential_pr_close`)({ pullRequestId: PR_ID })

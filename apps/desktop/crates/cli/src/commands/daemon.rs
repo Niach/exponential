@@ -1101,7 +1101,7 @@ fn run_daemon(args: &[String]) -> CommandResult {
                 // #EXP-2351: a process a session started outside its run (a
                 // user service) is named in the doctor and told to it once.
                 coding::scope_escapes::sweep(&data_dir, &|session, text| {
-                    coding::pickup::device_reply(&trpc, session, text)
+                    coding::pickup::device_notice(&trpc, session, text)
                 });
                 sweep_cargo_targets(&repos_root, &data_dir);
                 // #EXP-2518: then unused triples, stale DerivedData and ended

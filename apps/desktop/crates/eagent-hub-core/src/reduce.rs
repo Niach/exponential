@@ -377,7 +377,7 @@ fn bus_line(ctx: &mut Ctx, child: &HubSession, event: &str, body: String, waking
     deliver(ctx, child, message);
 }
 
-fn bus_relay_turn(ctx: &mut Ctx, child: &HubSession, body: &str, sealed: bool, copies: BTreeMap<String, String>) {
+fn bus_relay_turn(ctx: &mut Ctx, child: &HubSession, body: &str, sealed: bool, copies: BTreeMap<String, String>, notice: bool) {
     let text_ = js::trim(body);
     if text_.is_empty() {
         return;
@@ -403,8 +403,10 @@ fn bus_relay_turn(ctx: &mut Ctx, child: &HubSession, body: &str, sealed: bool, c
     // A team agent's conversation that only WATCHES the child hears its ask, wall, PR and report, never each turn;
     // #FEED-194: unless it is the agent that started the root session. #FEED-266: the child's own child that watches
     // it (no subagent) hears no turn either: its turns already wake the child, a relay back would ping-pong.
+    // #FEED-370: a device NOTICE reaches the parent only, never a session that merely watches the child.
     let skip = |_: &HubState, listener: &HubSession| {
-        (listener.agent_id.is_some() && Some(&listener.id) != child.parent_id.as_ref() && listener.agent_id != child.started_by_agent_id)
+        (notice && Some(&listener.id) != child.parent_id.as_ref())
+            || (listener.agent_id.is_some() && Some(&listener.id) != child.parent_id.as_ref() && listener.agent_id != child.started_by_agent_id)
             || (listener.parent_id.as_deref() == Some(child.id.as_str()) && !is_subagent(listener))
     };
     let mut message = Deliver::new(AuthorKind::Agent, text_.to_string(), None, true);
@@ -1605,6 +1607,8 @@ struct ReplyData {
     card: Option<Card>,
     sealed: Option<bool>,
     copies: Option<BTreeMap<String, String>>,
+    /// #FEED-370: a device's notice about the session: only its parent hears it.
+    notice: Option<bool>,
 }
 
 fn reply(ctx: &mut Ctx, data: ReplyData) -> Step<StepResult> {
@@ -1632,7 +1636,7 @@ fn reply(ctx: &mut Ctx, data: ReplyData) -> Step<StepResult> {
     let row = row.clone();
     match &data.card {
         Some(card) => bus_ask(ctx, &row, &message_id, card),
-        None => bus_relay_turn(ctx, &row, &body, sealed, data.copies.unwrap_or_default()),
+        None => bus_relay_turn(ctx, &row, &body, sealed, data.copies.unwrap_or_default(), data.notice == Some(true)),
     }
     Ok(StepResult { message_id: Field::Value(message_id), ..StepResult::session(&id) })
 }

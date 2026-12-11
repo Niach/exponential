@@ -4568,7 +4568,7 @@ fn main() {
             let sound = dbus::TrayItem { service: "demo/sound".into(), title: "Sound".into(), status: "Active".into(), icon: String::new(), menu: Vec::new(), item_is_menu: false };
             feed.set("/tray", json!([network.to_json(), sound.to_json()]));
             feed.set("/services", settings::demo_services());
-            feed.set("/outputs", Value::Array(settings::demo_outputs()));
+            feed.set("/outputs", Value::Array(settings::demo_outputs(None)));
         } else {
             feed.set("/tray", json!([]));
             feed.set("/services", json!({}));
@@ -4753,6 +4753,10 @@ fn main() {
             let mut s = shell.borrow_mut();
             s.first_output = outputs.iter().find(|o| o.is_persons()).map(|o| (o.x, o.y, o.width, o.height));
             s.person_outputs = person_outputs(&outputs);
+            // #EDE-256: the sample display at the output's real size, so the
+            // layers fill a headless output of any size.
+            let size = s.first_output.map(|o| (o.2, o.3));
+            s.feed.set("/outputs", Value::Array(settings::demo_outputs(size)));
         }
         // #EXP-2024: the spaces' feeds at the first display's size.
         spaces_feed(&shell);

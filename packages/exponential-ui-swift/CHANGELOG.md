@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Code without the theme's mono face (#VAPP-305): Markdown inline code and fenced blocks fall back to the system monospace like Text `code` runs (`TextShaper.codeFamily`), never the sans a missing family (JetBrains Mono on iOS) resolved to; `Round9Tests` pins markdown-inline.json `documentPaint.codeFallback`. A Row's `meta` keeps its natural width (#EXP-2202, `RowMetaTests` replays row-meta.json).
 - A Form submit's `closeAfterCall` runs in the host function's continuation (`onFunctionCallThen`), after its event (#VAPP-330): a rollback keeps the Dialog open with the typed input (`SubmitCloseTests`).
 - A Row's `revealTrailing` (#EXP-2685): the core's `display: none` hides the row's trailing controls; a node inside a `display: none` box is no Tab stop any more (`focusOrder`), as on the web and gpui.
 - A press Menu on an iPhone (no hover pointer, below `md`) opens as the core's bottom sheet layer, painted on the Drawer's sheet path (scrim, handle, drag down) (#EXP-2460); a long press on a Row root with a press Menu in its trailing slot opens that Menu (`SurfaceModel.rowLongPress`, the core's `contextmenu` on the row) and its Button release fires no `press`.

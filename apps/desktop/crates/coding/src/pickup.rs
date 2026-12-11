@@ -1867,6 +1867,20 @@ pub fn device_reply(trpc: &api::TrpcClient, session_id: &str, text: &str) -> Res
         .map_err(|err| err.to_string())
 }
 
+/// #FEED-370: the device's own NOTICE about `session_id` (a unit it started
+/// outside its run, `scope_escapes`): posted like a reply, but the bus
+/// relays it to the session's parent only, never to a session that watches
+/// it (a sibling parked on it was woken for each one). Same tree only: no
+/// listener copies.
+pub fn device_notice(trpc: &api::TrpcClient, session_id: &str, text: &str) -> Result<String, String> {
+    let body = crate::sealing::seal_body_for_session(session_id, text)
+        .map_err(|err| format!("it could not be encrypted ({err})"))?;
+    let extras = session_device::ReplyExtras { notice: Some(true), ..Default::default() };
+    session_device::reply_sealed(trpc, session_id, &body, None, &extras)
+        .map(|result| result.message_id)
+        .map_err(|err| err.to_string())
+}
+
 /// #EDE-97 (`clearTree.claimCases`): after its claim the device keys a root
 /// claimed without a key, unless it is a clear tree, then (the tree keyed,
 /// not clear) re-seals the session's first message the server wrote in

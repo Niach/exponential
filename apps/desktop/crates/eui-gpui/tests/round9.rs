@@ -283,3 +283,50 @@ fn a_caption_is_as_tall_as_its_text(cx: &mut TestAppContext) {
     let h = |cx: &mut VisualTestContext, id: &str| view.read_with(cx, |v, _| v.painted_bounds(id).map(|b| f32::from(b.size.height))).unwrap();
     assert_eq!(h(cx, "m"), h(cx, "t"), "same recipe, same measure");
 }
+
+/// #VAPP-305 `documentPaint.codeFallback`: a code run under a theme whose
+/// `$type.family.mono` the platform lacks (`missingFamily`) paints in the
+/// platform's monospace (what `ui-monospace` resolves to), never the sans
+/// the missing family would fall to. A Text `code` run, inline code and a
+/// fenced block all resolve the theme's mono through `Fonts::family`
+/// (`view/paint.rs` `MdPaint::mono`), so the Text's font is the run's.
+#[gpui::test]
+fn a_missing_mono_family_paints_monospaced(cx: &mut TestAppContext) {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../packages/exponential-ui/fixtures/markdown-inline.json");
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let fallback = &fixture["documentPaint"]["codeFallback"];
+    assert_eq!(fallback["paints"], "monospace");
+    let missing = fallback["missingFamily"].as_str().unwrap().to_string();
+    let text = fallback["text"].as_str().unwrap();
+    let mut t = (*builtin_theme("neutral").unwrap()).clone();
+    t.tokens.r#type.family.insert("mono".into(), missing.clone());
+    // The reference monospace: the serif slot names the generic (a node's
+    // `fontFamily` must be a `$type.family.<name>` token).
+    t.tokens.r#type.family.insert("serif".into(), "ui-monospace".into());
+    let tree = json!({"id": "root", "component": "Box", "children": [
+        {"id": "code", "component": "Text", "props": {"text": text, "variant": "code"}},
+        {"id": "mono", "component": "Text", "props": {"text": text}, "style": {"fontFamily": "$type.family.serif"}},
+        {"id": "sans", "component": "Text", "props": {"text": text}},
+        {"id": "md", "component": "Markdown", "props": {"text": format!("`{text}`")}}
+    ]});
+    cx.update(gpui_component::init);
+    let options = SurfaceViewOptions { theme: Some(std::sync::Arc::new(t)), mode: Mode::Light, host: Rc::new(Plain), ..Default::default() };
+    let (view, vcx) = cx.add_window_view(move |window, cx| SurfaceView::new(options, window, cx));
+    view.update(vcx, |v, cx| {
+        v.record_bounds(true);
+        let out = v.set_nested(serde_json::from_value::<NestedNode>(tree).unwrap(), cx);
+        assert!(out.issues.is_empty(), "{:?}", out.issues);
+    });
+    draw(vcx);
+    draw(vcx);
+    let font = |cx: &mut VisualTestContext, id: &str| view.read_with(cx, |v, _| v.node_font(id)).unwrap_or_else(|| panic!("{id} has a font"));
+    let (code, mono, sans) = (font(vcx, "code"), font(vcx, "mono"), font(vcx, "sans"));
+    assert_ne!(code.family.to_string(), missing, "the platform has no {missing}");
+    assert_eq!(code.family, mono.family, "{missing} falls to the platform monospace");
+    assert_eq!(code.fallbacks, mono.fallbacks, "with the mono glyph chain");
+    assert_eq!(code.features, mono.features, "and no ligatures, like every mono face");
+    if mono.family != sans.family {
+        assert_ne!(code.family, sans.family, "never the sans");
+    }
+    assert!(view.read_with(vcx, |v, _| v.painted_bounds("md")).is_some_and(|b| b.size.width > gpui::px(0.)), "the Markdown paints its code run");
+}

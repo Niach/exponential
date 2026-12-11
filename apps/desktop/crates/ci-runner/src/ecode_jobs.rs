@@ -228,6 +228,26 @@ fn run(runner: &Runner, server: &str, command_id: &str, command: &EcodeCommand) 
     answer
 }
 
+/// The per-user tool directories a job's commands look in after the host's
+/// PATH, when they exist.
+const USER_TOOL_DIRS: &[&str] = &[".bun/bin", ".cargo/bin", ".local/bin", ".deno/bin", ".volta/bin"];
+
+/// #FEED-372: the child's PATH = the host's + the user's tool directories it
+/// lacks. A desktop app started from the session menu has no login-shell
+/// PATH, so `compose` ran the repo's `bun install` without `bun` and the
+/// train bounced PRs on a conflict that did not exist.
+pub fn job_path(host: Option<&std::ffi::OsStr>, home: Option<&Path>) -> std::ffi::OsString {
+    let mut dirs: Vec<PathBuf> = host.map(|p| std::env::split_paths(p).collect()).unwrap_or_default();
+    let extra = home.into_iter().flat_map(|h| USER_TOOL_DIRS.iter().map(move |d| h.join(d)));
+    let system = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].into_iter().map(PathBuf::from);
+    for dir in extra.chain(system) {
+        if dir.is_dir() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    std::env::join_paths(dirs).unwrap_or_else(|_| host.map(ToOwned::to_owned).unwrap_or_default())
+}
+
 /// This executable, for the child (`/proc/self/exe` on Linux: it still
 /// starts after an update replaced the file, and inside the sandbox where
 /// the install directory may be hidden).
@@ -263,6 +283,7 @@ fn run_child(runner: &Runner, server: &str, command: &EcodeCommand, deadline: In
             child.env(name, value);
         }
     }
+    child.env("PATH", job_path(std::env::var_os("PATH").as_deref(), dirs::home_dir().as_deref()));
     child.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(target_os = "linux")]
     {
@@ -384,6 +405,20 @@ pub fn job_main() -> Option<i32> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_job_finds_the_users_tools_off_the_host_path() {
+        // #FEED-372: the desktop app's PATH had no ~/.bun/bin.
+        let home = std::env::temp_dir().join(format!("exp-job-path-{}", std::process::id()));
+        std::fs::create_dir_all(home.join(".bun/bin")).unwrap();
+        let path = job_path(Some(std::ffi::OsStr::new("/usr/bin:/opt/x")), Some(&home));
+        let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+        assert_eq!(&dirs[..2], [PathBuf::from("/usr/bin"), PathBuf::from("/opt/x")]);
+        assert!(dirs.contains(&home.join(".bun/bin")), "{dirs:?}");
+        assert!(!dirs.contains(&home.join(".deno/bin")), "only dirs that exist: {dirs:?}");
+        assert_eq!(dirs.iter().filter(|d| **d == PathBuf::from("/usr/bin")).count(), 1);
+        let _ = std::fs::remove_dir_all(&home);
+    }
     use super::*;
     use crate::Containment;
 

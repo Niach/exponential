@@ -55,6 +55,7 @@ import {
   connectRepositoryInTx,
   effectiveBoardBranch,
   effectiveDefaultBranch,
+  healRenamedRepos,
   healRepoDefaultBranches,
   installationDrifted,
   isForeignKeyViolation,
@@ -416,6 +417,41 @@ describe(`connectRepositoryInTx`, () => {
 
 // The `list` procedure heals stale default branches through this helper. A
 // custom `resolve` + `persist` exercise each branch without a live GitHub call.
+describe(`healRenamedRepos (#FEED-367)`, () => {
+  // siteviewer-app/website-siteviewer was renamed to siteviewer-app/landing on
+  // GitHub and the new name connected as its own row: the old row stayed as
+  // "lost access" with no way to remove it.
+  const lost = new Date(`2026-11-30T00:00:00Z`)
+  const old = { id: `old`, fullName: `siteviewer-app/website-siteviewer`, provider: `github`, inaccessibleAt: lost, providerConfig: { installationId: 7 } }
+  const fresh = { id: `new`, fullName: `siteviewer-app/landing`, provider: `github`, inaccessibleAt: null, providerConfig: { installationId: 7 } }
+  const hosted = { id: `h`, fullName: `team/app`, provider: `ecode`, inaccessibleAt: lost, providerConfig: {} }
+
+  it(`archives a renamed row whose new name the team already connected, and drops it from the list`, async () => {
+    const persist = vi.fn(async () => {})
+    const resolve = vi.fn(async (name: string, installationId: number | null) =>
+      name === old.fullName && installationId === 7 ? `siteviewer-app/landing` : null
+    )
+    const live = await healRenamedRepos([old, fresh, hosted], persist, resolve)
+    expect(live.map((repo) => repo.id)).toEqual([`new`, `h`])
+    expect(persist).toHaveBeenCalledWith(old, { kind: `archive`, fullName: `siteviewer-app/landing`, intoId: `new` })
+    // Only a GitHub row flagged lost is looked up.
+    expect(resolve).toHaveBeenCalledTimes(1)
+  })
+
+  it(`renames a renamed row the team has not connected under its new name`, async () => {
+    const persist = vi.fn(async () => {})
+    const live = await healRenamedRepos([old], persist, async () => `siteviewer-app/landing`)
+    expect(live).toEqual([{ ...old, fullName: `siteviewer-app/landing` }])
+    expect(persist).toHaveBeenCalledWith(old, { kind: `rename`, fullName: `siteviewer-app/landing` })
+  })
+
+  it(`keeps a lost row GitHub does not name anew (removed from the installation, deleted)`, async () => {
+    const persist = vi.fn(async () => {})
+    expect(await healRenamedRepos([old], persist, async () => null)).toEqual([old])
+    expect(persist).not.toHaveBeenCalled()
+  })
+})
+
 describe(`healRepoDefaultBranches`, () => {
   type HealPatch = RepoHealPatch
   const meta = (defaultBranch: string, isPrivate = false) => ({ defaultBranch, private: isPrivate })

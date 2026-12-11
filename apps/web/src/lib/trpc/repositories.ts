@@ -28,6 +28,7 @@ import {
   peekBranchDiff,
   resolveRepoDefaultBranch,
   resolveRepoDefaultBranchCached,
+  resolveRenamedRepo,
   type LiveRepoMeta,
   resolveRepoInstallationTokenInfo,
 } from "@/lib/integrations/github-app"
@@ -244,6 +245,56 @@ export async function healRepoDefaultBranches<
       }
     })
   )
+}
+
+/** #FEED-367: what a GitHub row GitHub renamed (or transferred) becomes:
+ *  `rename` = it takes the new name; `archive` = the team already connected
+ *  the new name as its own row, so this one is a dead duplicate (its boards
+ *  move to that row). */
+export type RenamedRepoFix = { kind: `rename`; fullName: string } | { kind: `archive`; fullName: string; intoId: string }
+
+export function renamedRepoFix(
+  row: { id: string },
+  now: string,
+  team: ReadonlyArray<{ id: string; fullName: string }>
+): RenamedRepoFix {
+  const taken = team.find((other) => other.id !== row.id && other.fullName.toLowerCase() === now.toLowerCase())
+  return taken ? { kind: `archive`, fullName: now, intoId: taken.id } : { kind: `rename`, fullName: now }
+}
+
+/** #FEED-367: a GitHub row the App lost access to may only have been
+ *  RENAMED on GitHub (its webhook missed, or the new name connected first):
+ *  GitHub's redirect names it now, and the row is renamed or, a duplicate,
+ *  archived (the shape drops it on every platform). → the rows still live. */
+export async function healRenamedRepos<
+  R extends { id: string; fullName: string; provider: string; inaccessibleAt?: Date | null; providerConfig?: unknown },
+>(
+  repos: R[],
+  persist: (row: R, fix: RenamedRepoFix) => Promise<void>,
+  resolve: (fullName: string, installationId: number | null) => Promise<string | null> = resolveRenamedRepo
+): Promise<R[]> {
+  const out: R[] = []
+  for (const repo of repos) {
+    if (repo.provider !== `github` || repo.inaccessibleAt == null) {
+      out.push(repo)
+      continue
+    }
+    const now = await resolve(repo.fullName, installationIdOf(repo.providerConfig)).catch(() => null)
+    if (!now) {
+      out.push(repo)
+      continue
+    }
+    const fix = renamedRepoFix(repo, now, repos)
+    try {
+      await persist(repo, fix)
+    } catch (err) {
+      console.warn(`[repositories] renamed-repo heal failed for ${repo.fullName}`, err)
+      out.push(repo)
+      continue
+    }
+    if (fix.kind === `rename`) out.push({ ...repo, fullName: fix.fullName })
+  }
+  return out
 }
 
 // The branch the product treats as "the default branch" (EXP-462): the
@@ -629,7 +680,27 @@ export const repositoriesRouter = router({
       // lookup doubles as an accessibility proof and clears a stale no-access
       // flag.
       // #EXP-1616: an ecode repo has no GitHub to heal from.
-      const healed = await healRepoDefaultBranches(rawRepos.filter((repo) => repo.provider !== `ecode`), (id, patch) =>
+      // #FEED-367: first a row GitHub renamed: renamed, or archived when the
+      // team already connected the new name.
+      const live = await healRenamedRepos(rawRepos, async (row, fix) => {
+        if (fix.kind === `rename`) {
+          await ctx.db
+            .update(repositories)
+            .set({ fullName: fix.fullName, inaccessibleAt: null })
+            .where(
+              and(
+                eq(repositories.id, row.id),
+                sql`not exists (select 1 from repositories as taken where taken.team_id = "repositories"."team_id" and taken.full_name = ${fix.fullName})`
+              )
+            )
+          return
+        }
+        await ctx.db.transaction(async (tx) => {
+          await tx.update(boards).set({ repositoryId: fix.intoId }).where(eq(boards.repositoryId, row.id))
+          await tx.update(repositories).set({ archivedAt: new Date() }).where(eq(repositories.id, row.id))
+        })
+      })
+      const healed = await healRepoDefaultBranches(live.filter((repo) => repo.provider !== `ecode`), (id, patch) =>
         ctx.db
           .update(repositories)
           .set({
@@ -643,7 +714,7 @@ export const repositoriesRouter = router({
           .then(() => {})
       )
       const healedById = new Map(healed.map((repo) => [repo.id, repo]))
-      const repos = rawRepos.map((repo) => healedById.get(repo.id) ?? repo)
+      const repos = live.map((repo) => healedById.get(repo.id) ?? repo)
 
       // Boards that point at these repos, computed from boards.repositoryId.
       const boardRows = await ctx.db

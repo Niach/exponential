@@ -207,6 +207,29 @@ final class Round9Tests: XCTestCase {
         XCTAssertEqual(s.itemBottom, CGFloat(list?["itemGap"]?.number ?? -1))
     }
 
+    /// #VAPP-305 (`documentPaint.codeFallback`): inline code under a theme
+    /// whose mono face the platform lacks paints monospaced (the system
+    /// monospace), never in the sans the missing family resolves to; a
+    /// fenced block and a Text `code` run take the same rule.
+    func testCodeWithoutTheThemesMonoFacePaintsMonospaced() throws {
+        let fixture = try Fixtures.json("markdown-inline.json")
+        let rule = try XCTUnwrap(fixture["documentPaint"]?["codeFallback"])
+        let missing = try XCTUnwrap(rule["missingFamily"]?.string)
+        XCTAssertEqual(rule["paints"]?.string, "monospace")
+        let spec = MarkdownTextSpec(size: 14, lineHeight: 20, weight: 400, family: nil)
+        var style = MarkdownChipStyle()
+        style.code = MarkdownCodeStyle(size: 12, paddingH: 0, paddingV: 0, radius: 6)
+        /// Monospaced = a narrow and a wide glyph run equally wide.
+        func monospaced(fenced: Bool) -> Bool {
+            let width = { (text: String) in TextShaper.lineWidth(TextShaper.runs([MarkdownInline(text: text, code: true, fenced: fenced)], spec, mono: missing, ink: .black, link: .black, codeBackground: nil, chip: style)) }
+            return abs(width("iiiiiiii") - width("MMMMMMMM")) < 0.5
+        }
+        XCTAssertTrue(monospaced(fenced: false), "inline code")
+        XCTAssertTrue(monospaced(fenced: true), "a fenced block")
+        let shaper = MarkdownShaper(mono: missing, chip: style)
+        XCTAssertEqual(shaper.width([MarkdownInline(text: "iiiiiiii", code: true)], spec), shaper.width([MarkdownInline(text: "MMMMMMMM", code: true)], spec), accuracy: 0.5, "the Markdown measurer")
+    }
+
     func testInlineCodeReservesItsPaddingAndAFenceDoesNot() throws {
         var style = MarkdownChipStyle()
         style.code = MarkdownCodeStyle(size: 12, paddingH: 4, paddingV: 0, radius: 6)

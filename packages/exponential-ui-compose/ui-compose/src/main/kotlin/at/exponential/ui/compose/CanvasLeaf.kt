@@ -149,7 +149,7 @@ private fun rememberCanvasTypefaces(model: SurfaceModel, theme: ThemeHandle?): M
     val shaper = model.textShaper()
     return remember(resolver, shaper, theme) {
         val sans: FontFamily = shaper.family(theme?.sansFamily)
-        val mono: FontFamily = shaper.family(theme?.monoFamily ?: "ui-monospace")
+        val mono: FontFamily = shaper.codeFamily(theme?.monoFamily)
         val cache = HashMap<Pair<Boolean, Int>, Typeface?>()
         MotionPainter.Typefaces { isMono, weight ->
             cache.getOrPut(isMono to weight) {

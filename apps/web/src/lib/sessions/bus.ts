@@ -322,7 +322,10 @@ export async function busRelayTurn(
   body: string,
   originMessageId: string | null = null,
   /** EXP-1458: a sealed body's copies for listeners in other trees. */
-  copies?: readonly ListenerCopy[]
+  copies?: readonly ListenerCopy[],
+  /** #FEED-370 (bus.json): a device's notice about the child, not its
+   *  agent's turn: only its parent hears it, never a watcher. */
+  notice = false
 ): Promise<string[]> {
   const text = body.trim()
   // #FEED-254: a blank turn (a lone U+200B) reaches no listener.
@@ -341,6 +344,7 @@ export async function busRelayTurn(
     // #FEED-266 (bus.json): nor does the child's own child that watches it (no subagent): its turns
     // already wake the child, so a relay back ping-pongs between the two.
     skip: (listener) =>
+      (notice && listener.id !== child.parentId) ||
       (listener.agentId !== null && listener.id !== child.parentId && listener.agentId !== child.startedByAgentId) ||
       (listener.parentId === child.id && listener.subagentKey === null),
   })

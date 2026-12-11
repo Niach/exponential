@@ -77,3 +77,25 @@ export async function releaseBridge(repo: ForgeRepo, trainId: string): Promise<v
   const forge = await forgeFor({ id: repo.id, fullName: target, provider: `github` })
   await forge.deleteBranch(await bridgeTarget(repo.id, target, facts), trainRef(trainId))
 }
+
+/** #EXP-2719: the standing sweep of the mirror's `exp-train/*` refs: what a
+ *  run's own release left behind (a failed delete, a restart between the
+ *  finish and its pass's end). Hourly per repository, never a live run's
+ *  ref, never one younger than 24 h (a staging train on the same mirror),
+ *  at most 100 a sweep. Best effort. → the refs deleted. */
+export async function sweepBridge(repo: ForgeRepo, live: readonly string[], now: Date = new Date()): Promise<string[]> {
+  const { listGithubTrainRefs, sweepDue, sweepTrainRefs } = await import(`@/lib/merge-train/sweep-train-refs`)
+  if (!sweepDue(repo.id, now)) return []
+  const facts = await syncFacts(repo.id)
+  const target = facts ? mirrorTarget(facts.sync) : null
+  if (!target) return []
+  const github = await bridgeTarget(repo.id, target, facts)
+  if (!github.token) return []
+  const forge = await forgeFor({ id: repo.id, fullName: target, provider: `github` })
+  return sweepTrainRefs({
+    list: () => listGithubTrainRefs(target, github.token!),
+    remove: (branch) => forge.deleteBranch(github, branch),
+    live: new Set(live),
+    now,
+  })
+}

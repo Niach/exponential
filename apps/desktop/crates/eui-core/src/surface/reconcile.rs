@@ -595,6 +595,11 @@ impl Surface {
                 self.node_state[slot as usize] = NodeState { stagger_ms: stagger[t], ..NodeState::default() };
                 self.memo.forget(slot);
                 self.memo_versions.remove(&slot);
+                // #EDE-232: a reused slot drops the layout taffy cached for
+                // its last node: with the same layout style (two Buttons)
+                // nothing else clears it, and the node came back at the old
+                // one's size ("Continue in the browser" as wide as "Cancel").
+                self.engine.mark_dirty(slot);
                 if let Some(c) = self.archive.get(&n.id) {
                     if c.props == n.props && c.lines == n.lines {
                         self.memo.intrinsics.insert(slot, c.intrinsics);

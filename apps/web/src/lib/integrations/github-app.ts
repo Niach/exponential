@@ -387,6 +387,25 @@ export async function resolveRepoDefaultBranchCached(
   return value
 }
 
+// #FEED-367: the name GitHub now gives a repo the team knows as `repo`
+// ("owner/name"), when it was renamed or transferred; null = the same name,
+// or unknown (no App, the installation gone, the repo deleted). A repo-scoped
+// token cannot be minted for an old name, so this mints the installation's
+// own token and lets GitHub's 301 from the old URL lead to the repo.
+export async function resolveRenamedRepo(repo: string, installationId: number | null | undefined): Promise<string | null> {
+  if (!githubAppConfigured() || installationId == null) return null
+  try {
+    const { token } = await installationToken(installationId)
+    const res = await githubFetch(`https://api.github.com/repos/${repo}`, { headers: githubApiHeaders(token) })
+    if (!res.ok) return null
+    const data = (await res.json()) as { full_name?: string }
+    const now = data.full_name
+    return now && now.toLowerCase() !== repo.toLowerCase() ? now : null
+  } catch {
+    return null
+  }
+}
+
 // Branch names of a repo ("owner/name"), for the default-branch picker
 // (EXP-462). Paginated to a hard cap — a picker past a few hundred branches is
 // noise, and the caller can always type-to-set via GitHub itself. `token` may

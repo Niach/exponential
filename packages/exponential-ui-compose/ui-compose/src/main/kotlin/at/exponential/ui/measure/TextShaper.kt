@@ -101,6 +101,14 @@ class TextShaper(val measurer: TextMeasurer, val density: Float, val fonts: Font
         }
     }
 
+    /**
+     * A CODE run's family (inline code, a fenced block): the theme's mono
+     * when registered, else the platform monospace WHATEVER its name, never
+     * the default sans a missing family would resolve to (#VAPP-305,
+     * fixtures/markdown-inline.json `documentPaint.codeFallback`).
+     */
+    fun codeFamily(name: String?): FontFamily = fonts.family(name ?: "ui-monospace") ?: FontFamily.Monospace
+
     /** VAPP-162: the generic serif names (`ui-serif`, `serif`; the theme fallback `Georgia, serif`). */
     private fun looksSerif(name: String): Boolean {
         val n = name.lowercase().trim()
@@ -304,7 +312,7 @@ class TextShaper(val measurer: TextMeasurer, val density: Float, val fonts: Font
                     fontWeight = span.weight?.let { FontWeight(it) } ?: if (span.bold) FontWeight(max(spec.weight, 600)) else null,
                     fontStyle = if (span.italic) FontStyle.Italic else null,
                     fontSize = if (pill) code!!.size(spec).sp else TextUnit.Unspecified,
-                    fontFamily = if (span.code) family(mono ?: "ui-monospace") else null,
+                    fontFamily = if (span.code) codeFamily(mono) else null,
                     // #EXP-2227: inline code without ligatures, like a CodeBlock.
                     fontFeatureSettings = if (span.code) featuresFor(mono ?: "ui-monospace", null) else null,
                     textDecoration = if (decorations.isEmpty()) null else TextDecoration.combine(decorations),

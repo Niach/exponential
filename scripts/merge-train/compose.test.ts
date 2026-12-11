@@ -304,6 +304,24 @@ describe(`compose`, () => {
     expect(outcome.units[1]).toEqual({ prs: [2], outcome: `conflict`, files: [`gen/enum.txt`], resolved: [], against: `batch` })
   })
 
+  it(`a setup that fails is the machine's, not the unit's: a pipeline error, no bounce (#FEED-372)`, () => {
+    // #34 bounced 5× on fixtures-runtime/*.json: the composing desktop had no
+    // ~/.bun/bin on its PATH, so `bun install` failed and the regenerate
+    // rule's paths were reported as the PR's conflict.
+    const r = repo({ "src/enum.txt": `a\n`, "gen/enum.txt": `a\n` }, { ...POLICY, setup: `install` })
+    const a = r.branch({ "gen/enum.txt": `b\n` })
+    const b = r.branch({ "gen/enum.txt": `c\n` })
+    const ran: string[] = []
+    const runCommand = (command: string): boolean => {
+      ran.push(command)
+      return command !== `install`
+    }
+    expect(() =>
+      compose({ dir: r.dir, trainId: `t`, baseSha: r.base, mode: `test`, units: [{ prs: [pr(1, a)] }, { prs: [pr(2, b)] }], runCommand })
+    ).toThrow(/setup `install` failed/)
+    expect(ran).toEqual([`install`])
+  })
+
   // A toy generator: the next migration = the schema lines no migration has yet.
   const GEN = `n=$(ls db/*.sql | wc -l); n=$(printf '%04d' $((n+1)))\nnew=$(grep -x 't[0-9]*' schema.txt | grep -vxF -f <(cat db/*.sql) || true)\n[ -z "$new" ] && exit 0\necho "$new" > db/\${n}_gen.sql\necho "$n" >> db/meta/journal.txt\n`
   const MIG = { "schema.txt": `t1\n1\n2\n3\nend\n`, "db/0001_init.sql": `t1\n`, "db/meta/journal.txt": `0001\n`, "gen-migration.sh": GEN }

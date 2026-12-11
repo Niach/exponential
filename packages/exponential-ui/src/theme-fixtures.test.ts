@@ -106,6 +106,22 @@ describe(`theme-recipes.json`, () => {
     expect(card.visuals.playful.light.default.borderWidth).toBe(0)
     expect(card.visuals.neutral.light.default.borderWidth).toBe(1)
   })
+
+  // #EXP-2206: the CI redesign reads a skipped (or cancelled) step as
+  // neutral muted text: the plain title's look, never struck through. The
+  // fixture pins the case (generate-themes.ts PINNED_LOOKS), so every
+  // renderer's replay of this file paints it.
+  test(`a skipped TraceItem title is the muted title, never struck through`, () => {
+    const skipped = cases.find((c) => c.component === `TraceItem` && c.part === `title` && c.props.status === `skipped`)
+    expect(skipped).toBeDefined()
+    const plain = cases.find((c) => c.component === `TraceItem` && c.part === `title` && c.props.status === undefined && [`size`, `collapsible`, `open`].every((k) => c.props[k] === skipped!.props[k]))!
+    for (const [themeId, byMode] of Object.entries(skipped!.visuals)) {
+      for (const [mode, byState] of Object.entries(byMode)) {
+        expect(byState.default.textDecoration, `${themeId}/${mode}`).toBeUndefined()
+        expect(byState.default.color, `${themeId}/${mode}`).toBe(plain.visuals[themeId]![mode]!.default.color)
+      }
+    }
+  })
 })
 
 describe(`theme-extends.json`, () => {

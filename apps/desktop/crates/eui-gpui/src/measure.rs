@@ -147,6 +147,9 @@ pub(crate) struct Fonts {
     wraps: RefCell<HashMap<WrapKey, Rc<Vec<String>>>>,
     pub default: SharedString,
     pub mono: SharedString,
+    /// The theme's mono family NAME (`type.family.mono`): a host that does
+    /// not load it maps it to the first monospace face whatever the name.
+    mono_name: String,
     pub(crate) sans_fallbacks: FontFallbacks,
     mono_fallbacks: FontFallbacks,
     epoch: Cell<u64>,
@@ -164,6 +167,7 @@ impl Fonts {
             wraps: RefCell::new(HashMap::new()),
             default: SharedString::default(),
             mono: SharedString::default(),
+            mono_name: String::new(),
             sans_fallbacks: sans_chain(),
             mono_fallbacks: mono_chain(),
             epoch: Cell::new(0),
@@ -176,6 +180,10 @@ impl Fonts {
         let default = default_family(theme).unwrap_or_else(|| "Inter".to_string());
         let mono = mono_family(theme).unwrap_or_else(|| "ui-monospace".to_string());
         self.default = self.map(&default);
+        // #VAPP-305: the old theme's mono name may have mapped as sans.
+        self.map.borrow_mut().remove(&self.mono_name);
+        self.map.borrow_mut().remove(&mono);
+        self.mono_name = mono.trim().to_string();
         self.mono = self.map(&mono);
     }
 
@@ -230,7 +238,11 @@ impl Fonts {
                 let m = self.host.font_family(name);
                 if self.loads(&m) {
                     m
-                } else if looks_mono(&m) {
+                } else if looks_mono(&m) || name.trim() == self.mono_name {
+                    // #VAPP-305: the theme's mono family the host lacks is
+                    // still a monospace (code runs, inline code, a code
+                    // Text), whatever its name: never the sans
+                    // (fixtures/markdown-inline.json `documentPaint.codeFallback`).
                     self.first_mono()
                 } else {
                     self.first_sans()

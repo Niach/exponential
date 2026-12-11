@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- #EXP-2202: a Row's `meta` keeps its natural width (`flexShrink: 0`); a long title or subtitle takes the ellipsis; row-meta.json replayed in Chromium.
 - A Form submit that calls a host function closes its Dialog or Drawer once the host's FunctionOutcome came back without failing (#VAPP-330): a rollback keeps the overlay open with the typed input. An action's promise resolves `false` when its host function failed.
 - A Row's `revealTrailing` (#EXP-2685): the theme's `REVEAL_CSS` hides and shows its trailing controls; Tab and Shift+Tab inside such a row reach its controls (`attachRowRevealTab`).
 - AudioPlayer plays one at a time per app (#FEED-346): its `<audio>` joins the page's audio session, so starting it pauses the player that was playing.

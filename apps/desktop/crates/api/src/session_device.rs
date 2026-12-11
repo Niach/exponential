@@ -549,6 +549,10 @@ pub struct ReplyExtras {
     /// the session's own ([`listeners`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub listener_copies: Option<Vec<ListenerCopy>>,
+    /// #FEED-370: the device's own notice about the session (not its
+    /// agent's turn): only its parent hears it, never a watcher.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notice: Option<bool>,
 }
 
 /// One `listenerCopies` entry: `body` sealed to `root_id`'s tree.
@@ -1007,6 +1011,14 @@ mod tests {
 
     /// EXP-1458: a sealed title rides `sealedTitle` and no plaintext
     /// `title`; a sealed card posts as JSON.
+    #[test]
+    fn a_notice_reply_says_so_on_the_wire() {
+        // #FEED-370: the server relays a notice to the parent only.
+        let extras = ReplyExtras { notice: Some(true), ..ReplyExtras::default() };
+        assert_eq!(serde_json::to_string(&extras).unwrap(), r#"{"notice":true}"#);
+        assert_eq!(serde_json::to_string(&ReplyExtras::default()).unwrap(), "{}");
+    }
+
     #[test]
     fn report_sends_a_sealed_title_and_reply_a_sealed_card() {
         let sealed = SessionReport { sealed_title: Some("exp-sealed:v1:1:AAAA".to_string()), ..Default::default() };

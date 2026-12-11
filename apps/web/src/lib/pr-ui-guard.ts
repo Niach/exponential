@@ -24,8 +24,16 @@ const PLATFORM_ROOTS: readonly [string, UiPlatform][] = [
 
 // #EXP-2631: now that the train enforces it, a path that draws nothing
 // never asks for a picture: tests, the web app's non-component code (only
-// its .tsx and .css draw) and iOS's ExpCore (the domain layer).
-const DRAWS_NOTHING = [/(^|\/)(tests?|Tests|androidTest)\//, /\.test\.[a-z]+$/, /Tests\.swift$/, /^apps\/ios\/ExpCore\//]
+// its .tsx and .css draw), iOS's ExpCore (the domain layer) and the
+// desktop's session pickup host (#FEED-370: plumbing that runs
+// `coding::pickup`, no element).
+const DRAWS_NOTHING = [
+  /(^|\/)(tests?|Tests|androidTest)\//,
+  /\.test\.[a-z]+$/,
+  /Tests\.swift$/,
+  /^apps\/ios\/ExpCore\//,
+  /^apps\/desktop\/crates\/ui\/src\/session_pickup\.rs$/,
+]
 const WEB_APP_DRAWS = /\.(tsx|css)$/
 
 /** The UI platforms a diff touches, in `UI_PLATFORMS` order. */

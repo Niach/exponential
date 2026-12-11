@@ -488,6 +488,26 @@ fn a_failing_command_bounces_the_unit_with_the_rules_paths() {
     assert_eq!(as_json(&out.units[1]), json!({ "prs": [2], "outcome": "conflict", "files": ["gen/enum.txt"], "resolved": [], "against": "batch" }));
 }
 
+#[test]
+fn a_failing_setup_is_a_pipeline_error_not_a_bounce() {
+    // #FEED-372: #34 bounced 5× on fixtures-runtime/*.json because the
+    // composing desktop had no ~/.bun/bin on its PATH (`bun install` failed).
+    if skip() { return }
+    let r = Repo::new(&[("src/enum.txt", "a\n"), ("gen/enum.txt", "a\n")], Some(&policy()));
+    let a = r.branch(&[("gen/enum.txt", Some("b\n"))]);
+    let b = r.branch(&[("gen/enum.txt", Some("c\n"))]);
+    let mut input = r.input("t", &r.base, TrainMode::Test, vec![one(1, &a), one(2, &b)]);
+    input.config = Some(TrainRepoConfig { setup: Some("install".into()), ..policy() });
+    let ran = std::cell::RefCell::new(vec![]);
+    let err = compose_with(&r.dir, &input, &|command, _| {
+        ran.borrow_mut().push(command.to_string());
+        command != "install"
+    })
+    .unwrap_err();
+    assert!(err.to_string().contains("setup `install` failed"), "{err}");
+    assert_eq!(ran.into_inner(), ["install"]);
+}
+
 // A toy generator: the next migration = the schema lines no migration has yet.
 const GEN: &str = "n=$(ls db/*.sql | wc -l); n=$(printf '%04d' $((n+1)))\nnew=$(grep -x 't[0-9]*' schema.txt | grep -vxF -f <(cat db/*.sql) || true)\n[ -z \"$new\" ] && exit 0\necho \"$new\" > db/${n}_gen.sql\necho \"$n\" >> db/meta/journal.txt\n";
 

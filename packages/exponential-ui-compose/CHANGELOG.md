@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- A Row's `meta` keeps its natural width (#EXP-2202, `RowMetaTest` replays row-meta.json). A code run (Markdown inline code, a fenced block, a Canvas mono text) whose theme mono face is not registered paints in `FontFamily.Monospace` whatever the family's name (#VAPP-305, `TextShaper.codeFamily`; `Round9Test` pins markdown-inline.json `documentPaint.codeFallback`): a missing `Iosevka` read as sans before.
 - A Form submit's `closeAfterCall` runs in the host function's continuation (`onFunctionCallThen`), after its event (#VAPP-330): a rollback keeps the Dialog open with the typed input (`SubmitCloseTest`).
 - A Row's `revealTrailing` (#EXP-2685) needs no painter work: the core's `display: none` arrives as `visibilityHidden` (`RowRevealTest`).
 - A press Menu on a phone (no hover pointer, below `md`) opens as the core's bottom sheet layer, presented through the Drawer's `ModalBottomSheet` (#EXP-2460); a long press on a Row root with a press Menu in its trailing slot opens that Menu (the core's `contextmenu` on the row) and fires no `press`.

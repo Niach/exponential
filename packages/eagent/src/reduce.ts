@@ -306,7 +306,7 @@ function busLine(
   })
 }
 
-function busRelayTurn(ctx: Ctx, child: HubSession, body: string, sealed: boolean, copies?: Record<string, string>) {
+function busRelayTurn(ctx: Ctx, child: HubSession, body: string, sealed: boolean, copies?: Record<string, string>, notice = false) {
   const text = body.trim()
   if (!text) return
   // EXP-1961: a call session is spoken, never relayed; after its hang-up its next reply is the summary.
@@ -341,7 +341,10 @@ function busRelayTurn(ctx: Ctx, child: HubSession, body: string, sealed: boolean
     // A team agent's conversation that only WATCHES the child hears its ask, wall, PR and report, never each turn;
     // #FEED-194: unless it is the agent that started the root session. #FEED-266: the child's own child that watches
     // it (no subagent) hears no turn either: its turns already wake the child, a relay back would ping-pong.
+    // #FEED-370: a device NOTICE about the child (a unit it started outside its run) reaches its parent only, never
+    // a session that merely watches it.
     skip: (listener) =>
+      (notice && listener.id !== child.parentId) ||
       (listener.agentId !== null && listener.id !== child.parentId && listener.agentId !== child.startedByAgentId) ||
       (listener.parentId === child.id && !isSubagent(listener)),
   })
@@ -1065,6 +1068,8 @@ interface ReplyData {
   card?: QuestionCard | PlanCard | null
   sealed?: boolean
   copies?: Record<string, string>
+  /** #FEED-370: a device's notice about the session, not its agent's turn: only its parent hears it. */
+  notice?: boolean
 }
 
 function reply(ctx: Ctx, data: ReplyData): StepResult {
@@ -1088,7 +1093,7 @@ function reply(ctx: Ctx, data: ReplyData): StepResult {
     row.updatedAt = ctx.now
     busAsk(ctx, row, messageId, card)
   } else {
-    busRelayTurn(ctx, row, body, data.sealed === true, data.copies)
+    busRelayTurn(ctx, row, body, data.sealed === true, data.copies, data.notice === true)
   }
   return { sessionId: row.id, messageId }
 }

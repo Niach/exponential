@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { isPrPictureCard } from "@exp/domain-contract/results-tab"
 import { PLAN_CARD_COPY, planMarkdown, planPages, type AskCardLike } from "@exp/domain-contract/plan-card"
-import { buildPlanCard, buildQuestionCard, buildSurfaceCard, nextWithUploads } from "@/lib/sessions/plan"
+import { buildPlanCard, buildQuestionCard, buildSurfaceCard, carryPictures, nextWithUploads, resolveCardUpload, surfaceUploads } from "@/lib/sessions/plan"
 
 // A surface card may carry screenshots and a result flag.
 const surface = { version: `1.0`, root: { id: `t`, component: `Text`, props: { text: `Green` } } }
@@ -137,5 +137,62 @@ describe(`nextWithUploads`, () => {
     expect(next.startsWith(`Posted, but 2 picture(s) are NOT uploaded yet (web-a, ios-b)`)).toBe(true)
     expect(next.endsWith(`Then: End your turn now: the answer arrives as your next message.`)).toBe(true)
     expect(nextWithUploads([upload(`web-a`)])).toContain(`(web-a)`)
+  })
+})
+
+// #FEED-379: a surface names its pictures as `upload:<label>` (an Image src,
+// a Markdown embed) and they resolve on upload, like a plan page's text.
+describe(`surface pictures (upload:<label>)`, () => {
+  const view = (...children: Record<string, unknown>[]) => ({ version: `1.0`, root: { id: `s`, component: `Stack`, children } })
+  const image = (src: string) => ({ id: `i`, component: `Image`, props: { src, alt: `Charm` } })
+  const markdown = (text: string) => ({ id: `m`, component: `Markdown`, props: { text } })
+  const id = `11111111-2222-4333-8444-555555555555`
+  const landed = { label: `web-charm`, attachmentId: id, width: 800, height: 600 }
+
+  it(`lists Image sources and Markdown embeds, never plain text`, () => {
+    expect(surfaceUploads(view(image(`upload:web-charm`), markdown(`See ![a](upload:web-b) and upload: notes`)))).toEqual([`web-charm`, `web-b`])
+  })
+
+  it(`valid: a declared label is kept, then resolves in Image and Markdown on upload`, () => {
+    const card = buildSurfaceCard({
+      surface: view(image(`upload:web-charm`), markdown(`![Charm](upload:web-charm)`)),
+      pictures: [{ label: `web-charm` }],
+    })
+    const resolved = resolveCardUpload(card, landed)
+    const [img, md] = (resolved.surface.root as { children: { props: Record<string, unknown> }[] }).children
+    expect(img!.props.src).toBe(`/api/attachments/${id}`)
+    expect(md!.props.text).toBe(`![Charm](/api/attachments/${id})`)
+    expect(resolved.pictures![0]!.attachmentId).toBe(id)
+    // An unrelated label changes nothing.
+    expect(resolveCardUpload(card, { ...landed, label: `other` })).toBe(card)
+  })
+
+  it(`valid: a replaced card resolves already uploaded pictures in its surface`, () => {
+    const before = resolveCardUpload(buildSurfaceCard({ surface: view(image(`upload:web-charm`)), pictures: [{ label: `web-charm` }] }), landed)
+    const next = carryPictures(before, buildSurfaceCard({ surface: view(image(`upload:web-charm`)), pictures: [{ label: `web-charm` }] }))
+    expect((next.surface as { root: { children: { props: { src: string } }[] } }).root.children[0]!.props.src).toBe(`/api/attachments/${id}`)
+  })
+
+  it(`valid: plan page surfaces and ask surfaces resolve too`, () => {
+    const plan = buildPlanCard({ pages: [{ surface: view(image(`upload:web-charm`)) }], pictures: [{ label: `web-charm` }] })
+    const page = resolveCardUpload(plan, landed).pages![0]! as unknown as { surface: { root: { children: { props: { src: string } }[] } } }
+    expect(page.surface.root.children[0]!.props.src).toBe(`/api/attachments/${id}`)
+    const ask = buildQuestionCard({ question: `Q`, options: [{ label: `A` }], surface: view(markdown(`![a](upload:web-charm)`)), pictures: [{ label: `web-charm` }] })
+    expect(JSON.stringify(resolveCardUpload(ask, landed).surface)).toContain(`/api/attachments/${id}`)
+  })
+
+  it(`unknown: a label not in pictures is refused, naming the fix`, () => {
+    expect(() => buildSurfaceCard({ surface: view(image(`upload:web-charm`)), pictures: [{ label: `web-other` }] })).toThrow(
+      `surface's upload:web-charm names the picture "web-charm", which is not in pictures: declare it as {label: "web-charm"}`
+    )
+    expect(() => buildSurfaceCard({ surface: view(markdown(`![a](upload:web-charm)`)) })).toThrow(`"web-charm", which is not in pictures`)
+    expect(() => buildPlanCard({ pages: [{ surface: view(image(`upload:nope`)) }] })).toThrow(`plan.pages[0].surface's upload:nope`)
+    expect(() => buildQuestionCard({ question: `Q`, options: [{ label: `A` }], surface: view(image(`upload:nope`)) })).toThrow(`"nope"`)
+    expect(() => buildSurfaceCard({ surface: { ...view(image(`upload:x`)), data: {} } })).toThrow(`"x"`)
+  })
+
+  it(`missing: an upload: reference without a label is refused`, () => {
+    expect(() => buildSurfaceCard({ surface: view(image(`upload:`)), pictures: [{ label: `web-charm` }] })).toThrow(`without a label`)
+    expect(() => buildSurfaceCard({ surface: view(markdown(`![a](upload:)`)), pictures: [{ label: `web-charm` }] })).toThrow(`without a label`)
   })
 })

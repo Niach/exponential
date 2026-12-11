@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,6 +20,7 @@ import at.exponential.ui.compose.ExponentialSurface
 import at.exponential.ui.host.HostPlugin
 import at.exponential.ui.json.JsonValue
 import at.exponential.ui.json.Props
+import at.exponential.ui.measure.FontResolver
 import at.exponential.ui.model.SurfaceModel
 import at.exponential.ui.model.SurfaceOptions
 import at.exponential.ui.model.fieldFocused
@@ -287,6 +289,29 @@ class Round9Test {
         assertEquals(list["bulletCentreEm"]!!.number!!.toFloat(), at.exponential.ui.primitives.MARKDOWN_BULLET_CENTRE_EM)
         assertEquals(list["itemGap"]!!.number!!.toFloat(), s.itemTop)
         assertEquals(list["itemGap"]!!.number!!.toFloat(), s.itemBottom)
+    }
+
+    /**
+     * #VAPP-305 (`documentPaint.codeFallback`): a code run under a theme whose
+     * mono family the platform lacks still paints MONOSPACED (the platform's
+     * monospace), never the sans a missing family would resolve to: the
+     * family a Markdown inline code run takes, and the one a fenced block or
+     * a Text `code` run asks the shaper for.
+     */
+    @Test
+    fun aCodeRunWithAMissingMonoFamilyPaintsMonospace() {
+        val fallback = Fixtures.json("markdown-inline.json")["documentPaint"]!!["codeFallback"]!!
+        val missing = fallback["missingFamily"]!!.string!!
+        val text = fallback["text"]!!.string!!
+        assertEquals("monospace", fallback["paints"]!!.string)
+        val shaper = robolectricShaper(FontResolver { null })
+        assertEquals("a code run in $missing takes the platform monospace", FontFamily.Monospace, shaper.codeFamily(missing))
+        val spec = at.exponential.ui.primitives.MarkdownTextSpec(14f, 20f, 400, null)
+        val inlines = listOf(at.exponential.ui.primitives.MarkdownInline(text = "run "), at.exponential.ui.primitives.MarkdownInline(text = text, code = true))
+        val runs = shaper.runs(inlines, spec, missing, Color.Black, Color.Black, null)
+        val code = runs.spanStyles.single { runs.text.substring(it.start, it.end) == text }
+        assertEquals("the inline code run of `$text`", FontFamily.Monospace, code.item.fontFamily)
+        assertNotEquals("never the sans", FontFamily.Default, code.item.fontFamily)
     }
 
     @Test

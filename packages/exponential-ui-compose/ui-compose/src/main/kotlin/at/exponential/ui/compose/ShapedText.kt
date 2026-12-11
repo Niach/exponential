@@ -65,7 +65,7 @@ internal fun ShapedText(
  * a painted run is the one `MarkdownShaper` measured.
  */
 internal fun markdownFonts(shaper: TextShaper): MarkdownFontResolver = object : MarkdownFontResolver {
-    override fun family(name: String?, mono: Boolean) = if (mono) shaper.family(name ?: "ui-monospace") else shaper.family(name)
+    override fun family(name: String?, mono: Boolean) = if (mono) shaper.codeFamily(name) else shaper.family(name)
 
     override fun fallback(text: AnnotatedString, style: TextStyle): AnnotatedString = shaper.symbols(text, style)
 }
