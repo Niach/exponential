@@ -40,7 +40,7 @@ pub(crate) struct SelectHost {
     /// The element id (test id) of the mount.
     pub(crate) element_id: SharedString,
     /// The genUI Select node's props (`disabled` included).
-    pub(crate) props: Value,
+    pub(crate) props: SelectProps,
     /// `None` = the Select's own trigger.
     pub(crate) mount: Option<Hosted>,
     /// The own trigger's node style (the scope pill's flash).
@@ -50,6 +50,42 @@ pub(crate) struct SelectHost {
     /// Open the popup as the surface first mounts (DEV-ONLY captures).
     pub(crate) open_on_mount: bool,
     pub(crate) on_change: OnSelectChange,
+}
+
+/// #EXP-2555: a Select's props, or what builds them once it mounts (a
+/// closed host-trigger Select is its trigger alone and never reads them).
+pub(crate) enum SelectProps {
+    Ready(Value),
+    Lazy { disabled: bool, build: Box<dyn FnOnce() -> Value> },
+}
+
+impl SelectProps {
+    fn disabled(&self) -> bool {
+        match self {
+            Self::Ready(props) => props["disabled"].as_bool() == Some(true),
+            Self::Lazy { disabled, .. } => *disabled,
+        }
+    }
+
+    fn into_value(self) -> Value {
+        match self {
+            Self::Ready(props) => props,
+            Self::Lazy { disabled, build } => {
+                let _span = tracing::trace_span!("select.props").entered();
+                let mut props = build();
+                if disabled {
+                    props["disabled"] = json!(true);
+                }
+                props
+            }
+        }
+    }
+}
+
+impl From<Value> for SelectProps {
+    fn from(props: Value) -> Self {
+        Self::Ready(props)
+    }
 }
 
 /// The Select's change event name.
@@ -86,7 +122,7 @@ impl SelectHost {
                 return self.lazy_trigger(window);
             }
         }
-        let mut props = self.props;
+        let mut props = self.props.into_value();
         let disabled = props["disabled"].as_bool() == Some(true);
         // `open` is bound to `/open`: a host (a chord, a trigger) opens it.
         props["open"] = json!({"@path": "/open"});
@@ -214,7 +250,7 @@ impl SelectHost {
     /// mounted opens it as it mounts.
     fn lazy_trigger(self, window: &mut Window) -> AnyElement {
         let Some(Hosted::Trigger(trigger)) = self.mount else { unreachable!("a trigger mount") };
-        let disabled = self.props["disabled"].as_bool() == Some(true);
+        let disabled = self.props.disabled();
         let host = window.current_view();
         let window_id = window.window_handle().window_id();
         let (key, click_key, key_key) = (self.key.clone(), self.key.clone(), self.key);

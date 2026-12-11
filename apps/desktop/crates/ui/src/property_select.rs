@@ -15,7 +15,7 @@ use domain::IssuePriority;
 use gpui::{AnyElement, App, EntityId, SharedString, Window};
 
 use crate::pickers::{OnPick, StatusPick};
-use crate::select_host::{Hosted, OnSelectChange, SelectHost};
+use crate::select_host::{Hosted, OnSelectChange, SelectHost, SelectProps};
 
 /// The team's resolved rows as the Select's status input (value = the
 /// group key, so a constructed `builtin:` row picks like a synced one).
@@ -35,28 +35,30 @@ pub(crate) fn status_rows(statuses: &[ResolvedStatus]) -> Vec<PropertySelectStat
         .collect()
 }
 
-fn host(key: SharedString, props: serde_json::Value, mount: Hosted, disabled: bool, on_change: OnSelectChange) -> SelectHost {
-    let mut props = props;
-    if disabled {
-        props["disabled"] = serde_json::json!(true);
-    }
+/// #EXP-2555: `props` runs only when the Select mounts: a row chip's
+/// closed Select is its trigger alone, and every board frame used to build
+/// the props document (the status rows, the options) of every row's two
+/// Selects to throw it away.
+fn host(key: SharedString, props: impl FnOnce() -> serde_json::Value + 'static, mount: Hosted, disabled: bool, on_change: OnSelectChange) -> SelectHost {
+    let props = SelectProps::Lazy { disabled, build: Box::new(props) };
     SelectHost { element_id: key.clone(), key, props, mount: Some(mount), style: None, open: false, open_on_mount: false, on_change }
 }
 
 /// THE Status Select over `statuses` (the rows this surface offers, in
-/// display order), `current` = the picked group key.
+/// display order), `current` = the picked group key. A handle, never a
+/// copy: a board frame hands every row the same vocabulary.
 pub(crate) fn status_select(
     key: impl Into<SharedString>,
-    statuses: &[ResolvedStatus],
+    statuses: Rc<Vec<ResolvedStatus>>,
     current: Option<&str>,
     mount: Hosted,
     disabled: bool,
     on_pick: OnPick<StatusPick>,
 ) -> AnyElement {
-    let props = status_select_props(&status_rows(statuses), current, false, None);
-    let picks: Vec<ResolvedStatus> = statuses.to_vec();
+    let (rows, current) = (statuses.clone(), current.map(str::to_string));
+    let props = move || status_select_props(&status_rows(&rows), current.as_deref(), false, None);
     let on_change: OnSelectChange = Rc::new(move |value, window, cx| {
-        if let Some(status) = picks.iter().find(|status| status.group_key == value) {
+        if let Some(status) = statuses.iter().find(|status| status.group_key == value) {
             on_pick(StatusPick::from_resolved(status), window, cx);
         }
     });
@@ -72,7 +74,7 @@ pub(crate) fn priority_select(
     disabled: bool,
     on_pick: OnPick<IssuePriority>,
 ) -> AnyElement {
-    let props = priority_select_props(current.and_then(|priority| priority.as_wire()), None);
+    let props = move || priority_select_props(current.and_then(|priority| priority.as_wire()), None);
     let on_change: OnSelectChange = Rc::new(move |value, window, cx| {
         let priority = IssuePriority::from_wire(&value);
         if priority != IssuePriority::Unknown {
@@ -91,7 +93,8 @@ pub(crate) fn estimate_select(
     mount: Hosted,
     on_pick: OnPick<Option<i64>>,
 ) -> AnyElement {
-    let props = estimate_select_props(scale, current, None);
+    let scale = scale.to_string();
+    let props = move || estimate_select_props(&scale, current, None);
     let on_change: OnSelectChange = Rc::new(move |value, window, cx| on_pick(estimate_select_change(&value), window, cx));
     host(key.into(), props, mount, false, on_change).render()
 }
