@@ -128,14 +128,10 @@ struct CommentRepliesView: View {
     // would accumulate per push/pop.
     @State private var observationTasks: [Task<Void, Never>] = []
 
-    private var humanComments: [CommentEntity] {
-        comments.filter { $0.commentKind == .regular }
-    }
-
     /// EXP-741: replies ride inside their parent's card, so only the top-level
     /// comments are timeline entries.
     private var nested: CommentReplies {
-        nestComments(humanComments)
+        nestComments(comments)
     }
 
     /// This issue's team statuses in render order (EXP-314). Empty while the
@@ -181,7 +177,7 @@ struct CommentRepliesView: View {
         if showAllActivity { return events }
         return foldActivity(
             events,
-            barriers: humanComments.map {
+            barriers: comments.map {
                 ActivityBarrier(
                     issueId: issue.id,
                     // A reporter's reply (author NULL) is a barrier like any

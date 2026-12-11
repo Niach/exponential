@@ -1146,10 +1146,10 @@ final class DatabaseMigrationTests: XCTestCase {
         XCTAssertNoThrow(try pool.write { db in
             try db.execute(sql: """
                 INSERT INTO "comments" (
-                    "id", "issue_id", "team_id", "author_id", "body", "kind",
+                    "id", "issue_id", "team_id", "author_id", "body",
                     "created_at", "updated_at", "source", "audience"
                 )
-                VALUES ('c2', 'i1', 'w1', NULL, 'still broken', 'regular',
+                VALUES ('c2', 'i1', 'w1', NULL, 'still broken',
                         '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'reporter', 'reporter')
                 """)
         })
