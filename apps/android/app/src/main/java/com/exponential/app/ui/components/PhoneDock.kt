@@ -111,6 +111,8 @@ fun PhoneDock(
     newOpen: Boolean,
     /** #EXP-2171: the More menu is up: its cell lights. */
     moreOpen: Boolean = false,
+    /** #EXP-2696: the New composer keeps a draft: New wears its dot. */
+    newDraft: Boolean = false,
     /** THE count badges (nav-badges.json), by tab: Chats, Teams, the Assistant's disc. */
     badges: Map<String, NavBadges.Badge>,
     onSelect: (tab: String) -> Unit,
@@ -150,6 +152,7 @@ fun PhoneDock(
                         },
                         badge = badges[tab] ?: NavBadges.NONE,
                         onClick = { onSelect(tab) },
+                        dot = tab == "new" && newDraft && !newOpen,
                     )
                 }
             }
@@ -170,6 +173,8 @@ private fun RowScope.DockCell(
     selected: Boolean,
     badge: NavBadges.Badge,
     onClick: () -> Unit,
+    /** #EXP-2696: the New composer's draft dot. */
+    dot: Boolean = false,
 ) {
     val dock = Chats.Shell.Dock
     val label = Chats.Copy.TABS.getValue(tab)
@@ -194,6 +199,16 @@ private fun RowScope.DockCell(
                 modifier = Modifier.align(Alignment.TopStart).offset(x = (dock.ICON / 2 + 4).dp, y = (-6).dp),
                 testTag = "${tabTestTag(tab)}-badge",
             )
+            if (dot) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 3.dp, y = (-2).dp)
+                        .size(7.dp)
+                        .background(DesignTokens.Palette.Primary, androidx.compose.foundation.shape.CircleShape)
+                        .testTag(com.exponential.app.domain.NewComposer.TestIds.DOT),
+                )
+            }
         }
         Spacer(Modifier.height(dock.GAP.dp))
         Text(

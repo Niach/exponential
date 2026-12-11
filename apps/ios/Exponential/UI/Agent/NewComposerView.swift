@@ -1,0 +1,940 @@
+import ExpCore
+import ExpUI
+import GRDB
+import SwiftUI
+import UIKit
+
+/// #EXP-2696 (new-composer.json): THE New composer on iOS, ONE for issues and
+/// chats behind the one New button. Phones: ALWAYS a full-screen pushed page
+/// (`composerPresentation` = fullscreen, like the old New issue page and
+/// Agent tab): the tabs under the top bar, the text filling the page, the
+/// bottom row + actions standing on the keyboard. The iPad's Agent entry
+/// hosts the same page as its detail.
+///
+/// Every opener lands here with a seed (`AgentComposerSeed.tab`: New › Issue
+/// = `issue`, an agent = `agent:<id>`, a device = `device:<id>`; a play
+/// button's issues ride the text as `#IDENT` chips). Back NEVER discards: a
+/// draft with content stays (`new:<userId>`), toasts "Draft saved · Reopen"
+/// and dots the New button; `···` › Discard draft drops it; a send or
+/// Create deletes it.
+struct NewComposerView: View {
+    let seed: AgentComposerSeed
+    /// Create filed an issue: the host replaces this page with it (nil =
+    /// push it).
+    var onIssueCreated: ((String) -> Void)?
+
+    @Environment(AppDependencies.self) private var deps
+    @Environment(\.accountId) private var accountId
+    @Environment(TeamState.self) private var teamState
+    @Environment(\.pushRoute) private var pushRoute
+    @Environment(\.toaster) private var toaster
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var devicesModel: AgentsViewModel?
+    @State private var model: NewComposerModel?
+    /// On screen (appear → disappear): only a visible page opens a landing.
+    @State private var visible = false
+    @State private var teamsOpen = false
+    /// EXP-1196: the not-ready row's Sign in pill → the remote sign-in.
+    @State private var loginTarget: AgentLoginTarget?
+    @State private var updatingAgent: String?
+
+    private var formFactor: NewComposer.FormFactor { sizeClass == .regular ? .wide : .phone }
+
+    var body: some View {
+        ZStack {
+            AppBackground()
+            if let model {
+                page(model)
+            } else {
+                // EXP-1275: the first load is a placeholder, not a spinner.
+                SkeletonRows()
+                    .padding()
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .pageHeader(model?.kind == .issue ? IssueDraftPage.header : Chats.Copy.Headers.agent, pushed: true)
+        .background(PopProbe { popped in if popped { left() } }.frame(width: 0, height: 0))
+        .sheet(item: $loginTarget) { target in
+            if let devicesModel {
+                AgentLoginSheet(viewModel: devicesModel, target: target)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("agent-page")
+        .onAppear {
+            visible = true
+            ensureModels()
+            model?.reopened()
+            devicesModel?.startObserving()
+            if let rootId = model?.chat.landedRootId {
+                model?.chat.landedRootId = nil
+                Task { @MainActor in open(rootId) }
+            }
+            if let agentId = model?.chat.landedAgentId {
+                model?.chat.landedAgentId = nil
+                Task { @MainActor in openAgent(agentId) }
+            }
+        }
+        .onDisappear {
+            visible = false
+            devicesModel?.stopObserving()
+            model?.persist(now: true)
+        }
+        .task(id: model.map(ObjectIdentifier.init)) {
+            guard let model else { return }
+            await model.resolveDefaults()
+            await model.restore()
+        }
+        // S-3: the viewer's Assistant exists once the page mounts.
+        .task(id: accountId) { await AssistantEnsure.run(deps, accountId: accountId, teamId: nil) }
+        .onChange(of: model?.composerTeamId) { _, teamId in
+            devicesModel?.teamId = teamId
+            model?.followTab()
+        }
+        .onChange(of: model?.chat.agents.map(\.id)) { _, _ in model?.followTab() }
+        .onChange(of: model?.chat.candidateDevices.map(\.deviceId)) { _, _ in model?.followTab() }
+        .onChange(of: model?.chat.device?.deviceId) { _, _ in model?.chat.reconcileDevice() }
+        .onChange(of: model?.draftStamp) { _, _ in model?.persist() }
+        .onChange(of: model?.chat.landedRootId) { _, rootId in
+            guard let rootId else { return }
+            model?.sent()
+            if visible {
+                model?.chat.landedRootId = nil
+                open(rootId)
+            }
+        }
+        .onChange(of: model?.chat.landedAgentId) { _, agentId in
+            guard let agentId else { return }
+            model?.sent()
+            if visible {
+                model?.chat.landedAgentId = nil
+                openAgent(agentId)
+            }
+        }
+        .onChange(of: model?.createdIssueId) { _, issueId in
+            guard let issueId else { return }
+            model?.createdIssueId = nil
+            if let onIssueCreated { onIssueCreated(issueId) } else { pushRoute(.issue(accountId: accountId, id: issueId)) }
+        }
+        // #EXP-1638: the `new-chat` app shortcut lands here, composer focused.
+        .onChange(of: deps.deepLinkBus.pendingComposerFocus, initial: true) { _, pending in
+            guard pending, let model else { return }
+            deps.deepLinkBus.pendingComposerFocus = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350))
+                model.chat.draftEditor.focusEnd()
+            }
+        }
+    }
+
+    // MARK: - The page
+
+    @ViewBuilder
+    private func page(_ model: NewComposerModel) -> some View {
+        let chat = model.chat
+        let tabs = model.tabs(formFactor)
+        NewComposerLayout(
+            tabs: tabs,
+            icons: tabIcons(model),
+            showsTitle: model.kind == .issue,
+            title: Binding(get: { model.issue?.title ?? "" }, set: { model.issue?.setTitle($0) }),
+            action: NewComposerLayout.Action(
+                kind: model.bottomRow.action,
+                label: model.kind == .issue ? NewComposer.Copy.create : chat.submitTitle,
+                enabled: model.canAct,
+                pending: model.actionPending
+            ),
+            teamFilterLabel: model.teamFilterLabel,
+            onPickTab: { model.pick($0) },
+            onTeams: {
+                // The `···` menu's cover goes first: two presentations at once drop one.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    teamsOpen = true
+                }
+            },
+            onDiscard: {
+                model.discard()
+                dismissPage()
+            },
+            onAction: {
+                UIApplication.endEditing()
+                model.act()
+            }
+        ) {
+            MarkdownComposerField(
+                model: chat.draftEditor,
+                placeholder: model.placeholder,
+                onReturn: { handleReturn(model) },
+                onPasteImage: { image in chat.ingestPastedImage(image) },
+                onIssueRefTap: { issueId in deps.deepLinkBus.navigateToIssue(issueId, accountId: accountId) },
+                minHeight: 120,
+                maxHeight: 4000,
+                showsDismissAccessory: true
+            )
+            // A rebuilt chat model (a team change) brings its own editor.
+            .id(ObjectIdentifier(chat.draftEditor))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(NewComposer.TestIds.field)
+        } above: {
+            above(model)
+        } fields: {
+            fields(model)
+        } plus: {
+            AgentComposerPlusButton(model: chat, newComposer: true, identifier: NewComposer.TestIds.plus)
+        }
+        .composerFileDrop { urls in await chat.ingestFiles(urls) }
+        .background {
+            ComposerTeamFilterSelect(
+                teams: model.teams.map { .init(id: $0.id, name: $0.name, image: $0.iconUrl) },
+                filter: model.teamFilter, open: $teamsOpen, hideTrigger: true
+            ) { model.teamFilter = $0 }
+            .frame(width: 0, height: 0)
+        }
+        .background {
+            if let issue = model.issue { NewComposerIssueSync(issue: issue) }
+        }
+    }
+
+    /// What stands over the bottom row: the `@`/`#`/`:` and `/` menus, the
+    /// picked files, the device's not-ready row or the blocker.
+    @ViewBuilder
+    private func above(_ model: NewComposerModel) -> some View {
+        let chat = model.chat
+        VStack(alignment: .leading, spacing: 6) {
+            if chat.draftEditor.showsAutocompleteMenu {
+                EditorAutocompleteMenu(model: chat.draftEditor)
+            } else if !chat.slashPrompts.isEmpty {
+                SlashCommandMenu(candidates: chat.slashPrompts.map(SlashCandidate.prompt), highlighted: 0) { candidate in
+                    if case let .prompt(prompt) = candidate {
+                        chat.pickPrompt(prompt.id)
+                        chat.draftText = ""
+                    }
+                }
+                .accessibilityIdentifier("agent-composer-slash-menu")
+            }
+            if !chat.pendingImages.isEmpty || !chat.pendingFiles.isEmpty {
+                PendingAttachmentStrip(items: PendingStripItem.steer(images: chat.pendingImages, files: chat.pendingFiles)) { id in
+                    chat.removeAttachment(id: id)
+                }
+            }
+            if model.kind == .device {
+                if let row = chat.notReadyRow, let device = chat.device {
+                    DeviceReadinessView(row: row, busy: updatingAgent == row.key) { row in
+                        runNotReadyAction(row, device: device)
+                    }
+                    .accessibilityIdentifier("launch-not-ready-row")
+                } else if let blocker = chat.blocker {
+                    caption(blocker)
+                }
+            } else if model.kind == .agent, chat.agentId != nil, let blocker = chat.blocker {
+                caption(blocker)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.expCaption2)
+            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("launch-not-ready-note")
+    }
+
+    // MARK: - The bottom row
+
+    @ViewBuilder
+    private func fields(_ model: NewComposerModel) -> some View {
+        ForEach(model.bottomRow.fields, id: \.id) { field in
+            NewComposerField(model: model, field: field)
+        }
+    }
+
+    // MARK: - Tabs
+
+    /// Each tab's glyph: Issue's concept, an agent's own icon, a device's.
+    private func tabIcons(_ model: NewComposerModel) -> [String: String] {
+        var icons: [String: String] = [NewComposer.issueValue: "nav-create-issue"]
+        for agent in model.chat.agents {
+            icons[NewComposer.agentValue(agent.id)] = agent.isAssistant
+                ? "coding-assistant"
+                : BoardTypeDisplay.iconName(for: agent.icon) ?? SessionTree.ListCopy.agentDefaultIcon
+        }
+        for device in model.chat.candidateDevices {
+            icons[NewComposer.deviceValue(device.deviceId)] = "ui-device"
+        }
+        return icons
+    }
+
+    // MARK: - Return
+
+    /// The return key accepts an open menu's top row; on a chat tab it sends.
+    private func handleReturn(_ model: NewComposerModel) {
+        let chat = model.chat
+        if let prompt = chat.slashPrompts.first, chat.draftEditor.isEditing {
+            chat.pickPrompt(prompt.id)
+            chat.draftText = ""
+            return
+        }
+        let editor = chat.draftEditor
+        if editor.showsAutocompleteMenu {
+            if let member = editor.mentionCandidates.first {
+                editor.applyMention(member)
+            } else if let candidate = editor.issueRefCandidates.first {
+                editor.applyIssueRef(candidate)
+            } else if let record = editor.emojiCandidates.first {
+                editor.applyEmoji(record)
+            }
+            return
+        }
+        if model.kind != .issue { model.act() }
+    }
+
+    // MARK: - Lifecycle
+
+    private func ensureModels() {
+        if devicesModel == nil {
+            devicesModel = AgentsViewModel(accountId: accountId, userId: deps.auth.userId, db: deps.db)
+        }
+        guard model == nil, let devicesModel else { return }
+        let next = NewComposerModel(
+            accountId: accountId, deps: deps, teamState: teamState, devicesModel: devicesModel, seed: seed
+        )
+        devicesModel.teamId = next.composerTeamId
+        model = next
+        seedIssueRefs(next)
+    }
+
+    /// A play button's issues ride the text as `#IDENT` chips.
+    private func seedIssueRefs(_ model: NewComposerModel) {
+        let ids = seed.effectiveIssueIds
+        guard !ids.isEmpty else { return }
+        Task {
+            let identifiers = (try? await deps.db.pool(forAccountId: accountId).read { db in
+                try IssueEntity.filter(ids.contains(Column("id"))).fetchAll(db)
+            }) ?? []
+            let byId = Dictionary(identifiers.map { ($0.id, $0.identifier) }, uniquingKeysWith: { first, _ in first })
+            let refs = ids.compactMap { byId[$0] ?? nil }.map { "#\($0)" }
+            guard !refs.isEmpty, model.chat.draftText.isEmpty else { return }
+            model.chat.draftText = refs.joined(separator: " ") + " "
+        }
+    }
+
+    /// Back (or the swipe): a draft with content stays and says so.
+    private func left() {
+        guard let model else { return }
+        let result = model.leave()
+        guard result.toast else { return }
+        let bus = deps.deepLinkBus
+        let reopen = AgentComposerSeed(tab: model.pickedTab)
+        Toaster.shared.info(
+            NewComposer.Copy.draftSaved,
+            action: ToastAction(label: NewComposer.Copy.reopen) {
+                Task { @MainActor in bus.navigateToLaunch(.composer(reopen)) }
+            }
+        )
+    }
+
+    @Environment(\.dismiss) private var dismiss
+
+    private func dismissPage() {
+        dismiss()
+    }
+
+    private func open(_ rootId: String) {
+        pushRoute(.chat(accountId: accountId, chatId: rootId))
+    }
+
+    private func openAgent(_ agentId: String) {
+        pushRoute(.agentChannel(accountId: accountId, agentId: agentId))
+    }
+
+    /// A phone is always ANOTHER device: only the remote actions reach here.
+    private func runNotReadyAction(_ row: DeviceReadiness.Row, device: SteerDevice) {
+        switch row.action {
+        case "update":
+            guard updatingAgent == nil else { return }
+            updatingAgent = row.key
+            let api = deps.devicesApi
+            let account = accountId
+            Task {
+                do {
+                    try await api.requestAgentUpdate(accountId: account, deviceId: device.deviceId, agent: row.key)
+                } catch {
+                    toaster.error(
+                        FeedbackStates.Errors.title(verb: "update", thing: "the agent"),
+                        description: error.userFacingMessage
+                    )
+                }
+                updatingAgent = nil
+            }
+        case "sign_in":
+            loginTarget = AgentLoginTarget(
+                deviceId: device.deviceId,
+                deviceLabel: LaunchVocabulary.deviceName(device),
+                agent: row.key
+            )
+        default:
+            break
+        }
+    }
+}
+
+/// The Issue tab's model has to observe its own errors and lifecycle like
+/// the old page did (its pickers write through it).
+private struct NewComposerIssueSync: View {
+    let issue: IssueDraftViewModel
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .task(id: ObjectIdentifier(issue)) {
+                // The scope pill's cues: what is typed may move a fresh draft's board.
+                await issue.followCues(ScopePicker.textCues(issue.title))
+            }
+    }
+}
+
+// MARK: - One bottom-row value
+
+/// One field of `composerBottomRow`, THE genUI Select (subtle; read-only =
+/// muted text). Live: off the New composer's models.
+private struct NewComposerField: View {
+    let model: NewComposerModel
+    let field: NewComposer.Field
+
+    @Environment(\.composerFieldRoom) private var room
+    private var width: CGFloat { room }
+    private static let readReason = "Set in the agent's settings"
+
+    var body: some View {
+        switch field.id {
+        case .teamBoard: teamBoard
+        case .status: status
+        case .priority: priority
+        case .assignee: assignee
+        case .labels: labels
+        case .device: device
+        case .account: account
+        case .model: modelValue
+        case .repository: repository
+        }
+    }
+
+    // MARK: Issue
+
+    @ViewBuilder private var teamBoard: some View {
+        if let issue = model.issue {
+            // The team filter scopes the issue's team options.
+            let teamIds = model.teamFilter.teamIds.map(Set.init)
+            let teams = issue.teams.filter { teamIds?.contains($0.id) ?? true }
+            let boards = issue.boards.filter { teamIds?.contains($0.teamId) ?? true }
+            ScopePickerControl(
+                world: ScopeWorld.world(teams: teams.isEmpty ? issue.teams : teams, boards: boards.isEmpty ? issue.boards : boards),
+                mode: .teamBoard,
+                value: ScopePicker.Value(teamId: issue.board?.teamId, boardId: issue.board?.id),
+                reason: issue.scopeReason,
+                teamIcons: Dictionary(
+                    issue.teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
+                    uniquingKeysWith: { first, _ in first }
+                ),
+                disabled: issue.creating,
+                flash: issue.liveScope.flash,
+                title: ScopePicker.SelectCopy.createTitle,
+                triggerVariant: "subtle",
+                layoutWidth: width
+            ) { picked in
+                if let boardId = picked.boardId { issue.setBoard(boardId) }
+            }
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        if let issue = model.issue {
+            let statuses = issue.teamStatuses.filter { $0.category != .duplicate }
+            PropertySelectControl(
+                props: IssuePropertySelect.statusProps(statuses: statuses.map(IssuePropertySelect.Status.init), value: issue.status.id),
+                triggerVariant: "subtle",
+                layoutWidth: width
+            ) { picked in
+                if let selected = statuses.first(where: { $0.id == picked }), selected.id != issue.status.id {
+                    issue.pickStatus(selected)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var priority: some View {
+        if let issue = model.issue {
+            PropertySelectControl(
+                props: IssuePropertySelect.priorityProps(value: issue.priority.rawValue),
+                triggerVariant: "subtle",
+                layoutWidth: width
+            ) { picked in
+                if let selected = IssuePriority(rawValue: picked), selected != issue.priority { issue.pickPriority(selected) }
+            }
+        }
+    }
+
+    @ViewBuilder private var assignee: some View {
+        if let issue = model.issue, !issue.hidesAssignee {
+            let me = model.me
+            ComposerFieldSelect(
+                surfaceId: "composer-assignee",
+                title: NewComposerFieldCopy.assignee,
+                options: [ComposerFieldSelect.Option(label: AgentSettings.AssigneeCopy.unassigned, value: "")]
+                    + issue.teamUsers.map { ComposerFieldSelect.Option(label: $0.name ?? $0.email, value: $0.id, image: $0.image) }
+                    + issue.teamAgents.filter { AgentSettings.visibleAgent($0, me: me) }.map {
+                        ComposerFieldSelect.Option(
+                            label: $0.name, value: AgentSettings.assigneeAgentPrefix + $0.id,
+                            icon: BoardTypeDisplay.iconName(for: $0.icon) ?? SessionTree.ListCopy.agentDefaultIcon
+                        )
+                    },
+                value: issue.pickedAssignee.pickerValue,
+                placeholder: NewComposerFieldCopy.assignee,
+                maxWidth: width
+            ) { picked in
+                issue.pickAssignee(IssueAssignee(pickerValue: picked))
+            }
+        }
+    }
+
+    @ViewBuilder private var labels: some View {
+        if let issue = model.issue {
+            ComposerFieldSelect(
+                surfaceId: "composer-labels",
+                title: NewComposerFieldCopy.labels,
+                options: issue.teamLabels.map {
+                    ComposerFieldSelect.Option(label: $0.name, value: $0.id, icon: "settings-labels", iconColor: $0.color)
+                },
+                value: issue.labelIds.sorted().joined(separator: ","),
+                placeholder: NewComposerFieldCopy.labels,
+                multiple: true,
+                countLabel: NewComposerFieldCopy.labelsCount,
+                maxWidth: width
+            ) { raw in
+                let next = Set(raw.split(separator: ",").map(String.init))
+                for id in next.symmetricDifference(issue.labelIds) { issue.toggleLabelPick(id) }
+            }
+        }
+    }
+
+    // MARK: Chat
+
+    @ViewBuilder private var device: some View {
+        // An agent's own device: read-only.
+        let device = model.chat.agentDevice
+        readOnly(
+            "composer-device", title: NewComposerFieldCopy.device,
+            label: device.map(LaunchVocabulary.deviceName) ?? NewComposerFieldCopy.noDevice, icon: "ui-device"
+        )
+    }
+
+    @ViewBuilder private var account: some View {
+        let chat = model.chat
+        if model.kind == .agent {
+            let account = chat.agentAccount
+            readOnly(
+                "composer-account", title: NewComposerFieldCopy.account,
+                label: account?.email ?? NewComposerFieldCopy.lastUsed, icon: account.map { "agent-\($0.agent)" }
+            )
+        } else {
+            let launch = chat.launch
+            let options = launch.accountOptions(on: chat.device)
+            let current = (launch.selectedAccount(in: options) ?? options.first)?.key ?? ""
+            ComposerFieldSelect(
+                surfaceId: "composer-account",
+                title: NewComposerFieldCopy.account,
+                options: options.map { ComposerFieldSelect.Option(label: $0.email, value: $0.key, icon: "agent-\($0.agent)") },
+                value: current,
+                placeholder: NewComposerFieldCopy.lastUsed,
+                maxWidth: width
+            ) { key in
+                if let option = options.first(where: { $0.key == key }) { chat.selectAccount(option) }
+            }
+        }
+    }
+
+    @ViewBuilder private var modelValue: some View {
+        let chat = model.chat
+        if model.kind == .agent, let agent = model.selectedAgent {
+            let cli = agent.defaults.cli ?? "claude"
+            let current = model.agentModelPick ?? agent.defaults.model ?? LaunchVocabulary.defaultModel(for: cli)
+            if field.mode == .read {
+                readOnly("composer-model", title: NewComposerFieldCopy.model, label: LaunchVocabulary.modelLabel(current), icon: "coding-assistant")
+            } else {
+                modelEffortSelect(cli: cli, model: current, effort: model.agentEffortPick ?? LaunchVocabulary.cliDefault) { picked, effort in
+                    model.agentModelPick = picked
+                    model.agentEffortPick = effort == LaunchVocabulary.cliDefault ? nil : effort
+                }
+            }
+        } else {
+            let launch = chat.launch
+            modelEffortSelect(cli: launch.agent, model: launch.model, effort: launch.effort) { picked, effort in
+                launch.model = picked
+                launch.effort = effort
+            }
+        }
+    }
+
+    /// Model + effort as ONE Select: a row per model and effort
+    /// ("Opus · High"; the CLI default effort = the model alone).
+    private func modelEffortSelect(
+        cli: String, model current: String, effort: String, onPick: @escaping (String, String) -> Void
+    ) -> some View {
+        let efforts = [LaunchVocabulary.cliDefault] + LaunchVocabulary.effortValues(for: cli)
+        let options = LaunchVocabulary.modelValues(for: cli).flatMap { model in
+            efforts.map { effort in
+                ComposerFieldSelect.Option(
+                    label: Self.modelEffortLabel(model: model, effort: effort),
+                    value: "\(model)|\(effort)",
+                    section: LaunchVocabulary.modelLabel(model)
+                )
+            }
+        }
+        return ComposerFieldSelect(
+            surfaceId: "composer-model",
+            title: NewComposerFieldCopy.model,
+            options: options,
+            value: "\(current)|\(effort)",
+            placeholder: Self.modelEffortLabel(model: current, effort: effort),
+            maxWidth: width
+        ) { raw in
+            let parts = raw.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { return }
+            onPick(parts[0], parts[1])
+        }
+    }
+
+    static func modelEffortLabel(model: String, effort: String) -> String {
+        effort == LaunchVocabulary.cliDefault
+            ? LaunchVocabulary.modelLabel(model)
+            : "\(LaunchVocabulary.modelLabel(model)) · \(LaunchVocabulary.effortLabel(effort))"
+    }
+
+    @ViewBuilder private var repository: some View {
+        let chat = model.chat
+        ComposerFieldSelect(
+            surfaceId: "composer-repository",
+            title: NewComposerFieldCopy.repository,
+            options: chat.repos.map { ComposerFieldSelect.Option(label: $0.fullName, value: $0.id, icon: "settings-repositories") },
+            value: chat.chatRepoId,
+            placeholder: NewComposerFieldCopy.repository,
+            readOnly: chat.repos.isEmpty,
+            maxWidth: width
+        ) { chat.chatRepoId = $0 }
+    }
+
+    private func readOnly(_ id: String, title: String, label: String, icon: String?) -> some View {
+        ComposerFieldSelect(
+            surfaceId: id,
+            title: title,
+            options: [ComposerFieldSelect.Option(label: label, value: "read", icon: icon)],
+            value: "read",
+            placeholder: label,
+            readOnly: true,
+            reason: Self.readReason,
+            maxWidth: width
+        )
+    }
+}
+
+/// The bottom row's field names (the Selects' titles and placeholders).
+enum NewComposerFieldCopy {
+    static let assignee = "Assignee"
+    static let labels = "Labels"
+    static let labelsCount = "{count} labels"
+    static let device = "Device"
+    static let noDevice = "No device"
+    static let account = "Account"
+    static let lastUsed = "Last used"
+    static let model = "Model"
+    static let repository = "Repository"
+    static let cliDefault = "CLI default"
+}
+
+// MARK: - The layout
+
+/// THE New composer's page layout, shared by the live page and the
+/// styleguide specimens: the tabs row (THE genUI Tabs, the `···` menu after
+/// it), the Issue tab's title over THE one text field filling the page, and
+/// the bottom row standing on the keyboard: the fields (each THE genUI
+/// Select; they shrink and scroll first), then `+` and the primary action
+/// pinned right (they never shrink).
+struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: View {
+    struct Action {
+        let kind: NewComposer.Action
+        /// Create's word, or the send glyph's accessibility name.
+        let label: String
+        let enabled: Bool
+        let pending: Bool
+    }
+
+    let tabs: NewComposer.Tabs
+    let icons: [String: String]
+    let showsTitle: Bool
+    @Binding var title: String
+    let action: Action
+    let teamFilterLabel: String
+    let onPickTab: (String) -> Void
+    let onTeams: () -> Void
+    let onDiscard: () -> Void
+    let onAction: () -> Void
+    let field: () -> Field
+    let above: () -> Above
+    let fields: () -> Fields
+    let plus: () -> Plus
+
+    @FocusState private var titleFocused: Bool
+    @State private var fieldsWidth: CGFloat = 0
+
+    /// One value's share of the row (the Issue tab has five fields, a
+    /// chat tab three; the device's model + effort is one).
+    private var fieldRoom: CGFloat {
+        guard fieldsWidth > 0 else { return 150 }
+        let count: CGFloat = showsTitle ? 5 : 3
+        return max((fieldsWidth - 16) / count - 2, 150)
+    }
+    @Environment(\.motion) private var motion
+
+    init(
+        tabs: NewComposer.Tabs,
+        icons: [String: String],
+        showsTitle: Bool,
+        title: Binding<String>,
+        action: Action,
+        teamFilterLabel: String,
+        onPickTab: @escaping (String) -> Void,
+        onTeams: @escaping () -> Void,
+        onDiscard: @escaping () -> Void,
+        onAction: @escaping () -> Void,
+        @ViewBuilder field: @escaping () -> Field,
+        @ViewBuilder above: @escaping () -> Above,
+        @ViewBuilder fields: @escaping () -> Fields,
+        @ViewBuilder plus: @escaping () -> Plus
+    ) {
+        self.tabs = tabs
+        self.icons = icons
+        self.showsTitle = showsTitle
+        self._title = title
+        self.action = action
+        self.teamFilterLabel = teamFilterLabel
+        self.onPickTab = onPickTab
+        self.onTeams = onTeams
+        self.onDiscard = onDiscard
+        self.onAction = onAction
+        self.field = field
+        self.above = above
+        self.fields = fields
+        self.plus = plus
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            tabsRow
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+            if showsTitle {
+                IssueTitleField(
+                    text: $title,
+                    placeholder: NewComposer.Copy.titlePlaceholder,
+                    focused: $titleFocused,
+                    accessibilityIdentifier: NewComposer.TestIds.title
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .transition(.opacity)
+            }
+            GeometryReader { proxy in
+                field()
+                    .frame(height: max(proxy.size.height, 120), alignment: .top)
+                    .padding(.horizontal, 10)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .animation(motion.standard, value: showsTitle)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                above()
+                bottomRow
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .padding(.top, 4)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(NewComposer.TestIds.root)
+    }
+
+    // MARK: Tabs
+
+    private var leading: [NewComposer.Tab] {
+        Array(tabs.visible.prefix { !$0.separatorBefore })
+    }
+
+    private var trailing: [NewComposer.Tab] {
+        Array(tabs.visible.drop { !$0.separatorBefore })
+    }
+
+    private var tabsRow: some View {
+        // Each Tabs run lays out in room enough for its labels (it hugs them);
+        // the row scrolls rather than clipping a long device name.
+        let leadRoom = CGFloat(max(leading.count, 1)) * 130 + 24
+        let deviceRoom = CGFloat(trailing.count) * 240 + 24
+        return HStack(alignment: .top, spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 6) {
+                    ComposerTabsSurface(
+                        surfaceId: "composer-tabs", tabs: leading, icons: icons, selected: tabs.selected, maxWidth: leadRoom, onPick: onPickTab
+                    )
+                    if !trailing.isEmpty {
+                        Rectangle()
+                            .fill(GlassTokens.strokeCard)
+                            .frame(width: 1, height: 18)
+                            .padding(.top, 9)
+                        ComposerTabsSurface(
+                            surfaceId: "composer-device-tabs", tabs: trailing, icons: icons, selected: tabs.selected,
+                            maxWidth: deviceRoom, onPick: onPickTab
+                        )
+                    }
+                }
+                .padding(.trailing, 12)
+            }
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 12)
+                }
+            }
+            moreMenu
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(NewComposer.TestIds.tabs)
+    }
+
+    /// `···`: the tabs that did not fit, the team filter and Discard draft.
+    private var moreMenu: some View {
+        GlassMenu {
+            ForEach(tabs.overflow, id: \.value) { tab in
+                GlassMenuItem(tab.label, icon: icons[tab.value].flatMap(AppIcons.conceptOrName)) { onPickTab(tab.value) }
+            }
+            GlassMenuItem(NewComposer.Copy.teams, icon: AppIcons.conceptOrName("ui-team"), value: teamFilterLabel) { onTeams() }
+            GlassMenuItem(NewComposer.Copy.discard, icon: AppIcons.conceptOrName("ui-delete"), destructive: true) { onDiscard() }
+        } label: {
+            AppIcon(AppIcons.uiMore, size: AppIcon.Size.medium, weight: .medium)
+                .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                .frame(width: 32, height: 32)
+        }
+        .accessibilityLabel(NewComposer.Copy.more)
+        .accessibilityIdentifier(NewComposer.TestIds.more)
+    }
+
+    // MARK: Bottom row
+
+    private var bottomRow: some View {
+        HStack(spacing: 4) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) { fields() }
+                    .padding(.trailing, 16)
+                    // Each value takes its natural width up to its share of
+                    // the row; only past it does it ellipsize.
+                    .environment(\.composerFieldRoom, fieldRoom)
+            }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { fieldsWidth = $0 }
+            // The row scrolls behind a fade before the actions.
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 16)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(NewComposer.TestIds.bottomRow)
+            HStack(spacing: 4) {
+                plus()
+                actionButton
+            }
+            .fixedSize()
+            .layoutPriority(1)
+        }
+        .frame(minHeight: 44)
+    }
+
+    @ViewBuilder
+    private var actionButton: some View {
+        switch action.kind {
+        case .create:
+            GlassSubmitButton(action.label, enabled: action.enabled, loading: action.pending, small: true, action: onAction)
+                .accessibilityIdentifier(NewComposer.TestIds.action)
+        case .send:
+            GlassComposerSubmitButton(
+                AppIcons.uiSubmit, accessibilityLabel: action.label, enabled: action.enabled, pending: action.pending, action: onAction
+            )
+            .accessibilityIdentifier(NewComposer.TestIds.action)
+        }
+    }
+}
+
+// MARK: - Leaving
+
+/// Tells a pop (Back, the swipe) from a push over the page: after the page
+/// disappears, is its view controller still on the navigation stack?
+private struct PopProbe: UIViewControllerRepresentable {
+    let onDisappear: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> Probe { Probe(onDisappear: onDisappear) }
+    func updateUIViewController(_ controller: Probe, context: Context) { controller.onDisappear = onDisappear }
+
+    final class Probe: UIViewController {
+        var onDisappear: (Bool) -> Void
+        private weak var nav: UINavigationController?
+        private weak var page: UIViewController?
+
+        init(onDisappear: @escaping (Bool) -> Void) {
+            self.onDisappear = onDisappear
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            // The page = the ancestor the navigation controller holds.
+            var vc: UIViewController = self
+            while let parent = vc.parent, !(parent is UINavigationController) { vc = parent }
+            page = vc
+            nav = vc.parent as? UINavigationController
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            guard let nav, let page else { return }
+            onDisappear(!nav.viewControllers.contains(page))
+        }
+    }
+}
+
+/// #EXP-2696: the room one bottom-row value may take before it ellipsizes.
+private struct ComposerFieldRoomKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 150
+}
+
+extension EnvironmentValues {
+    var composerFieldRoom: CGFloat {
+        get { self[ComposerFieldRoomKey.self] }
+        set { self[ComposerFieldRoomKey.self] = newValue }
+    }
+}
+
+/// Reads the bottom row's room for a value built outside a field view.
+struct ComposerFieldRoomReader<Content: View>: View {
+    @Environment(\.composerFieldRoom) private var room
+    @ViewBuilder let content: (CGFloat) -> Content
+
+    var body: some View { content(room) }
+}

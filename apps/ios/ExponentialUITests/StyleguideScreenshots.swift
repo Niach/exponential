@@ -44,7 +44,9 @@ import XCTest
 ///   sg_app-csv-import · sg_app-record-history · sg_app-record-undo ·
 ///   sg_team-avatar · sg_device-attention ·
 ///   sg_os-live-activity · sg_os-live-activity-island · sg_os-notification-actions ·
-///   sg_install-approval · sg_install-waiting (#EXP-1950)
+///   sg_install-approval · sg_install-waiting (#EXP-1950) ·
+///   sg_new-composer-issue · sg_new-composer-assistant · sg_new-composer-agent ·
+///   sg_new-composer-device · sg_new-composer-teams · sg_new-composer-context (#EXP-2696)
 ///
 /// EXP-1295 (Chats v2) repointed the shots whose screens left (Reviews,
 /// the work faces, the Recent sheet, the builtin actions, the action page)
@@ -243,11 +245,16 @@ final class StyleguideScreenshots: XCTestCase {
             within: Wait.firstSync,
             "New › Chat opened no composer page"
         )
+        // #EXP-2696: the page IS THE New composer (its tabs, the Assistant
+        // picked).
         expect(
-            anyElement(app, identified: "agent-composer"),
+            anyElement(app, identified: "new-composer"),
             within: Wait.sync,
             "The home drew no composer"
         )
+        // The demo user's ONE New composer draft is shared by every client
+        // (and a run that failed midway leaves one): discard it, reopen.
+        discardNewComposerDraft(app)
         snapshot("sg_agent-home", settle: 2)
         goBack(app)
 
@@ -470,7 +477,8 @@ final class StyleguideScreenshots: XCTestCase {
         showBoard(app)
         expect(showcaseRowTitle, within: Wait.nav, "Board did not come back for the compose shot")
         openNewMenu(app, "Issue")
-        let titleField = app.textFields["issue-title-field"]
+        // #EXP-2696: New › Issue = THE New composer on its Issue tab.
+        let titleField = app.textFields["new-composer-title"]
         expect(titleField, within: Wait.nav, "Create-issue page did not open")
         dismissKeyboard(app)
         snapshot("sg_issue-create", settle: 2)
@@ -599,35 +607,23 @@ final class StyleguideScreenshots: XCTestCase {
         // starts a free request; Implement issue › chips two issues.
         // Nothing is ever submitted — a session would land on a real machine.
         openNewChat(app)
-        let composer = anyElement(app, identified: "agent-composer")
-        expect(composer, within: Wait.nav, "Agent page did not open")
-        // S-3: the agent row stands over the card, the viewer's Assistant
-        // preselected (composer-home.json `agentRow`): that is `sg_chat`.
-        let assistantLabel = anyElement(app, identified: "composer-agent-label")
-        expect(assistantLabel, within: Wait.sync, "The composer's agent row never appeared")
-        expect(
-            app.staticTexts["To Assistant"].firstMatch,
-            within: Wait.sync,
-            "The agent row never preselected the Assistant — does the demo user have a desktop?"
-        )
+        // #EXP-2696: THE New composer, the Assistant tab picked by default
+        // (new-composer.json `tabs`): that is `sg_chat`.
+        expect(anyElement(app, identified: "new-composer"), within: Wait.nav, "Agent page did not open")
+        expect(anyElement(app, identified: "new-composer-tabs"), within: Wait.sync, "The composer drew no tabs")
         snapshot("sg_chat", settle: 2)
-        // ── sg_composer-slash-menu: `/` in the home composer (NEW-7; web's
-        // `typeSlashInComposer`): the team's seeded prompts under the card.
-        // EXP-1654: HERE, on the clean composer (the Assistant preselected,
-        // no subject) the other platforms photograph — after sg_chat-issues
-        // it carried the Implement chips and the Temporary pick. EXP-1558:
-        // the field is a block editor whose empty first line sits at the
-        // top, so tap the first line until the keyboard is up. EXP-1676: the
-        // menu follows the draft (web, Android), so the keyboard is put away
-        // like web's frame and the menu stays. Nothing is picked.
+        // ── sg_composer-slash-menu: `/` in the composer (NEW-7; web's
+        // `typeSlashInComposer`): the team's seeded prompts over the bottom
+        // row. EXP-1676: the menu follows the draft, so the keyboard is put
+        // away like web's frame and the menu stays. Nothing is picked.
         if ScreenshotShots.isWanted("sg_composer-slash-menu") {
-            let slashField = anyElement(app, identified: "agent-composer-field")
-            expect(slashField, within: Wait.nav, "The home composer has no field")
-            for dy in [0.25, 0.5, 0.15, 0.25, 0.5] where !app.keyboards.firstMatch.exists {
+            let slashField = anyElement(app, identified: "new-composer-field")
+            expect(slashField, within: Wait.nav, "The composer has no field")
+            for dy in [0.05, 0.1, 0.2, 0.05, 0.1] where !app.keyboards.firstMatch.exists {
                 slashField.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: dy)).tap()
                 _ = app.keyboards.firstMatch.waitForExistence(timeout: Wait.nav)
             }
-            expect(app.keyboards.firstMatch, within: Wait.nav, "The home composer never took focus for the / shot")
+            expect(app.keyboards.firstMatch, within: Wait.nav, "The composer never took focus for the / shot")
             app.typeText("/")
             expect(
                 anyElement(app, identified: "agent-composer-slash-menu"),
@@ -643,64 +639,42 @@ final class StyleguideScreenshots: XCTestCase {
             snapshot("sg_composer-slash-menu", settle: 2)
             clearSlashDraft(app, field: slashField)
         }
-        // The dotted circle = Temporary session: today's launch, whose "+"
-        // carries the runner and work rows.
-        anyElement(app, identified: "composer-agent-temporary").tap()
-        // The submit label proves the composer resolved its subject (a chat).
-        expect(
-            app.buttons["Start chat"].firstMatch,
-            within: Wait.sync,
-            "The composer never settled on the chat subject"
-        )
 
         // EXP-1249: the "+" is the composer's ONLY tool — its sheet of the
-        // `composer-menu.json` rows is `sg_composer-menu`. SLOP-28: Implement
-        // issue › PUSHES its search-list page inside the same sheet, whose
-        // `Implement N issues` button closes the menu.
-        anyElement(app, identified: "agent-composer-plus-button").tap()
+        // `composer-menu.json` rows is `sg_composer-menu`. #EXP-2696: its
+        // Issue page is the Context multi-pick: each pick lands as an
+        // inline `#IDENT` chip in the text, the list stays open.
+        anyElement(app, identified: "new-composer-plus").tap()
         let plusMenu = anyElement(app, identified: "agent-composer-menu")
         expect(plusMenu, within: Wait.nav, "The + menu did not open")
         snapshot("sg_composer-menu", settle: 2)
         anyElement(app, identified: "agent-composer-menu-implement-issue").tap()
-        let issuePicker = anyElement(app, identified: "agent-composer-issues-picker")
-        expect(issuePicker, within: Wait.nav, "Issue picker did not open")
+        let issuePicker = anyElement(app, identified: "new-composer-context-picker")
+        expect(issuePicker, within: Wait.nav, "The Context page did not open")
         // EXP-1551: the same two issues web chips (APP-3 then APP-6), each
         // filtered first so its row is on screen whatever the list's order.
-        let issueSearch = anyElement(app, identified: "agent-composer-submenu-search")
-        expect(issueSearch, within: Wait.nav, "The issue picker has no search input")
+        let issueSearch = app.textFields.firstMatch
+        expect(issueSearch, within: Wait.nav, "The Context page has no search input")
         for title in Self.chatIssueTitles {
-            // Tap the trailing edge: the caret lands at the END, so the
-            // deletes clear the previous title whole (a centre tap leaves
-            // its head in the field).
             issueSearch.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
             clearText(of: issueSearch)
             issueSearch.typeText(title)
-            // EXP-1030: a picker row reads `IDENT Title` in ONE label (the ×4
-            // contract), so it is matched on the title as a fragment, among
-            // the list's rows (never the input holding the same text).
             let row = app.descendants(matching: .any)
                 .matching(identifier: "search-list-row")
                 .matching(NSPredicate(format: "label CONTAINS %@", title))
                 .firstMatch
-            expect(row, within: Wait.sync, "Issue picker never listed \"\(title)\"")
+            expect(row, within: Wait.sync, "The Context page never listed \"\(title)\"")
             row.tap()
         }
-        // SLOP-28: the page's footer button closes the whole menu (the picks
-        // already are the subject).
-        let implementButton = anyElement(app, identified: "agent-composer-implement")
-        expect(implementButton, within: Wait.nav, "No Implement button after picking")
-        implementButton.tap()
+        dismissSheet(app, whileVisible: issuePicker)
         _ = issuePicker.waitForNonExistence(timeout: Wait.nav)
-        let issueChip = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "agent-composer-chip-issue-")
-        ).firstMatch
-        expect(issueChip, within: Wait.nav, "No issue chip after picking")
+        dismissKeyboard(app)
         snapshot("sg_chat-issues", settle: 2)
 
         // ── sg_search-list: the `#` typeahead's sheet (SLOP-28) ─────────────
         // Typing `#` in the composer opens THE search list as a bottom sheet,
         // its input focused and prefilled with the token after the `#`.
-        let composerField = anyElement(app, identified: "agent-composer-field")
+        let composerField = anyElement(app, identified: "new-composer-field")
         // EXP-1558: the field is a block editor in a scroll view; its empty
         // first line sits at the top, so a centre tap can miss it. Tap the
         // first line and wait for the keyboard before typing.
@@ -1425,6 +1399,9 @@ final class StyleguideScreenshots: XCTestCase {
         "team-avatar", "device-attention", "share-targets", "share-composer", "composer-add-file",
         "needs-you", "results-tab", "install-approval", "install-waiting", "record-form-field-states", "elicitation-card",
         "os-live-activity", "os-live-activity-island", "os-notification-actions", "ask-dock",
+        // #EXP-2696: THE New composer (new-composer.json), its specimen pages.
+        "new-composer-issue", "new-composer-assistant", "new-composer-agent", "new-composer-device",
+        "new-composer-teams", "new-composer-context",
     ]
 
     /// EXP-1635: the entries whose capture-only screen has another name.
@@ -1534,8 +1511,43 @@ final class StyleguideScreenshots: XCTestCase {
             case "os-live-activity": snapshot("sg_os-live-activity", settle: 2)
             case "os-live-activity-island": snapshot("sg_os-live-activity-island", settle: 2)
             case "os-notification-actions": snapshot("sg_os-notification-actions", settle: 2)
+            case _ where entry.hasPrefix("new-composer-"): snapshotNewComposer(app, entry)
             default: snapshot("sg_schedule-picker", settle: 2)
             }
+        }
+    }
+
+    /// #EXP-2696: `···` › Discard draft (it pops the page), then New › Chat
+    /// again, so the home shot shows the empty composer.
+    @MainActor
+    private func discardNewComposerDraft(_ app: XCUIApplication) {
+        let more = anyElement(app, identified: "new-composer-more")
+        guard more.waitForExistence(timeout: Wait.nav) else { return }
+        more.tap()
+        let discard = app.buttons["Discard draft"].firstMatch
+        guard discard.waitForExistence(timeout: Wait.nav) else { return }
+        discard.tap()
+        settle(1)
+        openNewChat(app)
+        expect(anyElement(app, identified: "new-composer"), within: Wait.sync, "New › Chat opened no composer after the discard")
+    }
+
+    /// #EXP-2696: the New composer's specimen pages; `teams` waits for the
+    /// team filter's sheet, `context` for the + menu's Context page.
+    @MainActor
+    private func snapshotNewComposer(_ app: XCUIApplication, _ entry: String) {
+        expect(anyElement(app, identified: "new-composer"), within: Wait.nav, "The \(entry) specimen drew no New composer")
+        switch entry {
+        case "new-composer-issue": snapshot("sg_new-composer-issue", settle: 2)
+        case "new-composer-assistant": snapshot("sg_new-composer-assistant", settle: 2)
+        case "new-composer-agent": snapshot("sg_new-composer-agent", settle: 2)
+        case "new-composer-device": snapshot("sg_new-composer-device", settle: 2)
+        case "new-composer-teams":
+            // The genUI Select's sheet lifts over the window on mount.
+            snapshot("sg_new-composer-teams", settle: 3)
+        default:
+            expect(anyElement(app, identified: "new-composer-context-picker"), within: Wait.nav, "The Context page never opened")
+            snapshot("sg_new-composer-context", settle: 2)
         }
     }
 

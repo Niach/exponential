@@ -44,7 +44,8 @@ enum PopRects {
     static let identifiers: [String: [String]] = [
         "01_board": ["issue-row-APP-5"],
         "02_issue-detail": ["issue-description"],
-        "03_start-coding": ["agent-composer-headline", "agent-composer"],
+        // #EXP-2696: THE New composer (its tabs, the chipped text, the row).
+        "03_start-coding": ["new-composer"],
         "04_steering": ["feed-question"],
         "07_inbox": ["notification-row"],
     ]

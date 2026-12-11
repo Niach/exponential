@@ -79,3 +79,49 @@ class ComposerDraftTest {
         }
     }
 }
+
+/** #EXP-2696: the `new` row's state (`emptyState`, `restoreCases`). */
+class ComposerDraftStateTest {
+
+    private val fixture: JsonObject =
+        Json.parseToJsonElement(contractFixtureJson("composer-draft.json")).jsonObject
+
+    private fun JsonObject.strs(name: String) = getValue(name).jsonArray.map { it.jsonPrimitive.content }
+
+    @Test
+    fun `the empty state is the contract's`() {
+        assertEquals(fixture.getValue("emptyState"), ComposerDraft.emptyState().toJson())
+    }
+
+    @Test
+    fun `every restore case matches whole`() {
+        for (case in fixture.getValue("restoreCases").jsonArray.map { it.jsonObject }) {
+            val input = case.getValue("input").jsonObject
+            val available = input.getValue("available").jsonObject
+            val restored = ComposerDraft.restore(
+                input["state"],
+                ComposerDraft.Available(
+                    tabs = available.strs("tabs"),
+                    teamIds = available.strs("teamIds"),
+                    deviceIds = available.strs("deviceIds"),
+                    repositoryIds = available.strs("repositoryIds"),
+                ),
+            )
+            assertEquals(case.getValue("name").jsonPrimitive.content, case.getValue("expected"), restored.toJson())
+        }
+    }
+
+    @Test
+    fun `a restored state round-trips through its json`() {
+        val all = ComposerDraft.Available(listOf("issue"), listOf("t1"), listOf("d1"), listOf("r1"))
+        val state = ComposerDraft.State(
+            tab = "issue",
+            teams = listOf("t1"),
+            issue = ComposerDraft.IssueState(title = "x", priority = 2, labelIds = listOf("l1")),
+            picks = ComposerDraft.Picks(deviceId = "d1", model = "opus"),
+            attachmentIds = listOf("f1"),
+            expanded = true,
+        )
+        assertEquals(state, ComposerDraft.restore(state.toJson(), all))
+    }
+}

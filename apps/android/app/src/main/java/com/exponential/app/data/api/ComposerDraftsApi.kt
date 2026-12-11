@@ -5,6 +5,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 /**
  * #FEED-219 (fixture `composer-draft.json`): `composerDrafts.upsert` /
@@ -16,6 +17,8 @@ data class UpsertComposerDraftInput(
     @SerialName("teamId") val teamId: String,
     val key: String,
     val text: String,
+    /** #EXP-2696: a `new:` key's restorable state (composer-draft.json `state`). */
+    val state: JsonObject? = null,
 )
 
 @Serializable

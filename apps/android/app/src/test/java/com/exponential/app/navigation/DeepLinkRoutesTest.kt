@@ -95,7 +95,7 @@ class DeepLinkRoutesTest {
     @Test
     fun `fills the full agent pattern`() {
         assertEquals(
-            "agent?issues=&action=p-1&device=&pr=i-1&text=&icon=&chat=&team=&repo=",
+            "agent?issues=&action=p-1&device=&pr=i-1&text=&icon=&chat=&team=&repo=&tab=&board=",
             DeepLinkRoutes.concreteRoute(
                 AGENT_ROUTE_PATTERN,
                 args(
@@ -108,6 +108,8 @@ class DeepLinkRoutesTest {
                     "chat" to "",
                     "team" to "",
                     "repo" to "",
+                    "tab" to "",
+                    "board" to "",
                 ),
             ),
         )

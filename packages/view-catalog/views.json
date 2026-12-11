@@ -10647,6 +10647,126 @@
         "ios": "The LIVE walk.",
         "android": "The LIVE walk."
       }
+    },
+    {
+      "id": "new-composer-issue",
+      "group": "coding",
+      "title": "New composer · Issue",
+      "blurb": "THE New composer (new-composer.json) on the Issue tab: the quiet tabs, the title above the one text field, the bottom row (team > board, status, priority, assignee, labels) and + and Create pinned right; phones = a full-screen page.",
+      "order": 111,
+      "ios": {
+        "shot": "sg_new-composer-issue",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-issue",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "desktop": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones."
+      }
+    },
+    {
+      "id": "new-composer-assistant",
+      "group": "coding",
+      "title": "New composer · Assistant",
+      "blurb": "THE New composer on the Assistant tab (the default): its device and account read-only as muted text, the model a pick, + and send pinned right.",
+      "order": 112,
+      "ios": {
+        "shot": "sg_new-composer-assistant",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-assistant",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "desktop": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones."
+      }
+    },
+    {
+      "id": "new-composer-agent",
+      "group": "coding",
+      "title": "New composer · agent",
+      "blurb": "THE New composer on a team agent that pins its model: device, account and model all read-only (muted text, no chevron, no lock).",
+      "order": 113,
+      "ios": {
+        "shot": "sg_new-composer-agent",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-agent",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "desktop": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones."
+      }
+    },
+    {
+      "id": "new-composer-device",
+      "group": "coding",
+      "title": "New composer · device",
+      "blurb": "THE New composer on an online coding device (a Temporary session): repository, model + effort and account, all picks.",
+      "order": 114,
+      "ios": {
+        "shot": "sg_new-composer-device",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-device",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "desktop": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones."
+      }
+    },
+    {
+      "id": "new-composer-teams",
+      "group": "coding",
+      "title": "New composer · team filter",
+      "blurb": "THE New composer's team filter open: All teams checked (the default), the single teams below it unchecked.",
+      "order": 115,
+      "ios": {
+        "shot": "sg_new-composer-teams",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-teams",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "desktop": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones."
+      }
+    },
+    {
+      "id": "new-composer-context",
+      "group": "coding",
+      "title": "New composer · + › Context",
+      "blurb": "THE New composer's + menu on its Context page: issues, PRs, files, sessions and people as a multi-pick that stays open; picks land as inline chips in the text.",
+      "order": 116,
+      "ios": {
+        "shot": "sg_new-composer-context",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-context",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "desktop": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones."
+      }
     }
   ]
 }

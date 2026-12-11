@@ -24,6 +24,9 @@ struct ComposerPlusMenu: View {
     let mcpServers: [McpServerRow]
     /// #EXP-1661: the team's skills (empty = the row hides).
     let skills: [SkillEntity]
+    /// #EXP-2696: the New composer's + (its bottom row holds Device,
+    /// Account, Model, Effort and Repository; Issue = the Context pick).
+    var newComposer = false
     /// A hand-off row was picked: the host closes the sheet and opens what
     /// the row names.
     let onPick: (ComposerMenu.RowId) -> Void
@@ -33,6 +36,8 @@ struct ComposerPlusMenu: View {
 
     /// The pushed page, nil = the rows.
     @State private var page: ComposerMenu.RowId?
+    /// #EXP-2696: the Context page's picks this time (they stay checked).
+    @State private var contextPicks: Set<String> = []
     @Environment(\.motion) private var motion
 
     private var launch: LaunchOptionsState { model.launch }
@@ -75,10 +80,30 @@ struct ComposerPlusMenu: View {
         .animation(motion.standard, value: page)
     }
 
+    /// The rows to draw: the New composer's leave out what its bottom row
+    /// holds, then the separators are tidied again.
+    private var layout: [ComposerMenu.Entry] {
+        let entries = ComposerMenu.composerMenuLayout(conditions, surface: .launch)
+        guard newComposer else { return entries }
+        let bottomRow: Set<ComposerMenu.RowId> = [.teams, .device, .account, .model, .repository, .effort]
+        var tidy: [ComposerMenu.Entry] = []
+        for entry in entries {
+            switch entry {
+            case let .row(row) where bottomRow.contains(row.id): continue
+            case .separator:
+                if tidy.isEmpty || tidy.last == .separator { continue }
+                tidy.append(entry)
+            default: tidy.append(entry)
+            }
+        }
+        while tidy.last == .separator { tidy.removeLast() }
+        return tidy
+    }
+
     private var rows: some View {
         GlassSheetChrome(title: nil) {
             VStack(spacing: 0) {
-                ForEach(Array(ComposerMenu.composerMenuLayout(conditions, surface: .launch).enumerated()), id: \.offset) { _, entry in
+                ForEach(Array(layout.enumerated()), id: \.offset) { _, entry in
                     switch entry {
                     case .separator:
                         // A WHOLE-point slot (4 + hairline + rest = 9pt):
@@ -204,7 +229,24 @@ struct ComposerPlusMenu: View {
                 onClose()
             }
         default:
-            if model.agentId != nil, model.teamId != nil {
+            if newComposer {
+                // #EXP-2696 (new-composer.json): + › Context = a multi-pick
+                // that stays open; each pick lands as an inline `#IDENT`
+                // chip at the caret.
+                ChatIssueSearchList(teamIds: model.chatTeamIds, picked: contextPicks) { issue in
+                    guard !contextPicks.contains(issue.id) else { return }
+                    contextPicks.insert(issue.id)
+                    if let identifier = issue.identifier {
+                        model.draftEditor.insertTextAtCaret("#\(identifier) ")
+                        // Re-set so the ref renders as its inline chip (an
+                        // unchanged text is a no-op for the editor).
+                        let text = model.draftText
+                        model.draftEditor.setPlainText("")
+                        model.draftEditor.setPlainText(text)
+                    }
+                }
+                .accessibilityIdentifier("new-composer-context-picker")
+            } else if model.agentId != nil, model.teamId != nil {
                 // A message to an agent has no implement subject: THE issue
                 // search list, a pick inserts `#IDENT` at the caret
                 // (#EXP-2094: my Assistant's = the chat teams').

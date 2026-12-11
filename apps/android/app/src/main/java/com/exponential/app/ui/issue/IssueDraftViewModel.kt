@@ -92,6 +92,9 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.flow.flowOn
 
 /** A pick held in memory until the create (parent / share mode). */
+/** #EXP-2696: the `agent` route's arg naming the New composer's Issue tab. */
+const val COMPOSER_ARG = "composer"
+
 data class HeldFile(val key: String, val uri: Uri, val filename: String, val mime: String? = null)
 
 /** The New issue page's form (EXP-1170) — everything a draft row carries + the page's flags. */
@@ -161,13 +164,18 @@ class IssueDraftViewModel @Inject constructor(
      *  there; a reopened draft restores its own ([IssueDraftUiState.chatId]). */
     private val chatArg: String? = savedStateHandle.get<String>("chat")?.takeIf { it.isNotBlank() }
 
+    /** #EXP-2696: the New composer's Issue tab (the `agent` route's
+     *  `composer` arg): its draft is the composer's `new:` row, so this
+     *  model writes no issue_drafts row and its uploads wait for the create. */
+    val composerMode: Boolean = savedStateHandle.get<String>(COMPOSER_ARG) == "1"
+
     /** Share mode: the `share-compose` route carries no draft id. */
-    val shareMode: Boolean = draftIdArg == null
-    val parentId: String? = parentArg.takeIf { !shareMode }
+    val shareMode: Boolean = draftIdArg == null && !composerMode
+    val parentId: String? = parentArg.takeIf { !shareMode && !composerMode }
     val draftId: String = draftIdArg ?: UUID.randomUUID().toString()
 
     /** Uploads wait for the create and no draft row is ever written. */
-    val deferUploads: Boolean = shareMode || parentId != null
+    val deferUploads: Boolean = shareMode || composerMode || parentId != null
 
     private val _state = MutableStateFlow(
         IssueDraftUiState(
@@ -733,6 +741,31 @@ class IssueDraftViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    /** #EXP-2696: a restored New composer draft's issue fields (no write). */
+    fun restoreComposer(issue: com.exponential.app.domain.ComposerDraft.IssueState) {
+        issue.status?.let { pendingStatusId = it }
+        _state.update { s ->
+            s.copy(
+                title = issue.title,
+                priority = issue.priority?.let { n -> IssuePriority.entries.getOrNull(n) } ?: s.priority,
+                assigneeId = issue.assigneeId ?: s.assigneeId,
+                labelIds = issue.labelIds.toSet().ifEmpty { s.labelIds },
+            )
+        }
+        issue.boardId?.let(::pickBoard)
+        repointStatus(statuses.value)
+    }
+
+    /** #EXP-2696: the New composer's text IS the description, its files ride the create. */
+    fun prepareComposerCreate(description: String, files: List<HeldFile>) {
+        _state.update { it.copy(description = description, heldFiles = files) }
+    }
+
+    /** #EXP-2696: Discard draft empties the Issue tab (its board stays). */
+    fun clearComposer() {
+        _state.update { it.copy(title = "", description = "", labelIds = emptySet(), heldFiles = emptyList()) }
     }
 
     private var oversizeReported = false

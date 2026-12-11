@@ -208,20 +208,7 @@ object ComposerMenu {
             ComposerMenuRowId.Prompts, ComposerMenuRowKind.Submenu, "Prompts",
             icon = "coding-command", surfaces = ALL, conditions = listOf(ComposerMenuCondition.Prompts),
         ),
-        ComposerMenuEntry.Row(
-            ComposerMenuRowId.Teams, ComposerMenuRowKind.Submenu, "Teams",
-            icon = "ui-team", surfaces = ALL,
-            conditions = listOf(ComposerMenuCondition.Assistant, ComposerMenuCondition.Teams),
-        ),
         ComposerMenuEntry.Separator,
-        ComposerMenuEntry.Row(
-            ComposerMenuRowId.Device, ComposerMenuRowKind.Submenu, "Device",
-            icon = "nav-devices", surfaces = ALL, conditions = listOf(ComposerMenuCondition.Device),
-        ),
-        ComposerMenuEntry.Row(
-            ComposerMenuRowId.Account, ComposerMenuRowKind.Submenu, "Account",
-            icon = "settings-account", surfaces = ALL, conditions = listOf(ComposerMenuCondition.Account),
-        ),
         ComposerMenuEntry.Row(
             ComposerMenuRowId.Model, ComposerMenuRowKind.Submenu, "Model",
             icon = "coding-assistant", surfaces = ALL, conditions = listOf(ComposerMenuCondition.Model),

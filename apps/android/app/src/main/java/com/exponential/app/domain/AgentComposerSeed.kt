@@ -46,6 +46,11 @@ data class AgentComposerSeed(
     /** #EXP-2171: the repository a chat starts on (a repository row's New
      *  chat in this repository; coding-readiness.json `chatRepo`'s pick). */
     val repositoryId: String? = null,
+    /** #EXP-2696: the New composer's tab an opener seeds (`issue`,
+     *  `agent:<id>`, `device:<id>`, new-composer.json). */
+    val tab: String? = null,
+    /** #EXP-2696: the board a New issue opener files on (the Issue tab's team > board). */
+    val boardId: String? = null,
 ) {
     /** Whether the seed names a subject at all. */
     val hasSubject: Boolean get() = promptId != null || issueIds.isNotEmpty()
@@ -79,10 +84,14 @@ data class AgentComposerSeed(
             chatId = get(ARG_CHAT)?.takeIf { UUID_RE.matches(it) },
             teamId = get(ARG_PICK_TEAM)?.takeIf { UUID_RE.matches(it) },
             repositoryId = get(ARG_REPO)?.takeIf { UUID_RE.matches(it) },
+            tab = get(ARG_TAB)?.takeIf { TAB_RE.matches(it) },
+            boardId = get(ARG_BOARD)?.takeIf { UUID_RE.matches(it) },
         )
 
         /** The seed the `agent?…` route entry carries. */
         fun fromArgs(handle: SavedStateHandle): AgentComposerSeed = fromArgs { handle[it] }
+
+        private val TAB_RE = Regex("^(issue|agent:[0-9A-Za-z-]+|device:[0-9A-Za-z._:-]+)$")
 
         private val UUID_RE = Regex(
             "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
@@ -105,10 +114,12 @@ const val ARG_ICON = "icon"
 const val ARG_CHAT = "chat"
 const val ARG_PICK_TEAM = "team"
 const val ARG_REPO = "repo"
+const val ARG_TAB = "tab"
+const val ARG_BOARD = "board"
 
 /** Every query arg the `agent` destination declares, in pattern order. */
 val AGENT_ROUTE_ARGS: List<String> =
-    listOf(ARG_ISSUES, ARG_ACTION, ARG_DEVICE, ARG_PR, ARG_TEXT, ARG_ICON, ARG_CHAT, ARG_PICK_TEAM, ARG_REPO)
+    listOf(ARG_ISSUES, ARG_ACTION, ARG_DEVICE, ARG_PR, ARG_TEXT, ARG_ICON, ARG_CHAT, ARG_PICK_TEAM, ARG_REPO, ARG_TAB, ARG_BOARD)
 
 /**
  * The NavHost pattern: every arg is a `{placeholder}` query value so an absent
@@ -135,6 +146,8 @@ fun agentRoute(seed: AgentComposerSeed): String {
         seed.chatId?.takeIf { it.isNotEmpty() }?.let { add(ARG_CHAT to it) }
         seed.teamId?.takeIf { it.isNotEmpty() }?.let { add(ARG_PICK_TEAM to it) }
         seed.repositoryId?.takeIf { it.isNotEmpty() }?.let { add(ARG_REPO to it) }
+        seed.tab?.takeIf { it.isNotEmpty() }?.let { add(ARG_TAB to it) }
+        seed.boardId?.takeIf { it.isNotEmpty() }?.let { add(ARG_BOARD to it) }
     }
     if (params.isEmpty()) return AGENT_ROUTE
     return AGENT_ROUTE + "?" + params.joinToString("&") { (key, value) -> "$key=${encodeRouteValue(value)}" }

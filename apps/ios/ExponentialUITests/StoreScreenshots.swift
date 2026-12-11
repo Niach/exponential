@@ -184,7 +184,7 @@ final class StoreScreenshots: XCTestCase {
         expect(startButton, within: Wait.sync, "Start-coding control missing")
         startButton.tap()
         let composer = app.descendants(matching: .any)
-            .matching(identifier: "agent-composer").firstMatch
+            .matching(identifier: "new-composer").firstMatch
         expect(
             composer,
             within: Wait.nav,

@@ -26,14 +26,16 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.exponential.app.domain.ComposerAddFileChoice
-import com.exponential.app.domain.ComposerAgentRow
 import com.exponential.app.domain.PendingAttachment
 import com.exponential.app.domain.SessionTree
-import com.exponential.app.ui.agent.AgentComposer
-import com.exponential.app.ui.agent.ComposerAgentRowView
+import com.exponential.app.domain.NewComposer
 import com.exponential.app.ui.agent.ComposerAttachMenu
+import com.exponential.app.ui.agent.NewComposerField
+import com.exponential.app.ui.agent.NewComposerGlyphs
+import com.exponential.app.ui.agent.NewComposerPage
+import com.exponential.app.ui.agent.readOnlyField
+import com.exponential.app.ui.components.PendingAttachmentStrip
 import com.exponential.app.ui.agent.ComposerAttachPicker
-import com.exponential.app.ui.agent.composerAgentRowState
 import com.exponential.app.ui.share.ShareToScreen
 import com.exponential.app.ui.share.ShareToState
 import com.exponential.app.ui.theme.AppBackground
@@ -86,36 +88,53 @@ fun ShareToSpecimenScreen() {
     }
 }
 
-/** THE agent row over THE composer card, as a share leaves them; [attach] opens the + sub-choice. */
+/** THE New composer (#EXP-2696) as a share leaves it: the share's agent's
+ *  tab picked, the text and files in; [attach] opens the + sub-choice. */
 @Composable
 private fun SpecimenComposer(testId: String, text: String, attachments: List<PendingAttachment>, attach: ComposerAttachPicker? = null) {
-    var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    var field by remember(testId) { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    val tabs = NewComposer.tabs(
+        agents = specimenAgents.mapIndexed { index, a ->
+            NewComposer.TabsAgent(
+                a.agentId, a.name,
+                if (a.assistant) com.exponential.app.domain.DomainContract.agentRoleAssistant else null,
+                if (a.assistant) "me" else null, index,
+            )
+        },
+        me = "me",
+        devices = emptyList(),
+        picked = NewComposer.agentTab("release"),
+        formFactor = NewComposer.FormFactor.Phone,
+    )
+    val icons = specimenAgents.associate { NewComposer.agentTab(it.agentId) to if (it.assistant) NewComposerGlyphs.ASSISTANT else it.icon } +
+        (NewComposer.ISSUE_TAB to NewComposerGlyphs.ISSUE)
     AppBackground {
-        Box(Modifier.fillMaxSize().statusBarsPadding().imePadding().testTag(testId), contentAlignment = Alignment.BottomCenter) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(ComposerAgentRow.ROW_TO_CARD.dp),
+        Box(Modifier.fillMaxSize().testTag(testId)) {
+            NewComposerPage(
+                tabs = tabs,
+                tabIcons = icons,
+                onPickTab = {},
+                onBack = {},
+                more = {},
+                moreOpen = false,
+                onMoreOpenChange = {},
+                title = null,
+                onTitleChange = {},
+                field = field,
+                onFieldChange = { field = it },
+                placeholder = NewComposer.Copy.agentPlaceholder("Release Manager"),
+                action = NewComposer.Action.Send,
+                actionLabel = "Send",
+                actionEnabled = true,
+                sending = false,
+                onAction = {},
+                onPlus = {},
+                plusAnchor = { if (attach != null) ComposerAttachMenu(attach) },
+                strip = { PendingAttachmentStrip(items = attachments, enabled = true, onRemove = {}) },
             ) {
-                ComposerAgentRowView(
-                    state = composerAgentRowState(specimenAgents, "me", "release"),
-                    onPick = {},
-                )
-                AgentComposer(
-                    value = field,
-                    onValueChange = { field = it },
-                    onValueRewrite = { field = it },
-                    fieldModifier = Modifier,
-                    placeholder = "Message Release Manager",
-                    pendingImages = attachments,
-                    imageError = null,
-                    sending = false,
-                    onOpenMenu = {},
-                    attachMenu = { if (attach != null) ComposerAttachMenu(attach) },
-                    onRemoveImage = {},
-                    submitLabel = "Send",
-                    canSubmit = true,
-                    onSubmit = {},
-                )
+                NewComposerField("device", readOnlyField("device", "Device", "Alex's MacBook Pro", NewComposerGlyphs.DEVICE))
+                NewComposerField("account", readOnlyField("account", "Account", "alex@acme.dev"))
+                NewComposerField("model", readOnlyField("model", "Model", "Opus"))
             }
         }
     }

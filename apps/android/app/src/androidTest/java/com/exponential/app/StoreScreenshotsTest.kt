@@ -147,6 +147,9 @@ class StoreScreenshotsTest {
         if (!sessionRule.signedIn) flow.signIn(instanceUrl)
         // The app lands on Chats; the board shot starts on Teams, in Acme's tree.
         flow.waitFor(hasTestTag(Chats.TestIds.TAB_TEAMS), SYNC_TIMEOUT)
+        // #EXP-2696: a kept New composer draft would restore under the start
+        // coding seed (3_start-coding): discard it before the walk.
+        discardNewComposerDraft()
         composeRule.onNode(hasTestTag(Chats.TestIds.TAB_TEAMS)).performClick()
         flow.waitFor(hasText("Mobile App"), FIRST_SYNC_TIMEOUT)
         composeRule.onAllNodes(hasText("Mobile App")).onFirst().performClick()
@@ -225,18 +228,27 @@ class StoreScreenshotsTest {
         composeRule.onAllNodes(hasText(START_CODING_ISSUE_TITLE)).onFirst().performClick()
         flow.waitFor(hasTestTag(START_CODING_READY_TAG), NETWORK_TIMEOUT)
         composeRule.onNode(hasTestTag(START_CODING_READY_TAG)).performClick()
-        flow.waitFor(hasTestTag("agent-composer"), NAV_TIMEOUT)
-        // The chip proves the seed landed, not just the page.
-        flow.waitFor(hasTestTag("agent-composer-chip-issue-APP-3"), SYNC_TIMEOUT)
+        flow.waitFor(hasTestTag(com.exponential.app.domain.NewComposer.TestIds.ROOT), NAV_TIMEOUT)
+        // #EXP-2696: the seeded issue's chip in the text proves the seed landed.
+        flow.waitFor(
+            hasTestTag(com.exponential.app.domain.NewComposer.TestIds.FIELD) and hasText("#APP-3", substring = true),
+            SYNC_TIMEOUT,
+        )
         // The machine pool resolves after the page (steer config + the devices
         // shape); a shot before that reads "No desktop online".
         flow.waitForGone(hasText("No desktop online", substring = true), NETWORK_TIMEOUT)
         flow.settle()
         flow.screenshot("3_start-coding", popRects = true)
-        // A pushed detail: back pops to the issue, then Back to the board.
-        Espresso.pressBack()
-        flow.settle(longer = true)
-        composeRule.onNode(hasContentDescription("Back")).performClick()
+        // A pushed detail: Back pops to the issue, then Back to the board.
+        // #EXP-2696: the composer's own Back (a keyboard up would swallow a
+        // system back); its seeded chips stay as a draft (Back never discards).
+        // The "Draft saved" toast lands over the header's Back: system backs.
+        repeat(3) {
+            if (flow.exists(hasTestTag("tab-chats"))) return@repeat
+            Espresso.closeSoftKeyboard()
+            Espresso.pressBack()
+            flow.settle(longer = true)
+        }
         // The clock is paused (EXP-1154): pump until the pop lands on the
         // board and its tab bar is back (the retired 5_review block's first
         // waitFor used to do this).
@@ -263,5 +275,25 @@ class StoreScreenshotsTest {
         // (SLOP-4: the 8th slide, the Support inbox, is gone with the
         // surface — a reporter's conversation is the issue's comments now.)
         finished = true
+    }
+
+    /** #EXP-2696: New › Chat, `···` › Discard draft, Back (the walk's start stays put). */
+    private fun discardNewComposerDraft() {
+        val ids = com.exponential.app.domain.NewComposer.TestIds
+        if (!flow.exists(hasTestTag(com.exponential.app.domain.Chats.TestIds.TAB_NEW))) return
+        composeRule.onNode(hasTestTag(com.exponential.app.domain.Chats.TestIds.TAB_NEW)).performClick()
+        val chatRow = hasTestTag("${com.exponential.app.domain.Chats.TestIds.NEW_MENU_ROW}-chat")
+        flow.waitFor(chatRow, NAV_TIMEOUT)
+        composeRule.onNode(chatRow).performClick()
+        flow.waitFor(hasTestTag(ids.ROOT), NAV_TIMEOUT)
+        flow.settle()
+        composeRule.onNode(hasTestTag(ids.MORE)).performClick()
+        flow.waitFor(hasTestTag("${ids.MORE}-discard"), NAV_TIMEOUT)
+        composeRule.onNode(hasTestTag("${ids.MORE}-discard")).performClick()
+        flow.settle()
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
+        flow.waitForGone(hasTestTag(ids.ROOT), NAV_TIMEOUT)
+        flow.settle()
     }
 }

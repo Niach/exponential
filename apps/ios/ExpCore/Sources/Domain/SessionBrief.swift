@@ -17,7 +17,7 @@ public enum SessionBrief {
     /// CODING): an empty text is omitted, never `""`.
     public static func agentForwardInput(
         agentId: String, text: String?, attachmentIds: [String], issueIds: [String], identifiers: [String],
-        scope: TeamsScope? = nil, computerUse: Bool? = nil
+        scope: TeamsScope? = nil, computerUse: Bool? = nil, model: String? = nil, effort: String? = nil
     ) -> SessionsSendInput {
         let body = agentForwardText(text ?? "", identifiers: identifiers)
         return .agent(
@@ -26,7 +26,9 @@ public enum SessionBrief {
             attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds,
             issueIds: issueIds.isEmpty ? nil : issueIds,
             scope: scope,
-            computerUse: computerUse
+            computerUse: computerUse,
+            model: model,
+            effort: effort
         )
     }
 }

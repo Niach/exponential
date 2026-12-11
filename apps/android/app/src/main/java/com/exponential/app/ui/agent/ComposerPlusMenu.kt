@@ -81,8 +81,10 @@ internal fun ComposerPlusMenuSheet(
     pages: Map<ComposerMenuRowId, @Composable (close: () -> Unit) -> Unit> = emptyMap(),
     /** S-3: a submenu row's muted value (the picked label) by row id. */
     values: Map<ComposerMenuRowId, String?> = emptyMap(),
+    /** #EXP-2696: a submenu pushed at once (the styleguide's + › Issue). */
+    initialPage: ComposerMenuRowId? = null,
 ) {
-    var page by remember { mutableStateOf<ComposerMenuRowId?>(null) }
+    var page by remember { mutableStateOf(initialPage) }
     val refusalToaster = com.exponential.app.ui.components.LocalToaster.current
     GlassSheet(
         title = null,

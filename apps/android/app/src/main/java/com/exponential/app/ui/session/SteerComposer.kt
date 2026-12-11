@@ -49,7 +49,6 @@ import com.exponential.app.domain.McpServerOption
 import com.exponential.app.domain.mcpPickValue
 import com.exponential.app.domain.MAX_STEER_FILES
 import com.exponential.app.domain.MAX_STEER_IMAGES
-import com.exponential.app.ui.components.picker.DevicePicker
 import com.exponential.app.ui.components.picker.DevicePickerDevice
 import com.exponential.app.ui.components.picker.McpServerPicker
 import com.exponential.app.domain.PendingAttachment
@@ -390,6 +389,10 @@ private fun ExpandedSteerComposer(
                 modifier = Modifier.widthIn(max = 128.dp),
                 onOpenChange = { onMenuOpenChange(COMPOSER_MENU_SCOPE, it) },
             )
+            // #EXP-2696 (new-composer.json, composer-menu.json): the device and
+            // the login are THE genUI Selects inline on the one line, no
+            // longer + rows; a refused switch reads as muted text.
+            SessionInlineSelects(menu.device, menu.account, enabled = !sending)
         },
         // S-3 (composer-menu.json): the "+" is the card's ONLY tool; the
         // model is its Model › row, the device never moves here.
@@ -456,9 +459,6 @@ private fun ExpandedSteerComposer(
                 // S-3: a session / an agent chat changes its model only (on a
                 // model-switching agent); its device only in an app editor.
                 ComposerMenuConditions(
-                    device = menu.device != null,
-                    // #EXP-1535: the login its NEXT turn runs on.
-                    account = menu.account != null,
                     model = model != null && (modelPickable || modelSwitches),
                     prompts = menu.prompts.isNotEmpty(),
                     mcp = menu.mcpServers.isNotEmpty(),
@@ -472,8 +472,6 @@ private fun ExpandedSteerComposer(
             // #EXP-1793: an agent chat's MCP pick rides its next send, which
             // continues an ended conversation: never read-only there.
             rowsReadOnly = menu.readOnly && menu.onToggleMcp == null,
-            // #EXP-1729: a refused Account › stays, disabled, saying why.
-            refusedRows = menu.account?.refusal?.let { mapOf(ComposerMenuRowId.Account to it) }.orEmpty(),
             mcpValue = if (menu.onToggleMcp != null) mcpPickValue(menu.mcpServerIds.size) else null,
             computerUse = menu.computerUse,
             canAttach = pendingImages.count { it.isImage } < MAX_STEER_IMAGES ||
@@ -503,10 +501,6 @@ private fun ExpandedSteerComposer(
                 )
             },
             values = mapOf(
-                ComposerMenuRowId.Device to menu.device?.label,
-                ComposerMenuRowId.Account to menu.account?.let { account ->
-                    account.options.firstOrNull { it.key == account.value }?.email
-                },
                 ComposerMenuRowId.Model to model?.let(::modelLabel),
             ),
             pages = mapOf(
@@ -518,28 +512,6 @@ private fun ExpandedSteerComposer(
                             menu.onPickPrompt(prompt)
                             close()
                         },
-                    )
-                },
-                // #FEED-204: THE device picker's rows (the launch composer's).
-                ComposerMenuRowId.Device to { close ->
-                    DevicePicker(
-                        devices = menu.device?.devices.orEmpty(),
-                        value = menu.device?.value,
-                        onChange = { id -> menu.device?.onPick?.invoke(id) },
-                        open = true,
-                        onOpenChange = { open -> if (!open) close() },
-                    )
-                },
-                // #EXP-1535: THE account picker's rows (the launch
-                // composer's); a pick = the session account switch.
-                ComposerMenuRowId.Account to { close ->
-                    val account = menu.account
-                    com.exponential.app.ui.components.picker.AccountPicker(
-                        options = account?.options.orEmpty(),
-                        value = account?.value,
-                        onChange = { key -> if (key != account?.value) account?.onPick?.invoke(key) },
-                        open = true,
-                        onOpenChange = { open -> if (!open) close() },
                     )
                 },
                 ComposerMenuRowId.Model to { close ->
@@ -566,3 +538,47 @@ private fun ExpandedSteerComposer(
         )
     }
 }
+
+/** #EXP-2696: a session composer's device and login Selects, inline before
+ *  + and send (subtle triggers, capped so the line keeps its field). */
+@Composable
+internal fun SessionInlineSelects(
+    device: SessionComposerDevice?,
+    account: SessionComposerAccount?,
+    enabled: Boolean = true,
+) {
+    if (device != null && device.devices.isNotEmpty()) {
+        com.exponential.app.ui.agent.NewComposerField(
+            id = "session-device",
+            props = remember(device.devices, device.value, enabled) {
+                com.exponential.app.ui.agent.fieldSelectProps(
+                    "device", "Device", device.value.orEmpty(),
+                    device.devices.map { com.exponential.app.ui.agent.FieldOption(it.name, it.id, icon = "monitor") },
+                    readOnly = !enabled,
+                )
+            },
+            onChange = { id -> if (id.isNotEmpty() && id != device.value) device.onPick(id) },
+            maxWidth = INLINE_SELECT_MAX,
+            testTag = "steer-device-select",
+        )
+    }
+    if (account != null && account.options.isNotEmpty()) {
+        val refused = account.refusal != null || !enabled
+        com.exponential.app.ui.agent.NewComposerField(
+            id = "session-account",
+            props = remember(account.options, account.value, refused) {
+                com.exponential.app.ui.agent.fieldSelectProps(
+                    "account", "Account", account.value.orEmpty(),
+                    account.options.map { com.exponential.app.ui.agent.FieldOption(it.email, it.key) },
+                    readOnly = refused,
+                )
+            },
+            onChange = { key -> if (key.isNotEmpty() && key != account.value) account.onPick(key) },
+            description = account.refusal,
+            maxWidth = INLINE_SELECT_MAX,
+            testTag = "steer-account-select",
+        )
+    }
+}
+
+private val INLINE_SELECT_MAX = 104.dp

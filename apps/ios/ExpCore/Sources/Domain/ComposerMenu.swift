@@ -171,10 +171,7 @@ public enum ComposerMenu {
         Row(id: .addFile, kind: .item, label: "Photo or file", codexLabel: nil, icon: "ui-attach", surfaces: everywhere, when: []),
         Row(id: .implementIssue, kind: .submenu, label: "Issue", codexLabel: nil, icon: "editor-issue-ref", surfaces: everywhere, when: []),
         Row(id: .prompts, kind: .submenu, label: "Prompts", codexLabel: nil, icon: "coding-command", surfaces: everywhere, when: [.prompts]),
-        Row(id: .teams, kind: .submenu, label: "Teams", codexLabel: nil, icon: "ui-team", surfaces: everywhere, when: [.assistant, .teams]),
         nil,
-        Row(id: .device, kind: .submenu, label: "Device", codexLabel: nil, icon: "nav-devices", surfaces: everywhere, when: [.device]),
-        Row(id: .account, kind: .submenu, label: "Account", codexLabel: nil, icon: "settings-account", surfaces: everywhere, when: [.account]),
         Row(id: .model, kind: .submenu, label: "Model", codexLabel: nil, icon: "coding-assistant", surfaces: everywhere, when: [.model]),
         Row(id: .repository, kind: .submenu, label: "Repository", codexLabel: nil, icon: "settings-repositories", surfaces: [.launch], when: [.temporary, .repositories]),
         nil,
@@ -246,7 +243,17 @@ public enum ComposerMenu {
     /// the glyph and copy tests read).
     public static var allRows: [Row] { rows.compactMap { $0 } }
 
-    public static func row(_ id: RowId) -> Row { allRows.first { $0.id == id }! }
+    /// #EXP-2668 / #EXP-2696: Teams, Device and Account left the "+" (the
+    /// New composer's bottom row, the reply composer's inline Selects); their
+    /// copy and glyphs stay for the screens that still name them (the share
+    /// extension's device page).
+    private static let retiredRows: [Row] = [
+        Row(id: .teams, kind: .submenu, label: "Teams", codexLabel: nil, icon: "ui-team", surfaces: [], when: [.assistant, .teams]),
+        Row(id: .device, kind: .submenu, label: "Device", codexLabel: nil, icon: "nav-devices", surfaces: [], when: [.device]),
+        Row(id: .account, kind: .submenu, label: "Account", codexLabel: nil, icon: "settings-account", surfaces: [], when: [.account]),
+    ]
+
+    public static func row(_ id: RowId) -> Row { (allRows + retiredRows).first { $0.id == id }! }
 
     /// The rows the "+" of `surface` shows under `conditions`, separators
     /// tidied (never leading, trailing or doubled).

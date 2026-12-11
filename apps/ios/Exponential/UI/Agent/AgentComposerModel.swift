@@ -180,6 +180,53 @@ final class AgentComposerModel {
         return devicesModel.devices?.first { $0.deviceId == deviceId }?.canToggleComputerUse == true
     }
 
+    // MARK: - #EXP-2696 the New composer's bottom row
+
+    /// The New composer: the text's inline `#IDENT` chips are the issues a
+    /// send carries (there is no subject headline).
+    var inlineRefs = false
+
+    /// #EXP-2696: the New composer's runner pick for a message to the picked
+    /// agent (the conversation's from that turn on; nil = as it is).
+    var agentModel: String?
+    var agentEffort: String?
+
+    /// The text's `#IDENT` refs that name a synced issue become the send's
+    /// issues (at most `maxIssues`, in text order).
+    private func syncInlineIssues() {
+        guard inlineRefs else { return }
+        let byIdentifier = Dictionary(
+            issueRows.compactMap { row in row.identifier.map { ($0.uppercased(), row.id) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let ids = ScopePicker.textCues(draftText).issueRefs.compactMap { byIdentifier[$0.uppercased()] }
+        subjectState.setInlineIssues(Array(ids.prefix(Self.maxIssues)))
+    }
+
+    /// The picked agent's definition (nil = Temporary session).
+    var pickedAgent: AgentDefinitionEntity? {
+        agentId.flatMap { id in agentRows.first { $0.id == id } }
+    }
+
+    /// The viewer's synced teams in sidebar order (the team filter's rows).
+    var syncedTeams: [TeamEntity] { TeamGroups.ordered(teamRows) }
+
+    /// The picked agent's OWN device (its definition's), read-only.
+    var agentDevice: SteerDevice? {
+        guard let deviceId = pickedAgent?.defaults.deviceId else { return nil }
+        return devicesModel.devices?.first { $0.deviceId == deviceId }
+    }
+
+    /// The picked agent's login on its device (`AgentSettings.agentAccountValue`).
+    var agentAccount: AccountOption? {
+        guard let agent = pickedAgent else { return nil }
+        return AgentSettings.agentAccountValue(
+            options: AgentSettingsDraft.accountOptions(on: agentDevice).filter { !$0.id.isEmpty },
+            account: agent.defaults.account,
+            cli: agent.defaults.cli
+        )
+    }
+
     func setAgentComputerUse(_ on: Bool) {
         agentComputerUse?.picked = on
     }
@@ -384,7 +431,9 @@ final class AgentComposerModel {
     /// from), `:` emoji need nothing scoped — the same wiring the steer
     /// composer does (EXP-802).
     private func configureDraftEditor() {
-        guard let teamId else { return }
+        // #EXP-2696: the New composer before its team resolved: the chat
+        // teams' first, so `#` works from the first keystroke.
+        guard let teamId = teamId ?? chatTeamIds.first else { return }
         // #EXP-2094: addressed to my Assistant, the chat teams.
         let teamIds = chatTeamIds
         wiredChatTeamIds = teamIds
@@ -856,6 +905,7 @@ final class AgentComposerModel {
     /// as they are now and a toast offers Retry. The send runs on a Task the
     /// model holds (it outlives the page), so backing out never cancels it.
     func submit() {
+        syncInlineIssues()
         guard canSubmit, let teamId else { return }
         let messagedAgentId = agentId
         guard messagedAgentId != nil || device != nil else { return }
@@ -929,7 +979,8 @@ final class AgentComposerModel {
                 await sendToAgent(
                     messagedAgentId, text: text, attachmentIds: attachmentIds,
                     issueIds: effectiveChecked,
-                    identifiers: checkedOptions.compactMap(\.identifier), sent: sent
+                    // #EXP-2696: inline chips already stand in the text.
+                    identifiers: inlineRefs ? [] : checkedOptions.compactMap(\.identifier), sent: sent
                 )
                 return
             }
@@ -974,7 +1025,10 @@ final class AgentComposerModel {
                     // #EXP-1715: the Assistant's Teams pick, every send.
                     scope: teamsPick?.scope,
                     // #FEED-316: the turn's Computer use, where it differs.
-                    computerUse: agentComputerUse?.outgoing(offered: agentComputerUseOffered)
+                    computerUse: agentComputerUse?.outgoing(offered: agentComputerUseOffered),
+                    // #EXP-2696: the model / effort picked for this turn on.
+                    model: agentModel,
+                    effort: agentEffort
                 )
             )
             if agentComputerUse?.agentId == agentId { agentComputerUse?.sent() }

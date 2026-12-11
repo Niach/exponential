@@ -27,8 +27,8 @@ final class ComposerDrafts {
         let db = db
         let api = api
         let writer = ComposerDraftWriter(transport: .init(
-            upsert: { teamId, key, text in
-                let row = try await api.upsert(accountId: accountId, teamId: teamId, key: key, text: text)
+            upsert: { teamId, key, text, state in
+                let row = try await api.upsert(accountId: accountId, teamId: teamId, key: key, text: text, state: state)
                 let pool = try db.pool(forAccountId: accountId)
                 try await pool.write { db in
                     try ComposerDraftEntity.filter(Column("key") == key).deleteAll(db)
@@ -57,6 +57,41 @@ final class ComposerDrafts {
     /// The app is backgrounding: every pending draft goes out now.
     func flushAll() {
         for writer in writers.values { writer.flushAll() }
+    }
+
+    /// #EXP-2696: one key's synced row (its text and state), read once.
+    func row(accountId: String, key: String) async -> ComposerDraftEntity? {
+        guard let pool = try? db.pool(forAccountId: accountId) else { return nil }
+        return (try? await pool.read { db in
+            try ComposerDraftEntity.filter(Column("key") == key).fetchOne(db)
+        }) ?? nil
+    }
+
+    /// #EXP-2696: the viewer's oldest-kind `newChat:` rows (read once as the
+    /// New composer's text, then dropped).
+    func legacyNewChatRows(accountId: String) async -> [ComposerDraftEntity] {
+        guard let pool = try? db.pool(forAccountId: accountId) else { return [] }
+        return (try? await pool.read { db in
+            try ComposerDraftEntity
+                .filter(Column("key").like("\(ComposerDraft.Kind.newChat.rawValue):%"))
+                .order(Column("updated_at").desc)
+                .fetchAll(db)
+        }) ?? []
+    }
+
+    /// #EXP-2696: whether a key has a synced row, live (the New button's dot).
+    func exists(accountId: String, key: String) -> AsyncValueObservation<Bool>? {
+        guard let pool = try? db.pool(forAccountId: accountId) else { return nil }
+        return ValueObservation
+            .tracking { db in
+                try Bool.fetchOne(
+                    db,
+                    sql: #"SELECT EXISTS(SELECT 1 FROM "composer_drafts" WHERE "key" = ?)"#,
+                    arguments: [key]
+                ) ?? false
+            }
+            .removeDuplicates()
+            .values(in: pool)
     }
 
     /// The synced text of one key, live (nil = no row).

@@ -28,6 +28,10 @@ import com.exponential.app.ui.theme.TextEmphasis
 internal const val MAX_BATCH_ISSUES = 30
 internal const val LARGE_BATCH_HINT_THRESHOLD = 6
 
+/** #EXP-2171: issues whose boards default to different repositories (web
+ *  `launch-notes.tsx`): the + menu picks the one the session works in. */
+internal const val MULTI_REPO_NOTE = "These issues default to different repositories. Pick one in +."
+
 /**
  * EXP-825 → SLOP-28 (EXP-1259 D5): the "+" menu's Implement issue › PAGE —
  * THE search list ([SearchListPanel]) pushed inside the composer's menu

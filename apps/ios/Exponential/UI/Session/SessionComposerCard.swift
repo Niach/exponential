@@ -263,6 +263,10 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
                 part: .plus
             )
         } submit: {
+            // #EXP-2696 (new-composer.json): the reply composer carries the
+            // device and the login as inline Selects before send (they left
+            // the "+"); only where they can change, so the card stays one line.
+            if let controls { inlineSelects(controls) }
             SessionComposerFooter(
                 controls: controls,
                 attachEnabled: false,
@@ -318,6 +322,43 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
         // #EXP-2253: files dropped on the card attach like a Files pick.
         .composerFileDrop { urls in await draft.ingestFiles(urls) }
     }
+
+    /// The device (an app editor's pick) and the login (#EXP-1535: THE
+    /// session account switch, its refused rows disabled), THE genUI Select
+    /// with the subtle trigger, ellipsized.
+    @ViewBuilder
+    private func inlineSelects(_ controls: SessionComposerFooter.Controls) -> some View {
+        if let device = controls.device, !device.devices.isEmpty {
+            ComposerFieldSelect(
+                surfaceId: "reply-device",
+                title: NewComposerFieldCopy.device,
+                options: device.devices.map {
+                    ComposerFieldSelect.Option(label: $0.name, value: $0.id, icon: $0.icon, disabled: $0.disabled)
+                },
+                value: device.current ?? "",
+                placeholder: NewComposerFieldCopy.device,
+                maxWidth: Self.inlineSelectWidth
+            ) { picked in if !picked.isEmpty, picked != device.current { device.onPick(picked) } }
+            .accessibilityIdentifier("session-composer-device")
+        }
+        if let account = controls.account, controls.editor || !controls.ended, !account.options.isEmpty {
+            ComposerFieldSelect(
+                surfaceId: "reply-account",
+                title: NewComposerFieldCopy.account,
+                options: account.options.map {
+                    ComposerFieldSelect.Option(
+                        label: $0.email, value: $0.key, icon: "agent-\($0.agent)", disabled: account.disabledKeys.contains($0.key)
+                    )
+                },
+                value: account.current?.key ?? "",
+                placeholder: NewComposerFieldCopy.account,
+                maxWidth: Self.inlineSelectWidth
+            ) { key in if !key.isEmpty, key != account.current?.key { account.onPick(key) } }
+            .accessibilityIdentifier("session-composer-account")
+        }
+    }
+
+    private static var inlineSelectWidth: CGFloat { 96 }
 
     /// THE "+" sheet (composer-menu.json, surface session | agent).
     private func plusMenu(_ controls: SessionComposerFooter.Controls) -> ChatComposerPlusMenu {

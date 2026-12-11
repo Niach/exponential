@@ -17,10 +17,13 @@ struct GenUISelectSurface: View {
     static let changeEvent = "select.change"
     /// The width the surface lays its row out in (the trigger hugs its
     /// label, truncating past it).
-    static let layoutWidth: CGFloat = 320
+    static let defaultLayoutWidth: CGFloat = 320
 
     /// The surface's id (one per kind of pick).
     var surfaceId = "select"
+    /// #EXP-2696: the room the trigger may take (a bottom row's value
+    /// ellipsizes past it); the surface lays its row out at this width.
+    var layoutWidth: CGFloat = Self.defaultLayoutWidth
     let tree: CardJSON
     let open: Binding<Bool>?
     let hideTrigger: Bool
@@ -45,7 +48,7 @@ struct GenUISelectSurface: View {
             .overlay(alignment: .topLeading) {
                 if let model {
                     ExponentialSurface(model: model)
-                        .frame(width: Self.layoutWidth)
+                        .frame(width: layoutWidth)
                         .onChange(of: model.passCount, initial: true) { measure(model) }
                 }
             }
@@ -144,6 +147,11 @@ private final class SelectSurfaceHost: HostPlugin {
     }
 
     func icon(_ name: String, size: CGFloat) -> AnyView? {
+        // #EXP-2696: a login's brand mark (`agent-<cli>`, the bottom row's
+        // account values).
+        if name.hasPrefix("agent-"), let mark = AgentBrandMark.image(String(name.dropFirst(6))) {
+            return AnyView(mark.resizable().scaledToFit().frame(width: size, height: size))
+        }
         guard let resolved = AppIcons.conceptOrName(name) else { return nil }
         return AnyView(AppIcon(resolved, size: size))
     }
@@ -179,12 +187,16 @@ struct PropertySelectControl: View {
     var open: Binding<Bool>? = nil
     var hideTrigger = false
     var disabled = false
+    /// #EXP-2696: the trigger's variant (nil = the props' own) and room.
+    var triggerVariant: String? = nil
+    var layoutWidth: CGFloat = GenUISelectSurface.defaultLayoutWidth
     var onDismiss: (() -> Void)? = nil
     let onChange: (String) -> Void
 
     private var tree: CardJSON {
         var fields = props.objectValue ?? [:]
         if disabled { fields["disabled"] = .bool(true) }
+        if let triggerVariant { fields["triggerVariant"] = .string(triggerVariant) }
         return .object([
             "id": .string("property_root"),
             "component": .string("Stack"),
@@ -203,6 +215,7 @@ struct PropertySelectControl: View {
     var body: some View {
         GenUISelectSurface(
             surfaceId: "property-select",
+            layoutWidth: layoutWidth,
             tree: tree,
             open: open,
             hideTrigger: hideTrigger,

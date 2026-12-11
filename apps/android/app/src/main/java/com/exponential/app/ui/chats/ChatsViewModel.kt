@@ -38,6 +38,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
@@ -91,6 +93,19 @@ class ChatsViewModel @Inject constructor(
     }
 
     private val dbFlow = accountDatabaseFlow(auth, holder)
+
+    /** #EXP-2696: the viewer's New composer keeps a draft (`new:<userId>`): New wears its dot. */
+    val newDraft: StateFlow<Boolean> = combine(dbFlow, auth.userId) { db, me -> db to me }
+        .flatMapLatest { (db, me) ->
+            if (db == null || me == null) {
+                flowOf(false)
+            } else {
+                db.composerDraftDao().observeByKey(
+                    com.exponential.app.domain.ComposerDraft.Target(com.exponential.app.domain.ComposerDraft.Kind.New, me).key,
+                ).map { it != null }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val ownedTeams: Flow<Set<String>> =
         com.exponential.app.data.ownedTeamIdsFlow(dbFlow, auth.userId)

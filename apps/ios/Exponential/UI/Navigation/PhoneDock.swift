@@ -26,6 +26,9 @@ struct PhoneDock: View {
     var assistantBadge: NavBadges.Value = .none
     /// The viewer has a board: the popup's Issue row.
     var issueEnabled = true
+    /// #EXP-2696 (new-composer.json `testIds.dot`): the New composer holds a
+    /// saved draft: a dot on the New cell.
+    var newDraft = false
     /// The New popup is up.
     @Binding var newOpen: Bool
     /// #EXP-2171: the More menu is up.
@@ -142,6 +145,15 @@ struct PhoneDock: View {
                 .overlay(alignment: .topTrailing) {
                     CountBadge(badge(tab))
                         .offset(x: 8, y: -6)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if tab == .new, newDraft, !newOpen {
+                        Circle()
+                            .fill(DesignTokens.Palette.foreground)
+                            .frame(width: 7, height: 7)
+                            .offset(x: 3, y: -1)
+                            .accessibilityIdentifier(NewComposer.TestIds.dot)
+                    }
                 }
             Text(tab.label)
                 .font(.exp(size: PhoneDockMetrics.label, weight: .medium))

@@ -1,0 +1,224 @@
+import ExpCore
+import ExpUI
+import SwiftUI
+
+/// #EXP-2696: the styleguide's New composer (`sg_new-composer-*`, capture
+/// only, `-uiTestingStyleguide new-composer-<issue|assistant|agent|device|
+/// teams|context>`): THE page layout (`NewComposerLayout`) over the
+/// fixture's viewer (the Assistant, three team agents, one online coding
+/// device), every value THE genUI Select. `agent` = a team agent pinning its
+/// model (all read-only), `teams` = the team filter open, `context` = the +
+/// menu's Context page (a multi-pick that stays open).
+struct NewComposerSpecimens: View {
+    let kind: String
+
+    static let kinds: Set<String> = [
+        "new-composer-issue", "new-composer-assistant", "new-composer-agent",
+        "new-composer-device", "new-composer-teams", "new-composer-context",
+    ]
+
+    private struct Agent: AgentRoleOrdered {
+        let agentId: String
+        let agentName: String
+        let agentRole: String?
+        let agentOwnerId: String?
+        let agentSortOrder: Double
+    }
+
+    private static let agents = [
+        Agent(agentId: "a0", agentName: "Assistant", agentRole: DomainContract.agentRoleAssistant, agentOwnerId: "u1", agentSortOrder: 0),
+        Agent(agentId: "a1", agentName: "Triage", agentRole: nil, agentOwnerId: "u2", agentSortOrder: 1),
+        Agent(agentId: "a2", agentName: "Bug hunter", agentRole: nil, agentOwnerId: "u2", agentSortOrder: 2),
+        Agent(agentId: "a3", agentName: "Release", agentRole: nil, agentOwnerId: "u2", agentSortOrder: 3),
+    ]
+
+    private static let device = NewComposer.Device(id: "d1", name: "Alex's MacBook Pro", online: true, coding: true)
+
+    private static let icons: [String: String] = [
+        NewComposer.issueValue: "nav-create-issue",
+        "agent:a0": "coding-assistant",
+        "agent:a1": SessionTree.ListCopy.agentDefaultIcon,
+        "agent:a2": SessionTree.ListCopy.agentDefaultIcon,
+        "agent:a3": SessionTree.ListCopy.agentDefaultIcon,
+        "device:d1": "ui-device",
+    ]
+
+    private static let teams: [ComposerTeamFilterSelect.Team] = [
+        .init(id: "t1", name: "Acme"), .init(id: "t2", name: "Nova"), .init(id: "t3", name: "Erechnung"),
+    ]
+
+    @State private var editor = IssueEditorModel()
+    @State private var title = "Reduce cold start below 800 ms"
+    @State private var teamsOpen = true
+    @State private var contextOpen = true
+
+    private var picked: String {
+        switch kind {
+        case "new-composer-issue": NewComposer.issueValue
+        case "new-composer-agent": "agent:a1"
+        case "new-composer-device": NewComposer.deviceValue(Self.device.id)
+        default: "agent:a0"
+        }
+    }
+
+    private var tabs: NewComposer.Tabs {
+        NewComposer.composerTabs(agents: Self.agents, me: "u1", devices: [Self.device], picked: picked, formFactor: .phone)
+    }
+
+    private var tabKind: NewComposer.TabKind { NewComposer.kind(tabs.selected) ?? .issue }
+
+    private var row: NewComposer.BottomRow {
+        NewComposer.composerBottomRow(kind: tabKind, assistant: tabs.selected == "agent:a0", pinsModel: tabs.selected == "agent:a1")
+    }
+
+    private var placeholder: String {
+        switch tabKind {
+        case .issue: NewComposer.Copy.descriptionPlaceholder
+        case .agent: NewComposer.Copy.agentPlaceholder(Self.agents.first { NewComposer.agentValue($0.agentId) == tabs.selected }?.agentName ?? "")
+        case .device: NewComposer.Copy.devicePlaceholder(Self.device.name)
+        }
+    }
+
+    private var sampleText: String {
+        switch kind {
+        case "new-composer-issue": "Profiled on a mid-range device: most of the time goes to the font load before the first frame."
+        case "new-composer-device": "Profile the launch path and move the font load off the main thread."
+        case "new-composer-context": "Look at #APP-5 and #APP-10 together "
+        case "new-composer-teams": ""
+        default: "What blocks the iOS release this week?"
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                AppBackground()
+                NewComposerLayout(
+                    tabs: tabs,
+                    icons: Self.icons,
+                    showsTitle: tabKind == .issue,
+                    title: $title,
+                    action: NewComposerLayout.Action(
+                        kind: row.action,
+                        label: row.action == .create ? NewComposer.Copy.create : "Send",
+                        enabled: true,
+                        pending: false
+                    ),
+                    teamFilterLabel: NewComposer.Copy.allTeams,
+                    onPickTab: { _ in },
+                    onTeams: {},
+                    onDiscard: {},
+                    onAction: {}
+                ) {
+                    MarkdownComposerField(model: editor, placeholder: placeholder, minHeight: 120, maxHeight: 4000)
+                        .accessibilityIdentifier(NewComposer.TestIds.field)
+                } above: {
+                    EmptyView()
+                } fields: {
+                    ForEach(row.fields, id: \.id) { field in fieldView(field) }
+                } plus: {
+                    GlassComposerToolButton(AppIcons.uiAdd, accessibilityLabel: ComposerMenu.plusLabel) {}
+                        .accessibilityIdentifier(NewComposer.TestIds.plus)
+                }
+                if kind == "new-composer-teams" {
+                    ComposerTeamFilterSelect(teams: Self.teams, filter: .all, open: $teamsOpen, hideTrigger: true) { _ in }
+                        .frame(width: 0, height: 0)
+                }
+            }
+            .pageHeader(tabKind == .issue ? IssueDraftPage.header : Chats.Copy.Headers.agent, pushed: true)
+        }
+        .preferredColorScheme(.dark)
+        .onAppear { if editor.plainText.isEmpty { editor.setPlainText(sampleText) } }
+        .sheet(isPresented: Binding(get: { kind == "new-composer-context" && contextOpen }, set: { contextOpen = $0 })) {
+            ComposerMenuPage(id: .implementIssue, onBack: {}) {
+                SpecimenContextList()
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("chat-cards-screen")
+    }
+
+    // MARK: - Fields
+
+    private func fieldView(_ field: NewComposer.Field) -> some View {
+        ComposerFieldRoomReader { width in fieldBody(field, width: width) }
+    }
+
+    @ViewBuilder
+    private func fieldBody(_ field: NewComposer.Field, width: CGFloat) -> some View {
+        switch field.id {
+        case .teamBoard:
+            value("composer-team-board", "Board", "Acme › Mobile App", icon: "ui-team", width: width)
+        case .status:
+            let statuses = IssueStatusResolver.builtinFallbackTeam.filter { $0.category != .duplicate }
+            PropertySelectControl(
+                props: IssuePropertySelect.statusProps(statuses: statuses.map(IssuePropertySelect.Status.init), value: statuses.first?.id),
+                triggerVariant: "subtle", layoutWidth: width
+            ) { _ in }
+        case .priority:
+            PropertySelectControl(
+                props: IssuePropertySelect.priorityProps(value: IssuePriority.high.rawValue),
+                triggerVariant: "subtle", layoutWidth: width
+            ) { _ in }
+        case .assignee:
+            value("composer-assignee", NewComposerFieldCopy.assignee, "Alex Carter", icon: nil, width: width)
+        case .labels:
+            ComposerFieldSelect(
+                surfaceId: "composer-labels", title: NewComposerFieldCopy.labels,
+                options: [], value: "", placeholder: NewComposerFieldCopy.labels, maxWidth: width
+            )
+        case .device:
+            value("composer-device", NewComposerFieldCopy.device, Self.device.name, icon: "ui-device", width: width, read: field.mode == .read)
+        case .account:
+            value("composer-account", NewComposerFieldCopy.account, "demo@exponential.at", icon: "agent-claude", width: width, read: field.mode == .read)
+        case .model:
+            value(
+                "composer-model", NewComposerFieldCopy.model,
+                field.mode == .read ? "Sonnet" : tabKind == .device ? "Opus · High" : "Opus",
+                icon: field.mode == .read ? "coding-assistant" : nil, width: width, read: field.mode == .read
+            )
+        case .repository:
+            value("composer-repository", NewComposerFieldCopy.repository, "acme/mobile-app", icon: "settings-repositories", width: width)
+        }
+    }
+
+    private func value(_ id: String, _ title: String, _ label: String, icon: String?, width: CGFloat, read: Bool = false) -> some View {
+        ComposerFieldSelect(
+            surfaceId: id, title: title,
+            options: [ComposerFieldSelect.Option(label: label, value: "v", icon: icon)],
+            value: "v", placeholder: label, readOnly: read, maxWidth: width
+        )
+    }
+}
+
+/// The + menu's Context page over sample issues: two picked (checked), the
+/// list still open.
+private struct SpecimenContextList: View {
+    @State private var query = ""
+
+    private static let issues: [(String, String, String)] = [
+        ("i5", "APP-5", "Reduce cold start below 800 ms"),
+        ("i10", "APP-10", "Lazy-load the settings bundles"),
+        ("i3", "APP-3", "Dark mode contrast pass across settings"),
+        ("i6", "APP-6", "Push notification deep links open the wrong tab"),
+        ("i14", "APP-14", "Group board issues by assignee"),
+    ]
+
+    var body: some View {
+        SearchListView(
+            items: Self.issues.map { id, identifier, title in
+                PickerItem(
+                    value: id, label: "\(identifier) \(title)", icon: IssueStatus.backlog.iconName,
+                    color: IssueStatus.backlog.color, keywords: [identifier, title], identifier: identifier
+                )
+            },
+            query: $query,
+            placeholder: IssueSearchCopy.placeholder,
+            mode: .multi,
+            value: ["i5", "i10"],
+            emptyText: IssueSearchCopy.noMatches,
+            onPick: { _ in }
+        )
+        .accessibilityIdentifier("new-composer-context-picker")
+    }
+}

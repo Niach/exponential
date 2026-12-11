@@ -11,14 +11,25 @@ import Foundation
 @MainActor
 public final class ComposerDraftWriter {
     public struct Transport: Sendable {
-        public let upsert: @Sendable (_ teamId: String, _ key: String, _ text: String) async throws -> Void
+        /// #EXP-2696: `state` = a `new:` row's jsonb as JSON text (nil for
+        /// every other kind).
+        public let upsert: @Sendable (_ teamId: String, _ key: String, _ text: String, _ state: String?) async throws -> Void
         public let delete: @Sendable (_ key: String) async throws -> Void
 
+        public init(
+            upsert: @escaping @Sendable (_ teamId: String, _ key: String, _ text: String, _ state: String?) async throws -> Void,
+            delete: @escaping @Sendable (_ key: String) async throws -> Void
+        ) {
+            self.upsert = upsert
+            self.delete = delete
+        }
+
+        /// A transport for text-only keys.
         public init(
             upsert: @escaping @Sendable (_ teamId: String, _ key: String, _ text: String) async throws -> Void,
             delete: @escaping @Sendable (_ key: String) async throws -> Void
         ) {
-            self.upsert = upsert
+            self.upsert = { teamId, key, text, _ in try await upsert(teamId, key, text) }
             self.delete = delete
         }
     }
@@ -27,6 +38,10 @@ public final class ComposerDraftWriter {
         var teamId: String
         /// The newest text for the key, written or not.
         var text: String
+        /// #EXP-2696: a `new:` row's state (JSON text) and its content
+        /// verdict (`NewComposer.composerHasContent`); nil = text-only.
+        var state: String?
+        var hasContent: Bool?
         var timer: Task<Void, Never>?
         /// A write is in flight; `dirty` = another one is due after it.
         var writing = false
@@ -52,12 +67,23 @@ public final class ComposerDraftWriter {
         entries[key]?.text
     }
 
+    /// The key's own state not yet landed (nil = nothing pending).
+    public func localState(_ key: String) -> String? {
+        entries[key]?.state
+    }
+
     /// Record the field's text; it is written after the debounce, or at once.
-    public func write(key: String, teamId: String, text: String, now: Bool = false) {
+    /// #EXP-2696: a `new:` row passes its `state` and whether the draft has
+    /// content (else the row is deleted); other keys judge the text alone.
+    public func write(
+        key: String, teamId: String, text: String, state: String? = nil, hasContent: Bool? = nil, now: Bool = false
+    ) {
         let entry = entries[key] ?? Entry(teamId: teamId, text: text)
         entries[key] = entry
         entry.teamId = teamId
         entry.text = text
+        entry.state = state
+        entry.hasContent = hasContent
         entry.dirty = true
         entry.timer?.cancel()
         entry.timer = nil
@@ -80,11 +106,13 @@ public final class ComposerDraftWriter {
         entry.timer = nil
         guard !entry.writing, entry.dirty else { return }
         let text = entry.text
+        let state = entry.state
         entry.dirty = false
         entry.writing = true
         do {
-            switch ComposerDraft.write(text) {
-            case let .upsert(value): try await transport.upsert(entry.teamId, key, value)
+            let write: ComposerDraft.Write = entry.hasContent.map { $0 ? .upsert(text) : .delete } ?? ComposerDraft.write(text)
+            switch write {
+            case let .upsert(value): try await transport.upsert(entry.teamId, key, value, state)
             case .delete: try await transport.delete(key)
             }
         } catch {
@@ -93,7 +121,7 @@ public final class ComposerDraftWriter {
         }
         entry.writing = false
         guard entries[key] === entry else { return }
-        if entry.dirty, entry.text != text {
+        if entry.dirty, entry.text != text || entry.state != state {
             // Typed while the write was in flight: write the newer text.
             if entry.timer == nil { await flush(key) }
             return

@@ -43,6 +43,12 @@ class ComposerDraftBinding(
 
     private var edited = false
 
+    /**
+     * #EXP-2696: a `new` target's state for the text being written (its
+     * restorable picks + `composerHasContent`); null = a plain text draft.
+     */
+    var stateOf: ((text: String) -> ComposerDraftWriter.StateWrite)? = null
+
     /** The last text the binding wrote into the field or the writer. */
     private var known: String = field.value
     private var follow: Job? = null
@@ -56,7 +62,16 @@ class ComposerDraftBinding(
         known = text
         val at = bound ?: return
         edited = true
-        writer.write(at.id, at.teamId, text)
+        writer.write(at.id, at.teamId, text, state = stateOf?.invoke(text))
+    }
+
+    /** #EXP-2696: the state changed (a tab, a pick, the title): write it, debounced. */
+    fun touchState(now: Boolean = false) {
+        val at = bound ?: return
+        val of = stateOf ?: return
+        edited = true
+        known = field.value
+        writer.write(at.id, at.teamId, field.value, now = now, state = of(field.value))
     }
 
     /**
@@ -98,7 +113,7 @@ class ComposerDraftBinding(
             shown(next.id).collect { text ->
                 if (first && typed != null && text != typed && !edited) {
                     edited = true
-                    writer.write(next.id, next.teamId, field.value)
+                    writer.write(next.id, next.teamId, field.value, state = stateOf?.invoke(field.value))
                 }
                 first = false
                 if (!edited && bound == next) adopt(text)
@@ -115,7 +130,7 @@ class ComposerDraftBinding(
     fun writeNow() {
         val at = bound ?: return
         known = field.value
-        writer.write(at.id, at.teamId, field.value, now = true)
+        writer.write(at.id, at.teamId, field.value, now = true, state = stateOf?.invoke(field.value))
     }
 
     /**

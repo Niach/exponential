@@ -90,9 +90,13 @@ public enum SessionsSendInput: Sendable, Equatable {
     /// on (an empty list clears; nil = not sent, the pick stands).
     /// #FEED-316: `computerUse` = the turn's Computer use pick, stored on
     /// the conversation (nil = not sent, `ComposerMenu.computerUseSendKey`).
+    /// #EXP-2696: `model` / `effort` = the New composer's runner pick, the
+    /// conversation's from this turn on (nil = as it is; a pinned agent
+    /// refuses another model).
     case agent(
         agentId: String, text: String? = nil, attachmentIds: [String]? = nil, issueIds: [String]? = nil,
-        scope: TeamsScope? = nil, mcpServerIds: [String]? = nil, computerUse: Bool? = nil
+        scope: TeamsScope? = nil, mcpServerIds: [String]? = nil, computerUse: Bool? = nil,
+        model: String? = nil, effort: String? = nil
     )
     /// VAPP-110: a message to an APP — into the caller's own EDITOR session
     /// with it (created on first use on `deviceId`, else the caller's default
@@ -182,8 +186,10 @@ extension SessionsSendInput: Encodable {
             try c.encodeIfPresent(promptId, forKey: .promptId)
             try c.encodeIfPresent(repositoryId, forKey: .repositoryId)
             if let scopeTeamIds, !scopeTeamIds.isEmpty { try c.encode(scopeTeamIds, forKey: .scopeTeamIds) }
-        case let .agent(agentId, text, attachmentIds, issueIds, scope, mcpServerIds, computerUse):
+        case let .agent(agentId, text, attachmentIds, issueIds, scope, mcpServerIds, computerUse, model, effort):
             try c.encode(agentId, forKey: .agentId)
+            try c.encodeIfPresent(model.flatMap { $0.isEmpty ? nil : $0 }, forKey: .model)
+            try c.encodeIfPresent(effort.flatMap { $0.isEmpty ? nil : $0 }, forKey: .effort)
             try c.encodeIfPresent(text, forKey: .text)
             try c.encodeIfPresent(attachmentIds, forKey: .attachmentIds)
             try c.encodeIfPresent(issueIds, forKey: .issueIds)

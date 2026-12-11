@@ -25,6 +25,12 @@ public struct AgentComposerSeed: Hashable, Sendable {
     /// #EXP-2171: a repository row's New chat in this repository: the
     /// composer's repository pick (coding-readiness.json `chatRepo`).
     public var repositoryId: String?
+    /// #EXP-2696 (new-composer.json): the New composer's tab an opener
+    /// seeds (`issue`, `agent:<id>`, `device:<id>`); nil = the last pick /
+    /// the default.
+    public var tab: String?
+    /// #EXP-2696: New › Issue's default board (`issue` tab).
+    public var boardId: String?
 
     public init(
         issueIds: [String] = [],
@@ -32,8 +38,12 @@ public struct AgentComposerSeed: Hashable, Sendable {
         deviceId: String? = nil,
         text: String? = nil,
         teamId: String? = nil,
-        repositoryId: String? = nil
+        repositoryId: String? = nil,
+        tab: String? = nil,
+        boardId: String? = nil
     ) {
+        self.tab = tab
+        self.boardId = boardId
         self.repositoryId = repositoryId
         self.issueIds = issueIds
         self.promptId = promptId

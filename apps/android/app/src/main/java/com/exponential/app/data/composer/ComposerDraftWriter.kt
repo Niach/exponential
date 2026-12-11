@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 /**
  * #FEED-219 (fixture `composer-draft.json`): the writer for composer drafts,
@@ -34,11 +35,22 @@ class ComposerDraftWriter(
 
         /** Delete the row (and locally). */
         suspend fun delete(accountId: String, key: String)
+
+        /** #EXP-2696: upsert a `new` row with its restorable [state]. */
+        suspend fun upsertState(accountId: String, teamId: String, key: String, text: String, state: JsonObject) =
+            upsert(accountId, teamId, key, text)
     }
 
     data class Id(val accountId: String, val key: String)
 
-    private class Entry(var teamId: String, var text: String) {
+    /**
+     * #EXP-2696: a `new` row's write carries its [state]; [keep] =
+     * `composerHasContent` (text, a title or a file), which replaces the
+     * blank-text rule: picks alone never keep a row.
+     */
+    data class StateWrite(val state: JsonObject, val keep: Boolean)
+
+    private class Entry(var teamId: String, var text: String, var state: StateWrite? = null) {
         var timer: Job? = null
         var writing = false
         var dirty = false
@@ -57,10 +69,11 @@ class ComposerDraftWriter(
     fun localFlow(id: Id): Flow<String?> = locals.map { it[id] }.distinctUntilChanged()
 
     /** Record the field's text; it is written [debounceMs] later, or at once. */
-    fun write(id: Id, teamId: String, text: String, now: Boolean = false) {
+    fun write(id: Id, teamId: String, text: String, now: Boolean = false, state: StateWrite? = null) {
         val entry = entries.getOrPut(id) { Entry(teamId, text) }
         entry.teamId = teamId
         entry.text = text
+        entry.state = state
         entry.dirty = true
         publish()
         entry.timer?.cancel()
@@ -96,12 +109,17 @@ class ComposerDraftWriter(
         entry.timer = null
         if (entry.writing || !entry.dirty) return
         val text = entry.text
+        val state = entry.state
         entry.dirty = false
         entry.writing = true
         try {
-            when (val write = ComposerDraft.write(text)) {
-                is ComposerDraft.Write.Upsert -> transport.upsert(id.accountId, entry.teamId, id.key, write.text)
-                ComposerDraft.Write.Delete -> transport.delete(id.accountId, id.key)
+            when {
+                state != null && state.keep -> transport.upsertState(id.accountId, entry.teamId, id.key, text, state.state)
+                state != null -> transport.delete(id.accountId, id.key)
+                else -> when (val write = ComposerDraft.write(text)) {
+                    is ComposerDraft.Write.Upsert -> transport.upsert(id.accountId, entry.teamId, id.key, write.text)
+                    ComposerDraft.Write.Delete -> transport.delete(id.accountId, id.key)
+                }
             }
         } catch (cancel: CancellationException) {
             entry.dirty = true
@@ -113,7 +131,7 @@ class ComposerDraftWriter(
             entry.writing = false
         }
         if (entries[id] !== entry) return
-        if (entry.dirty && entry.text != text) {
+        if (entry.dirty && (entry.text != text || entry.state != state)) {
             // Typed while the write was in flight: write the newer text.
             if (entry.timer == null) flushNow(id)
             return

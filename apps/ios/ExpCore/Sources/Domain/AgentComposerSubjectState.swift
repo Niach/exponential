@@ -75,6 +75,13 @@ public struct AgentComposerSubjectState: Equatable, Sendable {
         agentId = nil
     }
 
+    /// #EXP-2696: the New composer's inline `#IDENT` chips ARE its issues:
+    /// they replace the checked ids; the recipient stays, a prompt wins.
+    public mutating func setInlineIssues(_ ids: [String]) {
+        guard promptId == nil else { return }
+        checked = ids
+    }
+
     /// After a send: the subject clears, the row's pick stays.
     public mutating func clearSubject() {
         checked = []

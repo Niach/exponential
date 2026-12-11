@@ -514,6 +514,12 @@ struct AppNavigator: View {
         )) {
             PlanPageSpecimenScreen()
         }
+        // #EXP-2696: THE New composer's styleguide pages (capture only).
+        .fullScreenCover(isPresented: .constant(
+            UITestingStyleguide.requested.map(NewComposerSpecimens.kinds.contains) == true
+        )) {
+            NewComposerSpecimens(kind: UITestingStyleguide.requested ?? "new-composer-assistant")
+        }
         // EXP-1635: the share extension's pages + the attach menu (capture only).
         .fullScreenCover(isPresented: .constant(
             UITestingStyleguide.requested.map(ShareSpecimens.kinds.contains) == true
@@ -655,6 +661,8 @@ struct MainNavigator: View {
     @State private var moreMenuOpen = false
     /// #EXP-2665: the More menu's CI row = the jobs running now (muted).
     @State private var ciBadge = NavBadges.Value.none
+    /// #EXP-2696: the New composer holds a saved draft (the New cell's dot).
+    @State private var newComposerDraft = false
 
     /// #EXP-2171 (`shell.moreMenu`): the More rows this app has a page for
     /// (#EXP-2665: CI pushes its page over the current tab).
@@ -747,6 +755,14 @@ struct MainNavigator: View {
                 try? await Task.sleep(for: .seconds(60))
                 badgeNow = Date()
             }
+        }
+        // #EXP-2696: the New composer's draft row (`new:<userId>`).
+        .task(id: "\(deps.auth.activeAccountId ?? "")/\(deps.auth.userId ?? "")") {
+            newComposerDraft = false
+            guard let accountId = deps.auth.activeAccountId, let me = deps.auth.userId,
+                  let values = deps.composerDrafts.exists(accountId: accountId, key: ComposerDraft.Target.new(me).key)
+            else { return }
+            do { for try await exists in values { newComposerDraft = exists } } catch {}
         }
         // #EXP-2665: the More menu's CI badge (nav-badges.json `ci`).
         .task(id: deps.auth.activeAccountId) {
@@ -931,6 +947,7 @@ struct MainNavigator: View {
                     chatsBadge: sessionLists.chatsBadge,
                     assistantBadge: sessionLists.assistantBadge,
                     issueEnabled: composeTarget != nil,
+                    newDraft: newComposerDraft,
                     newOpen: $newMenuOpen,
                     moreOpen: $moreMenuOpen,
                     moreItems: Chats.Shell.MoreMenu.items(available: Self.morePages),
@@ -1232,7 +1249,7 @@ struct MainNavigator: View {
         // notification tap or a link can push something else on top meanwhile;
         // that must not be clobbered.
         switch path.last {
-        case .issueDraft?, .newRepository?:
+        case .issueDraft?, .newRepository?, .agent?:
             path[path.count - 1] = route
         default:
             path.append(route)
@@ -1422,19 +1439,24 @@ extension MainNavigator {
         .accessibilityHidden(true)
     }
 
-    /// The New issue page (`composeTarget`).
+    /// #EXP-2696: New issue = THE New composer on its Issue tab, on
+    /// `composeTarget`'s board.
     private var newIssueAction: (() -> Void)? {
         guard let target = composeTarget else { return nil }
         return {
-            navigate {
-                path.append(.issueDraft(
-                    accountId: target.accountId,
-                    draftId: UUID().uuidString.lowercased(),
-                    boardId: target.boardId,
-                    resolved: target.resolved
-                ))
-            }
+            let route = Self.newIssueRoute(target)
+            guard path.last != route else { return }
+            navigate { path.append(route) }
         }
+    }
+
+    /// #EXP-2696: THE New composer seeded on its Issue tab.
+    private static func newIssueRoute(_ target: (accountId: String, boardId: String?, resolved: Bool)) -> AppRoute {
+        .agent(
+            accountId: target.accountId,
+            // The resolver's default board too: the Issue tab opens on it.
+            seed: AgentComposerSeed(tab: NewComposer.issueValue, boardId: target.boardId)
+        )
     }
 
     private func openSearch() {
@@ -1506,7 +1528,7 @@ extension MainNavigator {
         let accountId = deps.auth.activeAccountId ?? ""
         switch sidebar {
         case .agent:
-            return AnyView(AgentPageView(seed: .empty).environment(\.accountId, accountId))
+            return AnyView(NewComposerView(seed: .empty).environment(\.accountId, accountId))
         case .devices:
             return AnyView(AgentsView().environment(\.accountId, accountId))
         case .ci:
@@ -1644,8 +1666,11 @@ extension MainNavigator {
                 .id(chatId)
                 .environment(\.accountId, accountId)
         case let .agent(accountId, seed):
-            AgentPageView(seed: seed)
-                .environment(\.accountId, accountId)
+            // #EXP-2696: THE New composer (the phone's full-screen page).
+            NewComposerView(seed: seed) { issueId in
+                replaceTopRoute(with: .issue(accountId: accountId, id: issueId))
+            }
+            .environment(\.accountId, accountId)
         case .settings:
             SettingsTabView()
                 .environment(\.accountId, deps.auth.activeAccountId ?? "")
@@ -1870,12 +1895,7 @@ extension MainNavigator {
             landOnRoot(of: .chats)
         case .shortcut(.newIssue):
             guard let board = composeTarget else { return }
-            launch(.issueDraft(
-                accountId: board.accountId,
-                draftId: UUID().uuidString.lowercased(),
-                boardId: board.boardId,
-                resolved: board.resolved
-            ))
+            launch(Self.newIssueRoute(board))
         case .shortcut(.newChat):
             bus.pendingComposerFocus = true
             launch(.agent(accountId: accountId, seed: .empty))

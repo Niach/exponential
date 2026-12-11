@@ -1,0 +1,218 @@
+package com.exponential.app.ui.styleguide
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import com.exponential.app.domain.ComposerMenuConditions
+import com.exponential.app.domain.ComposerMenuRowId
+import com.exponential.app.domain.ComposerMenuSurface
+import com.exponential.app.domain.IssuePropertySelect
+import com.exponential.app.domain.IssueStatusResolver
+import com.exponential.app.domain.NewComposer
+import com.exponential.app.domain.ScopePicker
+import com.exponential.app.ui.agent.FieldOption
+import com.exponential.app.ui.agent.IssueOption
+import com.exponential.app.ui.agent.NewComposerField
+import com.exponential.app.ui.agent.NewComposerGlyphs
+import com.exponential.app.ui.agent.NewComposerMoreRow
+import com.exponential.app.ui.agent.NewComposerPage
+import com.exponential.app.ui.agent.NewComposerPlusMenu
+import com.exponential.app.ui.agent.asField
+import com.exponential.app.ui.agent.assigneeFieldProps
+import com.exponential.app.ui.agent.fieldSelectProps
+import com.exponential.app.ui.agent.modelEffortProps
+import com.exponential.app.ui.agent.readOnlyField
+import com.exponential.app.ui.agent.teamFilterProps
+import com.exponential.app.ui.components.GenUiSelect
+import com.exponential.app.ui.components.modelLabel
+import com.exponential.app.ui.components.modelOptionsFor
+import com.exponential.app.ui.issue.toSelectStatus
+import com.exponential.app.ui.theme.AppBackground
+
+/**
+ * #EXP-2696: THE New composer's styleguide specimens (`sg_new-composer-*`),
+ * the real [NewComposerPage] over fixture data (new-composer.json's tabs
+ * cases: Issue, the Assistant first, team agents, a divider, the online
+ * coding device), no server.
+ */
+enum class NewComposerSpecimenKind(val testId: String) {
+    Issue("new-composer-specimen-issue"),
+    Assistant("new-composer-specimen-assistant"),
+    Agent("new-composer-specimen-agent"),
+    Device("new-composer-specimen-device"),
+    Teams("new-composer-specimen-teams"),
+    Context("new-composer-specimen-context"),
+}
+
+private const val ME = "u1"
+private const val DEVICE = "Alex's MacBook Pro"
+private const val ACCOUNT = "alex@acme.dev"
+
+private val specimenAgents = listOf(
+    NewComposer.TabsAgent("a0", "Assistant", com.exponential.app.domain.DomainContract.agentRoleAssistant, ME, 0),
+    NewComposer.TabsAgent("a1", "Builder", null, "u2", 1),
+    NewComposer.TabsAgent("a2", "Bug hunter", null, "u2", 2),
+    NewComposer.TabsAgent("a3", "Release", null, "u2", 3),
+)
+private val specimenDevices = listOf(NewComposer.TabsDevice("d1", DEVICE, online = true, coding = true))
+private val specimenTeams = listOf(
+    NewComposer.NamedTeam("t1", "Acme"),
+    NewComposer.NamedTeam("t2", "Exponential"),
+    NewComposer.NamedTeam("t3", "Nova"),
+)
+
+private val tabIcons = mapOf(
+    NewComposer.ISSUE_TAB to NewComposerGlyphs.ISSUE,
+    "agent:a0" to NewComposerGlyphs.ASSISTANT,
+    "agent:a1" to "hammer",
+    "agent:a2" to "bug",
+    "agent:a3" to "rocket",
+    "device:d1" to NewComposerGlyphs.DEVICE,
+)
+
+private val specimenIssues = listOf(
+    specimenIssue("i3", "APP-3", "Dark mode contrast pass across settings", "in_progress"),
+    specimenIssue("i6", "APP-6", "Push notification deep links open the wrong tab", "backlog"),
+    specimenIssue("i9", "APP-9", "Offline queue drops edits on reconnect", "backlog"),
+    specimenIssue("i5", "APP-5", "Group board issues by assignee", "todo"),
+)
+
+private fun specimenIssue(id: String, ident: String, title: String, status: String) = IssueOption(
+    id = id,
+    identifier = ident,
+    title = title,
+    repositoryId = null,
+    status = status,
+    priority = null,
+    description = null,
+    createdAt = "2026-12-01T10:00:00Z",
+    updatedAt = "2026-12-01T10:00:00Z",
+    resolvedStatus = null,
+)
+
+@Composable
+fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
+    val picked = when (kind) {
+        NewComposerSpecimenKind.Issue -> NewComposer.ISSUE_TAB
+        NewComposerSpecimenKind.Agent -> "agent:a3"
+        NewComposerSpecimenKind.Device -> "device:d1"
+        else -> null
+    }
+    val tabs = NewComposer.tabs(specimenAgents, ME, specimenDevices, picked, NewComposer.FormFactor.Phone)
+    val selected = (tabs.visible + tabs.overflow).first { it.value == tabs.selected }
+    val text = when (kind) {
+        NewComposerSpecimenKind.Issue -> "The dot stays on New after Discard draft. Seen on #APP-3 too."
+        NewComposerSpecimenKind.Agent -> "Cut the 0.14 release notes from what merged this week."
+        NewComposerSpecimenKind.Device -> "Profile the cold start and trim the splash work."
+        NewComposerSpecimenKind.Context -> "Compare #APP-3 and #APP-6 before the release "
+        else -> "What blocks the mobile release?"
+    }
+    var field by remember(kind) { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    val row = NewComposer.bottomRow(selected.kind, assistant = selected.value == "agent:a0", pinsModel = selected.value == "agent:a3")
+    val models = modelOptionsFor("claude")
+    val toaster = remember { com.exponential.app.ui.components.Toaster() }
+    androidx.compose.runtime.CompositionLocalProvider(com.exponential.app.ui.components.LocalToaster provides toaster) {
+    AppBackground {
+        Box(Modifier.fillMaxSize().testTag(kind.testId)) {
+            NewComposerPage(
+                tabs = tabs,
+                tabIcons = tabIcons,
+                onPickTab = {},
+                onBack = {},
+                more = { close -> NewComposerMoreRow(NewComposer.Copy.DISCARD, onClick = close, destructive = true) },
+                moreOpen = false,
+                onMoreOpenChange = {},
+                title = if (selected.kind == NewComposer.TabKind.Issue) "Draft dot outlives Discard" else null,
+                onTitleChange = {},
+                field = field,
+                onFieldChange = { field = it },
+                placeholder = when (selected.kind) {
+                    NewComposer.TabKind.Issue -> NewComposer.Copy.DESCRIPTION_PLACEHOLDER
+                    NewComposer.TabKind.Agent -> NewComposer.Copy.agentPlaceholder(selected.label)
+                    NewComposer.TabKind.Device -> NewComposer.Copy.devicePlaceholder(selected.label)
+                },
+                action = row.action,
+                actionLabel = if (row.action == NewComposer.Action.Create) NewComposer.Copy.CREATE else "Send",
+                actionEnabled = true,
+                sending = false,
+                onAction = {},
+                onPlus = {},
+                chipRefs = remember {
+                    com.exponential.app.ui.markdown.IssueRefHandler(
+                        specimenIssues.map { com.exponential.app.ui.markdown.IssueRefTarget(it.id, it.identifier, it.title) },
+                    ) {}
+                },
+            ) {
+                when (selected.kind) {
+                    NewComposer.TabKind.Issue -> {
+                        val world = ScopePicker.World(
+                            teams = listOf(ScopePicker.Team("t1", "Acme")),
+                            boards = listOf(ScopePicker.Board("b1", "t1", "Mobile App", "APP", 0.0, color = "#3B82F6")),
+                        )
+                        NewComposerField("teamBoard", ScopePicker.selectProps(world, ScopePicker.Mode.TEAM_BOARD, ScopePicker.Value("t1", "b1")).asField())
+                        val statuses = IssueStatusResolver.builtinDefaults.map { it.toSelectStatus() }
+                        NewComposerField("status", IssuePropertySelect.statusProps(statuses, statuses.first().id).asField())
+                        NewComposerField("priority", IssuePropertySelect.priorityProps("high").asField())
+                        NewComposerField("assignee", assigneeFieldProps(listOf(FieldOption("Alex Morgan", "u1", image = "")), emptyList(), "u1"))
+                        NewComposerField(
+                            "labels",
+                            fieldSelectProps("labels", "Labels", "l1", listOf(FieldOption("Bug", "l1", icon = "circle", iconColor = "#EF4444")), multiple = true, countLabel = "{count} labels"),
+                        )
+                    }
+                    NewComposer.TabKind.Agent -> {
+                        NewComposerField("device", readOnlyField("device", "Device", DEVICE, NewComposerGlyphs.DEVICE))
+                        NewComposerField("account", readOnlyField("account", "Account", ACCOUNT))
+                        if (row.fields.last().mode == NewComposer.FieldMode.Read) {
+                            NewComposerField("model", readOnlyField("model", "Model", modelLabel(models.first())))
+                        } else {
+                            NewComposerField("model", modelEffortProps("claude", models, models.first(), "high"))
+                        }
+                    }
+                    NewComposer.TabKind.Device -> {
+                        NewComposerField("repository", fieldSelectProps("repository", "Repository", "r1", listOf(FieldOption("acme/mobile", "r1"))))
+                        NewComposerField("model", modelEffortProps("claude", models, models.first(), "high"))
+                        NewComposerField("account", fieldSelectProps("account", "Account", "claude:p1", listOf(FieldOption(ACCOUNT, "claude:p1"))))
+                    }
+                }
+            }
+            when (kind) {
+                NewComposerSpecimenKind.Teams -> GenUiSelect(
+                    surfaceId = "new-composer-teams",
+                    props = teamFilterProps(specimenTeams, null),
+                    onChange = {},
+                    open = true,
+                    hidden = true,
+                    node = "teams",
+                )
+                NewComposerSpecimenKind.Context -> NewComposerPlusMenu(
+                    surface = ComposerMenuSurface.Agent,
+                    conditions = ComposerMenuConditions(),
+                    codex = false,
+                    effortValue = null,
+                    mcpValue = null,
+                    computerUse = false,
+                    canAttach = true,
+                    onRow = {},
+                    onComputerUseChange = {},
+                    onDismiss = {},
+                    issues = specimenIssues,
+                    text = field.text,
+                    onToggleIssue = { _, _ -> },
+                    prompts = emptyList(),
+                    onPickPrompt = {},
+                    initialPage = ComposerMenuRowId.ImplementIssue,
+                )
+                else -> Unit
+            }
+        }
+    }
+}
+}

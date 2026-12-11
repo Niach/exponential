@@ -380,6 +380,10 @@ interface ComposerDraftDao {
     @Query("DELETE FROM composer_drafts WHERE `key` = :key")
     suspend fun deleteByKey(key: String)
 
+    /** #EXP-2696: the newest row whose key starts with [prefix] (an old `newChat:` draft). */
+    @Query("SELECT * FROM composer_drafts WHERE `key` LIKE :prefix || '%' ORDER BY updated_at DESC LIMIT 1")
+    suspend fun latestWithPrefix(prefix: String): ComposerDraftEntity?
+
     @Query("DELETE FROM composer_drafts")
     suspend fun clear()
 }

@@ -176,6 +176,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // v148 (#EXP-2516): teams.previous_slugs (a renamed team's old slugs, so
     //      old links still resolve), AutoMigration 147 -> 148; only the teams
     //      shape refetches ([RefetchTeams]).
+    // v149 (#EXP-2696): composer_drafts.state (the New composer's restorable
+    //      state, jsonb as text), AutoMigration 148 -> 149; only the
+    //      composer_drafts shape refetches ([RefetchComposerDrafts]).
     version = ROOM_SCHEMA_VERSION,
     exportSchema = true,
     autoMigrations = [
@@ -184,6 +187,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 145, to = 146, spec = DropUltracodeAndStorySeenAt::class),
         AutoMigration(from = 146, to = 147),
         AutoMigration(from = 147, to = 148, spec = RefetchTeams::class),
+        AutoMigration(from = 148, to = 149, spec = RefetchComposerDrafts::class),
     ],
 )
 @TypeConverters(StringListConverters::class)
@@ -252,6 +256,16 @@ class RefetchTeams : AutoMigrationSpec {
         db.execSQL(
             "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
                 "`needs_refetch` = 1 WHERE `shape` = 'teams'",
+        )
+    }
+}
+
+/** v149 (#EXP-2696): `composer_drafts.state` is new; its shape refetches so rows carry it. */
+class RefetchComposerDrafts : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'composer_drafts'",
         )
     }
 }

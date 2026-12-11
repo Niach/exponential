@@ -33,6 +33,26 @@ class ShareToViewModel @Inject constructor(
         auth.userId,
     ) { agents, me ->
         val listed = SessionTree.listAgents(agents.map(SessionTree::agentDefinition), emptyList(), teamId = null, me = me)
-        ShareToState(com.exponential.app.ui.agent.composerAgentRowState(listed, me, null).agents)
+        ShareToState(composerAgentRowState(listed, me, null).agents)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ShareToState())
+}
+
+/** The row's input: the launch data's [SessionTree.listAgents] rows (already
+ *  filtered + Assistant first) in the domain shape. */
+internal fun composerAgentRowState(
+    agents: List<com.exponential.app.domain.SessionTree.AgentRow>,
+    me: String?,
+    picked: String?,
+): com.exponential.app.domain.ComposerAgentRow.State<com.exponential.app.domain.SessionTree.AgentRow> {
+    val order = agents.withIndex().associate { (i, a) -> a.agentId to i }
+    return com.exponential.app.domain.ComposerAgentRow.composerAgentRow(agents, me, picked) { a ->
+        com.exponential.app.domain.ComposerAgentRow.Agent(
+            id = a.agentId,
+            role = if (a.assistant) com.exponential.app.domain.DomainContract.agentRoleAssistant else com.exponential.app.domain.DomainContract.agentRoleAgent,
+            // listAgents already dropped other members' Assistants.
+            ownerId = if (a.assistant) me else null,
+            name = a.name,
+            sortOrder = order.getValue(a.agentId),
+        )
+    }
 }
