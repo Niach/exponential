@@ -126,10 +126,10 @@ private final class SelectHandlerBox {
     var onChange: (String) -> Void = { _ in }
 }
 
-/// The Select's host: the app's icons, the change event, team
+/// The Select's (and `GenUITabsBar`'s) host: the app's icons, the change event, team
 /// pictures (`/api/attachments/*` with the account's auth, else https).
 @MainActor
-private final class SelectSurfaceHost: HostPlugin {
+final class SelectSurfaceHost: HostPlugin {
     let baseURL: URL?
     let accountId: String
     let httpClient: HTTPClient?

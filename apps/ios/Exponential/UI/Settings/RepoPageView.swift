@@ -186,12 +186,12 @@ struct RepoTabStrip: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            GlassSegmentedControl(
+            GenUITabsBar(
+                surfaceId: "repo-tabs",
                 options: RepoPage.tabs,
                 selection: tab,
                 label: \.label,
                 identifier: { "repo-tab-\($0.rawValue)" },
-                hugging: true,
                 onSelect: onSelect
             )
             .padding(.horizontal, 16)

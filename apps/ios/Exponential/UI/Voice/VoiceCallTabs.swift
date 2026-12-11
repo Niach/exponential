@@ -3,8 +3,8 @@ import ExpUI
 import SwiftUI
 
 // FEED-272 (voice-call.json `tabs`): THE Chat | Voice tabs on top of the
-// call surface (the filled segmented control, equal segments, the same look
-// x4). Voice = the call screen as before; Chat = the agent's main chat with
+// call surface (#EXP-2696: THE genUI Tabs, `pill`, equal headers, the same
+// look x4). Voice = the call screen as before; Chat = the agent's main chat with
 // the call docked as the pill's row ([CallChatBar], drawn by the chat screen
 // in place of its header). Switching never ends, mutes or re-dials the call.
 
@@ -13,9 +13,11 @@ struct CallTabs: View {
     let onSelect: (VoiceCall.Tab) -> Void
 
     var body: some View {
-        GlassSegmentedControl(
+        GenUITabsBar(
+            surfaceId: VoiceCall.Tabs.tabsId,
             options: VoiceCall.Tabs.order,
             selection: active,
+            fill: true,
             label: VoiceCall.Tabs.label,
             identifier: VoiceCall.Tabs.testId,
             onSelect: onSelect

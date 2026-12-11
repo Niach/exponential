@@ -560,11 +560,11 @@ struct DesignSystemModeControl: View {
     @Binding var mode: DesignSystems.Mode
 
     var body: some View {
-        GlassSegmentedControl(
+        GenUITabsBar(
+            surfaceId: DesignSystems.TestIds.mode,
             options: DesignSystems.modes,
             selection: mode,
             label: { DesignSystems.Copy.modes[$0] ?? $0.rawValue },
-            hugging: true,
             onSelect: { mode = $0 }
         )
         .fixedSize()

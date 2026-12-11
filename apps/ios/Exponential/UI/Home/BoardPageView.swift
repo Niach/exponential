@@ -133,29 +133,18 @@ struct BoardPageView: View {
         return count.flatMap { $0 > 0 ? $0 : nil }
     }
 
-    /// #EXP-1836: THE session screen's tab strip (`SessionScreenTabs`' own
-    /// `GlassSegmentedControl`, hugging, left-aligned, scrolling past the
-    /// width), each count after its label as a muted number.
+    /// #EXP-1836: THE session screen's tab strip (#EXP-2696: THE genUI Tabs,
+    /// `pill`, hugging, left-aligned, scrolling past the width), each count
+    /// the tab's count badge.
     private var boardChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            GlassSegmentedControl(
+            GenUITabsBar(
+                surfaceId: Chats.TestIds.boardChip,
                 options: chips,
                 selection: shownChip,
                 label: \.label,
                 identifier: { "\(Chats.TestIds.boardChip)-\($0.rawValue)" },
-                accessory: { option in
-                    chipCount(option).map { count in
-                        AnyView(
-                            Text("\(count)")
-                                .font(.expSubheadline.weight(.medium).monospacedDigit())
-                                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                                .lineLimit(1)
-                        )
-                    }
-                },
-                accessoryGap: 4,
-                spokenLabel: { option in chipCount(option).map { "\(option.label) \($0)" } },
-                hugging: true,
+                count: chipCount,
                 onSelect: { chip = $0 }
             )
             .padding(.horizontal, 16)

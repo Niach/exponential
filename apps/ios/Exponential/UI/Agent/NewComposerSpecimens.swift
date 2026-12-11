@@ -43,6 +43,13 @@ struct NewComposerSpecimens: View {
         "device:d1": "ui-device",
     ]
 
+    /// The agents' colours (the contract default, the Assistant's mark its own).
+    private static let iconColors: [String: String] = [
+        "agent:a1": "#f59e0b",
+        "agent:a2": "#ef4444",
+        "agent:a3": SessionTree.ListCopy.agentDefaultColor,
+    ]
+
     private static let teams: [ComposerTeamFilterSelect.Team] = [
         .init(id: "t1", name: "Acme"), .init(id: "t2", name: "Nova"), .init(id: "t3", name: "Erechnung"),
     ]
@@ -96,6 +103,7 @@ struct NewComposerSpecimens: View {
                 NewComposerLayout(
                     tabs: tabs,
                     icons: Self.icons,
+                    iconColors: Self.iconColors,
                     showsTitle: tabKind == .issue,
                     title: $title,
                     action: NewComposerLayout.Action(

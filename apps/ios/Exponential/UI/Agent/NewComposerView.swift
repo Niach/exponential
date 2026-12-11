@@ -136,6 +136,7 @@ struct NewComposerView: View {
         NewComposerLayout(
             tabs: tabs,
             icons: tabIcons(model),
+            iconColors: tabIconColors(model),
             showsTitle: model.kind == .issue,
             title: Binding(get: { model.issue?.title ?? "" }, set: { model.issue?.setTitle($0) }),
             action: NewComposerLayout.Action(
@@ -265,6 +266,16 @@ struct NewComposerView: View {
             icons[NewComposer.deviceValue(device.deviceId)] = "ui-device"
         }
         return icons
+    }
+
+    /// #EXP-2696: an agent tab's icon colour, as the old agent row drew it
+    /// (its own, else the contract default; the Assistant's mark keeps its own).
+    private func tabIconColors(_ model: NewComposerModel) -> [String: String] {
+        var colors: [String: String] = [:]
+        for agent in model.chat.agents where !agent.isAssistant {
+            colors[NewComposer.agentValue(agent.id)] = agent.color ?? SessionTree.ListCopy.agentDefaultColor
+        }
+        return colors
     }
 
     // MARK: - Return
@@ -673,6 +684,8 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
 
     let tabs: NewComposer.Tabs
     let icons: [String: String]
+    /// An agent tab's icon colour (its own, else the contract default) by value.
+    let iconColors: [String: String]
     let showsTitle: Bool
     @Binding var title: String
     let action: Action
@@ -701,6 +714,7 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
     init(
         tabs: NewComposer.Tabs,
         icons: [String: String],
+        iconColors: [String: String] = [:],
         showsTitle: Bool,
         title: Binding<String>,
         action: Action,
@@ -716,6 +730,7 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
     ) {
         self.tabs = tabs
         self.icons = icons
+        self.iconColors = iconColors
         self.showsTitle = showsTitle
         self._title = title
         self.action = action
@@ -769,36 +784,18 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
 
     // MARK: Tabs
 
-    private var leading: [NewComposer.Tab] {
-        Array(tabs.visible.prefix { !$0.separatorBefore })
-    }
-
-    private var trailing: [NewComposer.Tab] {
-        Array(tabs.visible.drop { !$0.separatorBefore })
-    }
-
     private var tabsRow: some View {
-        // Each Tabs run lays out in room enough for its labels (it hugs them);
-        // the row scrolls rather than clipping a long device name.
-        let leadRoom = CGFloat(max(leading.count, 1)) * 130 + 24
-        let deviceRoom = CGFloat(trailing.count) * 240 + 24
+        // ONE Tabs (`quiet`) over the visible tabs; the devices' divider is
+        // the first device tab's `separatorBefore`. It lays out in room
+        // enough for its labels (it hugs them); the row scrolls rather than
+        // clipping a long device name.
+        let room = tabs.visible.reduce(CGFloat(24)) { sum, tab in sum + (tab.kind == .device ? 240 : 130) }
         return HStack(alignment: .top, spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 6) {
-                    ComposerTabsSurface(
-                        surfaceId: "composer-tabs", tabs: leading, icons: icons, selected: tabs.selected, maxWidth: leadRoom, onPick: onPickTab
-                    )
-                    if !trailing.isEmpty {
-                        Rectangle()
-                            .fill(GlassTokens.strokeCard)
-                            .frame(width: 1, height: 18)
-                            .padding(.top, 9)
-                        ComposerTabsSurface(
-                            surfaceId: "composer-device-tabs", tabs: trailing, icons: icons, selected: tabs.selected,
-                            maxWidth: deviceRoom, onPick: onPickTab
-                        )
-                    }
-                }
+                ComposerTabsSurface(
+                    surfaceId: "composer-tabs", tabs: tabs.visible, icons: icons, iconColors: iconColors,
+                    selected: tabs.selected, maxWidth: room, onPick: onPickTab
+                )
                 .padding(.trailing, 12)
             }
             .mask {

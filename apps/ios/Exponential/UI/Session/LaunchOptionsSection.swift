@@ -206,14 +206,15 @@ struct LaunchOptionsSection: View {
                 // A lone option is not a choice, on any variant. No container
                 // accessibility label: it would merge the segment buttons into
                 // one VoiceOver element.
-                GlassSegmentedControl(
+                GenUITabsBar(
+                    surfaceId: "start-coding-agent-picker",
                     options: availableAgents,
                     selection: agent,
+                    fill: true,
                     label: { LaunchVocabulary.agentLabel($0) },
-                    // EXP-849: resolved, never interpolated — an agent id with
-                    // no brand asset draws the neutral glyph, not a blank.
-                    icon: { AgentBrandMark.image($0) },
-                    style: .embedded,
+                    // EXP-849: the host resolves `agent-<id>` to the brand
+                    // asset, else the neutral glyph, never a blank.
+                    icon: { "agent-\($0)" },
                     onSelect: { onAgentChange($0) }
                 )
                 // EXP-642: the store slide's pop-out rect is measured off this
