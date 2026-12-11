@@ -178,6 +178,21 @@ pub fn connect_account(account: &api::Account, cx: &mut App) -> bool {
     }
 }
 
+/// #EDE-231: the device half of [`connect_account`], without the account's
+/// sync store (the store syncs one account at a time; a Local desktop holds
+/// it): presence, the eNet node and the device loop (heartbeat, work pull,
+/// inventory), so the machine stays online and startable for the login.
+fn keep_device_online(account: &api::Account, cx: &mut App) {
+    crate::steer_wiring::start_control_channel(account, cx);
+    crate::device_sync::start_device_sync(account, cx);
+}
+
+/// #EDE-231: the account whose device stays online while the login starts on
+/// a Local desktop: the login's one account (#EDE-221), never a Local one.
+pub(crate) fn beside_local(accounts: Vec<api::accounts::Account>) -> Option<api::accounts::Account> {
+    accounts.into_iter().find(|a| !a.is_local())
+}
+
 /// EXP-369 best-effort timezone claim: stamp the OS zone on the account the
 /// first time one is seen (`onlyIfUnset` — an explicit pick in settings, or
 /// on the web, always wins). The daily digest's send hour is read in it, so
@@ -479,6 +494,13 @@ pub fn bootstrap(cx: &mut App) {
         }
         Some(EdePick::Local) => {
             if crate::local_desktops::enter_current(cx) {
+                // #EDE-231: the login's holder keeps the account's device
+                // beside the Local desktop, as a switch to Local during the
+                // login does: its control channel, eNet node and device loop.
+                let auth = AuthContext::global(cx).clone();
+                if let Some(account) = beside_local(auth.auth.signed_in_accounts()) {
+                    keep_device_online(&account, cx);
+                }
                 return;
             }
         }
@@ -631,6 +653,21 @@ mod tests {
         assert_eq!(pick_account(two(), None).unwrap().id, "a1");
         assert_eq!(pick_account(two(), Some("gone")).unwrap().id, "a1");
         assert_eq!(pick_account(Vec::new(), Some("a2")), None);
+    }
+
+    /// #EDE-231: a login that starts on a saved Local pick keeps its
+    /// signed-in account's device online beside it; a Local desktop's own
+    /// account is never one (it has no device).
+    #[test]
+    fn a_local_start_keeps_the_logins_account_device() {
+        let account = |id: &str, url: &str| -> api::accounts::Account {
+            serde_json::from_value(serde_json::json!({"id": id, "instanceUrl": url, "userId": format!("u-{id}"), "email": format!("{id}@example.com")})).unwrap()
+        };
+        let local = || account("local-87858284", &format!("{}87858284", api::accounts::LOCAL_SCHEME));
+        assert!(local().is_local());
+        assert_eq!(beside_local(vec![local(), account("a1", "https://app.exponential.at")]).map(|a| a.id), Some("a1".into()));
+        assert_eq!(beside_local(vec![local()]), None, "a Local desktop alone: no device to keep");
+        assert_eq!(beside_local(Vec::new()), None, "signed out: nothing");
     }
 
     /// #EDE-65: on Local the app opens the desktop eDE's switcher made

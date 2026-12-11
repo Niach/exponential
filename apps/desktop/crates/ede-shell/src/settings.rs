@@ -356,13 +356,31 @@ pub fn demo_services() -> Value {
     v
 }
 
-pub fn demo_outputs() -> Vec<Value> {
-    vec![json!({"name": "HEADLESS-1", "summary": "Exponential Desktop (headless) · 1280×720 at 1× (0, 0)", "current": "1280x720@60", "modeOptions": [{"label": "1280x720@60 (preferred)", "value": "1280x720@60"}], "scale": 1.0, "scaleText": "1", "scaleOptions": scale_options(true, 1.0), "width": 1280, "height": 720})]
+/// The demo's display (the goldens): the sample output at the compositor's
+/// first output's size, 1280×720 without one. #EDE-256: the shell sizes its
+/// layers from `/outputs`, so a fixed 1280×720 left a larger headless output
+/// (`shots.sh --size 1600x900`) with a black band right and below.
+pub fn demo_outputs(size: Option<(i32, i32)>) -> Vec<Value> {
+    let (w, h) = size.filter(|(w, h)| *w > 0 && *h > 0).unwrap_or((1280, 720));
+    vec![json!({"name": "HEADLESS-1", "summary": format!("Exponential Desktop (headless) · {w}×{h} at 1× (0, 0)"), "current": format!("{w}x{h}@60"), "modeOptions": [{"label": format!("{w}x{h}@60 (preferred)"), "value": format!("{w}x{h}@60")}], "scale": 1.0, "scaleText": "1", "scaleOptions": scale_options(true, 1.0), "width": w, "height": h})]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-256: the demo's display follows the headless output's size
+    /// (the shell's layers are as wide and high as `/outputs` says).
+    #[test]
+    fn the_demo_display_is_the_outputs_size() {
+        let at = |size| demo_outputs(size)[0].clone();
+        let big = at(Some((1600, 900)));
+        assert_eq!((big["width"].clone(), big["height"].clone(), big["current"].clone()), (json!(1600), json!(900), json!("1600x900@60")));
+        assert_eq!(big["summary"], "Exponential Desktop (headless) · 1600×900 at 1× (0, 0)");
+        let none = at(None);
+        assert_eq!((none["width"].clone(), none["height"].clone()), (json!(1280), json!(720)), "no compositor: the goldens' 1280×720");
+        assert_eq!(at(Some((1280, 720))), none, "the default size draws what the goldens always drew");
+    }
 
     #[test]
     fn scale_steps_follow_the_fractional_switch() {
