@@ -1700,7 +1700,7 @@ pub(crate) fn remove_agent_profile_here(
     agent: coding::CodingAgent,
     profile: &str,
     cx: &mut App,
-) -> Result<(), String> {
+) -> gpui::Task<Result<(), String>> {
     change_agent_profile_here(agent, profile, true, cx)
 }
 
@@ -1711,7 +1711,7 @@ pub(crate) fn sign_out_agent_profile_here(
     agent: coding::CodingAgent,
     profile: &str,
     cx: &mut App,
-) -> Result<(), String> {
+) -> gpui::Task<Result<(), String>> {
     change_agent_profile_here(agent, profile, false, cx)
 }
 
@@ -1719,45 +1719,61 @@ pub(crate) fn sign_out_agent_profile_here(
 /// [`sign_out_agent_profile_here`]. After a change the hub's doctor is
 /// re-run (EXP-1137): the login's row in the cached report is stale the
 /// moment it signs out, and the runnable-agent gates read that report.
+///
+/// #EXP-2659: the body runs on the background executor: it waits on the
+/// usage pass (`agent_usage`'s `PASS`, held across keychain reads, HTTPS
+/// and a `codex app-server` spawn), may run the doctor, parses the run
+/// registry and signs the CLI out. Only the hub mirror lands on the main
+/// thread.
 fn change_agent_profile_here(
     agent: coding::CodingAgent,
     profile: &str,
     remove: bool,
     cx: &mut App,
-) -> Result<(), String> {
+) -> gpui::Task<Result<(), String>> {
     let data_dir = crate::coding_flow::coding_data_dir(cx);
     let hub = crate::coding_flow::CodingHub::global(cx);
     let (settings, report) =
         hub.read_with(cx, |hub, _| (hub.settings.clone(), hub.doctor.report.clone()));
-    let report = match report {
-        Some(report) => report,
-        None => coding::run_doctor(&settings, &data_dir),
-    };
-    let live = LocalSessions::global(cx);
-    let live_session_ids = live.read(cx).running_session_ids();
-    let live_accounts = live_run_accounts(&data_dir, &live_session_ids);
+    let live_session_ids = LocalSessions::global(cx).read(cx).running_session_ids();
+    let profile = profile.to_string();
+    let body = cx.background_executor().spawn(async move {
+        change_agent_profile_body(&data_dir, &settings, report, agent, &profile, remove, &live_session_ids)
+    });
+    cx.spawn(async move |cx| {
+        let status = body.await?;
+        cx.update(|cx| {
+            // #FEED-211: the beat ships the worker's payload — this one is newer.
+            state(cx).read(cx).usage.publish(status.clone());
+            hub.update(cx, |hub, cx| {
+                hub.agent_status = Some(status);
+                cx.notify();
+            });
+            crate::coding_flow::CodingHub::refresh_doctor(&hub, cx);
+        });
+        Ok(())
+    })
+}
+
+/// [`change_agent_profile_here`]'s blocking half (no gpui).
+fn change_agent_profile_body(
+    data_dir: &std::path::Path,
+    settings: &coding::Settings,
+    report: Option<coding::DoctorReport>,
+    agent: coding::CodingAgent,
+    profile: &str,
+    remove: bool,
+    live_session_ids: &[String],
+) -> Result<coding::agent_usage::AgentStatusPayload, String> {
+    let report = report.unwrap_or_else(|| coding::run_doctor(settings, data_dir));
+    let live_accounts = live_run_accounts(data_dir, live_session_ids);
     let body = if remove {
         coding::agent_usage::remove_profile
     } else {
         coding::agent_usage::sign_out_profile
     };
-    let (status, _) = body(
-        &data_dir,
-        &settings,
-        &report,
-        agent,
-        profile,
-        &live_accounts,
-        now_unix_secs(),
-    )?;
-    // #FEED-211: the beat ships the worker's payload — this one is newer.
-    state(cx).read(cx).usage.publish(status.clone());
-    hub.update(cx, |hub, cx| {
-        hub.agent_status = Some(status);
-        cx.notify();
-    });
-    crate::coding_flow::CodingHub::refresh_doctor(&hub, cx);
-    Ok(())
+    let (status, _) = body(data_dir, settings, &report, agent, profile, &live_accounts, now_unix_secs())?;
+    Ok(status)
 }
 
 /// #EXP-2248: one `model_*` command (`action` = its action) on this
@@ -1966,6 +1982,35 @@ fn reload_hub_settings(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2659: the profile change's blocking half runs without gpui (on
+    /// the background executor) and answers the dialog's sentence.
+    #[test]
+    fn a_profile_change_body_runs_off_gpui() {
+        let check = |tool| coding::ToolCheck {
+            tool,
+            ok: true,
+            version: None,
+            error: None,
+            authed: None,
+            account: None,
+            usage_eligible: false,
+            acp: None,
+            acp_note: None,
+            signed_in_profile: None,
+            profiles: Vec::new(),
+        };
+        let report = coding::DoctorReport { claude: check(coding::Tool::Claude), codex: check(coding::Tool::Codex), git: check(coding::Tool::Git) };
+        let data_dir = std::env::temp_dir().join(format!("exp-profile-body-{}", std::process::id()));
+        let outcome = std::thread::spawn({
+            let data_dir = data_dir.clone();
+            move || change_agent_profile_body(&data_dir, &coding::Settings::default(), Some(report), coding::CodingAgent::Claude, "nobody", true, &[])
+        })
+        .join()
+        .unwrap();
+        assert_eq!(outcome.err().as_deref(), Some("No such claude account on this machine."));
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
 
     /// #EXP-2653: the heartbeat's ids join the sibling's off the main
     /// thread, deduped and sorted; past the cap they are left out.
