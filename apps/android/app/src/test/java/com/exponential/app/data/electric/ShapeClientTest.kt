@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -90,9 +92,17 @@ class ShapeClientTest {
         nowMs: () -> Long = { System.currentTimeMillis() },
         // App-lifecycle gate — open unless a test drives it (REV2-38).
         active: StateFlow<Boolean> = MutableStateFlow(true),
+        // #EXP-2358: a test on virtual time runs the engine on its test
+        // dispatcher, so every wait (backoff, timeouts) is the scheduler's.
+        engineDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> io.ktor.client.request.HttpResponseData,
     ): ShapeClient<Row> {
-        val engine = MockEngine { request -> handler(request) }
+        val engine = MockEngine(
+            io.ktor.client.engine.mock.MockEngineConfig().apply {
+                engineDispatcher?.let { dispatcher = it }
+                addHandler { request -> handler(request) }
+            },
+        )
         val http = HttpClient(engine) { install(HttpTimeout) }
         return ShapeClient(
             client = http,
@@ -770,7 +780,11 @@ class ShapeClientTest {
      * swallow. The gate's false→true edge is now itself the kick.
      */
     @Test
-    fun reopeningTheGateWakesALoopParkedInBackoff() = runBlocking {
+    fun reopeningTheGateWakesALoopParkedInBackoff() = kotlinx.coroutines.test.runTest {
+        // #EXP-2358: on virtual time. The wall-clock version raced its own
+        // 1s bound (and a 200ms "parked" window) against a loaded runner; here
+        // time moves only when the test moves it, so "the edge cut the
+        // backoff short" is exact: the request lands with ZERO time elapsed.
         val dao = FakeOffsetDao()
         val active = MutableStateFlow(true)
         val errors = CopyOnWriteArrayList<String?>()
@@ -780,37 +794,39 @@ class ShapeClientTest {
             dao = dao,
             onMessages = {},
             onError = { _, message, _ -> errors.add(message) },
+            nowMs = { testScheduler.currentTime },
             active = active,
+            engineDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
             handler = {
-                requestAt.add(System.currentTimeMillis())
+                requestAt.add(testScheduler.currentTime)
                 respond("boom", HttpStatusCode.InternalServerError)
             },
         )
 
         val job = launch { shapeClient.run() }
-        // Three failures put the loop into a 2s wait (500 → 1000 → 2000).
-        withTimeout(10_000) {
-            while (errors.size < 3) kotlinx.coroutines.delay(10)
-        }
+        // Three failures put the loop into a 2s wait (500 → 1000 → 2000):
+        // requests at t=0, 500 and 1500, then nothing until t=3500.
+        runCurrent()
+        advanceTimeBy(500); runCurrent()
+        advanceTimeBy(1_000); runCurrent()
+        assertEquals("three failed polls", listOf(0L, 500L, 1_500L), requestAt.toList())
+        assertEquals(3, errors.size)
+
         val parkedRequests = requestAt.size
         active.value = false
         // Nothing goes out while parked, however long the wait had left.
-        kotlinx.coroutines.delay(200)
+        advanceTimeBy(1_000); runCurrent()
         assertEquals("a parked loop must not poll", parkedRequests, requestAt.size)
 
-        val reopenedAt = System.currentTimeMillis()
+        // Reopen 1.5s before the backoff would expire (t=3500).
+        val reopenedAt = testScheduler.currentTime
         active.value = true
-        withTimeout(10_000) {
-            while (requestAt.size <= parkedRequests) kotlinx.coroutines.delay(10)
-        }
-        val afterResume = requestAt.last() - reopenedAt
+        runCurrent()
+        assertEquals("the gate edge must wake the wait at once", parkedRequests + 1, requestAt.size)
+        assertEquals("the gate edge must cut the backoff short", reopenedAt, requestAt.last())
+
         job.cancel()
         job.join()
-
-        assertTrue(
-            "the gate edge must cut the backoff short (was ${afterResume}ms)",
-            afterResume < 1_000,
-        )
     }
 
     /**
